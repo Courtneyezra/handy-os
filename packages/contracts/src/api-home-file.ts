@@ -28,15 +28,36 @@ export const HomeItemView = z.object({
   model: z.string(),
   /** The year it was made or fitted, when known. */
   year: z.number().int().nullable(),
+  /** A short-lived address of the photo; null when there is none or it cannot be read. */
+  photoUrl: z.string().nullable(),
 });
 export type HomeItemView = z.infer<typeof HomeItemView>;
 
 /** What is known about a home that somebody standing in it needs: where things are, and what is there. */
 export const HomeFileView = z.object({
+  /** The home's own notes on getting in and parking, as they stand on the property. */
+  access: z.object({ getting_in: z.string().nullable(), parking: z.string().nullable() }),
   places: z.array(HomePlaceView),
   inventory: z.array(HomeItemView),
 });
 export type HomeFileView = z.infer<typeof HomeFileView>;
+
+export const HOME_ITEM_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+export const HOME_ITEM_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+
+export const PrepareItemPhotoRequest = z.strictObject({
+  contentType: z.enum(HOME_ITEM_PHOTO_TYPES),
+  byteLength: z.number().int().positive().max(HOME_ITEM_PHOTO_MAX_BYTES),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type PrepareItemPhotoRequest = z.infer<typeof PrepareItemPhotoRequest>;
+
+export const PreparedItemPhotoView = z.object({
+  documentId: id,
+  url: z.string().min(1),
+  headers: z.record(z.string(), z.string()),
+});
+export type PreparedItemPhotoView = z.infer<typeof PreparedItemPhotoView>;
 
 export const SetPlaceRequest = z.strictObject({
   kind: z.enum(HOME_PLACE_KINDS),
@@ -50,6 +71,8 @@ export const AddItemRequest = z.strictObject({
   make: z.string().trim().max(HOME_FILE_NAME_MAX).default(''),
   model: z.string().trim().max(HOME_FILE_NAME_MAX).default(''),
   year: z.number().int().min(1900).max(2100).nullable().default(null),
+  /** A photo already uploaded for this home with `PrepareItemPhotoRequest`. */
+  photoDocumentId: z.uuid().nullable().default(null),
 });
 export type AddItemRequest = z.infer<typeof AddItemRequest>;
 
@@ -61,6 +84,7 @@ export const HOME_PLACE_WORDS = {
   electricity_meter: 'Electricity meter',
   fuse_box: 'Fuse box',
   boiler: 'Boiler',
+  water_heater: 'Hot water cylinder or heater',
   smoke_alarms: 'Smoke alarms',
   co_alarms: 'Carbon monoxide alarms',
 } as const satisfies Record<(typeof HOME_PLACE_KINDS)[number], string>;

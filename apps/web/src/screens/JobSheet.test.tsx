@@ -79,6 +79,73 @@ describe('the job sheet', () => {
     expect(check).not.toHaveTextContent('Look at the photos');
   });
 
+  // Piece 4 of the approved landlord offer plan: the job sheet shows a handyman where things are in
+  // the home and what is in it.
+  describe("the home's file", () => {
+    const access = { getting_in: null, parking: null };
+    const itemId = '00000000-0000-4000-8000-000000000892';
+
+    it('lists where things are and what is in the home, with its photo', async () => {
+      open(
+        'contractor',
+        sheet({
+          homeFile: {
+            access,
+            places: [
+              {
+                kind: 'stopcock',
+                where: 'Behind the washing machine',
+                note: 'Turn clockwise',
+                updatedAt: '2026-12-01T09:00:00.000Z',
+              },
+            ],
+            inventory: [
+              {
+                itemId,
+                item: 'Boiler',
+                make: 'Worcester',
+                model: 'Greenstar 30i',
+                year: 2019,
+                photoUrl: 'https://files.example.invalid/boiler.png',
+              },
+            ],
+          },
+        }),
+      );
+      const card = await screen.findByLabelText('Home file');
+      expect(card).toHaveTextContent(
+        'Stopcock (water shut-off): Behind the washing machine (Turn clockwise)',
+      );
+      expect(card).toHaveTextContent('Boiler, Worcester Greenstar 30i, 2019');
+      expect(within(card).getByRole('img', { name: 'Photo of Boiler' })).toHaveAttribute(
+        'src',
+        'https://files.example.invalid/boiler.png',
+      );
+    });
+
+    it('has no Where things are heading when only the inventory is on file', async () => {
+      open(
+        'contractor',
+        sheet({
+          homeFile: {
+            access,
+            places: [],
+            inventory: [{ itemId, item: 'Oven', make: '', model: '', year: null, photoUrl: null }],
+          },
+        }),
+      );
+      const card = await screen.findByLabelText('Home file');
+      expect(card).toHaveTextContent('Oven');
+      expect(within(card).queryByText('Where things are')).not.toBeInTheDocument();
+    });
+
+    it('shows no card for a home with nothing on file', async () => {
+      open('contractor', sheet({ homeFile: { access, places: [], inventory: [] } }));
+      await screen.findByRole('heading', { level: 1, name: 'Re-grout the bathroom tiles' });
+      expect(screen.queryByLabelText('Home file')).not.toBeInTheDocument();
+    });
+  });
+
   it('shows a photo once it has an address to load from', async () => {
     const [first, second] = sheet().photos;
     open(

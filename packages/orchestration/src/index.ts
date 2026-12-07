@@ -349,7 +349,15 @@ export {
   visitReport,
 } from './home-visits';
 export { addPaper, papersOfLandlord, preparePaper } from './home-papers';
-export { addHomeItem, homeFileOf, homeFilesOfPerson, removeHomeItem, setHomePlace } from './home-file';
+export {
+  addHomeItem,
+  homeFileOf,
+  homeFilesOf,
+  prepareItemPhoto,
+  removeHomeItem,
+  setHomePlace,
+  type PhotoSigner,
+} from './home-file';
 export {
   dismissWish,
   HomeIssueRefused,

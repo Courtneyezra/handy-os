@@ -24,8 +24,6 @@ import {
 } from '@handy-os/agents';
 import {
   GATE_TAXONOMY,
-  HOME_PLACE_WORDS,
-  itemWords,
   KNOWLEDGE_BASE_SEED,
   QUOTE_GUARANTEE_MONTHS,
   outOfAreaWords,
@@ -71,7 +69,6 @@ import {
   noteBookableDates,
 } from '@handy-os/desk';
 import {
-  homeFilesOfPerson,
   instantPageFlexible,
   instantPagePriority,
   instantPageStart,
@@ -887,25 +884,6 @@ export function leadAgentFor(
                   ),
                 ]
               : [];
-          });
-        },
-        readHomeFile: async (caseId) => {
-          if (caseId !== file.id) return [];
-          return withBusiness(db, context, async (scope) => {
-            const [owner] = await scope.tx
-              .select({ partyId: schema.caseFiles.partyId })
-              .from(schema.caseFiles)
-              .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, caseId)));
-            if (!owner) return [];
-            return (await homeFilesOfPerson(scope, owner.partyId)).map(({ label, file: held }) => ({
-              label,
-              places: held.places.map((place) => ({
-                thing: HOME_PLACE_WORDS[place.kind],
-                where: place.where,
-                note: place.note,
-              })),
-              inventory: held.inventory.map(itemWords),
-            }));
           });
         },
         proposeSlots: ({ jobId, within }) =>

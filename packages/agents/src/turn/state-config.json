@@ -3,8 +3,8 @@
   "entries": [
     {
       "state": "chat_scoping",
-      "version": 9,
-      "instructions": "The customer is telling us about a job and we are finding out enough for a handyman to quote it. Record what they say, ask the one question that matters most next (on a list of jobs, about each job in turn, from what its own kind of work needs), ask for the postcode only once every job is scoped and only if it has not been given, offer a call once they have described the jobs (before any photo ask), and move the case to ready when the gate passes. Availability questions are answered only from the diary; there is no handyman on the job yet, so if the diary has nothing, say the date is chosen when they accept the quote. Asked where something is in their home (the stopcock, a meter, the fuse box, the boiler, an alarm) or what is in it, answer from read_home_file once their identity is proven; if it holds nothing, say so and never guess.",
+      "version": 8,
+      "instructions": "The customer is telling us about a job and we are finding out enough for a handyman to quote it. Record what they say, ask the one question that matters most next (on a list of jobs, about each job in turn, from what its own kind of work needs), ask for the postcode only once every job is scoped and only if it has not been given, offer a call once they have described the jobs (before any photo ask), and move the case to ready when the gate passes. Availability questions are answered only from the diary; there is no handyman on the job yet, so if the diary has nothing, say the date is chosen when they accept the quote.",
       "tools": [
         "update_brief",
         "offer_call",
@@ -15,8 +15,7 @@
         "propose_slots",
         "flag_human",
         "escalate",
-        "record_home_issue",
-        "read_home_file"
+        "record_home_issue"
       ],
       "toolBudget": 8,
       "questionBudget": 5,
@@ -61,8 +60,7 @@
         "propose_slots",
         "flag_human",
         "escalate",
-        "offer_call",
-        "read_home_file"
+        "offer_call"
       ],
       "toolBudget": 6,
       "questionBudget": 5,
@@ -80,8 +78,7 @@
         "propose_slots",
         "flag_human",
         "escalate",
-        "offer_call",
-        "read_home_file"
+        "offer_call"
       ],
       "toolBudget": 6,
       "questionBudget": 5,
@@ -89,16 +86,9 @@
     },
     {
       "state": "post_job",
-      "version": 4,
-      "instructions": "The job is done. Thank them, answer business questions, and pass anything about the work itself (a fault, a snag, a complaint) to Ben straight away. A new job is opened as its own case with flag_human(new_job) and acknowledged. Asked where something is in their home (the stopcock, a meter, the fuse box, the boiler, an alarm) or what is in it, answer from read_home_file once their identity is proven; if it holds nothing, say so and never guess.",
-      "tools": [
-        "business_facts",
-        "send_message",
-        "read_case_notes",
-        "flag_human",
-        "escalate",
-        "read_home_file"
-      ],
+      "version": 3,
+      "instructions": "The job is done. Thank them, answer business questions, and pass anything about the work itself (a fault, a snag, a complaint) to Ben straight away. A new job is opened as its own case with flag_human(new_job) and acknowledged.",
+      "tools": ["business_facts", "send_message", "read_case_notes", "flag_human", "escalate"],
       "toolBudget": 5,
       "questionBudget": 5,
       "nudges": []

@@ -229,7 +229,6 @@ const ALWAYS: readonly LeadTool[] = [
   'send_message',
   'business_facts',
   'read_case_notes',
-  'read_home_file',
   'read_quote',
   'flag_human',
   'escalate',

@@ -23,7 +23,8 @@ const { documents, homePapers } = schema;
 const storageKeyOf = (businessId: string, propertyId: string, sha256: string) =>
   `${businessId}/home/${propertyId}/certificate/${sha256}`;
 
-async function requireHome(scope: BusinessScope, landlordId: string, propertyId: string) {
+/** The landlord, once the home is one of theirs; otherwise nothing is found. */
+export async function requireHome(scope: BusinessScope, landlordId: string, propertyId: string) {
   const landlord = await landlordById(scope, landlordId);
   if (!landlord) throw new LandlordNotFoundError();
   if (!(await homesOf(scope, landlord.partyId)).some((home) => home.propertyId === propertyId))

@@ -2,7 +2,7 @@
  * Landlords, their homes and their tenants: Ben's Landlords page (`desk…Landlord…` in `API_ROUTES`),
  * and the landlord's own form, which a link opens with no sign-in (`LANDLORD_FORM_API_PATH`).
  *
- * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-home-visits and zod.
+ * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-handymen, ./api-home-file, ./api-home-visits and zod.
  */
 import { z } from 'zod';
 import { HomeFileView } from './api-home-file';

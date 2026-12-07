@@ -3,7 +3,7 @@
  * there before. Read from the record on every pass, so a tenant added or moved out since the last
  * one is seen at once.
  */
-import type { Actor } from '@handy-os/contracts';
+import { HOME_PLACE_KINDS, HOME_PLACE_WORDS, itemWords, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { addressLine, liveTenanciesOf, repairsAtHomes, type LiveTenancy } from '@handy-os/identity';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
@@ -24,6 +24,45 @@ export const TENANT_HOME_FIELD = 'tenancy.home';
 const proven = (file: CaseFile, party: Party) =>
   party.channels.some((c) => PROVING_CHANNELS.has(c.kind) && !!c.lastInboundAt) ||
   file.turns.some((t) => t.channel === 'call' && t.direction === 'inbound');
+
+/**
+ * What the home's file holds, read as words. The home file is the landlord's and Ben's to write
+ * (@handy-os/orchestration `homeFilesOf` reads it for their pages); the desk reads it here because
+ * it already knows this person rents the home, which is what lets it say where the stopcock is.
+ * Words erased under a request are left out.
+ */
+async function homeFileOf(scope: BusinessScope, propertyId: string): Promise<TenantHome['file']> {
+  const { homeItems, homePlaces } = schema;
+  const places = await scope.tx
+    .select()
+    .from(homePlaces)
+    .where(
+      and(
+        eq(homePlaces.businessId, scope.businessId),
+        eq(homePlaces.propertyId, propertyId),
+        isNull(homePlaces.redactedAt),
+      ),
+    );
+  const items = await scope.tx
+    .select()
+    .from(homeItems)
+    .where(
+      and(
+        eq(homeItems.businessId, scope.businessId),
+        eq(homeItems.propertyId, propertyId),
+        isNull(homeItems.removedAt),
+        isNull(homeItems.redactedAt),
+      ),
+    )
+    .orderBy(asc(homeItems.createdAt), asc(homeItems.id));
+  if (!places.length && !items.length) return undefined;
+  return {
+    places: places
+      .toSorted((a, b) => HOME_PLACE_KINDS.indexOf(a.kind) - HOME_PLACE_KINDS.indexOf(b.kind))
+      .map((place) => ({ thing: HOME_PLACE_WORDS[place.kind], where: place.location, note: place.note })),
+    inventory: items.map(itemWords),
+  };
+}
 
 async function homeOf(
   scope: BusinessScope,
@@ -57,6 +96,7 @@ async function homeOf(
     )
     .orderBy(desc(homeIssues.createdAt), asc(homeIssues.id))
     .limit(PAST_REPAIRS_MAX);
+  const file = await homeFileOf(scope, tenancy.propertyId);
   return {
     propertyId: tenancy.propertyId,
     address: addressLine(tenancy.address, tenancy.postcode),
@@ -67,6 +107,7 @@ async function homeOf(
       reportedAt: repair.reportedAt.toISOString(),
       open: repair.open,
     })),
+    ...(file ? { file } : {}),
   };
 }
 

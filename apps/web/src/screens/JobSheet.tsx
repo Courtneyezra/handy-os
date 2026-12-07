@@ -7,18 +7,13 @@
  * who has only been offered the job, whose job is not booked yet, or whose job is finished, is sent
  * no address, so there is none here to show.
  */
-import {
-  HOME_PLACE_WORDS,
-  itemWords,
-  type JobSheet as Sheet,
-  type OfferTrail,
-  type RefundReason,
-} from '@handy-os/contracts';
+import { type JobSheet as Sheet, type OfferTrail, type RefundReason } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, Card, Chip, Photos } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { HomeFileRead, homeFileEmpty } from '../landlord/HomeFileRead';
 import { useNow } from '../lib/clock';
 import {
   minutesLabel,
@@ -207,36 +202,12 @@ function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
   );
 }
 
-/** Where things are in the home and what is in it, for whoever is standing in it. */
+/** Where things are in the home and what is in it, for whoever is standing in it. The Address card already says how to get in. */
 function HomeFile({ file }: { file: NonNullable<Sheet['homeFile']> }) {
-  if (!file.places.length && !file.inventory.length) return null;
+  if (homeFileEmpty(file, false)) return null;
   return (
     <Card>
-      <div className="hs-stack" aria-label="Home file">
-        <p>
-          <b>Where things are</b>
-        </p>
-        <ul>
-          {file.places.map((place) => (
-            <li key={place.kind}>
-              {HOME_PLACE_WORDS[place.kind]}: {place.where}
-              {place.note ? ` (${place.note})` : ''}
-            </li>
-          ))}
-        </ul>
-        {file.inventory.length > 0 && (
-          <>
-            <p>
-              <b>In the home</b>
-            </p>
-            <ul>
-              {file.inventory.map((each) => (
-                <li key={each.itemId}>{itemWords(each)}</li>
-              ))}
-            </ul>
-          </>
-        )}
-      </div>
+      <HomeFileRead file={file} withAccess={false} />
     </Card>
   );
 }

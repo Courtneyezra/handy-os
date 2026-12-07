@@ -22,7 +22,8 @@ import {
   repairsAtHomes,
   type HomeRepair,
 } from '@handy-os/identity';
-import { homeFileOf, papersOfLandlord } from '@handy-os/orchestration';
+import { homeFilesOf, papersOfLandlord, type ObjectStore } from '@handy-os/orchestration';
+import { photoSigner } from '../object-url';
 import { unansweredLandlordSince } from '@handy-os/quoting';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { deskHomeVisits, landlordOpenVisit } from './home-visits';
@@ -145,6 +146,8 @@ export async function deskLandlord(
   scope: BusinessScope,
   landlordId: string,
   now: Date,
+  store: ObjectStore,
+  requestUrl: string,
 ): Promise<LandlordView | null> {
   const landlord = await landlordById(scope, landlordId);
   if (!landlord) return null;
@@ -173,11 +176,13 @@ export async function deskLandlord(
   const login = (await loginStates(scope, [landlord.partyId], now)).get(landlord.partyId);
   const papers = await papersOfLandlord(scope, landlord.id);
   const visits = new Map<string, DeskHomeVisits>();
-  const files = new Map<string, Awaited<ReturnType<typeof homeFileOf>>>();
-  for (const home of homes) {
+  for (const home of homes)
     visits.set(home.propertyId, await deskHomeVisits(scope, landlord.id, home.propertyId, now));
-    files.set(home.propertyId, await homeFileOf(scope, home.propertyId));
-  }
+  const files = await homeFilesOf(
+    scope,
+    homes.map((home) => home.propertyId),
+    photoSigner(store, requestUrl),
+  );
   return {
     ...row,
     mobile: phones.get(landlord.partyId) ?? null,

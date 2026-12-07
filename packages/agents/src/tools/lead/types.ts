@@ -365,13 +365,6 @@ export interface QuoteDelivery {
 }
 
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
-/** One place on a home's file, in words the desk may say. */
-export interface HomeFilePlace {
-  thing: string;
-  where: string;
-  note: string;
-}
-
 export interface LeadPorts {
   /** Desk validates the existing extraction before any writer round. No extra inference. */
   readPresentation?(input: {
@@ -447,13 +440,6 @@ export interface LeadPorts {
   readQuote?(ref: string): Promise<QuoteSummary | null>;
   /** The notes on the case a person wrote for the desk, contact details removed. */
   readCaseNotes?(caseId: string): Promise<string[]>;
-  /**
-   * What is on file about the homes the customer rents or manages: where things are and what is
-   * there. `label` names a home only when there is more than one, and is never a full address.
-   */
-  readHomeFile?(
-    caseId: string,
-  ): Promise<{ label: string | null; places: HomeFilePlace[]; inventory: string[] }[]>;
   /**
    * The business's handymen and who, if anyone, accepted this case's job: read only by the guard on
    * the reply (`unacceptedHandymanNamed`, @handy-os/desk), never shown to the model (ruling 276).

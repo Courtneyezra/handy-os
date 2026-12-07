@@ -2445,6 +2445,9 @@ export const EVENT_REGISTRY = {
   'property.redacted': { subject: 'properties', version: 1, payload: redaction },
   /** The name a tenant was added under was removed under erasure. */
   'tenancy.redacted': { subject: 'tenancies', version: 1, payload: redaction },
+  /** The words of a home's file (where things are, and what is in it) were removed under erasure. */
+  'home_place.redacted': { subject: 'home_places', version: 1, payload: redaction },
+  'home_item.redacted': { subject: 'home_items', version: 1, payload: redaction },
   'landlord_note.redacted': { subject: 'landlord_notes', version: 1, payload: redaction },
   /** The handyman's words about a room or check were removed under erasure. */
   'home_visit_check.redacted': { subject: 'home_visit_checks', version: 1, payload: redaction },

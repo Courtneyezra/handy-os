@@ -77,6 +77,7 @@ const view: MyLandlordView = {
       ],
       yearPence: 4300,
       file: {
+        access: { getting_in: null, parking: null },
         places: [
           {
             kind: 'stopcock',
@@ -86,7 +87,14 @@ const view: MyLandlordView = {
           },
         ],
         inventory: [
-          { itemId: id(967), item: 'Boiler', make: 'Worcester', model: 'Greenstar 30i', year: 2019 },
+          {
+            itemId: id(967),
+            item: 'Boiler',
+            make: 'Worcester',
+            model: 'Greenstar 30i',
+            year: 2019,
+            photoUrl: null,
+          },
         ],
       },
     },
@@ -97,7 +105,7 @@ const view: MyLandlordView = {
       openRepairs: 0,
       papers: [],
       yearPence: 0,
-      file: { places: [], inventory: [] },
+      file: { access: { getting_in: null, parking: null }, places: [], inventory: [] },
     },
   ],
   visits: [],
@@ -271,7 +279,7 @@ describe('a signed-in landlord’s homes', () => {
       openRepairs: 0,
       papers: [],
       yearPence: 0,
-      file: { places: [], inventory: [] },
+      file: { access: { getting_in: null, parking: null }, places: [], inventory: [] },
     };
     const answers = {
       ...base,
@@ -311,7 +319,7 @@ describe('a signed-in landlord’s homes', () => {
       expect(calls.filter((call) => call.method === 'POST')).toEqual([
         expect.objectContaining({
           path: `/v1/landlord/homes/${HOME}/places`,
-          body: { kind: 'fuse_box', where: 'Hall cupboard' },
+          body: { kind: 'fuse_box', where: 'Hall cupboard', note: '' },
         }),
       ]),
     );
@@ -336,11 +344,44 @@ describe('a signed-in landlord’s homes', () => {
       ).toEqual([
         {
           path: `/v1/landlord/homes/${HOME}/items`,
-          body: { item: 'Oven', make: 'Bosch', model: '', year: 2021 },
+          body: { item: 'Oven', make: 'Bosch', model: '', year: 2021, photoDocumentId: null },
         },
         { path: `/v1/landlord/homes/${HOME}/items/${id(967)}/remove`, body: {} },
       ]),
     );
+  });
+
+  it('keeps a place’s note when its words are saved again, and shows the home’s access notes', async () => {
+    const withNote = {
+      ...base,
+      ...answer('myHomeSetPlace', { ok: true }),
+    };
+    const { calls } = renderApp({ answers: withNote, at: `/my-homes/homes/${HOME}` });
+    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const noteBox = within(file).getByLabelText('Note on stopcock (water shut-off)');
+    await userEvent.type(noteBox, 'Key on the hook');
+    await userEvent.click(within(file).getByRole('button', { name: 'Save Stopcock (water shut-off)' }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === 'POST')).toEqual([
+        expect.objectContaining({
+          path: `/v1/landlord/homes/${HOME}/places`,
+          body: { kind: 'stopcock', where: 'Under the kitchen sink', note: 'Key on the hook' },
+        }),
+      ]),
+    );
+  });
+
+  it('keeps what was typed for an item when it could not be saved', async () => {
+    const failing = {
+      ...base,
+      [`POST /v1/landlord/homes/${HOME}/items`]: refusal(500, 'unavailable'),
+    };
+    renderApp({ answers: failing, at: `/my-homes/homes/${HOME}` });
+    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    await userEvent.type(within(file).getByLabelText('Item'), 'Oven');
+    await userEvent.click(within(file).getByRole('button', { name: 'Add to inventory' }));
+    expect(await within(file).findByRole('alert')).toHaveTextContent('That was not saved');
+    expect(within(file).getByLabelText('Item')).toHaveValue('Oven');
   });
 
   it('downloads the repair costs as a file a spreadsheet reads as text', async () => {

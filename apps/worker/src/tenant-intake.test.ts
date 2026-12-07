@@ -19,6 +19,7 @@ import {
 } from '@handy-os/db/testing';
 import { openCaseFileOf } from '@handy-os/desk';
 import { addHome, addLandlord, endTenancy, partyForTypedPhone } from '@handy-os/identity';
+import { addHomeItem, setHomePlace } from '@handy-os/orchestration';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -108,7 +109,7 @@ async function aTenantAt(address: string, phone: string) {
       address,
       tenants: [{ name: 'Sam Example', phone }],
     });
-    return { propertyId, landlordPartyId: landlord.partyId };
+    return { propertyId, landlordId: landlord.landlordId, landlordPartyId: landlord.partyId };
   });
   const earlier = await addTestJob(t.db, business, {
     customerPartyId: home.landlordPartyId,
@@ -133,6 +134,25 @@ async function aTenantAt(address: string, phone: string) {
     partyForTypedPhone(scope, { ...writing, name: 'Sam Example', phone }),
   );
   return { ...home, partyId };
+}
+
+/** Put one thing on a home's file, as its landlord would. */
+async function onFile(
+  home: { propertyId: string; landlordId: string },
+  what: { kind?: 'stopcock' | 'fuse_box'; where?: string; item?: string; make?: string },
+) {
+  await withBusiness(t.db, business, async (scope) => {
+    const base = { landlordId: home.landlordId, propertyId: home.propertyId, by };
+    if (what.kind)
+      await setHomePlace(scope, { ...base, kind: what.kind, where: what.where!, note: '' }, now());
+    if (what.item)
+      await addHomeItem(
+        scope,
+        { ...base, item: what.item, make: what.make ?? '', model: '', year: null, photoDocumentId: null },
+        now(),
+      );
+  });
+  clock += 60_000;
 }
 
 describe('a tenant at the desk', () => {
@@ -176,5 +196,62 @@ describe('a tenant at the desk', () => {
     expect(turn.file.parties[0]!.role).toBe('new_person');
     expect(turn.file.homes).toBeUndefined();
     expect(turn.shown).not.toContain('their home:');
+  });
+
+  // Piece 4 of the approved landlord offer plan: the desk answers a tenant's "where is the stopcock"
+  // from their own home's file, and in a leak says where to turn the water off.
+  it("is told where their own home's stopcock is, and what is in it, and nothing else", async () => {
+    const phone = '+447700900903';
+    const home = await aTenantAt('18 Test Road, Beeston, NG9 2AB', phone);
+    await onFile(home, { kind: 'stopcock', where: 'Behind the washing machine' });
+    await onFile(home, { item: 'Boiler', make: 'Worcester' });
+    const neighbour = await aTenantAt('20 Test Road, Beeston, NG9 2AB', '+447700900913');
+    await onFile(neighbour, { kind: 'fuse_box', where: 'In the neighbour garage' });
+
+    const turn = await writesIn(phone, 'The tap under the sink keeps dripping, where is my stopcock?');
+
+    expect(turn.file.homes?.[0]?.file?.places).toEqual([
+      { thing: 'Stopcock (water shut-off)', where: 'Behind the washing machine', note: '' },
+    ]);
+    expect(turn.shown).toContain('Behind the washing machine');
+    expect(turn.shown).toContain('their stopcock is \\"Behind the washing machine\\"');
+    expect(turn.shown).toContain('Boiler, Worcester');
+    expect(turn.shown).not.toContain('neighbour garage');
+  });
+
+  it('is not told a stopcock the file does not hold', async () => {
+    const phone = '+447700900904';
+    const home = await aTenantAt('22 Test Road, Beeston, NG9 2AB', phone);
+    await onFile(home, { kind: 'fuse_box', where: 'Under the stairs' });
+
+    const turn = await writesIn(phone, 'The tap in the bathroom is leaking');
+
+    expect(turn.shown).toContain('Fuse box: \\"Under the stairs\\"');
+    expect(turn.shown).not.toContain('their stopcock is');
+  });
+
+  it('who has moved out is no longer told what is on the home file', async () => {
+    const phone = '+447700900905';
+    const home = await aTenantAt('24 Test Road, Beeston, NG9 2AB', phone);
+    await onFile(home, { kind: 'stopcock', where: 'In the airing cupboard' });
+    expect((await writesIn(phone, 'The gate is stuck')).shown).toContain('In the airing cupboard');
+    await withBusiness(t.db, business, async (scope) => {
+      const [tenancy] = await scope.tx
+        .select({ id: schema.tenancies.id })
+        .from(schema.tenancies)
+        .where(
+          and(
+            eq(schema.tenancies.businessId, scope.businessId),
+            eq(schema.tenancies.tenantPartyId, home.partyId),
+          ),
+        );
+      await endTenancy(scope, { tenancyId: tenancy!.id, by });
+    });
+    clock += 60_000;
+
+    const turn = await writesIn(phone, 'Where was the stopcock again?');
+
+    expect(turn.file.homes).toBeUndefined();
+    expect(turn.shown).not.toContain('In the airing cupboard');
   });
 });

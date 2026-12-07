@@ -149,10 +149,21 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
             Where things are, so a handyman, a tenant or Handy can find them quickly.
           </p>
           <Card className="hs-mine-card">
+            {(home.file.access.getting_in || home.file.access.parking) && (
+              <ul>
+                {home.file.access.getting_in && <li>Getting in: {home.file.access.getting_in}</li>}
+                {home.file.access.parking && <li>Parking: {home.file.access.parking}</li>}
+              </ul>
+            )}
             <HomeFileEditor
               file={home.file}
               params={{ propertyId }}
-              routes={{ place: 'myHomeSetPlace', add: 'myHomeAddItem', remove: 'myHomeRemoveItem' }}
+              routes={{
+                place: 'myHomeSetPlace',
+                add: 'myHomeAddItem',
+                remove: 'myHomeRemoveItem',
+                photo: 'myHomePrepareItemPhoto',
+              }}
               changes={['myLandlord']}
             />
           </Card>

@@ -16,6 +16,7 @@ import {
 import { HomeVisitNotFoundError, HomeVisitRefused } from '@handy-os/scheduling';
 import type { Env, Hono } from 'hono';
 import {
+  askItemPhoto,
   askPaper,
   bookOwnVisit,
   filePaper,
@@ -192,17 +193,31 @@ export function mountLandlordPage<E extends Env & { Variables: { principal: Prin
     change: (ask: Ask) => Parameters<typeof writeHomeFile>[4],
   ) => {
     return async (ask: Ask) =>
-      writeHomeFile(db, ask.principal, await landlordOf(ask), ask.params.propertyId!, change(ask), deps);
+      writeHomeFile(
+        db,
+        ask.principal,
+        await landlordOf(ask),
+        ask.params.propertyId!,
+        change(ask),
+        deps,
+        store,
+      );
   };
   const ownLandlord = async ({ principal }: Ask) => (await ownRecord(principal)).landlordId;
   const deskLandlord = async ({ params }: Ask) => params.landlordId!;
   post(
     'myHomeSetPlace',
-    homeFile(ownLandlord, ({ body }) => ({ kind: 'place', request: body as never })),
+    homeFile(ownLandlord, ({ body }) => ({
+      kind: 'place',
+      request: LANDLORD_PAGE_ROUTES.myHomeSetPlace.body.parse(body),
+    })),
   );
   post(
     'myHomeAddItem',
-    homeFile(ownLandlord, ({ body }) => ({ kind: 'add', request: body as never })),
+    homeFile(ownLandlord, ({ body }) => ({
+      kind: 'add',
+      request: LANDLORD_PAGE_ROUTES.myHomeAddItem.body.parse(body),
+    })),
   );
   post(
     'myHomeRemoveItem',
@@ -210,14 +225,42 @@ export function mountLandlordPage<E extends Env & { Variables: { principal: Prin
   );
   post(
     'deskHomeSetPlace',
-    homeFile(deskLandlord, ({ body }) => ({ kind: 'place', request: body as never })),
+    homeFile(deskLandlord, ({ body }) => ({
+      kind: 'place',
+      request: LANDLORD_PAGE_ROUTES.deskHomeSetPlace.body.parse(body),
+    })),
   );
   post(
     'deskHomeAddItem',
-    homeFile(deskLandlord, ({ body }) => ({ kind: 'add', request: body as never })),
+    homeFile(deskLandlord, ({ body }) => ({
+      kind: 'add',
+      request: LANDLORD_PAGE_ROUTES.deskHomeAddItem.body.parse(body),
+    })),
   );
   post(
     'deskHomeRemoveItem',
     homeFile(deskLandlord, ({ params }) => ({ kind: 'remove', itemId: params.itemId! })),
   );
+  post('myHomePrepareItemPhoto', async (ask) => {
+    const asked = await askItemPhoto(
+      db,
+      ask.principal,
+      await ownLandlord(ask),
+      ask.params.propertyId!,
+      LANDLORD_PAGE_ROUTES.myHomePrepareItemPhoto.body.parse(ask.body),
+      store,
+    );
+    return { ...asked, url: absoluteObjectUrl(ask.url, asked.url) };
+  });
+  post('deskHomePrepareItemPhoto', async (ask) => {
+    const asked = await askItemPhoto(
+      db,
+      ask.principal,
+      ask.params.landlordId!,
+      ask.params.propertyId!,
+      LANDLORD_PAGE_ROUTES.deskHomePrepareItemPhoto.body.parse(ask.body),
+      store,
+    );
+    return { ...asked, url: absoluteObjectUrl(ask.url, asked.url) };
+  });
 }

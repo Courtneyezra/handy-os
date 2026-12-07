@@ -36,7 +36,7 @@ import {
 } from '@handy-os/quoting';
 import { extraVisitsOfJob } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
-import { absoluteObjectUrl } from '../object-url';
+import { absoluteObjectUrl, photoSigner } from '../object-url';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
 
@@ -265,7 +265,13 @@ export async function jobSheet(
       : null,
     lead: lead && viewer !== 'offered' ? { ...lead, assignedAt: lead.assignedAt.toISOString() } : null,
     ...(showDoor && progressRow?.propertyId
-      ? { homeFile: await homeFileOf(scope, progressRow.propertyId) }
+      ? {
+          homeFile: await homeFileOf(
+            scope,
+            progressRow.propertyId,
+            store && requestUrl ? photoSigner(store, requestUrl) : undefined,
+          ),
+        }
       : {}),
     ...(toPutRight ? { putRight: { words: toPutRight } } : {}),
     ...(checkFirst ? { checkFirst } : {}),

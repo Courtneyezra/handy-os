@@ -687,6 +687,18 @@ below names the test or journey that proves it.
   message, so a day they name ("Tuesday next week") can be recorded. Proved by
   [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts).
 
+- **What a tenant is told from their home's file.** A tenant the desk has matched to a live tenancy
+  on their own number (`noteTenantHome`, `@handy-os/desk`) is shown the words of that home's file in
+  the case lines (`homeFileFacts`): where the stopcock, meters, fuse box, boiler, hot water heater
+  and alarms are, with each note, and the inventory. It is the home's own file and no other, so a
+  tenant who has moved out, or whose number is not proven, is shown none. Where a thing is not on file
+  the agent says so and never guesses. There is no tool for it: a lead tool for it would be a tenth in
+  the scoping request, which is at the provider's grammar limit. In a leak the desk does not treat
+  as an emergency, with a stopcock on file, the agent names it. An emergency's fixed safety line goes
+  with no model call and still says "usually under the kitchen sink", because it must go unchanged;
+  naming the home's own stopcock there is not built. Proved by
+  [`tenant-intake.test.ts`](../../apps/worker/src/tenant-intake.test.ts).
+
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
   quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and

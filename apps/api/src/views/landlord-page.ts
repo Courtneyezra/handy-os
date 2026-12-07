@@ -25,7 +25,7 @@ import { keptFromLandlord } from '@handy-os/domain';
 import { addressLine, homesOf, phonesOfParties, repairLandlordStands } from '@handy-os/identity';
 import { invoicePdfTokenOfJob } from '@handy-os/money';
 import {
-  homeFileOf,
+  homeFilesOf,
   homeIssuesOf,
   papersOfLandlord,
   signDocumentRead,
@@ -34,7 +34,7 @@ import {
 import { findQuoteLinkForJob, lastSentQuote, quoteLinkStandingOf } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, asc, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
-import { absoluteObjectUrl } from '../object-url';
+import { absoluteObjectUrl, photoSigner } from '../object-url';
 import { landlordOpenVisit } from './home-visits';
 import { customerMediaOfJob } from './media';
 
@@ -444,7 +444,7 @@ export async function myLandlord(
   const costs = await costsOf(scope, held);
   const papers = await currentPapers(scope, held, store, requestUrl, now);
   const thisYear = ukDay(now).slice(0, 4);
-  // One query at a time on a transaction, so each home's file is read in turn.
+  const files = await homeFilesOf(scope, [...held.addresses.keys()], photoSigner(store, requestUrl));
   const homes: MyHome[] = [];
   for (const [propertyId, address] of held.addresses)
     homes.push({
@@ -462,7 +462,7 @@ export async function myLandlord(
       yearPence: costs
         .filter((cost) => cost.propertyId === propertyId && cost.paidOn.startsWith(thisYear))
         .reduce((sum, cost) => sum + cost.amountPence, 0),
-      file: await homeFileOf(scope, propertyId),
+      file: files.get(propertyId)!,
     });
   const [business] = await scope.tx
     .select({ name: businesses.tradingName })

@@ -214,4 +214,76 @@ describe('erasing from a let home', () => {
       [],
     );
   });
+
+  // Piece 4 of the approved landlord offer plan: "erasure and retention cover" the home file.
+  it('takes the words off an erased landlord’s home file and keeps the rows, and leaves another landlord’s file alone', async () => {
+    const home = await aLetHome(5);
+    const other = await aLetHome(6);
+    // Written as the landlord's page writes them: the row and its event in one transaction.
+    await withBusiness(t.db, business, async (scope) => {
+      for (const each of [home, other]) {
+        const placeId = randomUUID();
+        await scope.tx.insert(schema.homePlaces).values({
+          id: placeId,
+          businessId: scope.businessId,
+          landlordId: each.landlordId,
+          propertyId: each.propertyId,
+          kind: 'stopcock',
+          location: `Behind the larder door of ${each.landlordId}`,
+          note: 'Key on the hook',
+          updatedBy: writing.by,
+        });
+        await appendEvent(scope, {
+          type: 'home_place.set',
+          actor: writing.by,
+          subjectId: placeId,
+          payload: { propertyId: each.propertyId, kind: 'stopcock' },
+          idempotencyKey: `test:place:${placeId}`,
+        });
+        const itemId = randomUUID();
+        await scope.tx.insert(schema.homeItems).values({
+          id: itemId,
+          businessId: scope.businessId,
+          landlordId: each.landlordId,
+          propertyId: each.propertyId,
+          item: 'Boiler',
+          make: 'Vaillant',
+          model: 'ecoTEC',
+          year: 2018,
+          addedBy: writing.by,
+        });
+        await appendEvent(scope, {
+          type: 'home_item.added',
+          actor: writing.by,
+          subjectId: itemId,
+          payload: { propertyId: each.propertyId },
+          idempotencyKey: `test:item:${itemId}`,
+        });
+      }
+    });
+
+    expect(await erase(home.partyId)).toMatchObject({
+      outcome: 'erased',
+      redacted: { home_places: 1, home_items: 1 },
+    });
+
+    const [place] = await rows<{ location: string; note: string; redacted_at: Date | null }>(
+      'select location, note, redacted_at from home_places where landlord_id = $1',
+      home.landlordId,
+    );
+    expect(place!.location).not.toContain('larder');
+    expect(place!.note).toBe('');
+    expect(place!.redacted_at).not.toBeNull();
+    const [item] = await rows<{ item: string; make: string; model: string }>(
+      'select item, make, model from home_items where landlord_id = $1',
+      home.landlordId,
+    );
+    expect([item!.make, item!.model]).toEqual(['', '']);
+    expect(item!.item).not.toBe('Boiler');
+    const [kept] = await rows<{ location: string; make: string }>(
+      'select p.location, i.make from home_places p join home_items i on i.landlord_id = p.landlord_id where p.landlord_id = $1',
+      other.landlordId,
+    );
+    expect(kept).toEqual({ location: `Behind the larder door of ${other.landlordId}`, make: 'Vaillant' });
+  });
 });

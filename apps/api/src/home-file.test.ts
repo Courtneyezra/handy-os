@@ -1,12 +1,13 @@
 /**
  * A home's file (piece 4 of the approved landlord offer plan): where the stopcock, meters, fuse box,
  * boiler and alarms are, and an inventory, written by the landlord and by Ben and read on the
- * landlord's page, Ben's page, the job sheet and by the desk. The checks are that nobody writes to
- * another landlord's home, that a handyman sees the file only once the job is his to do, and that
- * the desk answers a tenant from their own home's file and from nobody else's. The real routes and
- * an embedded Postgres; everyone here is invented, on Ofcom's drama numbers.
+ * landlord's page, Ben's page and the job sheet. The checks are that nobody writes to another
+ * landlord's home, that a handyman sees the file only once the job is his to do, that an item's photo
+ * can be added and read only at its own home, and that a place's note is kept. What the desk tells a
+ * tenant from the file is checked in the worker (apps/worker/src/tenant-intake.test.ts). The real
+ * routes and an embedded Postgres; everyone here is invented, on Ofcom's drama numbers.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { API_ROUTES, BUSINESS_HEADER, systemActor, type ApiResponse } from '@handy-os/contracts';
@@ -213,7 +214,7 @@ afterAll(async () => {
   vi.useRealTimers();
 });
 
-/** A repair paid for: it stays the landlord's when its tenant leaves. */
+/** A repair paid for: the job is scheduled, which is when a handyman may see the home's file. */
 const booked = (id: string) =>
   scoped(async (scope) => {
     await scope.tx
@@ -352,16 +353,88 @@ describe("the landlord writing their home's file", () => {
     expect(theirs).toEqual([]);
   });
 
-  it('is not writable by a handyman or a stranger', async () => {
-    for (const login of ['handyman', 'ben'] as const)
-      expect(
-        (
-          await call(login, 'POST', path('myHomeSetPlace', { propertyId: priya.elm }), {
-            kind: 'boiler',
-            where: 'Loft',
-          })
-        ).status,
-      ).toBe(403);
+  it('is not writable by a handyman, by Ben on the landlord route, or by a login with no one behind it', async () => {
+    const write = (login: Login) =>
+      call(login, 'POST', path('myHomeSetPlace', { propertyId: priya.elm }), {
+        kind: 'boiler',
+        where: 'Loft',
+      });
+    expect((await write('handyman')).status).toBe(403);
+    expect((await write('ben')).status).toBe(403);
+    expect((await write('stranger')).status).toBe(401);
+  });
+});
+
+describe('a place note, a water heater, the access notes and an item photo', () => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  async function photoFor(propertyId: string, as: Login = 'priya') {
+    const params = { propertyId };
+    const asked = await call(as, 'POST', path('myHomePrepareItemPhoto', params), {
+      contentType: 'image/png',
+      byteLength: png.length,
+      sha256: createHash('sha256').update(png).digest('hex'),
+    });
+    if (asked.status !== 200) return { status: asked.status };
+    const granted = (await asked.json()) as ApiResponse<'myHomePrepareItemPhoto'>;
+    const put = await app.request(granted.url, { method: 'PUT', headers: granted.headers, body: png });
+    expect(put.ok).toBe(true);
+    return { status: 200, documentId: granted.documentId };
+  }
+
+  it('keeps the note written with a place and lists a water heater', async () => {
+    await ok(
+      mine(priya.elm, 'myHomeSetPlace', {
+        kind: 'water_heater',
+        where: 'Airing cupboard',
+        note: 'Switch on the left',
+      }),
+    );
+    expect((await fileOf(priya.elm)).places.find((place) => place.kind === 'water_heater')).toMatchObject({
+      where: 'Airing cupboard',
+      note: 'Switch on the left',
+    });
+  });
+
+  it("shows the home's own access and parking notes in its file", async () => {
+    await scoped(async (scope) => {
+      await scope.tx
+        .update(schema.properties)
+        .set({ accessNotes: 'Key safe by the gate', parkingNotes: 'Bay 3' })
+        .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, priya.ash)));
+      await appendEvent(scope, {
+        type: 'property.address_recorded',
+        actor: BY,
+        subjectId: priya.ash,
+        payload: {},
+        idempotencyKey: `home-file:access:${priya.ash}`,
+      });
+    });
+    expect((await fileOf(priya.ash)).access).toEqual({
+      getting_in: 'Key safe by the gate',
+      parking: 'Bay 3',
+    });
+  });
+
+  it("adds an item with a photo that opens, and refuses another home's photo", async () => {
+    const granted = await photoFor(priya.elm);
+    await ok(
+      mine(priya.elm, 'myHomeAddItem', {
+        item: 'Fuse board',
+        photoDocumentId: granted.documentId,
+      }),
+    );
+    const item = (await fileOf(priya.elm)).inventory.find((each) => each.item === 'Fuse board')!;
+    const shown = await app.request(item.photoUrl!);
+    expect(shown.status).toBe(200);
+    expect(Buffer.from(await shown.arrayBuffer())).toEqual(png);
+    expect(
+      (await mine(priya.ash, 'myHomeAddItem', { item: 'Fuse board', photoDocumentId: granted.documentId }))
+        .status,
+    ).toBe(404);
+  });
+
+  it("does not sign a photo for another landlord's home", async () => {
+    expect((await photoFor(robin.home)).status).toBe(404);
   });
 });
 
@@ -377,8 +450,13 @@ describe("Ben's desk and the job sheet", () => {
       call('ben', 'GET', path('deskLandlord', { landlordId: priya.landlordId })),
     );
     const home = view.homes.find((each) => each.propertyId === priya.elm)!;
-    expect(home.file.places.map((place) => place.kind)).toEqual(['stopcock', 'gas_meter', 'fuse_box']);
-    expect(home.file.inventory.map((each) => each.item)).toEqual(['Boiler']);
+    expect(home.file.places.map((place) => place.kind)).toEqual([
+      'stopcock',
+      'gas_meter',
+      'fuse_box',
+      'water_heater',
+    ]);
+    expect(home.file.inventory.map((each) => each.item)).toEqual(['Boiler', 'Fuse board']);
   });
 
   it('shows the handyman the file only once the job is booked for him, and Ben always', async () => {
@@ -389,7 +467,7 @@ describe("Ben's desk and the job sheet", () => {
     await booked(jobId);
     const seen = (await sheet('handyman')).homeFile;
     expect(seen?.places.find((place) => place.kind === 'stopcock')?.where).toBe('Behind the washing machine');
-    expect(seen?.inventory.map((each) => each.item)).toEqual(['Boiler']);
+    expect(seen?.inventory.map((each) => each.item)).toEqual(['Boiler', 'Fuse board']);
   });
 
   it("gives a job at a home with no file an empty one, not another home's", async () => {
@@ -398,6 +476,6 @@ describe("Ben's desk and the job sheet", () => {
     const sheet = await ok<ApiResponse<'jobSheet'>>(
       call('handyman', 'GET', path('jobSheet', { jobId: robinsJobId })),
     );
-    expect(sheet.homeFile).toEqual({ places: [], inventory: [] });
+    expect(sheet.homeFile).toMatchObject({ places: [], inventory: [] });
   });
 });

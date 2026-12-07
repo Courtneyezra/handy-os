@@ -310,6 +310,7 @@ export const HOME_PLACE_KINDS = [
   'electricity_meter',
   'fuse_box',
   'boiler',
+  'water_heater',
   'smoke_alarms',
   'co_alarms',
 ] as const;

@@ -908,6 +908,8 @@ export interface TenantHome {
   repairs: { title: string; reportedAt: string; open: boolean }[];
   /** What this tenant has put right themselves at the home, newest first, that has not come back. */
   sorted?: { issueId: string; title: string }[];
+  /** What the home's file says is where, and what is in it, in words the desk may say. Absent when empty. */
+  file?: { places: { thing: string; where: string; note: string }[]; inventory: string[] };
 }
 
 export interface CaseFile {
