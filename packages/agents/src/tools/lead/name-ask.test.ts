@@ -72,6 +72,12 @@ describe('the name ask', () => {
     'Can I take your first name?',
     'May we take your name?',
     "What's your name?",
+    'Who should we make the quote out to?',
+    'Who should I make it out to?',
+    'Who should we address the quote to?',
+    'Who is the quote for?',
+    'What name is it under?',
+    'Who is this?',
   ])('recognises the name ask %s', (words) => {
     expect(RE_NAME_ASK.test(words)).toBe(true);
   });
@@ -81,6 +87,8 @@ describe('the name ask', () => {
       'What name is on the tap?',
       "What's the postcode for the job?",
       'Which taps need replacing?',
+      'Who is this for, yourself or a tenant?',
+      'Who is the tap for, yourself or a tenant?',
     ])
       expect(RE_NAME_ASK.test(words)).toBe(false);
   });
@@ -193,6 +201,32 @@ describe('saving the name as typed', () => {
     expect((await run).refused).toBeUndefined();
     expect(ctx.effects).toContainEqual({ kind: 'customer_name', name: 'Karen Doyle' });
     expect(ctx.leadCase.customerName).toBe('Karen Doyle');
+  });
+
+  it('refuses a name the cited message does not contain, so an echoed case name cannot overwrite a typed one', async () => {
+    const { ctx, run } = named('Sarah Jones', 2);
+    expect((await run).refused).toMatch(/must contain the name/);
+    expect(ctx.effects.some((e) => e.kind === 'customer_name')).toBe(false);
+  });
+
+  it('records no change when the name is the one already on the case', async () => {
+    const c = leadCase({
+      thread: thread(['customer', 'Door catches'], ['customer', 'It is Karen Doyle']),
+      customerName: 'Karen Doyle',
+    });
+    const ctx = toolContext(c);
+    const result = await runLeadTool(
+      'update_brief',
+      {
+        category: null,
+        fields: [],
+        customer_name: { value: 'Karen Doyle', confidence: 0.95, evidence_message: 2 },
+      },
+      LEAD_TOOLS,
+      ctx,
+    );
+    expect(result.refused).toBeUndefined();
+    expect(ctx.effects.some((e) => e.kind === 'customer_name')).toBe(false);
   });
 
   it('refuses a placeholder, and a name cited to a message of ours', async () => {

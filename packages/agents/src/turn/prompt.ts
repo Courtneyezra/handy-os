@@ -485,14 +485,14 @@ export function renderCase(
       : []),
     ...(c.callBegan || c.followedUp
       ? [
-          `began with a call: ${c.callBegan ? `this chat began with a call, whose transcript is message ${c.callMessage ?? 1}` : 'a call came before this chat'}${c.followedUp ? `, and our follow-up after it${c.followUpMessage ? ` (message ${c.followUpMessage}, from Ben on the thread, but sent by us)` : ''} has already greeted them and asked for what we need` : ''}. Carry on from it: no greeting again (no "Hi", no "thanks for getting in touch"), never sum the job up to them again, and ask for nothing the call already gave`,
+          `began with a call: ${c.callBegan ? `this chat began with a call, whose transcript is message ${c.callMessage ?? 1}` : c.callMessage ? `a call came before this follow-up, whose transcript is message ${c.callMessage}` : 'a call came before this chat'}${c.followedUp ? `, and our follow-up after it${c.followUpMessage ? ` (message ${c.followUpMessage}, from Ben on the thread, but sent by us)` : ''} has already greeted them and asked for what we need` : ''}. Carry on from it: no greeting again (no "Hi", no "thanks for getting in touch"), never sum the job up to them again, and ask for nothing the call already gave`,
         ]
       : []),
     ...(c.customerName !== undefined
       ? [
           c.customerName
             ? `name: ${c.customerName}, spelled as they gave it; greet by the first name only, and never ask for it`
-            : 'name: not given yet; the postcode ask carries it once (see the next step); the quote never waits for it. When they give it, record it with update_brief customer_name exactly as they typed it, citing their message',
+            : 'name: not given yet; the postcode ask carries it once (see the next step); the quote never waits for it. When they give it, record it with update_brief customer_name exactly as they typed it, citing their message (customer_name and customer_name_message stay empty unless that message gives a new name)',
         ]
       : []),
     `identity: ${c.identity.proven ? "proven (the case's own number)" : 'not proven on this channel'}`,

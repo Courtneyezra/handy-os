@@ -113,7 +113,7 @@ const RE_SECOND_ASK = new RegExp(`,?\\s+and\\s+(?=${QUESTION_START})`, 'i');
 
 /** A question that asks the customer's name, in the words a reply uses for it. */
 export const RE_NAME_ASK =
-  /\b(?:your (?:first |full )?name|name (?:to put|should (?:i|we)|shall (?:i|we)|for the quote|to put it under)|(?:what|how|who) (?:should|shall|can|may|do) (?:i|we)[^?.]{0,24}\b(?:call you|your name|address you)|who (?:am i|are we|i['’]m|we['’]re) (?:speaking|talking|chatting|dealing) (?:to|with)|who is this)\b/i;
+  /\b(?:your (?:first |full )?name|name (?:to put|should (?:i|we)|shall (?:i|we)|for the quote|to put it under)|(?:what|how|who) (?:should|shall|can|may|do) (?:i|we)[^?.]{0,24}\b(?:call you|your name|address you)|who (?:am i|are we|i['’]m|we['’]re) (?:speaking|talking|chatting|dealing) (?:to|with)|who (?:should|shall|can|may|do) (?:i|we) (?:make|write|put|address|send)[^?.]{0,24}\b(?:out to|under|to)|who (?:is|will be) the (?:quote|job) (?:for|under|made out to)|what name (?:is|should) (?:it|the (?:quote|job)) (?:be )?(?:under|in|made out to)|who is this(?=\s*[?.!]*\s*$))\b/i;
 
 /**
  * A question as the parts it asks, each its own question: a customer who answers one part of

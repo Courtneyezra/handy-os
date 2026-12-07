@@ -368,10 +368,18 @@ function callStartOf(
       t.approver === CALL_BRIDGE &&
       POST_CALL_RUN.test(t.runId ?? ''),
   );
-  const callMessage = first?.kind === 'call_transcript' ? byTurn.get(first.id) : undefined;
+  // The call the follow-up answers is the newest transcript before it; a call offered mid-chat is
+  // not the start of the chat, so only a transcript that is the first turn says the chat began with one.
+  const upTo = followUp ? file.turns.indexOf(followUp) : file.turns.length;
+  const call = file.turns
+    .slice(0, upTo)
+    .reverse()
+    .find((t) => t.kind === 'call_transcript');
+  const callMessage = call ? byTurn.get(call.id) : undefined;
   const followUpMessage = followUp ? byTurn.get(followUp.id) : undefined;
   return {
-    ...(callMessage ? { callBegan: true as const, callMessage } : {}),
+    ...(first?.kind === 'call_transcript' && callMessage ? { callBegan: true as const } : {}),
+    ...(callMessage ? { callMessage } : {}),
     ...(followUp ? { followedUp: true as const } : {}),
     ...(followUpMessage ? { followUpMessage } : {}),
   };

@@ -557,3 +557,35 @@ it('reads a chat that began with a call and its follow-up, and the customer name
   expect(asked.callBegan).toBeUndefined();
   expect(asked.followedUp).toBeUndefined();
 });
+
+// HAO-651 review: a call offered mid-chat is not the start of the chat, but the follow-up after it
+// still greeted the customer, and the case points at the call's own message.
+it('names the call before a follow-up without saying the chat began with it', () => {
+  const now = new Date('2026-12-07T10:00:00Z');
+  const { file } = openConversation({ text: 'My back door catches on the carpet', at: now.toISOString() });
+  const party = file.parties[0]!;
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
+  for (const turn of [
+    {
+      direction: 'inbound',
+      kind: 'call_transcript',
+      body: 'Caller says it catches at the bottom',
+      at: at(1),
+    },
+    {
+      direction: 'outbound',
+      kind: 'text',
+      body: 'Thanks for the call, could you send a video?',
+      at: at(2),
+      runId: 'post-call:b2',
+      approver: 'system:call_bridge',
+    },
+  ] as const) {
+    const added = appendTurn(file, { partyId: party.personId, channel: 'whatsapp', media: [], ...turn });
+    if (!added.ok) throw new Error(added.reason);
+  }
+  const reply = customerSays(file, 'Here it is', { at: at(3) });
+  const c = leadCaseOf(file, reply, party, { now, jobId: null });
+  expect(c.callBegan).toBeUndefined();
+  expect(c).toMatchObject({ callMessage: 2, followedUp: true, followUpMessage: 3 });
+});

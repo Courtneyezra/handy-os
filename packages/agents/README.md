@@ -436,7 +436,7 @@ below names the test or journey that proves it.
   budget, and one in the first reply, a second part joined by "and" included (live scenario 219);
   a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts); each part of a question that asks two things
-  joined by "and" is a question of its own, and a question in the customer's own words that the web
+  joined by "and" is a question of its own, except the one question that asks for the postcode and the customer's name together, which is a single question until the postcode is in; and a question in the customer's own words that the web
   form's acknowledgement quotes back to them is theirs, never ours) normally asked again only once,
   as an explicit reminder.
   On the next customer reply, the agent checks for an answer: it records a supplied fact and

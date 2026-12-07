@@ -1155,7 +1155,7 @@ const updateBrief: LeadToolDef<{
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. When the latest customer message explicitly says they cannot answer and an earlier question was asked, record the missing field as "not known", citing that latest customer message; use your reading of their answer, without matching field names to question words. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly. customer_name: the name the customer gave for themselves, exactly as they typed it, citing the message; never a guess, never a name taken from anyone else (a landlord, a tenant they name).',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. When the latest customer message explicitly says they cannot answer and an earlier question was asked, record the missing field as "not known", citing that latest customer message; use your reading of their answer, without matching field names to question words. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly. customer_name and customer_name_message: the name the customer gave for themselves, exactly as they typed it, and the number of the message that contains it; leave them empty (an empty string and 0) unless that message gives a new name; never a guess, never a name taken from anyone else (a landlord, a tenant they name).',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -1259,6 +1259,10 @@ const updateBrief: LeadToolDef<{
         );
       if (!source || (source.from !== 'customer' && source.from !== 'call'))
         return refuse('customer_name: cite a message the customer said or a call heard, never one of ours');
+      // A name the cited message does not contain was not given there: echoing the name already on the
+      // case, or one taken from elsewhere, must never overwrite what the customer typed.
+      if (!source.text.toLowerCase().includes(customerName.toLowerCase()))
+        return refuse('customer_name: the cited message must contain the name exactly as typed');
     }
     if (args.category !== null && !RE_KEY.test(args.category))
       return refuse('a category is a lower-case slug such as tap_replacement');
@@ -1432,7 +1436,7 @@ const updateBrief: LeadToolDef<{
       ...(settled.length ? { settledQuestions: settled } : {}),
       ...(unknownsLetGo.length ? { unknownsLetGo } : {}),
     });
-    if (customerName) {
+    if (customerName && customerName !== ctx.leadCase.customerName) {
       ctx.effects.push({ kind: 'customer_name', name: customerName });
       ctx.leadCase.customerName = customerName;
     }
