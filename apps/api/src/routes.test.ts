@@ -2753,7 +2753,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(19);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(20);
     expect(setting(before, 'deposit')).toMatchObject({
       source: 'default',
       signer: 'ben',

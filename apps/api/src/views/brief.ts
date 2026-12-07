@@ -16,7 +16,7 @@ import {
   exceptionTitle,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { unbookedQuotesSent } from '@handy-os/quoting';
+import { ringList, unbookedQuotesSent } from '@handy-os/quoting';
 import {
   availabilityVouchDays,
   heldExtraVisits,
@@ -26,6 +26,7 @@ import {
   type VettedHandyman,
 } from '@handy-os/scheduling';
 import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
+import { pounds } from '../quote-preview';
 import { exceptionsQueue, type ExceptionSource } from './desk';
 import { briefWindow } from './london';
 
@@ -153,6 +154,15 @@ async function lapsedLines(
   ];
 }
 
+/** Who Ben is to ring: one line, with the biggest quote first so the one worth the call is named. */
+function ringLines(rings: readonly { title: string; totalPence: number }[]): string[] {
+  if (!rings.length) return [];
+  const [biggest] = [...rings].sort((a, b) => b.totalPence - a.totalPence);
+  return [
+    `${countPhrase(rings.length, 'customer to ring', 'customers to ring')} about a big quote, the largest ${pounds(biggest!.totalPence)} for ${biggest!.title}. The list is on your Today screen.`,
+  ];
+}
+
 /**
  * The quotes sent since the last brief and not booked, by how far each customer got: something for
  * Ben to know, with nothing for him to do. Nothing when there are none.
@@ -265,6 +275,7 @@ export async function deskBrief(
       ...noticeLines(await unreachableNotices(scope)),
       ...coverLines(vetted, window.day),
       ...(await lapsedLines(scope, vetted, now)),
+      ...ringLines(await ringList(scope, now)),
       ...unbookedLines(unbooked),
     ],
   };

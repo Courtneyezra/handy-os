@@ -303,6 +303,31 @@ export const HomeQuietQuote = z.strictObject({
 export type HomeQuietQuote = z.infer<typeof HomeQuietQuote>;
 
 /**
+ * A customer Ben is to ring once: they opened a quote over the ring line, hesitated and have not
+ * booked. It is not a held item and holds nothing; the desk carries on with the customer.
+ */
+export const HomeRing = z.strictObject({
+  versionId: id,
+  jobId: id,
+  /** The conversation the call is placed from; null when the customer has none. */
+  conversationId: id.nullable(),
+  title,
+  totalPence: pence,
+  reach: z.enum(QUOTE_REACHES),
+  quotedAt: at,
+  dueAt: at,
+  /** They have already spoken to a person on the phone, so Ben picks up from that call. */
+  spoke: z.boolean(),
+  /** What the quote prices, line by line. */
+  lines: z.array(z.string()),
+  /** The chat so far, oldest first. */
+  chat: z.array(z.strictObject({ from: z.enum(['customer', 'us']), at: z.string(), text: z.string() })),
+  /** The summary of the customer's latest call, when it has one. */
+  call: z.string().nullable(),
+});
+export type HomeRing = z.infer<typeof HomeRing>;
+
+/**
  * The places of the pipeline, in order. Each live job from first contact to booked is in exactly one:
  *
  *   calls      a call is ringing, was missed, or has just ended, and nothing has moved the job on
@@ -434,6 +459,8 @@ export const DeskHomeView = z.strictObject({
   unheld: z.array(HomeCustomer),
   /** The `quote_quiet` watches, newest quote first. */
   quietQuotes: z.array(HomeQuietQuote),
+  /** Customers Ben is to ring, the longest-waiting first. */
+  rings: z.array(HomeRing),
 });
 export type DeskHomeView = z.infer<typeof DeskHomeView>;
 

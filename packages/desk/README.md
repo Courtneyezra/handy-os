@@ -399,8 +399,8 @@ replaces; otherwise it goes stale (`apps/api` `routes.test.ts`).
 ## The house rules
 
 `readHouseRules` and `setHouseRule` in `business-policy.ts` read and write the business's house rules
-(`HOUSE_RULE_SETTINGS` in `packages/contracts`: emoji, the call offer, its threshold and the call line
-on big quotes), each read over its default and each write held to the rule's shape, through the one
+(`HOUSE_RULE_SETTINGS` in `packages/contracts`: emoji, the call offer, its threshold, the call line
+on big quotes and the ring line, the quote total from which Ben rings a customer who hesitates; 0 is off), each read over its default and each write held to the rule's shape, through the one
 settings writer. The lead agent reads them every turn, and the quote message reads the call line and
 threshold when it is sent. The founder changes them on the settings page, previewing the rule the
 desk is told before and after. Proved by `business-policy.test.ts`.

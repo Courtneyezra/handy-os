@@ -88,8 +88,13 @@ export async function quotePageStepsOf(scope: BusinessScope, versionId: string) 
     if (stopped.success) stop = stopped.data;
     else if (PAST_A_STOP.has(name)) stop = null;
   }
+  const firstAt = (name: QuotePageInteractionName) =>
+    rows.find((_, index) => steps[index]!.name === name)?.at ?? null;
   return {
     names: new Set(steps.map((step) => step.name)),
+    /** When the customer first opened the quote and first tapped Book; null while they have not. */
+    firstOpenedAt: firstAt('quote_opened'),
+    bookTappedAt: firstAt('book_tapped'),
     lastAt: rows.reduce<Date | null>((last, row) => (last && last > row.at ? last : row.at), null),
     stop,
   };

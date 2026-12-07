@@ -52,8 +52,9 @@ export async function quoteFirstSentAt(scope: BusinessScope, versionId: string):
  */
 export async function unbookedQuotesSent(
   scope: BusinessScope,
-  { from, until }: { from: Date; until: Date },
+  { from, until, only }: { from: Date; until: Date; only?: readonly string[] },
 ): Promise<UnbookedQuote[]> {
+  if (only && !only.length) return [];
   const standing = await scope.tx
     .select({ versionId: quoteVersions.id, jobId: jobs.id, customerPartyId: jobs.customerPartyId })
     .from(quoteVersions)
@@ -68,6 +69,7 @@ export async function unbookedQuotesSent(
         eq(quoteVersions.status, 'approved'),
         isNull(jobs.closedAt),
         inArray(jobs.stage, [...BEFORE_BOOKING]),
+        ...(only ? [inArray(quoteVersions.id, [...only])] : []),
       ),
     );
   const tries = await sendTurnsByKey(
