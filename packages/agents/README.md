@@ -698,7 +698,7 @@ below names the test or journey that proves it.
   as an emergency, with a stopcock on file, the agent names it. An emergency's fixed safety line goes
   with no model call and still says "usually under the kitchen sink", because it must go unchanged;
   for a water emergency to a tenant whose own home file holds a stopcock, one more sentence follows it
-  (`stopcockSentence`, `@handy-os/desk`) quoting the file's words, on the desk's emergency turn, its escalation, the lead's emergency stop and the router's own
+  (`stopcockSentence`, `@handy-os/desk`) quoting the file's words, on the desk's emergency turn, its safety return, its escalation, the lead's emergency stop and the router's own
   reply, and is left out on a web form turn, when the tenant has two homes or when the words carry a figure, an
   address or a link. A safety call is put on Ben's card with no automatic message. Proved by the desk, worker and
   lead-loop tests beside
