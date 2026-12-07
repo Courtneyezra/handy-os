@@ -14,8 +14,9 @@ CI runs this lane inside Playwright's own image (`mcr.microsoft.com/playwright`,
 downloads them. When Playwright is upgraded, change the image tag in `.github/workflows/ci.yml` with it;
 `tools/e2e/ci-image.test.ts` fails until they match.
 
-A journey that stalls fails at its own 90-second timeout, naming the test; a stuck tap, wait or page
-load fails sooner, naming its locator or address. The whole run stops after ten minutes.
+A journey that stalls fails at its own 90-second timeout, naming the test; the visit journey, about
+90 seconds in CI, has 180. A stuck tap, wait or page load fails sooner, naming its locator or
+address. The whole run, about 9 minutes in CI, stops after fifteen.
 
 WebKit in CI is the iPhone proof. `pnpm e2e:iphone:local` is only a local convenience for machines that cannot install WebKit's system libraries: it runs the same iPhone descriptor in Chromium, which is not Safari's engine, and CI never runs it. It uses Playwright's own Chromium (`pnpm exec playwright install chromium`), or the browser at `PLAYWRIGHT_CHROMIUM_PATH` when that is set.
 

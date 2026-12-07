@@ -193,6 +193,9 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   page,
   request,
 }, info) => {
+  // A whole job, from the quote to booking again, takes about 90 seconds in CI's WebKit: twice the
+  // others' limit gives a slow runner room. A stuck step still fails at its own 15-second wait.
+  test.setTimeout(180_000);
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await page.goto(`/quote/${fixture.quote.token}`);
   // The quote arrives with a day already chosen: one tap on Book is enough.

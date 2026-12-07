@@ -164,7 +164,7 @@ jobs:
     # run, and a slow mirror held the job until it was cancelled before any journey started. The
     # tag is the locked @playwright/test version; tools/e2e/ci-image.test.ts fails when they differ.
     container: mcr.microsoft.com/playwright:v1.63.0-noble
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -177,7 +177,7 @@ jobs:
       # A stuck journey fails at its own timeout with its name (playwright.config.ts); this bounds
       # the whole lane, servers included.
       - run: pnpm e2e:iphone
-        timeout-minutes: 12
+        timeout-minutes: 17
       - uses: actions/upload-artifact@v4
         if: always()
         with:
