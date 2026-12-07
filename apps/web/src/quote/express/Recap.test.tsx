@@ -8,20 +8,40 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { expressView, fakeApi } from './fixtures';
-import { QuoteRouter, RECAP_HOLD_MS } from './QuoteRouter';
+import { picksView, withPicks } from '../picks/fixtures';
+import { QuoteRouter } from './QuoteRouter';
 import { recapOf } from './recap';
+import { WINDOW_URGENCY } from '@handy-os/contracts';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const SLOW = { toastAfterMs: 600_000, toastForMs: 600_000, nudgeAfterMs: 6_000_000 };
 
-function show(page = expressView(), options: { firstVisit?: boolean; returned?: boolean } = {}) {
+function show(
+  page = expressView(),
+  options: {
+    firstVisit?: boolean;
+    returned?: boolean;
+    delay?: number;
+    picks?: ReturnType<typeof picksView>;
+  } = {},
+) {
   const api = fakeApi(page);
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const { delay } = options;
+  const client = delay
+    ? {
+        ...api.client,
+        open: async () => (await wait(delay), api.client.open()),
+        view: async () => (await wait(delay), api.client.view()),
+      }
+    : api.client;
+  const withDays = options.picks ? withPicks(client, options.picks) : client;
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queries}>
       <ClockProvider value={() => NOW}>
         <QuoteRouter
-          client={api.client}
+          client={withDays}
           returnedFromPaying={options.returned ?? false}
           onPay={() => undefined}
           firstVisit={options.firstVisit ?? false}
@@ -46,8 +66,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const recapText = () => screen.getByRole('status').textContent ?? '';
+const HI = () => screen.queryByRole('heading', { name: 'Hi Priya,' });
+
 describe('the screen before a first-opened quote', () => {
-  it('recaps the work from the quote’s record, holds about two seconds, then shows the quote', async () => {
+  it('recaps the work from the quote’s record, then shows the quote at about two seconds', async () => {
     show(
       expressView({
         customerMedia: [
@@ -58,75 +81,135 @@ describe('the screen before a first-opened quote', () => {
       { firstVisit: true },
     );
     await settle(100);
-    const recap = screen.getByRole('status', { name: 'Your quote' });
-    expect(recap).toHaveTextContent('Priya, your quote is ready');
-    expect(recap).toHaveTextContent('Priced from your 2 photos');
-    expect(recap).toHaveTextContent('Checked 2 open days');
-    expect(screen.queryByRole('heading', { name: 'Hi Priya,' })).toBeNull();
-    await settle(RECAP_HOLD_MS - 500);
-    expect(screen.queryByRole('heading', { name: 'Hi Priya,' })).toBeNull();
+    expect(recapText()).toContain('Priya, your quote is ready');
+    expect(recapText()).toContain('Priced from your 2 photos');
+    expect(recapText()).toContain('Checked 2 open days');
+    expect(HI()).toBeNull();
+    await settle(1_500);
+    expect(recapText()).toContain('your quote is ready');
+    expect(HI()).toBeNull();
     await settle(1_000);
-    expect(screen.getByRole('heading', { name: 'Hi Priya,' })).toBeInTheDocument();
-    expect(screen.queryByRole('status', { name: 'Your quote' })).toBeNull();
+    expect(HI()).toBeInTheDocument();
+  });
+
+  it('keeps the recap about 0.8 seconds after a quote that loads late', async () => {
+    show(expressView(), { firstVisit: true, delay: 2_500 });
+    await settle(2_400);
+    expect(recapText()).toBe('Opening your quote');
+    await settle(200);
+    expect(recapText()).toContain('your quote is ready');
+    await settle(500);
+    expect(recapText()).toContain('your quote is ready');
+    await settle(500);
+    expect(HI()).toBeInTheDocument();
+  });
+
+  it('counts the days Handy’s price offers, which the page then shows, not the quote’s own list', async () => {
+    const base = picksView();
+    const picks = picksView({
+      instant: { ...base.instant!, days: [{ day: '2026-10-14', slots: ['am'] }] },
+    });
+    show(expressView(), { firstVisit: true, picks });
+    await settle(100);
+    expect(recapText()).toContain('Checked 1 open day');
   });
 
   it('keeps the outline and draws the quote at once on a later open', async () => {
     show(expressView(), { firstVisit: false });
     await settle(100);
-    expect(screen.getByRole('heading', { name: 'Hi Priya,' })).toBeInTheDocument();
+    expect(HI()).toBeInTheDocument();
     expect(screen.queryByText(/your quote is ready/)).toBeNull();
   });
 
-  it('gives no recap to a customer back from paying', async () => {
+  it('gives no recap to a customer back from paying, nor while a payment is under way', async () => {
     show(expressView(), { firstVisit: true, returned: true });
+    await settle(100);
+    expect(HI()).toBeInTheDocument();
+    cleanup();
+    show(
+      expressView({
+        checkout: {
+          day: '2026-10-14',
+          slot: 'am',
+          paymentOption: 'deposit_then_balance',
+          amountPence: 6_000,
+          payUrl: 'https://pay.example.invalid/x',
+          holdExpiresAt: '2026-10-06T10:20:00.000Z',
+        },
+      }),
+      { firstVisit: true },
+    );
+    await settle(100);
+    expect(screen.queryByText(/your quote is ready/)).toBeNull();
+    expect(HI()).toBeInTheDocument();
+  });
+
+  it('gives no recap on the page test’s other arm', async () => {
+    show(expressView({}, { variation: { page: 'live' } }), { firstVisit: true });
     await settle(100);
     expect(screen.queryByText(/your quote is ready/)).toBeNull();
   });
 });
 
 describe('the recap’s words', () => {
-  const words = (over: Parameters<typeof expressView>[0]) => {
-    const recap = recapOf(expressView(over));
-    return [recap.title, recap.line ?? '', ...recap.steps].join(' ');
-  };
-  it('says only what the record shows, and has no photo or payer step without them', () => {
+  const FORBIDDEN = /\bAI\b|handyman|still looking|artificial|priced by|looking for/i;
+  const window = (urgency: (typeof WINDOW_URGENCY)[number], byDate: string | null) => ({
+    urgency,
+    through: '2026-10-16',
+    byDate,
+    wider: null,
+    laterDates: false,
+  });
+  const PAYERS = ['confirm_approval', 'confirm_payer', 'confirm_both'] as const;
+
+  it('says only what the record shows, and has no frame or payer step without them', () => {
     const recap = recapOf(expressView({ window: undefined, dates: [] }));
     expect(recap.line).toBeNull();
     expect(recap.steps).toEqual(['Priced from what you told us']);
   });
-  it('reads the time frame and who pays from the record', () => {
-    expect(
-      recapOf(
-        expressView({
-          window: {
-            urgency: 'this_week',
-            through: '2026-10-11',
-            byDate: null,
-            wider: null,
-            laterDates: false,
-          },
-        }),
-      ).line,
-    ).toBe('We looked for days this week.');
-    expect(
-      recapOf(
-        expressView({
-          window: {
-            urgency: 'by_date',
-            through: '2026-10-16',
-            byDate: '2026-10-16',
-            wider: null,
-            laterDates: false,
-          },
-        }),
-      ).line,
-    ).toBe('We looked for days by Fri 16 Oct.');
-    expect(recapOf(expressView({}, { presentation: { payerNote: 'confirm_both' } })).steps).toContain(
-      'Ready to send to whoever approves and pays',
+  it('reads each time frame and each payer note from the record, in plain words', () => {
+    const lines = WINDOW_URGENCY.map(
+      (urgency) =>
+        recapOf(expressView({ window: window(urgency, urgency === 'by_date' ? '2026-10-16' : null) })).line,
     );
+    expect(lines).toEqual([
+      'We looked for the soonest days for you.',
+      'We looked for days this week.',
+      'We looked for days in the next two weeks.',
+      'We looked at days across the diary, whenever suits you.',
+      'We looked for days by Fri 16 Oct.',
+    ]);
+    expect(recapOf(expressView({ window: window('by_date', null) })).line).toBe(
+      'We looked for days in your time frame.',
+    );
+    expect(
+      PAYERS.map((payerNote) => recapOf(expressView({}, { presentation: { payerNote } })).steps.at(-1)),
+    ).toEqual([
+      'Ready to send to whoever approves it',
+      'Ready to send to whoever pays',
+      'Ready to send to whoever approves and pays',
+    ]);
   });
-  it('never names AI, who priced it or anyone still looking', () => {
-    const text = words({ customerMedia: [{ url: 'https://x.invalid/a', media: 'video' }] });
-    expect(text).not.toMatch(/\bAI\b|handyman|still looking|artificial|looking for/i);
+  it('counts the days it is given, not the quote’s own list', () => {
+    const view = expressView();
+    expect(recapOf(view, view.dates.slice(0, 1)).steps).toContain('Checked 1 open day');
+  });
+  it('never names AI, who priced it or anyone still looking, in any case', () => {
+    const texts = [undefined, ...WINDOW_URGENCY].flatMap((urgency) =>
+      [undefined, ...PAYERS].map((payerNote) => {
+        const recap = recapOf(
+          expressView(
+            {
+              customerMedia: [{ url: 'https://x.invalid/a', media: 'video' }],
+              ...(urgency ? { window: window(urgency, '2026-10-16') } : { window: undefined }),
+            },
+            payerNote ? { presentation: { payerNote } } : {},
+          ),
+        );
+        return [recap.title, recap.line ?? '', ...recap.steps].join(' ');
+      }),
+    );
+    expect(texts).toHaveLength(24);
+    for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
   });
 });

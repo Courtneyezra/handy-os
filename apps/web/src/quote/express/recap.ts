@@ -25,10 +25,11 @@ const PAYER_STEP = {
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * Only things the record shows are said, so a quote with no photos or no payer note simply has fewer
+ * `dates` are the days the page itself offers (Handy's price brings its own list), so the count
+ * agrees with the page that follows. Only things the record shows are said, so a quote with no photos or no payer note simply has fewer
  * steps. It never says who or what priced the quote, nor that anyone is still looking.
  */
-export function recapOf(view: QuotePageView): Recap {
+export function recapOf(view: QuotePageView, dates: QuotePageView['dates'] = view.dates): Recap {
   const window = view.window;
   const line = !window
     ? null
@@ -52,7 +53,7 @@ export function recapOf(view: QuotePageView): Recap {
   } else {
     steps.push('Priced from what you told us');
   }
-  if (view.dates.length) steps.push(`Checked ${count(view.dates.length, 'open day', 'open days')}`);
+  if (dates.length) steps.push(`Checked ${count(dates.length, 'open day', 'open days')}`);
   const payer = view.quote?.presentation.payerNote ?? 'none';
   if (payer !== 'none') steps.push(PAYER_STEP[payer]);
   return {

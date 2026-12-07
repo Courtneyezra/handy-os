@@ -99,7 +99,8 @@ export function QuoteRouter({
   // script asks for it early), and the page drawn without picks shows what picks hides, such as the
   // job's explanation in the hero, for the moment until they come.
   const ready = picksRead !== undefined;
-  // Report opening once per displayed version in either arm, with how long the skeleton showed.
+  // Report opening once per displayed version in either arm, with how long the skeleton showed. On a
+  // first open this fires when the quote has loaded, while the recap is still up.
   const loaded = view !== undefined && ready;
   useEffect(() => {
     if (!loaded) return;
@@ -113,10 +114,18 @@ export function QuoteRouter({
     onSeen();
   }, [loaded, view?.landlord, track, onSeen, returnedFromPaying, leftPaying]);
 
-  // The recap shows only on a link's first open and only for a quote still open; a customer back
-  // from paying, or on any later open, sees the outline and then the quote with no hold.
+  // The recap shows only on a link's first open, on the Express page, for a quote still open with no
+  // payment under way; the page test's other arm opens with its own intro, and anyone else sees the
+  // outline and then the quote with no hold.
   const recapView =
-    firstVisit && !returnedFromPaying && !leftPaying && loaded && view?.state === 'open' && view.quote
+    firstVisit &&
+    !returnedFromPaying &&
+    !leftPaying &&
+    loaded &&
+    variation.page === 'express' &&
+    view?.state === 'open' &&
+    view.quote &&
+    !view.checkout
       ? view
       : null;
   const recapShown = recapView !== null;
@@ -184,7 +193,8 @@ export function QuoteRouter({
           : null;
   const failureNotice = failureMessage ? <p role="alert">{failureMessage}</p> : null;
 
-  if (recapView && !recapOver) return <ExpressSkeleton recap={recapOf(recapView)} />;
+  if (recapView && !recapOver)
+    return <ExpressSkeleton recap={recapOf(recapView, instantDays ?? recapView.dates)} />;
   if (page.isPending || !ready) return <ExpressSkeleton />;
   // An error, and every state but an open quote, is the live page's: those were not redesigned.
   const currentOpen = view?.state === 'open' && view.quote ? view : null;
