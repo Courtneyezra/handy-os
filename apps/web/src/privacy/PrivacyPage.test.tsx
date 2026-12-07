@@ -83,6 +83,16 @@ describe('the privacy notice', () => {
       expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
   });
 
+  // The captain's sign-off of the quote-reminder line (HAO-611 piece 11): reminders are written from
+  // what the customer said and their page stage, and timed by urgency.
+  it('says how quote reminders are written and timed, and that no reminder goes to one not ready', async () => {
+    show(VIEW);
+    const article = await screen.findByRole('article');
+    expect(article).toHaveTextContent(
+      'When we send you a reminder about a quote, we write it from what you have told us about the job and how far you got on your quote page, and we choose when to send it from how urgent the job seems. We send no reminder if you tell us you are not ready, and you can ask us to stop at any time.',
+    );
+  });
+
   it('carries the signed presentation paragraph, and says nothing of pricing that is switched off', async () => {
     show(VIEW);
     const article = await screen.findByRole('article');

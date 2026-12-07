@@ -226,6 +226,7 @@ export function workerComposition(
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
       describeMedia: describe,
       callSummaries: modelLayer(),
+      quoteFollowUps: modelLayer(),
       quoteMessage: quoteMessageComposer(modelLayer()),
       screwfix,
     }),

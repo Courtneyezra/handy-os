@@ -422,6 +422,10 @@ export function quoteFollowUpWords(
     call: "if it would help to talk your quote through, just reply here and we'll give you a ring.",
     second: "your quote's still there whenever you're ready. Just reply if you need us.",
   }[line];
-  const pointer = input.byText ? '' : '👉 ';
-  return `${opening} ${input.firstName ?? 'there'}, ${said}\n\n${pointer}See your quote: ${input.link}`;
+  return withQuoteLink(`${opening} ${input.firstName ?? 'there'}, ${said}`, input.link, !!input.byText);
+}
+
+/** A follow-up's words with the link to the quote under them, the same frame whoever wrote the words. */
+export function withQuoteLink(words: string, link: string, byText: boolean): string {
+  return `${words}\n\n${byText ? '' : '👉 '}See your quote: ${link}`;
 }

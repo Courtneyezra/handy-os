@@ -141,6 +141,8 @@ export interface HandlerDependencies {
   quoteAgent?: QuoteAgentLaneDeps;
   /** The model that writes a stored call's short summary. Absent, calls read without one. */
   callSummaries?: ModelClient;
+  /** Writes quote follow-ups for the customer. Without it the approved fixed words go. */
+  quoteFollowUps?: ModelClient;
   /** The photo description route, for extra work a handyman photographed. */
   describeMedia?: FoundWorkDeps['describe'];
   /**
@@ -175,6 +177,7 @@ export function queueHandlers({
   quoteAgent,
   describeMedia,
   callSummaries,
+  quoteFollowUps,
   quoteMessage,
   leadNudges,
   scopedCase,
@@ -336,6 +339,7 @@ export function queueHandlers({
       if (!gate) throw new Error("the quote's follow-up transport is not configured");
       return sendQuoteFollowUp(db, work, now, {
         gate,
+        ...(quoteFollowUps ? { writer: quoteFollowUps } : {}),
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
       });
     },

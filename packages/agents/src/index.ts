@@ -35,6 +35,7 @@ export * from './job-coverage';
 export * from './quoting-specialist';
 export * from './quoting/quote-agent';
 export * from './quote-message';
+export * from './quote-follow-up-writer';
 export * from './requote';
 export * from './scoping-specialist';
 export * from './scoping-tools';
