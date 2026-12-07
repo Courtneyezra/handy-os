@@ -19,6 +19,8 @@ import { businessOfInvitationToken, can, type Principal } from '@handy-os/identi
 import {
   addVisitRoom,
   confirmVisitPhoto,
+  doVisitWish,
+  HomeIssueRefused,
   finishHomeVisit,
   handymanVisitView,
   JobCommandError,
@@ -57,6 +59,10 @@ const answer = (status: number, body: unknown) =>
 
 const refusal = (error: unknown): Response => {
   if (error instanceof HomeVisitRefused) return answer(422, { error: error.refusal });
+  if (error instanceof HomeIssueRefused)
+    return error.refusal === 'not_found'
+      ? answer(404, { error: 'not_found' })
+      : answer(422, { error: error.refusal });
   if (error instanceof HomeVisitNotFoundError) return answer(404, { error: 'not_found' });
   if (error instanceof NoLandlordFormAddressError) return answer(409, { error: 'no_app_address' });
   if (error instanceof MoneyNotFoundError) return answer(404, { error: 'not_found' });
@@ -187,6 +193,12 @@ export function mountHomeVisits<E extends Env & { Variables: { principal: Princi
         { visitId: ask.params.visitId!, byPartyId: ask.principal.partyId, minutes },
         notices.now?.() ?? now(),
       );
+    },
+    handymanVisitWishDone: async (ask: Ask) => {
+      await inScope(ask.principal, (scope) =>
+        doVisitWish(scope, { ...mine(ask), issueId: ask.params.issueId! }, now()),
+      );
+      return done;
     },
     handymanVisitCannotMake: async (ask: Ask) => {
       await inScope(ask.principal, (scope) =>

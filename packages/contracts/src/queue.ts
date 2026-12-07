@@ -251,6 +251,13 @@ export const QUEUE_REGISTRY = {
   },
   /** A finished home visit found something that needs more than it includes: open the repair and price it. */
   'home_visit.finding': { payload: z.strictObject({ checkId: id }), maxAttempts: 3 },
+  /** A wish or a sorted issue whose fix did not hold became a repair: price it for the landlord. */
+  'home_issue.price': { payload: z.strictObject({ issueId: id }), maxAttempts: 3 },
+  /** A tenant's wish was put on a visit or done: tell the tenant who asked for it. */
+  'home_issue.tenant_notice': {
+    payload: z.strictObject({ issueId: id, what: z.enum(['planned', 'done']) }),
+    maxAttempts: 3,
+  },
   /**
    * The handyman is running late and a home visit today is reached: each tenant is texted the new
    * arrival time, or that it may not fit, when Ben has a card too. As `booking.late_notice`, nothing

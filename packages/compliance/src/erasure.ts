@@ -70,6 +70,7 @@ import { endPlansForErasure } from '@handy-os/money';
 import { revokeVisitReportLink, unbookHomeVisit } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import {
+  redactHomeIssue,
   redactHomeVisitCheck,
   redactLandlordNote,
   redactTenancy,
@@ -120,6 +121,7 @@ const {
   landlordNotes,
   tenancies,
   homeVisits,
+  homeIssues,
   homeVisitChecks,
 } = schema;
 
@@ -728,6 +730,20 @@ async function completeRequest(
         .where(and(eq(homeVisitChecks.businessId, businessId), inArray(homeVisitChecks.visitId, reached.ids)))
     : [];
   await count('home_visit_checks', ids(written), (id) => redactHomeVisitCheck(scope, id, how));
+  // What a tenant reported about a home goes with the tenant, or with the landlord whose home it is.
+  const reported = await tx
+    .select({ id: homeIssues.id })
+    .from(homeIssues)
+    .where(
+      and(
+        eq(homeIssues.businessId, businessId),
+        or(
+          inArray(homeIssues.tenantPartyId, partyIds),
+          theirLandlords.length ? inArray(homeIssues.landlordId, theirLandlords) : undefined,
+        ),
+      ),
+    );
+  await count('home_issues', ids(reported), (id) => redactHomeIssue(scope, id, how));
 
   await count('party_identifiers', identifierIds, (id) => eraseIdentifier(scope, id, how));
   await count('parties', partyIds, (id) => erasePartyName(scope, id, how));

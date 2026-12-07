@@ -20,12 +20,14 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { addHome, addLandlord } from '@handy-os/identity';
+import { addHome, addLandlord, partyForTypedPhone } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import {
   confirmVisitPhoto,
   finishHomeVisit,
   handymanVisitView,
+  openIssueRepair,
+  recordHomeIssue,
   prepareVisitPhoto,
   reportRunningLate,
   saveVisitCheck,
@@ -38,7 +40,7 @@ import { createFakePaymentProvider } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import { bookHomeVisit, planHomeVisits, setStandingDay, setTypedDay } from '@handy-os/scheduling';
 import { deadQueueHandlers, queueHandlers } from './handlers';
-import { priceVisitFinding } from './home-visit-findings';
+import { escalateUnpricedIssue, priceHomeIssue, priceVisitFinding } from './home-visit-findings';
 import { runHomeVisitClock } from './home-visit-clock';
 import { createWorker } from './queue';
 
@@ -369,5 +371,90 @@ describe('a finding Handy gives up pricing', () => {
     expect(await openCards('visit_finding_unpriced')).toEqual([
       { job_id: finding!.repair_job_id, visit: null },
     ]);
+  });
+});
+
+// Piece 3 of the approved landlord plan: Get a price on a wish is "priced by the price card, then the
+// approval page", as a finding is, and a request Handy gives up pricing reaches Ben.
+describe('a wish the landlord asks a price for', () => {
+  const WISH = 'Re-grout the bathroom floor';
+  async function aWish(landlordPhone: string, tenantPhone: string, line: string) {
+    return withBusiness(t.db, business, async (scope) => {
+      const writing = { by: TEST, createdFrom: 'staff' as const };
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Robin Example',
+        phone: landlordPhone,
+        kind: 'landlord',
+      });
+      const home = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: `${line} Test Road, Beeston, NG9 2AB`,
+        tenants: [{ name: 'Sam Example', phone: tenantPhone }],
+      });
+      const tenant = await partyForTypedPhone(scope, { ...writing, name: 'Sam Example', phone: tenantPhone });
+      const kept = await recordHomeIssue(scope, {
+        tenantPartyId: tenant.partyId,
+        propertyId: home.propertyId,
+        kind: 'wish',
+        title: WISH,
+        jobId: null,
+        by: TEST,
+      });
+      const { jobId } = await openIssueRepair(scope, {
+        landlordId: landlord.landlordId,
+        issueId: kept!.issueId,
+        by: TEST,
+      });
+      return { issueId: kept!.issueId, jobId, landlordPartyId: landlord.partyId };
+    });
+  }
+
+  it('is priced from the tenant’s words and goes to the landlord as any quote does', async () => {
+    const { issueId, jobId, landlordPartyId } = await aWish('+447700900871', '+447700900872', '21');
+    const client = new FakeModelClient({ specialist: () => ANSWER });
+    const price = () =>
+      priceHomeIssue(t.db, business, { issueId }, NOW, {
+        quoteAgent: { client, vroom: null, now: () => NOW },
+      });
+    expect(await price()).toBe('drafted');
+    expect(client.calls[0]!.user).toContain(WISH);
+    const quoted = await t.admin<{ customer_party_id: string; approved_by: string | null }>(
+      `select j.customer_party_id, v.approved_by
+         from jobs j join quotes q on q.job_id = j.id join quote_versions v on v.quote_id = q.id
+        where j.id = $1`,
+      [jobId],
+    );
+    expect(quoted).toEqual([{ customer_party_id: landlordPartyId, approved_by: 'agent:picks' }]);
+  });
+
+  it('skips an issue that has no repair to price', async () => {
+    const stray = '00000000-0000-4000-8000-00000000dead';
+    const client = new FakeModelClient({ specialist: () => ANSWER });
+    expect(
+      await priceHomeIssue(t.db, business, { issueId: stray }, NOW, {
+        quoteAgent: { client, vroom: null, now: () => NOW },
+      }),
+    ).toBe('skipped');
+    expect(client.calls).toEqual([]);
+  });
+
+  it('gives Ben one card when Handy gives up, and none for a repair already priced', async () => {
+    const unpriced = await aWish('+447700900873', '+447700900874', '23');
+    const priced = await aWish('+447700900875', '+447700900876', '25');
+    const client = new FakeModelClient({ specialist: () => ANSWER });
+    await priceHomeIssue(t.db, business, { issueId: priced.issueId }, NOW, {
+      quoteAgent: { client, vroom: null, now: () => NOW },
+    });
+    const before = (await openCards('visit_finding_unpriced')).length;
+    for (const issue of [unpriced, priced, unpriced])
+      await withBusiness(t.db, business, (scope) =>
+        escalateUnpricedIssue(scope, { issueId: issue.issueId }, NOW),
+      );
+    const cards = await openCards('visit_finding_unpriced');
+    expect(cards.length - before).toBe(1);
+    expect(cards.map((card) => card.job_id)).toContain(unpriced.jobId);
+    expect(cards.map((card) => card.job_id)).not.toContain(priced.jobId);
   });
 });

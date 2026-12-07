@@ -64,6 +64,7 @@ import {
   saveCaseFile,
   stateConfigFor,
   syncStateConfig,
+  JobStageRefusedError,
   transitionJobStage,
   noteBookableDates,
 } from '@handy-os/desk';
@@ -75,6 +76,8 @@ import {
   nobodyEligible,
   quotePicksView,
   quoteWaitFor,
+  recordHomeIssue,
+  reopenSortedIssue,
   startQuoteWait,
 } from '@handy-os/orchestration';
 import {
@@ -792,6 +795,57 @@ export function leadAgentFor(
           withBusiness(db, context, (scope) =>
             recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
           ),
+        recordHomeIssue: ({ issue, title, propertyId, issueId, alone }) =>
+          withBusiness(db, context, async (scope) => {
+            const by = systemActor('lead');
+            const jobId = c.jobId;
+            const [owner] = await scope.tx
+              .select({ partyId: schema.caseFiles.partyId })
+              .from(schema.caseFiles)
+              .where(
+                and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)),
+              );
+            if (!owner) return;
+            if (issue === 'returned') {
+              // The chat's own job carries the repair, handed to the landlord as any tenant's is.
+              if (issueId && c.jobId)
+                await reopenSortedIssue(scope, {
+                  issueId,
+                  tenantPartyId: owner.partyId,
+                  propertyId,
+                  jobId: c.jobId,
+                  by,
+                });
+              return;
+            }
+            const kept = await recordHomeIssue(scope, {
+              tenantPartyId: owner.partyId,
+              propertyId,
+              kind: issue,
+              title,
+              jobId: issue === 'sorted' ? jobId : null,
+              by,
+              now: now(),
+            });
+            // A sorted issue needs no repair: the job opened for the report closes while it has no price.
+            const [open] =
+              kept && issue === 'sorted' && alone && jobId
+                ? await scope.tx
+                    .select({ stage: schema.jobs.stage })
+                    .from(schema.jobs)
+                    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)))
+                : [];
+            if (kept && jobId && open && ['enquiry', 'scoping', 'chat_scoping'].includes(open.stage))
+              await transitionJobStage(scope, {
+                jobId,
+                to: 'cancelled',
+                by,
+                evidence: `home_issue:${kept.issueId}`,
+                at: now(),
+              }).catch((error: unknown) => {
+                if (!(error instanceof JobStageRefusedError)) throw error;
+              });
+          }),
         readProductLink: readLink,
         readQuote: (ref) =>
           readQuote(db, context, ref, now(), !!c.landlordRepairs?.some((r) => r.quoteRef === ref)),

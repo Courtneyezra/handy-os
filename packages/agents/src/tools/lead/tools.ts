@@ -2649,6 +2649,84 @@ const escalate: LeadToolDef<{
   },
 };
 
+/** What a tenant is told once a request that can wait is on their landlord's list. */
+export const WISH_KEPT_LINE = "I've put that on your landlord's list.";
+
+const HOME_ISSUE_KINDS_ASKED = ['sorted', 'wish', 'returned'] as const;
+
+const recordHomeIssue: LeadToolDef<{
+  issue: (typeof HOME_ISSUE_KINDS_ASKED)[number];
+  title: string;
+  evidence: number;
+  property_id: string;
+  sorted_number: number;
+  alone: boolean;
+}> = {
+  name: 'record_home_issue',
+  description:
+    "Keep on the tenant's home what they said, only once they have said it: issue sorted when they tell you the safe fix you suggested worked, so no handyman is needed; issue wish when they ask for something that is not urgent and can wait; issue returned when they tell you a fix they said had worked has stopped working, which sends it to their landlord as a repair: sorted_number is the number of the issue in their home's sorted list that came back, and 0 for any other issue. property_id is the home's id when they rent more than one, otherwise an empty string. For sorted, alone is true only when it was the one thing they raised in this chat, so the chat's repair can close. evidence is the number of their message that says it. Never record a sorted issue they have not confirmed, an emergency, or something they have only been asked to try.",
+  input: z.strictObject({
+    issue: z.enum(HOME_ISSUE_KINDS_ASKED),
+    title: z.string(),
+    evidence: z.number().int().positive(),
+    // Required, not optional: each optional parameter compiles as a union, and the lead's
+    // grammar budget is already spent (grammar-budget.test.ts).
+    property_id: z.string(),
+    sorted_number: z.number().int().nonnegative(),
+    alone: z.boolean(),
+  }),
+  precondition: 'contact_identity',
+  run(args, ctx) {
+    const homes = ctx.leadCase.homes ?? [];
+    if (!homes.length) return refuse('only a tenant of a let home has issues kept on their home');
+    const home = args.property_id ? homes.find((h) => h.propertyId === args.property_id) : homes[0];
+    if (!home || (homes.length > 1 && !args.property_id))
+      return refuse('they rent more than one home: name which with property_id, from their homes');
+    const title = args.title.replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!title || saysNothing(title) || RE_CONTACT_DETAIL.test(title))
+      return refuse('say in a few words what the issue is, with no contact details');
+    const said = ctx.leadCase.thread.find((m) => m.n === args.evidence);
+    if (!said || said.from !== 'customer')
+      return refuse('evidence must be the number of a message the tenant wrote');
+    if (args.issue === 'sorted') {
+      // Sorted is the tenant's word that our suggestion worked, so a suggestion has to come before it.
+      const suggested = ctx.leadCase.thread.some((m) => m.from === 'agent' && m.n < said.n);
+      if (!suggested)
+        return refuse('nothing has been suggested to them yet: a fix is sorted only once they say it worked');
+    }
+    if (args.issue === 'returned') {
+      const back = args.sorted_number ? home.sorted?.[args.sorted_number - 1] : undefined;
+      if (!back)
+        return refuse('say which of the sorted issues listed for their home came back, with sorted_number');
+      if (!ctx.leadCase.jobId)
+        return refuse('no repair is open on this chat yet: find out what has gone wrong first');
+      ctx.effects.push({
+        kind: 'home_issue',
+        issue: 'returned',
+        title,
+        propertyId: home.propertyId,
+        issueId: back.issueId,
+      });
+      return ok({
+        kept: 'returned',
+        note: 'say you are sorry it came back and that this chat is now their repair; no price is coming to them',
+      });
+    }
+    ctx.effects.push({
+      kind: 'home_issue',
+      issue: args.issue,
+      title,
+      propertyId: home.propertyId,
+      ...(args.issue === 'sorted' && args.alone ? { alone: true } : {}),
+    });
+    return ok(
+      args.issue === 'wish'
+        ? { kept: 'wish', say: WISH_KEPT_LINE, note: 'no price is coming to them; do not promise a day' }
+        : { kept: 'sorted', note: 'say you are glad it worked, and ask them to tell you if it comes back' },
+    );
+  },
+};
+
 /** Every lead tool, by name. */
 export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   update_brief: updateBrief,
@@ -2663,4 +2741,5 @@ export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   propose_slots: proposeSlots,
   flag_human: flagHuman,
   escalate,
+  record_home_issue: recordHomeIssue,
 } as unknown as Readonly<Record<LeadTool, LeadToolDef<never>>>;

@@ -906,6 +906,8 @@ export interface TenantHome {
   postcode: string | null;
   /** Earlier and open repairs at the home, newest first. */
   repairs: { title: string; reportedAt: string; open: boolean }[];
+  /** What this tenant has put right themselves at the home, newest first, that has not come back. */
+  sorted?: { issueId: string; title: string }[];
 }
 
 export interface CaseFile {

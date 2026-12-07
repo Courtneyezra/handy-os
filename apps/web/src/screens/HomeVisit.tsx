@@ -236,6 +236,23 @@ function CheckForm({
   );
 }
 
+function WishLine({ visitId, wish }: { visitId: string; wish: HandymanVisitView['wishes'][number] }) {
+  const done = usePost('handymanVisitWishDone', { visitId, issueId: wish.issueId }, CHANGES);
+  return (
+    <li className="hs-card hs-stack">
+      <b>{wish.title}</b>
+      {wish.done ? (
+        <Chip tone="g">Done</Chip>
+      ) : (
+        <Button variant="ghost" busy={done.isPending} onClick={() => done.mutate({})}>
+          Done
+        </Button>
+      )}
+      {done.isError && <p role="alert">{refusedWords(done.error)}</p>}
+    </li>
+  );
+}
+
 function Checklist({ view }: { view: HandymanVisitView }) {
   const params = { visitId: view.visitId };
   const room = usePost('handymanVisitRoom', params, CHANGES);
@@ -273,6 +290,16 @@ function Checklist({ view }: { view: HandymanVisitView }) {
           </li>
         ))}
       </ul>
+      {view.wishes.length > 0 && (
+        <section aria-label="Asked for" className="hs-stack">
+          <b>The landlord asked for these in the hour of fixes</b>
+          <ul className="hs-stack">
+            {view.wishes.map((wish) => (
+              <WishLine key={wish.issueId} visitId={view.visitId} wish={wish} />
+            ))}
+          </ul>
+        </section>
+      )}
       <details className="hs-card">
         <summary>Add a room</summary>
         <div className="hs-stack">

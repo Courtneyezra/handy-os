@@ -5,6 +5,7 @@ import { Link } from 'wouter';
 import { usePost } from '../../api/hooks';
 import { dateWords, visitDayWords } from '../../visits/words';
 import { Address } from './Address';
+import { SortedPanel } from './Issues';
 import { money } from './money';
 import { repairPath } from './Repairs';
 import { BookVisit } from './Visits';
@@ -141,28 +142,31 @@ export function Home({ view }: { view: MyLandlordView }) {
           </ul>
         )}
       </section>
-      <section aria-label="Coming up" className="hs-stack">
-        <h2 className="hs-mine-heading">Coming up</h2>
-        {coming.length ? (
-          <Card className="hs-mine-card">
-            <ul>
-              {coming.map((row) => (
-                <li key={row.key} className="hs-mine-row">
-                  <span className="hs-mine-when">{row.when}</span>
-                  <Link className="hs-mine-rowlink" href={row.href}>
-                    <b>{row.words}</b>
-                    <span className="hs-mine-sub">
-                      <Address address={row.address} />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        ) : (
-          <p className="hs-mine-sub">Nothing is booked yet.</p>
-        )}
-      </section>
+      <div className="hs-stack">
+        <SortedPanel view={view} />
+        <section aria-label="Coming up" className="hs-stack">
+          <h2 className="hs-mine-heading">Coming up</h2>
+          {coming.length ? (
+            <Card className="hs-mine-card">
+              <ul>
+                {coming.map((row) => (
+                  <li key={row.key} className="hs-mine-row">
+                    <span className="hs-mine-when">{row.when}</span>
+                    <Link className="hs-mine-rowlink" href={row.href}>
+                      <b>{row.words}</b>
+                      <span className="hs-mine-sub">
+                        <Address address={row.address} />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : (
+            <p className="hs-mine-sub">Nothing is booked yet.</p>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

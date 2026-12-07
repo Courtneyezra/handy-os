@@ -74,6 +74,7 @@ import {
   sendWeekNudge,
   sendHomeVisitCalledOff,
   sendHomeVisitReport,
+  sendHomeWishNotice,
 } from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
@@ -98,7 +99,12 @@ import {
 import { confirmPreference } from './preference-confirmation';
 import { summariseCall } from './call-summary';
 import { priceFoundWorkJob, type FoundWorkDeps } from './found-work';
-import { escalateUnpricedFinding, priceVisitFinding } from './home-visit-findings';
+import {
+  escalateUnpricedFinding,
+  priceHomeIssue,
+  escalateUnpricedIssue,
+  priceVisitFinding,
+} from './home-visit-findings';
 import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
@@ -290,6 +296,20 @@ export function queueHandlers({
       return priceVisitFinding(db, { businessId: work.businessId }, work.payload, now, {
         quoteAgent,
         describe: describeMedia,
+      });
+    },
+    'home_issue.price': (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      return priceHomeIssue(db, { businessId: work.businessId }, work.payload, now, {
+        quoteAgent,
+      });
+    },
+    'home_issue.tenant_notice': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the tenant's request notice transport is not configured");
+      return sendHomeWishNotice(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
       });
     },
     'quote.send_link': async (work, now) => {
@@ -752,6 +772,7 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
     'case.model_retry': (work, scope, at) => deadRetry('case.model_retry', work, scope, at),
     'case.draft_retry': (work, scope, at) => deadRetry('case.draft_retry', work, scope, at),
     'home_visit.finding': (work, scope, at) => escalateUnpricedFinding(scope, work.payload, at),
+    'home_issue.price': (work, scope, at) => escalateUnpricedIssue(scope, work.payload, at),
     'home_visit.late_notice': async (work, scope, at) => {
       const { visitId, day, fits } = work.payload;
       const by = systemActor('running_late');

@@ -242,6 +242,16 @@ export const HOME_VISIT_LATE_WORDS =
 export const HOME_VISIT_LATE_NO_FIT_WORDS =
   'Hi {{1}}, {{2}} is running about {{3}} late today and may not be able to fit the home check in. Handy will be in touch about it.';
 
+/**
+ * What a tenant is told of a request they asked their landlord for: that the landlord has put it on
+ * the next home visit, and that it is done. Fixed copy, by text only. {{1}} the first name and {{2}}
+ * what they asked for, in their words.
+ */
+export const HOME_WISH_PLANNED_WORDS =
+  'Hi {{1}}, this is Handy Services. Your landlord has put "{{2}}" on the next home visit. We will do it then if it fits, and write when it is done.';
+export const HOME_WISH_DONE_WORDS =
+  'Hi {{1}}, this is Handy Services. "{{2}}" was done on the home visit. Thank you for telling us.';
+
 /** The proposed utility copy of the quote-ready message, for a shut window (`PROPOSED_TEMPLATES`). */
 export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v3';
 

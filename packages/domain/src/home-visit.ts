@@ -12,6 +12,10 @@ export const HOME_VISIT_FIX_MINUTES = 60;
  * is the figure the landlord plan assumed for planning; it can be changed here.
  */
 export const HOME_VISIT_PAY_PENCE = 6_000;
+/** The time a landlord's wish is allowed in a visit's hour of fixes, so three fit. */
+export const HOME_WISH_MINUTES = 20;
+/** Whether a visit's hour of fixes can hold this many wishes. */
+export const wishesFitHour = (count: number): boolean => count * HOME_WISH_MINUTES <= HOME_VISIT_FIX_MINUTES;
 /** How long before the visit a tenant must have had written notice of it. */
 export const HOME_VISIT_NOTICE_HOURS = 24;
 /** The first day a visit can be given counts from today: sooner leaves no time for the notice. */
