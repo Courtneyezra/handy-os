@@ -653,6 +653,53 @@ describe('a quote sent by email', () => {
       expect.stringContaining(words.second('Morning Sam', link)),
     ]);
   });
+
+  // Review of HAO-611 piece 11: the writer runs on every channel but text, so email carries it too.
+  it('goes in the desk’s words under the link when a writer is configured, and the record says so', async () => {
+    writer = new FakeModelClient({
+      specialist: ({ n }) => ({
+        text:
+          n === 1
+            ? "Hi Sam, anything unclear about the quote? Just reply here and we'll help."
+            : "Hi Sam, we're here when you're ready. Just reply if you need us.",
+      }),
+    });
+    const day = freshDay();
+    clock = at(day, '09:55').getTime();
+    const id = randomUUID();
+    const address = 'sam.written@example.invalid';
+    providers.email.inbox.set(id, {
+      id,
+      from: address,
+      to: [business.businessEmail],
+      subject: 'Loose shelf',
+      text: 'Can you refit a shelf?',
+      html: null,
+      headers: { From: `"Sam Example" <${address}>` },
+      messageId: `<${id}@mail.example.invalid>`,
+      attachments: [],
+    });
+    const arrived = await receiveEmail(t.db, business, { emailId: id }, { email: providers.email, now });
+    if (arrived.outcome !== 'recorded') throw new Error(`the email was ${arrived.outcome}`);
+    clock = at(day, '10:00').getTime();
+    const quote = await approvedQuote(arrived.partyId);
+    const { link } = await deliver(quote);
+    await queuePass();
+    await configureReminder(true);
+    await runUntil(at(day, '12:00', 6));
+    await configureReminder(false);
+
+    const mail = providers.email.sent.filter((m) => m.to === address).slice(-2);
+    expect(mail.map((m) => m.text)).toEqual([
+      expect.stringContaining("Hi Sam, anything unclear about the quote? Just reply here and we'll help."),
+      expect.stringContaining("Hi Sam, we're here when you're ready. Just reply if you need us."),
+    ]);
+    expect(mail.map((m) => m.text)).toEqual([expect.stringContaining(link), expect.stringContaining(link)]);
+    expect(await variantsOf(quote)).toEqual([
+      ['first', 'desk_written'],
+      ['second', 'desk_written'],
+    ]);
+  });
 });
 
 describe('a quote sent by text', () => {
