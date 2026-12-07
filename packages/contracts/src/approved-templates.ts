@@ -276,7 +276,7 @@ export const EXTRA_WORK_ASK_TEMPLATE = 'extra_work_ask_v1';
 export const PICK_DAY_TEMPLATE = 'pick_day_ask_v1';
 
 /** The proposed utility copy of the alarm to the owner and Ben that the model credit is low (`PROPOSED_TEMPLATES`). */
-export const CREDIT_ALARM_TEMPLATE = 'credit_alarm_v1';
+export const CREDIT_ALARM_TEMPLATE = 'credit_alarm_v2';
 
 /**
  * The proposed utility copy of the weekly question to a handyman about his usual working days
@@ -343,9 +343,10 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *                            until it is approved the welcome waits, and nothing else is sent
  *   landlord_repair_price_v1 a tenant's repair price is ready for the landlord, naming the home and
  *                            the tenant's days; until it is configured the quote-ready copy goes
- *   credit_alarm_v1          the owner and Ben are told the OpenRouter credit is low (Meta filed it as
- *                            marketing, 6 Dec 2026); until it is configured the alarm reaches only
- *                            someone whose window is open
+ *   credit_alarm_v2          the owner and Ben are told the OpenRouter credit is low, worded as an
+ *                            account alert; until it is configured the alarm reaches only someone
+ *                            whose window is open
+ *   credit_alarm_v1          retired: Meta filed it as marketing and would not deliver it (7 Dec 2026)
  *
  * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
  * meaning goes as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's
@@ -595,12 +596,24 @@ export const PROPOSED_TEMPLATES: Readonly<
    * The OpenRouter credit is low (ruling 198): {{1}} what is left, in dollars as `$8.69`. Sent to the
    * owner and Ben by `system.credit_alarm`, and only on WhatsApp (the captain, 6 Dec 2026: no text
    * message). Until it is configured the same words go as free text, and only inside a window.
-   * Approved by Meta as marketing on 6 Dec 2026. It stays utility here: the gate's marketing consent
-   * and opt-outs are a customer's, and the ruling wants the alarm unconditional.
+   * Worded after Meta's own account-alert examples, with no link: Meta filed `credit_alarm_v1`, which
+   * carried a top-up link, as marketing, then refused to deliver it to the owner (Twilio 63049,
+   * 7 Dec 2026). A marketing template can be held back from a number at any time, so an alarm needs
+   * utility words. Approved by Meta as utility on 7 Dec 2026. The gate's marketing consent and
+   * opt-outs are a customer's, and the ruling wants the alarm unconditional.
    */
   [CREDIT_ALARM_TEMPLATE]: {
-    body: "Handy's OpenRouter credit is down to {{1}}. When it runs out, Handy's AI stops. Top up: https://openrouter.ai/settings/credits",
+    body: "Account alert: Handy's OpenRouter balance is {{1}}. Top up the account to avoid disruption. Handy's AI stops replying to customers when the balance runs out.",
     category: 'utility',
+    variables: { '1': 'amount' },
+  },
+  /**
+   * Retired: Meta filed it as marketing and would not deliver it. Nothing sends it; it stays a
+   * purpose so that a setting still naming its approval is accepted.
+   */
+  credit_alarm_v1: {
+    body: "Handy's OpenRouter credit is down to {{1}}. When it runs out, Handy's AI stops. Top up: https://openrouter.ai/settings/credits",
+    category: 'marketing',
     variables: { '1': 'amount' },
   },
 };
