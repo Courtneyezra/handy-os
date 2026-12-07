@@ -3204,7 +3204,9 @@ describe('the list adds up to the total', () => {
   const listed = () => {
     const price = screen.getByRole('region', { name: 'Your price' });
     const jobs = within(price).getByRole('list', { name: 'The jobs on your quote' });
-    const amounts = [...jobs.querySelectorAll(':scope > li')].map((li) =>
+    // A job crossed off keeps its price on screen, struck through and marked Saved: it is not in the total.
+    const kept = [...jobs.querySelectorAll(':scope > li')].filter((li) => !li.textContent!.includes('Saved'));
+    const amounts = kept.map((li) =>
       penceOf(
         [...li.querySelectorAll('span')].find((span) => /^£[\d,.]+$/.test(span.textContent ?? ''))!
           .textContent!,
@@ -3215,8 +3217,8 @@ describe('the list adds up to the total', () => {
       amounts.push(
         ...[...extras.querySelectorAll('li')].map((li) => penceOf(li.lastElementChild!.textContent!)),
       );
-    const totalRow = [...price.querySelectorAll('div')].find(
-      (d) => d.firstElementChild?.textContent === 'Total',
+    const totalRow = [...price.querySelectorAll('div')].find((d) =>
+      ['Total', 'This visit'].includes(d.firstElementChild?.textContent ?? ''),
     );
     return {
       sum: amounts.reduce((a, b) => a + b, 0),
@@ -3267,6 +3269,7 @@ describe('the list adds up to the total', () => {
     const banded = tiers.map((t) => ({
       ...t,
       totalPence: 19_900 + 1_500,
+      routeBandPence: 1_500,
       days: t.days.map((day, at) => ({
         ...day,
         band: { kind: 'new_day' as const, pence: 1_500 + at * 500, label: `+£${15 + at * 5}` },
@@ -3285,6 +3288,21 @@ describe('the list adds up to the total', () => {
     expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent(
       'Travel charge on the cheapest day£15',
     );
+  });
+
+  it('keeps adding up after an extra is added and after a job is crossed off', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    await waitFor(() =>
+      expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent('Photo report£15'),
+    );
+    addsUp();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: /Cross off Ease the sticking back door/ }));
+    await waitFor(() => expect(screen.getByText('This visit')).toBeInTheDocument());
+    await waitFor(() => addsUp());
   });
 
   it('shows materials as included in each job, and no Materials sum of its own', async () => {

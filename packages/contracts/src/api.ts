@@ -2116,6 +2116,8 @@ export const QuoteDateTier = z.object({
   fastTrackPence: pence.optional(),
   /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
   fixedPriceCoverPence: pence.optional(),
+  /** Pick a Day where every date carries a route charge: the cheapest date's, which the tier's total holds. */
+  routeBandPence: pence.optional(),
   /** The pay-in-full amount and saving at this tier with every line in it. */
   payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   /** The deposit at this tier with every line in it. */
