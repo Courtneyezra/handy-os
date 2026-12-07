@@ -1699,6 +1699,37 @@ function linkSentAgain(c: Pick<LeadCase, 'thread'>, link: string | null, text: s
   return ours.some((m) => m.text.includes(link)) && !RE_LINK_ASKED.test(latestCustomerWords(c));
 }
 
+/**
+ * The reply with the quote link taken out, as the fallback staged while a fresh reply is asked for:
+ * if the rewrite is refused too, this goes, and the link must not (a live run of scenario 204, 7 Dec
+ * 2026: the rewrite said "you're booked", was refused, and the staged link went as a third bubble).
+ * A line left as only a label for the link ("👉 See your quote:") goes with it, and so does a bubble
+ * left empty.
+ */
+function withoutLink(text: string, link: string): string {
+  const line = (l: string) => {
+    if (!l.includes(link)) return l;
+    const rest = l
+      .split(link)
+      .join('')
+      .replace(/\s+([,.!?])/g, '$1')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    return !/[\p{L}\p{N}]/u.test(rest) || rest.endsWith(':') ? null : rest;
+  };
+  return bubblesOf(text)
+    .map((bubble) =>
+      bubble
+        .split('\n')
+        .map(line)
+        .filter((l): l is string => l !== null)
+        .join('\n')
+        .trim(),
+    )
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 /** She asks when the work can be done: a day of her own ("See you Thursday?") asks nothing of it. */
 const RE_WHEN_ASKED =
   /\bwhen\b|\bhow (?:soon|quick(?:ly)?|long (?:until|till|before))\b|\b(?:earliest|soonest|next|first) (?:day|date|start|slot|time|availab\w*)\b|\b(?:what|which) (?:day|date)s?\b|\bavailab\w*\b|\bfree\b|\bstart\b/i;
@@ -2330,11 +2361,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (unpriced) return refuse(unpriced);
     // Phrasing is judged last, so a reply refused for it has met every other rule: it is staged all
     // the same, so a style check never holds a reply, and is refused once a turn for a better one.
-    // The quote link sent again unasked is phrasing too: it is on their screen already.
-    const repeated =
+    // The quote link sent again unasked is phrasing too: it is on their screen already, so the reply
+    // is staged without it.
+    const phrasing =
       safety || ctx.state.rephrase
         ? null
-        : (repeatedPhrasing(c.thread, text, [
+        : repeatedPhrasing(c.thread, text, [
             ...approvedWords,
             ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
             ...(approvedCoverSentence ? [approvedCoverSentence] : []),
@@ -2342,22 +2374,27 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
             ...(ctx.state.heldUntilSentence ? [ctx.state.heldUntilSentence] : []),
             ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
             ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
-          ]) ??
-          (linkSentAgain(c, ctx.state.quoteLink ?? null, text)
-            ? 'their quote link is in one of your last two messages and they did not ask for it: say where it is in words ("on your quote link") and leave the link out'
-            : null));
+          ]);
+    const link = ctx.state.quoteLink ?? null;
+    const linkAgain =
+      !safety && !ctx.state.rephrase && !phrasing && link !== null && linkSentAgain(c, link, text);
+    const linkRefusal =
+      'their quote link is in one of your last two messages and they did not ask for it: say where it is in words ("on your quote link") and leave the link out';
+    const toStage = linkAgain ? withoutLink(text, link) : text;
+    if (!toStage) return refuse(linkRefusal);
+    const repeated = phrasing ?? (linkAgain ? linkRefusal : null);
     if (!staged) ctx.state.refusedWordsStaged = false;
-    ctx.state.reply = { text, template: null };
+    ctx.state.reply = { text: toStage, template: null };
     ctx.state.cited = cited;
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');
-    if (at === -1) ctx.effects.push({ kind: 'reply', text, template: null });
-    else ctx.effects[at] = { kind: 'reply', text, template: null };
+    if (at === -1) ctx.effects.push({ kind: 'reply', text: toStage, template: null });
+    else ctx.effects[at] = { kind: 'reply', text: toStage, template: null };
     if (replacing) ctx.state.rephrase = 'closed';
     if (repeated) {
       ctx.state.rephrase = 'asked';
       ctx.state.refusedWordsStaged = true;
       return refuse(
-        `${repeated}: it is staged and goes as it is unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
+        `${repeated}: it is staged ${linkAgain ? 'without the link and goes so' : 'and goes as it is'} unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
       );
     }
     return ok({ staged: 'reply', bubbles: bubblesOf(text).length, questions: questions.length });

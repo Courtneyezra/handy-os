@@ -616,8 +616,9 @@ describe('the guards', () => {
     expect(await send(unasked, again)).toMatch(
       /their quote link is in one of your last two messages and they did not ask for it/,
     );
-    // Staged all the same, so the check never holds a reply.
-    expect(unasked.state.reply?.text).toBe(again);
+    // Staged all the same, so the check never holds a reply, but without the link: if the rewrite
+    // is refused too, this is what goes.
+    expect(unasked.state.reply?.text).toBe('Not yet: pick a day on your quote to book.');
     // The loop's next round lets one send take its place.
     unasked.state.rephrase = 'open';
     const inWords = 'Not yet: pick a day on your quote link to book.';
@@ -627,6 +628,66 @@ describe('the guards', () => {
     const asked = quoted("I can't find it, can you send the link again?");
     await runLeadTool('read_quote', { quote_ref: null }, ALL, asked);
     expect(await send(asked, `Here it is again: ${link}`)).toBeUndefined();
+  });
+
+  // A live run of scenario 204, 7 Dec 2026, turn 6: the reply sent the link again as its own bubble,
+  // the rewrite was refused ("you're booked"), and the staged reply went with the link as a third
+  // bubble.
+  it('stages a reply refused for the quote link sent again without the link or the bubble it leaves empty', async () => {
+    const link = 'https://quotes.invalid/q/2026-12-07-tap';
+    const ctx = toolContext(
+      leadCase({
+        state: 'quoted',
+        quote: { ref: 'q1', status: 'sent' },
+        thread: thread(
+          ['customer', 'Could you swap my dripping kitchen tap? NG9 1AB'],
+          ['agent', `Hi Sam 👋\nYour quote is ready.\n👉 See your quote: ${link}\nHandy Services`],
+          ['customer', 'Great, so am I booked in then?'],
+          ['agent', 'Not quite yet: you pick your day and pay the deposit on your quote link.'],
+          ['customer', "Lovely, that's me sorted then. See you Thursday?"],
+        ),
+      }),
+      {
+        ports: {
+          knowledge: () => [],
+          readQuote: async () => ({
+            ref: 'q1',
+            status: 'sent',
+            lines: [],
+            totalPence: 13500,
+            depositPence: 3600,
+            link,
+          }),
+        },
+      },
+    );
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, ctx);
+    const sent = await runLeadTool(
+      'send_message',
+      {
+        text: `We can't confirm that day just yet.\n\nYou pick your day on your quote link, where you'll see which days are free, and you're booked once you've paid the deposit there.\n\n${link}`,
+        template: null,
+      },
+      ALL,
+      ctx,
+    );
+    expect(sent.refused).toMatch(/it is staged without the link/);
+    expect(ctx.state.reply?.text).toBe(
+      "We can't confirm that day just yet.\n\nYou pick your day on your quote link, where you'll see which days are free, and you're booked once you've paid the deposit there.",
+    );
+    expect(ctx.effects.find((e) => e.kind === 'reply')).toMatchObject({ text: ctx.state.reply?.text });
+
+    // A reply that is the link and its label leaves nothing to stage.
+    const bare = toolContext(ctx.leadCase, { ports: ctx.ports });
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, bare);
+    const only = await runLeadTool(
+      'send_message',
+      { text: `Here it is again: ${link}`, template: null },
+      ALL,
+      bare,
+    );
+    expect(only.refused).toMatch(/leave the link out/);
+    expect(bare.state.reply).toBeNull();
   });
 
   it('reads a quote back only to a proven contact, and only the case’s own (non-negotiable 5)', async () => {
