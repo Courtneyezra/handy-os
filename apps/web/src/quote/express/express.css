@@ -2491,3 +2491,6 @@ a.ex-book {
 .ex-fee-rows li span:last-child {
   font-variant-numeric: tabular-nums;
 }
+.ex-fee-rows li[data-good] {
+  color: var(--quote-green);
+}
