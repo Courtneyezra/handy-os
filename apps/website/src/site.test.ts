@@ -59,6 +59,8 @@ it('carries the approved plan’s evidence: both sourced renter facts, the Awaab
   // The Google rating and reviews come from the same public read as the city pages, whose team it shows.
   expect(html).toContain(`"showcasePath":${JSON.stringify(showcasePath(BUSINESS))}`);
   expect(html).toMatch(/<section id="team"[\s\S]*?alt="Craig, /);
+  // The approved plan names Ben and the handymen, by name and photo, as the page's proof.
+  expect(html).toMatch(/<section id="team"[\s\S]*?alt="Ben"[\s\S]*?Ben, from Handy Services/);
   expect(html).toContain('A free home’s first visit is booked once its first month is paid.');
 });
 

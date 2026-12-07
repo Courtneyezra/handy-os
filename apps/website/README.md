@@ -3,14 +3,14 @@
 The public website, `handyservices.app`: the home page, the city landing pages, the service and suburb
 pages, the recruiting pages and the privacy page. It is plain HTML written at build time
 (`pnpm --filter @handy-os/website build [folder]`, `src/build.ts`), with no sign-in, and no script except
-the enquiry form, the landlord offer form (it posts to the API and reads the count of founding homes left), the showcase and cancellation-terms readers of the public read, and PostHog's visit counting.
+the enquiry form, the landlord offer form (it posts to the API and reads the count of founding homes left; the offer page's own script, `src/landing/offer-client.tsx`, reads the same count for its badge and phone bar), the showcase and cancellation-terms readers of the public read, and PostHog's visit counting.
 
 It imports only `@handy-os/contracts`, for the form route's path.
 
 ## The city pages and the landlord offer page
 
-`/nottingham` and `/derby` are the old app's landing pages, kept as they looked. They are the one part
-built from React and Tailwind (`src/landing`): `src/pages/city-landing.ts` draws them into the HTML at build
+`/nottingham` and `/derby` are the old app's landing pages, kept as they looked. They and the landlord
+offer page at `/landlords` are the parts built from React and Tailwind (`src/landing`): `src/pages/city-landing.ts` draws them into the HTML at build
 time, and one script takes them over in the browser for the form, the tabs, the carousel and the videos.
 Their pictures, fonts and script are served from `/assets`. The number, the brand, the form and the review
 figures come from the same places as on every other page.

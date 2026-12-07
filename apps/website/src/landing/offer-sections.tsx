@@ -27,6 +27,7 @@ import { ComparisonCell, ComparisonLabels } from './comparison';
 import type { Offer } from './config';
 import { useCtaClick, useLanding } from './context';
 import { StepCards } from './home-sections';
+import ben from './images/ben-estimator.webp';
 import { BUTTON, HERO_BUTTON } from './parts';
 import { STICKY_BUTTON, StickyShell } from './sticky-bar';
 import { TeamCarousel } from './team-carousel';
@@ -318,10 +319,18 @@ export function OfferSteps() {
 
 export function OfferTeam() {
   const { who } = useOffer().content;
+  const { brandName } = useLanding();
   return (
     <section id="team" className="bg-slate-800 px-4 lg:px-8 py-16 lg:py-24 scroll-mt-16">
       <div className="max-w-6xl mx-auto">
         <h2 className={`${HEADING} text-white text-center mb-10 lg:mb-14`}>{who.heading}</h2>
+        <div className="flex items-center justify-center gap-4 mb-10">
+          <img src={ben} alt="Ben" className="w-16 h-16 rounded-full object-cover border-2 border-amber-400" />
+          <p className="text-white text-left">
+            <span className="block font-bold text-lg">Ben, from {brandName}</span>
+            <span className="block text-white/70 text-sm">The desk your tenants message</span>
+          </p>
+        </div>
         <TeamCarousel />
         <div className="flex flex-wrap justify-center gap-2.5">
           {who.lines.map((line) => (
