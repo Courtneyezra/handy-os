@@ -268,6 +268,7 @@ import {
   optionWorkPence,
   priceServiceOptions,
   shownPrice,
+  steppedCharge,
   QuoteLinesFixedError,
   SERVICE_OPTION_CATEGORY,
   ServiceOptionUnavailableError,
@@ -1050,7 +1051,18 @@ async function repairHomeOnPage(
   if (!quote) return {};
   const card = await approvableCardOf(scope, jobId);
   const kept = (standing.version?.lines ?? []).filter((line) => line.status !== 'declined');
-  const total = sumPence(pricedLinesOfQuote(kept).map((line) => line.grossPence));
+  const exact = pricedLinesOfQuote(kept);
+  // The limit is judged on the price the plan would book, which has the £50 step taken off.
+  const { lines } = standing.version
+    ? await steppedCharge(
+        scope,
+        standing.version,
+        kept.map((line) => line.lineKey),
+        exact,
+        exact.length,
+      )
+    : { lines: exact };
+  const total = sumPence(lines.map((line) => line.grossPence));
   const [booked] = await scope.tx
     .select({ id: schema.events.id })
     .from(schema.events)

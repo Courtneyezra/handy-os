@@ -58,7 +58,6 @@ import {
   type PaymentProvider,
 } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
-import { setPlanLimits } from '@handy-os/money';
 import {
   approveWithSavedCard,
   assignLead,
@@ -1174,12 +1173,19 @@ describe('a paid tenant’s repair whose day was lost', () => {
 describe("a plan landlord approving their tenant's repair on the price link", () => {
   async function planned(
     n: number,
-    options: { card?: boolean; onPlan?: boolean; limitPence?: number; day?: string } = {},
+    options: {
+      card?: boolean;
+      onPlan?: boolean;
+      limitPence?: number;
+      day?: string;
+      minutes?: number;
+    } = {},
   ) {
     const [landlordPhone, tenantPhone] = [`+4477009009${n}`, `+4477009009${n + 1}`];
     const repair = await aPricedRepair(
       { landlordPhone, tenantPhone, address: `${n} Test Road, Beeston, NG9 2AB` },
       [{ day: options.day ?? '2026-12-09', slot: 'am' }],
+      options.minutes,
     );
     const [landlord] = await scoped((scope) =>
       scope.tx
@@ -1268,6 +1274,15 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
 
     await runQueue();
     expect(sentTo(repair.tenantPhone).join('\n')).not.toMatch(MONEY_OR_LINK);
+  });
+
+  it('tells the landlord a £203 repair is within a £200 limit, as the booking would judge it', async () => {
+    vi.setSystemTime(NOW);
+    // 182 minutes of door fitting is a £203 version: £199 shown, so within a £200 limit.
+    const repair = await planned(49, { limitPence: 20_000, minutes: 182 });
+    const opened = await openedView(repair.token);
+    expect(opened.quote!.totalPence).toBe(19_900);
+    expect(opened.landlord).toMatchObject({ limitPence: 20_000, withinLimit: true });
   });
 
   it('charges a retry once when the first press was cut short after its checkout opened', async () => {
