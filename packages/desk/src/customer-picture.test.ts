@@ -1161,6 +1161,18 @@ describe('the Handy Guarantee set out by whose property it is', () => {
     },
   );
 
+  it.each([
+    ['own_home', ['arrival_window', 'photo_report']],
+    ['landlord', ['tenant_liaison', 'photo_report', 'key_collection']],
+    ['managing_agent', ['photo_report', 'key_collection', 'tenant_liaison']],
+    ['business_premises', ['arrival_window', 'photo_report', 'key_collection']],
+  ])('lists the extras after paying for %s, and the standard four for nobody known', (value, listed) => {
+    const { file } = openConversation({ text: 'A shelf needs fixing.' }, deps);
+    expect(presentationOf(file).extrasAfterPayment).toEqual(STANDARD_EXTRAS_ORDER);
+    setStaffPicture(file, { dimension: 'property', value, basis: 'staff_set' }, deps);
+    expect(presentationOf(file).extrasAfterPayment).toEqual(listed);
+  });
+
   it('stays standard with neutral words until the property is known well enough', () => {
     const { file } = openConversation({ text: 'A shelf needs fixing.' }, deps);
     const neutral = { fears: 'neutral', guaranteeOrder: standard };

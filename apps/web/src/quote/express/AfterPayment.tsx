@@ -35,7 +35,46 @@ export function AfterPayment({
   const offers = client.addExtras ? (view.extrasToAdd ?? []) : [];
   const toggle = (option: ServiceOption) =>
     setPicked((now) => (now.includes(option) ? now.filter((o) => o !== option) : [...now, option]));
+  // Display only: every extra on offer stays one tap away, at its own price, under More extras.
+  const listed = view.quote?.presentation.extrasAfterPayment ?? [];
+  const upFront = listed.length
+    ? listed.flatMap((option) => offers.filter((o) => o.option === option))
+    : offers;
+  const more = offers.filter((o) => !upFront.includes(o));
   const total = offers.filter((o) => picked.includes(o.option)).reduce((sum, o) => sum + o.pricePence, 0);
+
+  const renderList = (list: typeof offers) => (
+    <ul className="ex-extras">
+      {list.map((offer) => {
+        const on = picked.includes(offer.option);
+        return (
+          <li key={offer.option} data-on={on || undefined}>
+            <span className="ex-extra-words">
+              <b>
+                {offer.label} <em>+{pounds(offer.pricePence)}</em>
+              </b>
+              <span>{offer.summary}</span>
+            </span>
+            <button
+              type="button"
+              className="ex-add"
+              aria-pressed={on}
+              aria-label={`${on ? 'Remove' : 'Add'} ${offer.label}`}
+              onClick={() => toggle(offer.option)}
+            >
+              {on ? (
+                <>
+                  <Check size={14} strokeWidth={3} aria-hidden="true" /> Added
+                </>
+              ) : (
+                '+ Add'
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   const add = async () => {
     if (busy || picked.length === 0 || !client.addExtras) return;
@@ -66,36 +105,13 @@ export function AfterPayment({
         <section className="ex-sec" aria-labelledby="ex-after-extras">
           <h2 id="ex-after-extras">Add to your visit · optional</h2>
           <p className="ex-after-lead">Added to what you pay after the job. Nothing more to pay now.</p>
-          <ul className="ex-extras">
-            {offers.map((offer) => {
-              const on = picked.includes(offer.option);
-              return (
-                <li key={offer.option} data-on={on || undefined}>
-                  <span className="ex-extra-words">
-                    <b>
-                      {offer.label} <em>+{pounds(offer.pricePence)}</em>
-                    </b>
-                    <span>{offer.summary}</span>
-                  </span>
-                  <button
-                    type="button"
-                    className="ex-add"
-                    aria-pressed={on}
-                    aria-label={`${on ? 'Remove' : 'Add'} ${offer.label}`}
-                    onClick={() => toggle(offer.option)}
-                  >
-                    {on ? (
-                      <>
-                        <Check size={14} strokeWidth={3} aria-hidden="true" /> Added
-                      </>
-                    ) : (
-                      '+ Add'
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          {upFront.length > 0 && renderList(upFront)}
+          {more.length > 0 && (
+            <details className="ex-more-extras">
+              <summary>More extras</summary>
+              {renderList(more)}
+            </details>
+          )}
           {problem && (
             <p className="ex-bar-alert" role="alert">
               {problem}

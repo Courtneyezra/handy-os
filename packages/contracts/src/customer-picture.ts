@@ -168,6 +168,8 @@ export const PresentationDirectives = z.object({
   fears: z.enum(GUARANTEE_FEARS).default('neutral'),
   // Defaulted like the guarantee's: directives kept before the extras were set out carry none.
   extrasOrder: ExtrasOrder.default(() => [...STANDARD_EXTRAS_ORDER]),
+  // The extras the page after paying lists up front; the rest sit under More extras. Display only.
+  extrasAfterPayment: ExtrasOrder.default(() => [...STANDARD_EXTRAS_ORDER]),
   evidenceIds: z.array(z.string()),
 });
 export type PresentationDirectives = z.infer<typeof PresentationDirectives>;
@@ -188,6 +190,7 @@ export const QuotePagePresentation = PresentationDirectives.pick({
   guaranteeOrder: true,
   fears: true,
   extrasOrder: true,
+  extrasAfterPayment: true,
 });
 export type QuotePagePresentation = z.infer<typeof QuotePagePresentation>;
 
@@ -202,6 +205,7 @@ export const standardQuotePresentation = (): QuotePagePresentation => ({
   guaranteeOrder: [...STANDARD_GUARANTEE_ORDER],
   fears: 'neutral',
   extrasOrder: [...STANDARD_EXTRAS_ORDER],
+  extrasAfterPayment: [...STANDARD_EXTRAS_ORDER],
 });
 
 /** The page's part of a version's directives, field by field: nothing else of them is copied. */
@@ -215,6 +219,7 @@ export const quotePagePresentationOf = (directives: PresentationDirectives): Quo
   guaranteeOrder: [...directives.guaranteeOrder],
   fears: directives.fears,
   extrasOrder: [...directives.extrasOrder],
+  extrasAfterPayment: [...directives.extrasAfterPayment],
 });
 
 /** One optional call prompt; choices are closed and unknown is always an option. */

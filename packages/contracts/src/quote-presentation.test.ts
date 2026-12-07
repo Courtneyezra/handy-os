@@ -25,6 +25,7 @@ const directives: PresentationDirectives = {
   guaranteeOrder: ['vetted', 'fixed_price', 'invoice_record'],
   fears: 'agent',
   extrasOrder: ['key_collection', 'photo_report', 'arrival_window', 'tenant_liaison'],
+  extrasAfterPayment: ['photo_report', 'key_collection'],
   evidenceIds: ['evidence_1', 'evidence_2'],
 };
 
@@ -72,6 +73,7 @@ describe("the quote page's presentation", () => {
       guaranteeOrder: ['vetted', 'fixed_price', 'invoice_record'],
       fears: 'agent',
       extrasOrder: ['key_collection', 'photo_report', 'arrival_window', 'tenant_liaison'],
+      extrasAfterPayment: ['photo_report', 'key_collection'],
     });
     expect(QuotePagePresentation.parse(shown)).toEqual(shown);
     // A copy, so the page's lists are never the receipt's own.
@@ -145,6 +147,7 @@ describe("the quote page's presentation", () => {
       concernAnswers: [],
       payerNote: 'none',
       extrasOrder: ['photo_report', 'tenant_liaison', 'arrival_window', 'key_collection'],
+      extrasAfterPayment: ['photo_report', 'tenant_liaison', 'arrival_window', 'key_collection'],
       // HAO-391: nothing known gets the homeowner order with neutral words, the new promises in.
       guaranteeOrder: [
         'put_right',

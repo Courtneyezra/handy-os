@@ -1910,6 +1910,12 @@ a.ex-book {
   line-height: 1.4;
   color: var(--slate-300);
 }
+.ex-more-extras > summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
 .ex-after-payment .ex-outline {
   gap: 8px;
   padding: 0 14px;
