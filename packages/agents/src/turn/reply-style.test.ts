@@ -85,7 +85,7 @@ const directives = (detail: 'concise' | 'standard' | 'detailed', tone: 'plain' |
   });
 
 describe('the style rules in the lead prompt', () => {
-  const rendered = (c: ReturnType<typeof leadCase>) => renderCase(c, 'message', configFor('chat_scoping'));
+  const rendered = (c: ReturnType<typeof leadCase>) => renderCase(c, 'inbound', configFor('chat_scoping'));
 
   it.each([
     ['concise', 'plain', 'Detail concise: one fact or one question per bubble', 'Tone plain'],
