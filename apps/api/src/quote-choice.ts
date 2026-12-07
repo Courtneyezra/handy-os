@@ -398,7 +398,7 @@ export async function tiersOnPage(
     if (rule.premium && days.length === 0 && !today) continue;
     const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
     const added = await chargeOptions(scope, version, accepted, charged.lines, options);
-    let totals;
+    let totals: Awaited<ReturnType<typeof totalsOf>>;
     try {
       totals = await totalsOf(scope, [...charged.lines, ...added.lines], terms, {
         version,
@@ -411,6 +411,8 @@ export async function tiersOnPage(
       throw error;
     }
     const pricedDays: QuoteDateTier['days'] = [];
+    // What a day with a route band costs in all, for the tier to read as its cheapest bookable day.
+    const bandedTotals = new Map<string, typeof totals>();
     for (const day of days) {
       if (rule.tier !== 'pick_a_day' || !day.band?.pence) {
         pricedDays.push({ ...day, totalPence: totals.totalPence });
@@ -426,11 +428,20 @@ export async function tiersOnPage(
           routeBandPence: work.routeBandPence,
         });
         pricedDays.push({ ...day, totalPence: price.totalPence });
+        bandedTotals.set(day.day, price);
       } catch (error) {
         if (error instanceof QuoteEconomicsError) continue;
         throw error;
       }
     }
+    // Where every day carries a route band, the tier's own price is its cheapest day's: no date costs the base.
+    const cheapest =
+      pricedDays.length > 0 && pricedDays.every((day) => bandedTotals.has(day.day))
+        ? pricedDays
+            .map((day) => bandedTotals.get(day.day)!)
+            .reduce((a, b) => (b.totalPence < a.totalPence ? b : a))
+        : null;
+    if (cheapest) totals = cheapest;
     tiers.push({
       tier: rule.tier,
       label: rule.label,

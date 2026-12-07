@@ -49,7 +49,7 @@ async function emptyWeek(now: Date) {
 }
 
 describe('the days the diary tool suggests for each tier', () => {
-  it('starts Flex and Pick a Day after Priority’s reach, so the page shows every Flex day stored', async () => {
+  it('starts Flex, Pick a Day and Relax after Priority’s reach, so the page shows every Flex day stored', async () => {
     const { handyman, tools } = await emptyWeek(WEDNESDAY);
     const flex = (await tools.suggest_slots(handyman, 'NG9 1AA', 'flex', 60)).days.map((d) => d.date);
     // An empty Monday-to-Friday diary: every day ties on the route, so the sooner days come first,
@@ -66,9 +66,9 @@ describe('the days the diary tool suggests for each tier', () => {
     ]);
     const pick = (await tools.suggest_slots(handyman, 'NG9 1AA', 'pick_a_day', 60)).days.map((d) => d.date);
     expect(pick[0]).toBe('2026-11-09');
-    // Relax is the business's pick: the page keeps none of its window for Priority.
+    // Relax starts after Priority's reach too: no cheaper choice offers a day Priority charges extra for.
     const relax = (await tools.suggest_slots(handyman, 'NG9 1AA', 'relax', 60)).days.map((d) => d.date);
-    expect(relax).toContain('2026-11-05');
+    expect(relax[0]).toBe('2026-11-09');
   });
 
   it('carries Priority’s reach over a weekend to his next working day', async () => {
