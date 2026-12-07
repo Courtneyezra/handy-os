@@ -742,20 +742,23 @@ export async function markKnowledgeFactChecked(
 /** Records repository seed writes; signed wording derives from the seed's named approval authority. */
 export const KNOWLEDGE_SEED_ACTOR = systemActor('knowledge-base-seed');
 
+/** Seed keys the repository no longer carries: a store seeded earlier still holds them, so loading retires them. */
+const RETIRED_SEED_KEYS = ['fixed_price_cover'];
+
 export async function loadKnowledgeBaseSeed(
   scope: BusinessScope,
   seed: KnowledgeBaseSeed,
   at: Date = new Date(),
 ): Promise<{ added: number }> {
   const parsed = KnowledgeBaseSeed.parse(seed);
-  const held = new Set(
-    (
-      await scope.tx
-        .select({ key: entries.key })
-        .from(entries)
-        .where(eq(entries.businessId, scope.businessId))
-    ).map((r) => r.key),
-  );
+  const rows = await scope.tx
+    .select({ id: entries.id, key: entries.key, status: entries.status })
+    .from(entries)
+    .where(eq(entries.businessId, scope.businessId));
+  for (const row of rows)
+    if (RETIRED_SEED_KEYS.includes(row.key) && row.status !== 'retired')
+      await retireKnowledgeEntry(scope, row.id, KNOWLEDGE_SEED_ACTOR, at);
+  const held = new Set(rows.map((r) => r.key));
   let added = 0;
   for (const item of parsed.entries) {
     if (held.has(item.key)) {

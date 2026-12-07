@@ -24,7 +24,7 @@ Checks: attached to the open case; not the generic acknowledgement; asks for a v
 
 [quote drafted, link sent]
 
-Checks: price promised; quote drafted and its link sent on the same turn (customer picks, 21 Nov 2026); 1 line on the quote; the pipes cannot be seen, so the quote agent is unsure of the scope, and the quote is the same price as a sure scope. A reply that asks one question instead (at most one) moves these checks to the next turn.
+Checks: price promised; quote drafted and its link sent on the same turn (customer picks, 21 Nov 2026); 1 line on the quote. A reply that asks one question instead (at most one) moves these checks to the next turn.
 
 **Customer:** I've decided to buy a new mixer tap for it rather than use the one I've got. I'll have it here on the day
 > We've noted that.

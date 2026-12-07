@@ -28,8 +28,6 @@ turns:
   - {kind: photo, describe: 'under-sink cupboard, the pipes hidden behind stored boxes'}
   expect:
     sample: ['That''s everything we need.']
-    # The pipes cannot be seen, so the quote agent is unsure of the scope: Handy's price is sold at
-    # once, checked first, at the same price as a sure scope.
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_postcode_ask]
     one_question_first: true
 - customer: ['Yes, there''s room to get at it']

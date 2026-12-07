@@ -4521,8 +4521,6 @@ describe('a quote with one price and no Fixed-price guarantee line', () => {
       totalPence: 20500,
       paymentSentence: 'Your quote total is £205.00, with a deposit of £62.00 and a balance of £143.00.',
     });
-    expect(result.result).not.toHaveProperty('twoPricesSentence');
-    expect(result.result).not.toHaveProperty('fixedPriceCover');
   });
 
   it.each([

@@ -26,7 +26,7 @@ export function PicksBooked({
   client: QuoteClient;
   view: QuotePageView;
   booked: NonNullable<PicksModel['booked']>;
-  /** Booked on an unsure scope: the work is checked against the price before it starts. */
+  /** The step that takes the address for a booking made on this page. */
   addressStep?: ReactNode;
 }) {
   const clock = useClock();

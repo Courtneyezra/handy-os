@@ -456,7 +456,7 @@ export interface InstantFastTrackPrice {
 
 /**
  * What the customer pays booking Handy's price now, on every line of the version: the base price and
- * the fast-track line, with the deposit those lines take; with neither,
+ * the fast-track line when sold fast-track, with the deposit those lines take; without it,
  * the version's own total and deposit.
  */
 export async function instantFastTrackPrice(

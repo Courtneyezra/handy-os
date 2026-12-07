@@ -362,6 +362,28 @@ describe('the knowledge base store', () => {
     expect(parking).toMatchObject({ status: 'draft', factCheck: 'needed', source: 'test' });
   });
 
+  // The Fixed-price guarantee was dropped (Dec 2026): a store seeded before that still holds its draft.
+  it('retires a held fixed_price_cover entry when the seed loads, and leaves it retired', async () => {
+    const entry = await inFirst((scope) =>
+      createKnowledgeEntry(
+        scope,
+        {
+          key: 'fixed_price_cover',
+          topic: 'other',
+          question: 'What is the Fixed-price guarantee line?',
+          words: 'Your quote carries a Fixed-price guarantee line on top of the standard price.',
+          source: 'test',
+        },
+        BEN,
+      ),
+    );
+    expect(await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED))).toMatchObject({});
+    const after = (await inFirst(listKnowledgeBase)).find((e) => e.id === entry.id);
+    expect(after?.status).toBe('retired');
+    await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED));
+    expect((await inFirst(listKnowledgeBase)).find((e) => e.id === entry.id)?.status).toBe('retired');
+  });
+
   it('fact-checks and approves the captain-signed payment answer through the seed loader', async () => {
     const payment = KNOWLEDGE_BASE_SEED.entries.find((e) => e.key === 'payment')!;
     const key = 'verified_payment_test';

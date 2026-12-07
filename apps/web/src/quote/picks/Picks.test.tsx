@@ -899,7 +899,7 @@ describe('no instant price', () => {
 describe('the screens around the page name no price of Handy’s and no AI', () => {
   it.each([
     ['a sure price', undefined],
-    ['a price still to be checked', 2_000],
+    ['a legacy quote already charged a guarantee line', 2_000],
   ])('on the booked page for %s', async (_, fixedPriceCoverPence) => {
     const { quote } = expressView();
     show(

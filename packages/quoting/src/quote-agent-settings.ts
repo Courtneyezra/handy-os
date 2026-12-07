@@ -27,8 +27,6 @@
  *                        price may sit, and so the guide range an unclear job shows. 10 when unset
  *   quoting.fast_track  fast-track: off or on, and the premium in basis points on
  *                        Handy's instant price. Off with 1000 when unset
- *                        of Handy's price. 15 when unset
-
  *   quoting.measuring_agent  the measuring agent (`measuring-agent.ts`): its mode, locked tests, the split of
  *                        links it set for each running page test and its last weekly report
  *   quoting.customer_price  prices that follow the customer (`customer-price.ts`): off, the centre of each
