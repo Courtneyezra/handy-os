@@ -2988,7 +2988,7 @@ async function manualVersion(
   request: ManualQuoteRequest,
   input: ManualQuoteInput,
   marks: { previewKey: string; requestKey: string },
-  linkDelayMs = 0,
+  linkDelayMs: number | null = 0,
   now = new Date(),
 ) {
   const { job, live, standing } = target;
@@ -3332,8 +3332,8 @@ export async function startManualQuote(
   context: BusinessContext,
   input: ManualQuoteInput & {
     previewKey: string;
-    /** How long the queue waits before carrying the message, where the caller carries it now. */
-    linkDelayMs?: number;
+    /** How long the queue waits before carrying the message, where the caller carries it now. Null: no message at all. */
+    linkDelayMs?: number | null;
   },
 ): Promise<StartedManualQuote> {
   return withQuoteEconomics(db, context, async (scope) => {
@@ -3394,7 +3394,7 @@ export async function priceDraft(
   jobId: string,
   versionId: string,
   now = new Date(),
-  linkDelayMs = 0,
+  linkDelayMs: number | null = 0,
 ) {
   if (await liveLeadPartyId(scope, jobId)) {
     // On a job somebody holds, a price under the contribution floor stays a draft: writing it gave
@@ -3417,9 +3417,11 @@ export async function sendHandyPrice(
   scope: BusinessScope,
   versionId: string,
   now = new Date(),
-  linkDelayMs = 0,
+  linkDelayMs: number | null = 0,
 ) {
   if (!(await approveForPicks(scope, versionId, now))) return false;
+  // Null: the customer already holds the link, which now stands on this version; nothing is sent.
+  if (linkDelayMs === null) return true;
   const version = (await loadQuoteVersion(scope, versionId))!;
   await enqueueJob(
     scope,

@@ -68,7 +68,8 @@ export type TierDaysRule = Pick<FlexTierRule, 'premium' | 'horizonDays' | 'choos
  * The days a tier offers on the page: the diary's days within the tier's reach, each with the
  * route's reason where the route suggested it. Pick a Day and Priority offer every such day; Flex
  * only the days the route suggested, best first; Relax the route's days, for the customer to see the
- * window. Past `priorityEnds`, the days the customer picks for any tier but Priority begin.
+ * window. Past `priorityEnds`, the days of every tier but Priority begin: no cheaper choice offers a
+ * day Priority charges extra for.
  */
 export function tierDays(
   rule: TierDaysRule,
@@ -77,8 +78,7 @@ export function tierDays(
   priorityEnds: string | null = null,
 ): QuoteDateTier['days'] {
   const lastDay = rule.premium && priorityEnds ? priorityEnds : addDays(firstDay, rule.horizonDays - 1);
-  const reserved = (day: string) =>
-    !rule.premium && rule.chooser !== 'business_picks' && priorityEnds !== null && day <= priorityEnds;
+  const reserved = (day: string) => !rule.premium && priorityEnds !== null && day <= priorityEnds;
   const inReach = dates.filter((date) => date.day >= firstDay && date.day <= lastDay && !reserved(date.day));
   const reasons = new Map(rule.days.map((d) => [d.date, d.routeReason]));
   if (rule.chooser === 'exact_date' && rule.routeBands) {

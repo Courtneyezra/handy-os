@@ -391,11 +391,11 @@ function Editor({
   }, [jobId, draft, changed, jobs.length, waiting, sent]);
 
   const send = useMutation({
-    mutationFn: async (shown: ManualQuotePreview) => {
+    mutationFn: async (shown: ManualQuotePreview & { save?: boolean }) => {
       const result = await client.post(
         'deskManualQuoteSend',
         { jobId },
-        { ...requestOf(draft), previewKey: shown.previewKey },
+        { ...requestOf(draft), previewKey: shown.previewKey, ...(shown.save ? { save: true } : {}) },
       );
       // Here, not in the card: Ben may have closed it before the answer came.
       keepDraft(jobId, null);
@@ -525,11 +525,13 @@ function Editor({
         <p className="hq-said" role="status">
           {result.held
             ? 'Saved, not sent'
-            : unsent === 'retrying'
-              ? 'Not delivered yet'
-              : unsent
-                ? 'Not delivered'
-                : `Sent to ${name}`}
+            : result.saved
+              ? `Saved. ${name}'s link shows the new price`
+              : unsent === 'retrying'
+                ? 'Not delivered yet'
+                : unsent
+                  ? 'Not delivered'
+                  : `Sent to ${name}`}
         </p>
         {result.held === 'nobody_to_offer' && <p className="hq-notice">{NOBODY}</p>}
         {result.held === 'tenant_days' && (
@@ -581,6 +583,16 @@ function Editor({
             >
               Back
             </button>
+            {start.unopened && (
+              <button
+                type="button"
+                className="hb-btn"
+                disabled={!ready?.canSend || send.isPending}
+                onClick={() => send.mutate({ ...ready!, save: true })}
+              >
+                Save without resending
+              </button>
+            )}
             <button
               type="button"
               className="hb-btn hq-go"

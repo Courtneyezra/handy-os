@@ -235,7 +235,7 @@ export {
   type ManualQuoteInput,
   type ManualQuoteVisit,
 } from './price-writer';
-export { previewManualQuote, sendManualQuote } from './manual-quote';
+export { previewManualQuote, sendManualQuote, sentAndUnopenedIn } from './manual-quote';
 export { handymanPayOf, type PayLine } from './pay';
 export { APPROVED_CLAIMS, BANNED_PHRASES, MODEL_FALLBACK_MULTIPLIER } from './pricing-model';
 export {

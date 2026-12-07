@@ -22,8 +22,15 @@ import {
   type DeliverQuoteInput,
   type QuoteLinkOutcome,
 } from './deliver-quote';
-import { priceManualQuote, quoteInputHold, startManualQuote, type ManualQuoteInput } from './price-writer';
-import { createQuoteLink } from './quote-links';
+import {
+  loadManualStanding,
+  ManualQuoteConflictError,
+  priceManualQuote,
+  quoteInputHold,
+  startManualQuote,
+  type ManualQuoteInput,
+} from './price-writer';
+import { createQuoteLink, loadPriceLock } from './quote-links';
 import { loadQuoteForJob, loadQuoteVersion } from './quotes';
 import { landlordQuoteOf, landlordQuoteWords } from './tenant-quote';
 
@@ -77,6 +84,22 @@ export async function previewManualQuote(
   return { ...priced, ...read };
 }
 
+/** Whether the job's standing quote has gone to the customer and they have not opened it yet. */
+export async function sentAndUnopened(
+  db: Database,
+  context: BusinessContext,
+  jobId: string,
+): Promise<boolean> {
+  return withBusiness(db, context, (scope) => sentAndUnopenedIn(scope, jobId));
+}
+
+export async function sentAndUnopenedIn(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const standing = await loadManualStanding(scope, jobId);
+  if (!standing?.version || standing.version.status !== 'approved') return false;
+  if (!(await lastSentQuote(scope, standing.version.quoteId))) return false;
+  return (await loadPriceLock(scope, standing.version.id)).state === 'unopened';
+}
+
 const DELIVERY: Record<QuoteLinkOutcome, NonNullable<ManualQuoteSent['delivery']>> = {
   sent: 'sent',
   retry: 'retrying',
@@ -97,19 +120,26 @@ export async function sendManualQuote(
   context: BusinessContext,
   input: ManualQuoteInput & {
     previewKey: string;
+    /** Keep the change under the link the customer holds, sending nothing: refused once they have opened it. */
+    save?: boolean;
     publicSiteOrigin?: string;
     /** How the message goes now. Absent, it is left to the queue. */
     delivery?: Pick<DeliverQuoteInput, 'providers' | 'compose' | 'pageStart' | 'now'>;
   },
 ): Promise<ManualQuoteSent> {
+  if (input.save && !(await sentAndUnopened(db, context, input.jobId))) throw new ManualQuoteConflictError();
   const made = await startManualQuote(db, context, {
     ...input,
-    ...(input.delivery ? { linkDelayMs: QUOTE_LINK_RETRY_DELAY_MS } : {}),
+    ...(input.save
+      ? { linkDelayMs: null }
+      : input.delivery
+        ? { linkDelayMs: QUOTE_LINK_RETRY_DELAY_MS }
+        : {}),
   });
   let held = made.held;
   let delivery: ManualQuoteSent['delivery'] = null;
   let refusal: ManualQuoteSent['refusal'];
-  if (!made.held && input.delivery) {
+  if (!made.held && input.delivery && !input.save) {
     const message: DeliverQuoteInput = {
       ...input.delivery,
       publicSiteOrigin: input.publicSiteOrigin,
@@ -140,6 +170,7 @@ export async function sendManualQuote(
   return {
     versionId: made.versionId,
     created: made.created,
+    ...(input.save ? { saved: true } : {}),
     held,
     delivery,
     ...(refusal ? { refusal } : {}),

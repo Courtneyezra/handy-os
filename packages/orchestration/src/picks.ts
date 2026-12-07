@@ -625,6 +625,8 @@ export async function instantPageFlexible(
   const kept = version.lines.filter((line) => keys.includes(line.lineKey));
   const minutes = Math.max(await diaryMinutes(scope, onSiteMinutes(kept), kept), 1);
   const through = await flexibleThrough(scope, jobId, now);
+  const { tiers, firstDay, nextWorkingDay } = await instantPageDiary(scope, jobId, version, now);
+  const priorityEnds = priorityReachEnds(tiers, firstDay, nextWorkingDay);
   const places = await flexiblePlaces(
     scope,
     { jobId, minutes, flexThrough: through, excludedDays: null },
@@ -632,7 +634,10 @@ export async function instantPageFlexible(
     now,
   );
   if (!places.length) return null;
-  return { through, days: daysFrom(addDays(ukDay(now), FLEXIBLE_DAY_NOTICE_HOURS / 24), through) };
+  // The days she may cross out begin after Priority's reach: no cheaper choice covers a day Priority charges for.
+  const noticeEnds = addDays(ukDay(now), FLEXIBLE_DAY_NOTICE_HOURS / 24);
+  const from = priorityEnds && addDays(priorityEnds, 1) > noticeEnds ? addDays(priorityEnds, 1) : noticeEnds;
+  return { through, days: daysFrom(from, through) };
 }
 
 /**

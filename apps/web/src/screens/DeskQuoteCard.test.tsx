@@ -39,6 +39,7 @@ const startOf = (over: Partial<ApiResponse<'deskManualQuote'>> = {}) =>
       available: true,
       customer: { name: 'Taylor Sample', area: 'Nottingham NG2' },
       quote: 'draft',
+      unopened: false,
       versionId: uuid(51),
       jobs: [shelves],
       emergency: false,
@@ -415,6 +416,38 @@ describe('making a quote', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(view.path()).toBe('/desk'));
     expect(screen.queryByRole('region', { name: 'Quote' })).not.toBeInTheDocument();
+  });
+
+  it('saves a change to a quote the customer has not opened without sending it again', async () => {
+    // Intent: the founder, 7 Dec 2026: Ben could not save an edit to an unopened quote, only resend it.
+    const view = renderApp({
+      at: quotePath,
+      answers: desk({
+        ...startOf({ quote: 'sent', unopened: true }),
+        ...answer(
+          'deskManualQuoteSend',
+          { versionId: uuid(52), created: true, saved: true, held: null, delivery: null, link: null },
+          params,
+        ),
+      }),
+    });
+    await card();
+    await checkIt();
+    const save = await screen.findByRole('button', { name: 'Save without resending' });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    expect(await screen.findByText(/Saved\. Taylor.s link shows the new price/)).toBeInTheDocument();
+    expect(bodies(view.calls, '/send')).toEqual([
+      { jobs: [shelves], previewKey: 'a'.repeat(64), save: true },
+    ]);
+  });
+
+  it('offers no save once the customer has opened the quote', async () => {
+    renderApp({ at: quotePath, answers: desk(startOf({ quote: 'sent', unopened: false })) });
+    await card();
+    await checkIt();
+    await screen.findByRole('button', { name: 'Send to Taylor' });
+    expect(screen.queryByRole('button', { name: 'Save without resending' })).not.toBeInTheDocument();
   });
 
   it('shows the least a price can be, and holds Check it while one is under it', async () => {
