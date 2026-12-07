@@ -1567,6 +1567,41 @@ describe('a follow-up the desk writes', () => {
     await configureReminder(false);
   });
 
+  it('gives the model their latest messages oldest first, so the newest is last', async () => {
+    const client = new FakeModelClient({
+      specialist: () => ({
+        text: "Hi Alex, anything unclear about the quote? Just reply here and we'll help.",
+      }),
+    });
+    writer = client;
+    const customer = await quotedCustomer({
+      also: ['The shower is leaking again', 'I need it done before Friday'],
+    });
+    await runUntil(at(customer.day, '12:00'));
+    expect(JSON.parse(client.calls[0]!.user).theirMessages).toEqual([
+      'Can you fix a dripping tap?',
+      'The shower is leaking again',
+      'I need it done before Friday',
+    ]);
+  });
+
+  it('records the approved variant on the day-3 template', async () => {
+    writer = new FakeModelClient({
+      specialist: () => ({
+        text: "Hi Alex, anything unclear about the quote? Just reply here and we'll help.",
+      }),
+    });
+    const customer = await quotedCustomer();
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect(await variantsOf(customer)).toEqual([
+      ['first', 'desk_written'],
+      ['second', 'desk_written'],
+      ['day_three', 'approved'],
+    ]);
+  });
+
   it.each([
     ['a figure', { text: 'Hi Alex, we can do it for £90. Just reply here.' }],
     ['a handyman’s name', { text: "Hi Alex, Dave can help. Just reply here and we'll sort it." }],
