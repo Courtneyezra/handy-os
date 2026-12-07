@@ -135,6 +135,9 @@ describe('a reply never names the reading', () => {
     'Based on how you write, we will keep this short.',
     "We've worked from how you've written to us, so this is short.",
     "I'll keep it short as you prefer.",
+    'You’re very formal, so we will keep this short.',
+    'We’ll keep it short as you’d like.',
+    'From how you’ve written, we will keep this brief.',
     "We'll keep replies brief as you'd like.",
   ])('refuses %j', async (text) => {
     expect(namesReading(text)).not.toBeNull();
@@ -152,6 +155,8 @@ describe('a reply never names the reading', () => {
     "We've noted that you prefer text.",
     'As long as the style is similar, we can fit it.',
     "We'll keep you posted by text or call, whichever you prefer.",
+    "We'll keep things simple as you'd like, just the one shelf.",
+    "We'll keep it simple as you like: white gloss throughout.",
     'We can match your style of skirting board.',
     "We'll match the new handles to your style.",
     "We'll keep your style of tiles throughout.",
