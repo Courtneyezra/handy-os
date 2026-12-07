@@ -3004,7 +3004,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const link = await findQuoteLinkForJob(scope, about.jobId);
     if (!link) return;
     // A landlord's page for a tenant's repair is in no experiment, so its readings join no arm.
-    if (await repairLandlordStands(scope, about.jobId)) return;
+    if (await landlordQuoteOf(scope, about.jobId)) return;
     const { variation } = await quotePageVariationFor(scope, link.token);
     await recordQuotePageInteraction(
       scope,
@@ -3076,7 +3076,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!standing) return;
         const version = standing.version ?? (await loadQuoteForJob(scope, standing.jobId))?.current;
         if (!version) return;
-        if (await repairLandlordStands(scope, standing.jobId)) return;
+        if (await landlordQuoteOf(scope, standing.jobId)) return;
         const { variation } = await quotePageVariationFor(scope, token);
         await recordQuotePageInteraction(
           scope,
@@ -3129,7 +3129,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const offer = (await giftOnPage(scope, standing, version)).welcomeGift;
         if (!offer?.options.some((option) => option.id === reported.id)) return 'invalid' as const;
       }
-      if (await repairLandlordStands(scope, standing.jobId)) return { recorded: false };
+      if (await landlordQuoteOf(scope, standing.jobId)) return { recorded: false };
       const { variation } = await quotePageVariationFor(scope, token);
       return recordQuotePageInteraction(
         scope,
