@@ -73,3 +73,58 @@ test('a landlord joins from the offer form and adds a home and tenant on the lin
   await expect(his.getByRole('list', { name: 'Homes you have added' })).toContainText('21 Sample Road');
   await context.close();
 });
+
+// A landlord who asks their phone for less motion gets the slides at rest: no slide-in and no house
+// building itself. The same slides with the setting off do animate, so the check can fail.
+test('the slides hold still when the browser asks for reduced motion', async ({
+  request,
+  browser,
+  baseURL,
+}, info) => {
+  const { businessId } = (await (await request.get('/__e2e/fixture')).json()) as { businessId: string };
+  const mobile = '07700 900881';
+  await request.post(`/public/v1/landlord-offer/${businessId}`, {
+    data: {
+      submissionId: crypto.randomUUID(),
+      name: 'Kim Example',
+      mobile,
+      kind: 'landlord',
+      homes: 1,
+      callFirst: false,
+      elapsedMs: 9000,
+    },
+  });
+  const { path } = (await (
+    await request.get(`/__e2e/landlord-link?to=${encodeURIComponent(mobile)}`)
+  ).json()) as {
+    path: string;
+  };
+  const phone = { ...devices['iPhone 15'], defaultBrowserType: undefined };
+  const animated = async (reducedMotion: 'reduce' | 'no-preference') => {
+    const context = await browser.newContext({ ...phone, baseURL, reducedMotion });
+    const page = await context.newPage();
+    await page.goto(path);
+    await page.getByRole('button', { name: 'Start' }).tap();
+    const home = page.getByRole('form', { name: 'Add a home' });
+    await home.getByLabel('Address').fill('3 Sample Close, Nottingham, NG5 1AA');
+    await home.getByRole('button', { name: 'Next' }).tap();
+    await expect(page.getByRole('form', { name: 'Add the tenants' })).toBeVisible();
+    const names = await page.evaluate(() =>
+      ['.hs-ob-slide', '.hs-ob-roof', '.hs-ob-door'].map(
+        (selector) => getComputedStyle(document.querySelector(selector)!).animationName,
+      ),
+    );
+    const opacity = await page.evaluate(
+      () => getComputedStyle(document.querySelector('.hs-ob-slide')!).opacity,
+    );
+    if (reducedMotion === 'reduce') await shot(page, info, 'landlord-offer-reduced-motion');
+    await context.close();
+    return { names, opacity };
+  };
+
+  const still = await animated('reduce');
+  expect(still.names).toEqual(['none', 'none', 'none']);
+  expect(still.opacity).toBe('1');
+  const moving = await animated('no-preference');
+  expect(moving.names).toEqual(['hs-ob-in', 'hs-ob-roof', 'hs-ob-door']);
+});

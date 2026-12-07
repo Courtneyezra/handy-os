@@ -169,6 +169,14 @@ describe("a landlord's plan on their own page", () => {
     expect(await plan()).toMatchObject({ open: true, status: 'none' });
   });
 
+  it('refuses a landlord who agrees to version 1 after version 2 has shipped, and makes no plan', async () => {
+    const refused = await request('myPlanJoin', { agreementVersion: 1, propertyIds: [elm] });
+
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ error: 'agreement_changed' });
+    expect(await plan()).toMatchObject({ status: 'none' });
+  });
+
   it('is refused to somebody who is not a landlord', async () => {
     expect((await request('myPlan', undefined, { as: 'handyman' })).status).toBe(403);
   });
