@@ -34,7 +34,11 @@ WORKDIR /vroom-express
 # The tag ships no lockfile, and npm ci refuses to install without one. This one was generated from
 # the tag's own package.json; regenerate it when VROOM_EXPRESS_RELEASE changes (README.md).
 COPY deploy/vroom/vroom-express.package-lock.json /tmp/package-lock.json
+# The tag runs VROOM through a shell, which Node 24 warns about on stderr at the first solve, and
+# the host logs stderr as errors. The patch runs VROOM directly; its header says what it changes.
+COPY deploy/vroom/vroom-express-spawn-without-shell.patch /tmp/spawn-without-shell.patch
 RUN git clone --branch "${VROOM_EXPRESS_RELEASE}" --depth 1 https://github.com/VROOM-Project/vroom-express.git . \
+  && git apply /tmp/spawn-without-shell.patch \
   && cp /tmp/package-lock.json package-lock.json \
   && npm ci --omit=dev --ignore-scripts \
   && apt-get purge -y git && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
