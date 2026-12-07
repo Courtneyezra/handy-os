@@ -532,6 +532,13 @@ describe('page interactions', () => {
     expect(errors).toEqual([]);
     expect(await interactions(versionId)).toEqual([
       {
+        name: 'way_chosen',
+        variation: QUOTE_PAGE_BASELINE,
+        way: 'pick_a_day',
+        checkoutId: expect.any(String),
+        actor: `party:${seeded.first.parties.customer}`,
+      },
+      {
         name: 'paid',
         variation: QUOTE_PAGE_BASELINE,
         amountPence: started.amountPence,
@@ -550,6 +557,7 @@ describe('page interactions', () => {
     payments.settlePayment(reference, NOW);
     expect((await webhook(reference)).status).toBe(200);
     expect(await interactions(versionId)).toMatchObject([
+      { name: 'way_chosen', way: 'pick_a_day' },
       { name: 'paid', amountPence: started.amountPence, mode: 'full' },
     ]);
   });

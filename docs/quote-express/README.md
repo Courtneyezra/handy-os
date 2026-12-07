@@ -73,6 +73,7 @@ version attribution and deduplication. The event meanings from section 6 are:
 | `wallet_shown`       | The wallet's button is shown, ready, on the sheet or Review and pay           | `apple` or `google`. `card` is no longer sent  |
 | `wallet_day_changed` | Not sent while the wallet offers no visit day                                 |                                                |
 | `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`              |
+| `way_chosen`         | A checkout opens. Written by the API, never accepted from the page            | `way` and `checkoutId`                         |
 
 ### From Book to payment
 
@@ -109,8 +110,11 @@ events, joined by booking id.
 ## A/B tests (section 7)
 
 Each is a switch in the `quoting.quote_page` setting, off by default, so every link sees the
-baseline until one is switched on through the one settings writer. There is no settings screen for
-the tests yet; the founder's settings page changes only the same setting's checkout choices.
+baseline until one is switched on through the one settings writer. The founder's Who books screen
+switches each one, after a preview, and shows how each arm booked, counting only the links first
+opened while the test ran. A link's page tests, and its reply style, screen and follow-up variant when
+it is shown them, are kept on `quote_opened`; the way booked (Let us pick, Pick a day or Priority) is
+kept on `way_chosen`, read from the choice the checkout opened with and joined to the paid checkout.
 
 | Test                                       | Switch                   | Baseline                | Other arm                 |
 | ------------------------------------------ | ------------------------ | ----------------------- | ------------------------- |

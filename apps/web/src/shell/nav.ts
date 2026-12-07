@@ -13,6 +13,7 @@ export interface NavItem {
 /** Every screen that can be navigated to, in the order they are offered. The first one a person may open is their home. */
 export const NAV: readonly NavItem[] = [
   { href: '/founder', label: 'The week', route: 'founderView' },
+  { href: '/founder/bookings', label: 'Who books', route: 'founderBookings' },
   // Open to whoever takes part in the Feed: the handymen. The desk has its own Feed page.
   { href: '/feed', label: 'Feed', route: 'feedClaim' },
   { href: '/work', label: 'Work', route: 'handymanWork' },

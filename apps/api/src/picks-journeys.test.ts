@@ -119,6 +119,7 @@ import {
 } from '@handy-os/scheduling';
 import { and, eq, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { founderView } from './views/founder';
+import { founderBookings } from './views/founder-bookings';
 import { createApp } from './app';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { seedQuoteFixture } from './quote-fixtures';
@@ -1484,6 +1485,20 @@ describe('a paid instant job keeps its day', () => {
     };
   }
 
+  /**
+   * Opens her page, then reads the founder's who-books screen: the way each paid checkout was opened
+   * with, whichever payment path it took. Her payment must have landed before this is asked.
+   */
+  const waysSeen = async (job: Awaited<ReturnType<typeof herJob>>) => {
+    expect((await job.publicPost(job.quotePath('interaction'), { name: 'quote_opened' })).status).toBe(200);
+    const data = await withBusiness(t.db, business, (scope) =>
+      founderBookings(scope, new Date(Date.now() + 60_000)),
+    );
+    return Object.fromEntries(
+      data.ways.filter((w) => w.opened > 0).map((w) => [w.way, [w.opened, w.booked]]),
+    );
+  };
+
   /** The job's places in any diary that are not given up: whose, what and until when. */
   const placesOf = (jobId: string) =>
     t.admin<{ who: string; status: string; day: string; slot: string; until: Date }>(
@@ -1561,6 +1576,20 @@ describe('a paid instant job keeps its day', () => {
         [business.businessId, jobId],
       )
     ).map((row) => row.who);
+
+  // Intent: HAO-611 piece 7, the who-books screen counts a paid day she picked under Pick a day.
+  it('shows on the who-books screen as one Pick a day booking, paid', async () => {
+    const job = await herJob();
+    await job.pay(await job.book());
+    expect(await waysSeen(job)).toEqual({ pick_a_day: [1, 1] });
+  }, 300_000);
+
+  // Intent: HAO-611 piece 7, a checkout opened at Handy's price and never paid is opened, not booked.
+  it('shows on the who-books screen a Pick a day checkout never paid as opened and not booked', async () => {
+    const job = await herJob();
+    expect((await job.book()).status).toBe(200);
+    expect(await waysSeen(job)).toEqual({ pick_a_day: [1, 0] });
+  }, 300_000);
 
   it('holds her day in the nearest diary while she pays, and books it to him once paid', async () => {
     const job = await herJob();
@@ -2334,6 +2363,12 @@ describe('a paid instant job keeps its day', () => {
       return days;
     };
 
+    // Intent: HAO-611 piece 7, the who-books screen counts a paid flexible booking under Let us pick.
+    it('shows on the who-books screen as one Let us pick booking, paid', async () => {
+      const job = await paidFlexibly();
+      expect(await waysSeen(job)).toEqual({ let_us_pick: [1, 1] });
+    }, 300_000);
+
     it('is offered cheaper than the day price, at the charge its booking takes, and holds a day at least four days out', async () => {
       const job = await herJob({ drafted: true });
       const before = await picksPage(job);
@@ -2980,6 +3015,13 @@ describe('a paid instant job keeps its day', () => {
       ]);
       expect(await promisedBy(job.jobId)).toEqual([{ status: 'claimed', through: WITHIN[1] }]);
       expect((await picksPage(job)).booked).toMatchObject({ day: WITHIN[1], priority: true });
+    }, 300_000);
+
+    // Intent: HAO-611 piece 7, the who-books screen counts a paid Priority booking under Priority.
+    it('shows on the who-books screen as one Priority booking, paid', async () => {
+      const job = await herJob({ drafted: true, only: 'Dev' });
+      await job.pay(await job.book(PRIORITY));
+      expect(await waysSeen(job)).toEqual({ priority: [1, 1] });
     }, 300_000);
 
     it('holds another day inside the 48 hours where hers was taken before her payment landed', async () => {

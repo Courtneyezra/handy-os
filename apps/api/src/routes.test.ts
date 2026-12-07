@@ -264,6 +264,9 @@ describe('every route under /v1', () => {
       ['founderView', 'handyman'],
       ['founderView', 'operator'],
       ['founderView', 'customer'],
+      ['founderBookings', 'handyman'],
+      ['founderBookings', 'operator'],
+      ['founderBookings', 'customer'],
       ['founderSettings', 'handyman'],
       ['founderSettings', 'operator'],
       ['founderSettings', 'customer'],
@@ -2753,7 +2756,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(20);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(21);
     expect(setting(before, 'deposit')).toMatchObject({
       source: 'default',
       signer: 'ben',
@@ -3295,6 +3298,14 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect(preview.notes).toEqual([
       '1 of the 2 refunds asked for in the last 90 days would have come to you (0 would have at the current limit).',
     ]);
+  });
+
+  // Intent: HAO-611 piece 7, the founder reads who books through the route, as the owner.
+  it('answers the owner the who-books read with its funnel, ways and tests', async () => {
+    const view = await read('founderBookings', { as: 'owner' });
+    expect(view.funnel.opened).toBe(0);
+    expect(view.ways.map((w) => w.way)).toEqual(['let_us_pick', 'pick_a_day', 'priority']);
+    expect(view.tests.map((test) => test.test)).toEqual(['page', 'defaultDay', 'barTheme', 'giftCard']);
   });
 
   it('counts the last closed week and month for the owner, and does not invent a review', async () => {
