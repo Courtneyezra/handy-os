@@ -36,7 +36,16 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, openCaseFileOf, openException, raiseNoBookableDates } from '@handy-os/desk';
+import {
+  listOpenExceptions,
+  openCaseFileOf,
+  openCaseFilesOf,
+  openException,
+  raiseNoBookableDates,
+  saveCaseFile,
+} from '@handy-os/desk';
+import { emergencyNote } from '@handy-os/agents';
+import { noteEmergency } from './call-case-routing';
 import {
   addHome,
   addLandlord,
@@ -1198,7 +1207,7 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     expect(await locksOf(repair.jobId)).toBe(0);
   }, 120_000);
 
-  /** Ben's cards for the emergency this repair's tenant wrote of, not those other tests left open. */
+  /** Ben's escalation cards for this repair's tenant's emergency, not those other tests left open. */
   const urgentCards = async (repair: { jobId: string }) =>
     (await withBusiness(t.db, business, listOpenExceptions)).filter(
       (card) =>
@@ -1206,6 +1215,16 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
         card.jobId === repair.jobId &&
         JSON.stringify(card.context).includes('urgent'),
     );
+
+  /** The words of the desk's emergency note on this repair's case file, which the plan's booker reads. */
+  const emergencyNotesOf = async (repair: { jobId: string }) =>
+    (
+      await t.admin<{ value: string }>(
+        `select f->>'value' as value from case_files c, jsonb_array_elements(c.record->'facts') f
+          where c.business_id = $1 and c.job_id = $2 and f->>'key' = 'ben_notified:lead_flag'`,
+        [business.businessId, repair.jobId],
+      )
+    ).map((row) => row.value);
 
   const planIdOf = async (landlordId: string) =>
     (
@@ -1308,7 +1327,79 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
 
     await leftToTheLandlord(repair);
     expect((await jobOf(repair.jobId)).tenantDays).toBeNull();
-    expect(await urgentCards(repair)).not.toEqual([]);
+    // The emergency is on Ben's list as a note, not a card (the founder's strict hand-off rule); the
+    // note is what tells the booker it is an emergency, so the wait above is for the limit.
+    expect((await emergencyNotesOf(repair)).some((note) => note.startsWith('emergency (water)'))).toBe(true);
+    expect(await urgentCards(repair)).toEqual([]);
+  }, 120_000);
+
+  it("books an emergency the desk noted on the tenant's file before the job was set on it", async () => {
+    goTo(Date.parse('2027-05-17T10:00:00Z'));
+    const repair = await onThePlan('Water is pouring through my kitchen ceiling');
+    // A which-job emergency is noted on a file that carries no job.
+    await withBusiness(t.db, business, async (scope) => {
+      const [file] = await scope.tx
+        .update(schema.caseFiles)
+        .set({ jobId: null })
+        .where(
+          and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.jobId, repair.jobId)),
+        )
+        .returning({ id: schema.caseFiles.id });
+      await appendEvent(scope, {
+        type: 'casefile.recorded',
+        actor: by,
+        subjectId: file!.id,
+        payload: { revision: 9_999, stage: 'enquiry', open: true },
+        idempotencyKey: `tenant-repair-test:unjob:${file!.id}`,
+      });
+    });
+    await priced(repair, 18_000);
+
+    expect((await jobOf(repair.jobId)).stage).toBe('scheduled');
+    expect(await bookedDays(repair.jobId)).toEqual(['2027-05-18']);
+  }, 120_000);
+
+  it("does not count an old emergency note on a tenant's file the desk has saved since", async () => {
+    goTo(Date.parse('2027-05-24T10:00:00Z'));
+    const repair = await onThePlan();
+    const [turn] = await t.admin<{ id: string; conversation_id: string }>(
+      `select id, conversation_id from turns where business_id = $1 and party_identifier_id is not null
+        and conversation_id in (select id from conversations where party_id = $2) limit 1`,
+      [business.businessId, repair.tenantPartyId],
+    );
+    await withBusiness(t.db, business, async (scope) => {
+      const [file] = await scope.tx
+        .update(schema.caseFiles)
+        .set({ jobId: null })
+        .where(
+          and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.jobId, repair.jobId)),
+        )
+        .returning({ id: schema.caseFiles.id });
+      await appendEvent(scope, {
+        type: 'casefile.recorded',
+        actor: by,
+        subjectId: file!.id,
+        payload: { revision: 9_999, stage: 'enquiry', open: true },
+        idempotencyKey: `tenant-repair-test:unjob-old:${file!.id}`,
+      });
+      // Written weeks ago about another matter, then the file is saved again today.
+      await noteEmergency(scope, {
+        partyId: repair.tenantPartyId,
+        conversationId: turn!.conversation_id,
+        turnId: turn!.id,
+        words: emergencyNote('water', ': the safety advice sent'),
+        by,
+        at: new Date(now().getTime() - 30 * 24 * HOUR),
+      });
+      const held = (await openCaseFilesOf(scope, repair.tenantPartyId, true)).find(
+        (open) => open.conversationId === turn!.conversation_id,
+      );
+      await saveCaseFile(scope, held!, { by, now: now() });
+    });
+    await priced(repair, 18_000);
+
+    expect((await jobOf(repair.jobId)).stage).not.toBe('scheduled');
+    expect(await bookedDays(repair.jobId)).toEqual([]);
   }, 120_000);
 
   it('books an emergency within the emergency limit for the next day, waiting for no tenant day', async () => {
@@ -1323,8 +1414,9 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     expect(chargedFor(repair.jobId)).toHaveLength(1);
     const told = sentTo(repair.landlordPhone);
     expect(told.join('\n')).toContain('we have booked it and taken the £54.00 deposit from your saved card');
-    // Booking it by itself still leaves Ben's card for the emergency.
-    expect(await urgentCards(repair)).not.toEqual([]);
+    // The emergency is on Ben's list as a note, not a card.
+    expect((await emergencyNotesOf(repair)).some((note) => note.startsWith('emergency (water)'))).toBe(true);
+    expect(await urgentCards(repair)).toEqual([]);
 
     // With no tenant day to keep to, the landlord can still move the visit to any day with room.
     const picker = await withBusiness(t.db, business, (scope) =>

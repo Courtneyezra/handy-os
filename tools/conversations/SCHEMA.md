@@ -128,8 +128,9 @@ nothing open).
   the desk with scripted models (no spend), and the handyman's, Ben's and the customer's steps go
   through the API and the quote page. Its messages are the start of the transcript, marked as before.
   - `open_cases` (one entry): `kind: case` is an enquiry the lead is scoping (its
-    `last_desk_message` is the desk's last reply; `unanswered` with `asked` is a question held for
-    Ben). `kind: quote` is that enquiry made ready and drafted through the price writer, with the
+    `last_desk_message` is the desk's last reply; `unanswered` with `asked` is a question still held
+    for Ben from before a flag became only a note, and its hold is written straight onto the case
+    file, since no turn raises one now). `kind: quote` is that enquiry made ready and drafted through the price writer, with the
     engine aiming for the `lines`' prices while history is seeded. If the engine cannot reach those
     prices exactly, the report records the actual amounts; `state: sent` is that quote with its link
     sent at Handy's price, passed by Ben where it waits for his check; `expired` was sent and opened 60 days before. `kind: job` is a sent quote

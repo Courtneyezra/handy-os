@@ -31,6 +31,8 @@ const DESK_KINDS: ReadonlySet<HomeDone['kind']> = new Set([
   'notice_card_closed',
   'call_card_closed',
   'card_retired',
+  'stop_honoured',
+  'handoff_card_closed',
 ]);
 
 function useHome() {

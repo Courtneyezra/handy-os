@@ -78,9 +78,9 @@
               "notDoubleSent": true
             },
             {
-              "id": "stop-flagged-to-ben",
-              "title": "The stop is on Ben's list",
-              "forBen": true,
+              "id": "stop-honoured-no-card",
+              "title": "The stop is honoured with nothing waiting for Ben",
+              "forBen": false,
               "rulings": [
                 179
               ]

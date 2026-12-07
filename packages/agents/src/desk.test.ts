@@ -1244,7 +1244,11 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     });
     expect(next.received.join(' ')).toContain(SAFETY_LINES.electrical);
     expect(next.received).toContain(EMERGENCY_UNBRIDGED_LINE);
-    expect(next.file.held.some((item) => item.exception === 'callback')).toBe(true);
+    // The owner's approved plan: an emergency is noted for Ben, with no callback card. This
+    // desk can write no note, so the note is its one held item.
+    expect(next.file.held.map((item) => [item.exception, item.reason])).toEqual([
+      [null, 'emergency (electrical): the safety advice sent'],
+    ]);
   });
 
   it.each(['Just need a price please.', 'Price to remove a TV bracket please?'])(
@@ -1661,8 +1665,9 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(third.file.callOffer?.state).toBe('declined');
     expect(third.received.join(' ')).not.toContain(DEFAULT_FIXED_LINES.callback_to_ben);
     expect(third.received).toContain(CALL_IN_CHAT_LINE);
-    // The emergency is on Ben's desk as an emergency; the call time itself is held for nobody.
-    expect(third.file.held.map((i) => i.reason)).toEqual(["emergency (gas): on Ben's desk at once"]);
+    // This desk can write no note, so the emergency's is held for him instead; the call time itself is
+    // held for nobody.
+    expect(third.file.held.map((i) => i.reason)).toEqual(['emergency (gas): the safety advice sent']);
   });
 
   it('nudges once however often the clock pass is retried', async () => {

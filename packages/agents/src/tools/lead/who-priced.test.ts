@@ -102,7 +102,7 @@ describe('a customer who asks who priced their quote', () => {
       );
       const escalated = await runLeadTool(
         'escalate',
-        { target: 'ben', reason: 'other', note: 'asks who priced the job' },
+        { target: 'ben', reason: 'complaint', note: 'asks who priced the job' },
         tools,
         ctx,
       );

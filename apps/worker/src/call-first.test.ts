@@ -33,12 +33,7 @@ import {
   createFakeTranscriber,
   createFakeVoiceProvider,
 } from '@handy-os/comms/testing';
-import {
-  BEN_MISSED_YOU_TEMPLATE,
-  CommunicationRecovery,
-  PROPOSED_TEMPLATES,
-  systemActor,
-} from '@handy-os/contracts';
+import { BEN_MISSED_YOU_TEMPLATE, PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -1477,22 +1472,11 @@ describe('model communication boundary round 1', () => {
           false,
         );
       }
+      // The owner's approved plan: a sure opt-out is honoured at once, with no card.
       if (kind === 'all_contact') {
         expect(stored).toBeNull();
         const cards = await withBusiness(t.db, seeded.first, listOpenExceptions);
-        expect(cards.find((row) => row.conversationId === source.conversationId)).toMatchObject({
-          reason: 'communication_unresolved_hold',
-          context: {
-            recovery: {
-              turnId: source.turnId,
-              communicationReview: {
-                requiresConfirmation: false,
-                proposedKind: 'all_contact',
-                sourceTurnIds: [source.turnId],
-              },
-            },
-          },
-        });
+        expect(cards.filter((row) => row.conversationId === source.conversationId)).toEqual([]);
       }
       await work(client);
       expect(
@@ -1517,7 +1501,7 @@ describe('model communication boundary round 1', () => {
       { mode, channel: 'whatsapp' as const, kind: 'calls_allowed' as const },
     ]),
   ])(
-    'reviews a $mode reading on $channel for $kind without consent mutation',
+    'cards a $mode reading on $channel for $kind only when the reading failed',
     async ({ mode, channel, kind }) => {
       const phone = `+447700900${n++}`;
       const body = 'Please check my contact preferences.';
@@ -1587,58 +1571,52 @@ describe('model communication boundary round 1', () => {
           desk: { client, communicationThreshold: 0.95 },
         });
       } else await work(client);
+      // The owner's approved plan: an unsure wish not to be rung is honoured as read; nothing else
+      // unsure changes consent.
       expect(
         await t.admin(
-          'select id from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',
+          'select scope from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',
           [source.partyId],
         ),
-      ).toEqual([]);
+      ).toEqual(uncertain && kind === 'call_only' ? [{ scope: 'call' }] : []);
       const stored = (await withBusiness(t.db, seeded.first, (scope) =>
         openCaseFileOf(scope, source.partyId),
       ))!;
       if (uncertain) {
         expect(stored?.file.turns.find((turn) => turn.id === source.turnId)?.handledBy).toBeTruthy();
       } else expect(stored).toBeNull();
-      const reviewCards = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter((row) => {
-        const recovery = CommunicationRecovery.safeParse(
-          row.kind === 'held' ? row.context.recovery : undefined,
-        );
-        return (
-          row.conversationId === source.conversationId &&
-          recovery.success &&
-          recovery.data.communicationReview?.requiresConfirmation
-        );
-      });
-      const asksStop = uncertain && channel === 'whatsapp' && kind === 'all_contact';
-      expect(reviewCards).toHaveLength(asksStop ? 0 : 1);
-      if (asksStop) {
-        expect(
-          providers.messaging.sent
-            .filter((message) => message.to === phone)
-            .map((message) => message.body)
-            .join(' '),
-        ).toContain('Just to check, did you mean to stop all messages from us?');
+      const cards = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+        (row) => row.conversationId === source.conversationId,
+      );
+      const sent =
+        channel === 'email'
+          ? providers.email.sent.filter((message) => message.to.includes(`${emailId}@example.invalid`))
+          : providers.messaging.sent.filter((message) => message.to === phone);
+      if (!uncertain) {
+        expect(cards).toEqual([
+          expect.objectContaining({
+            reason: 'communication_unresolved_hold',
+            context: expect.objectContaining({
+              recovery: expect.objectContaining({
+                turnId: source.turnId,
+                communicationReview: expect.objectContaining({
+                  requiresConfirmation: true,
+                  sourceTurnIds: [source.turnId],
+                }),
+              }),
+            }),
+          }),
+        ]);
+        expect(sent).toEqual([]);
         return;
       }
-      const [reviewCard] = reviewCards;
-      expect(reviewCard).toMatchObject({
-        reason: 'communication_unresolved_hold',
-        context: {
-          recovery: {
-            turnId: source.turnId,
-            communicationReview: {
-              requiresConfirmation: true,
-              sourceTurnIds: [source.turnId],
-              threshold: mode === 'configured' ? 0.95 : 0.9,
-            },
-          },
-        },
-      });
-      const sent = providers.messaging.sent.filter((message) => message.to === phone);
-      if (uncertain && channel === 'whatsapp') {
-        expect(sent).toHaveLength(1);
-        expect(sent[0]?.body).toContain('Is it a mixer tap or two separate taps?');
-      } else if (!uncertain) expect(sent).toEqual([]);
+      expect(cards).toEqual([]);
+      expect(sent).toHaveLength(1);
+      expect(JSON.stringify(sent[0])).toContain(
+        kind === 'all_contact'
+          ? 'Just to check, did you mean to stop all messages'
+          : 'Is it a mixer tap or two separate taps?',
+      );
     },
   );
 
@@ -1741,7 +1719,7 @@ it('answers a later call asked in an emergency without booking, and not again on
     now: () => replayAt,
     models: { router: callRepliesRead({ [asked]: { answer: 'at_time', time: 'tomorrow afternoon' } }) },
     ringUs: async () => seeded.first.businessPhone,
-    emergencyCard: async () => {},
+    leadFlagCard: async () => {},
     callOffer: {
       ...production,
       acts: {

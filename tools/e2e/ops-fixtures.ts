@@ -25,7 +25,7 @@ export async function seedLadderPromotion(db: Database, business: SeededBusiness
       const decision = await recordAgentDecision(scope, {
         caseFileId: file.id,
         agent: 'lead',
-        action: 'transition.not_serviceable',
+        action: 'propose_close',
         arguments: { category: 'plumbing_minor' },
         rationale: 'This synthetic work is outside the service catalogue.',
         autonomy: 'approve',

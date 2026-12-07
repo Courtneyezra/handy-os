@@ -388,9 +388,8 @@ async function readRoute(
   // Only danger now stops a conversation's scoping, and only for the safety step (rulings 279, 283): a
   // danger the words show, or one the model read as danger now of a kind with a safety line. An
   // emergency the model read only as urgency ("I have a leak coming from this pipe", settled storm
-  // damage, a follow-up to an emergency already answered) carries on with its case and is answered,
-  // and Ben gets the urgent card on top that holds nothing (the worker's `classifyBurst`). Every such
-  // hold on record was wrong (the hold audit, 28 Oct 2026).
+  // damage, a follow-up to an emergency already answered) carries on with its case and is answered.
+  // Every such hold on record was wrong (the hold audit, 28 Oct 2026).
   const dangerInWords =
     belts.urgency?.level === 'emergency' || emergencyCallNeeded(input.text) || !!modelDanger;
   const heldEmergency = urgency === 'emergency' && dangerInWords;

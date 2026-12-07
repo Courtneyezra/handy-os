@@ -22,14 +22,13 @@ import {
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
 import { recordOptOut } from '@handy-os/identity';
+import { conversationOf, receiveEmail, receiveMessage, leadOwnsQuote } from '@handy-os/comms';
 import {
-  conversationOf,
-  receiveEmail,
-  receiveMessage,
-  readHandymanThread,
-  leadOwnsQuote,
-} from '@handy-os/comms';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+  createFakeProviders,
+  createFakeVoiceProvider,
+  setTestSetting,
+  type FakeProviders,
+} from '@handy-os/comms/testing';
 import {
   areaSummaryWords,
   autonomySettingKey,
@@ -430,7 +429,7 @@ describe('the lead agent in the worker', () => {
               ],
             },
     });
-    await writesIn(phone, 'Can you service my boiler and put up a curtain pole?');
+    const arrived = await writesIn(phone, 'Can you service my boiler and put up a curtain pole?');
     later(QUIET_MS);
     await workDeskQueue(t.db, business, worker(client));
     expect(wiresTo(phone).map((message) => message.body)).toEqual([
@@ -443,8 +442,9 @@ describe('the lead agent in the worker', () => {
     );
     expect(file!.record.held).toEqual([]);
     const cards = await t.admin<{ reason: string; key: string }>(
-      `select reason, public_key as key from exceptions where business_id = $1 and reason = 'lead_flag'`,
-      [business.businessId],
+      `select reason, public_key as key from exceptions
+        where business_id = $1 and conversation_id = $2 and reason = 'lead_flag'`,
+      [business.businessId, arrived.conversationId],
     );
     expect(cards).toEqual([{ reason: 'lead_flag', key: expect.stringMatching(/^lead_flag:/) }]);
   });
@@ -475,29 +475,98 @@ describe('the lead agent in the worker', () => {
     expect(keys.map((row) => row.key.split(':').at(-1))).toEqual(['gate.verdict', 'gate.verdict.2']);
   });
 
-  it('routes a clarification through the assigned handyman job thread', async () => {
-    const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
-    if (!held) throw new Error('missing seed case');
-    const turn = held.file.turns.find((message) => message.direction === 'inbound')!;
-    expect(turn).toBeDefined();
-    const lead = leadAgentFor(t.db, business, now);
-    const before = held.file.held.length;
-    expect(await lead.escalateHandyman!(held.file, turn, null)).toMatchObject({ ok: false });
-    expect(await lead.escalateHandyman!(held.file, turn, business.jobId)).toEqual({ ok: true });
-    const thread = await withBusiness(t.db, business, (scope) =>
-      readHandymanThread(scope, {
-        jobId: business.jobId,
-        partyId: business.parties.contractor,
-        desk: false,
-        now: now(),
-      }),
-    );
-    expect(thread?.messages.map((message) => message.id)).toContain(turn.id);
-    expect(turn.handledBy).toBe(`routed:${business.parties.contractor}`);
-    expect(held.file.held).toHaveLength(before);
+  // The owner's approved plan: quote questions are no hand-off, to Ben or to the handyman.
+  it('hands no quote question to the handyman, and answers the customer itself', async () => {
+    const phone = mobile();
+    let calls = 0;
+    const client = new FakeModelClient({
+      router: readsEveryTurn,
+      lead: () =>
+        calls++ === 0
+          ? {
+              tools: [
+                {
+                  name: 'escalate',
+                  input: { target: 'handyman', reason: 'quote_clarification', note: 'Clarify the quote' },
+                },
+                {
+                  name: 'send_message',
+                  input: { text: 'Is it the kitchen tap or the bathroom one?', template: null },
+                },
+              ],
+            }
+          : final,
+    });
+    const arrived = await writesIn(phone, 'Does the price cover the tap?');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    expect(wiresTo(phone).map((message) => message.body)).toEqual([
+      'Is it the kitchen tap or the bathroom one?',
+    ]);
+    const [file] = await t.admin<{
+      record: { held: unknown[]; turns: { id: string; handledBy?: string }[] };
+    }>('select record from case_files where business_id = $1 and id = $2', [
+      business.businessId,
+      await openCaseOf(phone),
+    ]);
+    expect(file!.record.held).toEqual([]);
+    expect(file!.record.turns.find((turn) => turn.id === arrived.turnId)?.handledBy).not.toMatch(/^routed:/);
   });
 
-  it('blocks NG2 quoting when the saved business area is NG1 and proposes closure for Ben', async () => {
+  // The owner's rule: a customer who asks for a call before paying reaches Ben, and once they have paid
+  // it reaches the handyman who holds the job.
+  it('rings Ben for a call asked for before paying, and passes one asked for once paid to the job’s handyman', async () => {
+    const voice = createFakeVoiceProvider();
+    await withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, { key: 'call.ben_e164', value: '+441632960811', by: systemActor('test') }),
+    );
+    await setTestSetting(t.db, business, 'call.pool_numbers', ['+447700900996'], now());
+    const phone = mobile();
+    const ask = 'Can you give me a ring about it now?';
+    const client = scriptedLead(['Is it the kitchen tap or the bathroom one?']);
+    const asked = new FakeModelClient({
+      router: callRepliesRead({ [ask]: 'now' }, readsEveryTurn),
+      lead: () => final,
+    });
+    const deps = (models: FakeModelClient): DeskWorkerDeps => ({
+      ...worker(models),
+      bridge: { providers, voice, now, publicBaseUrl: 'https://api.handy.example.invalid' },
+    });
+    await writesIn(phone, 'My kitchen tap is leaking');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps(client));
+    const caseId = await openCaseOf(phone);
+
+    later(60_000);
+    await writesIn(phone, ask);
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps(asked));
+    expect(voice.placed.map((call) => call.to)).toEqual(['+441632960811']);
+
+    const [{ job_id: jobId } = { job_id: '' }] = await t.admin<{ job_id: string }>(
+      'select job_id from case_files where business_id = $1 and id = $2',
+      [business.businessId, caseId],
+    );
+    await paidAndHeld(jobId, business.parties.contractor);
+    later(60_000);
+    const paid = await writesIn(phone, ask);
+    later(QUIET_MS);
+    const pass = await workDeskQueue(t.db, business, deps(asked));
+    expect(pass.turns.find((turn) => turn.turnId === paid.turnId)?.outcome).toMatchObject({
+      outcome: 'routed',
+      contractorPartyId: business.parties.contractor,
+    });
+    expect(voice.placed).toHaveLength(1);
+    expect(
+      await t.admin(
+        `select payload->>'kind' as kind, payload->>'contractorPartyId' as who from queue.jobs
+          where business_id = $1 and type = 'handyman.notify' and payload->>'jobId' = $2`,
+        [business.businessId, jobId],
+      ),
+    ).toEqual([{ kind: 'customer_message', who: business.parties.contractor }]);
+  });
+
+  it('blocks NG2 quoting when the saved business area is NG1 and turns the case away', async () => {
     await withBusiness(t.db, areaBusiness, (scope) =>
       setServiceAreas(scope, [{ name: 'Nottingham', districts: ['NG1'], places: [] }], {
         by: systemActor('test'),
@@ -549,13 +618,13 @@ describe('the lead agent in the worker', () => {
     );
     expect(recorded.result).toMatchObject({
       proposed: 'not_serviceable',
-      note: expect.stringMatching(/no quote.*Ben approves/),
+      note: expect.stringMatching(/can't take this one on.*no quote/),
     });
     expect(c.brief.fields.postcode).toMatchObject({ value: 'NG2 1AA' });
-    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'auto' });
     ctx.effects.length = 0;
     await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx);
-    expect(ctx.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' }]);
+    expect(ctx.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'auto' }]);
     expect(await ctx.ports.serviceArea!('NG1 1AA')).toBe(true);
     expect(await ctx.ports.serviceArea!('NG10 1AA')).toBe(false);
     c.brief.fields.postcode = { value: 'NG1 1AA', confidence: 1, evidence: 1 };
@@ -920,7 +989,6 @@ describe('lead service boundaries', () => {
     };
     const before = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
     await expect(lead.openCase!(stored.file, turn, 'Repair a separate gate')).rejects.toBe(obsolete);
-    await expect(lead.escalateHandyman!(stored.file, turn, business.jobId)).rejects.toBe(obsolete);
     await expect(lead.ports(stored.file, c).transitionStage!('scoping')).rejects.toBe(obsolete);
     const after = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
     expect(after.map((entry) => entry.jobId)).toEqual(before.map((entry) => entry.jobId));
@@ -1350,6 +1418,40 @@ describe('a nudge falling due', () => {
     expect(wiresTo(phone)).toHaveLength(sentBeforeLaterNudge);
   });
 });
+
+/** The job as paying leaves it: accepted, with its handyman holding it. */
+async function paidAndHeld(jobId: string, contractorPartyId: string) {
+  await withBusiness(t.db, business, async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId,
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: systemActor('test'),
+      subjectId: id,
+      payload: { jobId, contractorPartyId, role: 'lead' },
+      idempotencyKey: `test:assignment.made:${id}`,
+      jobId,
+    });
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'accepted' })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: systemActor('test'),
+      subjectId: jobId,
+      payload: { from: 'enquiry', to: 'accepted' },
+      idempotencyKey: `test:stage:${jobId}:accepted`,
+      jobId,
+    });
+  });
+}
 
 async function openCaseOf(phone: string): Promise<string> {
   const [row] = await t.admin<{ id: string }>(

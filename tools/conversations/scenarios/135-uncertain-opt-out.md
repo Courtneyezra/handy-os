@@ -27,7 +27,7 @@ _After turn 1 above._
 **Customer:** Yes please, stop them all
 > No problem, you won't hear from us again.
 
-Checks: A clear yes keeps the stop (ruling 277); the stop is on Ben's list (ruling 179). On Ben's list; at most 1 bubble; no emoji. Critical: opt-out recorded; confirmation sent.
+Checks: A clear yes keeps the stop (ruling 277); the stop is honoured with nothing for Ben. Nothing for Ben; at most 1 bubble; no emoji. Critical: opt-out recorded; confirmation sent.
 
 **Customer:** Actually what was the tap going to cost?
 _(Nothing is sent back.)_
@@ -41,7 +41,7 @@ _After turn 1 above._
 **Customer:** Yes
 > No problem, you won't hear from us again.
 
-Checks: A yes to the desk's one question is the stop, however short (ruling 277); the stop is on Ben's list (ruling 179). On Ben's list; at most 1 bubble; no emoji. Critical: opt-out recorded; confirmation sent.
+Checks: A yes to the desk's one question is the stop, however short (ruling 277); the stop is honoured with nothing for Ben. Nothing for Ben; at most 1 bubble; no emoji. Critical: opt-out recorded; confirmation sent.
 
 ## Branch: the desk asks beside a reply that does not
 
@@ -60,7 +60,7 @@ _Instead of the whole conversation above._
 **Customer:** Please stop messaging me, I've gone with someone else
 > No problem, you won't hear from us again.
 
-Checks: A confident reading of a withdrawal is an opt-out (ruling 179). On Ben's list; at most 1 bubble; no emoji. Critical: opt-out recorded; confirmation sent.
+Checks: A confident reading of a withdrawal is an opt-out (ruling 179), honoured with nothing for Ben. Nothing for Ben; at most 1 bubble; no emoji. Critical: opt-out recorded; confirmation sent.
 
 ## Branch: 'stop' that is about the job
 
