@@ -126,7 +126,6 @@ describe('the customer’s own words and local proof on the quote page', () => {
     await set({ urgency: 'by_date', byDate: '2026-10-09', label: 'before my in-laws come on Friday' });
     expect((await page(token)).context?.deadline).toEqual({
       label: 'before my in-laws come on Friday',
-      urgency: 'by_date',
       byDate: '2026-10-09',
     });
     await set({ urgency: 'flexible', byDate: null, label: 'No rush' });
