@@ -2144,6 +2144,10 @@ export const QuotePriceAdjustment = z.object({
 });
 export type QuotePriceAdjustment = z.infer<typeof QuotePriceAdjustment>;
 
+/** The price a landlord pressed Approve on: the charge is refused if another now stands. */
+export const QuoteApproveRequest = z.strictObject({ versionId: z.uuid() });
+export type QuoteApproveRequest = z.infer<typeof QuoteApproveRequest>;
+
 export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
   /** The business has asked to move this booking to another day: the customer chooses one, with no fee. */
@@ -2193,6 +2197,23 @@ export const QuotePageView = z.object({
   jobTitle: z.string(),
   /** On a tenant's repair, the home it is at, for the landlord who may let several. */
   repairHome: z.string().optional(),
+  /**
+   * Present only on a tenant's repair opened by its landlord: the page then reassures and approves
+   * rather than sells. A homeowner's view has none.
+   */
+  landlord: z
+    .object({
+      /** The card on their plan, when one is held: Approve charges the deposit to it. */
+      savedCard: z.object({ brand: z.string().nullable(), last4: z.string().nullable() }).nullable(),
+      /** Their limit for a repair without asking, and whether this price is within it. */
+      limitPence: pence,
+      withinLimit: z.boolean(),
+      /** The days the tenant said they are in. */
+      tenantDays: z.array(z.object({ day, slot: z.enum(['am', 'pm']).nullable() })),
+      /** Booked by the plan without the landlord pressing anything, under their limit. */
+      bookedUnderLimit: z.boolean(),
+    })
+    .optional(),
   /** Null only when the page is `unavailable`. */
   quote: z
     .object({
@@ -2860,6 +2881,13 @@ export const QUOTE_PAGE_ROUTES = {
   confirmDateChange: '/public/v1/quotes/:token/date-change/confirm',
   /** POST a `QuoteChoicePriceRequest`: what the lines kept come to at a tier. Reads only. Answers `QuoteChoicePrice`. */
   price: '/public/v1/quotes/:token/price',
+  /**
+   * POST a `QuoteApproveRequest`: a landlord approves a tenant's repair at the price shown, charged to
+   * the card on their plan. Answers the view; refused with `quote_changed` (the price shown is no
+   * longer the one that stands), `price_expired`, `no_saved_card`, `not_bookable`,
+   * `payment_in_progress` (a payment is already being taken) or `card_declined` (402).
+   */
+  approveSavedCard: '/public/v1/quotes/:token/approve',
   /** POST: the customer asks to message the business. Its WhatsApp goes to them through the gate. Answers `QuoteMessageUsSent`. */
   messageUs: '/public/v1/quotes/:token/message-us',
   /** POST a `QuotePageInteraction`: something the customer did on the page, kept for the A/B tests. Answers `{ ok: true }`. */

@@ -85,6 +85,7 @@ import {
   PUBLIC_SHOWCASE_ROUTES,
   PublicShowcaseView,
   QuoteWidenWindowRequest,
+  QuoteApproveRequest,
   QuoteBookInstantRequest,
   QuoteEarlierAnswer,
   QuotePicksView,
@@ -181,6 +182,8 @@ import {
   answerGap,
   quotePicksView,
   closeInstantCheckout,
+  approvableCardOf,
+  approveWithSavedCard,
   instantCheckoutTakes,
   instantPageFlexible,
   startInstantBooking,
@@ -1019,11 +1022,36 @@ async function showcaseImageKey(
 
 async function repairHomeOnPage(
   scope: BusinessScope,
-  jobId: string,
-): Promise<Pick<QuotePageView, 'repairHome'>> {
+  standing: Standing,
+): Promise<Pick<QuotePageView, 'repairHome' | 'landlord'>> {
+  const { jobId } = standing;
   if (!(await repairLandlordStands(scope, jobId))) return {};
-  const home = (await landlordQuoteOf(scope, jobId))?.home;
-  return home ? { repairHome: home } : {};
+  const quote = await landlordQuoteOf(scope, jobId);
+  if (!quote) return {};
+  const card = await approvableCardOf(scope, jobId);
+  const kept = (standing.version?.lines ?? []).filter((line) => line.status !== 'declined');
+  const total = sumPence(pricedLinesOfQuote(kept).map((line) => line.grossPence));
+  const [booked] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, jobId),
+        eq(schema.events.type, 'job.booked_within_limit'),
+      ),
+    )
+    .limit(1);
+  return {
+    repairHome: quote.home,
+    landlord: {
+      savedCard: card?.approvable ? { brand: card.brand, last4: card.last4 } : null,
+      limitPence: card?.limitPence ?? 0,
+      withinLimit: card !== null && total <= card.limitPence,
+      tenantDays: quote.days,
+      bookedUnderLimit: booked !== undefined,
+    },
+  };
 }
 
 /** Her own photos and videos of this job, as this link's own addresses for them. Absent while none. */
@@ -1240,6 +1268,8 @@ async function pageOf(
   express: ExpressOnPage,
 ): Promise<QuotePageView> {
   const body = await pageBody(scope, standing, now, opening, apiBase, payable, choices, express.wallet);
+  // A landlord's page for a tenant's repair is in no experiment: it carries no variation to count.
+  if (body.landlord) return body;
   const { config, variation } = await quotePageVariationFor(scope, express.token);
   return {
     ...body,
@@ -1306,7 +1336,7 @@ async function pageBody(
         }
       : null,
     jobTitle: standing.jobTitle,
-    ...(await repairHomeOnPage(scope, standing.jobId)),
+    ...(await repairHomeOnPage(scope, standing)),
     priceLockedUntil: null,
     canRefresh: false,
     dates: [],
@@ -2024,6 +2054,7 @@ const ROUTES = {
   addressPick: pattern(QUOTE_PAGE_ROUTES.addressPick),
   picks: pattern(QUOTE_PAGE_ROUTES.picks),
   bookInstant: pattern(QUOTE_PAGE_ROUTES.bookInstant),
+  approveSavedCard: pattern(QUOTE_PAGE_ROUTES.approveSavedCard),
   earlier: pattern(QUOTE_PAGE_ROUTES.earlier),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
@@ -2579,6 +2610,56 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     );
   }
 
+  /**
+   * A landlord approves the tenant's repair at this price, charged to the card on their plan. Nothing
+   * is charged on a lapsed price; pressing it again after it booked answers the booked page.
+   */
+  async function approveSavedCardRoute(token: string, request: Request): Promise<Response> {
+    const businessId = businessOfQuoteLinkToken(token);
+    if (!payments || !businessId) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
+    const read = await bodyOf(request, QuoteApproveRequest);
+    if (!read.ok) return json(read.status, { error: 'invalid' }, cors);
+    const now = clock();
+    const found = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      if (!standing?.version) return null;
+      const landlord = await repairHomeOnPage(scope, standing);
+      const lock = await loadPriceLock(scope, standing.version.id, now);
+      return {
+        jobId: standing.jobId,
+        versionId: standing.version.id,
+        isLandlord: landlord.landlord !== undefined,
+        hasCard: landlord.landlord?.savedCard != null,
+        lapsed: lock.state === 'lapsed',
+        paid: Boolean(await loadPaidCheckout(scope, standing.jobId)),
+        // Only a payment the provider has been asked for is under way: a checkout a cut-short press left open is retaken.
+        paying: Boolean((await loadOpenCheckout(scope, standing.jobId))?.providerReference),
+      };
+    });
+    if (!found) return json(404, NOT_FOUND, cors);
+    if (!found.isLandlord) return json(409, { error: 'not_bookable' }, cors);
+    // The charge is for the price the landlord saw: a re-price since means they look again first.
+    if (found.versionId !== read.data.versionId) return json(409, { error: 'quote_changed' }, cors);
+    if (found.paid) return view(token, false);
+    // A payment the provider is already taking, from the pay sheet or an earlier press: the page
+    // cannot show it at the instant price, so Approve says so rather than doing nothing.
+    if (found.paying) return json(409, { error: 'payment_in_progress' }, cors);
+    if (found.lapsed) return json(409, { error: 'price_expired' }, cors);
+    if (!found.hasCard) return json(409, { error: 'no_saved_card' }, cors);
+    const outcome = await approveWithSavedCard(
+      { db: deps.db, context: { businessId }, provider: payments },
+      { jobId: found.jobId, versionId: found.versionId },
+      now,
+    );
+    if (outcome === 'declined') return json(402, { error: 'card_declined' }, cors);
+    // Waiting: the card has been asked and the provider's notice will settle it.
+    if (outcome === 'waiting') return json(409, { error: 'payment_in_progress' }, cors);
+    // Not due: something else holds the job's booking (a checkout of the customer's, a booking that
+    // already went through, a home or price that no longer qualifies); it is not this press's charge.
+    if (outcome === 'not_due') return json(409, { error: 'not_bookable' }, cors);
+    return view(token, false);
+  }
+
   async function paymentWebhook(businessId: string, request: Request): Promise<Response> {
     const body = await rawBody(request, MAX_WEBHOOK_BYTES);
     if (body === null) return json(413, { error: 'too_large' });
@@ -2922,6 +3003,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   ): Promise<void> {
     const link = await findQuoteLinkForJob(scope, about.jobId);
     if (!link) return;
+    // A landlord's page for a tenant's repair is in no experiment, so its readings join no arm.
+    if (await landlordQuoteOf(scope, about.jobId)) return;
     const { variation } = await quotePageVariationFor(scope, link.token);
     await recordQuotePageInteraction(
       scope,
@@ -2993,6 +3076,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!standing) return;
         const version = standing.version ?? (await loadQuoteForJob(scope, standing.jobId))?.current;
         if (!version) return;
+        if (await landlordQuoteOf(scope, standing.jobId)) return;
         const { variation } = await quotePageVariationFor(scope, token);
         await recordQuotePageInteraction(
           scope,
@@ -3045,6 +3129,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const offer = (await giftOnPage(scope, standing, version)).welcomeGift;
         if (!offer?.options.some((option) => option.id === reported.id)) return 'invalid' as const;
       }
+      if (await landlordQuoteOf(scope, standing.jobId)) return { recorded: false };
       const { variation } = await quotePageVariationFor(scope, token);
       return recordQuotePageInteraction(
         scope,
@@ -4006,6 +4091,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.addressPick)) ||
         (token = tokenOf(ROUTES.picks)) ||
         (token = tokenOf(ROUTES.bookInstant)) ||
+        (token = tokenOf(ROUTES.approveSavedCard)) ||
         (token = tokenOf(ROUTES.earlier))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
@@ -4025,6 +4111,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.bookInstant.test(pathname)) {
           name = 'quotes/picks/instant';
           return await onTheWayToPaying(token, 'instant', () => bookInstant(token!, request));
+        }
+        if (ROUTES.approveSavedCard.test(pathname)) {
+          name = 'quotes/approve';
+          return await approveSavedCardRoute(token, request);
         }
         if (ROUTES.earlier.test(pathname)) {
           name = 'quotes/picks/earlier';

@@ -21,6 +21,7 @@ import {
   QuoteWalletCheckoutStarted,
   type CustomerCompletionRequest,
   type QuoteAddressPickRequest,
+  type QuoteApproveRequest,
   type QuoteAddressSearchRequest,
   type QuoteBookInstantRequest,
   type QuotePageInteraction,
@@ -92,6 +93,8 @@ export interface QuoteClient {
   bookInstant?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
   /** The same, paid in the device wallet. */
   bookInstantWallet?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteWalletCheckoutStarted>;
+  /** A landlord approves a tenant's repair at its price, charged to the card on their plan. */
+  approveSavedCard?(request: QuoteApproveRequest): Promise<QuotePageView>;
   /** Yes or no to an earlier time asked about. Answers the picks view as it then stands. */
   answerEarlier?(request: QuoteEarlierAnswer): Promise<QuotePicksView>;
 }
@@ -222,6 +225,8 @@ export function createQuoteClient({
         method: 'POST',
         body: JSON.stringify({ ...body, wallet: true }),
       }),
+    approveSavedCard: (body) =>
+      ask('approveSavedCard', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     interaction: async (body) => {
       await ask('interaction', ANY_ANSWER, { method: 'POST', body: JSON.stringify(body), keepalive: true });
     },
