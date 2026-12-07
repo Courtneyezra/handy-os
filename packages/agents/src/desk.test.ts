@@ -1288,7 +1288,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     },
   );
 
-  describe('the fixed line an emergency gets (the endangered return and the router escalation)', () => {
+  describe('the fixed line an emergency gets (the router escalation)', () => {
     const homeWith = (where: string) => [
       {
         propertyId: 'home-1',

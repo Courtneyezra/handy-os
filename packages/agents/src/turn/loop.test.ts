@@ -1024,7 +1024,7 @@ describe('a safety emergency', () => {
         }),
         ports: ports([]),
       });
-      expect(result.effects.map((e) => e.kind)).toEqual(['flag_human', 'reply']);
+      expect(result.effects.map((e) => e.kind)).toEqual(['escalate', 'reply']);
       expect(result.reply?.text).toBe(sentence ? `${SAFETY_LINES.water}\n\n${sentence}` : SAFETY_LINES.water);
     },
   );

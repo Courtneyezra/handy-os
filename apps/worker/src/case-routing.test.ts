@@ -1894,12 +1894,12 @@ describe("the router's model judgements at the desk", () => {
     });
 
     // The desk's emergency turn answers WhatsApp, SMS and the web form, so a flood by email is the one the
-    // model's reading alone sends to the safety return.
+    // model's reading alone sends to the router's escalation.
     it.each([
-      ['the safety return', {}, 'Behind the washing machine'],
+      ['the escalation for a flood the model read', {}, 'Behind the washing machine'],
       ['the escalation beside a complaint', { anger_at_us: true }, 'Behind the washing machine'],
       // The commitment guard reads the sentence's words, so the line goes alone.
-      ['the safety return, with words the guards refuse', {}, 'Under the stairs, by the boiler warranty'],
+      ['the escalation, with words the guards refuse', {}, 'Under the stairs, by the boiler warranty'],
     ])('goes after the safety line in the reply to a flood by email: %s', async (_name, over, where) => {
       const phone = await aTenant(where, false);
       const address = `tenant-${randomUUID().slice(0, 8)}@example.invalid`;
