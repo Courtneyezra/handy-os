@@ -154,6 +154,38 @@ test('customer can read date choices and booking protection before paying', asyn
   await expect(protection.locator('p').last()).toHaveCSS('color', 'rgb(148, 163, 184)');
 });
 
+// Intent: the quote page offers three ways to book on its price card, Pick a day recommended and
+// chosen on arrival, and Book names the way chosen (the approved quote page plan, piece 3).
+test('customer chooses between three ways to book on the price card', async ({ page, request }, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  await page.goto(`/quote/${fixture.quote.token}`);
+  const ways = page.getByRole('radiogroup', { name: 'How would you like to book?' });
+  await expect(ways.getByRole('radio')).toHaveCount(3);
+  await expect(ways.getByRole('radio', { name: /Pick a day/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(ways).toContainText('Recommended');
+  const book = bookBar(page).getByRole('button', { name: /^Book/ });
+  await expect(book).toHaveText(/Book Pick a day/);
+  await ways.scrollIntoViewIfNeeded();
+  await shot(page, info, 'ways-01-on-arrival');
+  const totalOf = async () => (await page.getByTestId('quote-total').textContent()) ?? '';
+  const first = await totalOf();
+  await ways.getByRole('radio', { name: /Priority/ }).tap();
+  await expect(book).toHaveText(/Book Priority/);
+  await expect.poll(totalOf).not.toBe(first);
+  await expect(page.getByRole('list', { name: 'What happens after you book' })).toContainText(
+    'within 48 hours',
+  );
+  await shot(page, info, 'ways-02-priority');
+  await ways.getByRole('radio', { name: /Let us pick/ }).tap();
+  await expect(book).toHaveText(/Book Let us pick/);
+  await expect(page.getByRole('list', { name: 'What happens after you book' })).toContainText(
+    'We tell you the day',
+  );
+  await shot(page, info, 'ways-03-let-us-pick');
+  await ways.getByRole('radio', { name: /Pick a day/ }).tap();
+  await expect.poll(totalOf).toBe(first);
+});
+
 // Intent: payment needs only a full postcode, and the booked page asks for the address first. Typing
 // lists addresses to pick from, and typing by hand is always on offer (the approved checkout plan).
 test('customer pays with only a postcode held, then gives the address on the booked page', async ({

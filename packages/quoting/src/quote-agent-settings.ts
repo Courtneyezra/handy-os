@@ -224,6 +224,7 @@ const DEFAULT_CHECKOUT: QuoteCheckoutSettings = {
   extrasOffered: 'one_then_after',
   dayPreset: 'soonest_cheaper',
   priorityRow: true,
+  ways: 'three_ways',
 };
 
 /**

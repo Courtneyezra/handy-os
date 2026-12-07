@@ -1278,6 +1278,7 @@ async function pageOf(
       : {}),
     express: {
       variation,
+      ways: config.checkout.ways,
       ...(config.checkout.readyToPay
         ? {
             sheet: {

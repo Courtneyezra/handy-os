@@ -88,6 +88,7 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     flags.priorityRow = e.priorityRow;
     fields.extras = e.extrasOffered;
     fields.preset = e.dayPreset;
+    fields.ways = e.ways;
   } else if (id === 'welcome_gift') {
     const e = edit as FounderSettingEdit<'welcome_gift'>;
     flags.enabled = e.enabled;
@@ -185,6 +186,7 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
       extrasOffered: fields.extras,
       dayPreset: fields.preset,
       priorityRow: flags.priorityRow ?? false,
+      ways: fields.ways,
     };
   if (id === 'welcome_gift') {
     const [min, minutes] = [toPence(fields.min!), toWhole(fields.minutes!)];
@@ -432,6 +434,16 @@ function Fields({
   if (id === 'quote_page')
     return (
       <>
+        <Field label="Ways to book on the price card">
+          <select
+            className="hs-field"
+            value={form.fields.ways!}
+            onChange={(e) => field('ways')(e.target.value)}
+          >
+            <option value="three_ways">Three ways: Let us pick, Pick a day, Priority</option>
+            <option value="one_book">One Book on the day already chosen</option>
+          </select>
+        </Field>
         {flag('readyToPay', 'Book opens one ready-to-pay sheet (off: the two panels used before)')}
         <Field label="Extras offered before paying">
           <select

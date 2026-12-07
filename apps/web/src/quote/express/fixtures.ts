@@ -20,6 +20,7 @@ import {
   type QuoteExtrasRequest,
   type QuoteServiceAddressRequest,
   type QuoteSheetSettings,
+  type QuoteWaysToBook,
 } from '@handy-os/contracts';
 import type { QuoteClient } from '../api';
 import type { CardLoader, WalletHandlers, WalletLoader, WalletStart } from './wallet';
@@ -224,6 +225,7 @@ export function expressView(
     presentation?: Partial<QuotePagePresentation>;
     wallet?: { visitDays?: boolean } | null;
     sheet?: Partial<QuoteSheetSettings>;
+    ways?: QuoteWaysToBook;
   } = {},
 ): View {
   const base = { ...EXPRESS_VIEW, ...over };
@@ -239,6 +241,7 @@ export function expressView(
       variation: { ...QUOTE_PAGE_BASELINE, ...set.variation },
       ...(set.wallet === null ? {} : { wallet: { ...EXPRESS_VIEW.express!.wallet!, ...(set.wallet ?? {}) } }),
       ...(set.sheet ? { sheet: { ...SHEET, ...set.sheet } } : {}),
+      ...(set.ways ? { ways: set.ways } : {}),
     },
   });
 }

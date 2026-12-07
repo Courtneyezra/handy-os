@@ -37,6 +37,7 @@ import {
   approveOrEditQuote,
   DEFAULT_COST_ASSUMPTIONS,
   DEFAULT_QUOTE_PAGE,
+  QuotePageConfigSchema,
   quotePageVariation,
   setCostAssumptions,
   setQuotingSetting,
@@ -171,16 +172,22 @@ describe('how the page is set out', () => {
       variation: QUOTE_PAGE_BASELINE,
       wallet: { provider: 'stripe', publishableKey: KEY, visitDays: false },
       sheet: SHEET,
+      ways: 'three_ways',
     });
   });
 
   it('offers no wallet when the provider has none, and none when payments are off', async () => {
     const { token } = await quoted();
     const cardOnly = routesWith(createFakePaymentProvider({ now: () => NOW }));
-    expect((await page(token, cardOnly)).express).toEqual({ variation: QUOTE_PAGE_BASELINE, sheet: SHEET });
+    expect((await page(token, cardOnly)).express).toEqual({
+      variation: QUOTE_PAGE_BASELINE,
+      sheet: SHEET,
+      ways: 'three_ways',
+    });
     expect((await page(token, routesWith(null))).express).toEqual({
       variation: QUOTE_PAGE_BASELINE,
       sheet: SHEET,
+      ways: 'three_ways',
     });
   });
 
@@ -213,6 +220,7 @@ describe('how the page is set out', () => {
         extrasOffered: 'all_before',
         dayPreset: 'soonest_standard',
         priorityRow: false,
+        ways: 'one_book',
       },
       walletVisitDays: false,
       experiments: { page: false, defaultDay: true, barTheme: false, giftCard: true },
@@ -231,10 +239,27 @@ describe('how the page is set out', () => {
       dayPreset: 'soonest_standard',
       priorityRow: false,
     } as const;
-    await configure({ ...DEFAULT_QUOTE_PAGE, checkout: { readyToPay: true, ...checkout } });
+    const ways = 'three_ways';
+    await configure({ ...DEFAULT_QUOTE_PAGE, checkout: { readyToPay: true, ways, ...checkout } });
     expect((await page(token)).express?.sheet).toEqual(checkout);
-    await configure({ ...DEFAULT_QUOTE_PAGE, checkout: { readyToPay: false, ...checkout } });
+    await configure({ ...DEFAULT_QUOTE_PAGE, checkout: { readyToPay: false, ways, ...checkout } });
     expect((await page(token)).express).not.toHaveProperty('sheet');
+  });
+
+  // The plan's rollout: three ways for everyone, and one Book as a founder's setting.
+  it('sends the page its ways to book, three unless the business has switched back to one Book', async () => {
+    const { token } = await quoted();
+    expect((await page(token)).express?.ways).toBe('three_ways');
+    await configure({
+      ...DEFAULT_QUOTE_PAGE,
+      checkout: { ...DEFAULT_QUOTE_PAGE.checkout, ways: 'one_book' },
+    });
+    expect((await page(token)).express?.ways).toBe('one_book');
+  });
+
+  it('reads a setting saved before the ways existed as three ways', () => {
+    const saved = { ...DEFAULT_QUOTE_PAGE.checkout, ways: undefined };
+    expect(QuotePageConfigSchema.parse({ checkout: saved }).checkout.ways).toBe('three_ways');
   });
 
   it('refuses a quote page setting that is not its shape', async () => {

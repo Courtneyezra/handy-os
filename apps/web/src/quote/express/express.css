@@ -2494,3 +2494,115 @@ a.ex-book {
 .ex-fee-rows li[data-good] {
   color: var(--quote-green);
 }
+
+/* The price card's three ways to book, the extras before Book and the steps after it. */
+.ex-ways {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  text-align: center;
+}
+.ex-way {
+  position: relative;
+  min-height: 96px;
+  padding: 18px 4px 8px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  color: var(--white);
+  background: var(--ex-wash);
+  border: 2px solid var(--ex-line);
+}
+.ex-way[aria-checked='true'] {
+  background: color-mix(in srgb, var(--quote-green) 14%, transparent);
+  border-color: var(--ex-green);
+}
+.ex-way[data-way='priority'][aria-checked='true'] {
+  background: color-mix(in srgb, var(--amber-500) 16%, transparent);
+  border-color: var(--amber-500);
+}
+.ex-way-tag {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ex-ink);
+  background: var(--ex-yellow);
+}
+.ex-way-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.ex-way-name svg {
+  color: var(--amber-400);
+}
+.ex-way-price {
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ex-way-save {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ex-green-text);
+}
+.ex-way-note {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--slate-300);
+}
+.ex-extras-card,
+.ex-after {
+  margin-top: 14px;
+  text-align: left;
+}
+.ex-extras-card h3,
+.ex-after h3 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ex-yellow);
+}
+.ex-after ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.ex-after li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--slate-200);
+}
+.ex-after li b {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--ex-ink);
+  background: var(--white);
+}
