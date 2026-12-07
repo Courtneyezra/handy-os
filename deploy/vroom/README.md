@@ -17,11 +17,30 @@ decision 15 chose VROOM, and decision 19 makes it a private service.
   days fall back to the estimate (`packages/orchestration/src/suggest-slots.ts`).
 - **A person deploys it.** Agents write this config and never deploy it.
 
-## The wrapper's lockfile
+## The wrapper's lockfile and patch
 
 The vroom-express tag ships no lockfile, so `vroom-express.package-lock.json` pins what `npm ci`
 installs in the image. When `VROOM_EXPRESS_RELEASE` changes, regenerate it in a clone of the new tag
 with `npm install --package-lock-only --ignore-scripts` and copy it here.
+
+The tag runs VROOM through a shell, and Node 24 prints a deprecation warning to stderr the first
+time it does, which production logs as an error on every start. The image applies
+`vroom-express-spawn-without-shell.patch`, which runs VROOM directly; its header says what it
+changes. When `VROOM_EXPRESS_RELEASE` changes, make the same change in a clone of the new tag and
+save `git diff` below the header, or delete the patch and its two Dockerfile lines if the new tag
+no longer uses a shell.
+
+## Checking the image
+
+`.github/workflows/vroom.yml` builds the image and runs `tools/vroom-check.mjs` against it whenever
+this folder, the check or the recorded answers below change. The check starts the sidecar, makes
+the health probe Railway makes at each start, sends every recorded problem and expects the recorded
+answer, and fails if the sidecar writes anything to stderr. To run it against a sidecar built as
+below, from the vroom-express clone:
+
+```
+node <repo>/tools/vroom-check.mjs http://127.0.0.1:3000/ <repo>/packages/orchestration/src/fixtures/vroom-solution.json <repo>/apps/worker/src/fixtures/vroom-quote-journeys.json -- env PATH=$P/src/vroom/bin:$PATH NODE_ENV=production node -r $P/loopback.cjs src/index.js
+```
 
 ## Recorded answers for the tests
 
@@ -31,7 +50,8 @@ and `apps/worker/src/fixtures/vroom-quote-journeys.json`. A test's fake answers 
 is exactly one recorded there, so a changed problem fails and names itself until it is recorded.
 
 They were recorded from VROOM v1.15.0 behind vroom-express v0.12.0 with `config.yml`, built from
-the same tags as the Dockerfile but without Docker or root, in a prefix outside the repository:
+the same tags as the Dockerfile but without Docker or root, in a prefix outside the repository. The
+patch above changes how VROOM is started, not what it answers:
 
 ```
 P=~/opt/vroom-build
@@ -42,7 +62,8 @@ git clone --branch v0.12.0 --depth 1 https://github.com/VROOM-Project/vroom-expr
 # VROOM's makefile reads neither CPPFLAGS nor LDFLAGS and looks for /usr/include/glpk.h, so the
 # prefix is passed as make variables; VROOM's source is not changed.
 make -C $P/src/vroom/src -j8 CXX="g++ -I$P/prefix/include -L$P/prefix/lib" GLPK_HEADER=$P/prefix/include/glpk.h
-cd $P/src/vroom-express && npm install --omit=dev --ignore-scripts && cp <repo>/deploy/vroom/config.yml .
+cd $P/src/vroom-express && git apply <repo>/deploy/vroom/vroom-express-spawn-without-shell.patch
+npm install --omit=dev --ignore-scripts && cp <repo>/deploy/vroom/config.yml .
 # vroom-express listens on every interface; this preload binds it to 127.0.0.1 instead.
 cat > $P/loopback.cjs <<'JS'
 const net = require('net');
