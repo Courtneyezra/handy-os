@@ -184,6 +184,13 @@ const RE_HONEST_DECLINE =
 
 const ok = (result: unknown): ToolRun => ({ ok: true, result });
 const refuse = (refused: string): ToolRun => ({ ok: false, refused });
+const priceRefusals = new WeakSet<ToolRun>();
+/** A refusal for a price the reply may not give: the reply is rewritten whole, never left in its parts. */
+const refusePrice = (refused: string): ToolRun => {
+  const run = refuse(refused);
+  priceRefusals.add(run);
+  return run;
+};
 
 /**
  * The action's level on the autonomy ladder, read through the port when a tool decides it and kept
@@ -1621,6 +1628,31 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     "Stage this turn's one reply to the customer: one to three short bubbles, a blank line between them. A second or third send_message in the same model round adds its bubbles in order. After that round the reply is locked and later sends are refused: give your structured closing answer, or flag/hand off to Ben. Outside the 24-hour window give the id of an approved utility template instead of free words. One question at most, a photo ask beside it or a postcode ask alone, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address but the case's desk email.",
   input: z.strictObject({ text: z.string(), template: z.string().nullable() }),
   async run(args, ctx) {
+    const staged = ctx.state.rephrase === 'open' ? null : ctx.state.reply;
+    const run = await stageReply(args, ctx);
+    // A part refused after another part was staged would leave the staged part to go alone and lock
+    // the turn on it (HAO-681: only "Paying in full on your link takes 3% off." was sent). The staged
+    // part is withdrawn and the whole reply asked for again, in one send. Other refusals of an added
+    // bubble keep the earlier ones: they are fine as they are.
+    if (!run.ok && priceRefusals.has(run) && staged && staged.template === null) {
+      ctx.state.reply = null;
+      ctx.state.cited = [];
+      ctx.state.refusedWordsStaged = false;
+      const at = ctx.effects.findIndex((e) => e.kind === 'reply');
+      if (at !== -1) ctx.effects.splice(at, 1);
+      return refuse(
+        `${run.refused}. The part of the reply staged before it is withdrawn too: nothing is staged, so write the whole reply again in one send_message, meeting that`,
+      );
+    }
+    return run;
+  },
+};
+
+const stageReply: (
+  args: { text: string; template: string | null },
+  ctx: LeadToolContext,
+) => Promise<ToolRun> = async (args, ctx) => {
+  {
     const c = ctx.leadCase;
     if (c.humanHoldsThread)
       return refuse('a person holds this thread: the agent sends nothing until released');
@@ -1833,8 +1865,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       }),
     );
     const amountCheck = lineAmounts.reduce((rest, clause) => rest.replace(clause, ''), checked);
-    if (figuresIn(amountCheck).length)
-      return refuse(
+    // A figure the customer typed is theirs to be given back (HAO-681: "We hear you on the £600" was
+    // refused); only a figure of ours is a price.
+    const theirs = new Set(c.thread.filter((m) => m.from === 'customer').flatMap((m) => figuresIn(m.text)));
+    if (figuresIn(amountCheck).some((pence) => !theirs.has(pence)))
+      return refusePrice(
         `no price: totals, deposits, balances and splits use the exact paymentSentence returned by read_quote; a line price must name the matching current quote line${approvedCoverSentence ? '; the two prices on this quote and its Fixed-price guarantee line are said only as the exact twoPricesSentence returned by read_quote' : ''}`,
       );
     // A price in words or a hint at one is a price all the same (ruling 277: no figure that is not on
@@ -1842,7 +1877,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // a hundred quid" and "won't cost much" (./commitments.ts), as it did the two claims below.
     const worded = safety ? null : priceInWordsIn(checked);
     if (worded)
-      return refuse(
+      return refusePrice(
         `"${worded}" gives a price in words or hints at what the job will cost: never give, estimate or discount a price, in figures, words or hints. Say we'll get it priced up once we have what we need, or, on a sent quote, that the price is on their quote; when they haggle, hold the price with no figure and say only what read_quote's pageSentences give (the pay-in-full saving, and the cheaper dates where their page has them)`,
       );
     // On a sent quote the day is picked on its link, never offered (ruling 12; golden conversation 143):
@@ -2222,7 +2257,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     }
     return ok({ staged: 'reply', bubbles: bubblesOf(text).length, questions: questions.length });
-  },
+  }
 };
 
 const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
