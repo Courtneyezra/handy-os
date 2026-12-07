@@ -1009,6 +1009,20 @@
       "when": 1796589201556,
       "tag": "0143_landlord_free_months",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1796635386809,
+      "tag": "0144_home_issues",
+      "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1796635398087,
+      "tag": "0145_guard_home_issues",
+      "breakpoints": true
     }
   ]
 }
