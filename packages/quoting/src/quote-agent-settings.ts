@@ -319,7 +319,7 @@ export const DEFAULT_SERVICE_OPTIONS: ServiceOptionsConfig = {
   alarm_check: {
     enabled: true,
     label: 'Smoke and CO alarm check',
-    summary: 'We test every smoke and carbon monoxide alarm while we are there and send you the result.',
+    summary: 'We test every smoke and carbon monoxide alarm and send you a photo of each.',
     fixedPence: 1_500,
     percentBps: 0,
     minutes: 15,

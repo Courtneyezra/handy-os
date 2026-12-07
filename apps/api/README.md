@@ -75,7 +75,7 @@ is open, its quote lines already carry the charged prices: `checkout.paymentOpti
 
 The quote also carries `presentation`: how this version is set out for this customer (`leadWith`,
 `detail`, `tone`, `showProof`, `concernAnswers`, `payerNote`, and the Handy Guarantee's promises in
-order, `guaranteeOrder`, with the set of worried questions above them, `fears`, and the order the four
+order, `guaranteeOrder`, with the set of worried questions above them, `fears`, and the order the
 service options are offered in, `extrasOrder`: presentation only, read by no price). The
 [desk guide](../../packages/desk/README.md) owns how `quotePagePresentation` reads the version's
 receipt, including inheritance and the standard fallback. Presentation changes no figure, and no

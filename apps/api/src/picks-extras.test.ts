@@ -1,5 +1,5 @@
 /**
- * Extras before paying on Handy's price (HAO-381, piece 4): the four service options are offered on
+ * Extras before paying on Handy's price (HAO-381, piece 4): the service options are offered on
  * a job nobody holds, charged at booking through the price writer as lines of the checkout, and
  * never ticked for her. Piece 5, after paying: the ones she did not take can be added to what she
  * pays after the job until the day before the visit. Invented people; the fake payment provider;
@@ -240,7 +240,7 @@ it('refuses a repeat booking of the same job with different extras once its firs
   expect([other.status, await other.json()]).toEqual([409, { error: 'lines_fixed' }]);
 }, 120_000);
 
-it('refuses a name that is not one of the four extras', async () => {
+it('refuses a name that is not one of the extras', async () => {
   const refused = await bookedWith(['gold_plating']);
   expect(refused.status).toBe(422);
   expect(refused.lines).toEqual([]);
@@ -395,7 +395,7 @@ it('stops offering and refuses extras from the day of the visit', async () => {
   expect([late.status, await late.json()]).toEqual([409, { error: 'not_booked' }]);
 }, 180_000);
 
-it('refuses a name that is not one of the four extras, and extras on a quote not yet paid', async () => {
+it('refuses a name that is not one of the extras, and extras on a quote not yet paid', async () => {
   const { view, addExtras } = await paidPlain();
   const unknown = await addExtras(['gold_plating']);
   expect(unknown.status).toBe(422);

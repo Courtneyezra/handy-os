@@ -1,7 +1,7 @@
 /**
  * The priced service options (the pricing-strategy calls of 22 Oct 2026): what EVE's segments tried
  * to guess, that different customers value different things, sold to anyone who wants it at one
- * price. A photo report, tenant liaison, a guaranteed arrival window, key collection.
+ * price. A photo report, tenant liaison, a guaranteed arrival window, key collection, a smoke and CO alarm check.
  *
  * An option's price is the business's rule for it, and the work it is added to: a fixed amount, plus
  * a percentage of what the work the customer keeps comes to at their date tier. Nothing about the

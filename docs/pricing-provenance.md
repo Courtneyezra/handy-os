@@ -112,7 +112,8 @@ Two launch prices of the service options (`DEFAULT_SERVICE_OPTIONS` in
 report carried them: tenant liaison and access at +£25, and the firm-slot premium of £30 plus 6% of
 the work, now the guaranteed two-hour arrival window. No file of the old app was copied for them,
 and the figures are prices, not records of anyone. The photo report (£15) and key collection (£25)
-had no price in the old app. Theirs are drafts for the captain's review.
+had no price in the old app. Theirs are drafts for the captain's review. The smoke and CO alarm
+check (£15, 15 minutes) is the captain's own price, set when the captain approved the add-ons plan.
 
 ## The price card and the pay card
 
