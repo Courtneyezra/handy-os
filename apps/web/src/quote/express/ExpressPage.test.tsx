@@ -254,7 +254,7 @@ describe('the Handy Guarantee', () => {
     show(
       expressView({
         context: {
-          deadline: { label: 'before my sister arrives on Friday', urgency: 'by_date', byDate: '2099-01-01' },
+          deadline: { label: 'before my sister arrives on Friday', byDate: '2099-01-01' },
           localProof: { district: 'NG2', jobs: 10 },
         },
       }),
@@ -272,7 +272,7 @@ describe('the Handy Guarantee', () => {
   it('names the soonest day once when the quote already leads with timing', async () => {
     show(
       expressView(
-        { context: { deadline: { label: 'this week', urgency: 'this_week', byDate: null } } },
+        { context: { deadline: { label: 'this week', byDate: null } } },
         { presentation: { leadWith: 'timing' } },
       ),
     );

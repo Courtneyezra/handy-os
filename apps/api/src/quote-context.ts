@@ -24,7 +24,7 @@ const NOT_THEIR_WORDS: readonly string[] = [
 ];
 
 /** Round down to a step of five, so the page claims "10+" only when ten or more are on record. */
-export const localProofCount = (finished: number): number | null =>
+const localProofCount = (finished: number): number | null =>
   finished < LOCAL_PROOF_MIN_JOBS ? null : finished - (finished % 5);
 
 export async function contextOnPage(
@@ -47,7 +47,7 @@ export async function contextOnPage(
     timeframe.urgency &&
     timeframe.urgency !== 'flexible' &&
     !NOT_THEIR_WORDS.includes(timeframe.label)
-      ? { label: timeframe.label, urgency: timeframe.urgency, byDate: timeframe.byDate }
+      ? { label: timeframe.label, byDate: timeframe.byDate }
       : null;
 
   const [earlier] = await scope.tx

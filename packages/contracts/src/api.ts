@@ -2516,7 +2516,6 @@ export const QuotePageView = z.object({
       deadline: z
         .object({
           label: z.string().min(1).max(200),
-          urgency: z.enum(['urgent', 'this_week', 'next_two_weeks', 'by_date']),
           byDate: z.iso.date().nullable(),
         })
         .optional(),
