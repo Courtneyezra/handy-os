@@ -316,6 +316,14 @@ export const DEFAULT_SERVICE_OPTIONS: ServiceOptionsConfig = {
     percentBps: 0,
     minutes: 30,
   },
+  alarm_check: {
+    enabled: true,
+    label: 'Smoke and CO alarm check',
+    summary: 'We test every smoke and carbon monoxide alarm while we are there and send you the result.',
+    fixedPence: 1_500,
+    percentBps: 0,
+    minutes: 15,
+  },
 };
 
 const factorFlags = z.strictObject({

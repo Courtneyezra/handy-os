@@ -173,13 +173,14 @@ async function bookedWith(options: string[] | undefined) {
 const grossOf = (lines: { grossPence: number }[]) =>
   lines.reduce((total, line) => total + line.grossPence, 0);
 
-it('offers the four extras on Handy’s price at the business’s prices, none chosen', async () => {
+it('offers the extras on Handy’s price at the business’s prices, none chosen', async () => {
   const { page } = await bookedWith(undefined);
   expect(page.serviceOptions?.map((o) => [o.option, o.fixedPence])).toEqual([
     ['photo_report', 1_500],
     ['tenant_liaison', expect.any(Number)],
     ['arrival_window', expect.any(Number)],
     ['key_collection', 2_500],
+    ['alarm_check', 1_500],
   ]);
   expect(page.quote!.lines.some((line) => line.serviceOption)).toBe(false);
 }, 120_000);
@@ -336,6 +337,7 @@ it('offers the extras she did not take once she has paid, and adds them to what 
     ['tenant_liaison', 2_500],
     ['arrival_window', expect.any(Number)],
     ['key_collection', 2_500],
+    ['alarm_check', 1_500],
   ]);
   const owedBefore = before.booking!.balancePence;
   const paidBefore = before.booking!.paidPence;
@@ -347,7 +349,11 @@ it('offers the extras she did not take once she has paid, and adds them to what 
   // £15 and £25 more after the job; nothing more is paid now.
   expect(after.booking!.balancePence).toBe(owedBefore + 4_000);
   expect(after.booking!.paidPence).toBe(paidBefore);
-  expect(after.extrasToAdd?.map((o) => o.option)).toEqual(['tenant_liaison', 'arrival_window']);
+  expect(after.extrasToAdd?.map((o) => o.option)).toEqual([
+    'tenant_liaison',
+    'arrival_window',
+    'alarm_check',
+  ]);
   expect(after.quote!.lines.filter((line) => line.serviceOption).map((line) => line.pricePence)).toEqual([
     1_500, 2_500,
   ]);

@@ -1148,8 +1148,8 @@ describe('the Handy Guarantee set out by whose property it is', () => {
 
   it.each([
     ['own_home', ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison']],
-    ['landlord', ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window']],
-    ['managing_agent', ['photo_report', 'key_collection', 'tenant_liaison', 'arrival_window']],
+    ['landlord', ['tenant_liaison', 'alarm_check', 'photo_report', 'key_collection', 'arrival_window']],
+    ['managing_agent', ['photo_report', 'key_collection', 'tenant_liaison', 'alarm_check', 'arrival_window']],
     ['business_premises', ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison']],
   ])(
     'sets out the extras for %s best suited first, and for nobody known in the standard order',
@@ -1163,8 +1163,8 @@ describe('the Handy Guarantee set out by whose property it is', () => {
 
   it.each([
     ['own_home', ['arrival_window', 'photo_report']],
-    ['landlord', ['tenant_liaison', 'photo_report', 'key_collection']],
-    ['managing_agent', ['photo_report', 'key_collection', 'tenant_liaison']],
+    ['landlord', ['tenant_liaison', 'alarm_check', 'photo_report', 'key_collection']],
+    ['managing_agent', ['photo_report', 'key_collection', 'tenant_liaison', 'alarm_check']],
     ['business_premises', ['arrival_window', 'photo_report', 'key_collection']],
   ])('lists the extras after paying for %s, and the standard four for nobody known', (value, listed) => {
     const { file } = openConversation({ text: 'A shelf needs fixing.' }, deps);
