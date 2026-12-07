@@ -73,6 +73,18 @@ describe('the runaway guard (no daily cap: the captain, 26 Oct 2026)', () => {
     expect(runawayIn(file, last, at)).toBe('our own words echoed back');
   });
 
+  it('does not trip when a customer pastes back a message we sent days ago (HAO-681 fault 3)', () => {
+    const ours = 'Take your time, your price is held for you while you have a think.';
+    const { file, last, at } = conversation(
+      [
+        ['Can you quote a shelf?', ours],
+        [ours, ''],
+      ],
+      3 * 24 * 60 * 60_000,
+    );
+    expect(runawayIn(file, last, at)).toBeNull();
+  });
+
   it(`trips on the same message ${RUNAWAY_REPEATS} times in the window`, () => {
     const { file, last, at } = conversation(
       Array.from({ length: RUNAWAY_REPEATS }, (): [string, string] => ['Hello?', 'Hi, how can we help?']),
