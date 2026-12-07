@@ -1687,42 +1687,48 @@ function asksHiddenDetail(question: string, askMatch: string, job: string): bool
 const RE_LINK_ASKED =
   /\b(?:link|url)\b|\bresend\b|\bsend (?:it|that|the quote|me (?:it|the quote)) (?:again|over|through)\b|\bcan['’]?t (?:find|open|see|get into) (?:it|the quote|my quote)\b|\bwhere(?:['’]s| is) (?:my|the) quote\b/i;
 
+/** At most this many words before the link make its line only a lead-in to it ("Here's the link:"). */
+const LINK_LEAD_IN_WORDS = 4;
+
 /**
- * Whether this reply sends the quote link again unasked while one of our last two messages carried
- * it: it is on their screen already, so the reply says where it is in words. A live run of scenario
- * 204, 6 Dec 2026: asked whether she was booked, the reply after the quote sent the link again as a
- * third bubble, and the next reply sent it once more.
+ * Whether this line of a reply is the quote link on its own: the bare link, or the link after a
+ * lead-in that is no sentence ("Here's the link:", "👉 See your quote:"). A line that says what to
+ * do on the link and carries it ("You can see it and pick your day on the link: …") is not.
+ */
+function linkOnItsOwn(line: string, link: string): boolean {
+  if (!line.includes(link)) return false;
+  const rest = line.split(link).join(' ');
+  return (
+    !/[.!?]/.test(rest) &&
+    (rest.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) ?? []).length <= LINK_LEAD_IN_WORDS
+  );
+}
+
+/**
+ * Whether this reply sends the quote link again on a line of its own, unasked, while one of our last
+ * two messages carried it: a live run of scenario 204, 6 Dec 2026, asked whether she was booked, sent
+ * "Here's the link: …" as a third bubble, and on 7 Dec the bare link as one to "See you Thursday?". The link
+ * inside a sentence that points to it may go again: asked for news of her quote or for a day, the
+ * desk points to the link (ruling 274; golden scenarios 141 and 143).
  */
 function linkSentAgain(c: Pick<LeadCase, 'thread'>, link: string | null, text: string): boolean {
-  if (!link || !text.includes(link)) return false;
+  if (!link || !text.split('\n').some((line) => linkOnItsOwn(line, link))) return false;
   const ours = c.thread.filter((m) => m.from === 'agent' || m.from === 'ben').slice(-2);
   return ours.some((m) => m.text.includes(link)) && !RE_LINK_ASKED.test(latestCustomerWords(c));
 }
 
 /**
- * The reply with the quote link taken out, as the fallback staged while a fresh reply is asked for:
- * if the rewrite is refused too, this goes, and the link must not (a live run of scenario 204, 7 Dec
- * 2026: the rewrite said "you're booked", was refused, and the staged link went as a third bubble).
- * A line left as only a label for the link ("👉 See your quote:") goes with it, and so does a bubble
- * left empty.
+ * The reply without the lines that are the quote link on its own, and a bubble they leave empty, as
+ * the fallback staged while a fresh reply is asked for: if the rewrite is refused too, this goes, and
+ * those lines must not (a live run of scenario 204, 7 Dec 2026: the rewrite said "you're booked", was
+ * refused, and the staged bare link went as a third bubble).
  */
 function withoutLink(text: string, link: string): string {
-  const line = (l: string) => {
-    if (!l.includes(link)) return l;
-    const rest = l
-      .split(link)
-      .join('')
-      .replace(/\s+([,.!?])/g, '$1')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-    return !/[\p{L}\p{N}]/u.test(rest) || rest.endsWith(':') ? null : rest;
-  };
   return bubblesOf(text)
     .map((bubble) =>
       bubble
         .split('\n')
-        .map(line)
-        .filter((l): l is string => l !== null)
+        .filter((line) => !linkOnItsOwn(line, link))
         .join('\n')
         .trim(),
     )
@@ -2361,8 +2367,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (unpriced) return refuse(unpriced);
     // Phrasing is judged last, so a reply refused for it has met every other rule: it is staged all
     // the same, so a style check never holds a reply, and is refused once a turn for a better one.
-    // The quote link sent again unasked is phrasing too: it is on their screen already, so the reply
-    // is staged without it.
+    // The quote link sent again unasked on a line of its own is phrasing too: it is on their screen
+    // already, so the reply is staged without that line.
     const phrasing =
       safety || ctx.state.rephrase
         ? null
@@ -2379,7 +2385,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const linkAgain =
       !safety && !ctx.state.rephrase && !phrasing && link !== null && linkSentAgain(c, link, text);
     const linkRefusal =
-      'their quote link is in one of your last two messages and they did not ask for it: say where it is in words ("on your quote link") and leave the link out';
+      'their quote link is in one of your last two messages and they did not ask for it, so it gets no line or bubble of its own: say where it is in words ("on your quote link") and leave that line out';
     const toStage = linkAgain ? withoutLink(text, link) : text;
     if (!toStage) return refuse(linkRefusal);
     const repeated = phrasing ?? (linkAgain ? linkRefusal : null);
@@ -2394,7 +2400,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       ctx.state.rephrase = 'asked';
       ctx.state.refusedWordsStaged = true;
       return refuse(
-        `${repeated}: it is staged ${linkAgain ? 'without the link and goes so' : 'and goes as it is'} unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
+        `${repeated}: it is staged ${linkAgain ? 'without that line and goes so' : 'and goes as it is'} unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
       );
     }
     return ok({ staged: 'reply', bubbles: bubblesOf(text).length, questions: questions.length });
