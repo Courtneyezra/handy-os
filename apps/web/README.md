@@ -622,7 +622,8 @@ invites the landlord to sign in, by text or by email where there is no number. C
 `landlords.manage`.
 
 The landlord's own form (`/landlord/:token`, `src/landlord/`) wears the customer look and needs no
-sign-in. It shows their homes, with only the end of each tenant's number, adds more, and picks or moves
+sign-in. A landlord with no homes starts in slides (`Onboarding.tsx`) that add a home and its tenants, with
+motion that stops under reduced motion; the choice is made once, on the first read. It shows their homes, with only the end of each tenant's number, adds more, and picks or moves
 the half day of each home's next visit. Moving a tenant out is Ben's.
 
 A signed-in landlord has **Your homes** (`/my-homes`, `src/landlord/mine/`), also in the customer look

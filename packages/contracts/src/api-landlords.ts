@@ -278,7 +278,7 @@ export const landlordOfferPath = (businessId: string): string =>
 
 export const LandlordOfferView = z.object({
   foundingTotal: z.number().int().positive(),
-  /** Homes already counted, from the plans' own charges. */
+  /** Homes already given their free month, each counted once. */
   foundingTaken: z.number().int().nonnegative(),
   foundingLeft: z.number().int().nonnegative(),
 });

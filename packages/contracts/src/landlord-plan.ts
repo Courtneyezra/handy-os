@@ -22,10 +22,10 @@ export const LANDLORD_PLAN = {
 } as const;
 
 /**
- * The founding offer: the first `homes` homes to join the plan have `freeMonths` month free, counted
- * from the plan's own charges. It is a count, not a clock: nothing about it ends on a date.
+ * The founding offer: the first `homes` homes to join the plan have their first month free, each home
+ * counted once. It is a count, not a clock: nothing about it ends on a date.
  */
-export const FOUNDING_OFFER = { homes: 50, freeMonths: 1 } as const;
+export const FOUNDING_OFFER = { homes: 50 } as const;
 
 /** The most either limit can be set to. */
 export const LANDLORD_LIMIT_MAX_PENCE = 100_000;

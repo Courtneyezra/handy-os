@@ -144,6 +144,12 @@ last, it runs out after 30 days, and it reads back a tenant's number by its last
 Whoever holds a live link can add homes and tenants, and each new tenant is welcomed. Staging takes only
 its allowlisted numbers. Proved by `src/landlords.test.ts`.
 
+The landlord offer form (`POST /public/v1/landlord-offer/:businessId`, `src/landlord-offer.ts`) is
+public, for the website's offer page. It finds the landlord with that number or makes one, notes it for Ben,
+and texts their own link, but not again within the hour. A filled hidden field or a post sent in under
+1.5 seconds is answered as accepted and keeps nothing. "Call me first" texts nothing and leaves Ben
+a note. `GET` on the same path gives the founding homes left. Proved by `src/landlord-offer.test.ts`.
+
 ## Ben's home read
 
 `GET /v1/desk/home` (`src/views/home.ts`) is Ben's home, for `approvals.decide`. The home is one

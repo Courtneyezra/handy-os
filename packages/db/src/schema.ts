@@ -3037,8 +3037,6 @@ export const landlordPlans = pgTable(
     cardPageExpiresAt: at('card_page_expires_at'),
     spendingLimitPence: integer('spending_limit_pence').notNull(),
     emergencyLimitPence: integer('emergency_limit_pence').notNull(),
-    /** Homes whose first month the founding offer made free; the plan's first charge leaves them out. */
-    freeHomes: integer('free_homes').notNull().default(0),
     /** The first day the plan no longer covers: set when the landlord asks to leave. */
     endsOn: date('ends_on'),
     endReason: text('end_reason', { enum: LANDLORD_PLAN_END_REASONS }),
@@ -3060,7 +3058,6 @@ export const landlordPlans = pgTable(
       sql`(${t.status} <> 'active' or ${t.joinedOn} is not null) and (${t.status} <> 'joining' or ${t.joinedOn} is null) and (${t.status} = 'ended') = (${t.endedAt} is not null) and (${t.endedAt} is null) = (${t.endReason} is null)`,
     ),
     check('landlord_plans_limits_check', sql`${t.spendingLimitPence} >= 0 and ${t.emergencyLimitPence} >= 0`),
-    check('landlord_plans_free_homes_check', sql`${t.freeHomes} >= 0`),
   ],
 );
 
@@ -3074,6 +3071,8 @@ export const landlordPlanHomes = pgTable(
     propertyId: uuid('property_id').notNull(),
     addedAt: at('added_at').notNull(),
     removedAt: at('removed_at'),
+    /** The founding offer made this home's first month free: its plan's first charge leaves it out, and the home never gets that month free again. */
+    freeMonth: boolean('free_month').notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),

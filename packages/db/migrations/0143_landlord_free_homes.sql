@@ -1,2 +1,0 @@
-ALTER TABLE "landlord_plans" ADD COLUMN "free_homes" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-ALTER TABLE "landlord_plans" ADD CONSTRAINT "landlord_plans_free_homes_check" CHECK ("landlord_plans"."free_homes" >= 0);

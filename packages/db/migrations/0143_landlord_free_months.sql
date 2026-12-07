@@ -1,0 +1,1 @@
+ALTER TABLE "landlord_plan_homes" ADD COLUMN "free_month" boolean DEFAULT false NOT NULL;

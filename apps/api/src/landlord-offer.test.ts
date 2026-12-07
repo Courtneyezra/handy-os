@@ -6,11 +6,12 @@
  * drama numbers.
  */
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { FOUNDING_OFFER, landlordOfferPath, type LandlordOfferView } from '@handy-os/contracts';
+import { FOUNDING_OFFER, landlordOfferPath, systemActor, type LandlordOfferView } from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
-import { createStubAuthProvider } from '@handy-os/identity';
+import { addHome, addLandlord, createStubAuthProvider } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
+import { joinedPlan } from '@handy-os/money/testing';
 import { count, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -148,6 +149,42 @@ describe('the count of founding homes', () => {
       foundingTotal: FOUNDING_OFFER.homes,
       foundingTaken: 0,
       foundingLeft: FOUNDING_OFFER.homes,
+    });
+  });
+
+  it('drops by the homes of a landlord who joined with a free first month', async () => {
+    const context = { businessId: business() };
+    const { landlordId, propertyIds } = await withBusiness(t.db, context, async (scope) => {
+      const writing = { by: systemActor('test'), createdFrom: 'staff' as const };
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Sam Example',
+        phone: '+447700900321',
+        kind: 'landlord',
+      });
+      const homes = [];
+      for (const address of ['1 Test Road, Beeston, NG9 2AB', '2 Test Road, Beeston, NG9 2AB'])
+        homes.push(
+          (await addHome(scope, { ...writing, landlordId: landlord.landlordId, address, tenants: [] }))
+            .propertyId,
+        );
+      return { landlordId: landlord.landlordId, propertyIds: homes };
+    });
+    await joinedPlan(t.db, context, {
+      landlordId,
+      propertyIds,
+      at: clock,
+      foundingHomes: FOUNDING_OFFER.homes,
+    });
+
+    const view = (await (
+      await app().request(`${ORIGIN}${landlordOfferPath(business())}`)
+    ).json()) as LandlordOfferView;
+
+    expect(view).toEqual({
+      foundingTotal: FOUNDING_OFFER.homes,
+      foundingTaken: 2,
+      foundingLeft: FOUNDING_OFFER.homes - 2,
     });
   });
 });

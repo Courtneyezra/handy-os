@@ -20,6 +20,7 @@ import { addressLine, can, homesOf, LandlordNotFoundError, type Principal } from
 import {
   chargeableHomes,
   foundingHomesTaken,
+  isLeftFoundingTry,
   monthsToRaise,
   completeCardPage,
   LandlordPlanRefusedError,
@@ -74,7 +75,9 @@ export async function myPlan(
   const landlord = await landlordOfParty(scope, landlordPartyId);
   if (!landlord) throw new LandlordNotFoundError();
   const agreement = agreementOf(deps);
-  const plan = await planOfLandlord(scope, landlord.id);
+  const latest = await planOfLandlord(scope, landlord.id);
+  // A try left past the founding hold reads as no plan: joining again counts it afresh.
+  const plan = latest && (await isLeftFoundingTry(scope, latest, now)) ? null : latest;
   const running = plan && plan.status !== 'ended' ? plan : null;
   const onPlan = new Set(running ? await planHomeIds(scope, running.id) : []);
   const charges = plan ? await planCharges(scope, plan.id) : [];

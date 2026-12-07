@@ -3,7 +3,7 @@
 The public website, `handyservices.app`: the home page, the city landing pages, the service and suburb
 pages, the recruiting pages and the privacy page. It is plain HTML written at build time
 (`pnpm --filter @handy-os/website build [folder]`, `src/build.ts`), with no sign-in, and no script except
-the enquiry form, the showcase and cancellation-terms readers of the public read, and PostHog's visit counting.
+the enquiry form, the landlord offer form (it posts to the API and reads the count of founding homes left), the showcase and cancellation-terms readers of the public read, and PostHog's visit counting.
 
 It imports only `@handy-os/contracts`, for the form route's path.
 
@@ -35,7 +35,8 @@ A new brand domain is a change of these variables, not of pages.
 ## How it is served
 
 `deploy/railway/web.mjs` serves the build (`/srv/site`) to `WEBSITE_ADDRESS` and the app to every
-other address. From the website's address only the enquiry form route (`/v1/forms/…`) and the public
+other address. From the website's address only the enquiry form route (`/v1/forms/…`), the landlord offer form
+and its count (`/public/v1/landlord-offer/…`) and the public
 gallery read (`/public/v1/showcase/…`) reach the API. Old customer-link paths (`/quote`, `/pay`,
 `/admin`, the old shop and the rest, listed in `src/routes.ts`) pass to the old app on
 `WEBSITE_LEGACY_ORIGIN` (default `www.<WEBSITE_ADDRESS>`) with the path and query kept. Retired pages

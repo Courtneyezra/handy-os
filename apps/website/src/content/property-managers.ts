@@ -4,6 +4,7 @@
  * safety checks and no gas work, which Handy does not do.
  */
 import { FOUNDING_OFFER, LANDLORD_PLAN } from '@handy-os/contracts';
+import { BRAND_FACTS } from '../facts';
 import type { LandingPage } from '../pages/landing';
 
 const pounds = (pence: number) => `£${pence / 100}`;
@@ -47,6 +48,13 @@ export const propertyManagers: LandingPage = {
       },
     },
     {
+      heading: 'Why the chasing is worth handing over',
+      paragraphs: [
+        'Of renters who had an emergency repair, 68% waited more than 24 hours for their letting agent (Citizens Advice, 3 June 2026). Of renters who complained about a repair, 46% were unhappy with the answer (English Housing Survey 2024–25).',
+        'Awaab’s Law is being extended to private rentals. The consultation closes on 18 December 2026, and the earliest start is in 2027.',
+      ],
+    },
+    {
       heading: `What you get for ${fee} a month`,
       lead: 'For each home, VAT included.',
       items: [
@@ -66,6 +74,10 @@ export const propertyManagers: LandingPage = {
         `Join the plan and your first month is free for each of the first ${FOUNDING_OFFER.homes} homes. We count the homes that have joined, so the number left on the form is the true one. When ${FOUNDING_OFFER.homes} homes have joined, it is over.`,
         `You still have ${coolingOffDays} days to change your mind, and the plan lasts at least ${minimumMonths} months.`,
       ],
+    },
+    {
+      heading: 'Who does the work',
+      items: [{ title: BRAND_FACTS.insuredShort }, { title: BRAND_FACTS.vetting }],
     },
     {
       heading: 'How it works',

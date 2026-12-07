@@ -45,6 +45,17 @@ it('reads its figures from the plan: the fee, 12 months, 14 days and the first 5
   expect(html).toContain(`The first ${FOUNDING_OFFER.homes} homes get their first month free`);
 });
 
+it('carries the approved plan’s evidence: both sourced renter facts, the Awaab’s Law news and the insurance', async () => {
+  const html = String((await built()).get('landlords/index.html'));
+
+  expect(html).toContain(
+    '68% waited more than 24 hours for their letting agent (Citizens Advice, 3 June 2026)',
+  );
+  expect(html).toContain('46% were unhappy with the answer (English Housing Survey 2024–25)');
+  expect(html).toContain('consultation closes on 18 December 2026');
+  expect(html).toContain('£2M insured');
+});
+
 it('has no limited-time words and no WhatsApp join link', async () => {
   const html = String((await built()).get('landlords/index.html'));
   const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ');

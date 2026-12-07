@@ -222,6 +222,8 @@ describe('the founding offer', () => {
     });
     return { ...landlord, planId, provider, money: { db: t.db, context: business, provider } as PlanMoney };
   }
+  const freeHomes = async (planId: string) =>
+    (await t.admin('select 1 from landlord_plan_homes where plan_id = $1 and free_month', [planId])).length;
   const taken50 = (at = JOINED) => scoped((scope) => foundingHomesTaken(scope, at));
 
   it('takes nothing when the card is saved for homes inside the first 50, and charges them from the next month', async () => {
@@ -230,8 +232,8 @@ describe('the founding offer', () => {
     expect(await planRow(plan.planId)).toMatchObject({
       status: 'active',
       joinedOn: '2026-10-07',
-      freeHomes: 2,
     });
+    expect(await freeHomes(plan.planId)).toBe(2);
     expect(await charges(plan.planId)).toEqual([]);
     expect(taken(plan.provider)).toEqual([]);
     expect(await taken50()).toBe(2);
@@ -251,9 +253,9 @@ describe('the founding offer', () => {
 
     expect(taken(first.provider)).toEqual([]);
     expect(taken(second.provider)).toEqual([3000]);
-    expect(await planRow(second.planId)).toMatchObject({ freeHomes: 1 });
+    expect(await freeHomes(second.planId)).toBe(1);
     expect(taken(third.provider)).toEqual([3000]);
-    expect(await planRow(third.planId)).toMatchObject({ freeHomes: 0 });
+    expect(await freeHomes(third.planId)).toBe(0);
     expect(await taken50()).toBe(3);
     await balanced();
   });
@@ -281,12 +283,53 @@ describe('the founding offer', () => {
     expect(await taken50(on('2026-10-09'))).toBe(1);
     expect(await taken50(on('2026-10-11'))).toBe(0);
     const later = await start(other, on('2026-10-11'));
-    expect(await planRow(later.planId)).toMatchObject({ freeHomes: 1 });
+    expect(await freeHomes(later.planId)).toBe(1);
 
     // Trying again closes the abandoned plan, and its home is not counted twice.
     await start(landlord, on('2026-10-12'));
     expect(await planRow(abandoned.planId)).toMatchObject({ status: 'ended', endReason: 'not_completed' });
     expect(await taken50(on('2026-10-12'))).toBe(1);
+  });
+
+  it('gives a home its free month once: joining again after cancelling pays for it and takes no second place', async () => {
+    const landlord = await aLandlord(1);
+    const first = await join(landlord, FOUNDING_OFFER.homes);
+    now = on('2026-10-10');
+    await scoped((scope) => leavePlan(scope, { planId: first.planId, leave: true, by: TEST, now }));
+    expect(await taken50(now)).toBe(1);
+
+    const again = await join(landlord, FOUNDING_OFFER.homes, on('2026-10-12'));
+
+    expect(await freeHomes(again.planId)).toBe(0);
+    expect(taken(again.provider)).toEqual([3000]);
+    expect(await taken50(on('2026-10-12'))).toBe(1);
+  });
+
+  it('refuses to save a card on a try left past the hold, so its free homes cannot start the plan', async () => {
+    const landlord = await aLandlord(1);
+    const { planId } = await scoped((scope) =>
+      startPlan(scope, {
+        landlordId: landlord.landlordId,
+        agreementVersion: LANDLORD_AGREEMENT.version,
+        propertyIds: landlord.homes,
+        by: BY,
+        now: JOINED,
+        agreement: APPROVED,
+        foundingHomes: FOUNDING_OFFER.homes,
+      }),
+    );
+    const money = { db: t.db, context: business, provider: createFakePaymentProvider({ now: () => JOINED }) };
+    const open = (at: Date) =>
+      openCardPage(money, {
+        planId,
+        successUrl: 'https://x.invalid/a',
+        cancelUrl: 'https://x.invalid/b',
+        by: BY,
+        now: at,
+      });
+
+    await expect(open(on('2026-10-09'))).resolves.toHaveProperty('url');
+    await expect(open(on('2026-10-11'))).rejects.toMatchObject({ why: 'no_plan' });
   });
 
   it('leaves nothing to refund when a landlord with only free homes cancels within 14 days', async () => {

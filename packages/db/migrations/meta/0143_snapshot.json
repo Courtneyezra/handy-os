@@ -1,5 +1,5 @@
 {
-  "id": "5fb7cdc1-f85e-486e-ac92-4f8001cd6dec",
+  "id": "ecc91d94-bb8c-4633-809a-c5f37cbbac40",
   "prevId": "fece1b45-6630-41fc-869f-50cc7bdb024e",
   "version": "7",
   "dialect": "postgresql",
@@ -9208,6 +9208,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "free_month": {
+          "name": "free_month",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -9401,13 +9408,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "free_homes": {
-          "name": "free_homes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "ends_on": {
           "name": "ends_on",
           "type": "date",
@@ -9540,10 +9540,6 @@
         "landlord_plans_limits_check": {
           "name": "landlord_plans_limits_check",
           "value": "\"landlord_plans\".\"spending_limit_pence\" >= 0 and \"landlord_plans\".\"emergency_limit_pence\" >= 0"
-        },
-        "landlord_plans_free_homes_check": {
-          "name": "landlord_plans_free_homes_check",
-          "value": "\"landlord_plans\".\"free_homes\" >= 0"
         }
       },
       "isRLSEnabled": false

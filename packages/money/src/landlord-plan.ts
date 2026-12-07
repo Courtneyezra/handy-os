@@ -202,11 +202,18 @@ export async function queuePlanNotice(
   );
 }
 
-async function putHomeOn(scope: BusinessScope, planId: string, propertyId: string, by: Actor, at: Date) {
+async function putHomeOn(
+  scope: BusinessScope,
+  planId: string,
+  propertyId: string,
+  by: Actor,
+  at: Date,
+  freeMonth = false,
+) {
   const rowId = randomUUID();
   await scope.tx
     .insert(landlordPlanHomes)
-    .values({ id: rowId, businessId: scope.businessId, planId, propertyId, addedAt: at });
+    .values({ id: rowId, businessId: scope.businessId, planId, propertyId, addedAt: at, freeMonth });
   await appendEvent(scope, {
     type: 'landlord_plan_home.added',
     actor: by,
@@ -366,24 +373,61 @@ export async function endPlansForErasure(
 /** How long a try at joining holds its founding homes before an unfinished one lets them go. */
 const FOUNDING_HOLD_DAYS = 3;
 
+const heldSince = (now: Date) => new Date(now.getTime() - FOUNDING_HOLD_DAYS * 86_400_000);
+
 /**
- * Founding homes already given their free month: each plan's own count. A try at joining that was
- * never completed gives its homes back, at once when it is closed and after `FOUNDING_HOLD_DAYS` if it
- * is only left.
+ * The homes already given their free month, each counted once however many plans they have been on. A
+ * try at joining that was never completed gives its homes back, at once when it is closed and after
+ * `FOUNDING_HOLD_DAYS` if it is only left.
  */
-export async function foundingHomesTaken(scope: BusinessScope, now: Date): Promise<number> {
-  const heldSince = new Date(now.getTime() - FOUNDING_HOLD_DAYS * 86_400_000);
-  const [row] = await scope.tx
-    .select({ taken: sql<number>`coalesce(sum(${landlordPlans.freeHomes}), 0)::int` })
-    .from(landlordPlans)
+export async function foundingHomesGiven(scope: BusinessScope, now: Date): Promise<Set<string>> {
+  const rows = await scope.tx
+    .select({ propertyId: landlordPlanHomes.propertyId })
+    .from(landlordPlanHomes)
+    .innerJoin(
+      landlordPlans,
+      and(
+        eq(landlordPlans.businessId, landlordPlanHomes.businessId),
+        eq(landlordPlans.id, landlordPlanHomes.planId),
+      ),
+    )
     .where(
       and(
-        eq(landlordPlans.businessId, scope.businessId),
+        eq(landlordPlanHomes.businessId, scope.businessId),
+        eq(landlordPlanHomes.freeMonth, true),
         or(isNull(landlordPlans.endReason), sql`${landlordPlans.endReason} <> 'not_completed'`),
-        or(sql`${landlordPlans.status} <> 'joining'`, gt(landlordPlans.agreedAt, heldSince)),
+        or(sql`${landlordPlans.status} <> 'joining'`, gt(landlordPlans.agreedAt, heldSince(now))),
       ),
     );
-  return row?.taken ?? 0;
+  return new Set(rows.map((row) => row.propertyId));
+}
+
+export async function foundingHomesTaken(scope: BusinessScope, now: Date): Promise<number> {
+  return (await foundingHomesGiven(scope, now)).size;
+}
+
+/**
+ * A try at joining that was left past the hold with founding homes on it. Its homes no longer count,
+ * so it cannot start: the landlord joins again and is counted afresh.
+ */
+export async function isLeftFoundingTry(
+  scope: BusinessScope,
+  plan: LandlordPlanRow,
+  now: Date,
+): Promise<boolean> {
+  if (plan.status !== 'joining' || plan.agreedAt > heldSince(now)) return false;
+  const [free] = await scope.tx
+    .select({ id: landlordPlanHomes.id })
+    .from(landlordPlanHomes)
+    .where(
+      and(
+        eq(landlordPlanHomes.businessId, scope.businessId),
+        eq(landlordPlanHomes.planId, plan.id),
+        eq(landlordPlanHomes.freeMonth, true),
+      ),
+    )
+    .limit(1);
+  return Boolean(free);
 }
 
 /**
@@ -425,14 +469,12 @@ export async function startPlan(
   await scope.tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${`founding:${scope.businessId}`}, 0))`,
   );
-  const freeHomes = Math.min(
-    homes.length,
-    Math.max(0, (input.foundingHomes ?? 0) - (await foundingHomesTaken(scope, input.now))),
-  );
+  const given = await foundingHomesGiven(scope, input.now);
+  const room = Math.max(0, (input.foundingHomes ?? 0) - given.size);
+  const free = new Set(homes.filter((propertyId) => !given.has(propertyId)).slice(0, room));
   const planId = randomUUID();
   await scope.tx.insert(landlordPlans).values({
     id: planId,
-    freeHomes,
     businessId: scope.businessId,
     landlordId: landlord.id,
     agreementVersion: agreement.version,
@@ -445,15 +487,16 @@ export async function startPlan(
     type: 'landlord_plan.started',
     actor: input.by,
     subjectId: planId,
-    payload: { landlordId: landlord.id, agreementVersion: agreement.version, freeHomes },
+    payload: { landlordId: landlord.id, agreementVersion: agreement.version, freeHomes: free.size },
     idempotencyKey: `landlord_plan.started:${planId}`,
     occurredAt: input.now,
     partyId: landlord.partyId,
   });
-  for (const propertyId of homes) await putHomeOn(scope, planId, propertyId, input.by, input.now);
+  for (const propertyId of homes)
+    await putHomeOn(scope, planId, propertyId, input.by, input.now, free.has(propertyId));
   // The first month's charge is for the homes outside the founding offer; with none, joining is
   // finished by saving the card (`completeCardPage`).
-  const paying = homes.slice(freeHomes);
+  const paying = homes.filter((propertyId) => !free.has(propertyId));
   if (!paying.length) return { planId, chargeId: null };
   const plan = await lockPlan(scope, planId);
   const chargeId = await raiseCharge(scope, plan, {
@@ -480,6 +523,7 @@ export async function openCardPage(
     const owed = owedCharge(await planCharges(scope, plan.id));
     // A plan that was left can still owe a month; one that ended otherwise owes nothing.
     if (plan.status === 'ended' && !owed) throw new LandlordPlanRefusedError('no_plan');
+    if (await isLeftFoundingTry(scope, plan, input.now)) throw new LandlordPlanRefusedError('no_plan');
     return { plan, owed };
   });
   const page = await cards.openPage({
@@ -667,7 +711,11 @@ export async function completeCardPage(money: PlanMoney, reference: string, now:
     if (!outcome.payment || !outcome.chargeId) {
       if (saved) await retryOwed(scope, plan.id, now);
       // Every home is in the founding offer: nothing is owed, so a saved card is the whole of joining.
-      if (plan.status === 'joining' && !(await planCharges(scope, plan.id)).length)
+      if (
+        plan.status === 'joining' &&
+        !(await planCharges(scope, plan.id)).length &&
+        !(await isLeftFoundingTry(scope, plan, now))
+      )
         await beginPlan(scope, plan, ukDate(now), now);
       return false;
     }
