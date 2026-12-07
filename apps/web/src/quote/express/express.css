@@ -200,6 +200,11 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.ex-lead-words {
+  margin: 0 0 4px;
+  color: var(--white);
+  overflow-wrap: anywhere;
+}
 .ex-lead ul {
   margin: 0;
   padding: 0;

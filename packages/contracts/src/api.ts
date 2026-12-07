@@ -2032,9 +2032,6 @@ export type FounderSettingsView = z.infer<typeof FounderSettingsView>;
  *   accepted     the deposit (or all of it) is paid
  *   unavailable  there is no approved quote to show: it is being priced, or revised
  */
-/** The fewest finished jobs in a postcode district before a quote page may say it has done work there. */
-export const LOCAL_PROOF_MIN_JOBS = 5;
-
 export const QUOTE_PAGE_STATES = ['open', 'expired', 'accepted', 'unavailable'] as const;
 export type QuotePageState = (typeof QUOTE_PAGE_STATES)[number];
 
@@ -2259,6 +2256,9 @@ export const QuoteCheckoutPrice = z.object({
   stepPence: pence.optional(),
 });
 export type QuoteCheckoutPrice = z.infer<typeof QuoteCheckoutPrice>;
+
+/** The fewest finished jobs in a postcode district before a quote page may say it has done work there. */
+export const LOCAL_PROOF_MIN_JOBS = 5;
 
 export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
@@ -2526,7 +2526,9 @@ export const QuotePageView = z.object({
        * Finished jobs in the job's postcode district, rounded down to a step of five so the page
        * never claims more than the record holds. Never below `LOCAL_PROOF_MIN_JOBS`.
        */
-      localProof: z.object({ district: z.string().min(2).max(4), jobs: z.number().int().min(LOCAL_PROOF_MIN_JOBS) }).optional(),
+      localProof: z
+        .object({ district: z.string().min(2).max(4), jobs: z.number().int().min(LOCAL_PROOF_MIN_JOBS) })
+        .optional(),
     })
     .optional(),
   /**

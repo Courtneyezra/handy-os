@@ -261,10 +261,24 @@ describe('the Handy Guarantee', () => {
     );
     await ready();
     const notes = screen.getByTestId('context-notes');
-    expect(notes).toHaveTextContent('You told us: “before my sister arrives on Friday”');
-    expect(notes).toHaveTextContent('Soonest day on offer:');
-    expect(notes).toHaveTextContent(', before your date');
+    expect(notes).toHaveTextContent('You told us');
+    // In the customer's own case, as written, not as a capitalised title.
+    expect(within(notes).getByText('“before my sister arrives on Friday”').tagName).toBe('P');
+    // Priority's day is the earliest on the page, so it is the one named.
+    expect(notes).toHaveTextContent('Soonest day on offer: Wed 7 Oct, before your date');
     expect(notes).toHaveTextContent('We’ve finished 10+ jobs in NG2');
+  });
+
+  it('names the soonest day once when the quote already leads with timing', async () => {
+    show(
+      expressView(
+        { context: { deadline: { label: 'this week', urgency: 'this_week', byDate: null } } },
+        { presentation: { leadWith: 'timing' } },
+      ),
+    );
+    await ready();
+    expect(screen.getByTestId('context-notes')).not.toHaveTextContent('Soonest day on offer');
+    expect(screen.getAllByText(/Soonest: /)).toHaveLength(1);
   });
 
   it('shows no deadline or local proof line when the record gave none', async () => {
