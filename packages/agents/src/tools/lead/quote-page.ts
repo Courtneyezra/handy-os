@@ -7,9 +7,6 @@
  * (apps/web/src/quote/Protection.tsx, express/ExpressPage.tsx, express/Choosing.tsx), so page and desk say the same thing. The reply guard lets each through
  * verbatim, figures and all, as it does the payment sentence; the model never words them itself.
  *
- * What the Fixed-price guarantee line is for is not among them: ruling 140, which the founder held on
- * 26 Nov 2026, lets it be said only from an approved knowledge-base entry (`fixed_price_cover`).
- *
  * Pure: the page's facts in, the sentences out.
  */
 import { FLEXIBLE_DAY_NOTICE_HOURS } from '@handy-os/contracts';
@@ -80,12 +77,10 @@ export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
     // Protection.tsx: "If the work is not right, tell us and we will review it and put it right at no
     // charge within 12 months of the job."
     guarantee: `Your quote comes with our ${months}-month guarantee: if the work is not right, tell us and we will put it right at no charge within ${months} months of the job.`,
-    // ExpressPage.tsx and Protection.tsx: "Fixed price, agreed before we start", "If extra work is
-    // needed, you accept a revised quote before it starts"; on an unsure scope "Fixed once checked".
+    // ExpressPage.tsx and Protection.tsx: "All-in fixed price", "Fixed price, agreed before we start",
+    // "If extra work is needed, you accept a revised quote before it starts".
     fixedPrice:
-      page.kind === 'instant' && page.checkFirst
-        ? 'Your price is confirmed after a photo check, and fixed once confirmed.'
-        : "It's a fixed price, agreed before we start. If extra work is needed, you accept a revised quote before it starts.",
+      "It's a fixed price, agreed before we start. If extra work is needed, you accept a revised quote before it starts.",
     ...(page.payInFullPercent && page.kind !== 'guide'
       ? { payInFull: `Paying in full on your link takes ${page.payInFullPercent}% off.` }
       : {}),

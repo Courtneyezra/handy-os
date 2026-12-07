@@ -49,7 +49,6 @@ import {
   asWritten,
   fillInvitation,
   fillLink,
-  fillTwoPrices,
   fillPage,
   fillPricedBy,
   jobsIn,
@@ -412,11 +411,9 @@ function intakeLines(user: string) {
 /**
  * The quote agent's draft: a line for each piece of work the intake described, an hour for each of
  * them ("Quantity: 2." is two hours), with no open question. The scope is always judged, as the live
- * agent is told to: a draft with no verdict is a guide with nothing to book, and Ben's at once. `unsure`
- * is a scope the agent is not confident of, which Handy's price is then sold on with its Fixed-price
- * guarantee line.
+ * agent is told to: a draft with no verdict is a guide with nothing to book, and Ben's at once.
  */
-function quoteAgentDraft(user: string, unsure = false) {
+function quoteAgentDraft(user: string) {
   const described = /Work the customer described:\n([\s\S]*?)(?:\n\n|$)/.exec(user)?.[1] ?? '';
   const lines = described
     .split('\n')
@@ -446,10 +443,8 @@ function quoteAgentDraft(user: string, unsure = false) {
     explanation: 'We will do the work you described.',
     headline: 'Your job, done properly',
     job_top_line: work.map((l) => l.title.toLowerCase()).join(' and '),
-    scope_confident: !unsure,
-    scope_confidence_reason: unsure
-      ? 'What is behind it cannot be seen from the photos.'
-      : 'What is to be done is clear from the brief.',
+    scope_confident: true,
+    scope_confidence_reason: 'What is to be done is clear from the brief.',
   };
 }
 
@@ -554,8 +549,6 @@ export function scriptedClient(scenario?: Scenario): {
     readied: boolean;
     requests: { id: string }[];
     link: string | null;
-    /** The sentence read_quote wrote for a quote that shows two prices, for the reply's `[two prices]` slot. */
-    twoPrices?: string | null;
     /** The sentence read_quote gave for who priced the quote, for the reply's `[priced by]` slot. */
     pricedBy?: string | null;
     /** The sentences read_quote wrote from the customer's quote page, for the reply's `[page:<key>]` slots. */
@@ -588,7 +581,7 @@ export function scriptedClient(scenario?: Scenario): {
       // The reply waits for what it carries: the quote's link, or the call offer's approved wording.
       const readsFirst =
         (plan.tools.some((t) => t.name === 'read_quote') &&
-          /\[link\]|\[two prices\]|\[priced by\]|\[page:/i.test(plan.reply ?? '')) ||
+          /\[link\]|\[priced by\]|\[page:/i.test(plan.reply ?? '')) ||
         RE_CALL_SLOT.test(plan.reply ?? '') ||
         (plan.reply ?? '').startsWith(AREA_SLOT);
       const tools = [...plan.tools];
@@ -615,12 +608,10 @@ export function scriptedClient(scenario?: Scenario): {
       try {
         const read = JSON.parse(quote.result) as {
           link?: string | null;
-          twoPricesSentence?: string | null;
           pricedBySentence?: string | null;
           pageSentences?: Record<string, string>;
         };
         state.link = read.link ?? null;
-        state.twoPrices = read.twoPricesSentence ?? null;
         state.pricedBy = read.pricedBySentence ?? null;
         state.page = read.pageSentences ?? null;
       } catch {
@@ -644,13 +635,7 @@ export function scriptedClient(scenario?: Scenario): {
     const sentAlready = round.some((r) => r.name === 'send_message' && !r.refused);
     if (!sentAlready && state.reply) {
       let next = fillInvitation(
-        fillPage(
-          fillPricedBy(
-            fillTwoPrices(fillLink(state.reply, state.link), state.twoPrices ?? null),
-            state.pricedBy ?? null,
-          ),
-          state.page ?? null,
-        ),
+        fillPage(fillPricedBy(fillLink(state.reply, state.link), state.pricedBy ?? null), state.page ?? null),
         state.invitation,
       );
       // Refused for its phrasing alone: the scripted desk has no other words, and the same ones sent
@@ -716,9 +701,7 @@ export function scriptedClient(scenario?: Scenario): {
       if (call.system === CALL_CHANGE_SYSTEM)
         return { work: expect?.checks.some((c) => c.kind === 'requote_asked') ? 'changed' : 'same' };
       if (call.user.startsWith('Customer:')) return intakeLines(call.user);
-      // A turn that expects the Fixed-price guarantee line on the quote drafts an unsure scope.
-      if (call.system.startsWith(QUOTE_AGENT_SYSTEM))
-        return quoteAgentDraft(call.user, !!expect?.checks.some((c) => c.kind === 'fixed_price_cover'));
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) return quoteAgentDraft(call.user);
       return { category: null };
     },
     composer: (call) =>

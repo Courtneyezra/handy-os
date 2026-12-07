@@ -236,13 +236,7 @@ export function QuoteRouter({
     return (
       <>
         {failureNotice}
-        <PicksBooked
-          client={client}
-          view={view}
-          booked={picks.booked}
-          checkFirst={Boolean(picks.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
-          addressStep={addressStep}
-        />
+        <PicksBooked client={client} view={view} booked={picks.booked} addressStep={addressStep} />
       </>
     );
   if (!express || !open)

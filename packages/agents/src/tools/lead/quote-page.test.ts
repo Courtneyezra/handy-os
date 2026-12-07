@@ -6,15 +6,13 @@ const page = (over: Partial<QuotePageFacts> = {}): QuotePageFacts => ({
   kind: 'instant',
   firstDay: '2026-10-08',
   dateOptions: [],
-  checkFirst: false,
   payInFullPercent: 3,
   guaranteeMonths: 12,
   ...over,
 });
 
 // The founder, 26 Nov 2026: the desk talked of Flex and Relax dates on an instant page, and could not
-// say the page's guarantee. What the Fixed-price guarantee line is for is never the page's to say
-// (ruling 140, held by the founder the same day): only an approved knowledge-base entry says it.
+// say the page's guarantee.
 describe("what the customer's quote page shows, as the desk may say it", () => {
   // The page asks them to pick a day, so no sentence says the job is done within a span of days.
   it('names the first day, never done within 7 days, and no Flex or Relax on the instant page', () => {
@@ -75,11 +73,12 @@ describe("what the customer's quote page shows, as the desk may say it", () => {
     );
   });
 
-  it('never says what the Fixed-price guarantee line is for (ruling 140)', () => {
-    const said = quotePageSentences(page({ checkFirst: true }));
-    expect('cover' in said).toBe(false);
-    expect(Object.values(said).join(' ')).not.toMatch(/Fixed-price guarantee line/);
-    expect(said.fixedPrice).toBe('Your price is confirmed after a photo check, and fixed once confirmed.');
+  it('words the fixed price with no photo-check condition and no guarantee line', () => {
+    const said = quotePageSentences(page());
+    expect(Object.values(said).join(' ')).not.toMatch(/Fixed-price guarantee|photo check|fixed once/i);
+    expect(said.fixedPrice).toBe(
+      "It's a fixed price, agreed before we start. If extra work is needed, you accept a revised quote before it starts.",
+    );
   });
 
   it('offers no saving on the guide page, or where paying in full takes nothing off', () => {

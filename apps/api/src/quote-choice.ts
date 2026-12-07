@@ -236,7 +236,7 @@ export async function chargeOptions(
   options: readonly ServiceOption[],
 ): Promise<ChargedOptions> {
   if (!options.length) return { priced: [], lines: [] };
-  // An option is priced on the work: never on the fast-track or fixed-price guarantee's own line.
+  // An option is priced on the work: never on the fast-track line, nor the retired guarantee's on a quote paid with it.
   const workPence = sumPence(
     workLines.filter((line) => !isInstantFeeLine(line)).map((line) => line.grossPence),
   );
@@ -492,7 +492,6 @@ export async function tiersOnPage(
       discountPence: priced.discountPence,
       ...(rule.premium ? { premiumPence: priced.premiumPence, premiumLabel: rule.premiumLabel } : {}),
       ...(priced.fastTrackPence ? { fastTrackPence: priced.fastTrackPence } : {}),
-      ...(priced.fixedPriceCoverPence ? { fixedPriceCoverPence: priced.fixedPriceCoverPence } : {}),
       ...(stepPence ? { stepPence } : {}),
       ...(cheapest && priced.routeBandPence ? { routeBandPence: priced.routeBandPence } : {}),
       payInFull: totals.payInFull,

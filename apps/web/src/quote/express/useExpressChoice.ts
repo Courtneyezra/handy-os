@@ -349,10 +349,8 @@ export function useExpressChoice({
   const fastTrackPence = exact
     ? ((priceTier ? priceTier.fastTrackPence : quote.fastTrackPence) ?? 0)
     : (priced?.fastTrackPence ?? 0);
-  // The instant price on an unsure scope: the fixed-price guarantee's own line, as the API priced it.
-  const fixedPriceCoverPence = exact
-    ? ((priceTier ? priceTier.fixedPriceCoverPence : quote.fixedPriceCoverPence) ?? 0)
-    : (priced?.fixedPriceCoverPence ?? 0);
+  // The retired fixed-price guarantee's line, on a quote paid before it was dropped: nothing else carries one.
+  const fixedPriceCoverPence = exact ? (quote.fixedPriceCoverPence ?? 0) : 0;
 
   // The £50 step the price took off the labour, as the API priced it.
   const pricedStepPence = paying

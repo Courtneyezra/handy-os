@@ -21,14 +21,12 @@ export function PicksBooked({
   client,
   view,
   booked,
-  checkFirst = false,
   addressStep,
 }: {
   client: QuoteClient;
   view: QuotePageView;
   booked: NonNullable<PicksModel['booked']>;
   /** Booked on an unsure scope: the work is checked against the price before it starts. */
-  checkFirst?: boolean;
   addressStep?: ReactNode;
 }) {
   const clock = useClock();
@@ -77,9 +75,7 @@ export function PicksBooked({
               </span>
               <span>
                 <b>Booking confirmed</b>
-                <span>
-                  {checkFirst ? 'Your payment is in.' : 'Your price is fixed and your payment is in.'}
-                </span>
+                <span>Your price is fixed and your payment is in.</span>
               </span>
             </li>
             {undated && (
@@ -88,15 +84,6 @@ export function PicksBooked({
                 <span>
                   <b>We tell you the day</b>
                   <span>At least {FLEXIBLE_DAY_NOTICE_HOURS} hours before, by message and on this link.</span>
-                </span>
-              </li>
-            )}
-            {checkFirst && !handyman && (
-              <li>
-                <span className="ex-step-mark" aria-hidden="true" />
-                <span>
-                  <b>We check your photos</b>
-                  <span>Then we confirm your price and your handyman.</span>
                 </span>
               </li>
             )}

@@ -453,7 +453,7 @@ async function sendStandingDraft(scope: BusinessScope, versionId: string, now: D
   if (pricing.marginCheckPassed === false && pricing.economics?.grandfathered !== true) return false;
   const led = !!(await liveLead(scope, jobId));
   // A draft written before drafts were judged would reach the customer with nothing to book: it is
-  // sold as an unsure scope is, checked first with the fixed-price guarantee.
+  // sold as an unsure scope is, checked first.
   if (!led && (await instantPriceOf(scope, jobId)).reason === 'not_judged')
     await judgeInstantPrice(scope, {
       quoteId: version.quoteId,

@@ -357,7 +357,7 @@ export interface PriceParts {
   routeBandPence: number;
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. */
   fastTrackPence?: number;
-  /** What the fixed-price guarantee adds as its own line, on the instant price for an unsure scope. */
+  /** The retired fixed-price guarantee's own line: only a quote paid while it was charged still carries one. */
   fixedPriceCoverPence?: number;
   /** What the £50 price step took off, so the total sits just under it. */
   stepPence?: number;
@@ -375,6 +375,7 @@ export function impliedStepPence(rowsPence: number, totalPence: number): number 
 }
 
 export const FAST_TRACK_ROW = 'Fast-track booking';
+/** Kept so a quote paid with the retired fixed-price guarantee still adds up to what it was charged. */
 export const FIXED_PRICE_COVER_ROW = 'Fixed-price guarantee';
 /** The rows the job list does not hold: the receipt shows them between the jobs and its total. */
 export const receiptRows = (rows: readonly PriceRow[]): PriceRow[] => rows.filter((row) => !row.listed);

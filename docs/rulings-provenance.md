@@ -106,39 +106,40 @@ notes changes the sha256 above and moves the lines below it, so the sha256 and t
 the classification table are updated in the same change. A refresh from the live record carries the
 notes forward, and the live record must be given the same revisions.
 
-| Answer | Revised     | What the note records                                                                                                    |
-| ------ | ----------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 158    | 24 Nov 2026 | no card after an unclear call once the follow-up request has gone; a call that is clearly not a fit is Ben's             |
-| 248    | 24 Nov 2026 | holds removed by customer picks and enquiries closed by rule are not chased                                              |
-| 250    | 24 Nov 2026 | a call time the desk cannot book is answered with the nearest free times; Ben only when there is none                    |
-| 250    | 24 Nov 2026 | the office hears no whisper and presses no key; a push alert says who is calling; a handyman keeps his press of 1        |
-| 250    | 24 Nov 2026 | bridged calls stay recorded and transcribed; no recording notice is spoken                                               |
-| 250    | 24 Nov 2026 | a call to her handyman rings him alone: a miss is a text for her, a notice for him, a push alert for the office          |
-| 250    | 24 Nov 2026 | a customer ringing within 10 minutes of the office ringing her rings the office first                                    |
-| 250    | 24 Nov 2026 | no second call to an office on a call: busy line, one call-back card, a push alert; busy lapses at 3 minutes or 1 hour   |
-| 250    | 24 Nov 2026 | a call is connected, and closes its call cards, only after 20 seconds of talk                                            |
-| 252    | 24 Nov 2026 | the same, for a call the customer asks for                                                                               |
-| 255    | 24 Nov 2026 | low confidence alone raises no card; a complaint, safety or legal matter on a voicemail still does (see below)           |
-| 261    | 24 Nov 2026 | a handyman pricing his own job may add an off-list part at his estimate, or mark an item hers; repaid by receipt         |
-| 271    | 24 Nov 2026 | an out-of-area or not-our-work enquiry with nothing else attached closes by rule; Ben no longer approves it              |
-| 140    | 24 Nov 2026 | the desk may state a customer's own quote's two prices and its Fixed-price guarantee line as facts of it                 |
-| 243    | 24 Nov 2026 | a possible change to the work of Handy's own standing price re-prices itself; Ben's card is the frozen quote             |
-| 245    | 24 Nov 2026 | the quote drafter prices that change of scope through the price writer, not Ben; the desk names no new figure            |
-| 238    | 26 Nov 2026 | a complaint about work done goes to the handyman who did the job; Ben is told; with no handyman, or about us, Ben's      |
-| 277    | 26 Nov 2026 | the desk names a saving only if her page shows it; Flex and Relax only on a handyman's quote where he selected them      |
-| 261    | 30 Nov 2026 | under customer picks Handy's price goes to the customer with no person checking it first; approval mode does not hold it |
-| 287    | 30 Nov 2026 | a handyman's own quote only; under customer picks Handy's price is approved by the system with no check (see 261)        |
-| 26     | 4 Dec 2026  | landlords, homes and tenants are built first; a price for a tenant's home waits for Ben until repairs follow             |
-| 150    | 4 Dec 2026  | a manager added as a landlord is kept as one; their own enquiries stay a customer's until two-party repairs              |
-| 26     | 4 Dec 2026  | home visits twice a year, with notice to the tenant and a report with photos                                             |
-| 150    | 4 Dec 2026  | a property manager's homes are visited too, and they get the report and the prices                                       |
-| 26     | 4 Dec 2026  | tenant repairs are built: the landlord approves and pays, paying books a tenant's day, and the tenant sees no price      |
-| 150    | 4 Dec 2026  | the two-party repair is built; a landlord's or property manager's own enquiry is still a customer's                      |
-| 261    | 4 Dec 2026  | Ben may type a price on a job of his own hand-made quote where it still makes a profit; a handyman types none            |
-| 261    | 4 Dec 2026  | Ben may type a price on his own hand-made quote where it still makes a profit, kept on jobs a later change leaves alone  |
-| 26     | 5 Dec 2026  | the landlord's signed-in page: repairs, homes, visits, costs and certificates, with the tenant's repair messages         |
-| 26     | 6 Dec 2026  | the landlord plan: £30 a home a month by saved card, 12 months, visits with the paid fee, and booking within a limit     |
-| 150    | 6 Dec 2026  | a manager kept as a landlord joins and pays as one; one monthly bill is not built                                        |
+| Answer | Revised     | What the note records                                                                                                        |
+| ------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 158    | 24 Nov 2026 | no card after an unclear call once the follow-up request has gone; a call that is clearly not a fit is Ben's                 |
+| 248    | 24 Nov 2026 | holds removed by customer picks and enquiries closed by rule are not chased                                                  |
+| 250    | 24 Nov 2026 | a call time the desk cannot book is answered with the nearest free times; Ben only when there is none                        |
+| 250    | 24 Nov 2026 | the office hears no whisper and presses no key; a push alert says who is calling; a handyman keeps his press of 1            |
+| 250    | 24 Nov 2026 | bridged calls stay recorded and transcribed; no recording notice is spoken                                                   |
+| 250    | 24 Nov 2026 | a call to her handyman rings him alone: a miss is a text for her, a notice for him, a push alert for the office              |
+| 250    | 24 Nov 2026 | a customer ringing within 10 minutes of the office ringing her rings the office first                                        |
+| 250    | 24 Nov 2026 | no second call to an office on a call: busy line, one call-back card, a push alert; busy lapses at 3 minutes or 1 hour       |
+| 250    | 24 Nov 2026 | a call is connected, and closes its call cards, only after 20 seconds of talk                                                |
+| 252    | 24 Nov 2026 | the same, for a call the customer asks for                                                                                   |
+| 255    | 24 Nov 2026 | low confidence alone raises no card; a complaint, safety or legal matter on a voicemail still does (see below)               |
+| 261    | 24 Nov 2026 | a handyman pricing his own job may add an off-list part at his estimate, or mark an item hers; repaid by receipt             |
+| 271    | 24 Nov 2026 | an out-of-area or not-our-work enquiry with nothing else attached closes by rule; Ben no longer approves it                  |
+| 140    | 24 Nov 2026 | the desk may state a customer's own quote's two prices and its Fixed-price guarantee line as facts of it                     |
+| 243    | 24 Nov 2026 | a possible change to the work of Handy's own standing price re-prices itself; Ben's card is the frozen quote                 |
+| 245    | 24 Nov 2026 | the quote drafter prices that change of scope through the price writer, not Ben; the desk names no new figure                |
+| 238    | 26 Nov 2026 | a complaint about work done goes to the handyman who did the job; Ben is told; with no handyman, or about us, Ben's          |
+| 277    | 26 Nov 2026 | the desk names a saving only if her page shows it; Flex and Relax only on a handyman's quote where he selected them          |
+| 261    | 30 Nov 2026 | under customer picks Handy's price goes to the customer with no person checking it first; approval mode does not hold it     |
+| 287    | 30 Nov 2026 | a handyman's own quote only; under customer picks Handy's price is approved by the system with no check (see 261)            |
+| 26     | 4 Dec 2026  | landlords, homes and tenants are built first; a price for a tenant's home waits for Ben until repairs follow                 |
+| 150    | 4 Dec 2026  | a manager added as a landlord is kept as one; their own enquiries stay a customer's until two-party repairs                  |
+| 26     | 4 Dec 2026  | home visits twice a year, with notice to the tenant and a report with photos                                                 |
+| 150    | 4 Dec 2026  | a property manager's homes are visited too, and they get the report and the prices                                           |
+| 26     | 4 Dec 2026  | tenant repairs are built: the landlord approves and pays, paying books a tenant's day, and the tenant sees no price          |
+| 150    | 4 Dec 2026  | the two-party repair is built; a landlord's or property manager's own enquiry is still a customer's                          |
+| 261    | 4 Dec 2026  | Ben may type a price on a job of his own hand-made quote where it still makes a profit; a handyman types none                |
+| 261    | 4 Dec 2026  | Ben may type a price on his own hand-made quote where it still makes a profit, kept on jobs a later change leaves alone      |
+| 26     | 5 Dec 2026  | the landlord's signed-in page: repairs, homes, visits, costs and certificates, with the tenant's repair messages             |
+| 26     | 6 Dec 2026  | the landlord plan: £30 a home a month by saved card, 12 months, visits with the paid fee, and booking within a limit         |
+| 150    | 6 Dec 2026  | a manager kept as a landlord joins and pays as one; one monthly bill is not built                                            |
+| 140    | 7 Dec 2026  | the Fixed-price guarantee line it names is dropped from prices; the ruling stays as signed and still holds for any guarantee |
 
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
 (the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the

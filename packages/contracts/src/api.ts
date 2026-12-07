@@ -777,8 +777,8 @@ export const InstantPriceView = z.object({
   overriddenBy: z.string().nullable(),
   scopeVersion: z.number().int().nonnegative(),
   /**
-   * Sold at once on a scope the quote agent was unsure of (22 Nov 2026): with the fixed-price guarantee on top,
-   * and the job's photos are checked before a handyman goes. False when Ben's override decides it.
+   * Sold at once on a scope the quote agent was unsure of (22 Nov 2026), at the same price as a sure scope:
+   * the job's photos are checked before a handyman goes. False when Ben's override decides it.
    */
   checkFirst: z.boolean(),
 });
@@ -2201,8 +2201,6 @@ export const QuoteDateTier = z.object({
   premiumLabel: z.string().optional(),
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. Absent otherwise. */
   fastTrackPence: pence.optional(),
-  /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
-  fixedPriceCoverPence: pence.optional(),
   /** What the £50 price step took off the labour so the total sits £1 under the step. Absent where it did not apply. */
   stepPence: pence.optional(),
   /** Pick a Day where every date carries a route charge: the cheapest date's, which the tier's total holds. */
@@ -2372,7 +2370,7 @@ export const QuotePageView = z.object({
       totalPence: pence,
       /** What the fast-track booking adds to the total as its own line, on Handy's instant price sold fast-track. Absent otherwise. */
       fastTrackPence: pence.optional(),
-      /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
+      /** The retired fixed-price guarantee's own line, on a quote paid while it was still charged. Absent otherwise. */
       fixedPriceCoverPence: pence.optional(),
       /** What the £50 price step took off the labour so the total sits £1 under the step. Absent where it did not apply. */
       stepPence: pence.optional(),
@@ -2852,8 +2850,6 @@ export const QuoteChoicePrice = z.object({
   routeBandPence: pence.optional(),
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track; absent otherwise. */
   fastTrackPence: pence.optional(),
-  /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
-  fixedPriceCoverPence: pence.optional(),
   /** What the £50 price step took off the labour so the total sits £1 under the step. Absent where it did not apply. */
   stepPence: pence.optional(),
   /**

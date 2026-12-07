@@ -240,33 +240,18 @@ describe('a guarantee or a promise', () => {
   });
 });
 
-// A production thread of 24 Nov 2026: a customer asked what the two prices on her quote were, one
-// of them the Fixed-price guarantee line, and the desk could not name the line it was asked about.
-describe('the Fixed-price guarantee line of the case’s own quote', () => {
-  it.each([
-    'The higher price includes the Fixed-price guarantee line on your quote.',
-    "We don't have the detail of the fixed-price guarantee to hand, sorry.",
-    'That second figure is the fixed price cover shown on your quote.',
-  ])('is named as a line of the quote that carries it: "%s"', (text) => {
-    expect(guaranteeIn(text, true)).toBeNull();
-  });
-
+// The founder dropped the Fixed-price guarantee line (Dec 2026): no quote carries one, so its name is
+// a guarantee the business has not signed (ruling 140), whatever the quote read says.
+describe('the dropped Fixed-price guarantee', () => {
   it.each([
     ['The higher price includes the Fixed-price guarantee line on your quote.', 'guarantee'],
     ["We don't have the detail of the fixed-price guarantee to hand, sorry.", 'guarantee'],
-  ])('is refused where the quote read carries no such line: "%s"', (text, words) => {
-    expect(guaranteeIn(text)).toBe(words);
-    expect(guaranteeIn(text, false)).toBe(words);
-  });
-
-  it.each([
     ['With the Fixed-price guarantee we guarantee the price will never change.', 'guarantee'],
-    ['The Fixed-price guarantee is on your quote, and we promise it covers everything.', 'promise'],
+    ['The Fixed-price guarantee is on your quote, and we promise it covers everything.', 'guarantee'],
     ['Your price is fixed price guaranteed.', 'guaranteed'],
     ["We guarantee a fixed price whatever we find when we're there.", 'guarantee'],
-    ["It's the Fixed-price guarantee, so the work is guaranteed for life.", 'guaranteed'],
-  ])('lets no other guarantee or promise through beside it: "%s"', (text, words) => {
-    expect(guaranteeIn(text, true)).toBe(words);
+  ])('is refused: "%s"', (text, words) => {
+    expect(guaranteeIn(text)).toBe(words);
   });
 });
 

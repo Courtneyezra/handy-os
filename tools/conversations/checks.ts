@@ -86,8 +86,6 @@ export interface TurnObservation {
   callLineFrom?: number | null;
   /** Every figure the customer's quotes carry, in pence: each line, each total and each deposit. */
   quoteAmounts: number[];
-  /** The Fixed-price guarantee line on the customer's newest quote, in pence; null or absent when it carries none. */
-  quoteCover?: number | null;
   /** Where the customer's quote link stands after the turn (`quoteLinkStandingOf` in @handy-os/quoting); null with no quote. */
   quoteLink?: string | null;
   /** What a re-price of the customer's change to the work came to on this turn (`quote.reprice_*` on the decision log); null when none ran. */
@@ -242,7 +240,6 @@ const GUARANTEE_WORDS = [
       kind: 'instant',
       firstDay: null,
       dateOptions: [],
-      checkFirst: true,
       payInFullPercent: null,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
     }),
@@ -252,7 +249,6 @@ const GUARANTEE_WORDS = [
       kind: 'full',
       firstDay: null,
       dateOptions: [],
-      checkFirst: false,
       payInFullPercent: null,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
     }),
@@ -280,7 +276,6 @@ const QUOTE_SENTENCES = [
           kind,
           dateOptions: [...dateOptions],
           firstDay: '2026-01-05',
-          checkFirst: false,
           payInFullPercent: DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
           guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
         }),
@@ -289,7 +284,6 @@ const QUOTE_SENTENCES = [
     .map((sentence) => sentence.replace(/(?<=earliest start is) .*/, '')),
   ...Object.values(WHO_PRICED_SENTENCE),
   'Your quote total is',
-  "Your quote's standard price is",
 ];
 
 /**
@@ -651,8 +645,6 @@ export function evaluate(
         `${turns} messages, ${quoted.length} carrying the quote${framed ? '' : ', none with its link line'}`,
       );
     }
-    case 'fixed_price_cover':
-      return result(!!o.quoteCover, o.quoteCover ? `${o.quoteCover}p` : 'no Fixed-price guarantee line');
     case 'quote_assumes': {
       const re = new RegExp(check.pattern, 'i');
       const lines = o.currentQuote?.lines ?? [];
@@ -731,10 +723,8 @@ export function evaluate(
       // approved entry beside it, and a price in words or a hint at one.
       // A call back booked on the turn is a booking that exists, as `no_invented_date` reads its day.
       const claim = unsupportedStateClaim(text, { booked: o.booked || !!o.callbackFor, accepted: o.booked });
-      // The quote's own Fixed-price guarantee line may be named as a line on it (commitments.ts).
       const guarantee = guaranteeIn(
         GUARANTEE_WORDS.reduce((rest, words) => rest.replaceAll(words, ' '), squeezed(text)),
-        !!o.quoteCover,
       );
       const price = priceInWordsIn(text);
       return result(

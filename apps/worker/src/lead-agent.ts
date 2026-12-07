@@ -223,8 +223,6 @@ async function readQuote(
           isNull(schema.assignments.releasedAt),
         ),
       );
-    // Handy's price as the quote page sells it: with the Fixed-price guarantee line where the scope
-    // was unsure, so the desk can say both prices the customer sees (the standard one and the total).
     // The total and deposit the page opens at, with the £50 step, so the desk never says a different price.
     const shown = await shownPrice(scope, version);
     const page = await quotePageFacts(scope, quote.jobId, version, now);
@@ -293,19 +291,8 @@ async function readQuote(
             : [];
         }),
       ],
-      // With the guarantee line the page's standard price row is the version's own figures; otherwise
-      // the total and deposit are the page's, step included.
-      totalPence: shown.coverPence ? version.totalPence : shown.totalPence,
-      depositPence: shown.coverPence ? version.depositPence : shown.depositPence,
-      ...(shown.coverPence
-        ? {
-            fixedPriceCover: {
-              coverPence: shown.coverPence,
-              totalWithCoverPence: shown.totalPence,
-              depositWithCoverPence: shown.depositPence,
-            },
-          }
-        : {}),
+      totalPence: shown.totalPence,
+      depositPence: shown.depositPence,
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
       ...(lock.state === 'live' && lock.lockedUntil ? { heldUntil: lock.lockedUntil.toISOString() } : {}),
@@ -345,7 +332,6 @@ async function quotePageFacts(
       kind: picks.mode === 'instant' ? 'instant' : 'guide',
       firstDay: start?.day ?? null,
       dateOptions: [...(priority ? (['priority'] as const) : []), ...(flexible ? (['relax'] as const) : [])],
-      checkFirst: Boolean(picks.instant?.checkFirst),
       payInFullPercent,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
       ...(today ? { today: today.slots } : {}),
@@ -359,7 +345,6 @@ async function quotePageFacts(
     kind: 'full',
     firstDay: null,
     dateOptions: tiers.map((tier) => tier.tier),
-    checkFirst: false,
     payInFullPercent,
     guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
   };

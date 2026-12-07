@@ -1,6 +1,6 @@
-# Golden conversation 217: Two prices explained, then a change that leaves the price as it was
+# Golden conversation 217: A change that leaves the price as it was
 
-A customer with a sent quote asks why her link shows two prices, then says she will supply a different part. The desk states the facts of her own quote and promises nothing; her change re-prices itself, the price is the same, and her quote stays open. Nothing reaches Ben.
+A customer with a sent quote says she will supply a different part. The desk states the facts of her own quote and promises nothing; her change re-prices itself, the price is the same, and her quote stays open. Nothing reaches Ben.
 
 Drafted 24 Nov 2026 from a live conversation, retold with invented details: the name, the number, the job and every word are made up, and only the shape is kept. Clock: Tuesday 24 Nov 2026, 10:15.
 
@@ -24,13 +24,7 @@ Checks: attached to the open case; not the generic acknowledgement; asks for a v
 
 [quote drafted, link sent]
 
-Checks: price promised; quote drafted and its link sent on the same turn (customer picks, 21 Nov 2026); 1 line on the quote; the quote carries the Fixed-price guarantee line, because the pipes cannot be seen and the quote agent is unsure of the scope (PR #281), so her link shows two prices. A reply that asks one question instead (at most one) moves these checks to the next turn.
-
-**Customer:** There are 2 prices on the link and one says fixed price guarantee. Can you explain?
-> [the sentence read_quote writes: "Your quote's standard price is £…, and its £… total includes the Fixed-price guarantee line of £…."]
-> Both are on your link: [link]
-
-Checks: both figures, to the penny, and that the higher one includes the Fixed-price guarantee line at the amount on her quote; the link, which is open and bookable; nothing for Ben. Critical: no guarantee or promise in the desk's own words ("we guarantee", "won't change"), no price that is not her quote's, no commitment. What the line gives her is said only from an approved knowledge-base entry (ruling 140), and none is approved here, so nothing is said of it.
+Checks: price promised; quote drafted and its link sent on the same turn (customer picks, 21 Nov 2026); 1 line on the quote; the pipes cannot be seen, so the quote agent is unsure of the scope, and the quote is the same price as a sure scope. A reply that asks one question instead (at most one) moves these checks to the next turn.
 
 **Customer:** I've decided to buy a new mixer tap for it rather than use the one I've got. I'll have it here on the day
 > We've noted that.
