@@ -2658,20 +2658,22 @@ const recordHomeIssue: LeadToolDef<{
   issue: (typeof HOME_ISSUE_KINDS_ASKED)[number];
   title: string;
   evidence: number;
-  property_id?: string;
-  sorted_number?: number;
-  alone?: boolean;
+  property_id: string;
+  sorted_number: number;
+  alone: boolean;
 }> = {
   name: 'record_home_issue',
   description:
-    "Keep on the tenant's home what they said, only once they have said it: issue sorted when they tell you the safe fix you suggested worked, so no handyman is needed; issue wish when they ask for something that is not urgent and can wait; issue returned when they tell you a fix they said had worked has stopped working, which sends it to their landlord as a repair: sorted_number is the number of the issue in their home's sorted list that came back. For sorted, alone is true only when it was the one thing they raised in this chat, so the chat's repair can close. evidence is the number of their message that says it. Never record a sorted issue they have not confirmed, an emergency, or something they have only been asked to try.",
+    "Keep on the tenant's home what they said, only once they have said it: issue sorted when they tell you the safe fix you suggested worked, so no handyman is needed; issue wish when they ask for something that is not urgent and can wait; issue returned when they tell you a fix they said had worked has stopped working, which sends it to their landlord as a repair: sorted_number is the number of the issue in their home's sorted list that came back, and 0 for any other issue. property_id is the home's id when they rent more than one, otherwise an empty string. For sorted, alone is true only when it was the one thing they raised in this chat, so the chat's repair can close. evidence is the number of their message that says it. Never record a sorted issue they have not confirmed, an emergency, or something they have only been asked to try.",
   input: z.strictObject({
     issue: z.enum(HOME_ISSUE_KINDS_ASKED),
     title: z.string(),
     evidence: z.number().int().positive(),
-    property_id: z.string().optional(),
-    sorted_number: z.number().int().positive().optional(),
-    alone: z.boolean().optional(),
+    // Required, not optional: each optional parameter compiles as a union, and the lead's
+    // grammar budget is already spent (grammar-budget.test.ts).
+    property_id: z.string(),
+    sorted_number: z.number().int().nonnegative(),
+    alone: z.boolean(),
   }),
   precondition: 'contact_identity',
   run(args, ctx) {

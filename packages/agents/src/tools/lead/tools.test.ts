@@ -4630,9 +4630,11 @@ describe('record_home_issue: what a tenant put right or asked for', () => {
     repairs: [],
   });
   const tools = configFor('chat_scoping').tools;
+  // The grammar budget makes every parameter required, so the model sends these when it has nothing to say.
+  const unsaid = { property_id: '', sorted_number: 0, alone: false };
   const run = (args: Record<string, unknown>, messages: ReturnType<typeof thread>, homes = [home('p1')]) => {
     const context = toolContext(leadCase({ thread: messages, homes }));
-    return runLeadTool('record_home_issue', args, tools, context).then((outcome) => ({
+    return runLeadTool('record_home_issue', { ...unsaid, ...args }, tools, context).then((outcome) => ({
       outcome,
       effects: context.effects,
     }));
@@ -4683,10 +4685,12 @@ describe('record_home_issue: what a tenant put right or asked for', () => {
     const args = { issue: 'returned', title: 'Door sticks', evidence: 1 };
     const returned = (extra: Record<string, unknown>, jobId: string | null = 'job-1') => {
       const context = toolContext(leadCase({ thread: said, jobId, homes: [{ ...home('p1'), sorted }] }));
-      return runLeadTool('record_home_issue', { ...args, ...extra }, tools, context).then((outcome) => ({
-        outcome,
-        effects: context.effects,
-      }));
+      return runLeadTool('record_home_issue', { ...unsaid, ...args, ...extra }, tools, context).then(
+        (outcome) => ({
+          outcome,
+          effects: context.effects,
+        }),
+      );
     };
     const named = await returned({ sorted_number: 2 });
     expect(named.outcome.refused).toBeUndefined();
