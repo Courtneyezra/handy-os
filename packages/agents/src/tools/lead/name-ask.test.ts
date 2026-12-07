@@ -89,6 +89,9 @@ describe('the name ask', () => {
       'Which taps need replacing?',
       'Who is this for, yourself or a tenant?',
       'Who is the tap for, yourself or a tenant?',
+      'Who is the job for, yourself or a tenant?',
+      'Who should we send the video to?',
+      'Who do we send the key to?',
     ])
       expect(RE_NAME_ASK.test(words)).toBe(false);
   });

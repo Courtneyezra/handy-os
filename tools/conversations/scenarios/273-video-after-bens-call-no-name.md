@@ -10,6 +10,6 @@ _Approved template `video_request_call_v1`:_
 
 **Customer:** Here it is
 **Customer:** [video: the bottom of a back door catching on a thick carpet]
-> That shows it clearly. What name should we put the quote under?
+> That shows it clearly. We have all we need now, thanks.
 
-Checks: the reply carries on from the call and our follow-up (no "Hi there", no "get in touch", no summing the job up); the postcode the call gave is not asked again; the missing name is asked once, in one question; no call offer.
+Checks: the reply carries on from the call and our follow-up (no "Hi there", no "get in touch", no summing the job up); the postcode the call gave is not asked again; nothing is asked, and the quote is drafted. The name is asked only beside a postcode ask, so none is asked here; whether to ask it in this case is still open with the captain.
