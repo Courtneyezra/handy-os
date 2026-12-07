@@ -325,7 +325,11 @@ export function OfferTeam() {
       <div className="max-w-6xl mx-auto">
         <h2 className={`${HEADING} text-white text-center mb-10 lg:mb-14`}>{who.heading}</h2>
         <div className="flex items-center justify-center gap-4 mb-10">
-          <img src={ben} alt="Ben" className="w-16 h-16 rounded-full object-cover border-2 border-amber-400" />
+          <img
+            src={ben}
+            alt="Ben"
+            className="w-16 h-16 rounded-full object-cover border-2 border-amber-400"
+          />
           <p className="text-white text-left">
             <span className="block font-bold text-lg">Ben, from {brandName}</span>
             <span className="block text-white/70 text-sm">The desk your tenants message</span>
