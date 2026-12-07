@@ -52,6 +52,8 @@ import {
   ringUsLineText,
   CALL_IN_CHAT_LINE,
 } from '@handy-os/desk';
+import { addHome, addLandlord } from '@handy-os/identity';
+import { setHomePlace } from '@handy-os/orchestration';
 import { handleInboundTurn, type RouterReplyKind } from './desk-intake';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
@@ -1840,6 +1842,69 @@ describe("the router's model judgements at the desk", () => {
       expect(replayed).toEqual(['electrical']);
     },
   );
+
+  // The captain's choice on review (round 2): a flood's unchanged water line is followed by the
+  // tenant's own home's stopcock, on each path that sends it.
+  describe("the home's stopcock after a flood's water line", () => {
+    const STOPCOCK = (where: string) => `Our file for your home has the stopcock at: "${where}".`;
+    const FLOOD = 'The back bedroom ceiling is dripping fast onto the bed';
+    const floodRead = (over: Record<string, unknown> = {}) =>
+      models((user) => (/dripping fast/.test(user) ? reading({ danger: 'water', ...over }) : reading()));
+
+    /** A tenant at a home whose file holds a stopcock, known to the desk from one earlier message. */
+    async function aTenant(where: string, spoken = true) {
+      const phone = mobile();
+      const by = systemActor('test');
+      await withBusiness(t.db, business, async (scope) => {
+        const landlord = await addLandlord(scope, {
+          by,
+          createdFrom: 'staff',
+          name: 'Robin Example',
+          phone: mobile(),
+          kind: 'landlord',
+        });
+        const { propertyId } = await addHome(scope, {
+          by,
+          createdFrom: 'staff',
+          landlordId: landlord.landlordId,
+          address: `${serial} Stopcock Road, Beeston, NG9 2AB`,
+          tenants: [{ name: 'Sam Example', phone }],
+        });
+        await setHomePlace(
+          scope,
+          { landlordId: landlord.landlordId, propertyId, kind: 'stopcock', where, note: '', by },
+          now(),
+        );
+      });
+      if (spoken) {
+        await writesIn(phone, 'Please fix my tap');
+        await workDeskQueue(t.db, business, worker(models()));
+      }
+      return phone;
+    }
+
+    it('goes after the safety line when the model alone reads a flood in a one-case conversation', async () => {
+      const phone = await aTenant('Behind the washing machine');
+      const before = sentTo(phone).length;
+      await writesIn(phone, FLOOD);
+      await workDeskQueue(t.db, business, worker(floodRead()));
+      expect(words(sentTo(phone).slice(before))).toContain(
+        `${SAFETY_LINES.water} ${STOPCOCK('Behind the washing machine')}`,
+      );
+    });
+
+    it("reaches the router's own reply when the flood is read against several recent cases", async () => {
+      const phone = await aTenant('In the airing cupboard', false);
+      await twoRecentCases(phone);
+      const before = sentTo(phone).length;
+      const arrived = await writesIn(phone, FLOOD);
+      await workDeskQueue(t.db, business, worker(floodRead({ intent: 'unclear' })));
+      expect((await routingOf(arrived.turnId))[0]!.payload.arguments.attachment).toBe('ambiguous');
+      expect(words(sentTo(phone).slice(before))).toContain(
+        `${SAFETY_LINES.water} ${STOPCOCK('In the airing cupboard')} ${ringUsLineText(business.businessPhone)}`,
+      );
+    });
+  });
 
   it.each([true, false])('ambiguous model-read anger at us=%s gets the appropriate reply', async (anger) => {
     const phone = mobile();

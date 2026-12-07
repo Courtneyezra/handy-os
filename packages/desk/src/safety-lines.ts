@@ -42,25 +42,9 @@ export const SAFETY_LINES: Readonly<Record<SafetyEmergencyKind, string>> = {
   injury: 'If anyone is hurt, call 999 now, and keep everyone clear of it.',
 };
 
-/** The sentence that follows a water emergency's line when the tenant's home file holds a stopcock (./tenant-home.ts). */
-export const STOPCOCK_PREFIX = 'Our file for your home has the stopcock at: "';
-export const STOPCOCK_SUFFIX = '".';
-
-/** Whether a paragraph is that sentence, which the SMS gate lets ride beside a fixed emergency reply. */
-export const isStopcockSentence = (text: string): boolean =>
-  text.startsWith(STOPCOCK_PREFIX) && text.endsWith(STOPCOCK_SUFFIX);
-
-/**
- * Whether a reply is exactly one of the fixed safety lines, or the water line with that sentence
- * after it. The sentence carries no figure by construction (`stopcockSentence`).
- */
+/** Whether a reply is exactly one of the fixed safety lines. */
 export function isSafetyLine(text: string): boolean {
-  const whole = text.trim();
-  if ((Object.values(SAFETY_LINES) as string[]).includes(whole)) return true;
-  const at = whole.lastIndexOf('\n\n');
-  return (
-    at > 0 && whole.slice(0, at).trim() === SAFETY_LINES.water && isStopcockSentence(whole.slice(at).trim())
-  );
+  return (Object.values(SAFETY_LINES) as string[]).includes(text.trim());
 }
 
 /** A safety line's words with the official emergency numbers taken out, for the contact-detail check. */

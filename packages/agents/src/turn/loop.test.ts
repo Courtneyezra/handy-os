@@ -992,7 +992,7 @@ describe('a safety emergency', () => {
   );
 
   // The captain's choice on review (round 2): a flood's unchanged water line is followed by the
-  // tenant's own home's stopcock, and by nothing when the file holds none or the words fail a guard.
+  // tenant's own home's stopcock, and by nothing when the words carry a figure (the lead sends the sentence only after the line).
   it.each([
     [
       'Behind the washing machine',

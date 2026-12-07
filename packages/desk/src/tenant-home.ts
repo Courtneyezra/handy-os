@@ -9,7 +9,6 @@ import { addressLine, liveTenanciesOf, repairsAtHomes, type LiveTenancy } from '
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { customerVisibleFacts, recordFact, type CaseFile, type Party, type TenantHome } from './case-file';
 import { hasQuotedOrInvoicedJob } from './database-store';
-import { STOPCOCK_PREFIX, STOPCOCK_SUFFIX } from './safety-lines';
 import type { ChannelKind, Role } from './identity';
 
 const HOUSEHOLD_ROLES: ReadonlySet<Role> = new Set<Role>(['tenant', 'known_customer', 'new_person']);
@@ -202,11 +201,15 @@ export async function noteTenantHome(
   return located || before !== JSON.stringify([party.role, file.homes ?? null]);
 }
 
+const STOPCOCK_PREFIX = 'Our file for your home has the stopcock at: "';
+const STOPCOCK_SUFFIX = '".';
+
 /**
  * The one sentence a water emergency gets after its fixed safety line when the tenant's own home file
  * holds a stopcock, quoting the file's words as they are. A tenant with two homes is told nothing here,
  * for the desk cannot tell which is flooding, and words a fixed line may not carry (a figure, an
- * address, a link, a long passage) leave the sentence out rather than the line.
+ * address, a link, a long passage) leave the sentence out rather than the line. Only a sentence built
+ * here carries no figure: callers compare against it and never judge its shape.
  */
 export function stopcockSentence(homes: readonly TenantHome[] | undefined): string | null {
   if (homes?.length !== 1) return null;

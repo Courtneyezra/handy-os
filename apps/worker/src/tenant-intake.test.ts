@@ -261,7 +261,7 @@ describe('a tenant at the desk', () => {
     );
   });
 
-  it("names the home's stopcock for the router's own flood reply only to a message from their own number", async () => {
+  it("gives the home's stopcock sentence only for a message from the tenant's own number", async () => {
     const phone = '+447700900909';
     const home = await aTenantAt('29 Test Road, Beeston, NG9 2AB', phone);
     await onFile(home, { kind: 'stopcock', where: 'In the airing cupboard' });

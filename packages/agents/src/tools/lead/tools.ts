@@ -37,6 +37,8 @@ import {
   contentWords,
   internalMechanicsMatch,
   isSafetyLine,
+  SAFETY_LINES,
+  stopcockSentence,
   render,
   sentencesOf,
   unacceptedHandymanNamed,
@@ -1707,7 +1709,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         `keep it to ${BUBBLE_CEILING} short bubbles, a blank line between them, each one or two sentences of about ${BUBBLE_MAX_CHARS} characters`,
       );
     // A fixed safety line alone may carry an official emergency number and say "now" (@handy-os/desk safety-lines.ts).
-    const safety = isSafetyLine(text);
+    // The fixed water line followed by this home's own stopcock sentence is the one reply of that shape
+    // that skips the checks; a model's words in the same shape do not.
+    const ownStopcock = stopcockSentence(c.homes);
+    const safety =
+      isSafetyLine(text) || (!!ownStopcock && text === `${SAFETY_LINES.water}\n\n${ownStopcock}`);
     if (RE_CONTACT_DETAIL.test(withoutDeskEmail(safety ? withoutEmergencyNumbers(text) : text, c.deskEmail)))
       return refuse(
         c.deskEmail

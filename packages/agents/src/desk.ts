@@ -670,6 +670,21 @@ type Composed = Awaited<ReturnType<typeof compose>>;
 /** How a runaway guard's hold reads, so a loop that keeps going adds to it and is not answered again. */
 const RUNAWAY_HOLD = 'runaway guard:';
 
+/**
+ * A safety emergency's fixed line for this conversation. A water emergency to a tenant whose own home
+ * file holds a stopcock gets that sentence after the line, which goes without it, as `plain`, if the
+ * guards refuse the longer text; the fixed line beside it keeps its exemptions.
+ */
+export function emergencyLineFor(file: CaseFile, kind: SafetyEmergencyKind) {
+  const stopcock = kind === 'water' ? stopcockSentence(file.homes) : null;
+  if (!stopcock) return { line: safetyLine(kind), beside: [] as FixedLine[], plain: undefined };
+  return {
+    line: { kind: 'emergency', text: `${SAFETY_LINES.water}\n\n${stopcock}`, kbId: null } as FixedLine,
+    beside: [safetyLine(kind)],
+    plain: safetyLine(kind),
+  };
+}
+
 export class Desk implements DeskLike {
   private readonly receipts = new Map<
     string,
@@ -1924,13 +1939,7 @@ export class Desk implements DeskLike {
         file.turns.some(
           (t) => t.direction === 'outbound' && t.at >= openSince && t.body.includes(bensLine.text),
         );
-      const stopcock = emergency?.kind === 'water' ? stopcockSentence(file.homes) : null;
-      const emergencyLine: FixedLine | null =
-        emergency && stopcock
-          ? { kind: 'emergency', text: `${SAFETY_LINES.water}\n\n${stopcock}`, kbId: null }
-          : emergency
-            ? safetyLine(emergency.kind)
-            : null;
+      const said = emergency ? emergencyLineFor(file, emergency.kind) : null;
       if (!emergency && ((benWriting && !bensLine) || saidAlready))
         return this.nothing(
           file,
@@ -1952,11 +1961,11 @@ export class Desk implements DeskLike {
         party,
         turn,
         ctx,
-        emergencyLine ?? bensLine ?? (await this.line('escalation_ack')),
+        said?.line ?? bensLine ?? (await this.line('escalation_ack')),
         this.nothing(file, party.personId, runId, calls, `to Ben first: ${why}`, 'hold'),
-        emergency && emergencyLine?.kind === 'emergency' ? [safetyLine(emergency.kind)] : [],
+        said?.beside ?? [],
         undefined,
-        emergency && emergencyLine?.kind === 'emergency' ? safetyLine(emergency.kind) : undefined,
+        said?.plain,
       );
     }
 

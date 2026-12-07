@@ -21,11 +21,12 @@ import {
   recordOffer,
   startFromPerson,
   type CallOfferDeps,
+  type CaseFile,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, DRAMA_SECOND_PHONE } from '@handy-os/desk/testing';
-import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
+import { HOME_PLACE_WORDS, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import { DESK_APPROVER, DESK_SENDER, type GateResult } from './gate';
-import { REGULATED_NOTICE_FACT, type CallOfferActs } from './desk';
+import { emergencyLineFor, REGULATED_NOTICE_FACT, type CallOfferActs } from './desk';
 import { StubDoor, callRepliesRead, composerWrites, routerReading, scopingReading } from './testing';
 import { openedOn, TEST_KEY } from './test-support';
 
@@ -1249,6 +1250,68 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(next.file.held.map((item) => [item.exception, item.reason])).toEqual([
       [null, 'emergency (electrical): the safety advice sent'],
     ]);
+  });
+
+  it("names the tenant's own stopcock after a flood's water line in the emergency turn", async () => {
+    const door = offerDoor();
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Price to remove a TV bracket please?' });
+    first.file.homes = [
+      {
+        propertyId: 'home-1',
+        address: '1 Example Road',
+        postcode: 'NG9 2AB',
+        repairs: [],
+        file: {
+          places: [{ thing: HOME_PLACE_WORDS.stopcock, where: 'Behind the washing machine', note: '' }],
+          inventory: [],
+          inventoryTotal: 0,
+        },
+      },
+    ];
+    const next = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is pouring through my ceiling and I cannot stop it',
+    });
+    expect(next.received.join(' ')).toContain(
+      `${SAFETY_LINES.water} Our file for your home has the stopcock at: "Behind the washing machine".`,
+    );
+  });
+
+  describe('the fixed line an emergency gets (the endangered return and the router escalation)', () => {
+    const homeWith = (where: string) => [
+      {
+        propertyId: 'home-1',
+        address: '1 Example Road',
+        postcode: 'NG9 2AB',
+        repairs: [],
+        file: {
+          places: [{ thing: HOME_PLACE_WORDS.stopcock, where, note: '' }],
+          inventory: [],
+          inventoryTotal: 0,
+        },
+      },
+    ];
+    const fileWith = (homes?: ReturnType<typeof homeWith>) => ({ homes }) as unknown as CaseFile;
+
+    it('follows a flood line with the home stopcock, keeping the unchanged line to fall back on', () => {
+      const said = emergencyLineFor(fileWith(homeWith('Behind the washing machine')), 'water');
+      expect(said.line.text).toBe(
+        `${SAFETY_LINES.water}\n\nOur file for your home has the stopcock at: "Behind the washing machine".`,
+      );
+      expect(said.beside.map((line) => line.text)).toEqual([SAFETY_LINES.water]);
+      expect(said.plain?.text).toBe(SAFETY_LINES.water);
+    });
+
+    it.each([
+      ['a flood with no home on file', fileWith(), 'water'],
+      ['a flood where the words carry a figure', fileWith(homeWith('Flat 2, call 07700 900123')), 'water'],
+      ['a gas smell, whatever the file holds', fileWith(homeWith('Behind the washing machine')), 'gas'],
+    ] as const)('is the unchanged safety line alone for %s', (_name, file, kind) => {
+      const said = emergencyLineFor(file, kind);
+      expect(said.line.text).toBe(SAFETY_LINES[kind]);
+      expect(said.beside).toEqual([]);
+      expect(said.plain).toBeUndefined();
+    });
   });
 
   it.each(['Just need a price please.', 'Price to remove a TV bracket please?'])(
