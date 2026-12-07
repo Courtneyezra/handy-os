@@ -125,6 +125,7 @@ import {
   instantPriceOf,
   NoQuoteToOverrideError,
   overrideInstantPrice,
+  closeRingItem,
 } from '@handy-os/quoting';
 import { Hono } from 'hono';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
@@ -1532,6 +1533,25 @@ export function createApp(options: AppOptions): Hono<Env> {
     if (outcome.outcome === 'refused')
       return refuse(outcome.reason === 'not_found' ? 404 : 409, outcome.reason);
     return c.json(erase.response.parse(outcome));
+  });
+
+  const ringResolve = API_ROUTES.deskRingResolve;
+  app.post(ringResolve.path, async (c) => {
+    const principal = c.get('principal');
+    if (!ringResolve.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { versionId } = c.req.param();
+    if (!isUuid(versionId)) return refuse(404, 'not_found');
+    const body = ringResolve.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    const result = await withBusiness(auth.db, principal, (scope) =>
+      closeRingItem(
+        scope,
+        { versionId, outcome: body.data.outcome, by: partyActor(principal.partyId) },
+        auth.now?.() ?? new Date(),
+      ),
+    );
+    if (result === 'not_found') return refuse(404, 'not_found');
+    return c.json(ringResolve.response.parse({ status: 'closed' }));
   });
 
   const leadCall = API_ROUTES.deskLeadCall;

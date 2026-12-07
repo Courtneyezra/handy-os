@@ -1179,11 +1179,43 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(callback).toBe(false);
     expect(said.includes(DEFAULT_FIXED_LINES.callback_to_ben)).toBe(false);
     expect(said.includes(CALL_IN_CHAT_LINE)).toBe(outcome === 'chat');
+    // Only a customer's own no marks the offer refused; asking for a call later does not (the ring list reads it).
+    expect(answer.file.callOffer?.refused).toBeUndefined();
     // Job information goes on to scoping: the legacy lane leaves the offer standing and scopes the turn.
     if (outcome === 'scope') {
       expect(answer.file.callOffer?.state).toBe('offered');
       expect(said).toMatch(/Is the replacement supplied\?|Thanks for that/);
     }
+  });
+
+  it('marks the offer refused when the customer says no to the call, and not when they carry on', async () => {
+    const door = offerDoor({ now: () => NOW, callOffer: callFirst({}) }, { 'No thanks': 'declined' });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const said = await door.message({ from: DRAMA_PHONE, text: 'No thanks' });
+    expect(said.file.callOffer).toMatchObject({ state: 'declined', refused: true });
+    const carried = offerDoor(
+      { now: () => NOW, callOffer: callFirst({}) },
+      { "Yes please, it's not a good time": 'later' },
+    );
+    await carried.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await carried.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const left = await carried.message({ from: DRAMA_PHONE, text: "Yes please, it's not a good time" });
+    expect(left.file.callOffer?.state).toBe('declined');
+    expect(left.file.callOffer?.refused).toBeUndefined();
+  });
+
+  it('clears the refusal when a customer who said no later asks for a call', async () => {
+    const door = offerDoor(
+      { now: () => NOW, callOffer: callFirst({}) },
+      { 'No thanks': 'declined', 'Could you ring me tomorrow?': atTime('tomorrow') },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const said = await door.message({ from: DRAMA_PHONE, text: 'No thanks' });
+    expect(said.file.callOffer?.refused).toBe(true);
+    const asked = await door.message({ from: DRAMA_PHONE, text: 'Could you ring me tomorrow?' });
+    expect(asked.file.callOffer?.refused).toBeUndefined();
   });
 
   it('offers a gas emergency the call and waits for consent on the legacy lane', async () => {
@@ -1224,6 +1256,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       expect(offered.file.callOffer?.state).toBe('offered');
       const next = await door.message({ from: DRAMA_PHONE, text: request });
       expect(next.file.callOffer?.state).toBe('declined');
+      // A price request in place of an answer is carrying on in text, not a no.
+      expect(next.file.callOffer?.refused).toBeUndefined();
       expect(next.received.join(' ')).not.toMatch(/give you a call|ring you/i);
     },
   );

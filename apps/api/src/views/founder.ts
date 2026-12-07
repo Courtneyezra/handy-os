@@ -29,6 +29,7 @@ import { readUnsentQuotes } from '@handy-os/orchestration';
 import { quoteLinkKeyIn } from './quote-link-sql';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readRefundLimit } from '@handy-os/desk';
+import { ringWeek } from '@handy-os/quoting';
 import { and, eq, gte, inArray, isNotNull, isNull, lt, notInArray, sql, aliasedTable } from 'drizzle-orm';
 import { loadJobs, type JobRecord } from './jobs';
 import { customerMediaTimes } from './media';
@@ -443,6 +444,7 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
     enquiryToQuote: { seconds: medianSeconds(quoteSamples), jobs: refs(quoteJobs, records) },
     funnel,
     largestDrop,
+    ring: await ringWeek(scope, window),
     channels: CHANNELS.flatMap((channel) => {
       const ids = byChannel.get(channel);
       return ids ? [{ channel, funnel: funnelOf(ids) }] : [];

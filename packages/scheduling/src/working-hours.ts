@@ -107,3 +107,21 @@ export function workingMillisBetween(from: Date, to: Date, clock: WorkingClock):
   }
   return counted;
 }
+
+/**
+ * Call hours for Ben's ring list, in the shape the pure rule in `@handy-os/domain` (`ringState`)
+ * reads: office hours, Monday to Friday.
+ */
+export const callCalendar = {
+  nextOpening: (from: Date): Date => nextWorkingSlot(from, OFFICE_HOURS),
+  nextMorning(from: Date): Date {
+    const p = ukParts(from);
+    // Roughly the next midnight; a 23 or 25-hour day moves it an hour, never into office hours.
+    const midnight = new Date(from.getTime() + ((24 - p.hour) * 60 - p.minute) * MINUTE);
+    return nextWorkingSlot(midnight, OFFICE_HOURS);
+  },
+  closeOfDay(at: Date): Date {
+    const p = ukParts(at);
+    return new Date(at.getTime() + ((OFFICE_HOURS.endHour - p.hour) * 60 - p.minute) * MINUTE);
+  },
+} as const;

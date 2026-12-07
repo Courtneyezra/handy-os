@@ -119,6 +119,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'calls.offer_policy': value('desk'),
   'calls.offer_threshold_pence': value('desk'),
   'calls.quote_call_line': flag('desk'),
+  'calls.ring_line_pence': value('desk'),
   'voice.emoji': value('desk'),
   'call.speed_to_lead_minutes': value('api'),
   'comms.approved_templates': value('comms'),
@@ -236,6 +237,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     group: 'calls',
     label: 'Call on big quotes',
     keys: ['calls.quote_call_line'],
+    signer: 'founder',
+  },
+  {
+    id: 'ring_line',
+    group: 'calls',
+    label: 'Ring on big quotes',
+    keys: ['calls.ring_line_pence'],
     signer: 'founder',
   },
   { id: 'hours', group: 'calls', label: 'Hours', keys: [], signer: 'ben' },
@@ -578,6 +586,8 @@ export const HOUSE_RULE_SETTINGS = {
   'calls.offer_policy': z.enum(CALL_OFFER_POLICIES),
   'calls.offer_threshold_pence': z.number().int().min(10_000).max(200_000).multipleOf(5_000),
   'calls.quote_call_line': z.boolean(),
+  /** The quote total from which Ben rings a customer who hesitates; 0 means he rings nobody. */
+  'calls.ring_line_pence': z.number().int().min(0).max(500_000).multipleOf(5_000),
 } as const;
 export type HouseRuleKey = keyof typeof HOUSE_RULE_SETTINGS;
 
@@ -586,6 +596,8 @@ export interface HouseRules {
   callOffer: CallOfferPolicy;
   callThresholdPence: number;
   quoteCallLine: boolean;
+  /** The quote total from which Ben rings once when the customer hesitates; 0 is off. */
+  ringLinePence: number;
 }
 
 export const DEFAULT_HOUSE_RULES: HouseRules = {
@@ -593,6 +605,7 @@ export const DEFAULT_HOUSE_RULES: HouseRules = {
   callOffer: 'selective',
   callThresholdPence: 30_000,
   quoteCallLine: true,
+  ringLinePence: 100_000,
 };
 
 /** The house rules from stored values by key, each read over its default; a value that is not valid is ignored. */
@@ -606,6 +619,7 @@ export function houseRulesFrom(stored: Readonly<Record<string, unknown>>): House
     callOffer: read('calls.offer_policy') ?? DEFAULT_HOUSE_RULES.callOffer,
     callThresholdPence: read('calls.offer_threshold_pence') ?? DEFAULT_HOUSE_RULES.callThresholdPence,
     quoteCallLine: read('calls.quote_call_line') ?? DEFAULT_HOUSE_RULES.quoteCallLine,
+    ringLinePence: read('calls.ring_line_pence') ?? DEFAULT_HOUSE_RULES.ringLinePence,
   };
 }
 

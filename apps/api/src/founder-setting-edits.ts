@@ -837,6 +837,33 @@ const quoteCall: Editable<'quote_call'> = {
   },
 };
 
+const ringLine: Editable<'ring_line'> = {
+  async current(scope) {
+    return { pence: (await readHouseRules(scope)).ringLinePence };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed(
+      'Ben rings from',
+      before.pence ? pounds(before.pence) : 'Nobody',
+      after.pence ? pounds(after.pence) : 'Nobody',
+    ),
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: edit.pence
+        ? [
+            `When a customer opens a quote of ${pounds(edit.pence)} or more and has not booked, Ben gets one customer to ring on his Today screen and in his 8am brief. It holds nothing and sends nothing.`,
+            'A customer who asks for a call is still rung, whatever this says.',
+          ]
+        : ['Ben is given nobody to ring. A customer who asks for a call is still rung.'],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setHouseRule(scope, 'calls.ring_line_pence', edit.pence, { by, reason });
+  },
+};
+
 const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   price_card: priceCard,
   date_options: dateOptions,
@@ -851,6 +878,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   emoji,
   call_offer: callOffer,
   quote_call: quoteCall,
+  ring_line: ringLine,
 };
 
 /** Who co-signs a change to the setting, or null when the founder decides alone. */

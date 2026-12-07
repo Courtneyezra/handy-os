@@ -1711,6 +1711,18 @@ export const FounderWeek = z.object({
    * flexible jobs in it.
    */
   flexible: z.object({ booked: Count, picked: Count }),
+  /**
+   * Quotes of the ring line or more approved in the week, one per job, and how many of each were paid.
+   * `rung` and `notRung` are the customers a ring fell due for, by whether Ben rang; `rest` are the
+   * quotes no ring fell due for (they paid at once, or never hesitated). `linePence` is 0 while Ben
+   * rings nobody.
+   */
+  ring: z.object({
+    linePence: z.number().int().nonnegative(),
+    rung: z.object({ quotes: z.number().int().nonnegative(), paid: z.number().int().nonnegative() }),
+    notRung: z.object({ quotes: z.number().int().nonnegative(), paid: z.number().int().nonnegative() }),
+    rest: z.object({ quotes: z.number().int().nonnegative(), paid: z.number().int().nonnegative() }),
+  }),
 });
 export type FounderWeek = z.infer<typeof FounderWeek>;
 
@@ -1878,6 +1890,7 @@ export const FOUNDER_SETTING_EDITS = {
     thresholdPence: HOUSE_RULE_SETTINGS['calls.offer_threshold_pence'],
   }),
   quote_call: z.strictObject({ enabled: HOUSE_RULE_SETTINGS['calls.quote_call_line'] }),
+  ring_line: z.strictObject({ pence: HOUSE_RULE_SETTINGS['calls.ring_line_pence'] }),
 } as const;
 export type FounderSettingEditId = keyof typeof FOUNDER_SETTING_EDITS;
 export type FounderSettingEdit<K extends FounderSettingEditId = FounderSettingEditId> = z.infer<
@@ -4183,6 +4196,14 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide', 'settings.manage'],
     body: z.strictObject({ decision: z.enum(['approve', 'decline']) }),
     response: z.object({ status: z.enum(SETTING_PROPOSAL_STATUSES) }),
+  },
+  /** Ben's answer on a ring item: he rang, or there is no need. */
+  deskRingResolve: {
+    path: '/v1/desk/rings/:versionId',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    body: z.strictObject({ outcome: z.enum(['rung', 'no_need']) }),
+    response: z.object({ status: z.literal('closed') }),
   },
   deskLeadCall: {
     path: '/v1/desk/conversations/:conversationId/calls',

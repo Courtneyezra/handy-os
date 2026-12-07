@@ -116,6 +116,12 @@ export interface CallOffer {
    * message can take it, and only by asking us to ring them. Absent otherwise.
    */
   ringUs?: boolean;
+  /**
+   * They said no to the call: set only when the offer was declined by the customer's own answer, not
+   * when they carried on in the chat or asked for a call at another time (both also read `declined`).
+   * A later request for a call clears it. Absent on older records.
+   */
+  refused?: boolean;
   /** When the one nudge went; null until it does. */
   nudgedAt: string | null;
   /** Why the one nudge could not go, once it was due; it is never tried again. */
@@ -569,8 +575,15 @@ export function recordOffer(
   return offer;
 }
 
-export function recordDeclined(offer: CallOffer, at: Date, why: string, turnId: string): void {
+export function recordDeclined(
+  offer: CallOffer,
+  at: Date,
+  why: string,
+  turnId: string,
+  refused = false,
+): void {
   offer.state = 'declined';
+  if (refused) offer.refused = true;
   event(offer, at, 'declined', why, turnId);
 }
 
@@ -583,6 +596,8 @@ export function recordRungNow(offer: CallOffer, at: Date, bridgeId: string, turn
 
 /** A call asked for after they declined the offer: noted once a turn, and the callback path answers it as ever. */
 export function recordAskedAfterDecline(offer: CallOffer, at: Date, turnId: string): void {
+  // They changed their mind, so the refusal no longer keeps them off Ben's ring list.
+  delete offer.refused;
   if (offer.history.some((h) => h.event === 'asked_after_decline' && h.turnId === turnId)) return;
   event(offer, at, 'asked_after_decline', 'they asked for a call after choosing photos', turnId);
 }

@@ -143,6 +143,11 @@ async function statements(
         ? `Quotes of ${pounds(rules.callThresholdPence)} or more offer a call with whoever is doing the job`
         : 'Quotes offer no call',
     },
+    ring_line: {
+      summary: rules.ringLinePence
+        ? `Ben rings once when a customer hesitates over a quote of ${pounds(rules.ringLinePence)} or more`
+        : 'Ben rings nobody over a quote',
+    },
     hours: {
       summary: `Calls ${clockLabel(OFFICE_HOURS)}; messages ${clockLabel(CONTACT_HOURS)}`,
       facts: [
