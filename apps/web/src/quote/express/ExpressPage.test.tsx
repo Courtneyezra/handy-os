@@ -248,6 +248,29 @@ describe('the Handy Guarantee', () => {
     expect(cards()[1]).toHaveTextContent('We tidy up and take away the debris from the job when we finish.');
   });
 
+  it('quotes the customer’s own deadline and the local finished-job count above the price', async () => {
+    show(
+      expressView({
+        context: {
+          deadline: { label: 'before my sister arrives on Friday', urgency: 'by_date', byDate: '2099-01-01' },
+          localProof: { district: 'NG2', jobs: 10 },
+        },
+      }),
+    );
+    await ready();
+    const notes = screen.getByTestId('context-notes');
+    expect(notes).toHaveTextContent('You told us: “before my sister arrives on Friday”');
+    expect(notes).toHaveTextContent('Soonest day on offer:');
+    expect(notes).toHaveTextContent(', before your date');
+    expect(notes).toHaveTextContent('We’ve finished 10+ jobs in NG2');
+  });
+
+  it('shows no deadline or local proof line when the record gave none', async () => {
+    show(expressView({}));
+    await ready();
+    expect(screen.queryByTestId('context-notes')).toBeNull();
+  });
+
   it('makes the new promises, and evenings or weekends only where the quote carries them', async () => {
     show();
     await ready();

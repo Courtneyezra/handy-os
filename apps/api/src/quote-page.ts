@@ -330,6 +330,7 @@ import {
   totalsOf,
   type DiaryDate,
 } from './quote-choice';
+import { contextOnPage } from './quote-context';
 import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import {
   PREVIEW_HEIGHT,
@@ -1315,6 +1316,7 @@ async function pageBody(
     extraWork: null,
     ...(trust ? { trust } : {}),
     ...(proof ? { proof } : {}),
+    ...(await contextOnPage(scope, standing)),
     ...(await showcaseOnPage(scope, standing, apiBase)),
     ...(await customerMediaOnPage(scope, standing, apiBase)),
   } satisfies Partial<QuotePageView>;

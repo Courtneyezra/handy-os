@@ -47,6 +47,48 @@ export function presentationFacts(
   };
 }
 
+/**
+ * The customer's own deadline and the business's finished work nearby, above the price: both are
+ * read from this link's record (`view.context`) and each is left out when the record has none. The
+ * deadline is quoted back as they wrote it; the page compares it with a day only when the job gave a
+ * date, and never promises one.
+ */
+export function ContextNotes({ view, facts }: { view: QuotePageView; facts: Facts | null }) {
+  const deadline = view.context?.deadline;
+  const localProof = view.context?.localProof;
+  if (!deadline && !localProof) return null;
+  const soonest = facts?.soonest ?? null;
+  const beforeDate = deadline?.byDate && soonest && soonest <= deadline.byDate;
+  return (
+    <div className="ex-lead" data-testid="context-notes">
+      {deadline && (
+        <>
+          <strong>{`You told us: “${deadline.label}”`}</strong>
+          {soonest && (
+            <ul>
+              <li>
+                <Check size={14} strokeWidth={3} aria-hidden="true" />
+                <span>
+                  {`Soonest day on offer: ${longDay(soonest)}`}
+                  {beforeDate ? ', before your date' : ''}
+                </span>
+              </li>
+            </ul>
+          )}
+        </>
+      )}
+      {localProof && (
+        <ul>
+          <li>
+            <Check size={14} strokeWidth={3} aria-hidden="true" />
+            <span>{`We’ve finished ${localProof.jobs}+ jobs in ${localProof.district}`}</span>
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** What leads the price card, above the price. Nothing for the standard order. */
 export function PresentationLead({
   view,
