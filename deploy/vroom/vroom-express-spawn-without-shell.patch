@@ -1,0 +1,65 @@
+vroom-express v0.12.0 runs VROOM through a shell (spawn with shell: true), which joins its
+arguments into one command line and splits ones such as '-t 2' into flag and value. Node 24 warns
+about that once per process (DEP0190), on stderr, which the host logs at error level, so every
+start of the sidecar logged an error at its first health probe. This patch runs VROOM directly,
+with each flag and each value its own argument. Without a shell, a solver that cannot start emits
+'error' and then 'close', so the request's 'error' handler only logs and 'close' answers once: the
+500 that the shell's exit status 127 gave before.
+
+Applied by deploy/vroom/Dockerfile with git apply. Remake it against a new VROOM_EXPRESS_RELEASE,
+or drop it when that release no longer passes shell: true (deploy/vroom/README.md).
+
+diff --git a/src/index.js b/src/index.js
+index ffc4460..0b458c4 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -190,12 +190,12 @@ function execCallback(req, res) {
+     }
+ 
+     if ('l' in req.body.options && typeof req.body.options.l == 'number') {
+-      reqOptions.push('-l ' + req.body.options.l);
++      reqOptions.push('-l', String(req.body.options.l));
+     }
+   }
+ 
+-  reqOptions.push('-t ' + nbThreads);
+-  reqOptions.push('-x ' + explorationLevel);
++  reqOptions.push('-t', String(nbThreads));
++  reqOptions.push('-x', String(explorationLevel));
+ 
+   const timestamp = Math.floor(Date.now() / 1000); //eslint-disable-line
+   const fileName = args.logdir + '/' + timestamp + '_' + uuid.v1() + '.json';
+@@ -212,19 +212,15 @@ function execCallback(req, res) {
+     return;
+   }
+ 
+-  reqOptions.push('-i ' + fileName);
++  reqOptions.push('-i', fileName);
+ 
+-  const vroom = spawn(vroomCommand, reqOptions, {shell: true});
++  const vroom = spawn(vroomCommand, reqOptions);
+ 
+-  // Handle errors.
++  // Handle errors. A solver that cannot start emits 'close' after this,
++  // whose default case answers, so only one response is sent.
+   vroom.on('error', err => {
+     const message = ['Unknown internal error', err].join(': ');
+     console.error(now() + ': ' + JSON.stringify(message));
+-    res.status(HTTP_INTERNALERROR_CODE);
+-    res.send({
+-      code: config.vroomErrorCodes.internal,
+-      error: message,
+-    });
+   });
+ 
+   vroom.stderr.on('data', data => {
+@@ -282,8 +278,7 @@ app.post(args.baseurl, [
+ app.get(args.baseurl + 'health', (req, res) => {
+   const vroom = spawn(
+     vroomCommand,
+-    ['-i', './healthchecks/vroom_custom_matrix.json'],
+-    {shell: true}
++    ['-i', './healthchecks/vroom_custom_matrix.json']
+   );
+ 
+   let msg = 'healthy';
