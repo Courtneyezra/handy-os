@@ -198,8 +198,9 @@ async function write(
 
 /**
  * The founder's say over the agent: its mode, a lock on a test, and undo. Undo puts a test's split
- * back as it stood before the agent last changed it and locks the test, so the next run does not
- * make the same change again.
+ * back as it stood before the agent's newest change to it that no earlier undo reversed, and locks
+ * the test, so the next run does not make the same change again; pressed again, it goes one agent
+ * change further back.
  */
 export async function editQuoteAgent(
   scope: BusinessScope,
@@ -228,30 +229,41 @@ export async function editQuoteAgent(
       at,
     );
 
-  const history = await readSettingHistory(scope, KEY); // newest first
+  const next = nextUndo(await readSettingHistory(scope, KEY), test);
+  if (!next) throw new QuoteAgentEditRefused(`the agent has not changed ${test}: nothing to undo`);
+  const weights = { ...config.weights };
+  if (next.earlier) weights[test] = next.earlier;
+  else delete weights[test];
+  return write(
+    scope,
+    { ...config, weights, locked: [...new Set([...config.locked, test])] },
+    by,
+    `${undoReason(test, next.version)}, and locked it`,
+    at,
+  );
+}
+
+const undoReason = (test: string, version: number) =>
+  `Undid the change to ${test} made by version ${version}`;
+
+/**
+ * The agent change to a test that the next Undo reverses, with the split from before it. Walking the
+ * history newest first, it skips every agent change a founder undo already names in its reason, so
+ * each press reaches one agent change further back however many runs came after it.
+ */
+function nextUndo(history: Awaited<ReturnType<typeof readSettingHistory>>, test: QuotePageExperiment) {
   const parsed = history.map((h) => QuoteAgentConfig.safeParse(h.value));
+  const undone = new Set(history.filter((h) => !h.changedBy.startsWith('agent:')).map((h) => h.reason ?? ''));
   for (let i = 0; i < history.length; i++) {
     const now = parsed[i];
     const before = parsed[i + 1];
     if (!now?.success || !history[i]!.changedBy.startsWith('agent:')) continue;
     const earlier = before?.success ? before.data.weights[test] : undefined;
     if (sameWeights(test, now.data.weights[test], earlier)) continue;
-    // A change the split in force already stands before is one an earlier undo reverted; walking past
-    // it lets each Undo reach one agent change further back, so a stop the agent made in an older
-    // week is not hidden behind a later move of the same test.
-    if (sameWeights(test, config.weights[test], earlier)) continue;
-    const weights = { ...config.weights };
-    if (earlier) weights[test] = earlier;
-    else delete weights[test];
-    return write(
-      scope,
-      { ...config, weights, locked: [...new Set([...config.locked, test])] },
-      by,
-      `Undid the change to ${test} made by version ${history[i]!.version}, and locked it`,
-      at,
-    );
+    if (undone.has(`${undoReason(test, history[i]!.version)}, and locked it`)) continue;
+    return { version: history[i]!.version, earlier };
   }
-  throw new QuoteAgentEditRefused(`the agent has not changed ${test}: nothing to undo`);
+  return null;
 }
 
 /** The agent's log, newest first: each version of its record, who wrote it and the tests it moved. */
@@ -283,6 +295,7 @@ export async function readQuoteAgentLog(scope: BusinessScope): Promise<QuoteAgen
 export async function quoteAgentView(scope: BusinessScope) {
   const config = await loadQuoteAgentConfig(scope);
   const page = await loadQuotePageConfig(scope);
+  const history = await readSettingHistory(scope, KEY);
   return {
     mode: config.mode,
     locked: config.locked,
@@ -290,6 +303,7 @@ export async function quoteAgentView(scope: BusinessScope) {
       test,
       running: page.experiments[test],
       locked: config.locked.includes(test),
+      canUndo: nextUndo(history, test) !== null,
       split: Object.fromEntries(
         QUOTE_AGENT_GROUPS.map((g) => [
           g,

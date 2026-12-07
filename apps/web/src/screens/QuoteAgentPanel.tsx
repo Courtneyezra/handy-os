@@ -1,6 +1,6 @@
 /**
  * The measuring agent's weekly report on the who-books screen: what it read, what it moved and why,
- * and the founder's controls: its mode, a lock on a test and undo of its last change to one. The
+ * and the founder's controls: its mode, a lock on a test and undo of its changes to one, newest first. The
  * agent moves how many links each approved page variant is shown to, and nothing else.
  */
 import {
@@ -93,8 +93,6 @@ export function QuoteAgentPanel() {
   if (view.isError) return <Failed what="the measuring agent" onRetry={() => void view.refetch()} />;
   const data: QuoteAgentView = view.data;
   const send = (body: QuoteAgentEdit) => edit.mutate(body);
-  const changedBy = (test: QuotePageExperiment) =>
-    data.log.some((l) => l.by === 'agent' && l.changed.includes(test));
   const latest = data.log.find((l) => l.by === 'agent' && l.report);
 
   return (
@@ -149,7 +147,7 @@ export function QuoteAgentPanel() {
                   ? `Unlock ${QUOTE_PAGE_TEST_WORDS[t.test]}`
                   : `Lock ${QUOTE_PAGE_TEST_WORDS[t.test]}`}
               </Button>{' '}
-              {changedBy(t.test) ? (
+              {t.canUndo ? (
                 <Button
                   variant="slate"
                   size="sm"
@@ -157,7 +155,7 @@ export function QuoteAgentPanel() {
                   disabled={edit.isPending}
                   onClick={() => send({ action: 'undo', test: t.test })}
                 >
-                  {`Undo its last change to ${QUOTE_PAGE_TEST_WORDS[t.test]}`}
+                  {`Undo the agent's latest change to ${QUOTE_PAGE_TEST_WORDS[t.test]}`}
                 </Button>
               ) : null}
             </div>

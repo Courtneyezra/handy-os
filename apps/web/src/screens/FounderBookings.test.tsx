@@ -147,10 +147,11 @@ describe('the measuring agent on the who-books screen', () => {
         test: 'page',
         running: true,
         locked: false,
+        canUndo: true,
         split: { landlord: { express: 30, live: 70 }, unknown: { express: 50, live: 50 } },
       },
-      { test: 'barTheme', running: false, locked: false, split: {} },
-      { test: 'giftCard', running: true, locked: false, split: {} },
+      { test: 'barTheme', running: false, locked: false, canUndo: false, split: {} },
+      { test: 'giftCard', running: true, locked: false, canUndo: false, split: {} },
     ],
     log: [
       {
@@ -233,11 +234,36 @@ describe('the measuring agent on the who-books screen', () => {
     });
     const panel = await screen.findByRole('region', { name: 'Measuring agent' });
     expect(
-      within(panel).getByRole('button', { name: /Undo its last change to Express page/ }),
+      within(panel).getByRole('button', { name: /Undo the agent's latest change to Express page/ }),
     ).toBeInTheDocument();
     // The gift test runs but the agent never changed it: it is listed with no undo.
     expect(
       within(panel).getByText('Welcome gift card shown against hidden', { selector: 'strong' }),
+    ).toBeInTheDocument();
+    expect(within(panel).getAllByRole('button', { name: /Undo/ })).toHaveLength(1);
+  });
+
+  // Intent: "You can lock or undo any change": the button follows what the server can still undo,
+  // not the few weeks the log shows.
+  it('offers an undo from what is left to undo, with an empty log', async () => {
+    const base = agent();
+    renderApp({
+      at: '/founder/bookings',
+      answers: {
+        ...owner,
+        ...answer('founderBookings', bookings()),
+        ...answer('quoteAgent', {
+          ...base,
+          log: [],
+          tests: base.tests.map((t) =>
+            t.test === 'giftCard' ? { ...t, canUndo: true } : { ...t, canUndo: false },
+          ),
+        }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Measuring agent' });
+    expect(
+      within(panel).getByRole('button', { name: /Undo the agent's latest change to Welcome gift card/ }),
     ).toBeInTheDocument();
     expect(within(panel).getAllByRole('button', { name: /Undo/ })).toHaveLength(1);
   });

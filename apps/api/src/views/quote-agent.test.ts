@@ -240,7 +240,7 @@ describe('the measuring agent', () => {
 
   // Intent: the captain's ruling that a stop "stays stopped until you undo the stop" needs Undo to
   // reach a stop the agent made in an older week, even after it moved another group of the same test.
-  it('lets a second undo reach a stop the agent made before a later move of the same test', async () => {
+  it('lets each undo reach one agent change further back, to a stop made weeks ago', async () => {
     const even = { express: 50, live: 50 };
     const stop = { express: 0, live: 100 };
     const moved = { express: 30, live: 70 };
@@ -256,6 +256,16 @@ describe('the measuring agent', () => {
       await write({ page: { landlord: even } }, 'seed: week 0');
       await write({ page: { landlord: stop } }, 'seed: week 1 stops express for landlords');
       await write({ page: { landlord: stop, own_home: moved } }, 'seed: week 2 moves home owners');
+      await write(
+        { page: { landlord: stop, own_home: moved, unknown: moved } },
+        'seed: week 3 moves the rest',
+      );
+      // Twelve quiet weekly runs push every change out of the log's newest twelve versions.
+      for (let week = 4; week < 16; week++)
+        await write(
+          { page: { landlord: stop, own_home: moved, unknown: moved } },
+          `seed: week ${week} changes nothing`,
+        );
     });
     const undo = () =>
       withBusiness(t.db, seeded.first, (scope) =>
@@ -263,6 +273,11 @@ describe('the measuring agent', () => {
       );
     const splitOf = async () => (await withBusiness(t.db, seeded.first, loadQuoteAgentConfig)).weights.page;
 
+    const canUndo = async () =>
+      (await withBusiness(t.db, seeded.first, quoteAgentView)).tests.find((x) => x.test === 'page')?.canUndo;
+    expect(await canUndo()).toBe(true);
+    await undo();
+    expect(await splitOf()).toEqual({ landlord: stop, own_home: moved });
     await undo();
     expect(await splitOf()).toEqual({ landlord: stop });
     await undo();

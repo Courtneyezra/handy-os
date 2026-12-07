@@ -146,7 +146,7 @@ What bounds it, each held by a test:
 Its mode is `shift` or `propose` (reports the move, sets none). Each run is a version of
 `quoting.quote_agent`, written as `agent:quote_measuring`, holding what it read, so the setting's history
 is the agent's log. The Who books screen shows the last run, the split in force and the log, and the
-founder can lock a test or undo the agent's last change to it (which locks it too).
+founder can lock a test or undo the agent's changes to it, one per press and newest first (which locks it too).
 
 ## Placeholders (section 8)
 

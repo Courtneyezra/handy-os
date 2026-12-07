@@ -112,12 +112,14 @@ export type QuoteAgentLogEntry = z.infer<typeof QuoteAgentLogEntry>;
 export const QuoteAgentView = z.strictObject({
   mode: z.enum(QUOTE_AGENT_MODES),
   locked: z.array(z.enum(QUOTE_PAGE_EXPERIMENT_NAMES as [QuotePageExperiment, ...QuotePageExperiment[]])),
-  /** Every test, whether it is running, and the split in force for each group (even when the agent set none). */
+  /** Every test (running or not), and the split in force for each group (even when the agent set none). */
   tests: z.array(
     z.strictObject({
       test: z.enum(QUOTE_PAGE_EXPERIMENT_NAMES as [QuotePageExperiment, ...QuotePageExperiment[]]),
       running: z.boolean(),
       locked: z.boolean(),
+      /** Whether an agent change to this test is left for Undo to reverse, however long ago it was made. */
+      canUndo: z.boolean(),
       split: z.partialRecord(z.enum(QUOTE_AGENT_GROUPS), Split),
     }),
   ),
@@ -126,7 +128,7 @@ export const QuoteAgentView = z.strictObject({
 });
 export type QuoteAgentView = z.infer<typeof QuoteAgentView>;
 
-/** What the founder may do to the agent. `undo` restores a test's split from before the agent's last change to it, and locks it. */
+/** What the founder may do to the agent. `undo` restores a test's split from before the agent's newest change to it that no earlier undo reversed, and locks it; pressed again it goes one agent change further back. */
 export const QuoteAgentEdit = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('mode'),
