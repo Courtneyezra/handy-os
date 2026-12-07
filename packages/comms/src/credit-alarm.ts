@@ -3,10 +3,11 @@
  * model call is paid from runs dry. The worker reads the balance on a clock and hands it here.
  *
  * A WhatsApp and never a text message (the captain, 6 Dec 2026). Outside a person's 24-hour window
- * it needs the approved template `credit_alarm_v1` configured in `comms.approved_templates`; until
+ * it needs the approved template `credit_alarm_v2` configured in `comms.approved_templates`; until
  * then it reaches only someone who has written on WhatsApp in the last day, and the gate refuses
- * the rest. It goes at whatever hour the balance falls below a level, and again each morning while
- * it stays there.
+ * the rest. The template must be one Meta files as utility: Meta held back every send of the
+ * marketing-filed `credit_alarm_v1`, so the owner was never told (7 Dec 2026). It goes at whatever
+ * hour the balance falls below a level, and again each morning while it stays there.
  *
  * Proved by credit-alarm.test.ts.
  */
