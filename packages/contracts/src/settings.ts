@@ -703,7 +703,10 @@ export const QUOTE_NO_DAY_NOTICE_WORDS =
 /** What a customer told no day was free hears once one opens. */
 export const QUOTE_DAY_OPEN_WORDS = 'A day has opened for your job. You can pick it on your quote: {{1}}';
 export const QUOTE_WAIT_UPDATE_LINE = "We're still working on your price. It's nearly there.";
-export const QUOTE_WAIT_REVIEW_LINE = 'Let us have a look at it.';
+// Says what is being checked (the scope against what they sent, and the price) rather than a bare
+// "looking at it" the customer cannot act on; it carries no time and no figure, by ruling 273.
+export const QUOTE_WAIT_REVIEW_LINE =
+  "We're checking the job details and the price against what you've sent. We'll message you here once that's done.";
 
 /** One customer line: a sentence or two, on one line, short enough to be a single bubble. */
 const waitLine = z

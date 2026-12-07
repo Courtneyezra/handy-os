@@ -467,7 +467,9 @@ describe('the wait line, decided in code', () => {
             quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered }, at),
           ),
         ).toEqual({ promise: 'review', line: QUOTE_WAIT_REVIEW_LINE });
-    expect(QUOTE_WAIT_REVIEW_LINE).toBe('Let us have a look at it.');
+    // The line says what is checked, and keeps ruling 273's no-promise rule: no time, no figure.
+    expect(QUOTE_WAIT_REVIEW_LINE).toMatch(/checking the job details and the price/);
+    expect(QUOTE_WAIT_REVIEW_LINE).not.toMatch(/shortly|soon|minutes|hour|£|\d/i);
 
     // Even where a wait that promised a time went first, nothing more is promised while it is held.
     await told(job);
