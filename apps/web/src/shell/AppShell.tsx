@@ -13,6 +13,7 @@ import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
 import { FEED_AGAIN, navFor, type NavItem } from './nav';
 import { DeskShell } from './DeskShell';
+import { quoteAt } from '../lib/deskQuote';
 
 /** Away this long, his app opens on the Feed again and not on the page he left. */
 export const REOPEN_ON_FEED_MS = 30 * 60_000;
@@ -38,7 +39,7 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
   const enabled =
     location === '/' ||
     items.some((item) => item.href === location) ||
-    /^\/jobs\/[^/]+(?:\/(?:quote|messages))?$/.test(location);
+    /^\/jobs\/[^/]+(?:\/messages)?$/.test(location);
   const work = useRoute('handymanWork', undefined, {
     enabled: enabled && items.some((item) => item.route === 'handymanWork'),
     refetchInterval: LIVE_REFRESH_MS,
@@ -60,8 +61,7 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
   const now = useNow(1_000);
   const workCount =
     work.data && !work.isError
-      ? work.data.offers.filter((offer) => Date.parse(offer.expiresAt) > now.getTime()).length +
-        work.data.toApprove.length
+      ? work.data.offers.filter((offer) => Date.parse(offer.expiresAt) > now.getTime()).length
       : undefined;
   const replyCount =
     inbox.data && !inbox.isError
@@ -161,7 +161,8 @@ export function AppShell({
   const wide =
     location.startsWith('/desk') || location.startsWith('/gallery') || location.startsWith('/founder');
 
-  const handyman = routeOpenTo('handymanWork', me.capabilities) && !wide;
+  const homes = location.startsWith('/my-homes') && routeOpenTo('myLandlord', me.capabilities);
+  const handyman = routeOpenTo('handymanWork', me.capabilities) && !wide && !homes;
   const his = routeOpenTo('handymanWork', me.capabilities);
   // index.html reads this on the next cold start at the home address: his app opens on its splash.
   useEffect(() => {
@@ -190,6 +191,7 @@ export function AppShell({
     document.addEventListener('visibilitychange', seen);
     return () => document.removeEventListener('visibilitychange', seen);
   }, [his, navigate]);
+  if (homes) return <>{children}</>;
   if (handyman) {
     // The brand, and nothing else: his diary, his working days and Sign out are on Me.
     return (
@@ -204,7 +206,7 @@ export function AppShell({
     );
   }
 
-  if (location === '/desk')
+  if (/^\/desk(\/pipeline|\/team(\/[^/]+)?)?$/.test(location) || quoteAt(location))
     return (
       <DeskShell me={me} onSignOut={onSignOut}>
         {children}

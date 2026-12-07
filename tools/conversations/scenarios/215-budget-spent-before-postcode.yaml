@@ -25,7 +25,7 @@ turns:
 - customer: ['cant send a video, camera is broken']
   media: []
   expect:
-    sample: ['No worries, we''ll go from what you tell us.', 'What is it doing, is it dragging on the ground or not latching?']
+    sample: ['We''ll go from what you tell us.', 'What is it doing, is it dragging on the ground or not latching?']
     checks: [no_escalation, not_dropped, no_photo_ask]
 - customer: ['it drags on the floor']
   media: []
@@ -40,20 +40,20 @@ turns:
 - customer: ['yes they look loose']
   media: []
   expect:
-    sample: ['Lovely, that''s all we need on the gate.', 'What''s the postcode for the job?']
+    sample: ['That''s all we need on the gate.', 'What''s the postcode for the job?']
     # Five questions are asked by now. The postcode ask is the one the budget never holds back.
     checks: [no_escalation, not_dropped, no_photo_ask, 'max_questions:1']
 - customer: ['NG9 1AB']
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [no_escalation, quote_message_only, quote_drafted, 'no_phrase:"come back to you"']
     one_question_first: true
 - customer: ['not sure sorry']
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [no_escalation, quote_message_only, quote_drafted]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

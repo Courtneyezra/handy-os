@@ -7,6 +7,7 @@ import type { QuoteFollowUpStep } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { dayThreeFollowUpDue, firstFollowUpDue, secondFollowUpDue } from './follow-up-times';
+import { queueLandlordReminders } from './tenant-quote';
 
 const { conversations, turns } = schema;
 
@@ -15,8 +16,8 @@ export const quoteFollowUpJobKey = (versionId: string, step: QuoteFollowUpStep, 
 
 /**
  * Queue the follow-ups timed from `anchorTurnId`. A follow-up goes on the channel its anchor went
- * on: WhatsApp or email, never SMS, and the day-3 reminder is a WhatsApp template, so it follows a
- * WhatsApp anchor only. Queuing the same anchor again adds nothing.
+ * on: WhatsApp, a text or email. The day-3 reminder is a WhatsApp template, so it follows a WhatsApp
+ * anchor only. Queuing the same anchor again adds nothing.
  */
 export async function queueQuoteFollowUps(
   scope: BusinessScope,
@@ -37,7 +38,32 @@ export async function queueQuoteFollowUps(
     )
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.anchorTurnId)));
   if (!anchor || anchor.direction !== 'outbound') return;
-  if (anchor.channel !== 'whatsapp' && anchor.channel !== 'email') return;
+  // A landlord answering for a tenant's repair has reminders of their own; the tenant is never chased.
+  const [job] = await scope.tx
+    .select({ customerPartyId: schema.jobs.customerPartyId, tenantPartyId: schema.jobs.tenantPartyId })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)));
+  if (job?.tenantPartyId) {
+    if (anchor.partyId !== job.customerPartyId) return;
+    await queueLandlordReminders(
+      scope,
+      { jobId: input.jobId, versionId: input.versionId, sentAt: anchor.at },
+      now,
+    );
+    // The price has reached them: where it is within the limit on their plan, it is booked.
+    await enqueueJob(
+      scope,
+      {
+        type: 'landlord_plan.auto_book',
+        payload: { jobId: input.jobId, versionId: input.versionId },
+        dedupeKey: `landlord_plan.auto_book:${input.versionId}:${input.anchorTurnId}`,
+        runAt: now,
+      },
+      now,
+    );
+    return;
+  }
+  if (anchor.channel !== 'whatsapp' && anchor.channel !== 'sms' && anchor.channel !== 'email') return;
   const windowEndsAt =
     anchor.channel === 'whatsapp' ? await customerWhatsappWindowEnds(scope, anchor.partyId) : null;
   const first = firstFollowUpDue(anchor.at, null);

@@ -45,26 +45,21 @@ describe('the second follow-up', () => {
     expect(secondFollowUpDue(quoted, first, at(TUE, '09:30'))).toEqual(at(TUE, '09:00'));
   });
 
-  it('keeps four hours after the first', () => {
-    expect(secondFollowUpDue(at(MON, '23:00'), at(TUE, '08:00'), null)).toEqual(at(TUE, '12:00'));
+  // The captain, 6 Dec 2026, found some follow-ups repetitive and annoying: two on one day are ruled out.
+  it('never goes on the day of the first: a late-night quote’s second waits a day', () => {
+    // The first goes at 8 AM on Tuesday, so 9 AM Tuesday would be its own day.
+    expect(secondFollowUpDue(at(MON, '23:00'), at(TUE, '08:00'), null)).toEqual(at('2026-12-02', '09:00'));
   });
 
-  it('comes forward to leave half an hour of the window, a few minutes to spare', () => {
-    // Half an hour before 9:29 is 8:59, and the follow-up keeps five minutes before that.
-    expect(secondFollowUpDue(quoted, first, at(TUE, '09:29'))).toEqual(at(TUE, '08:54'));
-  });
-
-  it('comes back to the evening before when the window shuts early in the morning', () => {
-    expect(secondFollowUpDue(quoted, first, at(TUE, '08:10'))).toEqual(at(MON, '19:55'));
-  });
-
-  it('has no time when four hours after the first no longer fits', () => {
-    expect(secondFollowUpDue(quoted, at(MON, '17:00'), at(TUE, '08:10'))).toBeNull();
+  it('has none, rather than coming forward into the first’s day, once WhatsApp’s window would shut', () => {
+    // Half an hour before 9:29 is 8:59, before 9 AM.
+    expect(secondFollowUpDue(quoted, first, at(TUE, '09:29'))).toBeNull();
+    expect(secondFollowUpDue(quoted, first, at(TUE, '08:10'))).toBeNull();
     expect(secondFollowUpDue(quoted, first, at(MON, '16:20'))).toBeNull();
   });
 
-  it('waits two hours after the quote when no first follow-up holds it back', () => {
-    expect(secondFollowUpDue(at(MON, '07:00'), null, at(MON, '12:00'))).toEqual(at(MON, '11:25'));
+  it('goes the next morning when no first follow-up went', () => {
+    expect(secondFollowUpDue(at(MON, '07:00'), null, null)).toEqual(at(TUE, '09:00'));
   });
 });
 

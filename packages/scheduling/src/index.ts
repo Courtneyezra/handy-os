@@ -12,13 +12,18 @@
  * never moves the visit under way: `placeExtraWork` keeps it there (`rewalkBooking`, which
  * never changes a day or a start) or gives the extra alone a later visit. A customer date change holds a proposed
  * slot beside the original, then confirms through `confirmDateChange` (rulings 136, 230, 252). The
- * late fee and the queued handyman notice commit with the move. A cutover booking
+ * late fee and the queued handyman notice commit with the move. An earlier time offered to a flexible
+ * booking's customer is held beside the original too (`holdEarlierTime`) and moved to on their yes,
+ * with no fee (`moveToEarlierTime`). A cutover booking
  * (`recordImportedBooking`) is written straight in as confirmed, and a cutover standing day
  * (`importStandingDay`) is stored without a vouch until someone gives one.
  *
  * The customer's dated messages are here too: a booking queues its confirmation as it is made, and
  * the reminder the evening before each booked day runs from the queue. Both go on WhatsApp, or by
  * SMS until their template is configured; other job notices use `sendJobNotice` (SMS).
+ *
+ * A landlord's home visits are given their days here too (`home-visits.ts`), and the notices of them
+ * sent (`home-visit-notices.ts`): a booked visit takes its half day like any other work.
  *
  * Who may take a job is read here too (`eligibleForJob`): the handymen Ben has vetted, narrowed by
  * what the job needs (`jobNeeds`), so customer picks and the price writer judge a job alike.
@@ -29,6 +34,7 @@ export {
   importStandingDay,
   setStandingDay,
   setTypedDay,
+  setTypedEvening,
   unblockDate,
   type StandingDay,
   type TypedDayInput,
@@ -84,6 +90,7 @@ export {
   resolveDay,
   SAME_DAY_AM_CUTOFF_HOUR,
   SAME_DAY_PM_CUTOFF_HOUR,
+  sameDayHalves,
   startDays,
   workingDaysFrom,
   type CapacityBasis,
@@ -92,8 +99,40 @@ export {
   type OpenDay,
 } from './capacity';
 export {
+  sendHomeVisitCalledOff,
+  sendHomeVisitLate,
+  sendHomeVisitNotices,
+  sendHomeVisitReport,
+  visitHours,
+} from './home-visit-notices';
+export {
+  issueVisitReportLink,
+  revokeVisitReportLink,
+  visitOfReportLink,
+  VISIT_REPORT_LINK_DAYS,
+} from './home-visit-report-link';
+export {
+  bookDueHomeVisits,
+  bookHomeVisit,
+  cannotMakeHomeVisit,
+  homeVisitById,
+  homeVisitDays,
+  HomeVisitNotFoundError,
+  homeVisitPaidFor,
+  HomeVisitRefused,
+  homeVisitsOnClosingDays,
+  lockHomeVisit,
+  planHomeVisit,
+  planHomeVisits,
+  unbookHomeVisit,
+  type HomeVisitDay,
+  type HomeVisitRow,
+} from './home-visits';
+export {
   capacityOverDays,
   heldExtraVisits,
+  heldHomeVisits,
+  diaryHomeVisits,
   dayCapacity,
   isEngaged,
   MAX_CAPACITY_DAYS,
@@ -165,15 +204,17 @@ export {
   JOB_NOTICE_CHANNEL,
   lateMoveWords,
   lateNoDayWords,
+  lateWords,
   retryBookingConfirmation,
   sendBookingConfirmation,
+  sendJobAsk,
   sendJobNotice,
   sendRunningLateNotice,
   sendVisitWords,
   type JobNotice,
   type Visit,
 } from './notices';
-export { lastLateReport, lateDay, type LateReport, type LateVisit } from './running-late';
+export { lastLateReport, lateDay, type LateFrom, type LateReport, type LateVisit } from './running-late';
 export {
   BOOKING_REMINDER_UK_TIME,
   runBookingReminders,
@@ -197,6 +238,7 @@ export { JobNotFoundError, jobNeeds, normaliseSkill, type JobNeeds } from './job
 export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';
 export {
   addWorkingMinutes,
+  callCalendar,
   CONTACT_HOURS,
   isWithinClock,
   nextWorkingSlot,
@@ -216,6 +258,8 @@ export {
   holdDateChange,
   confirmDateChange,
   DateChangeFeeChangedError,
+  holdEarlierTime,
+  moveToEarlierTime,
 } from './date-change';
 
-export { quoteDiary, QUOTE_DATES_AHEAD } from './quote-diary';
+export { keptToTenantDays, quoteDiary, QUOTE_DATES_AHEAD } from './quote-diary';

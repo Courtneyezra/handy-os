@@ -40,7 +40,8 @@ export function businessOfInvitationToken(token: unknown): string | null {
   return isUuid(id) ? id : null;
 }
 
-const tokenHash = (token: string): string => createHash('sha256').update(token).digest('hex');
+/** What is kept of a link's token: its hash, never the token. */
+export const hashLinkToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
 const isProvider = (value: unknown): value is LoginProvider =>
   (LOGIN_PROVIDERS as readonly unknown[]).includes(value);
@@ -112,7 +113,7 @@ export async function inviteLogin(
     invitedBy: invitation.by,
     invitedAt: now,
     inviteExpiresAt: expiresAt,
-    inviteTokenHash: tokenHash(token),
+    inviteTokenHash: hashLinkToken(token),
   });
   await appendEvent(scope, {
     type: 'login.invited',
@@ -233,7 +234,7 @@ export async function claimInvitation(
     .where(
       and(
         eq(loginIdentities.businessId, scope.businessId),
-        eq(loginIdentities.inviteTokenHash, tokenHash(claim.token)),
+        eq(loginIdentities.inviteTokenHash, hashLinkToken(claim.token)),
       ),
     );
   if (!row) return 'refused';

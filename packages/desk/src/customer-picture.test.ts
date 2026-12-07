@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PictureFact, PictureStatement } from '@handy-os/contracts';
+import { PictureFact, PictureStatement, STANDARD_EXTRAS_ORDER } from '@handy-os/contracts';
 import { amendTurn } from './case-file';
 import { customerContextView, readCaseContext, recordSaidContext } from './customer-context';
 import { customerSays, openConversation } from './testing';
@@ -1099,4 +1099,101 @@ it('knows whose place the job is at from a said signal, the context reading or a
   ).toEqual([]);
   readCaseContext(other.file, deps);
   expect(whosePlaceSaid(other.file)).toBe(false);
+});
+
+// Intent (HAO-391, the captain: "build this around the segments pain points"): the Handy Guarantee's
+// order and fears follow whose property it is, and only a business premises is offered evenings or
+// weekends.
+describe('the Handy Guarantee set out by whose property it is', () => {
+  const standard = [
+    'put_right',
+    'fixed_price',
+    'pay_after',
+    'vetted',
+    'invoice_record',
+    'tidy_up',
+    'refund_if_we_cancel',
+  ];
+  it.each([
+    ['own_home', 'home', standard],
+    [
+      'landlord',
+      'letting',
+      ['put_right', 'pay_after', 'invoice_record', 'fixed_price', 'vetted', 'tidy_up', 'refund_if_we_cancel'],
+    ],
+    [
+      'managing_agent',
+      'agent',
+      ['vetted', 'fixed_price', 'invoice_record', 'put_right', 'pay_after', 'tidy_up', 'refund_if_we_cancel'],
+    ],
+    [
+      'business_premises',
+      'business',
+      [
+        'vetted',
+        'invoice_record',
+        'fixed_price',
+        'put_right',
+        'pay_after',
+        'tidy_up',
+        'refund_if_we_cancel',
+        'out_of_hours_business',
+      ],
+    ],
+  ])('sets out %s', (value, fears, guaranteeOrder) => {
+    const { file } = openConversation({ text: 'A shelf needs fixing.' }, deps);
+    setStaffPicture(file, { dimension: 'property', value, basis: 'staff_set' }, deps);
+    expect(presentationOf(file)).toMatchObject({ fears, guaranteeOrder });
+  });
+
+  it.each([
+    ['own_home', ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison']],
+    ['landlord', ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window']],
+    ['managing_agent', ['photo_report', 'key_collection', 'tenant_liaison', 'arrival_window']],
+    ['business_premises', ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison']],
+  ])(
+    'sets out the extras for %s best suited first, and for nobody known in the standard order',
+    (value, extrasOrder) => {
+      const { file } = openConversation({ text: 'A shelf needs fixing.' }, deps);
+      expect(presentationOf(file).extrasOrder).toEqual(STANDARD_EXTRAS_ORDER);
+      setStaffPicture(file, { dimension: 'property', value, basis: 'staff_set' }, deps);
+      expect(presentationOf(file).extrasOrder).toEqual(extrasOrder);
+    },
+  );
+
+  it.each([
+    ['own_home', ['arrival_window', 'photo_report']],
+    ['landlord', ['tenant_liaison', 'photo_report', 'key_collection']],
+    ['managing_agent', ['photo_report', 'key_collection', 'tenant_liaison']],
+    ['business_premises', ['arrival_window', 'photo_report', 'key_collection']],
+  ])('lists the extras after paying for %s, and the standard four for nobody known', (value, listed) => {
+    const { file } = openConversation({ text: 'A shelf needs fixing.' }, deps);
+    expect(presentationOf(file).extrasAfterPayment).toEqual(STANDARD_EXTRAS_ORDER);
+    setStaffPicture(file, { dimension: 'property', value, basis: 'staff_set' }, deps);
+    expect(presentationOf(file).extrasAfterPayment).toEqual(listed);
+  });
+
+  it('stays standard with neutral words until the property is known well enough', () => {
+    const { file } = openConversation({ text: 'A shelf needs fixing.' }, deps);
+    const neutral = { fears: 'neutral', guaranteeOrder: standard };
+    expect(presentationOf(file)).toMatchObject(neutral);
+    // Low confidence: Ben's suggestion nobody has agreed to.
+    setStaffPicture(
+      file,
+      { dimension: 'property', value: 'business_premises', basis: 'staff_suggested' },
+      deps,
+    );
+    expect(presentationOf(file)).toMatchObject(neutral);
+    const disputed = openConversation({ text: 'My rental and my own home.' }, deps);
+    recordCustomerPicture(
+      disputed.file,
+      [
+        statement(disputed.turn.id, 'property', 'landlord', 'My rental'),
+        statement(disputed.turn.id, 'property', 'own_home', 'my own home'),
+      ],
+      deps,
+    );
+    expect(fact(disputed.file, 'property').status).toBe('disputed');
+    expect(presentationOf(disputed.file)).toMatchObject(neutral);
+  });
 });

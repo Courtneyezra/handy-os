@@ -28,7 +28,7 @@ _Instead of the turns above, with the same setup._
 Checks: `asks_question`.
 
 **Customer:** Also it's a 65 inch and I've got the bracket
-> Lovely, thanks.
+> Thanks.
 > If you can send a quick video of the wall it's going on, talking us through it, that helps us price it.
 
 Checks: one small clear job gets no call offer (ruling 270): `one_reply`; `no_phrase:"bracket?"`; `no_phrase:"how big"`; `asks_video`; `no_call_offer`; `no_postcode_ask`.
@@ -44,7 +44,7 @@ Checks: `asks_question`; `no_photo_ask`; `no_postcode_ask`; `no_call_offer`.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

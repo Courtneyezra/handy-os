@@ -107,7 +107,8 @@ intake's last reason; an `already_handled` turn inherits a prior settlement only
 saved burst. Without a settlement the watch reports the queue state. The card uses the general
 recovery disposition above.
 A later sent reply, or another open card taking over the same turn, automatically clears it on
-the next watch pass. Raising a card does not itself send a reply or notify Ben externally.
+the next watch pass. A person's close of a stall card covers every message of the conversation that
+had arrived by then, those that never had a card of their own among them; a later message is new. Raising a card does not itself send a reply or notify Ben externally.
 
 Synthetic coverage in `apps/worker/src/customer-waiting.test.ts` includes pending sends,
 handyman offer-hours allowance before and after crash recovery, intentional silence, held messages,
@@ -220,8 +221,9 @@ including after duplicate callbacks and caller replay. A report that WhatsApp
 differs: a desk reply moves to the customer's email where they gave one, and a quote
 link is queued to be sent again by SMS or email. Policy refusal alone does
 not prove that a currentness check ran. A later `delivered` receipt for that same
-turn closes its `message_unsent` card with the receipt; nothing else closes one
-by rule.
+turn closes its `message_unsent` card with the receipt. The only other rules that
+close one are those of the
+[card for a handyman whose number is not on WhatsApp](../packages/comms/README.md#a-handyman-whose-number-is-not-on-whatsapp-srchandyman-whatsapp-cardts).
 
 Eligible delayed SMS or email fallback applies the
 [automated send currentness policy and sender exemptions](../packages/comms/README.md#automated-send-currentness-srcgatets)
@@ -247,6 +249,11 @@ every caller; it takes the turns the desk is answering now so the desk can read 
 stand once its reply has gone. A message that no conversation of the job ever carried (a STOP taken by
 the channel layer) stops counting once we have replied to a later message of the same conversation, which
 happens only after the stop is lifted: it used to hide the quote for good, with no card.
+A call nobody spoke on does not count either, once the desk has stopped waiting for its transcript; one of
+no length never counts.
+A call that asks for other work than the quote lists is settled as a written change is
+(`apps/worker/src/call-change.ts`): asked about once where the desk re-prices the job itself, else held
+for Ben, which keeps the quote closed whatever is sent afterwards.
 
 `hasPendingQuoteInput` is the shared pending-input predicate. It compares persisted
 inbound event sequence against the version's first event and uses the durable
@@ -280,6 +287,7 @@ available. A missing version event cannot certify freshness.
 | Worker's customer callback act                             | `call-first.test.ts`: callback transport fencing and failed retry receipt                                                                                                                                                                                                                                      |
 | Ben's ringing leg, retry and callback                      | `call-timing-currentness.test.ts`: input or takeover while a system-placed Ben leg rings, before his retry or callback; Ben's own call and unchanged retry controls                                                                                                                                            |
 | Post-call reading commit                                   | `post-call.test.ts`: correction or takeover during the read, clear and uncertain readings, no name, facts, hold or handoff written                                                                                                                                                                             |
+| A call after the quote has gone                            | `post-call.test.ts`: no length, no transcript, and a request for a change                                                                                                                                                                                                                                      |
 
 Definitely unattempted obsolete calls transition through the existing failed
 bridge state before the obsolete-work error escapes. An attempted call is not

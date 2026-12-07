@@ -1,8 +1,9 @@
 /**
  * Completed Ben calls hand their confirmed facts to scoping once, after the fit and approved
- * acknowledgement. An answered inbound call that is not clear still gets the generic request that
- * claims no agreement (rulings 158, 173), unless it is not a fit, a complaint, about a booked job, a
- * sale, or a person has it; only a clear call is handed to scoping. The facts an unclear call
+ * acknowledgement. An answered call that is not clear still gets the generic request that claims no
+ * agreement (rulings 158, 173), unless it is not a fit, a complaint, about a booked job, a sale, or
+ * a person has it, and a call Ben placed only while its case is still being scoped; only a clear call
+ * is handed to scoping. The facts an unclear call
  * evidences go on the brief unconfirmed, so the chat does not ask them again (answer 186).
  *
  * An answered inbound call that has no transcript (recording off, or none in `TRANSCRIPT_WAIT_MS`)
@@ -11,17 +12,34 @@
  * transcript that lands afterwards is read as any other, and the gate's one key per call stops a
  * second message.
  *
+ * A call about quoted work that asks for a change to it is settled first, and gets no follow-up
+ * (./call-change.ts).
+ *
+ * The follow-up asks for media only on strict criteria (`videoAskFits`): Ben asked for it on the
+ * call, or the job is still being scoped with nothing from the customer that shows it and no ask
+ * made yet. Otherwise the AI writes the follow-up from the whole transcript and the case, fitting the
+ * kind of call (a quote, anything else): its own words inside the customer's WhatsApp window, the
+ * approved template for that kind outside it. With nothing to say, or no approved template, nothing
+ * is sent and nobody gets a card.
+ *
  * A follow-up that goes starts the lead agent's nudge schedule, as a written ask does.
  *
- * Ben's fit card (the founder's instruction of 23 Nov 2026: a card only when the system has no next
- * step of its own). A call that is not a fit is his to decline (`call_not_fit`). An unclear call
- * whose generic request reached the customer, or that a person has already followed up, has no card:
- * the desk carries on in the chat. An unclear call keeps its card (`call_fit_uncertain`) when nothing
- * could be read from it, when the generic request does not suit it, or when the request was not sent
- * (a person holds the conversation, or the customer has opted out), so nobody is dropped in silence.
+ * No card for a call the desk can follow up (the captain, 5 Dec 2026). An unclear call, one whose
+ * words could not be read included, gets the generic request and the desk carries on in the chat.
+ * Ben has `call_fit_uncertain` only when the request could not reach them: it was refused or they
+ * opted out, nobody at the desk has written since and nor have they. A call the request does not
+ * suit raises nothing here, and an escalation has the router's card. A call that is not a fit is a
+ * line in Activity (`call_not_fit`, a note). A voicemail's follow-up is the missed-call text, and
+ * its card is the missed call's (@handy-os/comms `checkMissedCall`).
  */
 import { randomUUID } from 'node:crypto';
-import { readCompletedCall, type ModelClient } from '@handy-os/agents';
+import {
+  mediaDeclined,
+  mediaReceived,
+  readCompletedCall,
+  writePostCallFollowup,
+  type ModelClient,
+} from '@handy-os/agents';
 import {
   callFile,
   confirmedBenFacts,
@@ -37,17 +55,27 @@ import {
   APPROVED_TEMPLATES,
   PROPOSED_TEMPLATES,
   VIDEO_REQUEST_JOB_TEMPLATE,
+  POST_CALL_QUOTE_TEMPLATE,
+  POST_CALL_GENERAL_TEMPLATE,
   greetingFirstName,
   knownName,
   systemActor,
   type BenCallFacts,
 } from '@handy-os/contracts';
-import { enqueueJob, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import {
+  enqueueJob,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import {
   factFor,
   answered,
   ask,
   askedUnanswered,
+  everAsked,
   regulatedMatch,
   fullPostcodeIn,
   landPersonMessage,
@@ -60,12 +88,16 @@ import {
   recordRun,
   saveCaseFile,
   setStage,
+  withoutDashPunctuation,
+  type CaseFile,
   type ModelCallRecord,
 } from '@handy-os/desk';
 import { confirmPartyName, optOutBarring } from '@handy-os/identity';
-import { and, desc, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { selectedCallJob } from './call-case-routing';
+import { settleCallChange } from './call-change';
 import { recordedRouting } from './case-routing';
+import { raiseRouterCard } from './call-case-routing';
 import type { ClaimGuard } from './claim';
 import { contactInputGuard, StaleDeskInputError } from './desk-currentness';
 import type { IntakeOutcome } from './desk-intake';
@@ -87,6 +119,24 @@ const NO_GENERIC_INTENTS: ReadonlySet<string> = new Set([
   'handyman_ops',
   'recruitment',
 ]);
+
+/** Whether the customer has written on the conversation since `at`. */
+async function wroteSince(scope: BusinessScope, conversationId: string, at: Date): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ id: schema.turns.id })
+    .from(schema.turns)
+    .where(
+      and(
+        eq(schema.turns.businessId, scope.businessId),
+        eq(schema.turns.conversationId, conversationId),
+        eq(schema.turns.direction, 'inbound'),
+        ne(schema.turns.channel, 'call'),
+        gt(schema.turns.occurredAt, at),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
 
 /** The first name a message greets, or nothing when the record has none. */
 export function greetingName(name: string): string {
@@ -152,8 +202,11 @@ export function jobTitle(job: string): string | null {
   return /^[A-Z][a-z]/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : words;
 }
 
-/** Only Ben's affirmative media request can justify copy saying it was discussed. */
-function followupPurpose(transcript: string): string {
+/**
+ * The follow-up that carries the media Ben asked for on the call, or null when he asked for none.
+ * Only his affirmative request can justify copy saying it was discussed.
+ */
+function benAskedPurpose(transcript: string): string | null {
   const requests = transcript
     .split('\n')
     .filter((line) => /^\s*\[?(?:Ben|Handyman)\]?:/i.test(line))
@@ -171,8 +224,24 @@ function followupPurpose(transcript: string): string {
   if (requests.some((sentence) => /\bvideos?\b/i.test(sentence))) return '1_contact_generic';
   if (requests.some((sentence) => /\b(?:photos?|pictures?|pics?)\b/i.test(sentence)))
     return 'post_call_followup_v1';
-  // This verified template requests evidence without claiming a discussion that is absent.
-  return 'video_request';
+  return null;
+}
+
+/**
+ * Whether a follow-up Ben did not ask for on the call may ask for a video (rulings 154, 265 and
+ * 282; the captain, 6 Dec 2026: "Asking for a video messages are not generic and need to have
+ * strict critera on when"): only while the job is still being scoped, nothing they have sent
+ * shows it, they have not turned it down and the desk has not asked already. A case that fails
+ * any of these already has a written thread with us, which is what ruling 158's message after
+ * every answered call is for, so nothing is sent.
+ */
+export function videoAskFits(file: CaseFile): boolean {
+  return (
+    (file.stage === 'first_contact' || file.stage === 'scoping') &&
+    !mediaReceived(file) &&
+    !mediaDeclined(file) &&
+    !everAsked(file, 'media')
+  );
 }
 
 /** The post-call follow-up in Ben's own words, keeping each template's meaning (rulings 89, 154, 173). */
@@ -309,6 +378,7 @@ export async function handleCallTurn(
       : [];
     return {
       held: saved,
+      turn,
       seen: turnId,
       contactRevision: control?.id ?? 'contact.initial',
       bridge,
@@ -338,13 +408,34 @@ export async function handleCallTurn(
     true,
   );
   try {
+    // Before the input guard: a message sent since the call does not settle what the call asked for.
+    const change =
+      held.jobId && prepared.transcript.trim()
+        ? await settleCallChange(
+            db,
+            context,
+            {
+              turn: prepared.turn,
+              caseFileId: held.file.id,
+              partyId: held.partyId,
+              jobId: held.jobId,
+              runId,
+              holder,
+            },
+            deps,
+          )
+        : null;
+    if (change?.settled) return { outcome: 'skipped', reason: 'call' };
     await withBusiness(db, context, assertCurrent);
     const cached = factFor(held.file, keyFor(bridge.id));
     let facts: BenCallFacts | null =
       prepared.manual ?? (cached ? (JSON.parse(cached.value) as BenCallFacts) : null);
-    let calls: ModelCallRecord[] = [];
-    if (!facts && !prepared.wordless)
-      ({ facts, calls } = await readCompletedCall(deps.client, prepared.transcript));
+    const calls: ModelCallRecord[] = change?.calls ?? [];
+    if (!facts && !prepared.wordless) {
+      const read = await readCompletedCall(deps.client, prepared.transcript);
+      facts = read.facts;
+      calls.push(...read.calls);
+    }
     const clear =
       facts?.fit === 'clear' &&
       !!fullPostcodeIn(facts.postcode) &&
@@ -365,14 +456,19 @@ export async function handleCallTurn(
       );
       if (!recorded.ok) throw new Error(recorded.reason);
     }
-    // Ruling 158: an answered inbound call that is not clear still gets the generic request, unless
-    // it is not a fit or the router read it as something the request does not suit.
+    const unscoped = held.file.stage === 'first_contact' || held.file.stage === 'scoping';
+    // Ruling 158: a call that is not clear still gets the generic request, unless it is not a fit or
+    // the router read it as something the request does not suit. A call Ben placed, or one nothing
+    // could be read from, may be about work already priced, so only a case still being scoped is asked.
+    // A complaint, safety or legal call Ben answered gets no automatic message: it goes to him on a card.
+    // An urgent one is answered as any other (ruling 284), and a low reading is never Ben's alone.
+    const toBen = (prepared.routed?.escalations ?? []).some((e) => e !== 'low_confidence' && e !== 'urgent');
     const generic =
       !clear &&
       !prepared.voicemail &&
-      (prepared.wordless || (!!facts && facts.fit !== 'not_fit')) &&
-      bridge.direction === 'inbound' &&
-      !prepared.routed?.escalations.length &&
+      facts?.fit !== 'not_fit' &&
+      ((bridge.direction === 'inbound' && (prepared.wordless || !!facts)) || unscoped) &&
+      !toBen &&
       !NO_GENERIC_INTENTS.has(prepared.routed?.intent ?? '');
     // For an unclear answered call, what the call evidences goes
     // on the brief unconfirmed, so a reply before Ben confirms is not asked it again. Only a clear
@@ -412,7 +508,7 @@ export async function handleCallTurn(
       }
       if (!noted) {
         const named = knownName(facts.name);
-        if (named) held.file.parties[0]!.name = named;
+        if (named && !knownName(held.file.parties[0]!.name)) held.file.parties[0]!.name = named;
         if (facts.job !== 'Unknown') answered(held.file, 'job', { now: deps.now });
         if (fullPostcodeIn(facts.postcode)) answered(held.file, 'postcode', { now: deps.now });
       }
@@ -436,23 +532,39 @@ export async function handleCallTurn(
           name: facts.name,
           by: ACTOR,
           idempotencyKey: `call-name:${bridge.id}:${held.revision}`,
+          keepKnown: true,
         });
+      // The name on the party is the one they typed when they typed one: the file and every greeting follow it.
+      const [party] = await scope.tx
+        .select({ name: schema.parties.displayName })
+        .from(schema.parties)
+        .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, held.partyId)));
+      const recorded = knownName(party?.name);
+      if (recorded) held.file.parties[0]!.name = recorded;
       return saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
     });
     // The generic request is the system's own next step: its card is decided once the send is known.
-    if (!generic && (!facts || (!clear && !prepared.voicemail))) {
+    if (toBen || (!generic && (!facts || (!clear && !prepared.voicemail)))) {
       await withBusiness(db, context, async (scope) => {
         await assertCurrent(scope);
-        await raiseException(scope, {
-          kind: 'held',
-          reason: facts?.fit === 'not_fit' ? 'call_not_fit' : 'call_fit_uncertain',
-          context: {},
-          key: `call_fit:${bridge.id}`,
-          jobId: held.jobId,
-          conversationId: held.conversationId,
-          by: ACTOR,
-          at: deps.now(),
-        });
+        if (toBen)
+          await raiseRouterCard(
+            scope,
+            { id: turnId, conversationId: held.conversationId },
+            held.jobId,
+            deps.now(),
+          );
+        if (facts?.fit === 'not_fit' && !prepared.voicemail)
+          await raiseException(scope, {
+            kind: 'held',
+            reason: 'call_not_fit',
+            context: {},
+            key: `call_fit:${bridge.id}`,
+            jobId: held.jobId,
+            conversationId: held.conversationId,
+            by: ACTOR,
+            at: deps.now(),
+          });
         held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
         held = await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
       });
@@ -492,10 +604,17 @@ export async function handleCallTurn(
       context,
       async (scope) => !!(await optOutBarring(scope, held.partyId, 'service_reply')),
     );
-    const basePurpose =
-      prepared.voicemail || generic ? 'video_request' : followupPurpose(prepared.transcript);
+    const benAsked = prepared.voicemail || generic ? null : benAskedPurpose(prepared.transcript);
+    // Nothing goes when Ben asked for nothing and a video ask does not fit: the call stays on the
+    // case for the desk, with no card, since Ben was on it.
+    const unasked = !benAsked && !videoAskFits(held.file);
+    // The approved `video_request` asks for evidence without claiming a discussion that is absent.
+    const basePurpose = benAsked ?? 'video_request';
     // What the message may say of them: the call's reading, or with no words only the name on record.
-    const about = facts ?? { name: knownName(held.file.parties[0]!.name) ?? '', job: 'Unknown' };
+    const recordedName = knownName(held.file.parties[0]!.name);
+    const about = facts
+      ? { ...facts, name: recordedName ?? facts.name }
+      : { name: recordedName ?? '', job: 'Unknown' };
     const first = greetingName(about.name);
     // Inside the customer's WhatsApp window the follow-up is Ben's own words; with it shut, the
     // approved template (the captain, 23 Oct 2026). A call does not open the window.
@@ -505,7 +624,40 @@ export async function handleCallTurn(
     // The generic video ask after a call that named the job carries it (the founder, 26 Nov 2026):
     // in our own words inside the window, and outside it only once Meta has approved the template
     // and the business configured it; until then the approved `video_request` goes as before.
-    const title = basePurpose === 'video_request' && !regulatedMatch(about.job) ? jobTitle(about.job) : null;
+    const writing =
+      unasked && !prepared.voicemail && !stopped && !humanFollowedUp && !!prepared.transcript.trim()
+        ? await writePostCallFollowup(deps.client, {
+            transcript: prepared.transcript,
+            name: first,
+            stage: held.file.stage,
+            job: about.job,
+            thread: held.file.turns
+              .filter((turn) => turn.channel !== 'call')
+              .slice(-8)
+              .map((turn) => `${turn.direction}: ${turn.body}`),
+          })
+        : null;
+    const writtenId = writing?.text
+      ? writing.kind === 'quote'
+        ? POST_CALL_QUOTE_TEMPLATE
+        : POST_CALL_GENERAL_TEMPLATE
+      : null;
+    // Outside the window only an approved template goes, and a proposed one only once configured.
+    const writtenSends =
+      !!writtenId &&
+      (freeform ||
+        !!(
+          await withBusiness(db, context, (scope) =>
+            resolveApprovedTemplate(
+              scope,
+              { id: writtenId, variables: { '1': first, '2': jobPhrase(about.job) } },
+              held.partyId,
+            ),
+          )
+        )?.template);
+    const quiet = unasked && !writtenSends;
+    const title =
+      !unasked && basePurpose === 'video_request' && !regulatedMatch(about.job) ? jobTitle(about.job) : null;
     const variant =
       title &&
       (freeform ||
@@ -517,20 +669,27 @@ export async function handleCallTurn(
           );
           return resolved?.template?.variables?.['2'] === title;
         })));
-    const templatePurpose = variant ? VIDEO_REQUEST_JOB_TEMPLATE : basePurpose;
-    const body = freeform
-      ? followupWords(templatePurpose, about.name, about.job)
-      : variant
-        ? PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body.replace('{{1}}', first || 'there').replace(
-            '{{2}}',
-            title!,
-          )
-        : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
+    const templatePurpose = writtenSends ? writtenId! : variant ? VIDEO_REQUEST_JOB_TEMPLATE : basePurpose;
+    const body = writtenSends
+      ? freeform
+        ? withoutDashPunctuation(writing!.text)
+        : PROPOSED_TEMPLATES[writtenId!]!.body.replace('{{1}}', first || 'there').replace(
             '{{2}}',
             jobPhrase(about.job),
-          );
+          )
+      : freeform
+        ? followupWords(templatePurpose, about.name, about.job)
+        : variant
+          ? PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body.replace('{{1}}', first || 'there').replace(
+              '{{2}}',
+              title!,
+            )
+          : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
+              '{{2}}',
+              jobPhrase(about.job),
+            );
     const sent =
-      control.control === 'human' || humanFollowedUp || missedFollowUp || stopped
+      control.control === 'human' || humanFollowedUp || missedFollowUp || stopped || quiet
         ? null
         : await sendMessage(
             db,
@@ -546,7 +705,10 @@ export async function handleCallTurn(
                 : {
                     template: {
                       id: templatePurpose,
-                      variables: { '1': first, '2': variant ? title! : jobPhrase(about.job) },
+                      variables: {
+                        '1': first,
+                        '2': variant && !writtenSends ? title! : jobPhrase(about.job),
+                      },
                     },
                   }),
               idempotencyKey: runId,
@@ -579,7 +741,9 @@ export async function handleCallTurn(
         contact?.control === 'handyman' &&
         (!held.jobId || (await liveJobsOf(scope, held.partyId)).some((job) => job.jobId === held.jobId));
       const canScope =
-        !!contact && !handymansJob && (sent?.outcome === 'sent' || humanFollowedUp || missedFollowUp);
+        !!contact &&
+        !handymansJob &&
+        (sent?.outcome === 'sent' || humanFollowedUp || missedFollowUp || quiet);
       if (
         sent?.outcome === 'sent' &&
         !held.file.parties[0]!.channels.some((channel) => channel.kind === sent.channel)
@@ -609,17 +773,34 @@ export async function handleCallTurn(
           { now: deps.now },
         );
         if (!landed.ok) throw new Error(landed.reason);
-        if (!askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
+        if (!writtenSends && !askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
         const send = held.file.sends.find((s) => s.turnId === sent.turnId);
         if (send && !freeform) send.templateId = APPROVED_TEMPLATES[templatePurpose]?.id ?? templatePurpose;
       }
+      if (writing?.calls.length)
+        recordRun(held.file, {
+          runId: `${runId}:followup`,
+          turnId,
+          kind: 'turn',
+          decision: writtenSends ? 'send' : 'hold',
+          calls: writing.calls,
+          tools: [],
+          summary: 'Post-call follow-up written',
+          failures: [],
+        });
       if (missedFollowUp && !askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
       // Not clear: the generic request went and the desk carries on in the chat, with no card for
-      // Ben; he has one only when the request did not reach them and nobody has followed up.
+      // Ben; he has one only when the request could not reach them and nothing else has been said.
       // Stopped: nothing is sent, and Ben has spoken to them. Neither is handed to scoping.
       const handOver = !generic && !stopped;
       if (generic) {
-        if (sent?.outcome === 'sent' || humanFollowedUp)
+        const carriedOn =
+          quiet ||
+          sent?.outcome === 'sent' ||
+          humanFollowedUp ||
+          contact?.control === 'human' ||
+          (await wroteSince(scope, held.conversationId, bridge.endedAt ?? bridge.occurredAt));
+        if (carriedOn)
           await resolveException(scope, {
             key: `call_fit:${bridge.id}`,
             resolution: 'cleared',

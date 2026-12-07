@@ -1,0 +1,48 @@
+# 268-call-changes-the-quote: drafted 4 Dec 2026 beside 218, with invented details. The same change to the work, asked
+# for on a call: the desk asks once whether to update the quote, as it does in writing, and her yes re-prices it from
+# what she said on the call.
+id: 268-call-changes-the-quote
+title: A change asked for on a call is confirmed, then re-prices the quote
+rulings: [23, 35, 243, 245, 261, 269, 274, founder-24nov, founder-26nov]
+sources: ['live:quote-freeze-2026-11-24']
+setup:
+  clock: '2026-12-04T10:15:00Z'
+  customer: {name: Owen Sample, phone: '+447700900268'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could I get a quote to fit a new kitchen tap please? I''ve already bought it. NG9 1AB']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can fit that for you.', 'Is it a straight swap for the old tap, same type?']
+    checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise]
+- customer: ['Yes same type, just a mixer']
+  media: []
+  expect:
+    sample: [Got it., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
+    checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
+- customer: []
+  media:
+  - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
+  expect:
+    sample: ['That''s everything we need.']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', no_photo_ask, no_postcode_ask]
+    one_question_first: true
+- customer: ['Yes, there''s room to get at it']
+  if_asked: true
+  media: []
+  expect:
+    sample: ['We have all we need now, thanks.']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', no_photo_ask]
+- event: "inbound call answered by Ben; transcript: [Customer]: Hi, I've got your quote. Could you do the one in the utility room as well, same again? So that's two taps to fit.\n[Ben]: We can look at that for you."
+  expect:
+    sample: ['Hi Owen, thanks for calling. The change you asked about isn''t in your quote yet. Shall we update your quote?']
+    checks: [requote_asked, quote_bookable, 'quote_versions:1', no_escalation, single_case]
+- customer: ['Yes please']
+  media: []
+  expect:
+    sample: [Good to know.]
+    checks: [quote_updated, quote_bookable, 'quote_versions:2', has_quote_link, quote_message_only, 'says_any:"has been updated"', no_escalation, routes_to_open_case, single_case]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"being updated"', 'no_phrase:"try the same link"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. After a call that changed the work, it asks once whether to update the quote; on her yes the updated quote itself is the one message, with no figure unless asked.

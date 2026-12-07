@@ -26,6 +26,7 @@ const imported: HandymanAvailabilityView = {
   week: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
     dayOfWeek,
     isActive: true,
+    evening: false,
     startTime: '08:00',
     endTime: '17:00',
     vouchedBy: null,
@@ -36,6 +37,7 @@ const imported: HandymanAvailabilityView = {
     {
       day: '2026-10-09',
       isAvailable: false,
+      evening: false,
       startTime: null,
       endTime: null,
       setBy: 'Test Person',
@@ -51,6 +53,7 @@ const imported: HandymanAvailabilityView = {
       endTime: null,
       morningMinutes: 0,
       afternoonMinutes: 0,
+      eveningMinutes: 0,
     },
   ],
   bookings: [],
@@ -70,6 +73,7 @@ const stale: HandymanAvailabilityView = {
     {
       dayOfWeek: 6,
       isActive: true,
+      evening: false,
       startTime: '09:00',
       endTime: '12:00',
       vouchedBy: 'Test Person',
@@ -79,6 +83,7 @@ const stale: HandymanAvailabilityView = {
     {
       dayOfWeek: 0,
       isActive: false,
+      evening: false,
       startTime: '09:00',
       endTime: '12:00',
       vouchedBy: 'Test Person',
@@ -93,10 +98,11 @@ const staleConfirmed = {
     ...[1, 2, 3, 4, 5].map((dayOfWeek) => ({
       dayOfWeek,
       isActive: true,
+      evening: false,
       startTime: '08:00',
       endTime: '17:00',
     })),
-    { dayOfWeek: 6, isActive: true, startTime: '09:00', endTime: '12:00' },
+    { dayOfWeek: 6, isActive: true, evening: false, startTime: '09:00', endTime: '12:00' },
   ],
 };
 const STALE_DAYS = 'Usual days: Mon to Fri 08:00 to 17:00; Sat 09:00 to 12:00.';
@@ -120,6 +126,7 @@ const confirmed: HandymanAvailabilityView = {
       endTime: '17:00',
       morningMinutes: 240,
       afternoonMinutes: 240,
+      eveningMinutes: 0,
     },
   ],
 };
@@ -204,10 +211,12 @@ describe('a handyman’s working days', () => {
   // Only the handyman is held back from a job nobody has claimed: Ben decides what becomes of it, and
   // the review of this change settled that his choice is worded as what happens to such a job.
   const PAID = 'Moving a paid job nobody has claimed passes its day to another handyman.';
+  const FLEXIBLE = 'Moving a paid flexible job nobody has claimed moves it to another day or handyman.';
   const PAYING =
     'Whether you keep or move it, a job being paid for passes to another handyman when the payment lands.';
   it.each([
     [['to_claim'], ['paid job waiting for a claim'], [PAID], 'Pass it to another handyman'],
+    [['to_claim movable'], ['paid job waiting for a claim'], [FLEXIBLE], 'Move the held job'],
     [['awaiting_payment'], ['job being paid for'], [PAYING], 'Pass it to another handyman'],
     [['confirmed', 'to_claim'], ['booked', 'paid job waiting for a claim'], [PAID], 'Move the work'],
   ] as const)(
@@ -215,12 +224,13 @@ describe('a handyman’s working days', () => {
     async (statuses, marks, says, move) => {
       const live = answers({
         saved: false,
-        clashes: statuses.map((status, index) => ({
+        clashes: statuses.map((row, index) => ({
           jobId: `00000000-0000-4000-8000-00000000092${index}`,
           title: 'Fit a curtain pole',
           day: '2026-10-12',
           slot: 'am' as const,
-          status,
+          status: row === 'to_claim movable' ? ('to_claim' as const) : row,
+          ...(row === 'to_claim movable' ? { movable: true as const } : {}),
         })),
         diary: confirmed,
       });
@@ -295,7 +305,7 @@ describe('his own working days', () => {
   const own = (view: HandymanAvailabilityView) => ({ ...view, partyId: ME, name: 'Test Person' });
   const mine = () => ({
     ...answer('me', meAs('contractor')),
-    ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
+    ...answer('handymanWork', { offers: [], quoted: [], booked: [] }),
     ...answer('handymanAvailability', own(confirmed), { partyId: ME }),
     ...answer(
       'setHandymanAvailability',
@@ -345,6 +355,93 @@ describe('his own working days', () => {
     expect(calls.filter((call) => call.method === 'POST' && call.path === OWN)).toHaveLength(1);
   });
 
+  // The captain's answer at review: a handyman may shut a day held for a flexible job, and Handy
+  // moves the held job.
+  it('lets them shut a day held for a flexible job, moving it', async () => {
+    const held = {
+      saved: false,
+      clashes: [
+        {
+          jobId: '00000000-0000-4000-8000-000000000921',
+          title: 'Fit a curtain pole',
+          day: '2026-10-12',
+          slot: 'am' as const,
+          status: 'to_claim' as const,
+          movable: true as const,
+        },
+      ],
+      diary: own(confirmed),
+    };
+    const live = { ...mine(), ...answer('setHandymanAvailability', held, { partyId: ME }) };
+    const { calls } = renderApp({ at: '/days', answers: live });
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, full day' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, morning' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, afternoon' }));
+
+    const sheet = await screen.findByRole('group', { name: 'Handy work on those days' });
+    expect(sheet).toHaveTextContent('If you shut it, Handy moves the job to another day or handyman.');
+    expect(
+      within(sheet)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Shut it and move the job', 'Change nothing']);
+    Object.assign(
+      live,
+      answer('setHandymanAvailability', { saved: true, clashes: [], diary: own(confirmed) }, { partyId: ME }),
+    );
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Shut it and move the job' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved.');
+    expect(calls.filter((call) => call.method === 'POST' && call.path === OWN).at(-1)?.body).toEqual({
+      days: [{ day: '2026-10-12', isAvailable: false }],
+      clashes: 'move',
+    });
+  });
+
+  // Review finding on this change: booked work shut along with a held flexible job keeps its two
+  // usual choices.
+  it.each([
+    ['Keep my booked work', 'keep'],
+    ['Ask the customer to pick a day', 'move'],
+  ] as const)('on a day with booked work and a held flexible job, offers %s', async (button, clashes) => {
+    const clash = { title: 'Fit a curtain pole', day: '2026-10-12', slot: 'am' as const };
+    const asks = {
+      saved: false,
+      clashes: [
+        { ...clash, jobId: '00000000-0000-4000-8000-000000000921', status: 'confirmed' as const },
+        {
+          ...clash,
+          jobId: '00000000-0000-4000-8000-000000000922',
+          slot: 'pm' as const,
+          status: 'to_claim' as const,
+          movable: true as const,
+        },
+      ],
+      diary: own(confirmed),
+    };
+    const live = { ...mine(), ...answer('setHandymanAvailability', asks, { partyId: ME }) };
+    const { calls } = renderApp({ at: '/days', answers: live });
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, full day' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, morning' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, afternoon' }));
+
+    const sheet = await screen.findByRole('group', { name: 'Handy work on those days' });
+    expect(sheet).toHaveTextContent(
+      'Either way, Handy moves the paid job waiting for a claim to another day or handyman. Your booked work stays if you keep it. Otherwise its customer is asked to pick another day.',
+    );
+    expect(
+      within(sheet)
+        .getAllByRole('button')
+        .map((choice) => choice.textContent),
+    ).toEqual(['Keep my booked work', 'Ask the customer to pick a day', 'Change nothing']);
+    await userEvent.click(within(sheet).getByRole('button', { name: button }));
+    expect(calls.filter((call) => call.method === 'POST' && call.path === OWN).at(-1)?.body).toEqual({
+      days: [{ day: '2026-10-12', isAvailable: false }],
+      clashes,
+    });
+  });
+
   it('shows lapsed usual days as off, says how to open them, and a tap opens his usual hours', async () => {
     const lapsed = own({
       ...confirmed,
@@ -389,7 +486,6 @@ describe('his own working days', () => {
         ...mine(),
         ...answer('handymanWork', {
           offers: [],
-          toApprove: [],
           quoted: [],
           booked: [
             assigned(4, {
@@ -461,5 +557,116 @@ describe('his own working days', () => {
 
   it('is not on Ben’s account: he keeps diaries from the desk', () => {
     expect(ROLE_CAPABILITIES.operator).not.toContain('diary.manage_own');
+  });
+});
+
+// The intent: home visits appear in Ben's calendar labels and on the handyman's own calendar.
+describe('a booked home visit on a calendar', () => {
+  const VISIT = '00000000-0000-4000-8000-000000000931';
+  const LANDLORD = '00000000-0000-4000-8000-000000000932';
+  const visiting: HandymanAvailabilityView = {
+    ...confirmed,
+    homeVisits: [
+      {
+        visitId: VISIT,
+        landlordId: LANDLORD,
+        area: 'Beeston NG9',
+        day: '2026-10-12',
+        startTime: '08:00',
+        minutes: 120,
+      },
+    ],
+  };
+
+  it('marks its half of the day for Ben, who can still set the day, and leads to the landlord', async () => {
+    renderApp({
+      at: AT,
+      answers: { ...answers(), ...answer('handymanAvailability', visiting, { partyId: CRAIG }) },
+    });
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    const day = within(calendar).getByRole('button', { name: 'Mon 12 Oct, full day, 1 home visit booked' });
+    expect(day).toHaveClass('t-booked', 'b-free');
+    const visit = within(screen.getByRole('list', { name: 'Home visits booked' })).getByRole('link');
+    expect(visit).toHaveTextContent('Home visit · Beeston NG9Mon 12 Oct · morning');
+    expect(visit).toHaveAttribute('href', `/desk/landlords/${LANDLORD}`);
+  });
+
+  it('opens the visit from the handyman’s own calendar', async () => {
+    const ME = '00000000-0000-4000-8000-000000000900';
+    renderApp({
+      at: '/days',
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...answer('handymanWork', { offers: [], quoted: [], booked: [] }),
+        ...answer('handymanAvailability', { ...visiting, partyId: ME }, { partyId: ME }),
+      },
+    });
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    expect(
+      within(calendar).getByRole('link', { name: 'Mon 12 Oct, full day, 1 home visit booked' }),
+    ).toHaveAttribute('href', `/visits/${VISIT}`);
+  });
+});
+
+// Intent (approved plan for evening work): the working-days panel, the handyman's and Ben's, gains a
+// 6pm to 9pm evening switch for each weekday; nobody's existing hours start selling evenings.
+describe('the usual evenings on the working-days panel', () => {
+  const panel = () => screen.findByRole('group', { name: 'Usual evenings, 6pm to 9pm' });
+  const showing = (view: HandymanAvailabilityView) =>
+    renderApp({
+      answers: { ...answers(), ...answer('handymanAvailability', view, { partyId: CRAIG }) },
+      at: AT,
+    });
+  const monday = { dayOfWeek: 1, isActive: true, evening: true, startTime: '08:00', endTime: '17:00' };
+
+  it('are all off until one is pressed, which writes that weekday with its daytime as it stands', async () => {
+    const { calls } = showing(confirmed);
+    const switches = within(await panel()).getAllByRole('button');
+    expect(switches.map((button) => button.getAttribute('aria-pressed'))).toEqual(Array(7).fill('false'));
+    await userEvent.click(within(await panel()).getByRole('button', { name: 'Monday evenings' }));
+    await userEvent.click(within(await panel()).getByRole('button', { name: 'Saturday evenings' }));
+    expect(posts(calls)).toEqual([
+      { week: [monday] },
+      // A weekday nobody has written gains an evening and no daytime.
+      { week: [{ ...monday, dayOfWeek: 6, isActive: false }] },
+    ]);
+  });
+
+  it('ask before switching on would also confirm a daytime nobody has vouched for', async () => {
+    const { calls } = showing(imported);
+    const press = async () =>
+      userEvent.click(within(await panel()).getByRole('button', { name: 'Monday evenings' }));
+    await press();
+    const question = within(await panel()).getByRole('group', { name: 'Confirm the daytime too' });
+    expect(question).toHaveTextContent(
+      'This also confirms Monday 08:00 to 17:00 as a usual day customers can book.',
+    );
+    await userEvent.click(within(question).getByRole('button', { name: 'Change nothing' }));
+    expect(posts(calls)).toEqual([]);
+    await press();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm and switch on' }));
+    expect(posts(calls)).toEqual([{ week: [monday] }]);
+  });
+
+  it('show on a date that has one, until a tap takes its daytime to off', async () => {
+    const withEvening: HandymanAvailabilityView = {
+      ...confirmed,
+      typedDays: [
+        {
+          ...imported.typedDays[0]!,
+          day: '2026-10-12',
+          isAvailable: true,
+          evening: true,
+          startTime: '08:00',
+          endTime: '17:00',
+        },
+      ],
+    };
+    showing(withEvening);
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    const day = within(calendar).getByRole('button', { name: 'Mon 12 Oct, full day, evening on' });
+    expect(day).toHaveTextContent('126–9pm');
+    for (let taps = 0; taps < 3; taps++) await userEvent.click(day);
+    expect(day).toHaveAccessibleName('Mon 12 Oct, off');
   });
 });

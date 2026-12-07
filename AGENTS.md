@@ -2,8 +2,8 @@
 
 The operating system for home services: AI coordinates the work, skilled people do it.
 
-A customer's enquiry comes in on any channel, the desk scopes it, a handyman is matched and offered
-the job, he approves or edits the quote, setting its time himself, the customer accepts and pays a deposit,
+A customer's enquiry comes in on any channel, the desk scopes it, Handy's AI or Ben prices it, the
+customer accepts and pays a deposit,
 the job is booked from his diary, tracked to completion, invoiced, and recorded on the property. The
 people who run the business see all of it and step in only on exceptions.
 
@@ -11,11 +11,13 @@ This repository replaces `handyservices-app`. It is being built in phases; **thi
 foundations**. What exists is the scaffold, the core data model, the event record, roles, the
 specification, the channel layer, the ledger with the money rules, the pricing engine with quote
 versions, the customer's quote page with book-and-pay through the payment provider, Ben's desk
-with the 8am brief, and the founder's week and settings. The handyman approves or edits a quote and sets its time freely; the desk decides only a quote he passes to it, a line nothing estimated, or a draft still unsent after two days.
+with the 8am brief, and the founder's week and settings. No handyman prices or approves a quote: only Handy's AI or Ben does, and Ben gets a draft still unsent after two days only where the system has no next step for it.
 Ben resolves and reassigns from his exceptions queue, and decides what becomes of a held
 message. A job posts itself to the handymen's Feed, the first tab of the handyman app, as soon as it has a quote (one moved from the old app waits for its next quote version): and a
 handyman sees one there only when it is booked for him or up for grabs, with nothing to price or time; the time it really took is recorded once it is finished, and Ben takes posts
-down from the desk's Feed page (posting tips and staged jobs is parked). Under customer picks Handy's price goes out with no handyman approving it: the system approves the draft (`agent:picks`), except a big or complex one, which waits until Ben has checked it; the customer books it at once, and paying for it books the day to the handyman whose diary holds it, who has an hour to hand it back before the claim reopens on the Feed; one with only a guide range is Ben's. No handyman names a price of their own. The one-at-a-time offer chain is retired. Stripe card payments and refunds are built; contractor payouts have no live provider.
+down from the desk's Feed page (posting tips and staged jobs is parked). Under customer picks Handy's price goes out with no handyman approving it: the system approves the draft (`agent:picks`), a complex one included, though a price a tenant would be sent, on a job that could not become the landlord's, waits for Ben; while no handyman fits a job its price stands unsent, the customer is told once and no card goes up; the customer books it at once, and paying for it books the day to the handyman whose diary holds it, who has an hour to hand it back before the claim reopens on the Feed; with Let us pick she pays less on labour and names no day: a day is held, suitable handymen pick one on the Feed, and if none has, the held day is booked to its holder three days before it, and a handyman with a free time inside 48 hours may ask her to take it earlier, which moves nothing without her yes within two hours; one with only a guide range is Ben's. No handyman names a price of their own. The one-at-a-time offer chain is retired. Stripe card payments and refunds are built; contractor payouts have no live provider.
+
+Read [`STRATEGY.md`](STRATEGY.md) before you build or fix anything: its Vision section says which changes to accept or resist, and its Roadmap what comes first.
 
 ## Module map
 
@@ -26,19 +28,19 @@ allow.
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/contracts`     | zod schemas and closed vocabularies shared by every package: actors, roles and capabilities, the event and queue vocabularies, the API's routes                                                         | built                                                                                                                                                                                                                                                                                                                               |
 | `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`), `enqueueJob`                                                                        | built                                                                                                                                                                                                                                                                                                                               |
-| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity                                                                   | roles, logins, Clerk adapter, addresses                                                                                                                                                                                                                                                                                             |
+| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity                                                                   | roles, logins, Clerk adapter, addresses, homes and tenancies                                                                                                                                                                                                                                                                        |
 | `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock                                                                                             | spec, guard and the V1 player; the worker and API play the doors                                                                                                                                                                                                                                                                    |
 | `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                                                                                                               | pricing rules, the envelope and the completion gate                                                                                                                                                                                                                                                                                 |
 | `packages/ui`            | Design tokens and the React components for both surfaces: customer pages in navy and amber, the handyman app and the desk in slate and amber, Ben's Today screen in its own colours                     | built                                                                                                                                                                                                                                                                                                                               |
 | `packages/quoting`       | Engine orchestration, estimator, quote versions, quote links. Owns the one price writer                                                                                                                 | built, with quote links; sends the approved quote link                                                                                                                                                                                                                                                                              |
 | `packages/scheduling`    | Owns the one availability resolver: standing week, typed days, bank holidays, working hours. Holds a slot while the customer pays, then books it                                                        | resolver, bookings and job notices built; Ben keeps a handyman's standing week and days off through one route                                                                                                                                                                                                                       |
-| `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                                                                                   | built, with Stripe card payments and refunds; no live contractor payouts                                                                                                                                                                                                                                                            |
+| `packages/money`         | Double-entry ledger, invoices, payments, payouts, the landlord plan’s fee. Owns the one ledger                                                                                                          | built, with Stripe card payments, saved cards and refunds; no live contractor payouts                                                                                                                                                                                                                                               |
 | `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                                                                                                                   | gate, inbound, and the call bridge                                                                                                                                                                                                                                                                                                  |
 | `packages/desk`          | The conversation record, the lexicon, the eleven guards, fixed lines, the renderer, human and handyman replies, and Ben's exceptions queue                                                              | record, guards, the exceptions queue and the durable store                                                                                                                                                                                                                                                                          |
 | `packages/telemetry`     | OpenTelemetry for both processes: the span API the desk and the agents record through, the `gen_ai.*` attributes of a model call, the collector the eval runners read, the Node SDK the processes start | built; exports when an OTLP endpoint or the Langfuse keys are configured, otherwise a no-op                                                                                                                                                                                                                                         |
 | `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                                                                                                             | retention, erasure, the fixture pipeline and its gate, the processor register                                                                                                                                                                                                                                                       |
 | `packages/agents`        | Model layer, router, specialists, tool servers, the composer and the turn loop                                                                                                                          | Lead turn loop in production; legacy lanes remain available; see `packages/agents/README.md`                                                                                                                                                                                                                                        |
-| `packages/orchestration` | Customer picks (who is eligible, the Feed's claims, their clocks and alerts), the one writer of a job's lead, the handymen's Feed. Task graph and re-planning are phase 4                               | customer picks, job progress and the Feed built                                                                                                                                                                                                                                                                                     |
+| `packages/orchestration` | Customer picks (who is eligible, the Feed's claims, their clocks and alerts), the one writer of a job's lead, the handymen's Feed, Ben's draft by Handy. Task graph and re-planning are phase 4         | customer picks, job progress and the Feed built                                                                                                                                                                                                                                                                                     |
 | `apps/api`               | Typed routes, auth middleware, webhooks                                                                                                                                                                 | read routes, job commands, the quote page, quote approval, the handyman's thread write, the call command, Ben's resolve and reassign, Clerk, channel, payment and voice webhooks; production server with health and readiness                                                                                                       |
 | `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                                                                                     | queue consumer, handyman notices, checkout clocks, the desk's queue with its gate adapter, and a production entry point                                                                                                                                                                                                             |
 | `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                                                                                      | quote approval, the customer's quote page, Ben's desk with the 8am brief, and the founder view with its settings, changed through a preview (the deposit, pay share, service area and cancellation terms after a co-sign); Ben resolves and reassigns from his queue, closes a held message, and keeps each handyman's working days |
@@ -83,6 +85,7 @@ Each of these things happens in exactly one place. Do not add a second.
 - The lint refuses an insert into `events` or `event_outbox` anywhere but `appendEvent`'s own file.
 - Integrations are fed from `event_outbox`, written with the event. The worker consumes the desk's
   topic (every inbound turn); nothing consumes any other yet.
+- `appendEvent` also sends a `pg_notify` (ids only, held until commit). The API's one listener fans it out to the desk's live stream, `GET /v1/desk/live`, which marks the browser's reads stale; polling stays as the fallback.
 - An event payload carries ids and state, never contact details or words a person wrote. The event
   record cannot be erased, so personal data stays in the row the event points at.
 
@@ -112,6 +115,9 @@ type to `EVENT_REGISTRY` in `packages/contracts`. Run `pnpm db:generate`, then
 
 **Change state.** Inside `withBusiness`, change the row and call `appendEvent` with the row's id as
 `subjectId`. Give the event an idempotency key that is the same when the same change is retried.
+A `withBusiness` transaction is one database connection: await its queries one at a time, never
+through `Promise.all`. `pg` 9 refuses a query sent while another is running, and so does the test
+database.
 
 **Add a setting.** Add its key to `SETTINGS_REGISTRY` in `packages/contracts/src/settings.ts`, give it
 a typed reader with a default in the package that owns it, and write it only through that package's
@@ -140,9 +146,26 @@ pnpm db:check       # the migrations are what the schema generates
 pnpm web:build      # the web app builds
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same on every pull request, and every one is a gate at zero:
-no baseline of known failures, no counted errors. A second CI job runs the iPhone browser journeys
-(`pnpm e2e:iphone`, see `tools/e2e/README.md`).
+CI (`.github/workflows/ci.yml`) runs the same on every pull request and every push to an `inf/` branch,
+and every one is a gate at zero: no baseline of known failures, no counted errors. On pull requests and
+`main`, a second CI job runs the iPhone browser journeys (`pnpm e2e:iphone`, see `tools/e2e/README.md`).
+
+A pushed `inf/` branch has checks of its own. Wait for them to pass, and never record the branch as
+having no checks: changes recorded that way can merge before their checks finish.
+
+### One full check at a time
+
+Run lint, the type check and tests through `pnpm lint`, `pnpm typecheck` and `pnpm test`, never `tsc`,
+`eslint` or `vitest` directly. Several working copies can share one computer, so on Linux
+`tools/check-turn.mjs` makes a full run wait until no other full check is running and 4 GB of memory
+is available. It gives up after 30 minutes of waiting, running nothing. It stops a lint or type check
+after 20 minutes, and a test run after 75, with everything it started, and the system ends it first
+if memory runs out. `pnpm lint <files>` and `pnpm test <test files>` that name only files are quick
+checks and take no turn. On GitHub's checks and on a Mac the commands run as they are.
+
+Waiting counts against your shell's time limit, so give a full run a long one or run it in the
+background. Do not simply rerun a check that was stopped, ended or gave up: find out why, or push and
+let GitHub's checks prove the change.
 
 ## Running the evals
 

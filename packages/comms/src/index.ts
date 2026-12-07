@@ -24,6 +24,7 @@ export {
   onCustomerDialEnded,
   onInboundDialEnded,
   placeAssignedCall,
+  checkMissedCall,
   benMissedMessage,
   placeBenCall,
   beginOfficeDial,
@@ -31,6 +32,7 @@ export {
   NOT_OFFICE_LINE,
   benBusy,
   benRetryRun,
+  callUnderWay,
   BEN_NO_PRESS,
   OFFICE_BUSY,
   HANDYMAN_BUSY,
@@ -65,6 +67,7 @@ export {
   type CallAlertDeps,
   type CallAlertResult,
 } from './call-alert';
+export { chatSoFar, CALL_THREAD_MESSAGES, type ThreadLine } from './call-thread';
 export {
   createPushoverProvider,
   type PushMessage,
@@ -102,10 +105,22 @@ export {
   type HandymanSendResult,
 } from './handyman-thread';
 export {
+  readDeskWriting,
+  readPickDayMessage,
+  sendDeskMessage,
+  sendPickDayMessage,
+  type DeskSendInput,
+  type DeskWritingTarget,
+  type PickDaySendInput,
+  type PickDayTarget,
+} from './desk-writing';
+export {
   ENDED_JOB_STAGES,
   LIVE_JOB_STAGES,
+  ACCEPTED_JOB_STAGES,
   attributeTurnToJob,
   closeHeldTurn,
+  deskStartedJobsOf,
   heldForJob,
   holdBeforeJoins,
   holdForWhichJob,
@@ -125,6 +140,8 @@ export { handymanWhoDidTheWork, passComplaintToHandyman, type ComplaintHandover 
 export {
   conversationControl,
   conversationOf,
+  deskEmailFor,
+  deskMailboxKey,
   ensureConversation,
   linkConversationJob,
   setConversationControl,
@@ -142,6 +159,7 @@ export {
   sendStatuses,
   sendStatusesByKey,
   sendTurnsByKey,
+  undeliveredOf,
   leadOwnsQuote,
   sendResultOf,
   NOT_A_WHATSAPP_RECIPIENT_CODES,
@@ -161,10 +179,12 @@ export {
   type SendAttempt,
   type SendResult,
 } from './gate';
+export { showTyping, type TypingResult } from './typing';
 export { notOnWhatsApp, refusedMobile, SMS_SLOT_MAX } from './sms-policy';
 export {
   formMessageOf,
   receiveEmail,
+  sentToOurMailbox,
   receiveForm,
   receiveMessage,
   readCallRecording,
@@ -220,6 +240,14 @@ export {
   type HandymanInvitation,
   type InvitationSendResult,
 } from './handyman-invitation';
+export { sendLandlordInvitation } from './landlord-invitation';
+export { alarmLowCredit } from './credit-alarm';
+export {
+  landlordFormUrl,
+  sendLandlordLink,
+  sendTenantWelcomes,
+  tenantWelcomeReady,
+} from './landlord-messages';
 export {
   STAFF_NOTICE,
   WAITING_NOTICE_SETTING_KEYS,
@@ -228,7 +256,9 @@ export {
   scheduleWaitingNotices,
   sendWaitingNotice,
   setWaitingNoticeSetting,
+  unreachableNotices,
   waitingNoticeKey,
+  alertApprover,
   type WaitingNoticeResult,
   type WaitingNoticeSkipped,
 } from './waiting-notice';
@@ -240,6 +270,7 @@ export {
   HANDYMAN_FIRST_MINUTES,
 } from './handyman-first';
 export {
+  dayWords,
   completionWords,
   HANDYMAN_NOTICE_TEMPLATE,
   isHandymanCompletionFailure,
@@ -250,6 +281,7 @@ export {
   type HandymanNoticeKind,
   type NoticeResult,
 } from './handyman-notice';
+export { gatherHandymanNoticeCards } from './handyman-whatsapp-card';
 export {
   detectOptOut,
   isBareAcknowledgement,
@@ -388,3 +420,4 @@ export { recordClassifiedOptOut } from './classified-opt-out';
 
 export { hasNewerInbound, customerInputSequence } from './inbound-currentness';
 export { isOfficeSip, sipDialledNumber } from './sip-address';
+export { closeCallCards } from './call-card-sweep';

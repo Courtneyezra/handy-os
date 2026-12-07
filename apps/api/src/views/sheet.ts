@@ -7,12 +7,34 @@
  * who has only been offered the job sees the work and the area, and nothing that says whose home
  * it is. Anyone else is told there is no such job.
  */
-import type { EventActorKind, JobSheet, JobStage, JobViewer, ProgressStep } from '@handy-os/contracts';
+import type {
+  EventActorKind,
+  JobDeskFacts,
+  JobSheet,
+  JobStage,
+  JobViewer,
+  ProgressStep,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, phonesOfParties, type Principal } from '@handy-os/identity';
-import { jobBookingState, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import {
+  extraWorkForHandyman,
+  jobBookingState,
+  signDocumentRead,
+  wordsToPutRight,
+  type ObjectStore,
+} from '@handy-os/orchestration';
+import { refundedOnJob } from '@handy-os/desk';
+import { invoiceBalance, liveInvoiceId } from '@handy-os/money';
+import {
+  loadCurrentQuoteVersions,
+  instantPriceOf,
+  loadPriceLock,
+  quoteFirstSentAt,
+  quoteFollowUpsSent,
+} from '@handy-os/quoting';
 import { extraVisitsOfJob } from '@handy-os/scheduling';
-import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
@@ -27,7 +49,17 @@ const DOOR_STAGES = new Set<JobStage>(['scheduled', 'in_progress', 'verifying'])
  * too, for the desk and the job's handyman. Open offers expose photos and customer videos only.
  */
 const MEDIA_KINDS = [...PHOTO_KINDS, 'customer_video'] as const;
-const SHEET_KINDS = [...MEDIA_KINDS, 'receipt', 'price_photo', 'signature'] as const;
+const SHEET_KINDS = [
+  ...MEDIA_KINDS,
+  'receipt',
+  'price_photo',
+  'signature',
+  'extra_work_photo',
+  'extra_work_video',
+] as const;
+
+/** A job sold on an unsure scope is its handyman's to check from payment until it is signed off. */
+const CHECK_FIRST_STAGES = new Set<JobStage>(['accepted', 'scheduled', 'in_progress']);
 
 /** The most events a sheet's timeline carries: the newest are kept. */
 const TIMELINE_LIMIT = 200;
@@ -42,6 +74,29 @@ const recordedOrder = (table: typeof tasks | typeof documents, name: 'tasks' | '
   );
 
 const ACTOR_KINDS: Record<string, EventActorKind> = { party: 'person', agent: 'agent', system: 'system' };
+
+async function deskFacts(scope: BusinessScope, jobId: string, now: Date): Promise<JobDeskFacts> {
+  const version = (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId);
+  const invoiceId = await liveInvoiceId(scope, jobId);
+  const invoice = invoiceId ? await invoiceBalance(scope, invoiceId) : null;
+  return {
+    quote: version
+      ? {
+          totalPence: version.totalPence,
+          lines: version.lines.map((line) => ({
+            description: line.description,
+            pence: line.labourPence + line.materialsPence + line.adjustmentPence,
+          })),
+          sentAt: (await quoteFirstSentAt(scope, version.id))?.toISOString() ?? null,
+          openedAt: (await loadPriceLock(scope, version.id, now)).openedAt?.toISOString() ?? null,
+          followUps: (await quoteFollowUpsSent(scope, jobId, version.id)).size,
+        }
+      : null,
+    paidPence: invoice?.paidPence ?? 0,
+    refundedPence: await refundedOnJob(scope, jobId),
+    leftPence: invoice?.outstandingPence ?? null,
+  };
+}
 
 /** How the principal stands to the job, or null when it is none of theirs. */
 async function viewerOf(
@@ -106,7 +161,7 @@ export async function jobSheet(
       status: tasks.status,
     })
     .from(tasks)
-    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId)))
+    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')))
     .orderBy(recordedOrder(tasks, 'tasks'));
 
   const pictures = await scope.tx
@@ -158,6 +213,11 @@ export async function jobSheet(
       ),
     );
   const extraVisits = viewer !== 'offered' && booked ? await extraVisitsOfJob(scope, jobId) : [];
+  const toPutRight = viewer === 'offered' ? null : await wordsToPutRight(scope, jobId);
+  const checkFirst =
+    viewer !== 'offered' &&
+    CHECK_FIRST_STAGES.has(record.card.stage) &&
+    (await instantPriceOf(scope, jobId)).checkFirst;
   const showDoor =
     viewer === 'desk' || (viewer === 'assigned' && record.open && DOOR_STAGES.has(record.card.stage));
   // The customer's own number is the desk's alone, and only for staff who may see it.
@@ -203,9 +263,15 @@ export async function jobSheet(
         }
       : null,
     lead: lead && viewer !== 'offered' ? { ...lead, assignedAt: lead.assignedAt.toISOString() } : null,
+    ...(toPutRight ? { putRight: { words: toPutRight } } : {}),
+    ...(checkFirst ? { checkFirst } : {}),
     offers: [],
     timeline: [],
   };
+  if (viewer === 'assigned') {
+    const extra = await extraWorkForHandyman(scope, jobId);
+    if (extra) sheet.extraWork = extra;
+  }
   if (viewer !== 'desk') return sheet;
 
   const place = await jobBookingState(scope, jobId, now);
@@ -224,6 +290,7 @@ export async function jobSheet(
           : null,
       }
     : null;
+  sheet.desk = await deskFacts(scope, jobId, now);
   sheet.offers = (await loadOfferTrails(scope, [jobId])).get(jobId) ?? [];
   const recorded = await scope.tx
     .select({ type: events.type, occurredAt: events.occurredAt, actor: events.actor, seq: events.seq })

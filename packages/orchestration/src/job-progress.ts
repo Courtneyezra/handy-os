@@ -3,23 +3,29 @@ import { customerInputSequence, nudgeHandyman } from '@handy-os/comms';
  * From booked to done: the handyman's taps, the photos, the completion gate, and extra work found
  * on site.
  *
- * A tap is recorded here and the customer is told afterwards, through the scheduling notices (SMS,
- * the one gate). The price of extra work is written only by the price writer. Accepting it extends
- * the job's invoice through the money package, so the balance asked is the balance the customer is
- * shown. Extra work never moves the visit under way: scheduling's `placeExtraWork` keeps it there or
+ * A tap is recorded here and the customer is told afterwards, through the scheduling notices (the one
+ * gate: SMS, but for the ask about extra or changed work, which goes on WhatsApp). The price of extra
+ * work is written only by the price writer. Accepting it extends the job's invoice through the money
+ * package, so the balance asked is the balance the customer is shown. Extra work never moves the visit under way: scheduling's `placeExtraWork` keeps it there or
  * gives the extra alone a later day, which the customer is shown before they answer. The acceptance
  * and the diary are one transaction, so a diary that cannot take the work leaves the quote unaccepted.
  *
  * EXTRA_WORK: the customer is asked, and the quote that stands is replaced only when they accept.
- * The time is his to set. Extra work he sends to the operator is held for the operator first; what
- * the operator approves is then asked of the customer the same way. Finishing the job withdraws what nobody
- * answered. COMPLETION_SIGNOFF is applied by `completionGate` before anything is stored as finished.
+ * Work a handyman describes is priced first (./found-work). A receipt above what the quote allowed is
+ * proposed here at the receipt's price. Extra work held for the operator is asked of the customer
+ * the same way once approved. Finishing the job withdraws what nobody answered. COMPLETION_SIGNOFF is
+ * applied by `completionGate` before anything is stored as finished.
  */
 import { serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
 import {
+  EXTRA_WORK_ASK_TEMPLATE,
+  greetingFirstName,
+  exceptionKey,
   isUuid,
+  OPEN_EXTRA_WORK_STATUSES,
+  type FoundWorkChangeKind,
   partyActor,
   type Actor,
   type Capability,
@@ -28,6 +34,7 @@ import {
   type ProgressStep,
 } from '@handy-os/contracts';
 import {
+  jobContactPartyId,
   appendEvent,
   DuplicateEventError,
   enqueueJob,
@@ -37,7 +44,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { raiseBelowPaid, transitionJobStage } from '@handy-os/desk';
+import { raiseBelowPaid, resolveException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { extendInvoice } from '@handy-os/money';
@@ -52,6 +59,7 @@ import {
   onSiteMinutes,
   StaleQuoteVersionError,
   withdrawOfferWithin,
+  type QuoteLineView,
   type QuoteVersionView,
 } from '@handy-os/quoting';
 import {
@@ -64,13 +72,14 @@ import {
   lockedBooking,
   openMoveOf,
   placeExtraWork,
+  sendJobAsk,
   sendJobNotice,
   ukDateWords,
   diaryMinutes,
   extraVisitsOfJob,
   type SlotType,
 } from '@handy-os/scheduling';
-import { and, desc, eq, getTableColumns, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull, ne, isNotNull } from 'drizzle-orm';
 import { documentUploaded, type ObjectStore } from './storage';
 
 const { assignments, documents, extraWork, jobCompletions, jobs, parties, quoteVersions, tasks } = schema;
@@ -109,8 +118,8 @@ export interface ExtraWorkResult {
   extraWorkId: string;
   status: 'proposed' | 'held' | 'accepted' | 'declined';
   lineKey: string;
-  /** Set once the customer has accepted and the task exists. */
-  taskId?: string;
+  /** Set once the customer has accepted: the first new task, or null when work only came off. */
+  taskId?: string | null;
   /** The job's booked day, which accepting never changes. */
   day?: string;
   /** The first day of the later visit only the extra work was given; null when it stays with a visit already there. */
@@ -118,7 +127,9 @@ export interface ExtraWorkResult {
 }
 
 interface Assigned {
+  /** Who the visit is arranged with: the tenant on a tenant's repair. */
   customerPartyId: string;
+  tenantsRepair: boolean;
   handymanName: string;
   stage: JobStage;
   progressStep: ProgressStep | null;
@@ -132,10 +143,12 @@ const blankToNull = (value: string | null | undefined): string | null => {
   return trimmed.length > 0 ? trimmed : null;
 };
 
-const progressWords = (name: string, step: ProgressResult['step']): string => {
-  if (step === 'on_my_way') return `${name} is on the way.`;
-  if (step === 'arrived') return `${name} has arrived.`;
-  return `${name} has finished the work.`;
+const progressWords = (job: Assigned, step: ProgressResult['step']): string => {
+  if (step === 'on_my_way') return `${job.handymanName} is on the way.`;
+  if (step === 'arrived') return `${job.handymanName} has arrived.`;
+  // A tenant signs nothing off, so they are asked how it went instead.
+  if (job.tenantsRepair) return `${job.handymanName} has finished. Is everything working properly now?`;
+  return `${job.handymanName} has finished the work.`;
 };
 
 export async function assignedJob(
@@ -161,7 +174,8 @@ export async function assignedJob(
   if (!lead) throw new JobCommandError('not_found');
   const [job] = await scope.tx
     .select({
-      customerPartyId: jobs.customerPartyId,
+      customerPartyId: jobContactPartyId,
+      tenantPartyId: jobs.tenantPartyId,
       stage: jobs.stage,
       progressStep: jobs.progressStep,
     })
@@ -176,6 +190,7 @@ export async function assignedJob(
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
   return {
     customerPartyId: job.customerPartyId,
+    tenantsRepair: !!job.tenantPartyId,
     handymanName: handyman?.name ?? 'Your handyman',
     stage: job.stage,
     progressStep: job.progressStep,
@@ -266,7 +281,7 @@ export async function reportProgress(
     requireBooked(job);
     if (!(await serviceAddressOf(scope, input.jobId)))
       throw new JobCommandError('not_ready', ['A full service address is needed before the visit.']);
-    const words = progressWords(job.handymanName, input.step);
+    const words = progressWords(job, input.step);
     if (job.progressStep === input.step)
       return {
         words,
@@ -329,7 +344,7 @@ export async function completeJob(
   const plan = await withBusiness(db, context, async (scope) => {
     await lockJob(scope, input.jobId);
     const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
-    const words = progressWords(job.handymanName, 'complete');
+    const words = progressWords(job, 'complete');
     if (job.progressStep === 'complete' || job.stage === 'done')
       return {
         words,
@@ -340,14 +355,18 @@ export async function completeJob(
     requireBooked(job);
     if (job.progressStep !== 'arrived') throw new JobCommandError('out_of_order');
 
-    const unanswered = await openExtra(scope, input.jobId);
-    if (unanswered)
-      await withdrawOfferWithin(scope, { versionId: unanswered.quoteVersionId, byPartyId: input.byPartyId });
+    await withdrawUnansweredExtra(scope, input.jobId, input.byPartyId);
 
     const taskRows = await scope.tx
       .select({ id: tasks.id })
       .from(tasks)
-      .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, input.jobId)));
+      .where(
+        and(
+          eq(tasks.businessId, scope.businessId),
+          eq(tasks.jobId, input.jobId),
+          ne(tasks.status, 'cancelled'),
+        ),
+      );
     const pictures = await scope.tx
       .select({
         taskId: documents.taskId,
@@ -457,6 +476,13 @@ export async function completeJob(
       payload: { jobId: input.jobId },
       dedupeKey: `feed.post_job:${input.jobId}`,
     });
+    // The words below go to the tenant; the landlord is the one who has to confirm and pay.
+    if (job.tenantsRepair)
+      await enqueueJob(scope, {
+        type: 'landlord.finished_notice',
+        payload: { jobId: input.jobId },
+        dedupeKey: `landlord.finished_notice:${input.jobId}`,
+      });
     return {
       words,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
@@ -494,7 +520,8 @@ interface ExtraLine {
   sendToBen?: true;
 }
 
-async function openExtra(scope: BusinessScope, jobId: string) {
+/** The job's unanswered extra work, priced or not. A job has one at most. */
+export async function openExtra(scope: BusinessScope, jobId: string) {
   const [row] = await scope.tx
     .select()
     .from(extraWork)
@@ -502,10 +529,45 @@ async function openExtra(scope: BusinessScope, jobId: string) {
       and(
         eq(extraWork.businessId, scope.businessId),
         eq(extraWork.jobId, jobId),
-        inArray(extraWork.status, ['proposed', 'held']),
+        inArray(extraWork.status, [...OPEN_EXTRA_WORK_STATUSES]),
       ),
     );
   return row ?? null;
+}
+
+interface RowPrice {
+  quoteVersionId: string | null;
+  lineKey: string | null;
+}
+
+/** A row with its price. One still waiting for a price has none to show, decide or accept. */
+function withPrice<T extends RowPrice>(row: T): T & { quoteVersionId: string; lineKey: string } {
+  if (row.quoteVersionId === null || row.lineKey === null) throw new JobCommandError('not_found');
+  return row as T & { quoteVersionId: string; lineKey: string };
+}
+
+/** Extra work nobody answered, closed because the job is finished. */
+async function withdrawUnansweredExtra(scope: BusinessScope, jobId: string, byPartyId: string) {
+  const open = await openExtra(scope, jobId);
+  if (!open) return;
+  if (open.quoteVersionId) {
+    await withdrawOfferWithin(scope, { versionId: open.quoteVersionId, byPartyId });
+    return;
+  }
+  const by = partyActor(byPartyId);
+  await scope.tx
+    .update(extraWork)
+    .set({ status: 'withdrawn' })
+    .where(and(eq(extraWork.businessId, scope.businessId), eq(extraWork.id, open.id)));
+  await appendEvent(scope, {
+    type: 'extra.work_withdrawn',
+    actor: by,
+    subjectId: open.id,
+    payload: {},
+    idempotencyKey: `extra.work_withdrawn:${open.id}`,
+    jobId,
+  });
+  await resolveException(scope, { key: exceptionKey.foundWork(open.id), resolution: 'cleared', by });
 }
 
 async function jobPeople(scope: BusinessScope, jobId: string) {
@@ -532,11 +594,25 @@ async function jobPeople(scope: BusinessScope, jobId: string) {
   return { customerPartyId: job.customerPartyId, stage: job.stage, lead: lead ?? null };
 }
 
+/** Whether a proposal changes or takes off agreed work, and does not only add to it. */
+const altersAgreed = (offer: Pick<ExtraWorkOffer, 'changes'>): boolean =>
+  offer.changes.some((change) => change.change !== 'added');
+
+const movedBy = (pence: number): string =>
+  pence === 0
+    ? 'the price stays the same'
+    : `the price goes ${pence > 0 ? 'up' : 'down'} by ${formatPence(Math.abs(pence))}`;
+
 const proposedWords = (
   name: string,
-  offer: Pick<ExtraWorkOffer, 'title' | 'pricePence' | 'otherWorkChanged' | 'totalPence' | 'later' | 'noDay'>,
+  offer: Pick<
+    ExtraWorkOffer,
+    'title' | 'pricePence' | 'changes' | 'otherWorkChanged' | 'totalPence' | 'later' | 'noDay'
+  >,
 ): string =>
-  `${name} has found extra work: ${offer.title}, ${formatPence(offer.pricePence)}` +
+  (altersAgreed(offer)
+    ? `${name} suggests a change to the agreed work: ${offer.title}; ${movedBy(offer.pricePence)}`
+    : `${name} has found extra work: ${offer.title}, ${formatPence(offer.pricePence)}`) +
   (offer.otherWorkChanged ? ', and the other work has been updated' : '') +
   `; new job total ${formatPence(offer.totalPence)}. It waits for you to accept it before he starts. ` +
   (offer.later
@@ -551,12 +627,55 @@ export type ExtraWorkNotices = GateDeps & {
   quoteLinkUrl(token: string): string;
 };
 
+/** One thing a proposal does to the job: adds a line, redoes an agreed one, or takes one off. */
+export interface QuoteChange {
+  change: FoundWorkChangeKind;
+  /** The new line, or the agreed one that comes off. */
+  line: QuoteLineView;
+  /** The agreed line a changed one redoes. */
+  was?: QuoteLineView;
+}
+
+/**
+ * What a proposed version does to the one that stands. `replaced` names, for a new line that redoes
+ * an agreed one, the key it redoes.
+ */
+export function changesOf(
+  offered: QuoteVersionView,
+  standing: QuoteVersionView,
+  replaced: Readonly<Record<string, string>> = {},
+): QuoteChange[] {
+  const stood = new Set(standing.lines.map((line) => line.lineKey));
+  const stays = new Set(offered.lines.map((line) => line.lineKey));
+  const off = new Map(
+    standing.lines
+      .filter((line) => line.status !== 'declined' && !stays.has(line.lineKey))
+      .map((line) => [line.lineKey, line]),
+  );
+  const fresh = offered.lines
+    .filter((line) => !stood.has(line.lineKey))
+    .map((line): QuoteChange => {
+      const was = off.get(replaced[line.lineKey] ?? '');
+      if (!was) return { change: 'added', line };
+      off.delete(was.lineKey);
+      return { change: 'changed', line, was };
+    });
+  return [...fresh, ...[...off.values()].map((line): QuoteChange => ({ change: 'removed', line }))];
+}
+
+/** What a change moves the price by. */
+export const changePence = ({ change, line, was }: QuoteChange): number =>
+  change === 'removed' ? -line.linePence : line.linePence - (was?.linePence ?? 0);
+
 export interface ExtraWorkOffer {
   extraWorkId: string;
   title: string;
-  /** The new lines' own price, never a difference of totals. */
+  /** What the price changes by: the new lines' own price less the agreed lines that come off. */
   pricePence: number;
-  /** He also changed the time of a line that stood, or took one away. */
+  changes: Array<{ change: FoundWorkChangeKind; title: string; was?: string; pricePence: number }>;
+  /** The handyman's video of the work. */
+  videoId: string | null;
+  /** He also changed the time of a line that stood. */
   otherWorkChanged: boolean;
   /** The job as it would stand once accepted. */
   version: QuoteVersionView;
@@ -592,43 +711,106 @@ async function addedMinutes(
   return Math.max(grown, onSiteMinutes(kept) - onSiteMinutes(stood));
 }
 
+/** The proposal's name: the work it adds or redoes, then the agreed work it takes off. */
+function titleOf(changes: readonly QuoteChange[], offered: QuoteVersionView, lineKey: string): string {
+  const done = changes.filter((c) => c.change !== 'removed').map((c) => c.line.description);
+  const off = changes.filter((c) => c.change === 'removed').map((c) => c.line.description);
+  return (
+    [done.join(', '), off.length ? `${done.length ? 'taking' : 'Taking'} off ${off.join(', ')}` : '']
+      .filter(Boolean)
+      .join(', and ') ||
+    (offered.lines.find((line) => line.lineKey === lineKey)?.description ?? 'Extra work')
+  );
+}
+
+interface OfferRow {
+  id: string;
+  lineKey: string;
+  quoteVersionId: string;
+  replacedLines?: Record<string, string>;
+  videoId?: string | null;
+}
+
 /**
- * The offer behind an open row: the price of the new lines themselves, whether the lines that stood
- * were changed too, the new total, and when the extra would be done as the diary stands now.
+ * The offer behind an open row: what it changes and by how much, whether the lines that stood were
+ * re-timed too, the new total, and when new work would be done as the diary stands now.
  */
 async function offerOf(
   scope: BusinessScope,
   jobId: string,
-  row: { id: string; lineKey: string; quoteVersionId: string },
+  row: OfferRow,
   now: Date,
 ): Promise<ExtraWorkOffer> {
   const offered = await loadQuoteVersion(scope, row.quoteVersionId);
   const standing = (await loadQuoteForJob(scope, jobId))?.current;
   if (!offered || !standing) throw new JobCommandError('not_found');
   const before = new Map(standing.lines.map((line) => [line.lineKey, line]));
-  const added = offered.lines.filter((line) => !before.has(line.lineKey));
   const kept = offered.lines.filter((line) => before.has(line.lineKey));
+  const changes = changesOf(offered, standing, row.replacedLines);
   const booking = await loadJobBooking(scope, jobId);
-  const place =
-    booking?.status === 'confirmed'
-      ? await placeExtraWork(
-          scope,
-          { jobId, minutes: await addedMinutes(scope, jobId, offered, standing) },
-          now,
-        )
-      : undefined;
+  const minutes = booking?.status === 'confirmed' ? await addedMinutes(scope, jobId, offered, standing) : 0;
+  // Work that takes no more time leaves the diary as it is: nothing is placed.
+  const place = minutes > 0 ? await placeExtraWork(scope, { jobId, minutes }, now) : undefined;
   return {
     extraWorkId: row.id,
-    title: offered.lines.find((line) => line.lineKey === row.lineKey)?.description ?? 'Extra work',
-    pricePence: added.reduce((sum, line) => sum + line.linePence, 0),
-    otherWorkChanged:
-      kept.length !== standing.lines.length ||
-      kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes),
+    title: titleOf(changes, offered, row.lineKey),
+    pricePence: changes.reduce((sum, change) => sum + changePence(change), 0),
+    changes: shownChanges(changes),
+    videoId: row.videoId ?? null,
+    otherWorkChanged: kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes),
     version: offered,
     totalPence: offered.totalPence,
     later: place?.kind === 'later' ? { day: place.day, slot: place.slot } : null,
     noDay: place === null,
   };
+}
+
+/** The changes as the customer reads them: each by name, with what it moves the price by. */
+const shownChanges = (changes: readonly QuoteChange[]): ExtraWorkOffer['changes'] =>
+  changes.map((c) => ({
+    change: c.change,
+    title: c.line.description,
+    ...(c.was ? { was: c.was.description } : {}),
+    pricePence: changePence(c),
+  }));
+
+const answerOf = (
+  changes: readonly QuoteChange[],
+  title: string,
+  now: Date,
+): NonNullable<(typeof extraWork.$inferSelect)['answer']> => ({
+  at: now.toISOString(),
+  title,
+  pricePence: changes.reduce((sum, change) => sum + changePence(change), 0),
+  changes: shownChanges(changes),
+});
+
+/** The changes the customer has answered on this job, oldest first, as they were shown them. */
+export async function answeredExtraWork(scope: BusinessScope, jobId: string) {
+  const rows = await scope.tx
+    .select({
+      id: extraWork.id,
+      status: extraWork.status,
+      videoId: extraWork.videoId,
+      answer: extraWork.answer,
+    })
+    .from(extraWork)
+    .where(
+      and(
+        eq(extraWork.businessId, scope.businessId),
+        eq(extraWork.jobId, jobId),
+        inArray(extraWork.status, ['accepted', 'declined']),
+        isNotNull(extraWork.answer),
+      ),
+    );
+  return rows
+    .map((row) => ({
+      extraWorkId: row.id,
+      outcome: row.status === 'accepted' ? ('accepted' as const) : ('declined' as const),
+      videoId: row.videoId,
+      ...row.answer!,
+    }))
+    .sort((a, b) => a.at.localeCompare(b.at));
 }
 
 /** The extra work waiting for the customer's answer, as their quote page shows it. Null when none is. */
@@ -638,7 +820,7 @@ export async function pendingExtraWork(
   now: Date,
 ): Promise<ExtraWorkOffer | null> {
   const row = await openExtra(scope, jobId);
-  return row?.status === 'proposed' ? offerOf(scope, jobId, row, now) : null;
+  return row?.status === 'proposed' ? offerOf(scope, jobId, withPrice(row), now) : null;
 }
 
 /** Whether the customer has accepted extra work on this job since they paid for it. */
@@ -661,28 +843,40 @@ interface StandingExtra {
   extraWorkId: string;
   status: 'proposed' | 'held';
   lineKey: string;
-  /** What the customer is asked, while the proposal waits for them, and the quote link they answer on. */
-  notice: { preparedThrough: number; toPartyId: string; words: string; token: string } | null;
+  /**
+   * What the customer is asked, while the proposal waits for them, and the quote link they answer on.
+   * The two names fill the template that goes once their WhatsApp window has shut.
+   */
+  notice: {
+    preparedThrough: number;
+    toPartyId: string;
+    customerFirstName: string;
+    handymanFirstName: string;
+    words: string;
+    token: string;
+  } | null;
 }
 
-/** An open proposal, and what the customer is told of it. */
-async function standingExtra(
+/** An open proposal, and what the customer is told of it. Anything not yet with them reads as held. */
+export async function standingExtra(
   scope: BusinessScope,
   jobId: string,
-  row: { id: string; status: string; lineKey: string; quoteVersionId: string },
+  row: { id: string; status: string } & RowPrice,
   by: Actor,
   now: Date,
 ): Promise<StandingExtra> {
-  const status = row.status === 'held' ? 'held' : 'proposed';
-  const answer = { extraWorkId: row.id, status, lineKey: row.lineKey } as const;
+  const status = row.status === 'proposed' ? 'proposed' : 'held';
+  const answer = { extraWorkId: row.id, status, lineKey: row.lineKey ?? '' } as const;
   if (status === 'held') return { ...answer, notice: null };
-  const offer = await offerOf(scope, jobId, row, now);
+  const offer = await offerOf(scope, jobId, withPrice(row), now);
   const people = await jobPeople(scope, jobId);
   const link = await createQuoteLink(scope, { quoteId: offer.version.quoteId, by });
   return {
     ...answer,
     notice: {
       toPartyId: people.customerPartyId,
+      customerFirstName: await firstNameOf(scope, people.customerPartyId),
+      handymanFirstName: greetingFirstName(people.lead?.name ?? '') || 'your handyman',
       preparedThrough: await customerInputSequence(scope, people.customerPartyId),
       words: proposedWords(people.lead?.name ?? 'Your handyman', offer),
       token: link.token,
@@ -690,8 +884,17 @@ async function standingExtra(
   };
 }
 
+/** The party's first name, or nothing where there is none to greet by. */
+async function firstNameOf(scope: BusinessScope, partyId: string): Promise<string> {
+  const [party] = await scope.tx
+    .select({ name: parties.displayName, erasedAt: parties.erasedAt })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
+  return (party && !party.erasedAt && greetingFirstName(party.name)) || '';
+}
+
 /** Ask the customer, once per proposal, with the link to the page they answer on. */
-async function askCustomer(
+export async function askCustomer(
   db: Database,
   context: BusinessContext,
   jobId: string,
@@ -700,7 +903,7 @@ async function askCustomer(
 ): Promise<ExtraWorkResult> {
   if (extra.notice) {
     if (!notices) throw new JobCommandError('notices_not_configured');
-    await send(
+    await sendJobAsk(
       db,
       context,
       {
@@ -709,6 +912,14 @@ async function askCustomer(
         jobId,
         body: `${extra.notice.words} ${notices.quoteLinkUrl(extra.notice.token)}`,
         idempotencyKey: `extra.proposed:${extra.extraWorkId}`,
+      },
+      {
+        id: EXTRA_WORK_ASK_TEMPLATE,
+        variables: {
+          '1': extra.notice.customerFirstName,
+          '2': extra.notice.handymanFirstName,
+          '3': extra.notice.token,
+        },
       },
       notices,
     );
@@ -739,7 +950,7 @@ export async function proposeExtraWork(
   if (!input.materialsOnly && input.line.minutes < 1) throw new JobCommandError('out_of_order');
   const at = () => notices?.now?.() ?? new Date();
   const preview = await withBusiness(db, context, async (scope) => {
-    const job = await assignedJob(scope, input.byPartyId, input.jobId, 'quotes.approve_within_guardrails');
+    const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
     requireBooked(job);
     if (job.progressStep !== 'arrived') throw new JobCommandError('out_of_order');
     const open = await openExtra(scope, input.jobId);
@@ -827,7 +1038,7 @@ export async function decideHeldExtraWork(
     if (!row) throw new JobCommandError('not_found');
     if (input.quoteVersionId !== undefined && row.quoteVersionId !== input.quoteVersionId)
       throw new JobCommandError('out_of_order');
-    return row;
+    return withPrice(row);
   });
   if (open.status === 'held') {
     if (input.decision === 'approve' && !notices) throw new JobCommandError('notices_not_configured');
@@ -871,8 +1082,11 @@ async function latestExtra(scope: BusinessScope, jobId: string, named: string | 
     // A job has one quote; its version number orders proposals even when creation times tie.
     .orderBy(desc(quoteVersions.versionNo));
   if (named !== undefined && rows[0]?.id !== named) throw new JobCommandError('out_of_order');
-  return rows;
+  return rows.map(withPrice);
 }
+
+const isUnanswered = (row: { status: string }) =>
+  (OPEN_EXTRA_WORK_STATUSES as readonly string[]).includes(row.status);
 
 /**
  * The job's own customer, or an operator in their place. The customer is who the job names, not a
@@ -916,6 +1130,43 @@ export async function raiseExtraWorkBelowPaid(
   });
 }
 
+/** The tasks of agreed work that is not to be done as agreed. One still to do is cancelled for each line. */
+async function cancelTasksOf(
+  scope: BusinessScope,
+  jobId: string,
+  lines: readonly QuoteLineView[],
+  cause: { extraWorkId: string; by: Actor },
+) {
+  for (const line of lines) {
+    const [task] = await scope.tx
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.businessId, scope.businessId),
+          eq(tasks.jobId, jobId),
+          eq(tasks.title, line.description),
+          inArray(tasks.status, ['pending', 'blocked', 'in_progress']),
+        ),
+      )
+      .orderBy(tasks.createdAt, tasks.id)
+      .limit(1);
+    if (!task) continue;
+    await scope.tx
+      .update(tasks)
+      .set({ status: 'cancelled' })
+      .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.id, task.id)));
+    await appendEvent(scope, {
+      type: 'task.cancelled',
+      actor: cause.by,
+      subjectId: task.id,
+      payload: { jobId, extraWorkId: cause.extraWorkId },
+      idempotencyKey: `task.cancelled:${task.id}`,
+      jobId,
+    });
+  }
+}
+
 /**
  * The customer accepts the extra work. The diary is written first, in the same transaction as the
  * acceptance: if no day can take it, the quote stays as it was. The visit under way keeps its day
@@ -943,9 +1194,9 @@ export async function acceptExtraWork(
     await lockJob(scope, input.jobId);
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
-    const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');
+    const open = rows.find(isUnanswered);
     const accepted = rows[0]?.status === 'accepted' ? rows[0] : null;
-    if (accepted?.taskId) {
+    if (accepted) {
       const booking = await loadJobBooking(scope, input.jobId);
       if (!booking || booking.status !== 'confirmed') throw new JobCommandError('not_booked');
       return {
@@ -959,10 +1210,11 @@ export async function acceptExtraWork(
         preparedThrough: 0,
         handymanName: '',
         title: '',
+        altered: false,
       };
     }
-    if (open?.status === 'held') throw new JobCommandError('waiting_for_operator');
-    if (!open || open.status !== 'proposed') throw new JobCommandError('not_found');
+    if (open && open.status !== 'proposed') throw new JobCommandError('waiting_for_operator');
+    if (!open) throw new JobCommandError('not_found');
     if (!notices) throw new JobCommandError('notices_not_configured');
 
     const { customerPartyId, stage, lead } = await jobPeople(scope, input.jobId);
@@ -973,51 +1225,65 @@ export async function acceptExtraWork(
     const offered = await loadQuoteVersion(scope, open.quoteVersionId);
     const standing = (await loadQuoteForJob(scope, input.jobId))?.current;
     if (!lead || !offered || !standing) throw new JobCommandError('not_found');
-    const title = offered.lines.find((line) => line.lineKey === open.lineKey)?.description ?? 'Extra work';
+    const changes = changesOf(offered, standing, open.replacedLines);
+    const title = titleOf(changes, offered, open.lineKey);
     const actor = partyActor(input.byPartyId);
     const now = notices.now?.() ?? new Date();
     await lockDiary(scope, booking.contractorPartyId);
-    const place = await placeExtraWork(
-      scope,
-      { jobId: input.jobId, minutes: await addedMinutes(scope, input.jobId, offered, standing) },
-      now,
-    ).catch((error: unknown) => {
-      if (error instanceof BookingNotConfirmedError) throw new JobCommandError('not_booked');
-      throw error;
-    });
-    if (!place) throw new JobCommandError('no_day');
-    const later = place.kind === 'later' ? place : null;
+    const minutes = await addedMinutes(scope, input.jobId, offered, standing);
+    // Work that takes no more time leaves the diary as it is: the visit is never shortened here.
+    const place =
+      minutes > 0
+        ? await placeExtraWork(scope, { jobId: input.jobId, minutes }, now).catch((error: unknown) => {
+            if (error instanceof BookingNotConfirmedError) throw new JobCommandError('not_booked');
+            throw error;
+          })
+        : undefined;
+    if (place === null) throw new JobCommandError('no_day');
+    const later = place?.kind === 'later' ? place : null;
     const shown = input.shownLater;
     if (shown !== undefined && (shown?.day !== later?.day || shown?.slot !== later?.slot))
       throw new JobCommandError('visit_changed');
-    if (place.kind === 'current')
+    if (place?.kind === 'current')
       await growVisit(scope, { jobId: input.jobId, place, by: actor, cause: open.id }, now);
     await acceptOfferedWithin(scope, { versionId: open.quoteVersionId, byPartyId: input.byPartyId });
-    const taskId = randomUUID();
-    await scope.tx.insert(tasks).values({
-      id: taskId,
-      businessId: scope.businessId,
-      jobId: input.jobId,
-      title,
-      assigneePartyId: lead.partyId,
-      capability: 'human',
-      estimatedMinutes: open.minutes,
-      status: 'pending',
-    });
-    await appendEvent(scope, {
-      type: 'task.created',
-      actor,
-      subjectId: taskId,
-      payload: { jobId: input.jobId },
-      idempotencyKey: `task.created:extra:${open.id}`,
-      jobId: input.jobId,
-    });
+    await cancelTasksOf(
+      scope,
+      input.jobId,
+      changes.flatMap((c) => (c.change === 'removed' ? [c.line] : (c.was ?? []))),
+      { extraWorkId: open.id, by: actor },
+    );
+    const made: string[] = [];
+    for (const { line } of changes.filter((c) => c.change !== 'removed')) {
+      const taskId = randomUUID();
+      await scope.tx.insert(tasks).values({
+        id: taskId,
+        businessId: scope.businessId,
+        jobId: input.jobId,
+        title: line.description,
+        assigneePartyId: lead.partyId,
+        capability: 'human',
+        estimatedMinutes: line.minutes,
+        status: 'pending',
+      });
+      await appendEvent(scope, {
+        type: 'task.created',
+        actor,
+        subjectId: taskId,
+        payload: { jobId: input.jobId },
+        idempotencyKey: `task.created:extra:${open.id}${made.length ? `:${line.lineKey}` : ''}`,
+        jobId: input.jobId,
+      });
+      made.push(taskId);
+    }
+    const taskId = made[0] ?? null;
     const answered = await scope.tx
       .update(extraWork)
       .set({
         status: 'accepted',
         taskId,
         acceptedBy: input.byPartyId,
+        answer: answerOf(changes, title, now),
         visitDays: later?.days ?? null,
         visitSlot: later?.slot ?? null,
         visitMinutes: later?.minutes ?? null,
@@ -1037,7 +1303,7 @@ export async function acceptExtraWork(
       subjectId: open.id,
       payload: {
         quoteVersionId: open.quoteVersionId,
-        taskId,
+        ...(taskId ? { taskId } : {}),
         ...(later ? { visit: { day: later.day, slot: later.slot, minutes: later.minutes } } : {}),
       },
       idempotencyKey: `extra.work_accepted:${open.id}`,
@@ -1081,6 +1347,7 @@ export async function acceptExtraWork(
       preparedThrough: await customerInputSequence(scope, customerPartyId),
       handymanName: lead.name,
       title,
+      altered: changes.some((c) => c.change !== 'added'),
     };
   };
   const plan = await withBusiness(db, context, answer).catch((error: unknown) => {
@@ -1099,8 +1366,10 @@ export async function acceptExtraWork(
         preparedThrough: plan.preparedThrough,
         jobId: input.jobId,
         body: plan.later
-          ? `${plan.handymanName} will do the extra work (${plan.title}) on a later visit, ${ukDateWords(plan.later.day)}, ${arrivalWords(plan.later.slot)}. The visit already booked stays as it is.`
-          : `${plan.handymanName} will do the extra work (${plan.title}).`,
+          ? `${plan.handymanName} will do the ${plan.altered ? 'changed' : 'extra'} work (${plan.title}) on a later visit, ${ukDateWords(plan.later.day)}, ${arrivalWords(plan.later.slot)}. The visit already booked stays as it is.`
+          : plan.altered
+            ? `Your change to the agreed work is made: ${plan.title}.`
+            : `${plan.handymanName} will do the extra work (${plan.title}).`,
         idempotencyKey: `extra.accepted:${plan.extraWorkId}`,
       },
       notices,
@@ -1126,9 +1395,9 @@ export async function declineExtraWork(
   const answer = async (scope: BusinessScope) => {
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
-    const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');
+    const open = rows.find(isUnanswered);
     const declined = rows[0]?.status === 'declined' ? rows[0] : null;
-    if (open?.status === 'held') throw new JobCommandError('waiting_for_operator');
+    if (open && open.status !== 'proposed') throw new JobCommandError('waiting_for_operator');
     if (declined)
       return {
         write: false as const,
@@ -1137,13 +1406,19 @@ export async function declineExtraWork(
         toPartyId: '',
         preparedThrough: 0,
         name: '',
+        altered: false,
       };
     if (!open || open.status !== 'proposed') throw new JobCommandError('not_found');
     if (!notices) throw new JobCommandError('notices_not_configured');
+    const offered = await loadQuoteVersion(scope, open.quoteVersionId);
+    const standing = (await loadQuoteForJob(scope, input.jobId))?.current;
+    if (!offered || !standing) throw new JobCommandError('not_found');
+    const changes = changesOf(offered, standing, open.replacedLines);
+    const answer = answerOf(changes, titleOf(changes, offered, open.lineKey), notices.now?.() ?? new Date());
     await declineOfferedWithin(scope, { versionId: open.quoteVersionId, byPartyId: input.byPartyId });
     const answered = await scope.tx
       .update(extraWork)
-      .set({ status: 'declined' })
+      .set({ status: 'declined', answer })
       .where(
         and(
           eq(extraWork.businessId, scope.businessId),
@@ -1169,6 +1444,7 @@ export async function declineExtraWork(
       toPartyId: customerPartyId,
       preparedThrough: await customerInputSequence(scope, customerPartyId),
       name: lead?.name ?? 'Your handyman',
+      altered: answer.changes.some((change) => change.change !== 'added'),
     };
   };
   const plan = await withBusiness(db, context, answer).catch((error: unknown) => {
@@ -1185,7 +1461,7 @@ export async function declineExtraWork(
         toPartyId: plan.toPartyId,
         preparedThrough: plan.preparedThrough,
         jobId: input.jobId,
-        body: `The extra work was not added. Your booking with ${plan.name} still stands.`,
+        body: `${plan.altered ? 'The change to the agreed work was not made' : 'The extra work was not added'}. Your booking with ${plan.name} still stands.`,
         idempotencyKey: `extra.declined.notice:${plan.extraWorkId}`,
       },
       notices,

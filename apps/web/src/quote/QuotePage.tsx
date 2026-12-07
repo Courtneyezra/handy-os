@@ -4,8 +4,8 @@
  * An exact port of the old contextual quote (handyservices-app `PersonalizedQuotePage`'s live
  * contextual branch): the sticky contact header, the value hero, the price card raised into the
  * hero's seam (`QuoteCard`, the old `UnifiedQuoteCard`, with Handy OS's date tiers, Flex among
- * them), then "a cheap handyman is a gamble", "meet your handyman", "buy cheap, buy twice", the
- * guarantee, the proof and the comparison. The page wears the skin of the handyman who accepted
+ * them), then the Handy Guarantee, "meet your handyman", "buy cheap, buy twice", the proof and the
+ * comparison. The page wears the skin of the handyman who accepted
  * the job (ruling 45), or the business's own while nobody holds it.
  *
  * The page decides nothing. The price, the deposit, the dates on offer and whether the price is
@@ -17,26 +17,26 @@
 import type { DiarySlot, QuoteConcernRequest, QuotePageView, ServiceOption } from '@handy-os/contracts';
 import { Avatar, Button, Card, CheckItem, KeyValue, Photos } from '@handy-os/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { declinedKeys, visitLines } from './eitherOr';
 import type { Track } from './express/track';
 import { useQuoteView } from './express/useQuoteView';
-import { AgreedPrice, QuoteCard } from './QuoteCard';
+import { AgreedPrice, Lines, QuoteCard } from './QuoteCard';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import {
   BuyCheap,
   Compare,
   Footer,
-  Guarantee,
+  HandyGuarantee,
   MeetHandyman,
   PaidHero,
   SocialProof,
   StickyHeader,
   ValueHero,
-  WhyNotCheaper,
 } from './Sections';
+import { EarlierTime } from './picks/EarlierTime';
 import './tailwind.css';
 import { bookingLabel, dayLabel, durationLabel, pounds, ukDayOf, whatsappLink } from './format';
 
@@ -72,6 +72,8 @@ export interface QuotePageProps {
   returning?: boolean;
   /** The page's record of what the customer does. */
   track?: Track | undefined;
+  /** A paid job still without its address: the step that asks for it, until saved. */
+  addressStep?: ReactNode;
 }
 
 export function QuotePage({
@@ -86,6 +88,7 @@ export function QuotePage({
   introPace,
   returning = false,
   track,
+  addressStep,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
@@ -183,14 +186,9 @@ export function QuotePage({
             />
           </div>
         </div>
-        <WhyNotCheaper view={view} />
+        <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
         <MeetHandyman view={view} minutes={visitMinutes} />
         <BuyCheap />
-        <Guarantee
-          businessName={view.business.name}
-          trust={view.trust}
-          imageUrl={view.skin?.scenes?.guarantee}
-        />
         <SocialProof view={view} />
         <Compare />
         <Footer business={view.business} />
@@ -205,6 +203,15 @@ export function QuotePage({
     <Frame business={view.business} skin={view.skin ?? null}>
       <div className="px-4 pt-8 pb-16">
         <div className="w-full max-w-lg mx-auto space-y-6">
+          {/* An amendment waiting for their answer comes first: he is waiting at the door. */}
+          {view.state === 'accepted' && view.quote && view.extraWork && (
+            <ExtraWork view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
+          )}
+          {view.repairHome && (
+            <Panel>
+              <p className="font-semibold">Your tenant’s repair at {view.repairHome}</p>
+            </Panel>
+          )}
           {view.quote?.explanation && view.state !== 'unavailable' && (
             <Panel>
               <Explanation text={view.quote.explanation} light />
@@ -217,7 +224,13 @@ export function QuotePage({
               </Quiet>
             </Panel>
           ) : view.state === 'accepted' ? (
-            <Accepted view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
+            <Accepted
+              view={view}
+              quote={view.quote}
+              client={client}
+              onChanged={() => void page.refetch()}
+              addressStep={addressStep}
+            />
           ) : (
             <Expired view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
           )}
@@ -253,8 +266,16 @@ function Frame({
   );
 }
 
-/** The plain-English explanation the page leads with: what the work is, and why it costs what it does. */
+/**
+ * The plain-English explanation the page leads with: what the work is, and why it costs what it does.
+ * In the hero a long one is cut to three lines (four on a computer) so the price card stays in view;
+ * the paid and expired pages' light panel always shows it whole.
+ */
 export function Explanation({ text, light = false }: { text: string; light?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const wordsId = useId();
+  const { runsOver, words, allowance } = useRunsOver(text);
+  const cut = !light && runsOver && !open;
   return (
     <section
       aria-labelledby="explanation-heading"
@@ -270,16 +291,80 @@ export function Explanation({ text, light = false }: { text: string; light?: boo
       >
         What we will do
       </h2>
-      {text.split(/\n{2,}/).map((paragraph) => (
-        <p
-          key={paragraph}
-          className={`text-[15px] leading-relaxed text-pretty ${light ? 'text-slate-700' : 'text-slate-200'}`}
+      <div className="relative">
+        {/* Cut short, the paragraphs run on with no space between them, so the cut falls between lines. */}
+        <div
+          id={wordsId}
+          ref={words}
+          className={cut ? `overflow-hidden ${HERO_CUT}` : light ? 'space-y-2' : 'space-y-3'}
         >
-          {paragraph}
-        </p>
-      ))}
+          {text.split(/\n{2,}/).map((paragraph) => (
+            <p
+              key={paragraph}
+              className={`text-[15px] leading-relaxed text-pretty ${light ? 'text-slate-700' : 'text-slate-200'}`}
+            >
+              {paragraph}
+            </p>
+          ))}
+        </div>
+        {!light && (
+          <>
+            {/* As tall as the lines allowed, to measure the words against at this width. */}
+            <div
+              ref={allowance}
+              aria-hidden="true"
+              data-testid="explanation-allowance"
+              className={`invisible absolute left-0 top-0 w-0 text-[15px] ${HERO_LINES}`}
+            />
+            {runsOver && (
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls={wordsId}
+                onClick={() => setOpen(!open)}
+                className="mt-1.5 min-h-8 px-3 text-[13px] font-bold text-[#a3d65f]"
+              >
+                {open ? 'Read less' : 'Read more'}
+              </button>
+            )}
+          </>
+        )}
+      </div>
     </section>
   );
+}
+
+/** Three lines of the explanation's type, four from a computer's width. 1.625 is `leading-relaxed`. */
+const HERO_LINES = 'h-[calc(1.625em*3)] md:h-[calc(1.625em*4)]';
+const HERO_CUT =
+  'max-h-[calc(1.625*15px*3)] md:max-h-[calc(1.625*15px*4)] [mask-image:linear-gradient(#000_60%,transparent)] [-webkit-mask-image:linear-gradient(#000_60%,transparent)]';
+
+/**
+ * Whether the words need more lines than allowed. It adds up the paragraphs' own heights, which are
+ * the same cut or open, so the answer cannot flip when the cut or the space between them changes.
+ */
+function useRunsOver(text: string) {
+  const words = useRef<HTMLDivElement>(null);
+  const allowance = useRef<HTMLDivElement>(null);
+  const [runsOver, setRunsOver] = useState(false);
+  useLayoutEffect(() => {
+    const box = words.current;
+    const limit = allowance.current;
+    if (!box || !limit) return;
+    const paragraphs = Array.from(box.querySelectorAll('p'));
+    const measure = () => {
+      const needed = paragraphs.reduce((sum, paragraph) => sum + paragraph.offsetHeight, 0);
+      // Heights are whole pixels and a line is not, so a few pixels over is still the same lines.
+      setRunsOver(needed > limit.offsetHeight + 3);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    // The paragraphs too: a late font changes their height while the cut box keeps its own.
+    const watch = new ResizeObserver(measure);
+    for (const element of [limit, ...paragraphs]) watch.observe(element);
+    return () => watch.disconnect();
+  }, [text]);
+  return { runsOver, words, allowance };
 }
 
 /** The card everything to do with the price sits in. */
@@ -392,56 +477,69 @@ function Accepted({
   quote,
   client,
   onChanged,
+  addressStep,
 }: {
   view: QuotePageView;
   quote: Quote;
   client: QuoteClient;
   onChanged: () => void;
+  addressStep?: ReactNode;
 }) {
   const booking = view.booking;
   const dated = Boolean(booking && booking.slot && booking.days.length > 0);
-  const extra = view.extraWork ? <ExtraWork view={view} client={client} onChanged={onChanged} /> : null;
+  const record = view.extraWorkRecord ? <ChangeRecord record={view.extraWorkRecord} /> : null;
   if (view.visit === 'done' && booking)
     return (
-      <Panel>
-        {extra}
-        <JobDone view={view} quote={quote} booking={booking} client={client} onChanged={onChanged} />
-      </Panel>
+      <>
+        <Panel>
+          <JobDone view={view} quote={quote} booking={booking} client={client} onChanged={onChanged} />
+        </Panel>
+        {record}
+      </>
     );
   if (!dated || !booking?.slot)
     return (
-      <Panel>
-        <section aria-label="Your booking" className="hs-stack">
-          <h2>We have your payment</h2>
-          <p>
-            The date you chose was taken while your payment went through. We will be in touch to arrange one
-            that suits you.
-          </p>
-          {booking && (
-            <KeyValue
-              rows={[
-                ['Paid', pounds(booking.paidPence)],
-                ['Left to pay', booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing'],
-              ]}
-            />
-          )}
-          {booking?.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
-        </section>
-        {extra}
-        <Price view={view} quote={quote} />
-      </Panel>
+      <>
+        <Panel>
+          <EarlierTime client={client} />
+          <section aria-label="Your booking" className="hs-stack">
+            <h2>We have your payment</h2>
+            <p>
+              {view.pickDay
+                ? 'Your job has no day yet, sorry. Your price and what you have paid stay the same, and there is no fee.'
+                : 'The date you chose was taken while your payment went through. We will be in touch to arrange one that suits you.'}
+            </p>
+            {booking && (
+              <KeyValue
+                rows={[
+                  ['Paid', pounds(booking.paidPence)],
+                  ['Left to pay', booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing'],
+                ]}
+              />
+            )}
+            {booking?.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
+          </section>
+          {addressStep}
+          {view.pickDay && <PickDay view={view} client={client} onChanged={onChanged} />}
+          <Price view={view} quote={quote} />
+        </Panel>
+        {record}
+      </>
     );
   // The old paid hub: the confirmation first, then what is next and what can still change.
   return (
     <>
+      <EarlierTime client={client} />
+      {/* Above the confirmation: under it, on a phone, the form starts below the first screen. */}
+      {addressStep}
       <PaidHero view={view} booking={booking} />
       <Panel>
-        {extra}
         <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} client={client} />
         {view.dateChangeFeePence !== undefined && (
           <ChangeDate view={view} client={client} onChanged={onChanged} />
         )}
       </Panel>
+      {record}
       <Price view={view} quote={quote} />
     </>
   );
@@ -484,7 +582,6 @@ function ChangeDate({
       onChanged();
     },
   });
-  const chosen = view.dates.find((d) => d.day === day);
   return (
     <section id="change-date" aria-label="Change your date" className="hs-stack">
       <h2>{view.dateChangeAsked ? 'Choose a new day' : 'Change your date'}</h2>
@@ -515,41 +612,14 @@ function ChangeDate({
             <p>No dates are available just now. Please message us.</p>
           ) : (
             <>
-              <label>
-                New date
-                <select
-                  aria-label="New date"
-                  value={day}
-                  onChange={(e) => {
-                    const next = view.dates.find((d) => d.day === e.target.value);
-                    setDay(e.target.value);
-                    setSlot(next?.slots[0] ?? 'am');
-                  }}
-                >
-                  <option value="">Choose a date</option>
-                  {view.dates.map((d) => (
-                    <option key={d.day} value={d.day}>
-                      {dayLabel(d.day)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {chosen && (
-                <label>
-                  Time
-                  <select
-                    aria-label="New time"
-                    value={slot}
-                    onChange={(e) => setSlot(e.target.value as DiarySlot)}
-                  >
-                    {chosen.slots.map((s) => (
-                      <option key={s} value={s}>
-                        {s === 'am' ? 'Morning' : s === 'pm' ? 'Afternoon' : 'Full day'}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              <DayFields
+                labels={{ day: 'New date', slot: 'New time' }}
+                dates={view.dates}
+                day={day}
+                slot={slot}
+                onDay={setDay}
+                onSlot={setSlot}
+              />
               <Button variant="hy" disabled={!day} busy={choose.isPending} onClick={() => choose.mutate()}>
                 Hold new date
               </Button>
@@ -562,6 +632,121 @@ function ChangeDate({
           That date or fee has changed. Please choose again. Your current booking is still in place.
         </p>
       )}
+    </section>
+  );
+}
+
+/** A day from the diary, then the part of it, starting at the first that day still has. */
+function DayFields({
+  labels,
+  dates,
+  day,
+  slot,
+  onDay,
+  onSlot,
+}: {
+  labels: { day: string; slot: string };
+  dates: QuotePageView['dates'];
+  day: string;
+  slot: DiarySlot;
+  onDay: (day: string) => void;
+  onSlot: (slot: DiarySlot) => void;
+}) {
+  const chosen = dates.find((d) => d.day === day);
+  return (
+    <>
+      <label>
+        {labels.day}
+        <select
+          aria-label={labels.day}
+          value={day}
+          onChange={(e) => {
+            const next = dates.find((d) => d.day === e.target.value);
+            onDay(e.target.value);
+            onSlot(next?.slots[0] ?? 'am');
+          }}
+        >
+          <option value="">Choose a date</option>
+          {dates.map((d) => (
+            <option key={d.day} value={d.day}>
+              {dayLabel(d.day)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {chosen && (
+        <label>
+          Time
+          <select aria-label={labels.slot} value={slot} onChange={(e) => onSlot(e.target.value as DiarySlot)}>
+            {chosen.slots.map((s) => (
+              <option key={s} value={s}>
+                {s === 'am' ? 'Morning' : s === 'pm' ? 'Afternoon' : 'Full day'}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
+  );
+}
+
+/** A paid job with no day: the customer books one at the price already paid. */
+function PickDay({
+  view,
+  client,
+  onChanged,
+}: {
+  view: QuotePageView;
+  client: QuoteClient;
+  onChanged: () => void;
+}) {
+  const queries = useQueryClient();
+  const [day, setDay] = useState('');
+  const [slot, setSlot] = useState<DiarySlot>('am');
+  const [confirming, setConfirming] = useState(false);
+  const book = useMutation({
+    mutationFn: async () => {
+      if (!client.pickDay) throw new Error('unavailable');
+      return client.pickDay({ day, slot });
+    },
+    onSuccess: (next) => queries.setQueryData(['quote'], next),
+    onError: () => {
+      setConfirming(false);
+      setDay('');
+      onChanged();
+    },
+  });
+  return (
+    <section id="pick-day" aria-label="Pick your day" className="hs-stack">
+      <h2>Pick your day</h2>
+      {view.dates.length === 0 ? (
+        <p>No days are free just now. We will message you when one opens.</p>
+      ) : confirming ? (
+        <>
+          <p>Book {bookingLabel([day], slot)}?</p>
+          <Button variant="hy" busy={book.isPending} onClick={() => book.mutate()}>
+            Book this day
+          </Button>
+          <Button variant="ghost" disabled={book.isPending} onClick={() => setConfirming(false)}>
+            Choose another day
+          </Button>
+        </>
+      ) : (
+        <>
+          <DayFields
+            labels={{ day: 'Day', slot: 'Time of day' }}
+            dates={view.dates}
+            day={day}
+            slot={slot}
+            onDay={setDay}
+            onSlot={setSlot}
+          />
+          <Button variant="hy" disabled={!day} onClick={() => setConfirming(true)}>
+            Choose this day
+          </Button>
+        </>
+      )}
+      {book.isError && <p role="alert">That day could not be booked. Please choose again.</p>}
     </section>
   );
 }
@@ -877,13 +1062,94 @@ function InvoiceLink({ href }: { href: string }) {
   );
 }
 
-/** Extra work found on site: the new price, and the customer's answer before he starts it. */
+const priceChange = (pence: number) => (pence < 0 ? `${pounds(-pence)} less` : pounds(pence));
+
+type ShownChange = NonNullable<QuotePageView['extraWork']>['changes'][number];
+
+const CHANGE_WORDS = { added: 'Added', changed: 'Changed', removed: 'Taken off' } as const;
+
+const CHANGE_COLOURS = {
+  added: 'text-[#a3d65f]',
+  changed: 'text-[#FFE500]',
+  removed: 'text-slate-400',
+} as const;
+
+/** Each line added, changed or taken off, and what it moves the price by. */
+function Changes({ changes }: { changes: readonly ShownChange[] }) {
+  return (
+    <ul aria-label="What changes" className="space-y-1.5 text-left">
+      {changes.map((change, index) => (
+        <li key={index} className="flex justify-between gap-3 rounded-lg bg-white/5 px-2.5 py-2 text-[13px]">
+          <span className="text-slate-100">
+            <b className={CHANGE_COLOURS[change.change]}>{CHANGE_WORDS[change.change]}</b> · {change.title}
+            {change.was && change.was !== change.title ? `, instead of ${change.was}` : ''}
+          </span>
+          <span className="shrink-0 font-bold tabular-nums text-white">
+            {change.pricePence < 0 ? '−' : '+'}
+            {pounds(Math.abs(change.pricePence))}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The day in the UK, where the work is. */
+const answeredOn = (at: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Europe/London',
+  }).format(new Date(at));
+
+function WorkVideo({ url, label }: { url: string; label: string }) {
+  return (
+    <video
+      className="w-full max-h-[60vh] rounded-2xl bg-black"
+      src={url}
+      aria-label={label}
+      controls
+      playsInline
+      preload="metadata"
+    />
+  );
+}
+
+/** The quote's own dark price card, which an amendment to it and its record are drawn in. */
+const QUOTE_CARD =
+  'text-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl shadow-2xl p-6';
+
+/** The changes the customer has already answered, kept for their record with the video of each. */
+function ChangeRecord({ record }: { record: NonNullable<QuotePageView['extraWorkRecord']> }) {
+  return (
+    <section aria-label="Changes to your job" className={`${QUOTE_CARD} space-y-3`}>
+      <h2 className="text-lg font-bold text-white">Changes to your job</h2>
+      {record.map((entry) => (
+        <div key={entry.extraWorkId} className="space-y-2 border-t border-white/10 pt-3">
+          <p className="text-left text-sm font-bold text-white">
+            {entry.outcome === 'accepted' ? 'You said yes' : 'You said no'} on {answeredOn(entry.at)}
+          </p>
+          <Changes changes={entry.changes} />
+          {entry.videoUrl && <WorkVideo url={entry.videoUrl} label={`Video of ${entry.title}`} />}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/**
+ * Extra or changed work found on site: the quote as it would stand, drawn as the quote they were
+ * sent, and the customer's answer before he starts it.
+ */
 function ExtraWork({
   view,
+  quote,
   client,
   onChanged,
 }: {
   view: QuotePageView;
+  quote: Quote;
   client: QuoteClient;
   onChanged: () => void;
 }) {
@@ -903,77 +1169,106 @@ function ExtraWork({
     onError: onChanged,
   });
   const name = view.handymanName ?? 'Your handyman';
+  // A change to agreed work, not only more of it, is worded as one.
+  const altered = extra.changes.some((change) => change.change !== 'added');
+  const lines = extra.lines.filter((line) => line.answer !== 'declined');
+  const tags = new Map(
+    lines.flatMap((line) => {
+      const change = extra.changes.find((c) => c.change !== 'removed' && c.title === line.description);
+      return change ? [[line.key, change.change === 'added' ? 'New' : 'Changed'] as const] : [];
+    }),
+  );
   return (
-    <section aria-label="Extra work" className="hs-stack">
-      <Card tone="decision" className="hs-stack">
-        <h2>{name} has found something extra</h2>
-        <p>
-          Extra work: {extra.title}, {pounds(extra.pricePence)}. He is at yours now. Nothing extra is done
-          until you say yes.
-          {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
+    <section aria-label="Extra work" className={`${QUOTE_CARD} space-y-4`}>
+      <div>
+        <p className="text-slate-400 text-sm mb-1">
+          {view.customerFirstName ? `${view.customerFirstName}, your amended quote` : 'Your amended quote'}
         </p>
-        <p>
-          {extra.later ? (
-            <>
-              It does not fit the visit already booked, which stays as it is. Only the extra work would be
-              done on <b>{bookingLabel([extra.later.day], extra.later.slot)}</b>, by {name}.
-            </>
-          ) : extra.noDay ? (
-            `${name} has no free day for it in the next four weeks, so it cannot be added here yet.`
-          ) : (
-            'It fits the visit already booked.'
-          )}
+        <h2 className="text-lg font-bold leading-snug text-white">
+          {name} {altered ? 'suggests a change to the work' : 'has found something extra'}
+        </h2>
+      </div>
+      <div>
+        <p className="text-xs font-bold text-white">
+          New job total{' '}
+          <span className="block text-5xl font-black tabular-nums">{pounds(extra.totalPence)}</span>
         </p>
-        <p>
-          <span className="hs-tiny hs-mut">New fixed price</span> <b>{pounds(extra.totalPence)}</b>
-          {view.quote ? <span className="hs-tiny hs-mut"> was {pounds(view.quote.totalPence)}</span> : null}
-          <span className="hs-tiny"> extra {pounds(extra.pricePence)}</span>
+        <p className="mt-1 text-xs text-slate-400">
+          <span className="font-bold text-white">All-in fixed price.</span> Was {pounds(quote.totalPence)},{' '}
+          {extra.pricePence < 0 ? 'less' : 'extra'} {pounds(Math.abs(extra.pricePence))}
         </p>
-        <ul aria-label="The job with the extra work" className="hs-stack">
-          {extra.lines
-            .filter((line) => line.answer !== 'declined')
-            .map((line, index) => (
-              <li key={index} className="hs-row hs-sp">
-                <span>
-                  {line.description === extra.title ? <b>New · </b> : null}
-                  {line.description}
-                </span>
-                <span>{pounds(line.pricePence)}</span>
-              </li>
-            ))}
-        </ul>
-        <p style={{ fontWeight: 700 }}>New job total {pounds(extra.totalPence)}</p>
-        <p className="hs-tiny hs-mut">
-          Your {pounds(paid)} deposit stands. If you say yes, the balance when the work is done becomes{' '}
-          {pounds(balanceIfYes)}.
-        </p>
-        <Button
-          variant="hy"
+      </div>
+      <p className="text-sm leading-relaxed text-slate-200">
+        {/* A change is named line by line below, so only added work is summed up here. */}
+        {altered ? '' : `Extra work: ${extra.title}, ${priceChange(extra.pricePence)}. `}He is at yours now.
+        Nothing {altered ? 'changes' : 'extra is done'} until you say yes.
+        {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
+      </p>
+      {extra.videoUrl && <WorkVideo url={extra.videoUrl} label={`${name}’s video of the work`} />}
+      {altered && <Changes changes={extra.changes} />}
+      <Lines
+        quote={{ ...quote, lines, answerable: false }}
+        label={altered ? 'The job with the change' : 'The job with the extra work'}
+        tags={tags}
+        declined={[]}
+        onCross={() => undefined}
+        onKeep={() => undefined}
+        gift={null}
+        onRemoveGift={undefined}
+        giftStillYours={null}
+        options={null}
+        totalPence={extra.totalPence}
+      />
+      <p className="text-sm text-slate-200">
+        {extra.later ? (
+          <>
+            It does not fit the visit already booked, which stays as it is. Only the extra work would be done
+            on <b className="text-white">{bookingLabel([extra.later.day], extra.later.slot)}</b>, by {name}.
+          </>
+        ) : extra.noDay ? (
+          `${name} has no free day for it in the next four weeks, so it cannot be added here yet.`
+        ) : (
+          'It fits the visit already booked.'
+        )}
+      </p>
+      <p className="rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm text-slate-200">
+        Your {pounds(paid)} deposit stands. If you say yes, the balance when the work is done becomes{' '}
+        {pounds(balanceIfYes)}.
+      </p>
+      <div className="space-y-3">
+        <button
+          type="button"
+          className="w-full min-h-14 rounded-2xl px-4 py-3 font-bold text-lg bg-[#FFE500] hover:brightness-[0.95] text-handy-navy disabled:opacity-60"
           disabled={answer.isPending || extra.noDay}
           onClick={() => answer.mutate('accept')}
         >
-          Yes, do the extra · {pounds(extra.totalPence)} in all
-        </Button>
-        <Button variant="ghost" disabled={answer.isPending} onClick={() => answer.mutate('decline')}>
-          No, just the original work
-        </Button>
+          {altered ? 'Yes, make the change' : 'Yes, do the extra'} · {pounds(extra.totalPence)} in all
+        </button>
+        <button
+          type="button"
+          className="w-full min-h-12 rounded-2xl px-4 py-2 font-bold border border-white/25 text-white hover:bg-white/10 disabled:opacity-60"
+          disabled={answer.isPending}
+          onClick={() => answer.mutate('decline')}
+        >
+          {altered ? 'No, keep the work as agreed' : 'No, just the original work'}
+        </button>
         {view.business.whatsapp && (
           <a
             href={whatsappLink(
               view.business.whatsapp,
-              `I have a question about the extra work: ${extra.title}`,
+              `I have a question about the ${altered ? 'change to the' : 'extra'} work: ${extra.title}`,
             )}
-            className="hs-btn hs-btn-line hs-grow"
+            className="flex min-h-11 items-center justify-center text-sm text-slate-300 underline"
           >
             Ask a question
           </a>
         )}
         {answer.isError && (
-          <p role="alert" className="hs-alert">
+          <p role="alert" className="text-sm font-semibold text-[#FFE500]">
             {(answer.error instanceof QuoteFailure && ANSWER_REFUSALS[answer.error.code]) || COULD_NOT_ANSWER}
           </p>
         )}
-      </Card>
+      </div>
     </section>
   );
 }

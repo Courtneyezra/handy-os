@@ -1,15 +1,10 @@
 /**
  * How Ben's Today screen sorts what the API serves: the queue into one stack per customer, in the
- * order he works, and the live jobs into what moves without him. It decides nothing.
+ * order he works, and the notes that need nothing from him apart from those. It decides nothing.
  */
-import {
-  INFORMATIONAL_EXCEPTION_REASONS,
-  type DeskHomeView,
-  type ExceptionItem,
-  type HomeFlowJob,
-  type HomeProposal,
-} from '@handy-os/contracts';
+import { isNoteItem, type DeskHomeView, type ExceptionItem } from '@handy-os/contracts';
 import { wordsOf } from '../lib/format';
+import { completionCheckLabel, isCompletionCheck } from './CompletionCheck';
 import { CALL_CARDS, exceptionLabel } from './DeskExceptions';
 
 /** The order Ben works in. */
@@ -35,11 +30,20 @@ function groupOf(item: ExceptionItem): Group {
   return 'other';
 }
 
+const NOTE_NAMES: Partial<Record<string, string>> = {
+  complaint_with_handyman: 'With the handyman',
+  regulated_work: 'Work we don’t do',
+  lead_flag: 'Question for you',
+  late_start: 'Late start',
+};
+
 /** A short tag for a card: what kind of thing it is. */
 export function tagOf(item: ExceptionItem): string {
+  if (item.kind === 'held' && isNoteItem(item)) return NOTE_NAMES[item.reason] ?? wordsOf(item.reason);
   const group = groupOf(item);
   if (group === 'call') return 'Call';
   if (group === 'reply' && item.kind === 'held') return 'Customer waiting';
+  if (isCompletionCheck(item)) return completionCheckLabel(item);
   if (item.kind === 'held') return wordsOf(item.reason);
   return exceptionLabel(item);
 }
@@ -98,6 +102,34 @@ export function orderedStacks(items: readonly ExceptionItem[]): LanedStack[] {
   return GROUP_ORDER.flatMap((group) => stacks[group].map((stack) => ({ ...stack, group })));
 }
 
+/**
+ * When each thing on a stack arrived: each of its cards, and the last time its customer was heard
+ * from, since a message can land on a card already there without raising another.
+ */
+export function arrivalsOf(items: readonly ExceptionItem[]): Record<string, number> {
+  const heard = items.flatMap((item) => (item.customerHeardAt ? [Date.parse(item.customerHeardAt)] : []));
+  return {
+    ...Object.fromEntries(items.map((item) => [item.id, Date.parse(item.since)])),
+    ...(heard.length ? { heard: Math.max(...heard) } : {}),
+  };
+}
+
+/**
+ * The queue as Ben's pile and his notes. A customer with anything to decide has one card, their notes
+ * under it; a customer with notes alone is on no card (`isNoteItem`).
+ */
+export function pileAndNotes(items: readonly ExceptionItem[]): { cards: LanedStack[]; notes: LanedStack[] } {
+  const cards = orderedStacks(items.filter((item) => !isNoteItem(item)));
+  const byKey = new Map(cards.map((stack) => [stack.key, stack]));
+  const alone: ExceptionItem[] = [];
+  for (const item of items.filter(isNoteItem)) {
+    const card = byKey.get(subjectOf(item));
+    if (card) card.items.push(item);
+    else alone.push(item);
+  }
+  return { cards, notes: orderedStacks(alone) };
+}
+
 /** What a stack's row and card are headed: the job, or the customer when the cards are about several. */
 export function stackTitle(items: readonly ExceptionItem[]): string {
   const [first] = items;
@@ -116,8 +148,7 @@ const BROKEN: ReadonlySet<ExceptionItem['kind']> = new Set([
 ]);
 
 export function chipOf(item: ExceptionItem): CardChip {
-  if ('reason' in item && (INFORMATIONAL_EXCEPTION_REASONS as readonly string[]).includes(item.reason ?? ''))
-    return 'Note';
+  if (isNoteItem(item)) return 'Note';
   return BROKEN.has(item.kind) ? 'Attention' : 'Decision';
 }
 
@@ -144,28 +175,6 @@ export function rowWord(stack: LanedStack): string {
 /** Whether a stack's newest card is a complaint or something that broke. */
 export const isGrave = (item: ExceptionItem): boolean =>
   isAbout(item, 'complaint') || chipOf(item) === 'Attention';
-
-export type Nudge = Extract<HomeProposal, { kind: 'nudge' }>;
-
-/** The live jobs that need nothing from Ben, and the week's booked ones. */
-export function movingOf(view: DeskHomeView) {
-  const all = (name: DeskHomeView['flow'][number]['stage']): HomeFlowJob[] =>
-    view.flow.find((one) => one.stage === name)?.jobs ?? [];
-  const alone = (name: DeskHomeView['flow'][number]['stage']) =>
-    all(name).filter((job) => job.turn !== 'you' && !job.stuck);
-  const nudges = view.proposals.filter((one): one is Nudge => one.kind === 'nudge');
-  const withHandyman = alone('quote');
-  const withCustomer = alone('sent');
-  const scoping = [...alone('new'), ...alone('chatting')];
-  return {
-    nudges,
-    withHandyman,
-    withCustomer,
-    scoping,
-    total: nudges.length + withHandyman.length + withCustomer.length + scoping.length,
-    booked: all('booked'),
-  };
-}
 
 /** A handyman with no day left to offer this week: a day gone by can no longer be offered. */
 export const noDaysLeft = (handyman: DeskHomeView['team'][number], today: string): boolean =>

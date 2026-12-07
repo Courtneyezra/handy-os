@@ -256,6 +256,22 @@ export function wantedSoon(text: string): string | null {
   return WANTED_SOON.exec(text)?.[0] ?? null;
 }
 
+const ASKS_FOR_WORK =
+  /\b(?:can|could|would|will) (?:you|someone|somebody|your (?:guys|team|handyman|handymen))\b[^.?!]*\b(?:fix|repair|replace|install|fit|paint|clear|unblock|hang|assemble|look at|quote|price|sort|do|come|attend)\b|\b(?:do you (?:do|cover|fix|repair|handle|take on)|how much|get a quote|a quote for|quote for|estimate for|price for|looking for (?:a |someone|somebody)[^.?!]*(?:handyman|repair|fix|maintenance|plumber|electrician|joiner)|need (?:a |some |someone|somebody|an? )?[^.?!]*\b(?:fixed|repaired|replaced|installed|looking at|sorting)\b|(?:is|are|has|have) (?:broken|leaking|damaged|not working))\b/i;
+
+const SELLING =
+  /\b(?:we (?:supply|offer|provide|sell|specialise|are a|can supply)|our (?:range|catalogue|catalog|products|prices|latest|offer|services|company)|special offer|limited offer|discount|promotion|seo|web ?site|marketing|leads|click here|unsubscribe|reply stop|invoice attached|your order|your parcel|delivery)\b/i;
+
+/**
+ * Words from someone we do not know asking us to do work, with nothing in them that sells or notifies.
+ * The model reads a customer who manages property or repairs for others (Mateo, 4 Dec 2026) as a
+ * sales pitch, which left a real enquiry unanswered; such a message is a new enquiry for the desk.
+ */
+export function asksUsToDoWork(text: string): string | null {
+  if (SELLING.test(text)) return null;
+  return ASKS_FOR_WORK.exec(text)?.[0] ?? null;
+}
+
 /** The higher of two urgencies. */
 export function higherUrgency(a: UrgencyLevel, b: UrgencyLevel): UrgencyLevel {
   return URGENCY_RANK[a] >= URGENCY_RANK[b] ? a : b;

@@ -4,7 +4,8 @@
  * Who someone is in a business and what they may do: role assignments, the one permission check,
  * who may sign in (login identities, by invitation), and the seam the hosted login (Clerk) sits
  * behind; the one phone identity (`parsePhone`: E.164 or refused), the parties and addresses it
- * keys, and the opt-out ledger kept on those addresses.
+ * keys, and the opt-out ledger kept on those addresses; and the address lookup a customer's typing is
+ * answered by.
  */
 export {
   isDramaNumber,
@@ -14,6 +15,14 @@ export {
   parsePhone,
   type Address,
 } from './addresses';
+export {
+  addressOfComponents,
+  AddressLookupError,
+  createGooglePlacesLookup,
+  type AddressLookup,
+  type AddressSuggestion,
+  type FoundAddress,
+} from './address-lookup';
 export {
   authenticate,
   createStubAuthProvider,
@@ -41,6 +50,7 @@ export {
   businessOfInvitationToken,
   claimInvitation,
   claimLogin,
+  hashLinkToken,
   INVITE_LIFETIME_DAYS,
   inviteLogin,
   linkLogin,
@@ -83,6 +93,7 @@ export {
   confirmPartyName,
   findPartyByAddress,
   partyArrivedFrom,
+  partyForTypedPhone,
   proveIdentifier,
   replaceIdentifier,
   type ArrivedFrom,
@@ -90,3 +101,27 @@ export {
   type NewParty,
   type PartyIdentifier,
 } from './parties';
+export {
+  addHome,
+  addLandlord,
+  addressLine,
+  addTenant,
+  businessOfLandlordLink,
+  endTenancy,
+  handRepairToLandlord,
+  repairLandlordStands,
+  homesOf,
+  issueLandlordLink,
+  LANDLORD_LINK_DAYS,
+  landlordById,
+  LandlordNotFoundError,
+  landlordOfLink,
+  LandlordRefusedError,
+  liveTenanciesOf,
+  noteLandlord,
+  repairsAtHomes,
+  revokeLandlordLink,
+  type HomeRepair,
+  type LiveTenancy,
+} from './homes';
+export { canonicalHash, lockProperties, serviceDedupeKey } from './property-key';

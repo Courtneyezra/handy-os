@@ -24,6 +24,8 @@ import {
   type HouseRules,
   type LadderAction,
   type LeadTool,
+  parseTenantDaysNote,
+  TENANT_DAYS_NOTE,
 } from '@handy-os/contracts';
 import {
   BUBBLE_CEILING,
@@ -35,7 +37,6 @@ import {
   contentWords,
   internalMechanicsMatch,
   isSafetyLine,
-  nextCallMorning,
   render,
   sentencesOf,
   unacceptedHandymanNamed,
@@ -98,6 +99,7 @@ import type {
 import { linkIsUsable } from './types';
 import { pageSentenceList, quotePageSentences } from './quote-page';
 import { nameAgain, ownToAnswer, unsureOfVideo, WHO_PRICED_SENTENCE, whoPricedAsked } from './own-to-answer';
+import { repeatedPhrasing } from './repeats';
 import { newBuildOf, scopingBriefOf } from './new-build';
 
 /** What the lead is told when it would hand Ben what is its own to answer (the founder, 26 Nov 2026). */
@@ -225,6 +227,19 @@ export const LEAD_TEMPLATES = [
 /** A phone number or an email address in words a model wrote (PRD.md section 7, rule 6). */
 export const RE_CONTACT_DETAIL =
   /(?:\+?44\s?\(?0?\)?|\b0)\s?\d(?:[\s-]?\d){8,10}\b|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
+
+/**
+ * The words without the case's own desk email address, the one address a reply may carry, written
+ * whole: a longer address it is part of is left for the contact check to refuse.
+ */
+const withoutDeskEmail = (text: string, desk: string | undefined): string =>
+  desk
+    ? text.replace(
+        new RegExp(`(?<![\\w.%+-])${desk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|\\.\\w)`, 'gi'),
+        '',
+      )
+    : text;
+
 const RE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
@@ -245,35 +260,20 @@ export function questionsIn(text: string): string[] {
 
 /** The call offers, in the business's "we" (ruling 269): never "Ben will call". */
 const CALL_NOW_INVITATIONS = ['Fancy a quick call?', 'Shall we give you a ring now?'] as const;
+/** The offers the desk sent before (a named morning, third person, then Ben's "I"), still read as offers on a thread that carries one. */
 const RE_MORNING_INVITATION =
   /^shall (?:we|i) give you a ring (?:this morning|tomorrow morning|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday) morning)\?$/;
-/** The offers the desk sent before (third person, then Ben's "I"), still read as offers on a thread that carries one. */
 const EARLIER_INVITATIONS = [
   'shall i give you a ring now?',
   'would you like ben to call now?',
   'would you like ben to call next working morning?',
 ];
 
-/**
- * The next working morning's call offer, naming the day truly from the UK office clock: this
- * morning before opening on a working day, tomorrow, or the weekday after a weekend.
- */
-export function morningCallInvitation(now: Date): string {
-  const { ahead, weekday } = nextCallMorning(now);
-  if (ahead === 0) return 'Shall we give you a ring this morning?';
-  const day = WEEKDAYS[weekday]!;
-  return ahead === 1
-    ? 'Shall we give you a ring tomorrow morning?'
-    : `Shall we give you a ring on ${day[0]!.toUpperCase()}${day.slice(1)} morning?`;
-}
-
-export function isCallInvitation(text: string, when?: 'now' | 'next_working_morning'): boolean {
+/** Whether the words are a call offer. `now` takes only the wording `offer_call` authorizes today. */
+export function isCallInvitation(text: string, when?: 'now'): boolean {
   const said = text.trim().toLowerCase();
-  const now = CALL_NOW_INVITATIONS.some((phrase) => phrase.toLowerCase() === said);
-  const morning = RE_MORNING_INVITATION.test(said);
-  if (when === 'now') return now;
-  if (when === 'next_working_morning') return morning;
-  return now || morning || EARLIER_INVITATIONS.includes(said);
+  if (CALL_NOW_INVITATIONS.some((phrase) => phrase.toLowerCase() === said)) return true;
+  return !when && (RE_MORNING_INVITATION.test(said) || EARLIER_INVITATIONS.includes(said));
 }
 
 /** The most sentences one WhatsApp bubble carries (ruling 93: about 160 characters, one or two sentences). */
@@ -435,6 +435,7 @@ export function callWantedFirst(c: Pick<LeadCase, 'brief' | 'houseRules'>): bool
 export function callDue(c: LeadCase): boolean {
   return (
     !!c.callFirst &&
+    c.workingHours &&
     callWantedFirst(c) &&
     c.state === 'chat_scoping' &&
     !c.callOffered &&
@@ -463,14 +464,19 @@ export function photoDue(c: LeadCase): boolean {
     !c.thread.some((m) => m.media.length > 0) &&
     !c.thread.some((m) => m.from === 'customer' && RE_MEDIA_DECLINED.test(m.text)) &&
     mediaAsksIn(c.thread) === 0 &&
-    (!callWantedFirst(c) || !c.callFirst || c.callOffered || c.prefersText || c.spokeToPerson)
+    (!callWantedFirst(c) ||
+      !c.callFirst ||
+      c.callOffered ||
+      c.prefersText ||
+      c.spokeToPerson ||
+      !c.workingHours)
   );
 }
 
 async function callStillToCome(ctx: LeadToolContext): Promise<boolean> {
   const c = ctx.leadCase;
   if (!c.callFirst || c.state !== 'chat_scoping' || !callWantedFirst(c)) return false;
-  if (c.callOffered || c.prefersText || c.spokeToPerson) return false;
+  if (c.callOffered || c.prefersText || c.spokeToPerson || !c.workingHours) return false;
   return (await ladderLevel(ctx, 'offer_call')) !== 'never';
 }
 
@@ -577,8 +583,13 @@ export function scopingQuestionsIn(text: string): string[] {
   return jobDetailAsks(text);
 }
 
+/**
+ * The questions that count as asked about the job: the budget, the questions waiting on the customer
+ * and the one after the postcode. A photo or video request worded as a question is none of them: it is
+ * never insisted on and never holds up the quote (ruling 282), and has its own limit (`mediaAsksIn`).
+ */
 export function jobDetailAsks(text: string): string[] {
-  return questionParts(text).filter((q) => !isCallInvitation(q));
+  return questionParts(text).filter((q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q));
 }
 
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
@@ -734,8 +745,7 @@ export function answeredInWords(
   const answer = thread.find((m) => m.n === evidence);
   if (!answer || answer.from !== 'customer' || answer.media.length > 0) return false;
   const ours = thread.findLast((m) => m.n < answer.n && m.from !== 'customer');
-  if (!ours || ours.from !== 'agent' || !jobDetailAsks(ours.text).some((q) => !RE_MEDIA_ASK.test(q)))
-    return false;
+  if (!ours || ours.from !== 'agent' || !jobDetailAsks(ours.text).length) return false;
   const open = openQuestionsOf(
     { thread, brief: leadCase.brief, settledQuestions: leadCase.settledQuestions ?? [] },
     (q) => !jobDetailAsks(q).length,
@@ -805,7 +815,7 @@ function scopingVerdict(
 
 const RE_POSTCODE_ASK = /\bpost\s?code\b/i;
 
-/** The postcode ask as it is once the case says whose place the job is at. */
+/** A postcode ask with nothing about whose place it is. */
 export const POSTCODE_ASK = "What's the postcode for the job?";
 /**
  * The one invitation an ask carries (the captain, 5 Nov 2026: anything more is "too aggressive to get
@@ -865,7 +875,25 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     'eleven',
     'twelve',
   ];
-  const normalized = text
+  const repairs = ctx.leadCase.landlordRepairs ?? [];
+  // A landlord is asked which home and told the days its tenant gave: a house number is no time, and
+  // those days are not ones we are offering.
+  const unaddressed = repairs
+    .flatMap((repair) => repair.home.split(','))
+    .map((part) => part.trim())
+    .filter((part) => /\d/.test(part) && /\p{L}/u.test(part))
+    .reduce(
+      (rest, part) =>
+        rest.replace(
+          new RegExp(
+            `(?<![\\p{L}\\d])${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\d])`,
+            'giu',
+          ),
+          'there',
+        ),
+      text,
+    );
+  const normalized = unaddressed
     .replace(/^\s*(?:[Gg]ood\s+)?(?:[Mm]orning|[Aa]fternoon|[Ee]vening)(?=\s+\p{Lu}[\p{L}’'-]*\s*[,!.])/u, '')
     .toLowerCase()
     // An opening salutation is not a visit time (bench 714). Remove only the greeting:
@@ -899,7 +927,9 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
       remaining,
     );
   if (repeated) return repeated[0];
-  const allowed = new Set(ctx.state.slots.map((s) => s.date));
+  const tenantDays = repairs.flatMap((repair) => repair.days);
+  const dates = [...ctx.state.slots.map((s) => s.date), ...tenantDays.map((d) => d.day)];
+  const allowed = new Set(dates);
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/London',
     year: 'numeric',
@@ -916,8 +946,8 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
         day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7) + (value === 'next week' ? 7 : 0));
         const end = new Date(day);
         end.setUTCDate(end.getUTCDate() + 7);
-        return ctx.state.slots.some(
-          (s) => s.date >= day.toISOString().slice(0, 10) && s.date < end.toISOString().slice(0, 10),
+        return dates.some(
+          (date) => date >= day.toISOString().slice(0, 10) && date < end.toISOString().slice(0, 10),
         )
           ? ''
           : expression;
@@ -930,7 +960,7 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     remaining,
   );
   if (qualified) return qualified[0];
-  for (const { date } of ctx.state.slots) {
+  for (const date of dates) {
     const day = new Date(`${date}T12:00:00Z`);
     const number = day.getUTCDate();
     const year = day.getUTCFullYear();
@@ -955,7 +985,13 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
       '',
     );
   }
-  const weekdays = new Set(ctx.state.slots.map((s) => weekdayOf(s.date)));
+  for (const [half, word] of [
+    ['am', 'mornings?'],
+    ['pm', 'afternoons?'],
+  ] as const)
+    if (tenantDays.some((d) => d.slot === null || d.slot === half))
+      remaining = remaining.replace(new RegExp(`\\b${word}\\b`, 'g'), '');
+  const weekdays = new Set(dates.map(weekdayOf));
   remaining = remaining.replace(
     /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi,
     (day) => (weekdays.has(day.toLowerCase()) ? '' : day),
@@ -1123,7 +1159,8 @@ const updateBrief: LeadToolDef<{
           source &&
           source === latest &&
           ctx.leadCase.thread.some(
-            (m) => m.from === 'agent' && m.n < source.n && questionsIn(m.text).length > 0,
+            (m) =>
+              m.from === 'agent' && m.n < source.n && questionsIn(m.text).some((q) => !RE_MEDIA_ASK.test(q)),
           )
         );
       }) &&
@@ -1179,8 +1216,13 @@ const updateBrief: LeadToolDef<{
         if (kind === 'fields' && f.key === 'postcode' && !RE_BRIEF_POSTCODE.test(String(f.value)))
           return refuse('postcode: a full UK postcode is required; record a town or area as a location note');
         if (!String(f.value).trim()) return refuse(`${f.key}: a field needs a value`);
+        if (f.key === TENANT_DAYS_NOTE && !parseTenantDaysNote(String(f.value)))
+          return refuse(
+            `${f.key}: ISO dates separated by semicolons, each with am or pm only where they said it`,
+          );
         if (RE_FIGURE.test(String(f.value))) return refuse(`${f.key}: a brief never holds a price`);
-        if (RE_CONTACT_DETAIL.test(String(f.value)))
+        // A run of dates reads as a phone number: the note's own format has been checked.
+        if (f.key !== TENANT_DAYS_NOTE && RE_CONTACT_DETAIL.test(String(f.value)))
           return refuse(`${f.key}: a brief never holds a phone number or an email address`);
         const source =
           f.evidence_message === -1 && kind === 'notes' && f.key === 'detail'
@@ -1273,7 +1315,7 @@ const updateBrief: LeadToolDef<{
       ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
       ctx.state.outOfAreaLine = (await ctx.ports.outOfAreaLine?.(postcode)) ?? undefined;
       reconcileOutOfAreaReply(ctx);
-    } else if (typeof postcode === 'string') await ctx.ports.postcodeLanded?.(postcode);
+    }
     return ok({
       ...(outsideArea ? { proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) } : {}),
       dropped,
@@ -1289,11 +1331,11 @@ const updateBrief: LeadToolDef<{
   },
 };
 
-const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
+const offerCall: LeadToolDef<{ when: 'now' }> = {
   name: 'offer_call',
   description:
-    'Offer the customer a call where the house rules in your instructions say a call helps, once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
-  input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
+    'Offer the customer a call where the house rules in your instructions say a call helps, once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Only a call now, inside working hours: no call time is offered or booked. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
+  input: z.strictObject({ when: z.literal('now') }),
   async run(args, ctx) {
     const c = ctx.leadCase;
     if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
@@ -1311,14 +1353,14 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
       return atNever('offer_call', 'no call is offered by the agent; flag_human if the customer wants one');
     if (ctx.effects.some((e) => e.kind === 'offer_call') || (c.callOffered && !(asked && c.callDeclined)))
       return refuse('a call has already been offered in this conversation: do not offer it again');
-    if (args.when === 'now' && !c.workingHours)
-      return refuse('outside working hours the call is offered for the next working morning');
+    if (!c.workingHours)
+      return refuse('outside working hours no call is offered and no time is booked: carry on in the chat');
     if (ctx.state.reply && !sentencesOf(ctx.state.reply.text).some((s) => isCallInvitation(s, args.when)))
       return refuse('the staged reply must contain the authorized call invitation');
     ctx.effects.push({ kind: 'offer_call', when: args.when });
     return ok({
       offered: args.when,
-      wording: args.when === 'now' ? CALL_NOW_INVITATIONS[0] : morningCallInvitation(ctx.now),
+      wording: CALL_NOW_INVITATIONS[0],
       note: 'make the offer in your one reply; use the exact wording when supplied',
     });
   },
@@ -1464,12 +1506,18 @@ const RE_SOON =
  * link again shortly" while nothing would change until a person acted); and while a person is
  * checking, no promise of when.
  */
-export function hiddenQuoteRefusal(quote: LeadQuoteRef | null | undefined, text: string): string | null {
+export function hiddenQuoteRefusal(
+  quote: LeadQuoteRef | null | undefined,
+  text: string,
+  tenantsRepair = false,
+): string | null {
   if (linkIsUsable(quote)) return null;
   const frozen = quote?.link === 'frozen';
-  const say = frozen
-    ? 'say one of us is checking the change before we confirm the price and that we will message them here once it is done'
-    : 'say we are re-pricing it for the change and the new price will be sent to them here';
+  const say = tenantsRepair
+    ? 'say we are redoing the price for the change and the new one will go to their landlord'
+    : frozen
+      ? 'say one of us is checking the change before we confirm the price and that we will message them here once it is done'
+      : 'say we are re-pricing it for the change and the new price will be sent to them here';
   if (RE_SEND_TO_LINK.test(text))
     return `their quote link will not let them book right now (${frozen ? 'a person is checking a change' : 'it is being re-priced'}): do not paste it, send them to it or tell them to try it; ${say}`;
   if (frozen && RE_SOON.test(text))
@@ -1477,8 +1525,29 @@ export function hiddenQuoteRefusal(quote: LeadQuoteRef | null | undefined, text:
   return null;
 }
 
+const RE_ASKS_FOR_LINK = /\blink\b|\bre-?send\b|\bsend (?:it|that|the quote|me the quote)\b/i;
+
+/** Whether their latest message asks for their quote link again. */
+function asksForLink(c: Pick<LeadCase, 'thread'>): boolean {
+  const last = c.thread.findLast((m) => m.from === 'customer');
+  return !!last && RE_ASKS_FOR_LINK.test(last.text);
+}
+
+/**
+ * Why a reply may not carry their old link, or null: while work they added waits for their yes, the
+ * link shows the quote without it, so it goes only when they ask for it.
+ */
+export function unaskedLinkRefusal(c: Pick<LeadCase, 'quote' | 'thread'>, text: string): string | null {
+  if (!c.quote?.updatePending || asksForLink(c) || !RE_SEND_TO_LINK.test(text)) return null;
+  return 'their link shows the quote without the work they added, and they did not ask for it: do not paste it or send them to it; ask once whether to update their quote with that work';
+}
+
 const RE_REQUOTE_DONE =
   /\b(?:we'?ve|we have|it'?s been|it has been|has been|have been|is now)\s+(?:re-?priced|updated|changed)\b|\b(?:here'?s|here is) (?:your|the) (?:updated|new) (?:quote|price)\b/i;
+
+/** Saying the price or quote stays as it is. */
+const RE_QUOTE_STANDS =
+  /\b(?:(?:price|quote)\s+(?:stays?|stands?|remains?|is)\s+(?:exactly\s+)?(?:the same|as (?:it is|quoted)|unchanged)|(?:price|quote)\s+(?:stays|stands|remains)\b|stays? exactly as quoted)/i;
 
 /**
  * Why a reply may not go once her quote has gone to her, or while a change waits for her yes, or
@@ -1488,7 +1557,7 @@ const RE_REQUOTE_DONE =
  */
 export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: string): string | null {
   if (!quote) return null;
-  // While it is being re-priced, or its revision waits for the handyman, the new price really is to
+  // While it is being re-priced, or its revision waits for a check, the new price really is to
   // come, and may be said so.
   if (
     (quote.status === 'sent' || quote.status === 'accepted') &&
@@ -1499,20 +1568,24 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
     return 'their quote has already been sent to them: never say it is coming, on its way, following or due within the hour. Answer what they asked; if they want the link again, read it with read_quote';
   if (quote.change === 'confirm' && RE_REQUOTE_DONE.test(text))
     return 'nothing has been re-priced: their quote changes only once they say yes. Answer their question and ask once, in one line, whether to update their quote (for example "Just the floor then? Shall we update your quote?"), or say their quote stands as it is where the change moves nothing';
+  if (quote.updatePending && RE_QUOTE_STANDS.test(text))
+    return 'the work they added is not on their quote until they say yes to updating it: never say their price or quote stands or stays as it is. Ask once whether to update their quote with it';
   return null;
 }
 
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
-    "Stage this turn's one reply to the customer: one to three short bubbles, a blank line between them. A second or third send_message in the same model round adds its bubbles in order. After that round the reply is locked and later sends are refused: give your structured closing answer, or flag/hand off to Ben. Outside the 24-hour window give the id of an approved utility template instead of free words. One question at most, a photo ask beside it or a postcode ask alone, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
+    "Stage this turn's one reply to the customer: one to three short bubbles, a blank line between them. A second or third send_message in the same model round adds its bubbles in order. After that round the reply is locked and later sends are refused: give your structured closing answer, or flag/hand off to Ben. Outside the 24-hour window give the id of an approved utility template instead of free words. One question at most, a photo ask beside it or a postcode ask alone, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address but the case's desk email.",
   input: z.strictObject({ text: z.string(), template: z.string().nullable() }),
   async run(args, ctx) {
     const c = ctx.leadCase;
     if (c.humanHoldsThread)
       return refuse('a person holds this thread: the agent sends nothing until released');
     // The reply's bubbles may come as separate calls; a template is the whole reply on its own.
-    const staged = ctx.state.reply;
+    // A reply sent in place of one refused for its phrasing is read alone, not added to it.
+    const replacing = ctx.state.rephrase === 'open';
+    const staged = replacing ? null : ctx.state.reply;
     if (staged && (staged.template !== null || args.template !== null))
       return refuse(
         'one reply per turn: this turn has already staged its reply, so stop calling tools and give your closing answer',
@@ -1543,8 +1616,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     }
     if (args.template !== null)
       return refuse('the window is open: write the reply in your own words, not a template');
-    const hidden = hiddenQuoteRefusal(c.quote, args.text);
+    const hidden = hiddenQuoteRefusal(c.quote, args.text, !!c.tenantRepair);
     if (hidden) return refuse(hidden);
+    const unasked = unaskedLinkRefusal(c, args.text);
+    if (unasked) return refuse(unasked);
     // The page's own sentences from read_quote go verbatim and say nothing is coming ("then confirm
     // your price and who's coming" is what happens once she books): the rest of the reply is checked.
     const gone = quoteGoneRefusal(
@@ -1622,9 +1697,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     // A fixed safety line alone may carry an official emergency number and say "now" (@handy-os/desk safety-lines.ts).
     const safety = isSafetyLine(text);
-    if (RE_CONTACT_DETAIL.test(safety ? withoutEmergencyNumbers(text) : text))
+    if (RE_CONTACT_DETAIL.test(withoutDeskEmail(safety ? withoutEmergencyNumbers(text) : text, c.deskEmail)))
       return refuse(
-        'a reply never carries a phone number or an email address; contact runs through the business number',
+        c.deskEmail
+          ? `a reply never carries a phone number or an email address but the desk email, ${c.deskEmail}, copied exactly; contact runs through the business number`
+          : 'a reply never carries a phone number or an email address; contact runs through the business number',
       );
     const mechanics = safety ? null : internalMechanicsMatch(text);
     if (mechanics)
@@ -1785,11 +1862,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse('a call invitation needs offer_call with the matching time on this turn');
     if (offer?.kind === 'offer_call' && !questions.some((q) => isCallInvitation(q, offer.when)))
       return refuse('a call offer needs its authorized invitation in the reply');
-    const morning = morningCallInvitation(ctx.now);
-    const wrongDay = questions.find(
-      (q) => isCallInvitation(q, 'next_working_morning') && q.trim().toLowerCase() !== morning.toLowerCase(),
-    );
-    if (wrongDay) return refuse(`"${wrongDay}" names the wrong day: say "${morning}" exactly`);
     // One question a reply, the call offer aside: a second question of its own waits for their answer
     // (the live sweep, 26 Oct 2026: "Which edges need doing...? Roughly how long a run is it?").
     // "Is it X, and is it Y?" stays one sentence, two parts.
@@ -1864,10 +1936,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `${reasked.key} (${reasked.label}) is quoted from their description and the quote says so: never ask about it again, in words or for a photo`,
       );
-    const unjudged = unaskableOfCustomer(
-      c,
-      jobAsks.filter((q) => !RE_MEDIA_ASK.test(q)),
-    );
+    const unjudged = unaskableOfCustomer(c, jobAsks);
     if (unjudged) return refuse(unjudged);
     if (media && mediaAsks >= 2)
       return refuse(
@@ -1943,14 +2012,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // messaging bench, 5 Nov 2026: "I've moved into a new house", then asked whether it was their own home).
     if (postcodeAsk && RE_WHOSE_PLACE.test(postcodeAsk) && !postcodeInviteDue(c))
       return refuse(
-        `"${postcodeAsk}": the thread already says whose place it is, or you have left room to say it once already, so ask for the postcode and nothing else: "${POSTCODE_ASK}"`,
+        `"${postcodeAsk}": the thread already says whose place it is, or you have left room to say it once already, so ask for the postcode of the job on its own, in your own words, with nothing about whose place it is`,
       );
     // The budget is for questions about the job. The postcode is none: ready needs it, nothing can
     // stand in for it, and it is asked last and on its own, so the budget never holds it back
     // (the sweep of 5 Nov 2026, s015: five questions asked, the postcode ask refused as over budget,
     // the move to ready refused for want of a postcode, and the turn failed with no quote).
     const budget = caseQuestionBudget(c, ctx.config);
-    const budgeted = briefHasPostcode(c) ? scoped : scoped.filter((q) => !RE_POSTCODE_ASK.test(q));
+    const budgeted = scoped.filter(
+      (q) => !RE_MEDIA_ASK.test(q) && (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
+    );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(
         `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) only where one helps (ruling 270: several jobs, hard to judge, likely a large job, or they are struggling to explain), none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${
@@ -2069,11 +2140,33 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(`"${handyman}": say "we" for whoever does the work (ruling 269), never "the handyman"`);
     const unpriced = safety ? null : whoPricedRefusal(ctx, text);
     if (unpriced) return refuse(unpriced);
+    // Phrasing is judged last, so a reply refused for it has met every other rule: it is staged all
+    // the same, so a style check never holds a reply, and is refused once a turn for a better one.
+    const repeated =
+      safety || ctx.state.rephrase
+        ? null
+        : repeatedPhrasing(c.thread, text, [
+            ...approvedWords,
+            ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
+            ...(approvedCoverSentence ? [approvedCoverSentence] : []),
+            ...(ctx.state.quotePageSentences ?? []),
+            ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
+            ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
+          ]);
+    if (!staged) ctx.state.refusedWordsStaged = false;
     ctx.state.reply = { text, template: null };
     ctx.state.cited = cited;
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');
     if (at === -1) ctx.effects.push({ kind: 'reply', text, template: null });
     else ctx.effects[at] = { kind: 'reply', text, template: null };
+    if (replacing) ctx.state.rephrase = 'closed';
+    if (repeated) {
+      ctx.state.rephrase = 'asked';
+      ctx.state.refusedWordsStaged = true;
+      return refuse(
+        `${repeated}: it is staged and goes as it is unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
+      );
+    }
     return ok({ staged: 'reply', bubbles: bubblesOf(text).length, questions: questions.length });
   },
 };
@@ -2193,7 +2286,13 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     ctx.state.quoteLines = [];
     ctx.state.quotePageSentences = [];
     ctx.state.pricedBySentence = null;
-    const quote = ctx.leadCase.quote;
+    const repairs = ctx.leadCase.landlordRepairs ?? [];
+    const repair =
+      repairs.find((r) => r.quoteRef === args.quote_ref) ??
+      (repairs.length === 1 && !args.quote_ref && !ctx.leadCase.quote ? repairs[0] : undefined);
+    const quote: LeadQuoteRef | null | undefined = repair
+      ? { ref: repair.quoteRef, status: 'sent', ...(repair.link ? { link: repair.link } : {}) }
+      : ctx.leadCase.quote;
     if (!quote) return refuse('this case has no quote');
     if (args.quote_ref && args.quote_ref !== quote.ref)
       return refuse('only the case’s own quote is read back; another quote is never discussed');
@@ -2203,15 +2302,18 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     if (!linkIsUsable(quote)) {
       ctx.state.quotePence = [];
       ctx.state.quoteLink = null;
+      // In the landlord's chat the change was their tenant's: "they" would be the landlord.
+      const asked = repair ? 'a change their tenant asked for' : 'a change they asked for';
       return ok({
         ref: quote.ref,
         status: quote.status,
         link: null,
         linkState: quote.link,
-        note:
-          quote.link === 'repricing'
-            ? 'the quote is being re-priced for a change they asked for: its link will not let them book yet, so do not send it or any figure. Say we are re-pricing it and the new price will be sent to them here'
-            : 'one of us is checking a change they asked for before the price is confirmed: the link shows the quote as being updated and will not let them book, so do not send it, any figure, or tell them to try it again. Say one of us is checking it and we will message them here once it is done; promise no time',
+        note: ctx.leadCase.tenantRepair
+          ? 'the work is being re-priced for a change they asked for: the new price goes to their landlord, never to them. Give no figure or link, and promise no time'
+          : quote.link === 'repricing'
+            ? `the quote is being re-priced for ${asked}: its link will not let them book yet, so do not send it or any figure. Say we are re-pricing it and the new price will be sent to them here`
+            : `one of us is checking ${asked} before the price is confirmed: the link shows the quote as being updated and will not let them book, so do not send it, any figure, or tell them to try it again. Say one of us is checking it and we will message them here once it is done; promise no time`,
       });
     }
     const summary = await ctx.ports.readQuote(quote.ref);
@@ -2268,7 +2370,9 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const pageNote = summary.page
       ? summary.page.kind === 'instant'
         ? summary.page.firstDay
-          ? " Their page is Handy's fixed price: when it is done is only what pageSentences.dates says, with no day of their own to pick and no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)." +
+          ? (pageSentences?.flexible
+              ? " Their page is Handy's fixed price: when it is done is only what pageSentences.dates and pageSentences.flexible say, with no Flex dates. Its savings are Let us pick and paying in full (pageSentences.payInFull): only when they ask for something cheaper or say any day suits, send pageSentences.flexible word for word, and name no day for it."
+              : " Their page is Handy's fixed price: when it is done is only what pageSentences.dates says, with no day of their own to pick and no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull).") +
             (pageSentences?.priority
               ? ' Their page also offers Priority: only when they asked for sooner or said it is urgent, send pageSentences.priority word for word, and name no day for it.'
               : '')
@@ -2292,11 +2396,16 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const pricedBySentence = asked && pricedBy ? WHO_PRICED_SENTENCE[pricedBy] : null;
     ctx.state.pricedBySentence = pricedBySentence;
     const priced = asked ? { pricedBySentence } : {};
-    const pricedNote = !asked
-      ? ''
-      : pricedBySentence
-        ? ' They ask who or what priced it: send pricedBySentence word for word, add no words of your own about who or what priced it, and hand nothing over for it.'
-        : " They ask who or what priced it and this quote does not say: say honestly we don't have that detail to hand, never say that AI, a computer or a person priced it or looked at it, and flag_human with fact_not_approved.";
+    const pendingNote = quote.updatePending
+      ? ' The work they added is not on this quote until they say yes to updating it: this link shows the quote without it, so send it only if they ask for it, and never say the price stands.'
+      : '';
+    const pricedNote =
+      pendingNote +
+      (!asked
+        ? ''
+        : pricedBySentence
+          ? ' They ask who or what priced it: send pricedBySentence word for word, add no words of your own about who or what priced it, and hand nothing over for it.'
+          : " They ask who or what priced it and this quote does not say: say honestly we don't have that detail to hand, never say that AI, a computer or a person priced it or looked at it, and flag_human with fact_not_approved.");
     // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
     if (summary.expired)
       return ok({
@@ -2319,7 +2428,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         paymentSentence,
         ...(cover ? { twoPricesSentence } : {}),
         ...(pageSentences ? { pageSentences } : {}),
-        note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one.${pricedNote}`,
+        note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we'll message them when one opens, and name no day, date or time frame (not even a usual lead time); this alone needs nothing from Ben.${pricedNote}`,
       });
     if (leftOut)
       return ok({
@@ -2494,7 +2603,7 @@ const escalate: LeadToolDef<{
   async run(args, ctx) {
     if (args.target === 'handyman' && args.reason !== 'quote_clarification')
       return refuse('only a question about the quote goes to the handyman; everything else is Ben’s');
-    if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null)
+    if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null && !ctx.leadCase.landlordRepairs)
       return refuse('there is no quote to clarify');
     // A complaint the desk put on Ben's desk already: the reply answers it warmly, nothing goes again.
     if (ctx.leadCase.complaintWithHandyman && args.reason === 'complaint')

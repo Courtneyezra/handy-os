@@ -24,6 +24,18 @@ export function useApiClient(): ApiClient {
 /** How often a list that changes under someone refreshes by itself. */
 export const LIVE_REFRESH_MS = 30_000;
 
+/** How often those lists still refresh while the live stream is open: a safety net, not the way changes arrive. */
+export const LIVE_STREAMED_REFRESH_MS = 120_000;
+
+let streamOpen = false;
+/** Set by the live stream (`useDeskLive`). Read by every polling list, each time it schedules its next read. */
+export const setStreamOpen = (open: boolean) => {
+  streamOpen = open;
+};
+/** An interval that slows to the safety net while the stream is open and leaves other intervals alone. */
+const pollEvery = (ms: number | undefined) =>
+  ms === undefined ? undefined : () => (streamOpen && ms === LIVE_REFRESH_MS ? LIVE_STREAMED_REFRESH_MS : ms);
+
 /** One cache per sign-in: what one person was shown is gone when the next signs in. */
 export const createQueryClient = (): QueryClient =>
   new QueryClient({
@@ -43,7 +55,14 @@ export function useRoute<K extends ApiRouteKey>(
   options: { refetchInterval?: number; enabled?: boolean } = {},
 ): UseQueryResult<ApiResponse<K>, Error> {
   const client = useApiClient();
-  return useQuery({ queryKey: [key, params ?? null], queryFn: () => client.get(key, params), ...options });
+  const { refetchInterval, ...rest } = options;
+  const interval = pollEvery(refetchInterval);
+  return useQuery({
+    queryKey: [key, params ?? null],
+    queryFn: () => client.get(key, params),
+    ...rest,
+    ...(interval ? { refetchInterval: interval } : {}),
+  });
 }
 
 export function useJobSheets(jobIds: readonly string[]) {
@@ -52,7 +71,7 @@ export function useJobSheets(jobIds: readonly string[]) {
     queries: jobIds.map((jobId) => ({
       queryKey: ['jobSheet', { jobId }],
       queryFn: () => client.get('jobSheet', { jobId }),
-      refetchInterval: LIVE_REFRESH_MS,
+      refetchInterval: pollEvery(LIVE_REFRESH_MS),
     })),
   });
 }
@@ -85,6 +104,10 @@ export function useJobFileUpload(jobId: string) {
 
 /** The API's word for why a read failed, when it failed by refusal. */
 export const refusalOf = (error: unknown): string | null => (error instanceof ApiFailure ? error.code : null);
+
+/** What the API added to a refusal about why, where it said. */
+export const reasonOf = (error: unknown): string | null =>
+  error instanceof ApiFailure ? (error.reason ?? null) : null;
 
 /** Change one exception, then refresh Ben's queue: a failure too, since a refund that failed may now be pending. */
 export function useExceptionAction() {

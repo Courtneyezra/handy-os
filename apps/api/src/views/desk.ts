@@ -6,12 +6,14 @@
  * Extra sources are for a test that wants to add a card, or to prove a broken read fails the
  * request. Nothing here decides anything.
  */
-import { inboundDocumentIds, readHeldTurn, whichJobHolds } from '@handy-os/comms';
+import { chatSoFar, inboundDocumentIds, readHeldTurn, whichJobHolds } from '@handy-os/comms';
 import {
+  type FoundWorkBenReason,
   ENVELOPE_BREACH_KINDS,
   EXCEPTION_URGENCY,
   exceptionKey,
   isUuid,
+  type CompletionCard,
   ROLES,
   roleGrants,
   UNASSIGNED_REASONS,
@@ -24,9 +26,11 @@ import {
   type OfferTrail,
   type UnassignedException,
   type UnassignedReason,
+  type HeldException,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import {
+  addressLine,
   addressesOfParty,
   can,
   findPartyByAddress,
@@ -36,6 +40,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import {
+  completionHolds,
   listOpenExceptions,
   readCommunicationRecovery,
   readRefundLimit,
@@ -50,10 +55,18 @@ import {
   instantFastTrackPrice,
   keepAnEyeOf,
   loadCurrentQuoteVersions,
+  landlordQuoteOf,
   loadQuoteVersion,
 } from '@handy-os/quoting';
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { readUnsentQuotes, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { invoiceBalance } from '@handy-os/money';
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, max, ne, sql } from 'drizzle-orm';
+import {
+  foundWorkForOperator,
+  readUnsentQuotes,
+  signDocumentRead,
+  type FoundWorkForOperator,
+  type ObjectStore,
+} from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
 import { openQuestionsOf } from './quotes';
 import { speedToLead } from './speed-to-lead';
@@ -71,6 +84,9 @@ const {
   quoteLines,
   roleAssignments,
   jobCompletions,
+  invoices,
+  homeVisits,
+  landlords,
 } = schema;
 
 /** One extra reason a job can need a person, read for one business. The table is always read too. */
@@ -240,6 +256,12 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       .limit(1);
     if (call?.body.trim()) callWords.set(row.key, call.body);
   }
+  // A call-thread card's chat: what had been written when its call started.
+  const callThreads = new Map<string, Awaited<ReturnType<typeof chatSoFar>>>();
+  for (const row of open) {
+    if (row.kind !== 'held' || row.reason !== 'call_thread' || !row.conversationId) continue;
+    callThreads.set(row.key, await chatSoFar(scope, row.conversationId, row.raisedAt));
+  }
   // A held price card's draft, priced as the customer would pay it booking now.
   const reviews = new Map<string, NonNullable<Extract<ExceptionItem, { kind: 'held' }>['review']>>();
   for (const row of open) {
@@ -249,11 +271,13 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     if (!version) continue;
     const totalPence = (await instantFastTrackPrice(scope, version)).totalPence;
     const dearestTotalPence = await dearestPickPence(scope, version);
+    const landlord = await landlordQuoteOf(scope, version.jobId);
     reviews.set(row.key, {
       versionId: quoteVersionId,
       reasons,
       totalPence,
       ...(dearestTotalPence > totalPence ? { dearestTotalPence } : {}),
+      ...(landlord && !landlord.days.length ? { awaitingTenantDays: true } : {}),
       // The open either-or options follow the lines: his pass sends them too, and he may change them.
       lines: [
         ...version.lines,
@@ -368,9 +392,18 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
         )
     : [];
   const completionByJob = new Map(completions.map((row) => [row.jobId, row]));
+  const completionViews = await completionCards(scope, completions);
   const customers = await conversationCustomers(
     scope,
     open.flatMap((row) => (!row.jobId && row.conversationId ? [row.conversationId] : [])),
+  );
+  const landlords = await visitLandlords(
+    scope,
+    open.flatMap((row) => row.homeVisitId ?? []),
+  );
+  const homes = await homeVisitsOnCards(
+    scope,
+    open.flatMap((row) => (row.kind === 'held' && row.context.homeVisitId ? [row.context.homeVisitId] : [])),
   );
   const refunded = new Map<string, number>();
   for (const row of open)
@@ -388,14 +421,26 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
         .where(and(eq(payouts.businessId, scope.businessId), inArray(payouts.id, failedPayoutIds)))
     : [];
   const payoutById = new Map(failedPayouts.map((row) => [row.id, row]));
+  const found = new Map<string, FoundWorkForOperator>();
+  for (const row of open) {
+    if (row.kind !== 'found_work') continue;
+    const work = await foundWorkForOperator(scope, row.context.extraWorkId);
+    if (work) found.set(row.key, work);
+  }
   const handymanIds = open.flatMap((row) =>
-    row.kind === 'outside_guardrails'
-      ? [row.context.handymanPartyId]
-      : row.kind === 'payout_failed'
-        ? [payoutById.get(row.context.payoutId)?.partyId ?? row.context.payoutId]
-        : [],
+    row.kind === 'found_work'
+      ? [found.get(row.key)?.foundBy ?? row.context.extraWorkId]
+      : row.kind === 'outside_guardrails'
+        ? [row.context.handymanPartyId]
+        : row.kind === 'payout_failed'
+          ? [payoutById.get(row.context.payoutId)?.partyId ?? row.context.payoutId]
+          : [],
   );
-  const handymen = open.some((row) => row.kind === 'unassigned') ? await loadHandymen(scope) : [];
+  // Ben places a job from its unassigned card, or from a failed completion check on a job nobody holds.
+  const placing =
+    open.some((row) => row.kind === 'unassigned') ||
+    [...completionViews.values()].some((card) => !card.handyman);
+  const handymen = placing ? await loadHandymen(scope) : [];
   const names = new Map<string, string>();
   if (handymanIds.length) {
     const rows = await scope.tx
@@ -421,14 +466,35 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       .orderBy(quoteLines.position);
     if (lines.length) markedLines.set(row.key, lines.map(namedOnCard));
   }
+  const payers = await tenantRepairPayers(scope, jobIds);
+  const tenantsDays = new Set(
+    open.flatMap((row) =>
+      row.reason === 'no_bookable_dates' && row.jobId && payers.has(row.jobId) ? [row.key] : [],
+    ),
+  );
   return open
     .flatMap((row) => {
       const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
       if (!row.jobId) {
-        const customer = row.conversationId ? customers.get(row.conversationId) : undefined;
-        return customer === undefined
-          ? []
-          : [toItem(row, null, customer.name, customer.partyId, [], names, handymen, refunded, payoutById)];
+        const customer = row.homeVisitId
+          ? landlords.get(row.homeVisitId)
+          : row.conversationId
+            ? customers.get(row.conversationId)
+            : undefined;
+        if (customer === undefined) return [];
+        const item = toItem(
+          row,
+          null,
+          customer.name,
+          customer.partyId,
+          [],
+          names,
+          handymen,
+          refunded,
+          payoutById,
+        );
+        const homeVisit = row.kind === 'held' && homes.get(row.context.homeVisitId ?? '');
+        return [homeVisit ? { ...item, homeVisit } : item];
       }
       const record = records.get(row.jobId);
       return record
@@ -455,16 +521,153 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(recoveries.get(item.id) ? { recovery: recoveries.get(item.id) } : {}),
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
+            ...(callThreads.get(item.id) ? { callThread: callThreads.get(item.id) } : {}),
             ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
             ...(unsentQuotes.get(item.id) ? { unsentQuote: unsentQuotes.get(item.id) } : {}),
             ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),
             ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
+            ...completionOnCard(item, completionViews, handymen),
+            ...(tenantsDays.has(item.id) ? { tenantsRepair: true } : {}),
           }
-        : item.kind === 'outside_guardrails' && markedLines.has(item.id)
-          ? { ...item, lines: markedLines.get(item.id) }
-          : item,
-    );
+        : item.kind === 'found_work'
+          ? { ...item, ...foundCard(found.get(item.id), names) }
+          : item.kind === 'outside_guardrails' && markedLines.has(item.id)
+            ? { ...item, lines: markedLines.get(item.id) }
+            : item,
+    )
+    .map((item) => {
+      const payerName = item.job ? payers.get(item.job.jobId) : undefined;
+      return payerName ? { ...item, payerName } : item;
+    });
 };
+
+/** The landlord's name on each of these jobs that is a repair a tenant reported, by job. */
+async function tenantRepairPayers(
+  scope: BusinessScope,
+  jobIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (!jobIds.length) return new Map();
+  const rows = await scope.tx
+    .select({ jobId: jobs.id, name: parties.displayName })
+    .from(jobs)
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        inArray(jobs.id, [...jobIds]),
+        isNotNull(jobs.tenantPartyId),
+      ),
+    );
+  return new Map(rows.map((row) => [row.jobId, row.name]));
+}
+
+/** The landlord each home visit was for, by visit: who a card about its payout is shown against. */
+async function visitLandlords(
+  scope: BusinessScope,
+  visitIds: readonly string[],
+): Promise<Map<string, { name: string; partyId: string }>> {
+  if (!visitIds.length) return new Map();
+  const rows = await scope.tx
+    .select({ visitId: homeVisits.id, partyId: parties.id, name: parties.displayName })
+    .from(homeVisits)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, homeVisits.businessId), eq(landlords.id, homeVisits.landlordId)),
+    )
+    .innerJoin(parties, and(eq(parties.businessId, landlords.businessId), eq(parties.id, landlords.partyId)))
+    .where(and(eq(homeVisits.businessId, scope.businessId), inArray(homeVisits.id, [...visitIds])));
+  return new Map(rows.map((row) => [row.visitId, { name: row.name, partyId: row.partyId }]));
+}
+
+/** The facts each failed completion check's card shows, by job, read as the cards are. */
+async function completionCards(
+  scope: BusinessScope,
+  completions: readonly (typeof jobCompletions.$inferSelect)[],
+): Promise<Map<string, CompletionCard>> {
+  const cards = new Map<string, CompletionCard>();
+  if (!completions.length) return cards;
+  const jobIds = completions.map((row) => row.jobId);
+  const leads = await scope.tx
+    .select({ jobId: assignments.jobId, partyId: parties.id, name: parties.displayName })
+    .from(assignments)
+    .innerJoin(
+      parties,
+      and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
+    )
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        inArray(assignments.jobId, jobIds),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  const phones = await phonesOfParties(
+    scope,
+    leads.map((lead) => lead.partyId),
+  );
+  const completerIds = completions.flatMap((row) => {
+    const id = row.completedBy.replace(/^party:/, '');
+    return isUuid(id) ? [id] : [];
+  });
+  const completers = completerIds.length
+    ? await scope.tx
+        .select({ id: parties.id, name: parties.displayName })
+        .from(parties)
+        .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, completerIds)))
+    : [];
+  const holds = await completionHolds(scope, jobIds);
+  const billed = await scope.tx
+    .select({ id: invoices.id, jobId: invoices.jobId })
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        inArray(invoices.jobId, jobIds),
+        ne(invoices.status, 'void'),
+      ),
+    );
+  for (const row of completions) {
+    const invoice = billed.find((one) => one.jobId === row.jobId);
+    const balance = invoice ? await invoiceBalance(scope, invoice.id) : null;
+    const doneBy = completers.find((party) => row.completedBy === `party:${party.id}`);
+    const lead = leads.find((one) => one.jobId === row.jobId);
+    const other = holds.find((card) => card.jobId === row.jobId);
+    cards.set(row.jobId, {
+      invoiceDuePence: balance ? Math.max(0, balance.outstandingPence) : null,
+      refundablePence: Math.max(0, (balance?.paidPence ?? 0) - (await refundedOnJob(scope, row.jobId))),
+      doneBy: doneBy ? { name: doneBy.name, at: row.completedAt.toISOString() } : null,
+      handyman: lead
+        ? { partyId: lead.partyId, name: lead.name, mobile: phones.get(lead.partyId) ?? null }
+        : null,
+      ...(other ? { otherCard: { id: other.key, kind: other.kind, reason: other.reason } } : {}),
+    });
+  }
+  return cards;
+}
+
+const completionOnCard = (
+  item: Extract<ExceptionItem, { kind: 'held' }>,
+  cards: ReadonlyMap<string, CompletionCard>,
+  handymen: Handyman[],
+) => {
+  const card =
+    item.reason === 'completion_validation_failed' && item.job ? cards.get(item.job.jobId) : undefined;
+  return card ? { completion: card, ...(card.handyman ? {} : { handymen }) } : {};
+};
+
+/** What a `found_work` card shows of the find. Its photos are signed when read (`withReceiptPhotos`). */
+const foundCard = (work: FoundWorkForOperator | undefined, names: ReadonlyMap<string, string>) => ({
+  handymanName: (work && names.get(work.foundBy)) ?? 'A handyman',
+  description: work?.description ?? '',
+  video: work?.videoId ? { documentId: work.videoId, url: null } : null,
+  videoWords: work?.videoWords ?? null,
+  questions: work?.questions ?? [],
+  photos: (work?.photoIds ?? []).map((documentId) => ({ documentId, url: null })),
+  agreed: work?.agreed ?? [],
+  removeLineKeys: work?.removeLineKeys ?? [],
+  estimate: work?.estimate ?? [],
+});
 
 function toItem(
   row: OpenException,
@@ -508,6 +711,13 @@ function toItem(
         stepMinutes: row.context.stepMinutes,
         maxSteps: row.context.maxSteps,
       };
+    case 'found_work':
+      return {
+        ...shared,
+        kind: 'found_work',
+        reason: row.reason as FoundWorkBenReason,
+        ...foundCard(undefined, names),
+      };
     case 'complaint':
       return {
         ...shared,
@@ -533,7 +743,12 @@ function toItem(
     case 'receipt_to_check':
       return { ...shared, kind: 'receipt_to_check', material: row.context.material ?? null };
     case 'message_unsent':
-      return { ...shared, kind: 'message_unsent', reason: row.context.refusal };
+      return {
+        ...shared,
+        kind: 'message_unsent',
+        reason: row.context.refusal,
+        ...(row.context.handymanPartyId ? { handymanPartyId: row.context.handymanPartyId } : {}),
+      };
     case 'call_to_reconcile':
       return { ...shared, kind: 'call_to_reconcile' };
     case 'below_paid':
@@ -549,6 +764,7 @@ function toItem(
         ...shared,
         kind: 'payout_failed',
         payoutId: row.context.payoutId,
+        ...(row.homeVisitId ? { homeVisitId: row.homeVisitId } : {}),
         handymanName: (payout && names.get(payout.partyId)) ?? 'the handyman',
         failure: row.context.failure,
         attempts: row.context.attempts,
@@ -592,7 +808,14 @@ function toItem(
         ...(row.context.deskModel ? { deskModel: row.context.deskModel } : {}),
         ...(row.context.reviewDueAt ? { reviewDueAt: row.context.reviewDueAt } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
-        ...(row.context.quoteWait ? { quoteWait: { waitingSince: row.context.quoteWait.waitingSince } } : {}),
+        ...(row.context.quoteWait
+          ? {
+              quoteWait: {
+                waitingSince: row.context.quoteWait.waitingSince,
+                ...(row.context.quoteWait.why ? { why: row.context.quoteWait.why } : {}),
+              },
+            }
+          : {}),
         ...(row.reason === 'completion_validation_failed'
           ? {
               completionFailures: completion?.validationFailures ?? [],
@@ -601,6 +824,32 @@ function toItem(
           : {}),
       };
   }
+}
+
+/** The home visits cards are about, each by the home it is at: a visit is no job to name them by. */
+async function homeVisitsOnCards(scope: BusinessScope, visitIds: readonly string[]) {
+  if (!visitIds.length) return new Map<string, NonNullable<HeldException['homeVisit']>>();
+  const { homeVisits, properties } = schema;
+  const rows = await scope.tx
+    .select({
+      visitId: homeVisits.id,
+      landlordId: homeVisits.landlordId,
+      day: homeVisits.day,
+      address: properties.address,
+      postcode: properties.postcode,
+    })
+    .from(homeVisits)
+    .innerJoin(
+      properties,
+      and(eq(properties.businessId, homeVisits.businessId), eq(properties.id, homeVisits.propertyId)),
+    )
+    .where(and(eq(homeVisits.businessId, scope.businessId), inArray(homeVisits.id, [...visitIds])));
+  return new Map(
+    rows.map(({ address, postcode, ...visit }) => [
+      visit.visitId,
+      { ...visit, address: addressLine(address, postcode) },
+    ]),
+  );
 }
 
 /** How many open jobs are not on the queue. */
@@ -649,7 +898,9 @@ export const WHICH_JOB_ANSWER_WAIT_MS = 24 * 60 * 60 * 1000;
 /**
  * The holds still Ben's: one the desk has asked the customer about (the which-job question went
  * after it) waits for their answer, which files it, for a day before it reaches his desk (ruling
- * 277). A message acknowledged for an escalation was never asked about and is his at once.
+ * 277). A message acknowledged for an escalation was never asked about and is his at once. So is one
+ * that needs a scope review: it closes quotes and only a person can end it, so no answer of the
+ * customer's, nor Ben's own placing of it, may leave it off his desk.
  */
 async function waitingOnTheCustomer<H extends { turnId: string; since: string }>(
   scope: BusinessScope,
@@ -658,7 +909,10 @@ async function waitingOnTheCustomer<H extends { turnId: string; since: string }>
 ): Promise<H[]> {
   const kept: H[] = [];
   for (const hold of holds) {
-    if (now.getTime() - Date.parse(hold.since) >= WHICH_JOB_ANSWER_WAIT_MS) {
+    if (
+      now.getTime() - Date.parse(hold.since) >= WHICH_JOB_ANSWER_WAIT_MS ||
+      (await readHeldTurn(scope, hold.turnId))?.materialReviewRequired
+    ) {
       kept.push(hold);
       continue;
     }
@@ -767,6 +1021,33 @@ export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [
   lateStarts,
 ];
 
+/** Each card with when its customer last wrote or rang in, read once for the whole queue. */
+async function withLastHeard(scope: BusinessScope, items: ExceptionItem[]): Promise<ExceptionItem[]> {
+  const asked = [...new Set(items.flatMap((item) => item.customerPartyId ?? []))];
+  if (!asked.length) return items;
+  const { conversations, turns } = schema;
+  const rows = await scope.tx
+    .select({ partyId: conversations.partyId, at: max(turns.occurredAt) })
+    .from(turns)
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.direction, 'inbound'),
+        inArray(conversations.partyId, asked),
+      ),
+    )
+    .groupBy(conversations.partyId);
+  const heard = new Map(rows.map((row) => [row.partyId, row.at]));
+  return items.map((item) => {
+    const at = item.customerPartyId ? heard.get(item.customerPartyId) : undefined;
+    return at ? { ...item, customerHeardAt: at.toISOString() } : item;
+  });
+}
+
 /**
  * The exceptions queue, ranked by how much is at stake, then by how long it has waited. Two items
  * equal on both keep a stable order, by id. `extras` are read after the table and ranked with it.
@@ -781,7 +1062,7 @@ export async function exceptionsQueue(
     items.push(...(await source(scope, now)));
   items.sort((a, b) => b.urgency - a.urgency || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
   return {
-    items,
+    items: await withLastHeard(scope, items),
     refundLimitPence: await readRefundLimit(scope),
     leads: await speedToLead(scope, now),
     runningFine: await runningFine(
@@ -805,6 +1086,8 @@ export async function withReceiptPhotos(
 ): Promise<ExceptionsView> {
   const ids = view.items.flatMap((item) => {
     if (item.kind === 'held' && item.callTask) return item.callTask.media.map((media) => media.documentId);
+    if (item.kind === 'found_work')
+      return [...item.photos, ...(item.video ? [item.video] : [])].map((file) => file.documentId);
     if (item.kind !== 'receipt_to_check' || !item.id.startsWith(RECEIPT_PREFIX)) return [];
     const id = item.id.slice(RECEIPT_PREFIX.length);
     return isUuid(id) ? [id] : [];
@@ -838,6 +1121,18 @@ export async function withReceiptPhotos(
             ),
           },
         };
+      if (item.kind === 'found_work') {
+        const signedFile = async ({ documentId }: { documentId: string }) => {
+          const document = keys.get(documentId);
+          const signed = document ? await signDocumentRead(store, document) : null;
+          return { documentId, url: signed ? absoluteObjectUrl(requestUrl, signed) : null };
+        };
+        return {
+          ...item,
+          photos: await Promise.all(item.photos.map(signedFile)),
+          video: item.video ? await signedFile(item.video) : null,
+        };
+      }
       if (item.kind !== 'receipt_to_check') return item;
       const id = item.id.startsWith(RECEIPT_PREFIX) ? item.id.slice(RECEIPT_PREFIX.length) : '';
       const document = isUuid(id) ? keys.get(id) : undefined;
@@ -894,6 +1189,22 @@ export async function deskJobs(scope: BusinessScope, principal: Principal): Prom
         [...records.values()].map((record) => record.customerPartyId),
       )
     : new Map<string, string>();
+  const customerIds = [...new Set([...records.values()].map((record) => record.customerPartyId))];
+  const contacts = await scope.tx
+    .select({ partyId: schema.conversations.partyId, at: max(schema.turns.occurredAt) })
+    .from(schema.turns)
+    .innerJoin(
+      schema.conversations,
+      and(
+        eq(schema.conversations.businessId, schema.turns.businessId),
+        eq(schema.conversations.id, schema.turns.conversationId),
+      ),
+    )
+    .where(
+      and(eq(schema.turns.businessId, scope.businessId), inArray(schema.conversations.partyId, customerIds)),
+    )
+    .groupBy(schema.conversations.partyId);
+  const contactOf = new Map(contacts.map((row) => [row.partyId, row.at]));
   const openJobs = [...records.values()].filter((record) => record.open);
   const eyes = await keepAnEyeOf(
     scope,
@@ -909,6 +1220,7 @@ export async function deskJobs(scope: BusinessScope, principal: Principal): Prom
       const record = records.get(jobId);
       const customerPhone = record && phones.get(record.customerPartyId);
       const keepAnEye = eyes.get(jobId);
+      const lastContactAt = record && contactOf.get(record.customerPartyId);
       return record
         ? [
             {
@@ -918,6 +1230,7 @@ export async function deskJobs(scope: BusinessScope, principal: Principal): Prom
               leadName: leadOf.get(jobId) ?? null,
               ...(customerPhone ? { customerPhone } : {}),
               ...(keepAnEye ? { keepAnEye } : {}),
+              ...(lastContactAt ? { lastContactAt: lastContactAt.toISOString() } : {}),
             },
           ]
         : [];
@@ -937,7 +1250,7 @@ export async function deskErasurePerson(scope: BusinessScope, identifier: string
   const [total] = await scope.tx
     .select({ value: count() })
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, match.partyId)));
+    .where(and(eq(jobs.businessId, scope.businessId), jobInvolves(match.partyId)));
   const contacts = await addressesOfParty(scope, match.partyId);
   return {
     person: {

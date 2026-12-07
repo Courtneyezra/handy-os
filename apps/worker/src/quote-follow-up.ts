@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, notInArray } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, notInArray } from 'drizzle-orm';
 import { putsOff } from '@handy-os/agents';
 import {
   conversationOf,
@@ -34,7 +34,9 @@ import {
   customerWroteAfter,
   dayThreeFollowUpDue,
   findQuoteLinkForJob,
+  loadQuoteVersion,
   firstFollowUpDue,
+  followUpOffersCall,
   FOLLOW_UP_DEFERRAL_MS,
   FOLLOW_UP_LATE_LIMIT_MS,
   FOLLOW_UP_WINDOW_MARGIN_MS,
@@ -48,7 +50,7 @@ import {
   quoteReachOf,
   RECENT_MESSAGE_FROM_US_MS,
   RECENT_PAGE_STEP_MS,
-  revisableVersion,
+  waitingRevision,
   secondFollowUpDue,
 } from '@handy-os/quoting';
 import { ukDay, ukInstant, ukParts } from '@handy-os/scheduling';
@@ -65,7 +67,7 @@ export interface QuoteFollowUpDeps {
 /** What a follow-up that may go now is sent with. */
 interface Due {
   partyId: string;
-  channel: 'whatsapp' | 'email';
+  channel: 'whatsapp' | 'sms' | 'email';
   line: QuoteFollowUpLine;
   message: Pick<OutboundMessage, 'body' | 'subject' | 'template'> & { preparedThrough: PreparedThrough };
 }
@@ -81,10 +83,11 @@ const sendKey = ({ versionId, step, anchorTurnId }: QueueWork<'quote.follow_up'>
 
 /**
  * One follow-up to a customer who has a quote link and has not booked: fixed words, no model, and
- * every check made as the job runs. It queues itself again when its time has moved, and sends
- * nothing once the customer has written, booked or said stop, a person holds the thread, the quote
- * no longer stands or waits to be revised, or WhatsApp has refused the number it would go to. Proved
- * by ./quote-follow-up.test.ts.
+ * every check made as the job runs. It goes on the channel the message it is timed from went on. It
+ * queues itself again when its time has moved, and sends nothing once the customer has written,
+ * booked or said stop, a person holds the thread, the quote no longer stands or waits to be revised,
+ * WhatsApp has refused the number it would go to, or the customer has had a follow-up that UK day.
+ * Proved by ./quote-follow-up.test.ts.
  */
 export async function sendQuoteFollowUp(
   db: Database,
@@ -174,6 +177,28 @@ async function latestFromCustomer(scope: BusinessScope, conversationId: string):
   return rows.slice(from, until < 0 ? undefined : until).map((row) => row.body);
 }
 
+/** Whether any quote follow-up, for any of their quotes, has gone to the customer on `now`'s UK day. */
+async function followedUpToday(scope: BusinessScope, partyId: string, now: Date): Promise<boolean> {
+  const [sent] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote.followed_up'),
+        eq(conversations.partyId, partyId),
+        gte(turns.occurredAt, ukInstant(ukDay(now), '00:00')),
+      ),
+    )
+    .limit(1);
+  return !!sent;
+}
+
 /**
  * Whether the follow-up may go now. Null when it may not: it is then either queued for its new time
  * or left unsent for good.
@@ -207,9 +232,10 @@ async function followUpDue(
       ),
     )
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
-  if (!anchor || (anchor.channel !== 'whatsapp' && anchor.channel !== 'email')) return null;
+  if (!anchor || (anchor.channel !== 'whatsapp' && anchor.channel !== 'sms' && anchor.channel !== 'email'))
+    return null;
   const { partyId, channel } = anchor;
-  // The gate moves an answer WhatsApp refused to email, and the reminder is a WhatsApp template.
+  // The reminder is a WhatsApp marketing template: a text or an email has no approved words for it.
   if (step === 'day_three' && channel !== 'whatsapp') return null;
   if (channel === 'whatsapp') {
     const phone = (await addressesOfParty(scope, partyId)).find((a) => a.kind === 'phone_e164');
@@ -231,8 +257,8 @@ async function followUpDue(
   // The day-3 words promise no price, so a lapsed hold does not stop them: the link offers a refresh.
   const stands = quote.standing === 'open' || (step === 'day_three' && quote.standing === 'expired');
   if (!stands || quote.versionId !== versionId) return null;
-  // The quote on the link can still be booked, but a change they asked for waits for the handyman.
-  if ((await revisableVersion(scope, jobId))?.revisionId) return null;
+  // The quote on the link can still be booked, but a change they asked for waits for a person.
+  if (await waitingRevision(scope, jobId)) return null;
   const page = await quotePageStepsOf(scope, versionId);
   if (page.names.has('paid')) return null;
 
@@ -303,6 +329,9 @@ async function followUpDue(
     const open = nextSociable(now);
     if (open.getTime() !== now.getTime()) return again(open, !!payload.deferred, open.toISOString());
   }
+  // The captain found some follow-ups repetitive and annoying (6 Dec 2026), so no customer has two on
+  // one day: the later one is dropped, not moved.
+  if (await followedUpToday(scope, partyId, now)) return null;
 
   const [fromUs] = await scope.tx
     .select({ id: turns.id })
@@ -349,7 +378,21 @@ async function followUpDue(
     if (!(await resolveApprovedTemplate(scope, template, partyId))) return null;
     return { partyId, channel, line: 'day_three', message: { body: '', template, preparedThrough } };
   }
-  const line = step === 'first' ? await firstLineOf(scope, versionId) : 'second';
+  let line: QuoteFollowUpLine = step === 'first' ? await firstLineOf(scope, versionId) : 'second';
+  // The customer has opened the quote and not booked: from the call threshold, one who has not
+  // spoken to us is offered a call, once, in place of the plain offer of help.
+  if (step === 'first' && line !== 'unopened') {
+    const version = await loadQuoteVersion(scope, versionId);
+    if (
+      version &&
+      (await followUpOffersCall(scope, {
+        partyId,
+        totalPence: version.totalPence,
+        declinedCall: cases.some((file) => file.callOffer?.state === 'declined'),
+      }))
+    )
+      line = 'call';
+  }
   return {
     partyId,
     channel,
@@ -359,6 +402,7 @@ async function followUpDue(
         firstName,
         link: address,
         morning: ukParts(now).hour < 12,
+        byText: channel === 'sms',
       }),
       ...(channel === 'email' ? { subject: 'Your quote' } : {}),
       preparedThrough,

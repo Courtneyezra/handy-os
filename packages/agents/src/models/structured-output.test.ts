@@ -20,6 +20,7 @@ import { specialistOutputSchema, kbPickSchema } from '../scoping-specialist';
 import { intakeOutputSchema } from '../quoting-specialist';
 import { composerOutputSchema } from '../composer';
 import { callReadingSchema } from '../call-reading';
+import { callSummarySchema } from '../call-summary';
 import { categoryPickSchema, extractionSchema } from '../turn/extract';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { AnthropicModelClient } from './layer';
@@ -48,6 +49,7 @@ const outputs: Record<string, z.ZodType> = {
   scoping: specialistOutputSchema,
   knowledge: kbPickSchema,
   intake: intakeOutputSchema,
+  callSummary: callSummarySchema,
   composer: composerOutputSchema,
   call: callReadingSchema,
   price: PriceLinesAnswer,

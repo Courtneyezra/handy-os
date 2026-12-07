@@ -1,6 +1,7 @@
 /**
- * The handyman's day as his bars draw it: a fixed window from 8am to 6pm on the UK wall clock, split
- * at 12:00. Times are minutes from midnight.
+ * The handyman's day as his bars draw it: a window from 8am to 6pm on the UK wall clock, split at
+ * 12:00, which a bar that shows evenings stretches to where the evening ends. Times are minutes from
+ * midnight.
  */
 export const DAY_START = 8 * 60;
 export const DAY_END = 18 * 60;
@@ -24,15 +25,15 @@ export function ukMinute(at: Date | string): number {
 export const minuteOf = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 /** Where a minute sits along the bar, as a percentage, clamped to the window. */
-export function along(minute: number): number {
-  const clamped = Math.min(DAY_END, Math.max(DAY_START, minute));
-  return ((clamped - DAY_START) / (DAY_END - DAY_START)) * 100;
+export function along(minute: number, dayEnd = DAY_END): number {
+  const clamped = Math.min(dayEnd, Math.max(DAY_START, minute));
+  return ((clamped - DAY_START) / (dayEnd - DAY_START)) * 100;
 }
 
 /** A stretch of the bar as inline CSS: from `start` to `end`. */
-export const spanStyle = (start: number, end: number) => ({
-  left: `${along(start)}%`,
-  right: `${100 - along(end)}%`,
+export const spanStyle = (start: number, end: number, dayEnd = DAY_END) => ({
+  left: `${along(start, dayEnd)}%`,
+  right: `${100 - along(end, dayEnd)}%`,
 });
 
 /** A minute as he says it: "8am", "3:30pm", "12pm". */

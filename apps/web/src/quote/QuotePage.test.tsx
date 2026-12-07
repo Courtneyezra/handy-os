@@ -15,7 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { QuoteApp, quoteTokenOf } from './QuoteApp';
@@ -249,6 +249,69 @@ describe('the address', () => {
     expect(quoteTokenOf('/quote/')).toBeNull();
     expect(quoteTokenOf('/quote/abc/extra')).toBeNull();
     expect(quoteTokenOf('/work')).toBeNull();
+  });
+});
+
+/** As long as the quote agent may write one, nearly: three paragraphs. */
+const LONG_PARAGRAPHS = [
+  'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.',
+  'For the tap we turn the water off under the sink, change the worn cartridge and check for drips. The shelves go up level, fixed with plugs that suit your wall, once we have checked for pipes and cables.',
+  'The back door is eased where it catches, then opened and closed until it shuts cleanly. We lay a dust sheet where we work and clear away afterwards. If we find anything else, we tell you first, and nothing extra starts without your yes.',
+];
+const SHORT = 'The dripping tap, three shelves and the sticking back door.';
+
+/**
+ * jsdom lays nothing out. These are the heights a 390px-wide browser gave the hero's paragraphs, and
+ * the three lines it allows them. The real layout is the iPhone journey's.
+ */
+const HEIGHTS = new Map([
+  [LONG_PARAGRAPHS[0]!, 98],
+  [LONG_PARAGRAPHS[1]!, 146],
+  [LONG_PARAGRAPHS[2]!, 171],
+  [SHORT, 49],
+]);
+const THREE_LINES = 73;
+
+// HAO-391, the approved plan's piece 1: the hero cuts a long "What we will do" short.
+describe('a long explanation in the hero', () => {
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.dataset.testid === 'explanation-allowance') return THREE_LINES;
+        return HEIGHTS.get(this.textContent ?? '') ?? 0;
+      },
+    });
+  });
+  afterEach(() => {
+    delete (HTMLElement.prototype as { offsetHeight?: number }).offsetHeight;
+  });
+
+  const explained = async (explanation: string) => {
+    renderQuote([view({ quote: { ...OPEN.quote!, explanation } })]);
+    return screen.findByRole('region', { name: 'What we will do' });
+  };
+
+  it('offers Read more, which opens every word in place and closes again', async () => {
+    const user = userEvent.setup();
+    const region = await explained(LONG_PARAGRAPHS.join('\n\n'));
+    const more = within(region).getByRole('button', { name: 'Read more' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    await user.click(more);
+    const less = within(region).getByRole('button', { name: 'Read less' });
+    expect(less).toHaveAttribute('aria-expanded', 'true');
+    for (const paragraph of LONG_PARAGRAPHS) expect(within(region).getByText(paragraph)).toBeVisible();
+    await user.click(less);
+    expect(within(region).getByRole('button', { name: 'Read more' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it('offers nothing to open when the words fit', async () => {
+    const region = await explained(SHORT);
+    expect(region).toHaveTextContent(SHORT);
+    expect(within(region).queryByRole('button')).not.toBeInTheDocument();
   });
 });
 
@@ -553,6 +616,8 @@ describe('the customer’s quote', () => {
         extraWorkId: EXTRA_ID,
         title: 'Board over the hole',
         pricePence: 12_000,
+        videoUrl: null,
+        changes: [{ change: 'added', title: 'Board over the hole', pricePence: 12_000 }],
         otherWorkChanged: true,
         lines: [
           {
@@ -583,12 +648,91 @@ describe('the customer’s quote', () => {
     expect(extra).toHaveTextContent('Extra work: Board over the hole, £120');
     expect(extra).toHaveTextContent('The time for the other work has been updated too.');
     expect(extra).toHaveTextContent('New job total £400');
-    expect(extra).toHaveTextContent('New · Board over the hole');
+    // Drawn as the quote they were sent: the captain, "the ui doesnt seem to match or tie in with the
+    // quote they are sent".
+    const added = within(extra).getByText('Board over the hole', { exact: true }).closest('li')!;
+    expect(added).toHaveTextContent('New');
+    expect(added).toHaveTextContent('Labour £120 · Materials £0');
     expect(extra).toHaveTextContent('Your £69 deposit stands');
     expect(extra).toHaveTextContent('becomes £331');
     await user.click(screen.getByRole('button', { name: 'Yes, do the extra · £400 in all' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Extra work' })).not.toBeInTheDocument());
     expect(harness.answers).toEqual([`accept:${EXTRA_ID}`]);
+  });
+
+  // The captain: "We need to ascertain not only if addional work is found but agreed work is to change
+  // or remove", with the video kept "for records sake and customer to be transparent".
+  it('shows a change to agreed work with its video, and the record of one already answered', async () => {
+    renderQuote([
+      view({
+        state: 'accepted',
+        dates: [],
+        checkout: null,
+        handymanName: 'Sam',
+        booking: { days: ['2026-10-07'], slot: 'am', paidPence: 6900, balancePence: 13500, invoiceUrl: null },
+        extraWork: {
+          extraWorkId: EXTRA_ID,
+          title: 'Replace the kitchen tap, and taking off Put up three shelves',
+          pricePence: -2_500,
+          videoUrl: 'https://api.example.invalid/video-1',
+          changes: [
+            {
+              change: 'changed',
+              title: 'Replace the kitchen tap',
+              was: 'Fix the dripping tap',
+              pricePence: 8_600,
+            },
+            { change: 'removed', title: 'Put up three shelves', pricePence: -11_100 },
+          ],
+          otherWorkChanged: false,
+          lines: [
+            {
+              key: 'replace_the_kitchen_tap',
+              answer: null,
+              description: 'Replace the kitchen tap',
+              pricePence: 17_900,
+              includesMaterials: false,
+              notIncluded: [],
+            },
+          ],
+          totalPence: 17_900,
+          later: null,
+          noDay: false,
+        },
+        extraWorkRecord: [
+          {
+            extraWorkId: '00000000-0000-4000-8000-000000000002',
+            outcome: 'declined',
+            at: '2026-10-07T09:30:00.000Z',
+            title: 'Board over the hole',
+            pricePence: 12_000,
+            changes: [{ change: 'added', title: 'Board over the hole', pricePence: 12_000 }],
+            videoUrl: 'https://api.example.invalid/video-0',
+          },
+        ],
+      }),
+    ]);
+    const extra = await screen.findByRole('region', { name: 'Extra work' });
+    expect(within(extra).getByRole('heading', { name: 'Sam suggests a change to the work' })).toBeVisible();
+    expect(extra).toHaveTextContent('less £25');
+    const changes = within(extra).getByRole('list', { name: 'What changes' });
+    expect(changes).toHaveTextContent(
+      'Changed · Replace the kitchen tap, instead of Fix the dripping tap+£86',
+    );
+    expect(changes).toHaveTextContent('Taken off · Put up three shelves−£111');
+    expect(within(extra).getByLabelText('Sam’s video of the work')).toHaveAttribute(
+      'src',
+      'https://api.example.invalid/video-1',
+    );
+    expect(within(extra).getByRole('button', { name: 'Yes, make the change · £179 in all' })).toBeEnabled();
+    expect(within(extra).getByRole('button', { name: 'No, keep the work as agreed' })).toBeEnabled();
+    const record = screen.getByRole('region', { name: 'Changes to your job' });
+    expect(record).toHaveTextContent('You said no on 7 Oct 2026');
+    expect(record).toHaveTextContent('Added · Board over the hole+£120');
+    expect(within(record).getByLabelText('Video of Board over the hole')).toHaveAttribute(
+      'src',
+      'https://api.example.invalid/video-0',
+    );
   });
 
   it('says extra work that cannot be accepted online will be taken up by Handy', async () => {
@@ -602,6 +746,8 @@ describe('the customer’s quote', () => {
         extraWorkId: EXTRA_ID,
         title: 'Tighten the hinge',
         pricePence: 1_000,
+        videoUrl: null,
+        changes: [{ change: 'added', title: 'Tighten the hinge', pricePence: 1_000 }],
         otherWorkChanged: true,
         lines: [
           {
@@ -657,6 +803,8 @@ describe('the customer’s quote', () => {
             extraWorkId: EXTRA_ID,
             title: 'Board over the hole',
             pricePence: 12_000,
+            videoUrl: null,
+            changes: [{ change: 'added', title: 'Board over the hole', pricePence: 12_000 }],
             otherWorkChanged: false,
             lines: [
               {
@@ -711,6 +859,8 @@ describe('the customer’s quote', () => {
           extraWorkId: EXTRA_ID,
           title: 'Board over the hole',
           pricePence: 12_000,
+          videoUrl: null,
+          changes: [{ change: 'added', title: 'Board over the hole', pricePence: 12_000 }],
           otherWorkChanged: false,
           lines: [
             {
@@ -968,9 +1118,11 @@ describe('the customer’s quote', () => {
 
     renderQuote([view({ trust: { insurance } })]);
     const details = await screen.findByRole('region', { name: 'Insurance details' });
-    expect(details).toHaveTextContent('Example Mutual');
     expect(details).toHaveTextContent('1 Jan 2026 to 31 Dec 2026');
-    expect(details).toHaveTextContent('Public liability: £2,000,000');
+    // HAO-391: the policy sits under the insured card, whose words name the cover and insurer.
+    expect(details.closest('li')).toHaveTextContent(
+      'Insured.Public liability: £2,000,000, underwritten by Example Mutual.',
+    );
   });
 
   it('says the guarantee and the cover in the same words wherever they appear', async () => {
@@ -984,15 +1136,16 @@ describe('the customer’s quote', () => {
       },
     };
     renderQuote([view({ trust })]);
-    const details = await screen.findByRole('region', { name: 'Insurance details' });
-    expect(details).toHaveTextContent('£2M public liability, underwritten by AXA');
-    expect(screen.getByText('You’re covered').parentElement).toHaveTextContent(
-      '£2M public liability, underwritten by AXA.',
+    const guarantee = await screen.findByRole('region', { name: 'The Handy Guarantee' });
+    expect(guarantee).toHaveTextContent('£2M public liability, underwritten by AXA.');
+    expect(within(guarantee).getByRole('region', { name: 'Insurance details' })).toHaveTextContent(
+      'Policy period: 1 Jan 2026 to 31 Dec 2026Public liability: £2,000,000',
     );
-    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent(
-      '£2M public liability · underwritten by AXA',
-    );
-    expect(screen.getAllByText('12-month workmanship guarantee').length).toBeGreaterThanOrEqual(2);
+    const price = screen.getByRole('region', { name: 'Your price' });
+    expect(price).toHaveTextContent('£2M public liability · underwritten by AXA');
+    // HAO-391: one name for the guarantee, wherever the page names it.
+    expect(price).toHaveTextContent('Handy Guarantee');
+    expect(document.body.textContent).not.toMatch(/Fix-it-free|12-month guarantee/);
     expect(document.body.textContent).not.toMatch(/30[- ]day/i);
   });
 

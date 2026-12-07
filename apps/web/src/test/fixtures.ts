@@ -223,6 +223,13 @@ function emptyWeek(from: string, to: string): FounderWeek {
     funnel: FOUNDER_FUNNEL_STEPS.map((label) => ({ label, count: 0, jobs: [] })),
     largestDrop: null,
     channels: [],
+    flexible: { booked: { count: 0, jobs: [] }, picked: { count: 0, jobs: [] } },
+    ring: {
+      linePence: 100_000,
+      rung: { quotes: 0, paid: 0 },
+      notRung: { quotes: 0, paid: 0 },
+      rest: { quotes: 0, paid: 0 },
+    },
     handymen: {
       firstTook: emptyRate,
       typicalAnswer: { seconds: null, jobs: [] },
@@ -254,6 +261,8 @@ export function emptyFounderView(): FounderView {
     previousWeek: emptyWeek('2026-09-21', '2026-09-27'),
     month: emptyMonth('2026-09-01', '2026-09-30'),
     previousMonth: emptyMonth('2026-08-01', '2026-08-31'),
+    waitingForHandyman: [],
+    honouredBelowFloor: [],
     founderRefunds: [],
   };
 }
@@ -270,10 +279,12 @@ export function emptyDeskHome(over: Partial<DeskHomeView> = {}): DeskHomeView {
       stuck: 0,
       jobs: [],
     })),
+    pipeline: [],
     numbers: { needsYou: 0, enquiriesToday: 0, weekBookedPercent: null, bookedThisWeekPence: 0 },
     proposals: [],
     judgement: [],
     quietQuotes: [],
+    rings: [],
     done: [],
     team: [],
     unheld: [],
@@ -364,6 +375,7 @@ export const feedPicks = (over: Partial<FeedPicksView> = {}): FeedPicksView => (
   handyPayPence: 14350,
   day: null,
   slot: null,
+  flexible: null,
   yourClaim: null,
   barredUntil: null,
   materials: feedMaterials(),

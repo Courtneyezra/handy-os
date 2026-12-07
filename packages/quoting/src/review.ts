@@ -1,21 +1,21 @@
 /**
- * The check before a big or complex price goes (the founder's ruling 159, `reviewReasons` in
- * @handy-os/domain): what a draft is read for, whether a job's price is waiting, and which jobs
- * carry the keep-an-eye badge. Nothing here writes; the hold, a change and a pass are the price
- * writer's (`approveForPicks`, `reviseHeldPrice`, `releaseHeldPrice`, `passUnheldPrice`).
+ * What makes a price big or complex, or one at a tenant's home (`reviewReasons` in @handy-os/domain):
+ * what a draft is read for, whether a job has a price held for a person, and
+ * which jobs carry the keep-an-eye badge. Nothing here writes; ending a hold, a change and a pass are
+ * the price writer's (`endReviewHold`, `reviseHeldPrice`, `releaseHeldPrice`, `passUnheldPrice`).
  */
 import { QUOTE_REVIEW_REASONS, type KeepAnEyeReason } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { caseFileOfJob, type CaseFile } from '@handy-os/desk';
 import { reviewReasons, type ReviewReason } from '@handy-os/domain';
+import { liveTenanciesOf, repairLandlordStands } from '@handy-os/identity';
 import { SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { instantFastTrackPrice } from './picks';
 import { quoteAsPicked } from './price-writer';
-import { loadReviewLinePence } from './quote-agent-settings';
 import { longestPickMinutes, type QuoteVersionView } from './quotes';
 
-const { caseFiles, jobs, quotes, quoteVersions } = schema;
+const { caseFiles, jobs, properties, quotes, quoteVersions } = schema;
 
 /** What a version keeps of its check, under `pricing.review`. */
 export interface QuoteReview {
@@ -38,19 +38,44 @@ export const awaitsRelease = (version: { status: string; pricing: unknown }): bo
 
 /** What a version is judged on, beside what it carries itself. */
 interface ReviewFacts {
-  pricePence: number;
-  moneyLinePence: number;
   /** The job's scope, whose lines are the separate jobs asked for. */
   jobScope: unknown;
   /** The turns of the job's newest conversation. */
   turns: CaseFile['turns'];
+  /** `atTenantsHome` of the job. */
+  tenantHome?: boolean;
 }
 
-function judge(version: QuoteVersionView, { jobScope, turns, ...price }: ReviewFacts): ReviewReason[] {
+/**
+ * Whether the job's customer rents the place it is at: a home they live in now, or an address not yet
+ * told apart from it (none on the job, or only the home's postcode). On a tenant's repair, whether
+ * the tenant no longer rents the home from the landlord who would pay.
+ */
+async function atTenantsHome(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({
+      customerPartyId: jobs.customerPartyId,
+      tenantPartyId: jobs.tenantPartyId,
+      propertyId: jobs.propertyId,
+      postcode: properties.postcode,
+    })
+    .from(jobs)
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job) return false;
+  if (job.tenantPartyId) return !(await repairLandlordStands(scope, jobId));
+  const tenancies = await liveTenanciesOf(scope, job.customerPartyId);
+  return tenancies.some(
+    (tenancy) =>
+      !job.propertyId || tenancy.propertyId === job.propertyId || tenancy.postcode === job.postcode,
+  );
+}
+
+function judge(version: QuoteVersionView, { jobScope, turns, tenantHome }: ReviewFacts): ReviewReason[] {
   const asked = (jobScope as { lines?: unknown } | null | undefined)?.lines;
   const lines = version.lines.filter((line) => line.status !== 'declined');
   return reviewReasons({
-    ...price,
+    ...(tenantHome ? { tenantHome } : {}),
     lines,
     onSiteMinutes: longestPickMinutes(lines, version.alternatives),
     dayMinutes: SLOT_CAPACITY_MIN.full_day,
@@ -78,45 +103,72 @@ async function picksOf(scope: BusinessScope, version: QuoteVersionView): Promise
   return picks;
 }
 
-/** Every reason any pick of the version gives, each pick judged at the price `priceOf` reads. */
+/** Every reason any pick of the version gives. */
 async function reasonsOfPicks(
   scope: BusinessScope,
   version: QuoteVersionView,
-  facts: Omit<ReviewFacts, 'pricePence'>,
-  priceOf: (pick: QuoteVersionView) => Promise<number>,
+  facts: ReviewFacts,
 ): Promise<ReviewReason[]> {
   const found = new Set<ReviewReason>();
   for (const pick of await picksOf(scope, version))
-    for (const reason of judge(pick, { ...facts, pricePence: await priceOf(pick) })) found.add(reason);
+    for (const reason of judge(pick, facts)) found.add(reason);
   return QUOTE_REVIEW_REASONS.filter((reason) => found.has(reason));
+}
+
+/** The operator set a manual price themselves, so it is never checked: it is bookable at once. */
+const operatorsOwn = (version: QuoteVersionView) =>
+  !!(version.pricing as { manualPreviewKey?: unknown }).manualPreviewKey;
+
+/**
+ * Whether a tenant would be sent this price: `tenant_home` alone, read without the case file and the
+ * re-pricing the other reasons need.
+ */
+export async function tenantWouldPay(scope: BusinessScope, version: QuoteVersionView): Promise<boolean> {
+  return !operatorsOwn(version) && atTenantsHome(scope, version.jobId);
 }
 
 /**
  * Why this version's price is checked before it goes, read from the job as it stands now, whichever
- * either-or option the customer keeps. Never the operator's own manual price: they set it, so it is
- * bookable at once.
+ * either-or option the customer keeps. Never the operator's own manual price.
  */
 export async function quoteReviewReasons(
   scope: BusinessScope,
   version: QuoteVersionView,
 ): Promise<ReviewReason[]> {
-  if ((version.pricing as { manualPreviewKey?: unknown }).manualPreviewKey) return [];
+  if (operatorsOwn(version)) return [];
   const [job] = await scope.tx
     .select({ scope: jobs.scope })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)));
   const conversation = await caseFileOfJob(scope, version.jobId);
   const facts = {
-    moneyLinePence: await loadReviewLinePence(scope),
     jobScope: job?.scope,
     turns: conversation?.file.turns ?? [],
+    tenantHome: await atTenantsHome(scope, version.jobId),
   };
-  return reasonsOfPicks(
-    scope,
-    version,
-    facts,
-    async (pick) => (await instantFastTrackPrice(scope, pick)).totalPence,
-  );
+  return reasonsOfPicks(scope, version, facts);
+}
+
+/**
+ * Why Handy's price for extra work found on site is the operator's to check: every quote's check,
+ * read from the extra's own lines and the handyman's words for it.
+ */
+export async function foundWorkReviewReasons(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  addedLineKeys: readonly string[],
+  words: string,
+): Promise<ReviewReason[]> {
+  const lines = version.lines.filter((line) => addedLineKeys.includes(line.lineKey));
+  return reviewReasons({
+    lines,
+    onSiteMinutes: longestPickMinutes(lines, []),
+    dayMinutes: SLOT_CAPACITY_MIN.full_day,
+    surveyNeeded: (version.pricing as { surveyNeeded?: unknown }).surveyNeeded === true,
+    separateJobs: lines.length,
+    customerWords: [words],
+    tenantHome: await atTenantsHome(scope, version.jobId),
+  });
 }
 
 /** The most the customer would pay booking the price now, whichever either-or option they keep. */
@@ -184,7 +236,6 @@ export async function keepAnEyeOf(
   if (!asked.length) return out;
   // Read for all the jobs together: the desk asks about its whole list at once.
   const jobIds = asked.map((job) => job.jobId);
-  const moneyLinePence = await loadReviewLinePence(scope);
   const scopes = new Map(
     (
       await scope.tx
@@ -233,21 +284,20 @@ export async function keepAnEyeOf(
   );
   for (const { jobId, customerPartyId } of asked) {
     const version = versions.get(jobId);
-    // A held price keeps the verdict it was held on. Any other is judged on its own totals: one that
-    // the booking fees took over the line was held.
+    // A held price keeps the verdict it was held on. Any other is judged as it stands now.
     const priced = version
       ? (reviewOf(version.pricing)?.reasons ??
-        (await reasonsOfPicks(
-          scope,
-          version,
-          { moneyLinePence, jobScope: scopes.get(jobId), turns: turnsOf.get(jobId) ?? [] },
-          async (pick) => pick.totalPence,
-        )))
+        (await reasonsOfPicks(scope, version, {
+          jobScope: scopes.get(jobId),
+          turns: turnsOf.get(jobId) ?? [],
+        })))
       : [];
     const reasons: KeepAnEyeReason[] = [];
     if (priced.includes('over_money_line')) reasons.push('big');
-    if (priced.some((reason) => reason !== 'over_money_line')) reasons.push('complex');
-    if (commercialPlaces.has(jobId) || companies.has(customerPartyId)) reasons.push('commercial');
+    if (priced.some((reason) => !['over_money_line', 'tenant_home', 'restarted'].includes(reason)))
+      reasons.push('complex');
+    if (commercialPlaces.has(jobId) || companies.has(customerPartyId) || priced.includes('tenant_home'))
+      reasons.push('commercial');
     if (reasons.length) out.set(jobId, reasons);
   }
   return out;

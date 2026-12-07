@@ -6,7 +6,7 @@
  * and `set_by` on a typed day, so a day is offered only once a named person has said it is right.
  *
  * Every write goes through `@handy-os/scheduling` (`setStandingDay`, `setTypedDay`,
- * `clearTypedDay`), each a row change and its event; the reads are the resolver's.
+ * `setTypedEvening`, `clearTypedDay`), each a row change and its event; the reads are the resolver's.
  */
 import {
   isUuid,
@@ -19,6 +19,7 @@ import {
 } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseDateClash } from '@handy-os/desk';
+import { daytimeHours } from '@handy-os/domain';
 import { can, loadPrincipal, type Principal } from '@handy-os/identity';
 import {
   addDays,
@@ -30,6 +31,7 @@ import {
   resolveDay,
   setStandingDay,
   setTypedDay,
+  setTypedEvening,
   standingWeek,
   vouchedWeek,
   ukDay,
@@ -37,13 +39,24 @@ import {
   weekdayOf,
   workOnClosingDays,
   heldExtraVisits,
+  diaryHomeVisits,
+  homeVisitsOnClosingDays,
   type WorkOnClosingDay,
 } from '@handy-os/scheduling';
 import { and, asc, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm';
-import { loadJobs } from './views/jobs';
+import { areaOf, loadJobs } from './views/jobs';
 
-const { availabilityExceptions, availabilityPatterns, bookings, jobClaims, jobs, objectives, parties } =
-  schema;
+const {
+  availabilityExceptions,
+  availabilityPatterns,
+  bookings,
+  homeVisits,
+  jobClaims,
+  jobs,
+  objectives,
+  parties,
+  properties,
+} = schema;
 
 /** How many days ahead the diary is shown: the fortnight a customer is most often offered. */
 export const DIARY_DAYS_SHOWN = 14;
@@ -51,7 +64,7 @@ export const DIARY_DAYS_SHOWN = 14;
 /** Why a diary change was refused, as the route words it. */
 export class AvailabilityRefused extends Error {
   constructor(
-    readonly code: 'not_found' | 'invalid' | 'past_day',
+    readonly code: 'not_found' | 'invalid' | 'past_day' | 'home_visit',
     message: string,
   ) {
     super(message);
@@ -75,18 +88,21 @@ async function diaryOwner(scope: BusinessScope, principal: Principal, partyId: s
   return party ? { partyId, name: party.name } : null;
 }
 
+type Unclaimed = { status: 'to_claim' | 'awaiting_payment'; movable?: true };
+
 /**
  * The jobs among these that a customer has bought for whoever claims them and nobody has claimed:
  * paid and waiting (`to_claim`), or still being paid for. A hold under one is in a diary only to keep
- * the customer's day.
+ * the customer's day. A paid flexible one is `movable`: she was told no day, so its holder may shut
+ * the time and the hold moves.
  */
 async function unclaimedJobs(
   scope: BusinessScope,
   jobIds: readonly string[],
-): Promise<Map<string, 'to_claim' | 'awaiting_payment'>> {
+): Promise<Map<string, Unclaimed>> {
   if (!jobIds.length) return new Map();
   const claims = await scope.tx
-    .select({ jobId: jobClaims.jobId, status: jobClaims.status })
+    .select({ jobId: jobClaims.jobId, status: jobClaims.status, flexThrough: jobClaims.flexThrough })
     .from(jobClaims)
     .where(
       and(
@@ -96,7 +112,12 @@ async function unclaimedJobs(
       ),
     );
   return new Map(
-    claims.map((claim) => [claim.jobId, claim.status === 'open' ? 'to_claim' : 'awaiting_payment']),
+    claims.map((claim) => [
+      claim.jobId,
+      claim.status !== 'open'
+        ? { status: 'awaiting_payment' }
+        : { status: 'to_claim', ...(claim.flexThrough ? { movable: true } : {}) },
+    ]),
   );
 }
 
@@ -164,7 +185,9 @@ async function viewOf(
     { contractorPartyId: owner.partyId, from: today, days: DIARY_DAYS_SHOWN },
     now,
   );
-  const booked = await bookedDays(scope, owner.partyId, today, week, diary, now);
+  const halves = halvesOf(week, diary);
+  const booked = await bookedDays(scope, owner.partyId, today, halves, now);
+  const visits = await visitDays(scope, owner.partyId, today, halves);
   return {
     partyId: owner.partyId,
     name: owner.name,
@@ -172,6 +195,7 @@ async function viewOf(
     week: week.map((row) => ({
       dayOfWeek: row.dayOfWeek,
       isActive: row.isActive,
+      evening: row.evening,
       startTime: row.startTime,
       endTime: row.endTime,
       vouchedBy: row.confirmedBy ? (names.get(row.confirmedBy) ?? null) : null,
@@ -181,6 +205,7 @@ async function viewOf(
     typedDays: typed.map((row) => ({
       day: row.day,
       isAvailable: row.isAvailable,
+      evening: row.evening,
       startTime: row.startTime,
       endTime: row.endTime,
       setBy: names.get(row.setBy) ?? 'Handy',
@@ -194,14 +219,100 @@ async function viewOf(
       endTime: day.window?.endTime ?? null,
       morningMinutes: day.freeMinutes.am,
       afternoonMinutes: day.freeMinutes.pm,
+      eveningMinutes: day.eveningMinutes,
     })),
     bookings: booked,
+    homeVisits: visits,
   };
 }
 
 const clockOf = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+/** The days the diary lists work on: from this week's Monday through the fortnight shown. */
+function daysShown(today: string): { monday: string; last: string } {
+  const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
+  return { monday, last: addDays(monday, DIARY_DAYS_SHOWN - 1) };
+}
+
+/**
+ * His hours on a day: as the resolver opens it, else his standing weekday, else none, which the
+ * scheduler reads as the standard morning and afternoon. The same halves place a visit whose
+ * booking has no start of its own, as his day's route does.
+ */
+const halvesOf =
+  (
+    week: ReadonlyArray<{
+      dayOfWeek: number;
+      isActive: boolean;
+      evening: boolean;
+      startTime: string;
+      endTime: string;
+    }>,
+    diary: ReadonlyArray<{ day: string; window?: { startTime: string | null; endTime: string | null } }>,
+  ) =>
+  (day: string) => {
+    const window = diary.find((item) => item.day === day)?.window;
+    if (window?.startTime && window.endTime) return dayHalves(window);
+    const usual = week.find((row) => row.dayOfWeek === weekdayOf(day));
+    const hours = usual?.isActive && usual.startTime < usual.endTime && daytimeHours(usual, usual.evening);
+    return dayHalves(hours || undefined);
+  };
+
+/** His home visits on those days, booked or finished, each at the opening of its half. */
+async function visitDays(
+  scope: BusinessScope,
+  partyId: string,
+  today: string,
+  halvesOn: ReturnType<typeof halvesOf>,
+): Promise<NonNullable<HandymanAvailabilityView['homeVisits']>> {
+  const { monday, last } = daysShown(today);
+  const held = (await diaryHomeVisits(scope, partyId)).filter(
+    (visit) => visit.day >= monday && visit.day <= last,
+  );
+  if (!held.length) return [];
+  const homes = await scope.tx
+    .select({
+      visitId: homeVisits.id,
+      landlordId: homeVisits.landlordId,
+      address: properties.address,
+      postcode: properties.postcode,
+    })
+    .from(homeVisits)
+    .innerJoin(
+      properties,
+      and(eq(properties.businessId, homeVisits.businessId), eq(properties.id, homeVisits.propertyId)),
+    )
+    .where(
+      and(
+        eq(homeVisits.businessId, scope.businessId),
+        inArray(
+          homeVisits.id,
+          held.map((visit) => visit.visitId),
+        ),
+      ),
+    );
+  return held
+    .flatMap((visit) => {
+      const home = homes.find((row) => row.visitId === visit.visitId);
+      if (!home) return [];
+      const halves = halvesOn(visit.day);
+      const opens = halves[visit.slot]?.start ?? (halves.am ?? halves.pm)?.start ?? minuteOf('09:00');
+      const town = (home.address as { town?: string } | null)?.town?.trim() || null;
+      return [
+        {
+          visitId: visit.visitId,
+          landlordId: home.landlordId,
+          area: areaOf({ line1: null, line2: null, town, postcode: home.postcode }),
+          day: visit.day,
+          startTime: clockOf(opens),
+          minutes: visit.minutes,
+        },
+      ];
+    })
+    .sort((a, b) => (a.day + a.startTime).localeCompare(b.day + b.startTime));
+}
+
 /**
  * The Handy work on his days from this week's Monday through the fortnight shown, a row a day. A
  * visit starts where its booking says; a booking older than that starts at the opening of its half.
@@ -211,12 +322,10 @@ async function bookedDays(
   scope: BusinessScope,
   partyId: string,
   today: string,
-  week: ReadonlyArray<{ dayOfWeek: number; isActive: boolean; startTime: string; endTime: string }>,
-  diary: ReadonlyArray<{ day: string; window?: { startTime: string | null; endTime: string | null } }>,
+  halvesOn: ReturnType<typeof halvesOf>,
   now: Date,
 ): Promise<HandymanAvailabilityView['bookings']> {
-  const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
-  const last = addDays(monday, DIARY_DAYS_SHOWN - 1);
+  const { monday, last } = daysShown(today);
   const booked = await scope.tx
     .select({
       jobId: bookings.jobId,
@@ -261,27 +370,12 @@ async function bookedDays(
     scope,
     rows.map((row) => row.jobId),
   );
-  /**
-   * His hours on a day: as the resolver opens it, else his standing weekday, else none, which the
-   * scheduler reads as the standard morning and afternoon. The same halves place a visit whose
-   * booking has no start of its own, as his day's route does.
-   */
-  const halvesOn = (day: string) => {
-    const window = diary.find((item) => item.day === day)?.window;
-    if (window?.startTime && window.endTime) return dayHalves(window);
-    const usual = week.find((row) => row.dayOfWeek === weekdayOf(day));
-    return dayHalves(
-      usual?.isActive && usual.startTime < usual.endTime
-        ? { startTime: usual.startTime, endTime: usual.endTime }
-        : undefined,
-    );
-  };
   const out: HandymanAvailabilityView['bookings'] = [];
   for (const row of rows) {
     const record = records.get(row.jobId);
     if (!record) continue;
-    const status =
-      row.status !== 'held' ? 'confirmed' : unclaimed.get(row.jobId) === 'to_claim' ? 'to_claim' : 'held';
+    const hold = row.status === 'held' ? unclaimed.get(row.jobId) : undefined;
+    const status = row.status !== 'held' ? 'confirmed' : hold?.status === 'to_claim' ? 'to_claim' : 'held';
     let left = row.minutes;
     row.days.forEach((day, index) => {
       const halves = halvesOn(day);
@@ -304,6 +398,7 @@ async function bookedDays(
         startTime: clockOf(Math.min(start, 23 * 60 + 59)),
         minutes,
         status,
+        ...(hold?.movable ? { movable: true as const } : {}),
       });
     });
   }
@@ -345,14 +440,15 @@ async function unclaimedHolds(scope: BusinessScope, partyId: string, today: stri
     held.map((hold) => hold.jobId),
   );
   return held.flatMap((hold) => {
-    const status = unclaimed.get(hold.jobId);
-    return status ? [{ ...hold, status }] : [];
+    const standing = unclaimed.get(hold.jobId);
+    return standing ? [{ ...hold, ...standing }] : [];
   });
 }
 
 /**
- * The holds whose half a typed day's hours close while leaving the day open, which `clashesOf` does
- * not count. Read before the change is written.
+ * The holds whose half a change closes while leaving the day open, which `clashesOf` does not count:
+ * a typed day's new hours, or an evening switched on over hours that ran into it, which moves where
+ * the day is split. Read before the change is written.
  */
 async function halvesClosedUnder(
   scope: BusinessScope,
@@ -365,16 +461,26 @@ async function halvesClosedUnder(
   for (const { bookingId, jobId, days, slot } of holds) {
     const needed = slot === 'full_day' ? HALF_DAYS : [slot];
     for (const day of [...days].sort()) {
-      const typed = change.days?.find((row) => row.day === day && row.isAvailable);
-      if (!typed) continue;
+      const typed = change.days?.find((row) => row.day === day);
+      const usual = change.week?.find(
+        (row) => row.dayOfWeek === weekdayOf(day) && row.isActive && row.evening,
+      );
+      // A day typed off is `clashesOf`'s.
+      if (typed ? typed.isAvailable === false || (!typed.isAvailable && !typed.evening) : !usual) continue;
       const [open] = await capacityOverDays(
         scope,
         { contractorPartyId: partyId, from: day, days: 1, ignoreBookingId: bookingId, soldDays: days },
         now,
       );
-      if (!open?.window) continue;
+      if (!open?.window || (!typed && open.basis !== 'standing_pattern')) continue;
+      const hours = typed?.isAvailable
+        ? { startTime: typed.startTime!, endTime: typed.endTime! }
+        : typed
+          ? open.window
+          : usual!;
+      const kept = daytimeHours(hours, typed ? (typed.evening ?? open.eveningMinutes > 0) : true);
       const was = dayHalves(open.window);
-      const will = dayHalves({ startTime: typed.startTime!, endTime: typed.endTime! });
+      const will = kept ? dayHalves(kept) : { am: null, pm: null };
       if (!needed.some((half) => was[half] && !will[half])) continue;
       closed.push({ bookingId, jobId, day, slot, status: 'held' });
       break;
@@ -387,7 +493,7 @@ async function halvesClosedUnder(
 async function titled(
   scope: BusinessScope,
   work: readonly WorkOnClosingDay[],
-  unclaimed: ReadonlyMap<string, AvailabilityClash['status']>,
+  unclaimed: ReadonlyMap<string, Unclaimed>,
 ): Promise<AvailabilityClash[]> {
   if (!work.length) return [];
   const rows = await scope.tx
@@ -412,7 +518,8 @@ async function titled(
     title: titles.get(item.jobId) ?? 'A job',
     day: item.day,
     slot: item.slot,
-    status: unclaimed.get(item.bookingId) ?? item.status,
+    status: unclaimed.get(item.bookingId)?.status ?? item.status,
+    ...(unclaimed.get(item.bookingId)?.movable ? { movable: true as const } : {}),
   }));
 }
 
@@ -450,12 +557,14 @@ async function clashesOf(
   const typedOff = new Set(typed.filter((row) => !row.isAvailable).map((row) => row.day));
   const typedOn = new Set(typed.filter((row) => row.isAvailable).map((row) => row.day));
   const cleared = new Set(change.clearDays ?? []);
+  // A day that names only its evening leaves the daytime alone, so it shuts and opens nothing here.
+  const daytime = (change.days ?? []).filter((row) => row.isAvailable !== undefined);
   const keepOpen = [
-    ...[...typedOn].filter((day) => !cleared.has(day) && !(change.days ?? []).some((row) => row.day === day)),
-    ...(change.days ?? []).filter((row) => row.isAvailable).map((row) => row.day),
+    ...[...typedOn].filter((day) => !cleared.has(day) && !daytime.some((row) => row.day === day)),
+    ...daytime.filter((row) => row.isAvailable).map((row) => row.day),
   ];
   const days = [
-    ...(change.days ?? []).filter((row) => !row.isAvailable && !typedOff.has(row.day)).map((row) => row.day),
+    ...daytime.filter((row) => !row.isAvailable && !typedOff.has(row.day)).map((row) => row.day),
     ...[...cleared].filter((day) => {
       if (!typedOn.has(day)) return false;
       const weekday = weekdayOf(day);
@@ -471,7 +580,11 @@ async function clashesOf(
   const weekdays = (change.week ?? [])
     .filter((row) => !row.isActive && wasActive.has(row.dayOfWeek))
     .map((row) => row.dayOfWeek);
-  return workOnClosingDays(scope, { contractorPartyId: partyId, from: today, days, weekdays, keepOpen }, now);
+  const shutting = { contractorPartyId: partyId, from: today, days, weekdays, keepOpen };
+  // A home visit has no customer to send a date picker: it is handed back on the visit itself first.
+  if ((await homeVisitsOnClosingDays(scope, shutting)).length)
+    throw new AvailabilityRefused('home_visit', 'a home visit is booked that day: hand it back first');
+  return workOnClosingDays(scope, shutting, now);
 }
 
 /**
@@ -479,9 +592,10 @@ async function clashesOf(
  * The whole change is written or none of it: a day is named once, and typed days are from today on.
  * A change that would shut a day under Handy work is never silent (captain, 25 Oct 2026): unless it
  * says to keep the work or move it, nothing is written and the answer names the work. Moved, its
- * customer is sent the date picker (`booking.day_move`). Whatever the change says, a handyman can
- * neither shut the day of a job nobody has claimed nor close its held half with a typed day's hours:
- * that is Ben's to decide.
+ * customer is sent the date picker (`booking.day_move`). A handyman can neither shut the day of a job
+ * nobody has claimed nor close its held half with a typed day's hours: that is Ben's to decide. A
+ * flexible job's held place is the exception: he may shut it, and it moves under either choice, which
+ * is about his other work there. With no other work, `keep` has nothing to keep and nothing is written.
  */
 export async function changeHandymanAvailability(
   scope: BusinessScope,
@@ -502,7 +616,10 @@ export async function changeHandymanAvailability(
       throw new AvailabilityRefused('invalid', 'a day’s hours must end after they start');
   for (const row of change.days ?? []) {
     const hours = row.startTime !== undefined || row.endTime !== undefined;
-    if (!row.isAvailable && hours) throw new AvailabilityRefused('invalid', 'a day off has no hours');
+    if (row.isAvailable === undefined && (row.evening === undefined || hours))
+      throw new AvailabilityRefused('invalid', 'a day says its daytime, or only its evening');
+    if (row.isAvailable === false && hours)
+      throw new AvailabilityRefused('invalid', 'a day off has no hours');
     if (row.isAvailable && (!row.startTime || !row.endTime || !before(row.startTime, row.endTime)))
       throw new AvailabilityRefused('invalid', 'a working day has its hours, ending after they start');
   }
@@ -514,7 +631,7 @@ export async function changeHandymanAvailability(
   // No hold is given on his diary while it changes, so the work found is all the work there is.
   await lockDiary(scope, partyId);
   const holds = await unclaimedHolds(scope, partyId, today, now);
-  const unclaimed = new Map(holds.map((hold) => [hold.bookingId, hold.status]));
+  const unclaimed = new Map<string, Unclaimed>(holds.map((hold) => [hold.bookingId, hold]));
   const shut = await clashesOf(scope, partyId, change, today, now);
   const decides = can(principal, 'diaries.manage');
   const halved = decides
@@ -528,22 +645,32 @@ export async function changeHandymanAvailability(
       );
   const work = [...shut, ...halved];
   const clashes = await titled(scope, work, unclaimed);
-  const bensToDecide = !decides && work.some((item) => unclaimed.has(item.bookingId));
-  if (bensToDecide || (clashes.length && !change.clashes))
+  const others = work.some((item) => !unclaimed.has(item.bookingId));
+  const notHis =
+    !decides &&
+    work.some((item) => {
+      const hold = unclaimed.get(item.bookingId);
+      return hold && !(hold.movable && (change.clashes === 'move' || (change.clashes === 'keep' && others)));
+    });
+  if (notHis || (clashes.length && !change.clashes))
     return { saved: false, clashes, diary: await viewOf(scope, owner, now) };
 
   const by: Actor = partyActor(principal.partyId);
   for (const row of change.week ?? []) await setStandingDay(scope, { partyId, ...row, by }, now);
   for (const row of change.days ?? []) {
-    const { day, isAvailable, startTime, endTime } = row;
-    await setTypedDay(scope, { partyId, day, isAvailable, startTime, endTime, by }, now);
+    const { day, isAvailable, evening, startTime, endTime } = row;
+    if (isAvailable === undefined) await setTypedEvening(scope, { partyId, day, evening: evening!, by }, now);
+    else await setTypedDay(scope, { partyId, day, isAvailable, evening, startTime, endTime, by }, now);
   }
   for (const day of change.clearDays ?? []) await clearTypedDay(scope, { partyId, day, by }, now);
   // Moving it is the customer's choice of day: she is sent the date picker by itself, and the
   // handyman is told (ruling 252, the founder's decision of 18 Nov 2026). Ben has it only when no link can go.
   // A later extra-work visit has no picker of its own, so a shut one is Ben's to move.
-  if (change.clashes === 'move')
-    for (const item of work)
+  if (change.clashes)
+    // A handyman's `keep` got this far only with every unclaimed hold here one that moves.
+    for (const item of work.filter(
+      (item) => change.clashes === 'move' || (!decides && unclaimed.has(item.bookingId)),
+    ))
       if (item.extraWorkId)
         await raiseDateClash(scope, { jobId: item.jobId, bookingId: item.extraWorkId, by, at: now });
       else

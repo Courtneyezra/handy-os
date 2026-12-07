@@ -3,10 +3,12 @@
  * is the address. Outside the WhatsApp window he can send only the quick messages.
  */
 import type { HandymanPresetId, HandymanThreadView } from '@handy-os/contracts';
+import { callLines } from '@handy-os/domain';
 import { Button, Message, OutlineIcon, RoundButton } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link, useSearch } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { CallLines } from '../ui/CallLines';
 import { ThreadSkeleton } from '../ui/skeleton';
 import { Failed } from '../ui/states';
 import { CallButton } from './CallButton';
@@ -245,12 +247,12 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
   );
 }
 
-/** What was said on a call: "[Handyman]: ..." lines become You / Customer, under a phone icon. */
+/** What was said on a call: his own lines read "You", under a phone icon. */
 function CallNote({ at, transcript, office }: { at: string; transcript: string; office: boolean }) {
-  const lines = transcript
-    .split('\n')
-    .map((line) => /^\[(\w+)\]:\s*(.*)$/.exec(line.trim()))
-    .flatMap((match) => (match && match[2] ? [{ who: match[1]!, said: match[2] }] : []));
+  const lines = callLines(transcript)?.map(({ speaker, said }) => ({
+    speaker: speaker === 'Handyman' ? 'You' : speaker,
+    said,
+  }));
   const time = new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   return (
     <section
@@ -265,15 +267,7 @@ function CallNote({ at, transcript, office }: { at: string; transcript: string; 
           {office ? 'Office took a call' : 'Call'} · {time}
         </span>
       </header>
-      {lines.length ? (
-        lines.map((line, index) => (
-          <p key={index}>
-            <b>{line.who === 'Handyman' ? 'You' : line.who}</b> {line.said}
-          </p>
-        ))
-      ) : (
-        <p>{transcript}</p>
-      )}
+      {lines ? <CallLines lines={lines} /> : <p>{transcript}</p>}
     </section>
   );
 }

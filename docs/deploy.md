@@ -57,7 +57,7 @@ Keep Cloudflare's proxy **off** for this record:
 Two more sets of records go on the same zone, and none of them replaces a record the old app uses. If a name one of them asks for already exists, stop and ask before changing it.
 
 - **Clerk.** The production Clerk instance is created for `my.handyservices.app`. Clerk's dashboard lists the records it needs on its Domains page; add each exactly as shown, **DNS only**: Clerk's own check fails behind a proxy.
-- **Resend.** Resend lists the records for a sending domain when the domain is added (its signing and return-path records), and an MX record if the domain is also to receive mail. Add them as shown, DNS only. An MX record takes over the mail of the name it is put on, so never add one to a name that already receives mail. If the domain production will send from is already verified in the same Resend account, no new record is needed: only a production mailbox address, key and webhook.
+- **Resend.** Resend lists the records for a sending domain when the domain is added (its signing and return-path records), and an MX record if the domain is also to receive mail. Add them as shown, DNS only. An MX record takes over the mail of the name it is put on. `handyservices.app` receives its mail at Resend: its one MX record is Resend's receiving record, so mail to every address at the domain reaches Resend, and the desk keeps only mail for its own mailbox (see [The desk's mailbox](#the-desks-mailbox)).
 
 ## The public website
 
@@ -89,7 +89,7 @@ dashboard, with Cloudflare's proxy on as the approved plan says. Old links sent 
 
 ## Accounts and variables
 
-Create these before the first deploy. Every one is production's own: no key, bucket, database or business id is copied from staging, and none of staging's own variables (its allowlists, its database host, its demo user ids) is set here. Production has no allowlist and answers anyone. Use the direct Neon connection string for `DATABASE_URL`: the hostname must not contain `-pooler`. Migrations, `SET LOCAL ROLE`, and the business scope need that session. Keep `sslmode=require` in the URL. The app opens its own pool of ten connections and does not override TLS.
+Create these before the first deploy. Every one is production's own: no key, bucket, database or business id is copied from staging, and none of staging's own variables (its allowlists, its database host, its demo user ids) is set here. Production has no allowlist and answers anyone. Use the direct Neon connection string for `DATABASE_URL`: the hostname must not contain `-pooler`. Migrations, `SET LOCAL ROLE`, and the business scope need that session. Keep `sslmode=require` in the URL; boot refuses any other mode. The app opens its own pool of ten connections and connects with `sslmode=verify-full`, which is how the database driver already reads `require`: the server's certificate and its host name are both checked, and a future driver upgrade that gives `require` a weaker meaning does not loosen that.
 
 `HANDY_PRODUCTION_HOST_MARKER` is a fragment of that hostname, eight characters or more. A tool built for tests refuses to run when `HANDY_HOST` is `production`, when `NODE_ENV` is `production`, or when the database host contains that fragment.
 
@@ -107,6 +107,7 @@ Create these before the first deploy. Every one is production's own: no key, buc
 | Anthropic (optional)       | An API key for the gateway standby, and for the direct text route on a process that opts out of the gateway.                                                                                                                                                                                                                                                                              | `ANTHROPIC_API_KEY`                                                                                                                             |
 | Gemini (optional)          | Worker credential for the direct [media description route](object-storage.md), used only on a process that opts out of the gateway.                                                                                                                                                                                                                                                       | `GEMINI_API_KEY`                                                                                                                                |
 | Pushover (optional)        | An application at pushover.net and its API token, and each recipient's user key from their own Pushover account. For the office's [call alerts](#call-alerts).                                                                                                                                                                                                                            | `PUSHOVER_APP_TOKEN` (worker); recipients in the setting `call.alert_pushover_keys`                                                             |
+| Google Maps (optional)     | A Google Cloud project with billing on, Places API (New) enabled, and an API key limited to that API. For [address search](#address-search) on the quote page.                                                                                                                                                                                                                            | `GOOGLE_MAPS_API_KEY` (api)                                                                                                                     |
 | Object storage             | A private S3-compatible bucket of production's own (Cloudflare R2 or a Railway bucket, in the EU) that accepts path-style requests (`https://endpoint/bucket/key`), and a key limited to it. The endpoint is `https` with a host. Boot refuses a bucket whose name begins `staging-`.                                                                                                     | `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY` |
 
 Webhook URLs, with the business id in the path:
@@ -166,6 +167,12 @@ then they use the approved `handy_handyman_notice`. With neither, an alert outsi
 refused and nothing is put on Ben's queue: the job is on the Feed, and Ben's own picks alerts come at
 their minutes.
 
+A new tenant's welcome needs the `tenant_welcome_v1` utility template, which Meta approved on
+4 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry no welcome is sent or tried, and each waits for it
+([the comms guide](../packages/comms/README.md#a-landlords-tenants)).
+
 For a handyman's sign-in invitation, configure delivery and the app origin as described in the
 [comms guide](../packages/comms/README.md#a-handymans-sign-in-invitation).
 The link signs him in through Clerk, so the Clerk application must let a person
@@ -198,10 +205,38 @@ sell only the days typed into their diary until they or Ben press **Confirm thes
 working-days panel.
 
 When a handyman taps that they are running late, the worker tells each of that day's customers their
-new arrival time. Once a customer's window has shut it uses the proposed `visit_running_late_v1`
+new arrival time; the tenants of a home visit that day are told by SMS. Once a customer's window has shut it uses the proposed `visit_running_late_v1`
 utility template, configured the same way
 (`{ "visit_running_late_v1": { "id": "<approved HX ContentSid>", "approved": true } }`); until Meta
 approves it the same words go by SMS.
+
+A paid customer with no day, whose WhatsApp window has shut and who has no email, can be sent the
+pick-a-day link from their chat on Ben's desk with the `pick_day_ask_v1` utility template
+(`PICK_DAY_TEMPLATE`), with a **Pick your day** button to the quote link, which Meta approved on
+5 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry the desk says why nothing can be sent and offers no message.
+
+When extra or changed work waits for the customer's answer, they are asked on WhatsApp: inside their
+window as free text naming the change, the new total and the quote link. Once it has shut the ask uses
+the `extra_work_ask_v1` utility template, with a **See the change** button to the same link, which Meta
+approved on 4 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry the longer words go by SMS.
+
+A tenant's repair price goes to the landlord. Outside the landlord's window it uses the
+`landlord_repair_price_v1` utility template (`LANDLORD_PRICE_TEMPLATE`): the tenant's home, the job and
+the days the tenant is in, with a **See the price** button to the landlord's link. Meta approved it on
+5 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry the landlord gets `quote_ready_picks_v3`, naming the home as the job.
+
+A customer who does not answer Ben's call, or whose call now could not be connected, is told outside
+their window by the `ben_missed_you_v3` utility template (`BEN_MISSED_YOU_TEMPLATE`), which asks them
+to reply or send photos and names no time for a call. Meta approved it on 5 Dec 2026. It is
+configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry nothing goes outside the window and Ben gets a held item.
 
 Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
@@ -234,7 +269,7 @@ Customer contact and accepted-offer review behavior are described in the product
 [S9](../README.md#s9--messages-and-calls) and
 [assignment guidance](../README.md#assign-by-hand--not-drawn).
 
-Migrations run once per API deploy, in the API's pre-deploy command, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap runs after them in the same command: it creates the business row when it is absent and leaves it when it is already there. A failure of either stops that deploy and leaves the previous API running. Only the API has a pre-deploy command; the worker and the web service never migrate. Bootstrap creates no person: the first owner and operator are created with the [operator program](#the-operator-program)'s `staff-add`, and until then nobody can sign in.
+Migrations run once per API deploy, in the API's pre-deploy command, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap runs after them in the same command: it creates the business row when it is absent and leaves it when it is already there. A failure of either stops that deploy and leaves the previous API running. Only the API has a pre-deploy command; the worker and the web service never migrate. A new worker waits until the migrations it carries are applied ([A release](#a-release)). Bootstrap creates no person: the first owner and operator are created with the [operator program](#the-operator-program)'s `staff-add`, and until then nobody can sign in.
 
 Stripe's keys are required at boot. The API and worker use the live card adapter for deposits, balances and refunds. For manual contractor payments, see [the money guide](../packages/money/README.md#not-built). See the Stripe card payments section below.
 
@@ -252,9 +287,30 @@ sends nothing to Google, each photo or video goes to Ben's review, and the worke
 `direct_media_terms_not_confirmed`. See the [agents guide](../packages/agents/README.md#model-routes-and-settings)
 for routing, optional standby, per-role model settings and their boot-time compatibility checks.
 
+Every five minutes the worker reads what is left on the OpenRouter account. Below $10, and again below
+$3, it sends a WhatsApp to `desk.waiting_notice.owner_e164` and `call.ben_e164`, then both again each
+morning until the account is topped up. It never goes as a text message. Outside a person's window it
+needs the `credit_alarm_v1` template (`CREDIT_ALARM_TEMPLATE`), which Meta approved as marketing on
+6 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows, and
+production's setting has held it since 6 Dec 2026. Without that entry, only someone who has written on
+WhatsApp in the last day is told. No setting switches it
+off. If neither can be told, or the balance cannot be read, the worker logs an error about
+`credit alarm`. A spend limit on the key itself is not watched.
+
+### The desk's mailbox
+
+`RESEND_FROM_EMAIL` is the desk's mailbox: the desk sends from it, and customers write to it. Production's is `hello@handyservices.app`. It must be on a domain verified in Resend for sending and receiving, with Resend's receiving MX record as that name's lowest-priority MX; mail to a domain whose MX points elsewhere never reaches the desk.
+
+Each conversation can be given its own form of the mailbox, `hello+k3f8q2rm@handyservices.app`: the desk gives it when a customer asks how to email us, and asks a texting customer to email their video there, since a text reaches the business number with no photo or video on it. Mail sent to it from an address nobody holds joins that customer's conversation. Receiving is catch-all on the domain, so these addresses need no setup.
+
+Production and staging share one Resend account, and Resend sends every email the account receives to every webhook subscribed to `email.received`. Give each environment its own mailbox on the receiving domain (`hello@` for production, `staging@` for staging): each answers 200 to mail for the other's mailbox and keeps nothing of it, and staging checks the recipient before its sender allowlist.
+
 `RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history. Retire it with the [operator program](#changing-a-sender)'s `sender-retire`; because bootstrap runs before every API deploy, a changed address fails that deploy until that is done.
 
-Fresh enquiries project their confirmed postcode into a service property before pricing queues an offer. Set the worker's optional `HANDY_POSTCODE_LOCATIONS` to a JSON object keyed by full postcode, with numeric `latitude` and `longitude` values from an operator-maintained local postcode directory. This is postcode placement for matching, not an address lookup: no customer address goes to an external geocoder. Scoping and pricing can proceed on supported job evidence even without placement. A full postcode in the directory is placed at its own point. Any other is placed at the centre of its postcode district, from the district points the system already holds (`POSTCODE_DISTRICT_POINTS`: the Nottingham districts and the Derbyshire ones near them), whether or not the directory is set, so the job is still offered automatically. The property records that its point is the district's (`properties.location_source` is `district`), and the handyman's offer then reads "about N miles away, from the district"; a listed postcode replaces the approximation and is never replaced by one. Only a postcode whose district has no point is left unplaced. With the directory configured, such an in-area postcode raises Ben's `nobody_to_offer` card when the postcode lands on a job; the lookup normalizes postcode casing and spacing. Later matching uses the same card key. With the directory unset, no early placement card is raised; unplaced priced work goes to Ben's unassigned queue instead of guessing an area fit. A directory miss is a placement data gap, not a scoping `no_source` hold. Invalid entries refuse worker startup. Directory or not, the same card is raised when a postcode lands on an open job nobody is eligible for, and when a price is drafted with no approved and insured handyman who covers the job's trades, accreditations and area: that price waits until Ben assigns a handyman from the card.
+Fresh enquiries project their confirmed postcode into a service property before pricing queues an offer. The API places the postcode Ben types for a quote he starts from the desk in the same way. Set the optional `HANDY_POSTCODE_LOCATIONS`, which the worker and the API both read, to a JSON object keyed by full postcode, with numeric `latitude` and `longitude` values from an operator-maintained local postcode directory. This is postcode placement for matching, not an address lookup: no customer address goes to an external geocoder. Scoping and pricing can proceed on supported job evidence even without placement. A full postcode in the directory is placed at its own point. Any other is placed at the centre of its postcode district, from the district points the system already holds (`POSTCODE_DISTRICT_POINTS`: the Nottingham districts and the Derbyshire ones near them), whether or not the directory is set, so the job is still offered automatically. The property records that its point is the district's (`properties.location_source` is `district`), and the handyman's offer then reads "about N miles away, from the district"; a listed postcode replaces the approximation and is never replaced by one. Only a postcode whose district has no point is left unplaced. A job no approved and insured handyman covers by trade, accreditation and area raises no card: its price waits as a draft, the customer is told once, and the unsent-quote sweep sends it when somebody fits. A job with no point is never guessed into an area. A directory miss is a placement data gap, not a scoping `no_source` hold. Invalid entries refuse worker startup.
+
+The worker shows a customer the WhatsApp typing indicator (a Twilio beta) while the desk writes its reply. Set the worker's optional `HANDY_TYPING_INDICATOR` to `off` to stop every call without a code change; unset, it is on.
 
 The property and full-address rules are owned by the desk's [fresh-enquiry projection](../packages/desk/README.md#fresh-enquiry-projection).
 
@@ -298,16 +354,35 @@ Who does each step is in brackets. Nothing customer-facing points at production 
 
 A release is a merge to `main` whose checks pass. `railway.ts` declares each service's GitHub source with `checkSuites`, so Railway builds and deploys all four services from a commit only after every check on it has passed. A merge whose checks fail deploys nothing, and a commit whose checks are still running waits. The four services start together, with no fixed order: the captain chose this over the order the first deploy uses.
 
-Because the order is not fixed, a migration must be safe while the previous version still serves. A worker or a web app can start before the API's pre-deploy command has finished, so it runs against the schema the migration is changing.
+Because the order is not fixed, a migration must be safe while the previous version still serves. A worker or a web app can start before the API's pre-deploy command has finished. The pending migrations run in one transaction that holds every table it locks until it commits, so a migration takes `events` before `event_outbox`, the order the event path and the desk queue's claim take them; `handy_apply_guards()` keeps that order.
+
+**A new worker waits for its migrations.** Before it starts anything that reads the database (the
+queue, the desk, the durable workflows and every clock), the worker compares the migrations its
+build carries with those the database has applied
+([`apps/worker/src/migrated.ts`](../apps/worker/src/migrated.ts)). While one is missing, it answers
+not ready and asks again every second, after logging
+`waiting for migration <tag> before starting the worker` once. Railway keeps the previous worker
+running meanwhile. Without this, a worker that started first queried the columns the release adds
+and failed until the migration landed.
+
+- The new worker starts within a second of the API's pre-deploy command applying the migration,
+  usually under a minute after the worker itself started.
+- If the pre-deploy command fails, the migration never lands: the new worker never answers ready,
+  Railway abandons it after 300 seconds, and the previous worker keeps running beside the previous
+  API.
+- If the API's build is so slow that its pre-deploy command has not finished within those 300
+  seconds, the previous worker keeps running beside the new API. Redeploy the worker then.
+- A database a newer release has migrated has nothing missing for an older build, so a rolled-back
+  worker starts at once.
 
 **The worker ships before the API or with it, never after.** A worker that meets a queue job of a
 kind it does not know marks it dead at its first claim and runs no dead handler, so nobody is told.
 The worker must therefore know every kind the API can write. A release starts both together, which
 meets this. When deploying a new version by hand, deploy the worker first and wait for it to answer
-ready before deploying the API. Only the API's pre-deploy command migrates, so if the new worker
-needs the release's migration, deploy both together instead. The first deploy is API first because
-no worker is running yet. Redeploying the version already running, as
-[changing a sender](#changing-a-sender) does, adds no kind.
+ready before deploying the API. Only the API's pre-deploy command migrates, so if the release
+carries a migration, deploy both together instead: a new worker deployed alone waits for it and
+never answers ready. The first deploy is API first because no worker is running yet. Redeploying the
+version already running, as [changing a sender](#changing-a-sender) does, adds no kind.
 
 Releasing together still leaves a few minutes in which the older worker is claiming and the newer
 API or worker has queued work. The newer worker sweeps every minute for what that loses
@@ -331,7 +406,7 @@ The setting reaches Railway only when it is applied. After a change to a `railwa
 
 ### Readiness and the uptime check
 
-Readiness is `GET /ready` on the API and on the worker. It answers 200 with `{"status":"ready"}` when the database accepts a query and, for the worker, the queue loop has started; otherwise 503. `GET /health` answers 200 without asking the database. The `web` service shows both to the outside, and nothing else of the worker:
+Readiness is `GET /ready` on the API and on the worker. It answers 200 with `{"status":"ready"}` when the database accepts a query and, for the worker, the queue loop has started, which it does only once the database has the migrations its build carries; otherwise 503. `GET /health` answers 200 without asking the database. The `web` service shows both to the outside, and nothing else of the worker:
 
 - `https://my.handyservices.app/ready`: the API's readiness.
 - `https://my.handyservices.app/worker/ready`: the worker's.
@@ -340,7 +415,7 @@ Railway's health check only gates a deploy: a new deployment that does not answe
 
 So set up a check outside Railway, with any uptime service: request both addresses every minute, treat anything but a 200 as down, and alert the captain and Ben by text. Prove it once before real traffic: stop the worker in Railway for a minute and see the alert arrive.
 
-Railway keeps each service's logs; every failure the processes catch is one JSON line on stderr. The telemetry preload reports the service version from `RAILWAY_GIT_COMMIT_SHA`, which Railway sets on a service deployed from the repository.
+Railway keeps each service's logs; every failure the processes catch is one JSON line on stderr. The [error sweep](error-sweep.md) reads those logs and files a fix task for each new error. The telemetry preload reports the service version from `RAILWAY_GIT_COMMIT_SHA`, which Railway sets on a service deployed from the repository.
 
 ## The operator program
 
@@ -405,7 +480,7 @@ his invitation.
 ### Settings with no screen
 
 `setting-set` writes only these keys. The founder's settings (price card, deposit, pay share, service
-area, cancellation, refund limit, call offer, price check line) are changed on the founder's screen,
+area, cancellation, refund limit, call offer) are changed on the founder's screen,
 with their preview and co-sign, and are refused here.
 
 | Key                                                                   | `--value`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -441,7 +516,7 @@ with their preview and co-sign, and are refused here.
 | `quote_wait.update_minutes`, `quote_wait.alert_minutes`               | Working minutes after the wait message before the customer's one update (45) and before Ben's card (90). The update must fall before the alert.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `quote_wait.line`, `quote_wait.closed_line`                           | The wait message when a handyman has to price the job: in working hours, and when the promised time does not fit in them. One line each, up to 200 characters.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `quote_wait.no_handyman_line`, `quote_wait.update_line`               | The wait message when nobody can be offered the job, and the one update when the price has still not gone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `quote_wait.review_line`                                              | The wait message when a big or complex price waits for Ben's check. It should promise no time.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `quote_wait.review_line`                                              | The wait message while a price is held for a check: one a tenant would be sent, or one held from before. It should promise no time.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ```bash
 node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
@@ -514,6 +589,8 @@ templates `desk_approver_chase_v1` and `desk_owner_escalation_v1`, with his firs
 none outside contact hours. It needs `call.ben_e164` and `app.public_origin`; switch it off with
 `comms.senders.system.staff_notice.enabled false`. The number is attached to the one operator (or
 owner) the business has; with two operators, the notice goes only once one of them holds that number.
+With no number, or nobody to hold it, the notice is skipped, and Ben's 8am brief says whose phone is
+not set up.
 
 VAT has an order. A new business is not registered and charges no VAT. For the Flat Rate Scheme set
 `vat.flat_rate_bps`, then `vat.scheme`, then run `vat-registration --number`: registered on the Flat
@@ -610,7 +687,7 @@ ones on the desk before step 2.
 
 When a new worker deployment answers ready, Railway stops the old one with SIGTERM. The worker starts no new job batch or desk turn. It finishes the job batch and the customer turn it is on, then closes the database pool and exits. A desk turn it had claimed but not started goes back on the queue as due, so the new worker answers it at once. Railway waits 300 seconds (`drainingSeconds` in `railway.ts`) before SIGKILL. That is the desk's lease on a turn (`DESK_PASS_LEASE_MS`): a turn still running after that is taken over by the next worker anyway, counted as a failed attempt, and the gate's record stops a second send. Never set it lower: a worker killed sooner cuts a customer's turn off half way.
 
-Railway starts the new worker before it stops the old one, so from the moment the new one starts until the old one has exited, two workers run. The queue is built for that, as the next paragraph describes, except for a kind the older one does not know ([deploy order](#a-release)). Durable workflows are not proven for it: at launch the new worker resumes the pending workflows of its version ([`apps/worker/src/dbos/runtime.ts`](../apps/worker/src/dbos/runtime.ts)) while the old worker may still hold them, and technical decision 4 names a second worker as the point at which to give each its own executor id. Before real traffic, deploy the worker once while a nudge is waiting and confirm that exactly one nudge is sent.
+Railway starts the new worker before it stops the old one, so from the moment the new one starts until the old one has exited, two workers run. The queue is built for that, as the next paragraph describes, except for a kind the older one does not know ([deploy order](#a-release)). Durable workflows tell the two apart: each worker process runs DBOS under an executor id of its own ([`apps/worker/src/dbos/runtime.ts`](../apps/worker/src/dbos/runtime.ts)). At launch the new worker takes over every pending workflow another executor holds, and the old worker's copies can no longer write. The old worker can still start a workflow after that, such as a nudge schedule from a turn it is finishing, or claim a taken-over one back from DBOS's queue. So when it stops, it lets the workflows in hand finish for up to 60 seconds, ends the runtime's pool so nothing still running there can write, and puts each workflow it still holds on DBOS's queue, where the new worker takes it at once. `apps/worker/src/dbos/hand-over.test.ts` proves it with the new worker as a second process: every schedule finishes in the new worker and nudges once. DBOS's notice naming the workflows still running as it stops is written as a warning, not an error. A workflow stopped in the middle of a step runs that step again in the worker that resumes it, as after any crash. Technical decision 4 names a second worker replica as the point to revisit this: the launch takes over a live replica's workflows too.
 
 Queue settlement requires a pending row, the current claim and an unexpired lease. General jobs use
 their monotonically increasing claim attempt; inbound outbox rows use `claim_token`, independently
@@ -630,15 +707,11 @@ A desk turn whose run never settled it before its lease ran out counts one faile
 is claimed again (`event_outbox.claim_started_at`, set as the pass starts the turn). At the fifth
 the turn is given up without being run again, with failure code `LeaseExpiredError`, and reaches the
 holding line and Ben's card like any other exhausted turn. A row claimed and never started is not
-counted. A worker that sets the column and starts before the API's pre-deploy command has added it
-fails its desk-queue claims until the column exists, which delays messages and loses none.
+counted.
 
 Migration `0117_turn_router_questions.sql` adds `turns.router_questions`, the questions the case
-router read in a message, empty by default. An older API or worker ignores it. A newer worker that
-starts before the API's pre-deploy command has added it fails each desk turn it reads until the
-column exists. The desk queue tries a failed turn again after 30 seconds, doubling the pause, and
-gives up at the fifth attempt, about seven and a half minutes on; a shorter gap delays messages and
-loses none. Rolling back leaves the column in place.
+router read in a message, empty by default. An older API or worker ignores it. A newer worker waits
+for it before it takes a turn ([A release](#a-release)). Rolling back leaves the column in place.
 
 The additive `event_outbox.claim_token` migration must precede patched workers. It is nullable, so
 existing outbox rows and old producers remain readable. Stop and drain **all** old consumers before
@@ -772,6 +845,18 @@ The monthly return export is at `/v1/desk/cis/returns/:date`.
 
 A handyman is paid only with a verification record (HMRC's answer, recorded at `/v1/desk/handymen/:partyId/cis-verification`) and a counterparty reference with the configured bank (`/v1/desk/handymen/:partyId/payout-recipient`). The reference is the bank's own id for him; no sort code or account number is held here.
 
+## Address search
+
+Where the quote page asks for the job's address, it can suggest addresses as the customer types. The API asks Google's Places API (New); the page loads nothing of Google's and never holds the key. It is off until `GOOGLE_MAPS_API_KEY` is set on the API: without it the customer types the address, as they can with it.
+
+1. In Google Cloud, enable billing and Places API (New) for a project.
+2. Create an API key restricted to Places API (New). Give it no website restriction, since the server uses it, and set a daily quota on the API as the spend cap.
+3. Have the founder accept Google's terms, as recorded on Google Maps in the processor register (`packages/compliance/src/processors.ts`), before the key is set in production. Production's key has been set since 6 Dec 2026.
+4. Create `GOOGLE_MAPS_API_KEY` as a shared variable in Railway (it is named in `OPTIONAL_SHARED`) and apply. On staging set it on `api`.
+5. Open a booked quote that still needs its address, search, pick and save.
+
+The address bias is the job's own point rounded to about a kilometre. Google bills each address entry's requests together by a session token. Each quote link may ask 60 searches and 15 picks an hour, counted in the API process. A search that fails is reported as an error of `quotes/address/search` or `quotes/address/pick`, with the provider's status and never what was typed.
+
 ## Stripe card payments
 
 Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in the deployment environment, never in a file committed to this repository. The production API and worker use the same merchant account and the zod-validated configuration. Handy Services is the seller; Stripe collects the invoice's existing gross GBP amount. The Handy invoice already includes VAT on every line, so Stripe automatic tax is not enabled.
@@ -789,7 +874,9 @@ In Stripe, create an account webhook endpoint at `https://SITE_ADDRESS/webhooks/
 - `payment_intent.canceled`
 - `payment_intent.payment_failed`
 
-The three `payment_intent` events serve wallet payments (below) and the record of declined cards. A hosted Checkout session also has an intent, and Stripe sends these events for it too; whether a payment succeeded or ended is read only from the intents the adapter created as wallet payments (`metadata.flow = wallet`), so a card payment is never read twice. `payment_intent.payment_failed` is read for both: it records why a card was declined on a booking and moves no money.
+The three `payment_intent` events serve wallet payments (below), the record of declined cards and a
+booking deposit taken from a landlord's saved card. The landlord plan needs no other event: a card
+page that is completed is read from `checkout.session.completed`. A hosted Checkout session also has an intent, and Stripe sends these events for it too; whether a payment succeeded or ended is read from the intents the adapter created as wallet payments (`metadata.flow = wallet`), and success alone from a saved card's intent for a checkout (`metadata.flow = saved_card` with a `checkoutId`), so a hosted Checkout payment is never read twice. `payment_intent.payment_failed` is read for both: it records why a card was declined on a booking and moves no money.
 
 Stripe sends the signature in `stripe-signature`. The API verifies the untouched raw body with the SDK and refuses signatures more than five minutes from the current time, including future timestamps. Keep the host clock synchronized. A verified event for another business is refused. Paid events settle through the existing deposit/booking or balance paths; duplicate deliveries post no duplicate payment or refund.
 

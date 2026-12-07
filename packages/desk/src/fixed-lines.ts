@@ -92,18 +92,20 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // admin has reviewed the `MISSED_CALL_LINE_ID` row. It is the one line that does promise to come
   // back, because the page requires it and a reminder on Ben's list keeps it (`§missed`, X39,
   // answer 162); it carries no timing word, and it is the any-admin class, so it never waits on Ben.
-  missed_call: "Sorry we missed your call, this is Handy Services. We'll call you back.",
+  missed_call:
+    "Ben here from Handy Services. Sorry I missed your call just now. Reply here with what needs doing and I'll ring you back.",
   // The two lines after a bridged call that did not connect (bridge/bridge-follow-up.ts; the
   // captain's answer 250, 28 Sep 2026): Ben missed the ring and the one retry, so the customer is
   // told he is on a job and picks a time; Ben answered and the customer did not, so they are asked
   // when suits, or to send photos. His ruling says "Ben is on a job"; the desk speaks as "we" (the
   // rule above, answer 269: no line names him in the third person), so the default says it as
-  // "we're on a job", which tells the customer the same thing. The next three free call slots are numbered under
-  // either by the send path, never written into the stem. No timing word, by his ruling: never
+  // "we're on a job", which tells the customer the same thing. No timing word, by his ruling: never
   // "within the hour" or "shortly". Any-admin class, the default going until a row is reviewed
   // (`BRIDGE_BEN_MISSED_LINE_ID`, `BRIDGE_CUSTOMER_MISSED_LINE_ID`).
-  bridge_ben_missed: "Sorry, we're on a job at the moment and couldn't pick up. When suits for a call back?",
-  bridge_customer_missed: 'Sorry we missed you, when suits for a call? Or you can send photos here.',
+  bridge_ben_missed:
+    "Ben here from Handy Services. Sorry, I'm on a job at the moment and couldn't pick up. Reply here with what needs doing, or send me a few photos, and I'll ring you back.",
+  bridge_customer_missed:
+    "Ben here from Handy Services. I tried to give you a ring just now. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.",
   // The one reply a message the case router sent to Ben first gets (PRD requirement 2; WP1): an
   // acknowledgement and nothing beyond it. No timing word, no promise of a visit, and no promise to
   // come back (the captain's ruling, 18 Sep 2026): Ben's card is what keeps it.
@@ -401,21 +403,25 @@ export function asksIfRealPerson(body: string): boolean {
 /**
  * The follow-ups to a quote link, word for word as the founder approved them (30 Nov 2026; the second
  * on 1 Dec 2026: it promises no silence, because the day-3 reminder follows it). Which of
- * the first three goes follows how far the customer got on the quote page; none says we saw it. No
+ * the first three goes follows how far the customer got on the quote page, and `call`, from £300 for
+ * one who has not spoken to us, offers a call once instead of the last two; none says we saw it. No
  * figure, day, time, handyman's name or word on who priced the quote, in the "we" voice (ruling
  * 269). The greeting reads "Hi there" without a first name; `morning` opens the second with
- * "Morning" when it goes before noon.
+ * "Morning" when it goes before noon. `byText` leaves the pointing hand off: one emoji makes a text
+ * carry 70 characters instead of 160, so these words would go as three texts instead of one or two.
  */
 export function quoteFollowUpWords(
   line: Exclude<QuoteFollowUpLine, 'day_three'>,
-  input: { firstName: string | null; link: string; morning: boolean },
+  input: { firstName: string | null; link: string; morning: boolean; byText?: boolean },
 ): string {
   const opening = line === 'second' && input.morning && input.firstName ? 'Morning' : 'Hi';
   const said = {
     unopened: "just checking your quote came through OK. It's all on the link, and you can book it there.",
     opened: "any questions about your quote? Just reply here and we'll help.",
     book: "if anything got in the way of booking, just reply here and we'll help.",
+    call: "if it would help to talk your quote through, just reply here and we'll give you a ring.",
     second: "your quote's still there whenever you're ready. Just reply if you need us.",
   }[line];
-  return `${opening} ${input.firstName ?? 'there'}, ${said}\n\n👉 See your quote: ${input.link}`;
+  const pointer = input.byText ? '' : '👉 ';
+  return `${opening} ${input.firstName ?? 'there'}, ${said}\n\n${pointer}See your quote: ${input.link}`;
 }

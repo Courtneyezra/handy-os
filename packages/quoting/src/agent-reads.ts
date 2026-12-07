@@ -83,7 +83,7 @@ export async function materialsCatalogue(
     .select()
     .from(skus)
     .where(where)
-    .orderBy(desc(isJobCategory(category) ? sql`${skus.category} = ${category}` : sql`false`), asc(skus.code))
+    .orderBy(...(isJobCategory(category) ? [desc(eq(skus.category, category))] : []), asc(skus.code))
     .limit(limit);
   return rows.map(entryOf);
 }

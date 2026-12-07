@@ -232,9 +232,8 @@ export interface Turn {
    */
   providerMessageId?: string;
   /**
-   * Inbound WhatsApp turns Twilio delivered only, text and media alike: Twilio's MessageSid for
-   * the message, the id the typing indicator names (channels/typing-indicator.ts). A burst's turn
-   * carries its newest message's.
+   * Nothing writes this. The typing indicator names the inbound turn's `deliveryId` (Twilio's
+   * MessageSid, with a `whatsapp:` prefix), which a burst's turn takes from its newest message.
    */
   twilioMessageSid?: string;
   /**
@@ -530,7 +529,7 @@ export interface SendProposal {
   /** A nudge's reply: the agent's message it follows up. */
   unansweredSince?: string;
   nudge?: number;
-  /** The call offer the reply carries. */
+  /** The call offer the reply carries. An older held reply may name the next working morning. */
   offer?: 'now' | 'next_working_morning';
   /** The reply answers what the customer asked: approved and gone, the quote's follow-ups run from it. */
   answers?: boolean;
@@ -901,7 +900,17 @@ export interface StageChange {
   reopened?: true;
 }
 
+export interface TenantHome {
+  propertyId: string;
+  address: string;
+  postcode: string | null;
+  /** Earlier and open repairs at the home, newest first. */
+  repairs: { title: string; reportedAt: string; open: boolean }[];
+}
+
 export interface CaseFile {
+  /** The home or homes the person rents (./tenant-home.ts). Absent for everyone else. */
+  homes?: TenantHome[];
   briefCompletedAt?: string;
   scopeReviewTurnId?: string;
   /**
@@ -910,6 +919,12 @@ export interface CaseFile {
    * it go. Nothing is held or frozen while it waits.
    */
   requoteAskedTurnId?: string;
+  /**
+   * The work that change added to the quote, as the router read it from her words:
+   * what her yes is a yes to. Recorded with `requoteAskedTurnId` and dropped with it; on her yes the
+   * added jobs go on the job list, so the re-price owes each a line of its own.
+   */
+  requoteChange?: { added: string[] };
   requests?: CustomerRequest[];
   /** Contact-control generation read before drafting; the gate rejects a draft from an earlier owner. */
   contactRevision?: string;

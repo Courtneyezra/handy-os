@@ -1,4 +1,4 @@
-import { lineCovers } from '../job-coverage';
+import { jobWords, lineCovers } from '../job-coverage';
 import { PresentationDirectives } from '@handy-os/contracts';
 /**
  * The quote agent (WP5, PRD requirements 13 and 14): one structured-generation step that drafts a
@@ -58,6 +58,8 @@ import {
   jobFieldKey,
   lineCategory,
   saysWeSupply,
+  saysCustomerSupplies,
+  onlyHandymanSupplies,
   chargedOnTopOfTvMount,
   mountsTv,
   tvExtraLines,
@@ -69,7 +71,7 @@ import {
 } from '@handy-os/domain';
 import { z } from 'zod';
 import { QUOTE_MODEL, type ModelClient } from '../models/clients';
-import type { ApprovedKnowledge, ModelCallRecord } from '@handy-os/desk';
+import { namesAsbestos, type ApprovedKnowledge, type ModelCallRecord } from '@handy-os/desk';
 import { knowledgeReference } from '../tools/lead/business-facts';
 
 // ---------------------------------------------------------------- what the tools answer
@@ -174,6 +176,13 @@ export interface QuoteAgentTools {
 
 // ---------------------------------------------------------------- what it is asked and answers
 
+/**
+ * Opens the words an intake line carries when the customer asked for the price of two ways of the same
+ * job. The line's detail is stored with the job's scope, so the ask reaches the quote agent without a
+ * new column, and the draft is checked against it.
+ */
+export const PRICE_BOTH_MARK = 'Customer asked for both ways priced, keeps one: ';
+
 export interface QuoteAgentInput {
   /** Copy directives consumed only after estimation; excluded from the model estimate prompt. */
   presentation?: PresentationDirectives;
@@ -190,8 +199,31 @@ export interface QuoteAgentInput {
     /** How many identical items the customer asked for, where more than one. */
     quantity?: number | null;
   }>;
+  /**
+   * Lines of the prior attempt whose work the customer withdrew. The model is not shown them, since
+   * it copies back a line it is shown; their keys stay taken.
+   */
+  withdrawnKeys?: readonly string[];
+  /**
+   * Lines of the prior attempt that the work described still lists under their own titles. Each is
+   * answered as a line of its own: a model has folded one into another's, which loses what was kept
+   * for it.
+   */
+  standingKeys?: readonly string[];
   /** What the photos and videos showed, in words. */
   mediaAnalysis?: string[];
+  /**
+   * What a handyman found on site: only what is added or changes is drafted, beside the work already
+   * agreed, and agreed work that is not to be done is named. With `typed`, words the office typed or
+   * pasted onto a quote it is making: they only add to the work listed.
+   */
+  foundWork?: {
+    typed?: boolean;
+    description: string;
+    agreed: ReadonlyArray<{ lineKey: string; description: string; minutes: number }>;
+    /** What he was asked about it and answered. Given, he is asked nothing more. */
+    replies?: ReadonlyArray<{ question: string; answer: string }>;
+  };
   /** The handyman the draft is priced for and his days are read from. */
   handyman: string;
   /** Where the job is, as the tools read it (a postcode or an address line). */
@@ -218,8 +250,12 @@ export interface DraftLine {
   unitCount: number | null;
   /** A TV mount's minutes spent on its extras, charged on top of its category's minimum. */
   extraMinutes?: number;
+  /** On found work: the key of the agreed line this one redoes. */
+  replaces?: string;
   /** The keys of the lines folded into this one, so what the intake noted against them is kept. */
   foldedKeys?: string[];
+  /** A line of the prior attempt whose work nothing said since changes. */
+  unchanged?: boolean;
   materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
   /** Parts no catalogue item matches: an allowance each, at the model's estimate of the trade cost. */
   allowances: DraftAllowance[];
@@ -255,6 +291,8 @@ export interface DraftOpenQuestion {
 export interface QuoteAgentDraft {
   presentation?: PresentationDirectives;
   lines: DraftLine[];
+  /** On found work: the keys of the agreed lines that come off, those a drafted line redoes among them. */
+  removedLines?: string[];
   openQuestions: DraftOpenQuestion[];
   explanation: string;
   /** The quote page's headline, at most six words, and the work in one line. Empty when none came back. */
@@ -265,6 +303,10 @@ export interface QuoteAgentDraft {
   scopeNote: string;
   /** The job must be seen on site first: its price is checked by a person before it goes. */
   surveyNeeded: boolean;
+  /** On found work: the model read gas work in it. */
+  gasWork?: boolean;
+  /** On found work: the model's answer names asbestos, in a question nobody is asked or anywhere else. */
+  asbestos?: boolean;
   flexDates: Partial<Record<FlexTier, SuggestedDay[]>>;
   /** Materials the model named that the catalogue does not hold: taken off their lines, now open questions. */
   removedItems: string[];
@@ -317,15 +359,29 @@ export const quoteAgentOutputSchema = z.object({
       not_included: z.array(z.string()),
       /** What the work is, step by step, for the customer. Optional so an older recorded answer still reads. */
       scope_steps: z.array(z.string()).optional(),
+      /**
+       * On a line kept from the prior attempt: nothing said since changes its work. Optional so an
+       * older recorded answer still reads.
+       */
+      unchanged: z.boolean().optional(),
       /** On an either-or option, the description or key of the line it is the other way of doing. */
       instead_of: z.string().nullable().optional(),
+      /** On found work: the ref of the agreed line this one redoes. */
+      replaces: z.string().nullable().optional(),
     }),
   ),
+  /** On found work: the refs of the agreed lines that will not be done at all. */
+  removed_lines: z.array(z.string()).optional(),
   open_questions: z.array(
     z.object({
       question: z.string(),
       impact: z.enum(OPEN_QUESTION_IMPACTS),
       field: z.string().nullable(),
+      /**
+       * The answer only picks between two ways of doing the work, both of which could be done: the
+       * quote prices both as an either-or pair instead. Optional so an older recorded answer still reads.
+       */
+      choice: z.boolean().optional(),
     }),
   ),
   /**
@@ -354,29 +410,35 @@ export const quoteAgentOutputSchema = z.object({
   /** Whether someone must see the job on site first. Optional so an older recorded answer still reads. */
   survey_needed: z.boolean().optional(),
 });
-export type QuoteAgentOutput = z.infer<typeof quoteAgentOutputSchema>;
+/** Found work's answer. Apart, so a customer's quote is asked for in the shape it always was. */
+const foundWorkOutputSchema = quoteAgentOutputSchema.extend({
+  /** What was shown or said is gas work, which is never priced. */
+  gas_work: z.boolean().optional(),
+});
+export type QuoteAgentOutput = z.infer<typeof foundWorkOutputSchema>;
 
 export const QUOTE_AGENT_SYSTEM = [
   'You are the quote agent for a handyman business. You draft the quote for one scoped job; the assigned handyman approves or edits it before the customer sees it.',
   'You never set a price. You are shown no money, and you write none: no figures in pounds, no discounts, no dates. Prices and dates are worked out after you, by the business’s own rules. The one figure you give is the estimated trade cost of a part the catalogue does not hold (no_catalogue_match).',
   'lines: one per kind of work the brief supports. Two different jobs are two lines even on one visit (fence panels and a fence post; patching a wall and repainting it). Write each description as a handyman writes a quote line: a verb, how many, and the thing, in at most eight words ("Replace two fence panels", "Replace kitchen mixer tap"). Name the work by what is fitted, as the catalogue names it ("Replace one concrete fence post"), not by what is wrong with the old one; a repaint of a repaired patch is "Repaint patched area to match". When a new part is fitted the verb is Replace, not Repair. When the customer supplies the item, the description says so ("Fit three customer-supplied shelves"). No sizes, brands or method in the description; they belong in assumptions.',
-  'instead_of: when the customer asks for the price of the same work two ways, only one of which will be done (with or without something, one method or the other), write each way as a complete line of its own, and on the second give the first line’s description, word for word. The customer keeps one of the two. Work that would be done as well as another line is never an option: set null.',
+  'instead_of: when the customer asks for the price of the same work two ways, only one of which will be done (with or without something, one method or the other), write each way as a complete line of its own, and on the second give the first line’s description, word for word. The customer keeps one of the two. Do the same when the brief leaves open which of two ways the work is done, either could be done and they differ in time or materials (an electric or a mixer shower; a bath panel or tiles), or the customer asked which is cheaper: price both ways as an either-or pair rather than assume one, so the customer picks on their quote. Work that would be done as well as another line is never an option: set null.',
   'hours: time on site for that line, in quarter hours, as an experienced handyman would quote it, setting up and clearing away included; touching up a small repaired area is about an hour. When a similar past quote has a line for the same work, use its description and its time unless the brief says the job is bigger or smaller.',
-  'A TV mount is one line, though its brief names more than one kind of work: fitting its bracket and hiding or tidying its cables are part of that line’s time, materials and steps and never a line of their own; carry any assumption or exclusion of theirs onto it. On that line set extra_minutes to the minutes of its hours spent on cable work or on taking down an old mount or bracket, 0 when there is none; hanging the TV and fitting its bracket are not extra. On every other line it is null. A new socket, aerial or network cable is separate work.',
+  'A TV mount is one line, though its brief names more than one kind of work: fitting its bracket and hiding or tidying its cables are part of that line’s time, materials and steps and never a line of their own; carry any assumption or exclusion of theirs onto it. The one exception: cable or bracket work the prior attempt holds as a line of its own stays a line of its own, under its line_key. On that line set extra_minutes to the minutes of its hours spent on cable work or on taking down an old mount or bracket, 0 when there is none; hanging the TV and fitting its bracket are not extra. On every other line it is null. A new socket, aerial or network cable is separate work.',
   'Identical items (chairs, flat-pack pieces, shelves, doors): when one line covers two or more, set item_count to how many and minutes_each to the minutes one of them takes, setting up included; hours is then item_count times minutes_each. Otherwise both are null.',
   'materials: only items from the catalogue given, by their exact ref, with a whole-number quantity (two panels is quantity 2). Size materials to the job: a small repair takes filler or an offcut from the van, not a new sheet or board, unless the brief says a large area is damaged. A repaint line includes the paint for it from the catalogue (the matching emulsion), and a repair line its filler. When the customer supplies a material, still list it and set customer_supplies true: it is shown on the quote and not charged. Never write a ref that is not in the catalogue.',
   'no_catalogue_match: every material the work needs that no catalogue item matches, and do not invent a ref for it. Give the line it belongs to (that line’s description, word for word), the material named as a trade counter would list it ("15mm isolating valve", "2.4m featheredge board"), a whole-number quantity, and estimated_unit_cost_pence: your best estimate of what one costs at a UK trade counter today, before VAT, in whole pence (a tube of sealant about 600, a mixer tap about 4500). It is an allowance the handyman confirms, so estimate sensibly rather than leave it out; never 0. Set customer_supplies true, with no cost, when the customer supplies it. Sundries the handyman carries on the van (screws, plugs, tape) are not materials.',
   'confidence: 0 to 1 for each line, how sure you are of its time and materials from what the brief and photos show.',
   'We supply: whenever a line, its assumptions or the work the customer described says we supply a material, or says supply and fit, that material is in materials or in no_catalogue_match with its estimated cost. Never say we supply a material you have not listed.',
-  'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three. A customer is asked nothing only a trade can judge (a board’s profile or thickness, what lies under a floor): write what you allow for as an assumption on its line instead.',
+  'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three. A customer is asked nothing only a trade can judge (a board’s profile or thickness, what lies under a floor): write what you allow for as an assumption on its line instead. choice: true on a question whose answer only picks between two ways of doing the work that could both be done, which you then price both ways as an either-or pair (instead_of) for the customer to pick on their quote; false otherwise.',
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
+  'unchanged: true on a line kept from the prior attempt when nothing said since changes that work: not its time, its count, its materials or who supplies them. A message about other work, or about nothing in the work, leaves it unchanged. Otherwise false. Judge this by what has been said since, never by your own estimate: a line nothing said since changes is unchanged, with the prior line’s hours, even where you would time it, file it or supply it differently, or list assumptions or materials the prior line does not.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
   'scope_steps: for each line, three or four steps the customer will read under "What we\'ll do", in the order the work is done. Each step is a lead of at most three words, a colon, then a short clause of at most fifteen words saying what is done ("Protect floors: dust sheets down before any work starts", "Isolate water: turn off the supply at the valve under the sink", "Fit new tap: connect the mixer and its flexible hoses", "Test and tidy: check for leaks and clear away the old tap"). Plain British English. Only work the line covers: no extra work, no guarantees, no prices, no times or dates, nothing about the customer or the home\'s occupants.',
   'scope_confident: true only when what is to be done, how long it takes and what it needs are all clear from the brief and the photos, so any experienced handyman could turn up and do it at this price; false when the cause is unknown, the work could grow once something is opened up or inspected, or an open question could change the lines or the time. scope_confidence_reason: one short sentence saying why, for the office, not the customer.',
   'survey_needed: true only when someone must see the job on site before anyone could price it or do it safely (sizes the photos cannot give, structure, damp or a hidden fault whose extent is unknown); false for work a handyman can turn up to and do.',
   'headline: at most six words naming the outcome for this customer\'s job ("Kitchen tap swapped, no more drips"). job_top_line: the work of every line in one natural phrase of at most twelve words, without "and more" or "etc" ("Kitchen tap replaced and three shelves put up"). Neither has a price, a date, a discount or a claim about the business.',
   'Use what the photos and videos show to size the time and the materials and to word the assumptions, but a defect seen only in a photo is never a line of its own.',
-  'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
+  'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts; where it is the same work as a prior attempt’s line, give the prior line’s key. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
   `category: one of ${JSON.stringify(JOB_CATEGORIES)}, or null if unsure.`,
   'A battery-powered device (a smoke alarm, a doorbell) is general_fixing, not electrical_minor. Floorboard work is flooring or carpentry.',
   'Reply with the JSON object only.',
@@ -411,6 +473,100 @@ function mergeCatalogue(first: readonly CatalogueItem[], more: readonly Catalogu
 /** Hours to the quarter, never below a quarter. */
 const quarterHours = (hours: number): number => Math.max(0.25, Math.round(hours * 4) / 4);
 
+/** Lines of the prior attempt as a drafter is told them: each by its key and its words. */
+const named = (prior: PriorAttempt | null, keys: readonly string[]): string =>
+  (prior?.lines ?? [])
+    .filter((line) => keys.includes(line.lineKey))
+    .map((line) => `${line.lineKey} "${line.description}"`)
+    .join('; ');
+
+/** The ref an agreed line goes by in the prompt: its own key could be read as a drafted line's. */
+const agreedRef = (index: number): string => `A${index + 1}`;
+
+/** Words the office typed: a customer may have written them, so "I" is nobody in particular. */
+function typedWorkPrompt(found: NonNullable<QuoteAgentInput['foundWork']>): string[] {
+  return [
+    `Work the office is adding to a quote it is making, typed by them or pasted from a customer's message:\n${found.description}`,
+    `Work already listed on this quote (ref | work | hours):\n${
+      found.agreed
+        .map((line, index) => `${agreedRef(index)} | ${line.description} | ${line.minutes / 60}`)
+        .join('\n') || '(nothing yet)'
+    }`,
+    'Gas work (anything done to a gas appliance, a boiler, a gas pipe, valve or meter, or a smell of gas) is never a line and needs a Gas Safe registered engineer: when the words include any, set gas_work true and ask nothing about it.',
+    'Who supplies: set customer_supplies true only for a part the words say the customer already has or will supply.',
+    'Draft one line for each separate piece of work in those words, however short they are. Never repeat work already listed, and change or remove none of it: replaces is null and removed_lines is empty.',
+    'Every piece of work gets its line now, with what you allow for written as assumptions. open_questions here are for the office to check before sending: never hold a line back for an answer.',
+  ];
+}
+
+/**
+ * The jobs the customer described that an answer gives no line. The real drafter has answered a tap
+ * and a TV mount with the tap's line alone while its headline still promised both (6 Dec 2026).
+ *
+ * A job is carried by a line that keeps its key or names its work (`lineCovers`); a TV's cable work
+ * or bracket, by the line that mounts the TV, which is told to hold them. A job none carries is paired
+ * with a line that carries no job at all: the drafter's own words for it. When more are uncarried
+ * than such lines, which one each line stands for cannot be told, so every uncarried job is named.
+ */
+function droppedJobs(
+  intake: NonNullable<QuoteAgentInput['intakeLines']>,
+  lines: QuoteAgentOutput['lines'],
+  standingKeys: readonly string[] = [],
+): Array<{ lineKey: string; title: string }> {
+  const jobs = intake.map((line, index) => ({
+    lineKey: line.lineKey ?? `intake-${index + 1}`,
+    title: line.title,
+    category: line.category ?? '',
+    // A title that names no work ("General repairs") is read with its detail, as `lostLines` reads it.
+    work: jobWords(line.title).size ? line.title : `${line.title} ${line.detail ?? ''}`,
+  }));
+  const keys = new Set(jobs.map((job) => job.lineKey));
+  // On a re-price a quoted line kept as it was never names work she added: the kitchen tap's line does
+  // not carry a tap in the utility room.
+  const kept = new Set(standingKeys);
+  const names = (line: QuoteAgentOutput['lines'][number], job: (typeof jobs)[number]) =>
+    !(kept.has(line.line_key ?? '') && !kept.has(job.lineKey)) &&
+    lineCovers({ title: line.description, detail: null }, job.work);
+  const mount = lines.find((line) => mountsTv(line.description));
+  const onTheMount = (job: (typeof jobs)[number]) =>
+    !!mount &&
+    tvExtraLines([
+      { category: 'tv_mounting', description: mount.description },
+      { category: job.category, description: job.title },
+    ]).has(1);
+  const uncarried = jobs.filter(
+    (job) => !onTheMount(job) && !lines.some((line) => line.line_key === job.lineKey || names(line, job)),
+  );
+  const spare = lines.filter(
+    (line) =>
+      !line.instead_of?.trim() &&
+      !(line.line_key && keys.has(line.line_key)) &&
+      !jobs.some((job) => names(line, job)),
+  );
+  return uncarried.length > spare.length ? uncarried.map(({ lineKey, title }) => ({ lineKey, title })) : [];
+}
+
+function foundWorkPrompt(found: NonNullable<QuoteAgentInput['foundWork']>): string[] {
+  if (found.typed) return typedWorkPrompt(found);
+  return [
+    `What the handyman found on site, as he showed, said and wrote it:\n${found.description}`,
+    `Work already agreed and priced on this job (ref | work | hours):\n${found.agreed
+      .map((line, index) => `${agreedRef(index)} | ${line.description} | ${line.minutes / 60}`)
+      .join('\n')}`,
+    'Gas work (anything done to a gas appliance, a boiler, a gas pipe, valve or meter, or a smell of gas) is never a line and needs a Gas Safe registered engineer: when what he shows or says includes any, set gas_work true and ask nothing about it.',
+    'Who supplies: what is said and typed here is the handyman’s own, and he works for the business, so "I" is us and never the customer. A part he says he supplies, brings, buys, gets or has on his van is ours: list it in materials or no_catalogue_match with customer_supplies false, a hinge or a bracket from his van too, and never write that the customer supplies it. Set customer_supplies true only for a part he says the customer, or someone else who is not him, has or supplies.',
+    'Draft lines only for what changes. New work is a new line. Agreed work that is to be done differently, more of it or less of it, is a line written whole as it should now be, with replaces set to its ref. Put in removed_lines the ref of agreed work that will not be done at all. Never repeat agreed work that stays as it is, and change or remove nothing he did not show, say or write.',
+    ...(found.replies?.length
+      ? [
+          `He was asked and has answered:\n${found.replies.map((r) => `- ${r.question} ${r.answer}`).join('\n')}`,
+          'Ask nothing more: leave open_questions empty.',
+        ]
+      : [
+          'open_questions here are asked of him now, on site, before any price: ask only what you cannot price without, and mark it high only when the answer could change which lines there are or their time a lot.',
+        ]),
+  ];
+}
+
 function userPrompt(
   input: QuoteAgentInput,
   catalogue: CatalogueItem[],
@@ -427,6 +583,7 @@ function userPrompt(
         ]
       : []),
     ...(input.mediaAnalysis?.length ? [`What the photos show:\n${input.mediaAnalysis.join('\n')}`] : []),
+    ...(input.foundWork ? foundWorkPrompt(input.foundWork) : []),
     `Catalogue (ref | name | unit):\n${catalogue.map((c) => `${c.ref} | ${c.name} | ${c.unit}`).join('\n') || '(empty)'}`,
     `Similar past quotes:\n${
       past
@@ -438,12 +595,19 @@ function userPrompt(
     }`,
   ];
   if (prior) {
+    const standing = prior.lines.filter((l) => !input.withdrawnKeys?.includes(l.lineKey));
     parts.push(
-      `Prior attempt (version ${prior.versionNo}):\n${prior.lines.map((l) => JSON.stringify(l)).join('\n')}`,
+      `Prior attempt (version ${prior.versionNo}):\n${standing.map((l) => JSON.stringify(l)).join('\n')}`,
     );
     if (prior.openQuestions.length)
       parts.push(`Its open questions:\n${prior.openQuestions.map((q) => `- ${q.question}`).join('\n')}`);
     if (prior.clarification) parts.push(`The handyman's clarification:\n${prior.clarification}`);
+    // Said before the first answer: a reading can name one job's work in another's detail too, and
+    // the rule that a TV mount is one line then draws a quoted cable job into the mount.
+    if (input.standingKeys?.length)
+      parts.push(
+        `Quoted on their own: ${named(prior, input.standingKeys)}. Each is answered under its line_key, and its work is in no other line’s time or materials, whatever another line’s detail says of it.`,
+      );
   }
   return parts.join('\n\n');
 }
@@ -451,15 +615,17 @@ function userPrompt(
 /**
  * A TV mount's cable work and bracket put on its own line (`tvExtraLines`), under the mount's key.
  * A line of an either-or pair is never folded away: the customer keeps it or the other. A mount's
- * extras go on its either-or option too, so keeping that one keeps them. `inherited` names the lines
- * whose extra time came from the earlier draft.
+ * extras go on its either-or option too, so keeping that one keeps them. Extra work kept unchanged,
+ * or `held` as a line of its own by the earlier draft, stays on its own line: folded in, it would
+ * re-price a mount nothing changed.
+ * `inherited` names the lines whose extra time came from the earlier draft.
  */
-function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
+function foldTvExtras(lines: DraftLine[], inherited: Set<string>, held: Set<string>): DraftLine[] {
   const counted = lines.filter((line) => !line.insteadOf);
   const unpaired = (line: DraftLine) => !lines.some((option) => option.insteadOf === line.lineKey);
   const folds = [...tvExtraLines(counted)]
     .map(([from, into]) => ({ extra: counted[from]!, mount: counted[into]! }))
-    .filter(({ extra }) => unpaired(extra))
+    .filter(({ extra }) => unpaired(extra) && !extra.unchanged && !held.has(extra.lineKey))
     .flatMap(({ extra, mount }) =>
       [mount, ...lines.filter((option) => option.insteadOf === mount.lineKey)].map((into) => ({
         extra,
@@ -484,6 +650,7 @@ function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
       mount.extraMinutes = (mount.extraMinutes ?? 0) + extra.minutes;
     }
     mount.foldedKeys = [...(mount.foldedKeys ?? []), extra.lineKey];
+    delete mount.unchanged;
     mount.hours = mount.quantity = mount.minutes / 60;
     for (const material of extra.materials) {
       const same = mount.materials.find(
@@ -503,15 +670,117 @@ function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
   return lines.filter((line) => !folded.has(line));
 }
 
-/** The model's answer made safe: every ref checked against the catalogue, every key against the prior attempt. */
+/**
+ * Found work whose words say the handyman supplies, and nobody else: whatever the model marked or
+ * wrote as the customer's is ours, and charged.
+ */
+function chargeHisParts(output: QuoteAgentOutput): QuoteAgentOutput {
+  const ours = (texts: readonly string[]) => texts.filter((text) => !saysCustomerSupplies(text));
+  return {
+    ...output,
+    lines: output.lines.map((line) => ({
+      ...line,
+      description: line.description.replace(/\bcustomer[- ]supplied\s+/gi, ''),
+      materials: line.materials.map((material) => ({ ...material, customer_supplies: false })),
+      assumptions: ours(line.assumptions),
+      not_included: ours(line.not_included),
+      ...(line.scope_steps ? { scope_steps: ours(line.scope_steps) } : {}),
+    })),
+    no_catalogue_match: output.no_catalogue_match.map((gap) => ({
+      ...gap,
+      line: gap.line.replace(/\bcustomer[- ]supplied\s+/gi, ''),
+      customer_supplies: false,
+    })),
+  };
+}
+
+/** Words in a part's name that count or measure it and do not say what it is. */
+const COUNTING = new Set([
+  'm',
+  'mm',
+  'cm',
+  'inch',
+  'litre',
+  'metre',
+  'length',
+  'roll',
+  'pack',
+  'pair',
+  'box',
+  'of',
+  'x',
+]);
+
+/** What a part off the price list is, read from its name whatever the order of the words, and its sizes. */
+function namedPart(name: string): { words: string; sizes: string } {
+  const tokens = name.toLowerCase().match(/[a-z0-9]+(?:\.[0-9]+[a-z]*)?/g) ?? [];
+  const plain = (list: string[]) => list.sort().join(' ');
+  return {
+    words: plain(
+      tokens
+        .filter((token) => !/\d/.test(token))
+        .map((token) => token.replace(/(?<=[a-z]{3})(?<!s)s$/, ''))
+        .filter((token) => !COUNTING.has(token)),
+    ),
+    sizes: plain(tokens.filter((token) => /\d/.test(token))),
+  };
+}
+
+/**
+ * The same time, count, price-list parts and other parts, each supplied by the same side. A redraft
+ * words the same part off the price list afresh ("Cable trunking, white", "2m white cable trunking"),
+ * so such a part is the same where its words are, and its sizes where both names give one. Anything
+ * else may be a part she changed, and the drafter's word stands.
+ */
+function sameTimeAndParts(line: DraftLine, was: PriorAttemptLine): boolean {
+  const parts = (list: ReadonlyArray<{ ref: string; quantity: number; customerSupplies?: boolean }>) =>
+    list
+      .map((part) => `${part.ref} ${part.quantity} ${!!part.customerSupplies}`)
+      .sort()
+      .join();
+  const quoted = was.allowances ?? [];
+  const unmatched = [...line.allowances];
+  const stillHeld = quoted.every((part) => {
+    const before = namedPart(part.name);
+    const at = unmatched.findIndex((now) => {
+      const after = namedPart(now.name);
+      return (
+        now.quantity === part.quantity &&
+        !now.customerSupplies === !part.customerSupplies &&
+        after.words === before.words &&
+        (!after.sizes || !before.sizes || after.sizes === before.sizes)
+      );
+    });
+    if (at < 0) return false;
+    unmatched.splice(at, 1);
+    return true;
+  });
+  return (
+    !line.unresolved &&
+    line.minutes === Math.round(was.hours * 60) &&
+    line.unitCount === (was.quantity ?? null) &&
+    (line.extraMinutes ?? 0) === (was.extraMinutes ?? 0) &&
+    parts(line.materials) === parts(was.materials) &&
+    stillHeld &&
+    !unmatched.length
+  );
+}
+
+/**
+ * The model's answer made safe: every ref checked against the catalogue, every key against the prior
+ * attempt. `leftAlone` names the quoted lines the reading of the thread listed under their own titles.
+ */
 export function settleDraft(
   output: QuoteAgentOutput,
   catalogue: readonly CatalogueItem[],
   prior: PriorAttempt | null,
   intakeLines: QuoteAgentInput['intakeLines'] = [],
+  agreed: NonNullable<QuoteAgentInput['foundWork']>['agreed'] = [],
+  leftAlone: readonly string[] = [],
 ): Pick<
   QuoteAgentDraft,
   | 'lines'
+  | 'removedLines'
   | 'openQuestions'
   | 'explanation'
   | 'headline'
@@ -520,6 +789,7 @@ export function settleDraft(
   | 'scopeConfident'
   | 'scopeNote'
   | 'surveyNeeded'
+  | 'gasWork'
 > {
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
@@ -538,6 +808,9 @@ export function settleDraft(
     ),
   ]);
   const used = new Set<string>();
+  const agreedKeys = new Map(agreed.map((line, index) => [agreedRef(index), line.lineKey]));
+  const agreedKey = (ref: string | null | undefined) => agreedKeys.get(ref?.trim().toUpperCase() ?? '');
+  const redone = new Set<string>();
   const inheritedExtras = new Set<string>();
   const removedItems: string[] = [];
   const openQuestions: DraftOpenQuestion[] = output.open_questions.map((q) => ({
@@ -545,6 +818,7 @@ export function settleDraft(
     impact: q.impact,
     field: q.field ? clamp(q.field, 60) : null,
   }));
+  const choices = new Set(openQuestions.filter((_, index) => output.open_questions[index]!.choice));
   let next = 1;
   const freshKey = () => {
     while (used.has(`line-${next}`) || priorKeys.has(`line-${next}`)) next++;
@@ -603,8 +877,14 @@ export function settleDraft(
         ? Math.min(minutes - 15, Math.round(line.extra_minutes ?? earlier?.extraMinutes ?? 0))
         : 0;
     if (line.extra_minutes == null && extraMinutes > 0) inheritedExtras.add(lineKey);
+    // One agreed line is redone by one drafted line; a second naming it is work beside the first.
+    const target = agreedKey(line.replaces);
+    const replaces = target && !redone.has(target) ? target : undefined;
+    if (replaces) redone.add(replaces);
     return {
       lineKey,
+      ...(replaces ? { replaces } : {}),
+      ...(revising && line.unchanged ? { unchanged: true } : {}),
       description,
       hours,
       minutes,
@@ -646,6 +926,11 @@ export function settleDraft(
         field: null,
       });
   });
+  // A choice the quote prices both ways is the customer's to make on it, so nobody is asked it (the
+  // captain, 6 Dec 2026, on a shower priced without knowing whether it was electric: "gave the
+  // option of the choice on the quote"). With no pair standing, it is asked as any question is.
+  if (lines.some((line) => line.insteadOf))
+    for (const question of choices) openQuestions.splice(openQuestions.indexOf(question), 1);
   const lineOf = (words: string): DraftLine | undefined => {
     const wanted = words.trim().toLowerCase();
     return (
@@ -697,9 +982,20 @@ export function settleDraft(
       field: null,
     });
   }
+  // The real drafter calls a line changed that it answers with the quoted time and parts, under a
+  // title the reading kept: by the meaning it is told for `unchanged`, nothing changed it, and the
+  // price typed for it holds.
+  const quoted = new Map(prior?.lines.map((l) => [l.lineKey, l]));
+  for (const line of lines) {
+    const was = leftAlone.includes(line.lineKey) ? quoted.get(line.lineKey) : undefined;
+    if (was && sameTimeAndParts(line, was)) line.unchanged = true;
+  }
   // Trade details are settled first: the question asked below quotes a line's words, which are not a
   // question about a trade detail.
-  const draft = assumeTradeDetails({ lines: foldTvExtras(lines, inheritedExtras), openQuestions });
+  const draft = assumeTradeDetails({
+    lines: foldTvExtras(lines, inheritedExtras, new Set(quoted.keys())),
+    openQuestions,
+  });
   for (const line of draft.lines) {
     const source = sourceLines.get(line.lineKey);
     const charged =
@@ -717,8 +1013,10 @@ export function settleDraft(
       field: null,
     });
   }
+  const off = new Set([...redone, ...(output.removed_lines ?? []).flatMap((ref) => agreedKey(ref) ?? [])]);
   return {
     ...draft,
+    ...(agreed.length ? { removedLines: [...off] } : {}),
     explanation: clamp(output.explanation, 600),
     headline: clamp(output.headline ?? '', 60),
     jobTopLine: clamp(output.job_top_line ?? '', 120),
@@ -726,6 +1024,7 @@ export function settleDraft(
     scopeConfident: output.scope_confident ?? null,
     scopeNote: clamp(output.scope_confidence_reason ?? '', 300),
     surveyNeeded: output.survey_needed ?? false,
+    ...(output.gas_work ? { gasWork: true } : {}),
   };
 }
 
@@ -791,6 +1090,7 @@ export async function runQuoteAgent(
     const terms = searchTermsOf([
       JSON.stringify(input.brief),
       ...(input.intakeLines ?? []).map((l) => `${l.title} ${l.detail ?? ''}`),
+      input.foundWork?.description ?? '',
     ]);
     const searched = terms.length
       ? await call('materials_search', { terms }, () => tools.materials_search(terms))
@@ -799,8 +1099,18 @@ export async function runQuoteAgent(
     const past = await call('similar_past_quotes', { category }, () => tools.similar_past_quotes(category));
     const prior = await call('prior_attempt', {}, () => tools.prior_attempt());
 
-    const ask = () =>
-      client.structured({
+    // Only what he said and typed: the video's reading goes on to what the picture shows.
+    const hisWords =
+      input.foundWork && !input.foundWork.typed
+        ? [
+            input.foundWork.description.split(/\bShown:/)[0]!,
+            ...(input.foundWork.replies ?? []).map((reply) => reply.answer),
+          ].join('\n')
+        : '';
+    const allOurs = onlyHandymanSupplies(hisWords);
+    const generate = (correction?: string) => {
+      const user = userPrompt(input, catalogue, past, prior);
+      return client.structured<QuoteAgentOutput>({
         role: 'specialist',
         model: QUOTE_MODEL,
         effort: 'medium',
@@ -808,17 +1118,35 @@ export async function runQuoteAgent(
         system: input.knowledge?.length
           ? `${QUOTE_AGENT_SYSTEM}\n\n${knowledgeReference(input.knowledge)}`
           : QUOTE_AGENT_SYSTEM,
-        user: userPrompt(input, catalogue, past, prior),
-        schema: quoteAgentOutputSchema,
-        maxTokens: 2000,
+        user: correction ? `${user}\n\n${correction}` : user,
+        schema: input.foundWork ? foundWorkOutputSchema : quoteAgentOutputSchema,
+        // The cap holds the model's thinking as well as its answer: over the gateway, medium effort
+        // gives Claude half of it to think in. An answer cut off at the cap is unreadable and drafts
+        // nothing, and a re-price writes every job on the standing quote again.
+        maxTokens: 8000,
       });
+    };
+    const ask = async (correction?: string) => {
+      const answer = await generate(correction);
+      return allOurs && answer.output ? { ...answer, output: chargeHisParts(answer.output) } : answer;
+    };
+    // Read from the whole answer: settling it lowers questions, cuts words short and drops either-or
+    // options. A line break in JSON is \n, which would join the n to the word after it.
+    const raisesAsbestos = (answer: QuoteAgentOutput) =>
+      !!input.foundWork && namesAsbestos(JSON.stringify(answer).replace(/\\[nrt]/g, ' '));
+    const unanswered = (output: QuoteAgentOutput) =>
+      (input.standingKeys ?? []).filter((key) => !output.lines.some((line) => line.line_key === key));
+    // The handyman's clarification may rule work out, and the drafter is told to drop it then.
+    const dropped = (output: QuoteAgentOutput) =>
+      prior?.clarification ? [] : droppedJobs(input.intakeLines ?? [], output.lines, input.standingKeys);
     let res = await ask();
     // The parts it could not match are searched by their own names, once; items it has not seen
     // are worth one more ask before a part is left as an allowance.
     const gaps = searchTermsOf(
       (res.output?.no_catalogue_match ?? []).filter((g) => !g.customer_supplies).map((g) => g.material),
     );
-    if (res.output && gaps.length) {
+    // An answer that raises asbestos is never priced: a second one could leave it out.
+    if (res.output && gaps.length && !raisesAsbestos(res.output)) {
       const found = await call('materials_search', { terms: gaps }, () => tools.materials_search(gaps));
       const wider = mergeCatalogue(catalogue, found);
       if (wider.length > catalogue.length) {
@@ -828,6 +1156,73 @@ export async function runQuoteAgent(
         if (again.output?.lines.length) res = again;
       }
     }
+    // A choice asked about but not priced both ways is asked for as the pair, so the customer picks
+    // on the quote rather than being asked again or having one way assumed. It rides with any other
+    // correction, so the draft costs at most one more request for it.
+    const noPair =
+      !!res.output && !input.foundWork && !res.output.lines.some((line) => line.instead_of?.trim());
+    const unpriced = noPair
+      ? res.output!.open_questions.filter((q) => q.choice).map((q) => q.question.trim())
+      : [];
+    // The customer asked for both ways, and the answer prices one: no step may drop the other.
+    const bothAsked = noPair
+      ? (input.intakeLines ?? [])
+          .map((line) => line.detail?.split(PRICE_BOTH_MARK)[1]?.trim())
+          .filter((ways): ways is string => !!ways)
+      : [];
+    const left = res.output ? unanswered(res.output) : [];
+    const lost = res.output ? dropped(res.output).filter((job) => !left.includes(job.lineKey)) : [];
+    if (left.length || lost.length || unpriced.length || bothAsked.length) {
+      const again = await ask(
+        [
+          ...(left.length
+            ? [
+                `Your last answer gave no line under: ${named(prior, left)}. Each is quoted on its own: answer each under its line_key, take its work out of every other line, and judge all of these lines by what has been said since.`,
+              ]
+            : []),
+          ...(lost.length
+            ? [
+                `Your last answer left out work the customer described: ${lost.map((job) => `${job.lineKey} "${job.title}"`).join('; ')}. Draft every piece of work the customer described, each of these under its line_key with its own time, materials and steps; the explanation, headline and job_top_line describe only the work on the lines.`,
+              ]
+            : []),
+          ...(bothAsked.length
+            ? [
+                `The customer asked for the price of both ways: ${bothAsked.join('; ')}. Your last answer prices one. Write each way as a complete line of its own, and on the second give the first line’s description, word for word, in instead_of, so the customer picks one on their quote.`,
+              ]
+            : []),
+          ...(unpriced.length
+            ? [
+                `Your last answer asks "${unpriced.join('" and "')}", which only picks between two ways of doing the work. Ask nothing about it: write both ways as complete lines of their own, and on the second give the first line’s description, word for word, in instead_of, so the customer picks one on their quote.`,
+              ]
+            : []),
+        ].join('\n'),
+      );
+      // Asked only for the pair, an answer that failed, still prices one way or loses a job leaves
+      // the first standing: its question is asked as any other.
+      if (left.length || lost.length) res = again;
+      else if (
+        again.output?.lines.some((line) => line.instead_of?.trim()) &&
+        !unanswered(again.output).length &&
+        !dropped(again.output).length
+      )
+        res = again;
+      // Stored without it, the job would be charged inside another line or not at all.
+      if (res.output && unanswered(res.output).length)
+        return {
+          draft: null,
+          toolCalls,
+          record: res.record,
+          error: 'the answer left a job on the standing quote without its own line',
+        };
+      // Stored without it, the customer would be quoted for less than the work the quote describes.
+      if (res.output && dropped(res.output).length)
+        return {
+          draft: null,
+          toolCalls,
+          record: res.record,
+          error: 'the answer left out a job the customer described',
+        };
+    }
     if (!res.output)
       return {
         draft: null,
@@ -835,9 +1230,25 @@ export async function runQuoteAgent(
         record: res.record,
         error: res.error ?? (res.refused ? 'the model declined' : 'no draft came back'),
       };
-    if (!res.output.lines.length)
+    const asbestos = raisesAsbestos(res.output);
+    // Found work may draft no line: it only takes agreed work off, or nothing can be priced until
+    // he answers. Once he has, there is no second asking.
+    const mayDraftNothing =
+      input.foundWork &&
+      (res.output.gas_work ||
+        asbestos ||
+        res.output.removed_lines?.length ||
+        (!input.foundWork.replies && res.output.open_questions.some((q) => q.impact === 'high')));
+    if (!res.output.lines.length && !mayDraftNothing)
       return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
-    const settled = settleDraft(res.output, catalogue, prior, input.intakeLines);
+    const settled = settleDraft(
+      res.output,
+      catalogue,
+      prior,
+      input.intakeLines,
+      input.foundWork?.agreed,
+      input.standingKeys,
+    );
     // The days come after the time is known: each tier's days for the whole job's time on site.
     // They have to fit whichever either-or option the customer keeps.
     const minutes = settled.lines.reduce((sum, line) => {
@@ -856,7 +1267,10 @@ export async function runQuoteAgent(
       flexDates[tier] = slots.days.map((d) => ({ ...d }));
     }
     return {
-      draft: presentQuoteDraft({ ...settled, flexDates, rateCard, catalogue }, input.presentation),
+      draft: presentQuoteDraft(
+        { ...settled, ...(asbestos ? { asbestos } : {}), flexDates, rateCard, catalogue },
+        input.presentation,
+      ),
       toolCalls,
       record: res.record,
     };

@@ -1,4 +1,4 @@
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq } from 'drizzle-orm';
 
 const { jobs, parties } = schema;
@@ -25,7 +25,7 @@ export async function lockContact(
 
 export async function customerContactHeld(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
-    .select({ customerPartyId: jobs.customerPartyId })
+    .select({ customerPartyId: jobContactPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('no key update');

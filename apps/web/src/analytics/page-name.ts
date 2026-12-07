@@ -7,6 +7,8 @@ const NAMED_ROUTES: readonly [RegExp, string][] = [
 
   [/^\/enquire\/[^/]+/, '/enquire/:business'],
   [/^\/join\/[^/]+/, '/join/:token'],
+  [/^\/landlord\/[^/]+/, '/landlord/:token'],
+  [/^\/visit-report\/[^/]+/, '/visit-report/:token'],
 ];
 
 // A word of a fixed route is lowercase letters and hyphens; an id or a token is not, or is long.

@@ -2,7 +2,8 @@
  * @handy-os/orchestration
  *
  * Who does the work. Today: customer picks (`./picks`: who is eligible, the Feed's claims and
- * offers, their clocks and alerts), the one writer of a job's lead (`./assignments`), the handymen's
+ * offers, their clocks and alerts), the earlier time a handyman may offer a flexible customer
+ * (`./gaps`), the one writer of a job's lead (`./assignments`), the handymen's
  * Feed, and the suggested day behind the dates a customer is shown. The objective-to-task-graph
  * planner and re-planning are phase 4.
  *
@@ -28,6 +29,7 @@ export {
   declineExtraWork,
   hasAcceptedExtraWork,
   pendingExtraWork,
+  answeredExtraWork,
   JobCommandError,
   raiseExtraWorkBelowPaid,
   proposeExtraWork,
@@ -38,6 +40,13 @@ export {
   type ExtraWorkResult,
   type ProgressResult,
 } from './job-progress';
+export { bookWithinLandlordLimit, noteBookedWithinLimit, type LandlordBooking } from './landlord-booking';
+export {
+  landlordLinkMessage,
+  sendLandlordBookedNotice,
+  sendLandlordFinishedNotice,
+  sendLandlordPlanNotice,
+} from './landlord-notice';
 export {
   JobNotFoundError,
   jobNeeds,
@@ -69,7 +78,31 @@ export {
   type JobBookingState,
   type JobMoveStep,
 } from './job-move';
-export { reportRunningLate, sendLateNotice, type LateNoticeOutcome } from './running-late';
+export {
+  answerFoundQuestions,
+  chaseFoundWork,
+  correctFoundWork,
+  declineFoundWork,
+  extraWorkForHandyman,
+  foundWorkForOperator,
+  foundWorkToPrice,
+  priceFoundWork,
+  recordFoundNeverPriced,
+  recordFoundPrice,
+  recordVideoWords,
+  reportFoundWork,
+  sendFoundWork,
+  type FoundWorkForOperator,
+  type FoundWorkResult,
+  type FoundWorkStanding,
+  type FoundWorkToPrice,
+} from './found-work';
+export {
+  reportRunningLate,
+  sendHomeVisitLateNotice,
+  sendLateNotice,
+  type LateNoticeOutcome,
+} from './running-late';
 export { setContractorProfile, type ContractorProfile } from './profiles';
 export {
   confirmProfilePhoto,
@@ -130,10 +163,19 @@ export {
   type TravelTimeProvider,
 } from './travel';
 export {
+  askToPutRight,
   completionBackstop,
+  wordsToPutRight,
   confirmCustomerCompletion,
   revalidateCustomerCompletion,
 } from './customer-completion';
+export {
+  manualQuoteVisit,
+  suggestionReach,
+  suggestTierDays,
+  travelMilesOf,
+  type QuoteDayDeps,
+} from './quote-visit';
 export {
   suggestSlots,
   vroomIds,
@@ -163,7 +205,9 @@ export {
   quoteWaitFor,
   raiseQuoteWaitAlert,
   readQuoteWaitSettings,
+  sendAvailabilityNotice,
   sendQuoteWaitUpdate,
+  type AvailabilityNoticeResult,
   setQuoteWaitSetting,
   startQuoteWait,
   type QuoteWaitAlertResult,
@@ -185,6 +229,7 @@ export {
   hasHeroImage,
   heroImageFile,
   heroImageRead,
+  heroPreviewPhoto,
   setHeroImage,
   prepareWorkExample,
   quoteShowcase,
@@ -197,6 +242,15 @@ export {
   type WorkGalleryRefusal,
 } from './work-gallery';
 export { runDayMove, type DayMoveOutcome } from './day-move';
+export { closeRetiredCards } from './retired-cards';
+export { returnRetiredOfferThreads } from './retired-offer-threads';
+export {
+  addressAskWords,
+  runAddressAsk,
+  runAddressCheck,
+  type AddressAskOutcome,
+  type AddressCheckOutcome,
+} from './service-address';
 export {
   approveUnsentQuote,
   closeUnsentQuote,
@@ -231,6 +285,8 @@ export {
   alertUnclaimed,
   attachClaimCheckout,
   barredUntil,
+  bookUnpickedFlexible,
+  instantPageFlexible,
   claimJob,
   closeInstantCheckout,
   dropClaim,
@@ -244,7 +300,9 @@ export {
   instantDays,
   instantPagePriority,
   instantPageStart,
+  instantPageToday,
   picksDiary,
+  picksToday,
   jobOfPost,
   lapseOffer,
   PicksBookRefusal,
@@ -259,6 +317,8 @@ export {
   type PicksAlertInput,
   type PicksHandyman,
 } from './picks';
+export { dayOnOffer, paidDayPicker, PaidDayUnavailableError, pickPaidDay } from './paid-day';
+export { answerGap, gapAskWords, lapseGap, offerGap, sendGapAsk } from './gaps';
 export {
   arrangeTeam,
   confirmTeamMember,
@@ -270,3 +330,35 @@ export {
   teamPhotoStorageKey,
   type TeamRefusal,
 } from './team';
+export { videoForReading } from './video-poster';
+export {
+  addVisitRoom,
+  confirmVisitPhoto,
+  finishHomeVisit,
+  handymanVisitView,
+  openFindingRepair,
+  prepareVisitPhoto,
+  saveVisitCheck,
+  startHomeVisit,
+  visitReport,
+} from './home-visits';
+export { addPaper, papersOfLandlord, preparePaper } from './home-papers';
+export {
+  agentDraftLines,
+  mediaDescriptionsOf,
+  quoteAgentInput,
+  quoteAgentTools,
+  readQuoteAgentJob,
+  settledQuoteDraft,
+  type PriorLines,
+  type QuoteAgentJob,
+  type QuoteIntakeLine,
+} from './quote-agent-inputs';
+export {
+  customerHasBeenInTouch,
+  latestFromCustomer,
+  DeskQuoteDraftError,
+  draftQuoteForOperator,
+  fillQuoteJobsForOperator,
+  type DeskQuoteDraftDeps,
+} from './desk-quote-draft';

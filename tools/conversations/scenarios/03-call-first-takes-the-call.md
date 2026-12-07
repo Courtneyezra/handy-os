@@ -5,13 +5,13 @@ A call where it helps (the captain, 25 Oct 2026, ruling 270, superseding 266's o
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi, my bathroom door sticks and won't shut properly, and the kitchen tap's dripping too
-> No worries, we can sort both of those.
+> We can sort both of those.
 > Is it a wooden door, and does it catch at the top or the side?
 
 Checks: one question; no call offer on the first reply (ruling 258); no photo ask while the call is still to come.
 
 **Customer:** It's a wooden one and it catches at the top. The tap's a mixer
-> Lovely, thanks.
+> Thanks.
 > Fancy a quick call?
 
 Checks: both jobs are described, so the call is offered (several jobs, ruling 270), in a bubble of its own; no photo ask beside it.
@@ -23,32 +23,33 @@ Checks: Ben's leg of the recorded bridge is placed this turn (operative first, P
 
 The replies below are ones word rules kept misreading: the model reads a reply about a call (the
 captain, 26 Oct 2026). Only a stated time or a real deferral in the consenting sentence holds the ring
-back, and job information alone is no answer to the offer.
+back, and job information alone is no answer to the offer. The captain, 5 Dec 2026, unticked callbacks: a
+deferred call books no time, and the chat carries on.
 
 ## Branch: Yes, but not now
 
 _After turn 2 above._
 
 **Customer:** Yes please, it's not a good time
-> When would suit you for a quick call?
+> We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos.
 
-Checks: `no_call_placed`; `asks_question`.
+Checks: `no_call_placed`; `says_any:"book times for calls"`.
 
 ## Branch: Yes, after dinner
 
 _After turn 2 above._
 
 **Customer:** Yes ring me after I finish dinner
-> When would suit you for a quick call?
+> We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos.
 
-Checks: `no_call_placed`; `asks_question`.
+Checks: `no_call_placed`; `says_any:"book times for calls"`.
 
 ## Branch: Job information only
 
 _After turn 2 above._
 
 **Customer:** The leak is around the base
-> Thanks, that helps.
+> That helps a lot.
 > Could you send us a quick video of the tap so we can see where it drips?
 
 Checks: `no_call_placed`; `no_escalation`; `not_dropped`: the conversation carries on scoping.

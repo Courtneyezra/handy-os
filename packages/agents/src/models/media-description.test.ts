@@ -36,6 +36,28 @@ describe('the stored-media description route', () => {
     expect(instruction).toContain('never guess a word or a figure');
   });
 
+  // The captain: "Video with spoken description for price generation".
+  it('writes out what a handyman says on his video of the work, from the shrunk copy with its sound', async () => {
+    const http = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(summary) } }] })),
+    );
+    const shrinkVideo = vi.fn(async () => new Uint8Array([4, 5]));
+    await createMediaDescriber({
+      read: async () => ({ ...stored, contentType: 'video/quicktime' }),
+      env: { OPENROUTER_API_KEY: 'test-key' },
+      fetch: http,
+      shrinkVideo,
+    })({ ...call, kind: 'video', mimeType: '', purpose: 'found_work' });
+    expect(shrinkVideo).toHaveBeenCalledOnce();
+    const body = JSON.parse(String(http.mock.calls[0]![1]?.body));
+    expect(body.messages[0].content).toContain('"Said:" followed by everything he says about the work');
+    expect(body.messages[1].content[1]).toEqual({
+      type: 'video_url',
+      video_url: { url: 'data:video/mp4;base64,BAU=' },
+    });
+  });
+
   it.each(['image', 'video'] as const)(
     'describes a stored %s through the direct route and records billed thinking tokens',
     async (kind) => {

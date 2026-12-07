@@ -5,6 +5,7 @@ import {
   PictureFact,
   PictureNotice,
   PresentationDirectives,
+  STANDARD_GUARANTEE_ORDER,
   type CustomerPicture,
   type PictureDimension,
   type PictureGap,
@@ -477,6 +478,83 @@ export function setStaffPicture(
   replace(picture, previous, fact);
 }
 
+/**
+ * The Handy Guarantee for each kind of property: which fear leads, and the order that answers it.
+ * Only a business premises is offered out-of-hours work.
+ */
+export const GUARANTEE_FOR: Record<
+  (typeof PICTURE_VALUES.property)[number],
+  Pick<PresentationDirectives, 'guaranteeOrder' | 'fears'>
+> = {
+  own_home: { fears: 'home', guaranteeOrder: [...STANDARD_GUARANTEE_ORDER] },
+  landlord: {
+    fears: 'letting',
+    guaranteeOrder: [
+      'put_right',
+      'pay_after',
+      'invoice_record',
+      'fixed_price',
+      'vetted',
+      'tidy_up',
+      'refund_if_we_cancel',
+    ],
+  },
+  managing_agent: {
+    fears: 'agent',
+    guaranteeOrder: [
+      'vetted',
+      'fixed_price',
+      'invoice_record',
+      'put_right',
+      'pay_after',
+      'tidy_up',
+      'refund_if_we_cancel',
+    ],
+  },
+  business_premises: {
+    fears: 'business',
+    guaranteeOrder: [
+      'vetted',
+      'invoice_record',
+      'fixed_price',
+      'put_right',
+      'pay_after',
+      'tidy_up',
+      'refund_if_we_cancel',
+      'out_of_hours_business',
+    ],
+  },
+};
+
+/**
+ * The extras for each kind of property, best suited first: order only, never a price.
+ */
+export const EXTRAS_FOR: Record<
+  (typeof PICTURE_VALUES.property)[number],
+  PresentationDirectives['extrasOrder']
+> = {
+  own_home: ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison'],
+  landlord: ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window'],
+  managing_agent: ['photo_report', 'key_collection', 'tenant_liaison', 'arrival_window'],
+  business_premises: ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison'],
+};
+
+/**
+ * The extras the page after paying lists up front for each kind of property, in this order; every
+ * other extra stays one tap away under More extras at its own price. Display only: any extra that is
+ * on offer can still be added. The alarm check joins the landlord's and the agent's lists when it
+ * becomes a service option.
+ */
+export const EXTRAS_AFTER_PAYMENT_FOR: Record<
+  (typeof PICTURE_VALUES.property)[number],
+  PresentationDirectives['extrasAfterPayment']
+> = {
+  own_home: ['arrival_window', 'photo_report'],
+  landlord: ['tenant_liaison', 'photo_report', 'key_collection'],
+  managing_agent: ['photo_report', 'key_collection', 'tenant_liaison'],
+  business_premises: ['arrival_window', 'photo_report', 'key_collection'],
+};
+
 /** Writer sees only these directives. No picture labels enter scope estimation or money. */
 export function presentationOf(file: CaseFile): PresentationDirectives {
   const picture = file.context ? pictureOf(file) : undefined;
@@ -490,6 +568,7 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
         f.confidenceBand !== 'low',
     ) ?? [];
   const has = (d: PictureDimension, v: string) => facts.some((f) => f.dimension === d && f.value === v);
+  const property = propertyOf(facts);
   const concerns = facts
     .filter((f) => f.dimension === 'concerns')
     .map((f) => f.value!) as PresentationDirectives['concernAnswers'];
@@ -521,9 +600,21 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
           : has('decisionMaker', 'distinct')
             ? 'confirm_approval'
             : 'none',
+    ...(property ? GUARANTEE_FOR[property] : {}),
+    ...(property
+      ? {
+          extrasOrder: [...EXTRAS_FOR[property]],
+          extrasAfterPayment: [...EXTRAS_AFTER_PAYMENT_FOR[property]],
+        }
+      : {}),
     evidenceIds: [...new Set(facts.flatMap((f) => f.evidenceIds))],
   });
 }
+
+/** Whose property the work is at, from facts already fit to set a quote out by; null when unknown. */
+const propertyOf = (facts: readonly PictureFact[]) =>
+  (facts.find((f) => f.dimension === 'property')?.value ?? null) as
+    (typeof PICTURE_VALUES.property)[number] | null;
 
 const PROMPTS: Record<PictureDimension, string> = {
   property: 'Whose property is the work for?',

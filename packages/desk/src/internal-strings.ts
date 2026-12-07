@@ -136,6 +136,11 @@ type Variant<U, K> = Extract<U, { kind: K }>;
 const slotIds = (a: ApproverSlot): Handles => [a.id, a.kind === 'rules' ? a.then.id : null];
 
 export const CASE_FILE: Census<CaseFile> = {
+  homes: {
+    kind: 'minted',
+    why: 'the id of each home the person rents; its address and past repairs are values',
+    read: (homes) => homes.map((home) => home.propertyId),
+  },
   requests: {
     kind: 'minted',
     why: 'request identity, source turn and evidence ids; words are customer values',
@@ -151,6 +156,10 @@ export const CASE_FILE: Census<CaseFile> = {
   briefCompletedAt: { kind: 'minted', why: 'the turn on which the brief first became complete' },
   scopeReviewTurnId: { kind: 'minted', why: 'source turn of a pending scope amendment' },
   requoteAskedTurnId: { kind: 'minted', why: 'source turn of a change the desk asked her to confirm' },
+  requoteChange: {
+    kind: 'value',
+    why: 'the work a pending quote change adds, in her words as the router read them',
+  },
   contactRevision: { kind: 'minted', why: 'the persisted contact-control event id' },
   contactJobId: { kind: 'minted', why: 'the job this desk turn addresses' },
   id: { kind: 'minted', why: "the case file's own id" },

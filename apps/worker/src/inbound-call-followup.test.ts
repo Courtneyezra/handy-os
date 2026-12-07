@@ -21,6 +21,7 @@ import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
   callFile,
+  checkMissedCall,
   noteBridgeRecording,
   onOfficeAnswered,
   onOfficeMachine,
@@ -52,9 +53,9 @@ import {
   openEnquiryJob,
   openCaseFileOf,
   hasRung,
+  INBOUND_MISSED_LINE,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { priceTestJob } from '@handy-os/quoting/testing';
 import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
 
 const actor = systemActor('test');
@@ -232,26 +233,7 @@ async function withCases(labels: string[], handyman: boolean) {
       ids.push(jobId);
     }
     if (handyman) {
-      const offerId = randomUUID();
-      await priceTestJob(scope, ids[0]!);
-      await scope.tx.insert(schema.offers).values({
-        id: offerId,
-        businessId: scope.businessId,
-        jobId: ids[0]!,
-        contractorPartyId: business.parties.contractor,
-        rank: 1,
-        offeredAt: new Date(clock - 60_000),
-        expiresAt: new Date(clock + 60_000),
-        response: 'accepted',
-        respondedAt: new Date(clock),
-      });
-      await appendEvent(scope, {
-        type: 'offer.made',
-        actor,
-        subjectId: offerId,
-        payload: { jobId: ids[0]!, contractorPartyId: business.parties.contractor, rank: 1 },
-        idempotencyKey: `test:${offerId}`,
-      });
+      // A claim from the Feed, as handymen take jobs now: a lead from a retired offer holds no thread.
       const assignmentId = randomUUID();
       await scope.tx.insert(schema.assignments).values({
         id: assignmentId,
@@ -259,7 +241,6 @@ async function withCases(labels: string[], handyman: boolean) {
         jobId: ids[0]!,
         contractorPartyId: business.parties.contractor,
         role: 'lead',
-        offerId,
         assignedAt: new Date(clock - 30 * 60 * 1000),
       });
       await appendEvent(scope, {
@@ -407,9 +388,7 @@ describe('after a customer rings in', () => {
       sentTo(phone)
         .slice(before)
         .map((m) => m.body),
-    ).toEqual([
-      'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
-    ]);
+    ).toEqual([INBOUND_MISSED_LINE]);
   });
 
   it('still lets the call be offered in chat to a caller who only left a voicemail', async () => {
@@ -500,9 +479,11 @@ describe('after a customer rings in', () => {
       sentTo(phone)
         .slice(before)
         .map((m) => m.body),
-    ).toEqual([
-      'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
-    ]);
+    ).toEqual([INBOUND_MISSED_LINE]);
+    // Texted first (the captain, 5 Dec 2026): Ben is asked to ring only after two working hours.
+    expect((await cards(call.conversationId)).map((c) => c.reason)).not.toContain('call_back_now');
+    tick(24 * 60 * 60_000);
+    await checkMissedCall(t.db, business, call.id, { now });
     expect((await cards(call.conversationId)).map((c) => c.reason)).toContain('call_back_now');
   });
 

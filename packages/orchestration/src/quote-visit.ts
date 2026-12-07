@@ -1,0 +1,207 @@
+/**
+ * What a quote is priced and dated for before anyone holds the job: who it would go to, how far they
+ * travel, and the days each date tier suggests. One reading for the quote agent's drafts (the
+ * worker) and for a quote made by hand on the desk (the API).
+ */
+import { isUuid } from '@handy-os/contracts';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import type { FlexTierRule } from '@handy-os/domain';
+import { loadFlexConfig, priorityReachEnds, type FlexDays, type ManualQuoteVisit } from '@handy-os/quoting';
+import { addDays, capacityOverDays, diaryMinutes, distanceMiles, ukDay } from '@handy-os/scheduling';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { matchJob } from './matcher';
+import { suggestSlots } from './suggest-slots';
+import type { TravelTimeProvider } from './travel';
+import type { VroomSolver } from './vroom';
+
+const { assignments, contractorProfiles, jobs, properties, quotes, quoteVersions } = schema;
+
+export interface QuoteDayDeps {
+  /** The routing sidecar; null or absent estimates the drive. */
+  vroom?: VroomSolver | null;
+  travel?: TravelTimeProvider;
+}
+
+interface Place {
+  postcode: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+/** From the handyman's base to the property in a straight line; null when either is unknown. */
+export async function travelMilesOf(
+  scope: BusinessScope,
+  handyman: string | null,
+  property: { latitude: number | null; longitude: number | null },
+): Promise<number | null> {
+  if (!handyman || !isUuid(handyman) || property.latitude === null || property.longitude === null)
+    return null;
+  const [profile] = await scope.tx
+    .select({
+      latitude: contractorProfiles.baseLatitude,
+      longitude: contractorProfiles.baseLongitude,
+    })
+    .from(contractorProfiles)
+    .where(
+      and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.partyId, handyman)),
+    );
+  if (profile?.latitude == null || profile.longitude == null) return null;
+  return distanceMiles(
+    { latitude: profile.latitude, longitude: profile.longitude },
+    { latitude: property.latitude, longitude: property.longitude },
+  );
+}
+
+/** How far ahead the quote page reads his diary for its dates (`QUOTE_DATES_AHEAD`, apps/api/src/quote-page.ts). */
+const QUOTE_DATES_AHEAD = 28;
+
+/**
+ * Where a tier's suggested days may fall: its reach from tomorrow, less the days the quote page keeps
+ * for Priority (`priorityReachEnds`, the page's own rule), so every day stored is one the page shows.
+ * Priority keeps its whole reach. Null when nothing of the tier's reach
+ * is left.
+ */
+export async function suggestionReach(
+  scope: BusinessScope,
+  rules: readonly FlexTierRule[],
+  rule: FlexTierRule,
+  handymanPartyId: string,
+  now: Date,
+): Promise<{ startOffsetDays: number; windowDays: number } | null> {
+  const whole = { startOffsetDays: 1, windowDays: rule.horizonDays };
+  if (rule.premium) return whole;
+  const firstDay = addDays(ukDay(now), 1);
+  const diary = await capacityOverDays(
+    scope,
+    { contractorPartyId: handymanPartyId, from: firstDay, days: QUOTE_DATES_AHEAD },
+    now,
+  );
+  // A day with working hours, booked up or not, as the page reads it.
+  const nextWorkingDay = diary.find((day) => day.window !== undefined)?.day ?? null;
+  const reachEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
+  if (reachEnds === null) return whole;
+  let startOffsetDays = 1;
+  while (addDays(firstDay, startOffsetDays - 1) <= reachEnds) startOffsetDays++;
+  const windowDays = rule.horizonDays - (startOffsetDays - 1);
+  return windowDays > 0 ? { startOffsetDays, windowDays } : null;
+}
+
+/** The days one date tier suggests from a handyman's diary, for a visit of `minutes` at a place. */
+export async function suggestTierDays(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    handyman: string;
+    place: Place;
+    tier: string;
+    minutes: number;
+    slotLimit?: number;
+  },
+  now: Date,
+  deps: QuoteDayDeps,
+) {
+  const rules = (await loadFlexConfig(scope)).tiers;
+  const rule = rules.find((r) => r.tier === input.tier);
+  if (!rule) return [];
+  const reach = await suggestionReach(scope, rules, rule, input.handyman, now);
+  if (!reach) return [];
+  const slots = await suggestSlots(
+    scope,
+    {
+      handymanPartyId: input.handyman,
+      place: input.place,
+      tier: rule.tier,
+      ...reach,
+      jobMinutes: input.minutes,
+      excludeJobId: input.jobId,
+      // Pick a Day offers every day of its reach, each priced by its route band.
+      limit: rule.tier === 'pick_a_day' ? Number.POSITIVE_INFINITY : input.slotLimit,
+    },
+    now,
+    { vroom: deps.vroom ?? null, ...(deps.travel ? { provider: deps.travel } : {}) },
+  );
+  return slots.days.map((d) => ({
+    date: d.date,
+    slot: d.slot,
+    routeReason: d.routeReason,
+    source: slots.source,
+    addedDriveMinutes: d.addedDriveMinutes,
+    jobsThatDay: d.jobsThatDay,
+  }));
+}
+
+/**
+ * The visit a hand-made quote is worked out for: the job's handyman, else the one its standing quote
+ * was priced for, else the first the matcher would offer it to. A check reads the same days a send
+ * does: Pick a Day's route bands come from them, and the profit floor judges each band.
+ */
+export async function manualQuoteVisit(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; minutes: number },
+  deps: QuoteDayDeps,
+  now: Date,
+): Promise<ManualQuoteVisit> {
+  return withBusiness(db, context, async (scope) => {
+    const [job] = await scope.tx
+      .select({
+        postcode: properties.postcode,
+        latitude: properties.latitude,
+        longitude: properties.longitude,
+      })
+      .from(jobs)
+      .leftJoin(
+        properties,
+        and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
+      )
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+    if (!job) return { pricedForPartyId: null, flexDays: {} };
+    const [lead] = await scope.tx
+      .select({ partyId: assignments.contractorPartyId })
+      .from(assignments)
+      .where(
+        and(
+          eq(assignments.businessId, scope.businessId),
+          eq(assignments.jobId, input.jobId),
+          eq(assignments.role, 'lead'),
+          isNull(assignments.releasedAt),
+        ),
+      );
+    const [priced] = lead
+      ? []
+      : await scope.tx
+          .select({ pricedFor: quoteVersions.pricedFor })
+          .from(quoteVersions)
+          .innerJoin(
+            quotes,
+            and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+          )
+          .where(
+            and(
+              eq(quoteVersions.businessId, scope.businessId),
+              eq(quotes.jobId, input.jobId),
+              inArray(quoteVersions.status, ['draft', 'approved', 'held']),
+            ),
+          );
+    const handyman =
+      lead?.partyId ??
+      priced?.pricedFor?.replace(/^party:/, '') ??
+      (await matchJob(scope, { jobId: input.jobId }, now))[0]?.contractorPartyId ??
+      null;
+    const travelDistanceMiles = await travelMilesOf(scope, handyman, job);
+    const flexDays: FlexDays = {};
+    if (handyman) {
+      const minutes = await diaryMinutes(scope, input.minutes, []);
+      // Priority's days are the diary's when the customer looks, not the route's.
+      for (const rule of (await loadFlexConfig(scope)).tiers)
+        if (!rule.premium)
+          flexDays[rule.tier] = await suggestTierDays(
+            scope,
+            { jobId: input.jobId, handyman, place: job, tier: rule.tier, minutes },
+            now,
+            deps,
+          );
+    }
+    return { pricedForPartyId: handyman, pricingContext: { travelDistanceMiles }, flexDays };
+  });
+}

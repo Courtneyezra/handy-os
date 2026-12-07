@@ -7,6 +7,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FIXED_LINES,
+  CALL_IN_CHAT_LINE,
+  EMERGENCY_UNBRIDGED_LINE,
   complaintWithHandymanLine,
   JOB_LIST_SUBJECT,
   holdItem,
@@ -72,10 +74,9 @@ function leadDoor(
     ...overDoor,
     callOffer: overDoor.callOffer ?? {
       enabled: async () => null,
-      times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+      times: { nowCanRing: async () => true },
       acts: {
         ringNow: async () => ({ ok: true, bridgeId: 'bridge-test' }),
-        bookSlot: async () => ({ ok: true }),
       },
     },
     now: overDoor.now ?? (() => new Date('2026-10-20T10:00:00Z')),
@@ -152,13 +153,12 @@ describe('the lead agent on the desk', () => {
         now: () => new Date('2026-10-20T21:30:00Z'),
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots: [] }) },
+          times: { nowCanRing: async () => false },
           acts: {
             ringNow: async (_file, key) => {
               rings.push(key);
               return { ok: true, bridgeId: 'leak-bridge' };
             },
-            bookSlot: async () => ({ ok: true }),
           },
         },
       },
@@ -195,18 +195,19 @@ describe('the lead agent on the desk', () => {
 
   // The captain's accepted rules (26 Oct 2026): a customer who asks for a call is always rung; job
   // information alone is never a callback request; only a stated time or a real deferral in the
-  // consenting sentence holds the ring back. The model's reading of each is scripted.
+  // consenting sentence holds the ring back. The model's reading of each is scripted. A call held back
+  // books no time and raises nothing: the chat carries on (the captain unticked callbacks, 5 Dec 2026).
   it.each([
     ['Yes please', null, 'ring'],
     ['Any discount? Can you ring me?', 'now', 'ring'],
     ['Any discount? Yes please', 'now', 'ring'],
     ['Yes please. The leak started this afternoon.', 'now', 'ring'],
     ['Give me a buzz. Found the stopcock', 'now', 'ring'],
-    ['Yes please. Tomorrow would be better', atTime('Tomorrow'), 'person'],
-    ['Yes please. At 3pm if possible.', atTime('At 3pm'), 'person'],
-    ["Yes please. In five minutes since I'm at work.", later('In five minutes'), 'ask'],
-    ['Yes ring me after I finish dinner', later('after I finish dinner'), 'ask'],
-    ["Yes please, it's not a good time", later(), 'ask'],
+    ['Yes please. Tomorrow would be better', atTime('Tomorrow'), 'chat'],
+    ['Yes please. At 3pm if possible.', atTime('At 3pm'), 'chat'],
+    ["Yes please. In five minutes since I'm at work.", later('In five minutes'), 'chat'],
+    ['Yes ring me after I finish dinner', later('after I finish dinner'), 'chat'],
+    ["Yes please, it's not a good time", later(), 'chat'],
     ['The leak is around the base', 'not_an_answer', 'scope'],
   ] as const)(
     'acts on the reading of a reply on the lead ordinary-call path: %s',
@@ -219,8 +220,8 @@ describe('the lead agent on the desk', () => {
         {
           callOffer: {
             enabled: async () => null,
-            times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-            acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+            times: { nowCanRing: async () => true },
+            acts: { ringNow },
           },
         },
         reading ? { [text]: reading } : {},
@@ -230,14 +231,13 @@ describe('the lead agent on the desk', () => {
         at: new Date('2026-10-20T10:00:00Z'),
         turnId: null,
         nowOffered: true,
-        slots: [],
       });
       door.store.put(first.file);
       const answer = await door.message({ from: DRAMA_PHONE, text });
       const said = answer.received.join(' ');
       expect(ringNow).toHaveBeenCalledTimes(outcome === 'ring' ? 1 : 0);
-      expect(answer.file.held.some((item) => item.exception === 'callback')).toBe(outcome === 'person');
-      expect(/When would suit you for a (?:quick )?call/.test(said)).toBe(outcome === 'ask');
+      expect(answer.file.held.some((item) => item.exception === 'callback')).toBe(false);
+      expect(said.includes(CALL_IN_CHAT_LINE)).toBe(outcome === 'chat');
       if (outcome === 'scope')
         expect(answer.file.callOffer?.history.at(-1)?.detail).toBe(
           'left: the customer replied without taking the call',
@@ -264,8 +264,8 @@ describe('the lead agent on the desk', () => {
       {
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-          acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+          times: { nowCanRing: async () => true },
+          acts: { ringNow },
         },
       },
       { [`Yes please. ${news}`]: 'now' },
@@ -284,8 +284,8 @@ describe('the lead agent on the desk', () => {
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
         enabled: async () => null,
-        times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots: [] }) },
-        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+        times: { nowCanRing: async () => false },
+        acts: { ringNow },
       },
     });
     const offered = await door.message({ from: DRAMA_PHONE, text });
@@ -306,8 +306,8 @@ describe('the lead agent on the desk', () => {
       {
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-          acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+          times: { nowCanRing: async () => true },
+          acts: { ringNow },
         },
       },
       { 'Yes please ring me. Here is the leak.': 'now' },
@@ -364,8 +364,8 @@ describe('the lead agent on the desk', () => {
       {
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-          acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+          times: { nowCanRing: async () => true },
+          acts: { ringNow },
         },
       },
       { [`Yes please. ${deferral}`]: later(deferral) },
@@ -386,8 +386,8 @@ describe('the lead agent on the desk', () => {
         {
           callOffer: {
             enabled: async () => null,
-            times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-            acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+            times: { nowCanRing: async () => true },
+            acts: { ringNow },
           },
         },
         { [text]: 'declined' },
@@ -410,13 +410,13 @@ describe('the lead agent on the desk', () => {
       now: () => at,
       callOffer: {
         enabled: async () => null,
-        times: { nowCanRing: async () => !busy, nextSlots: async () => ({ ok: true, slots: [] }) },
-        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+        times: { nowCanRing: async () => !busy },
+        acts: { ringNow },
       },
     });
     await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
     const file = door.conversationOf(DRAMA_PHONE)!;
-    recordOffer(file, { at, turnId: null, nowOffered: true, slots: [] });
+    recordOffer(file, { at, turnId: null, nowOffered: true });
     recordRungNow(file.callOffer!, at, 'ordinary-bridge', 'ordinary-turn');
     door.store.put(file);
     busy = false;
@@ -460,13 +460,12 @@ describe('the lead agent on the desk', () => {
       {
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+          times: { nowCanRing: async () => true },
           acts: {
             ringNow: async (_file, key) => {
               rings.push(key);
               return { ok: true, bridgeId: 'bridge' };
             },
-            bookSlot: async () => ({ ok: true }),
           },
         },
       },
@@ -476,6 +475,8 @@ describe('the lead agent on the desk', () => {
     expect(offered.file.callOffer).toMatchObject({ state: 'offered' });
     const left = await door.message({ from: DRAMA_PHONE, text: 'Its just a normal door' });
     expect(left.file.callOffer).toMatchObject({ state: 'declined' });
+    // Carrying on without answering is not a refusal: Ben's ring list still rings them.
+    expect(left.file.callOffer?.refused).toBeUndefined();
     const later = await door.message({
       from: DRAMA_PHONE,
       text: 'Yes its inside between the hall and the lounge',
@@ -509,28 +510,59 @@ describe('the lead agent on the desk', () => {
     const offered = await door.message({ from: DRAMA_PHONE, text: 'Yes, a mixer' });
     expect(offered.received).toEqual(['Lovely, thanks.', 'Fancy a quick call?']);
     const declined = await door.message({ from: DRAMA_PHONE, text: "No thanks, I'll send photos" });
-    expect(declined.file.callOffer).toMatchObject({ state: 'declined' });
+    expect(declined.file.callOffer).toMatchObject({ state: 'declined', refused: true });
     const quiet = await door.message({ from: DRAMA_PHONE, text: 'It is the hot side that drips' });
     expect(quiet.received).toEqual(['Got it, thanks.']);
     const asked = await door.message({ from: DRAMA_PHONE, text: 'Actually, can you give me a ring?' });
     expect(asked.received).toEqual(['Lovely, just grabbing someone for you, give us a couple of minutes.']);
     expect(asked.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
+    // They changed their mind and spoke to us, so the earlier refusal no longer stands.
+    expect(asked.file.callOffer?.refused).toBeUndefined();
+  });
+
+  it('keeps a customer who said no, then asked for a call tomorrow, on the ring list', async () => {
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const { door } = leadDoor(
+      [
+        { tools: [send('Is it a mixer tap?')] },
+        final(),
+        {
+          tools: [
+            { name: 'offer_call', input: { when: 'now' } },
+            send('Lovely, thanks.\n\nFancy a quick call?'),
+          ],
+        },
+        final(),
+        { tools: [send('No worries. If you can send a photo of the tap, that would help us price it.')] },
+        final(),
+        { tools: [send('Thanks.')] },
+        final(),
+      ],
+      {},
+      () => false,
+      {},
+      {
+        "No thanks, I'll send photos": 'declined',
+        'Could you ring me tomorrow?': { answer: 'at_time', time: 'tomorrow' },
+      },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips all the time. NG9 2AB' });
+    await door.message({ from: DRAMA_PHONE, text: 'Yes, a mixer' });
+    const declined = await door.message({ from: DRAMA_PHONE, text: "No thanks, I'll send photos" });
+    expect(declined.file.callOffer).toMatchObject({ state: 'declined', refused: true });
+    const later = await door.message({ from: DRAMA_PHONE, text: 'Could you ring me tomorrow?' });
+    expect(later.file.callOffer?.refused).toBeUndefined();
   });
 
   // Golden conversation 129 (ruling 270: a customer who asks for a call is always rung).
   describe('a customer who asks us to ring them, with no offer standing', () => {
-    const three = {
-      startsAt: '2026-10-20T14:00:00Z',
-      endsAt: '2026-10-20T14:30:00Z',
-      label: 'Tuesday 20 October, 3:00pm',
-    };
     const askingDoor = (
       text: string,
       reading: Parameters<typeof callRepliesRead>[0][string],
       canRing = true,
+      at = '2026-10-20T10:00:00Z',
     ) => {
       const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'asked-bridge' }));
-      const bookSlot = vi.fn(async () => ({ ok: true as const }));
       const { door } = leadDoor(
         [
           {
@@ -543,15 +575,16 @@ describe('the lead agent on the desk', () => {
         {},
         () => false,
         {
+          now: () => new Date(at),
           callOffer: {
             enabled: async () => null,
-            times: { nowCanRing: async () => canRing, nextSlots: async () => ({ ok: true, slots: [three] }) },
-            acts: { ringNow, bookSlot },
+            times: { nowCanRing: async () => canRing },
+            acts: { ringNow },
           },
         },
         { [text]: reading },
       );
-      return { door, ringNow, bookSlot };
+      return { door, ringNow };
     };
 
     it('rings now in working hours', async () => {
@@ -564,98 +597,37 @@ describe('the lead agent on the desk', () => {
       expect(agentCalls(door)).toEqual([]);
     });
 
-    it('books the time they ask for, with nothing for Ben', async () => {
-      const text = 'Could you ring me at 3 instead?';
-      const { door, ringNow, bookSlot } = askingDoor(text, atTime('at 3'));
-      const told = await door.message({ from: DRAMA_PHONE, text });
-      expect(ringNow).not.toHaveBeenCalled();
-      expect(bookSlot).toHaveBeenCalledWith(expect.anything(), three, told.turn.id);
-      expect(told.received.join(' ')).toMatch(/3pm/);
-      expect(told.file.held).toEqual([]);
-    });
+    // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026): no call time is booked.
+    it.each([
+      ['a time in working hours', 'Could you ring me at 3 instead?', atTime('at 3'), true, undefined],
+      ['no time', 'Can you ring me after I finish dinner?', later('after I finish dinner'), true, undefined],
+      // A Friday evening, after Ben's call hours.
+      [
+        'a time out of call hours',
+        'Could someone call me about 9?',
+        atTime('about 9'),
+        false,
+        '2026-10-23T19:00:00Z',
+      ],
+    ] as const)(
+      'carries on in the chat when they put the call off, with nothing for Ben: %s',
+      async (_what, text, reading, canRing, at) => {
+        const { door, ringNow } = askingDoor(text, reading, canRing, at);
+        const told = await door.message({ from: DRAMA_PHONE, text });
+        expect(ringNow).not.toHaveBeenCalled();
+        expect(told.received).toEqual([CALL_IN_CHAT_LINE]);
+        expect(told.file.callOffer).toMatchObject({ state: 'declined' });
+        expect(told.file.held).toEqual([]);
+      },
+    );
 
-    it('asks when suits when they put it off with no time', async () => {
-      const text = 'Can you ring me after I finish dinner?';
-      const { door, ringNow } = askingDoor(text, later('after I finish dinner'));
-      const told = await door.message({ from: DRAMA_PHONE, text });
-      expect(ringNow).not.toHaveBeenCalled();
-      expect(told.received.join(' ')).toMatch(/When would suit you/);
-    });
-
-    it('leaves a ring-now out of call hours to the lead, which offers the next working morning', async () => {
+    it('leaves a ring-now out of call hours to the lead', async () => {
       const text = 'Can you give me a ring?';
       const { door, ringNow } = askingDoor(text, 'now', false);
       const told = await door.message({ from: DRAMA_PHONE, text });
       expect(ringNow).not.toHaveBeenCalled();
       expect(told.received).toEqual(['No worries, what is the job?']);
     });
-  });
-
-  it.each([
-    ['books the first free slot on the morning named', true],
-    ['asks when suits when that morning has no free slot', false],
-  ])('a yes to the out-of-hours call offer %s (the captain, 23 Oct 2026)', async (_, morningFree) => {
-    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
-    const slot = (startsAt: string, label: string) => ({
-      startsAt,
-      endsAt: new Date(Date.parse(startsAt) + 30 * 60_000).toISOString(),
-      label,
-    });
-    const slots = morningFree
-      ? [
-          slot('2026-10-26T08:00:00Z', 'Monday 26 October, 8:00am'),
-          slot('2026-10-26T09:00:00Z', 'Monday 26 October, 9:00am'),
-        ]
-      : [slot('2026-10-26T14:00:00Z', 'Monday 26 October, 2:00pm')];
-    const booked: string[] = [];
-    const { door } = leadDoor(
-      [
-        { tools: [send('Is it a mixer tap?')] },
-        final(),
-        {
-          tools: [
-            { name: 'offer_call', input: { when: 'next_working_morning' } },
-            send('Lovely, thanks.\n\nShall we give you a ring on Monday morning?'),
-          ],
-        },
-        final(),
-      ],
-      {},
-      () => false,
-      {
-        // A Friday evening, after Ben's call hours.
-        now: () => new Date('2026-10-23T19:00:00Z'),
-        callOffer: {
-          enabled: async () => null,
-          times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots }) },
-          acts: {
-            ringNow: async () => ({ ok: false, detail: 'out of hours' }),
-            bookSlot: async (_file, s) => {
-              booked.push(s.startsAt);
-              return { ok: true };
-            },
-          },
-        },
-      },
-    );
-    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips all the time. NG9 2AB' });
-    const offered = await door.message({ from: DRAMA_PHONE, text: 'Yes, a mixer' });
-    expect(offered.file.callOffer).toMatchObject({
-      state: 'offered',
-      nowOffered: false,
-      morningOf: '2026-10-26',
-    });
-    const yes = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
-    if (morningFree) {
-      expect(booked).toEqual(['2026-10-26T08:00:00Z']);
-      expect(yes.received).toEqual(["OK, we'll ring you on Monday 26 October about 8am."]);
-      expect(yes.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'slot' });
-    } else {
-      expect(booked).toEqual([]);
-      expect(yes.received).toEqual(['When would suit you for a quick call?']);
-      expect(yes.file.callOffer).toMatchObject({ state: 'offered' });
-      expect(yes.file.callOffer?.morningOf).toBeUndefined();
-    }
   });
 
   it.each([
@@ -692,82 +664,14 @@ describe('the lead agent on the desk', () => {
     },
   );
 
-  it.each([
-    ['books that time on the morning named', 'About 9?', ['2026-10-26T09:00:00Z']],
-    // The founder's instruction of 23 Nov 2026: a time that is not free is answered with the nearest free ones.
-    ['offers the nearest free times when that morning has no slot then', 'About 11?', []],
-  ])(
-    'a time named in answer to the out-of-hours call offer %s (golden conversation 130, ruling 252)',
-    async (_, text, expected) => {
-      const send = (words: string) => ({ name: 'send_message', input: { text: words, template: null } });
-      const slot = (startsAt: string, label: string) => ({
-        startsAt,
-        endsAt: new Date(Date.parse(startsAt) + 30 * 60_000).toISOString(),
-        label,
-      });
-      const slots = [
-        slot('2026-10-26T08:00:00Z', 'Monday 26 October, 8:00am'),
-        slot('2026-10-26T09:00:00Z', 'Monday 26 October, 9:00am'),
-        slot('2026-10-27T11:00:00Z', 'Tuesday 27 October, 11:00am'),
-      ];
-      const booked: string[] = [];
-      const { door } = leadDoor(
-        [
-          {
-            tools: [
-              { name: 'offer_call', input: { when: 'next_working_morning' } },
-              send('Shall we give you a ring on Monday morning?'),
-            ],
-          },
-          final(),
-        ],
-        {},
-        () => false,
-        {
-          // A Friday evening, after Ben's call hours.
-          now: () => new Date('2026-10-23T19:00:00Z'),
-          callOffer: {
-            enabled: async () => null,
-            times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots }) },
-            acts: {
-              ringNow: async () => ({ ok: false, detail: 'out of hours' }),
-              bookSlot: async (_file, s) => {
-                booked.push(s.startsAt);
-                return { ok: true };
-              },
-            },
-          },
-        },
-        { [text]: { answer: 'at_time', time: text.replace('?', '') } },
-      );
-      const offered = await door.message({
-        from: DRAMA_PHONE,
-        text: 'Could someone call me to talk it through?',
-      });
-      expect(offered.file.callOffer).toMatchObject({ state: 'offered', morningOf: '2026-10-26' });
-      const timed = await door.message({ from: DRAMA_PHONE, text });
-      expect(booked).toEqual(expected);
-      if (expected.length) {
-        expect(timed.received).toEqual(["OK, we'll ring you on Monday 26 October about 9am."]);
-        expect(timed.file.held).toEqual([]);
-      } else {
-        expect(timed.received).toEqual([
-          "Sorry, we can't ring you then. We could ring you on Monday 26 October about 8am or 9am. Which suits?",
-        ]);
-        expect(timed.file.held).toEqual([]);
-        expect(timed.file.callOffer).toMatchObject({ state: 'offered', slotMenuShown: true });
-      }
-    },
-  );
-
-  it('puts an emergency on a callback card when Ben cannot be rung on their yes', async () => {
+  // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026).
+  it('carries an emergency on in the chat, with no callback card, when Ben cannot be rung on their yes', async () => {
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
         enabled: async () => null,
-        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        times: { nowCanRing: async () => true },
         acts: {
           ringNow: async () => ({ ok: false, detail: 'no Ben line' }),
-          bookSlot: async () => ({ ok: true }),
         },
       },
     });
@@ -777,10 +681,9 @@ describe('the lead agent on the desk', () => {
     });
     expect(offered.received.join(' ')).toMatch(/stopcock/);
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
-    expect(file.held.some((item) => item.reason.startsWith('emergency: Ben could not be bridged'))).toBe(
-      true,
-    );
-    expect(received.join(' ')).not.toMatch(/grabbing someone for you/);
+    expect(received).toEqual([EMERGENCY_UNBRIDGED_LINE]);
+    // Only the emergency's own item: the ring that failed adds nothing.
+    expect(file.held.map((item) => item.reason)).toEqual(["emergency (water): on Ben's desk at once"]);
   });
 
   it('coalesces revised facts to their final value and evidence in the turn', async () => {
@@ -1670,6 +1573,28 @@ describe('the lead agent on the desk', () => {
     expect(door.models.calls).toHaveLength(calls);
   });
 
+  // Ruling 34: past WhatsApp's 24 hours only an approved template may go, and none of the lead's
+  // says truthfully that we are waiting on the customer's answer.
+  it('sends no scoping nudge once WhatsApp’s 24 hours are over, and asks no model for one', async () => {
+    let at = new Date('2026-10-20T10:00:00Z');
+    const { door, decisions } = leadDoor(
+      [{ tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] }, final()],
+      {},
+      () => false,
+      { now: () => at },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    const source = file.turns.findLast((t) => t.direction === 'outbound')!;
+    at = new Date('2026-10-21T10:30:00Z');
+    const calls = door.models.calls.length;
+    const sent = door.gate.sent.length;
+    const result = await door.desk.nudge(file, { fromTurnId: source.id, nudge: 2, workingHoursOnly: true });
+    expect(result.delivered).toBe(false);
+    expect(door.models.calls).toHaveLength(calls);
+    expect(door.gate.sent).toHaveLength(sent);
+    expect(decisions.at(-1)?.map((d) => d.action)).toEqual(['turn.nudge_ineligible']);
+  });
+
   it('dispatches a quote clarification to the handyman without a Ben hold', async () => {
     const dispatch = vi.fn(async () => ({ ok: true as const }));
     const { door } = leadDoor(
@@ -2201,12 +2126,10 @@ describe('the lead agent on the desk', () => {
     expect(file.held.map((item) => item.reason)).toEqual([]);
   });
 
-  it.each([
-    ['empty', 1],
-    ['available', 0],
-  ] as const)(
-    'tells Ben when read_quote finds no day on the picker, though no date was searched: %s (golden conversation 143)',
-    async (availability, cards) => {
+  // The captain unticked "No handyman fits the job, or no day to book" as a reason to hold for Ben.
+  it.each(['empty', 'available'] as const)(
+    'holds nothing for Ben when read_quote reads the picker, with or without a day: %s (golden conversation 143)',
+    async (availability) => {
       const { door } = leadDoor(
         [
           {
@@ -2254,7 +2177,7 @@ describe('the lead agent on the desk', () => {
         text: 'When could you come and do it?',
       });
       expect(result.delivered).toBe(true);
-      expect(file.held.filter((item) => /to ben, no_dates/.test(item.reason))).toHaveLength(cards);
+      expect(file.held.map((item) => item.reason)).toEqual([]);
     },
   );
 
@@ -2649,10 +2572,9 @@ describe('the lead agent on the desk', () => {
       {
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots: [] }) },
+          times: { nowCanRing: async () => false },
           acts: {
             ringNow: async () => ({ ok: false, detail: 'busy' }),
-            bookSlot: async () => ({ ok: true }),
           },
         },
       },
@@ -2703,10 +2625,9 @@ describe('the lead agent on the desk', () => {
       {
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => canRing, nextSlots: async () => ({ ok: true, slots: [] }) },
+          times: { nowCanRing: async () => canRing },
           acts: {
             ringNow: async () => ({ ok: true, bridgeId: 'bridge-test' }),
-            bookSlot: async () => ({ ok: true }),
           },
         },
       },
@@ -3332,15 +3253,17 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       ],
       async () => null,
       {
-        ports: () => ({
+        ports: (file) => ({
           knowledge: () => [],
           coverage: async () => true,
           quoteWait: async () => null,
           deliverQuote: async ({ answer }) => {
+            // No approved quote waits until the job is ready.
+            if (file.stage !== 'ready') return null;
             answers.push(answer);
             return {
               outcome: 'sent',
-              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: quoteMessage },
+              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: quoteMessage, answered: true },
             };
           },
           gate: (brief, c) => {
@@ -3389,6 +3312,95 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(received).toEqual(['Lovely, thanks.', READY_LINE]);
   });
 
+  // Intent: the approved plan for quotes to send themselves (December 2026): "The next reply delivers
+  // an approved unsent quote". The first try fails while the customer's message is still being read.
+  it('sends the approved quote that could not go with the desk’s next reply', async () => {
+    const outcomes: ('unread' | 'sent')[] = ['unread', 'sent'];
+    const answers: (string | null)[] = [];
+    const made = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+        { tools: [send('Lovely, no problem at all.')] },
+        final(),
+      ],
+      async () => null,
+      {
+        ports: (file) => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => null,
+          deliverQuote: async ({ answer }) => {
+            if (file.stage !== 'ready') return null;
+            const outcome = outcomes.shift()!;
+            if (outcome === 'unread') return { outcome, sent: null };
+            answers.push(answer);
+            return {
+              outcome,
+              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: 'Your quote.', answered: true },
+            };
+          },
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      },
+    );
+    const first = await made.door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    await made.door.message({ from: DRAMA_PHONE, text: ASKED });
+    const { received, file } = await made.door.message({
+      from: DRAMA_PHONE,
+      text: 'Does that include the handles?',
+    });
+    expect(received).toEqual([]);
+    expect(answers).toEqual(['Lovely, no problem at all.']);
+    expect(file.turns.at(-1)!.id).toBe('quote-turn');
+    expect(file.held).toEqual([]);
+  });
+
+  // The same intent: the queued send can win the race with the later turn, which then sends nothing
+  // of its own and must leave the desk's reply to go.
+  it('sends the desk’s reply where the quote had already gone by its queued send', async () => {
+    const outcomes: ('unread' | 'sent')[] = ['unread', 'sent'];
+    const made = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+        { tools: [send('Lovely, no problem at all.')] },
+        final(),
+      ],
+      async () => null,
+      {
+        ports: (file) => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => null,
+          deliverQuote: async () =>
+            file.stage === 'ready' ? { outcome: outcomes.shift()!, sent: null } : null,
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      },
+    );
+    const first = await made.door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    await made.door.message({ from: DRAMA_PHONE, text: ASKED });
+    const { received } = await made.door.message({
+      from: DRAMA_PHONE,
+      text: 'Does that include the handles?',
+    });
+    expect(outcomes).toEqual([]);
+    expect(received).toEqual(['Lovely, no problem at all.']);
+  });
+
   /** The turn that readies the job, its quote going by `channel`, the lead reporting the ask answered. */
   const quotedBy = (channel: 'sms' | 'email', over: Partial<LeadPorts> = {}, reply = PROMISE) => {
     const answer = {
@@ -3412,14 +3424,22 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
             .map((request) => ({ requestId: request.id, outcome: 'answered' }));
           return leadCase;
         },
-        ports: () => ({
+        ports: (file) => ({
           knowledge: () => [],
           coverage: async () => true,
           quoteWait: async () => null,
-          deliverQuote: async () => ({
-            outcome: 'sent',
-            sent: { turnId: 'quote-turn', channel, body: 'Your quote: https://q.example.invalid/q/x' },
-          }),
+          deliverQuote: async () =>
+            file.stage !== 'ready'
+              ? null
+              : {
+                  outcome: 'sent',
+                  sent: {
+                    turnId: 'quote-turn',
+                    channel,
+                    body: 'Your quote: https://q.example.invalid/q/x',
+                    answered: false,
+                  },
+                },
           gate: (brief, c) => {
             const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
             return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
@@ -3471,16 +3491,24 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
   // has not accepted the job.
   it('holds an answer beside a texted quote that names a handyman who has not accepted', async () => {
     let quoted = false;
+    let asked = 0;
     const { door } = quotedBy(
       'sms',
       {
         // The send tool's read names nobody; the desk's own read, once the quote has gone, does.
         handymen: async () => ({ names: quoted ? ['Ezekiel Testerton'] : [], accepted: null }),
         deliverQuote: async () => {
+          // Asked on the first turn too, where no approved quote waits yet.
+          if (!asked++) return null;
           quoted = true;
           return {
             outcome: 'sent',
-            sent: { turnId: 'quote-turn', channel: 'sms', body: 'Your quote: https://q.example.invalid/q/x' },
+            sent: {
+              turnId: 'quote-turn',
+              channel: 'sms',
+              body: 'Your quote: https://q.example.invalid/q/x',
+              answered: false,
+            },
           };
         },
       },
@@ -3872,12 +3900,6 @@ it.each([true, false])(
   'acknowledges a small form enquiry without offering a call in working hours: %s',
   async (inHours) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'form-bridge' }));
-    const bookSlot = vi.fn(async () => ({ ok: true as const }));
-    const morning = {
-      startsAt: '2026-10-21T07:00:00Z',
-      endsAt: '2026-10-21T07:30:00Z',
-      label: 'Wednesday 21 October, 8:00am',
-    };
     const clock = new Date(inHours ? '2026-10-20T10:00:00Z' : '2026-10-20T20:00:00Z');
     const { door } = leadDoor(
       [
@@ -3890,8 +3912,8 @@ it.each([true, false])(
         now: () => clock,
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => inHours, nextSlots: async () => ({ ok: true, slots: [morning] }) },
-          acts: { ringNow, bookSlot },
+          times: { nowCanRing: async () => inHours },
+          acts: { ringNow },
         },
       },
     );
@@ -3910,7 +3932,6 @@ it.each([true, false])(
     expect(door.gate.sent[0]!.body).not.toContain('{{');
     expect(file.callOffer).toBeUndefined();
     expect(ringNow).not.toHaveBeenCalled();
-    expect(bookSlot).not.toHaveBeenCalled();
     expect(door.gate.sent[0]!.template!.variables).not.toHaveProperty('3');
   },
 );
@@ -4088,7 +4109,7 @@ describe('a question on a new web form that is quoted on its first turn', () => 
             if (held) return null;
             return {
               outcome: 'sent',
-              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: QUOTE_WORDS },
+              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: QUOTE_WORDS, answered: true },
             };
           },
           gate: (brief, c) => {
@@ -4543,13 +4564,12 @@ describe('an emergency written to us (ruling 279)', () => {
         },
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+          times: { nowCanRing: async () => true },
           acts: {
             ringNow: async (_file, key) => {
               rings.push(key);
               return { ok: true, bridgeId: 'emergency-bridge' };
             },
-            bookSlot: async () => ({ ok: true }),
           },
         },
         ...overDoor,
@@ -4605,13 +4625,8 @@ describe('an emergency written to us (ruling 279)', () => {
     ]);
   });
 
-  it('books tomorrow from an emergency offer answer without repeating the call request', async () => {
-    const slot = {
-      startsAt: '2026-10-21T12:00:00Z',
-      endsAt: '2026-10-21T12:30:00Z',
-      label: 'Wednesday 21 October, 1pm',
-    };
-    const bookSlot = vi.fn(async () => ({ ok: true as const, slot }));
+  // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026).
+  it('carries on in the chat on a time given to the emergency offer, ringing nobody', async () => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'must-not-ring' }));
     const { door } = emergencyDoor(
       [],
@@ -4619,8 +4634,8 @@ describe('an emergency written to us (ruling 279)', () => {
         ringUs: async () => null,
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [slot] }) },
-          acts: { ringNow, bookSlot },
+          times: { nowCanRing: async () => true },
+          acts: { ringNow },
         },
       },
       { 'Yes please. Tomorrow would be better': atTime('Tomorrow') },
@@ -4628,28 +4643,22 @@ describe('an emergency written to us (ruling 279)', () => {
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring through the ceiling' });
     const answer = await door.message({ from: DRAMA_PHONE, text: 'Yes please. Tomorrow would be better' });
     expect(ringNow).not.toHaveBeenCalled();
-    expect(bookSlot).toHaveBeenCalledTimes(1);
-    expect(answer.file.callOffer).toMatchObject({ takenAs: 'slot', slotStartsAt: slot.startsAt });
-    expect(answer.received.join(' ')).toContain('1pm');
+    expect(answer.received).toEqual([CALL_IN_CHAT_LINE]);
+    expect(answer.file.callOffer).toMatchObject({ state: 'declined' });
+    expect(answer.file.held.map((item) => item.exception)).not.toContain('callback');
   });
 
   it.each([false, true])(
-    'books a requested afternoon instead of ringing immediately, with a prior emergency=%s',
+    'does not ring when a later time is asked for, and books nothing, with a prior emergency=%s',
     async (prior) => {
-      const bookSlot = vi.fn(async () => ({ ok: true as const }));
       const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'should-not-ring' }));
-      const slot = {
-        startsAt: '2026-10-21T12:00:00Z',
-        endsAt: '2026-10-21T12:30:00Z',
-        label: 'Wednesday 21 October, 1pm',
-      };
       const { door } = emergencyDoor(
         [],
         {
           callOffer: {
             enabled: async () => null,
-            times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [slot] }) },
-            acts: { ringNow, bookSlot },
+            times: { nowCanRing: async () => true },
+            acts: { ringNow },
           },
         },
         {
@@ -4663,12 +4672,8 @@ describe('an emergency written to us (ruling 279)', () => {
         text: 'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?',
       });
       expect(ringNow).not.toHaveBeenCalled();
-      expect(bookSlot).toHaveBeenCalledWith(expect.anything(), slot, told.turn.id);
-      expect(told.file.callOffer).toMatchObject({
-        state: 'taken',
-        takenAs: 'slot',
-        slotStartsAt: slot.startsAt,
-      });
+      expect(told.received).toContain(CALL_IN_CHAT_LINE);
+      expect(told.file.held.map((item) => item.exception)).not.toContain('callback');
     },
   );
 
@@ -4738,7 +4743,7 @@ describe('an emergency written to us (ruling 279)', () => {
       expect(next.received.at(-1)).toBe(
         "We're getting you connected to someone, give us a couple of minutes.",
       );
-    if (text.includes('dinner')) expect(next.received.join(' ')).toMatch(/When would suit you/);
+    if (text.includes('dinner')) expect(next.received).toEqual([CALL_IN_CHAT_LINE]);
     if (text === 'The leak is around the base') expect(next.received).toEqual([asked]);
   });
 
@@ -4798,7 +4803,7 @@ describe('an emergency written to us (ruling 279)', () => {
       ringUs,
       callOffer: {
         enabled: async () => 'call-first is off',
-        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        times: { nowCanRing: async () => true },
       },
     });
     const told = await door.message({ from: DRAMA_PHONE, text: 'I can smell gas in the kitchen' });

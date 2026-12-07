@@ -2,25 +2,31 @@
  * Ben's 8am brief, read for the desk. The lines are the same words the morning message would carry.
  * This read sends nothing: a message leaves only through the outbound gate.
  */
+import { unreachableNotices } from '@handy-os/comms';
 import {
   INSURANCE_WARNING_DAYS,
+  isNoteItem,
   isWatchItem,
   QUOTE_REACHES,
   type DeskBriefView,
   type ExceptionItem,
   type ExceptionKind,
   type QuoteReach,
+  type WaitingNoticeStep,
+  exceptionTitle,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { unbookedQuotesSent } from '@handy-os/quoting';
+import { ringList, unbookedQuotesSent } from '@handy-os/quoting';
 import {
   availabilityVouchDays,
   heldExtraVisits,
+  heldHomeVisits,
   standingWeek,
   vettedHandymen,
   type VettedHandyman,
 } from '@handy-os/scheduling';
 import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
+import { pounds } from '../quote-preview';
 import { exceptionsQueue, type ExceptionSource } from './desk';
 import { briefWindow } from './london';
 
@@ -41,6 +47,7 @@ const PHRASE: Record<ExceptionKind, [string, string]> = {
   complaint: ['1 complaint', 'complaints'],
   unassigned: ['1 job nobody has taken', 'jobs nobody has taken'],
   outside_guardrails: ['1 quote outside the limits', 'quotes outside the limits'],
+  found_work: ['1 extra on site waiting for a price', 'extras on site waiting for a price'],
   refund: ['1 refund', 'refunds'],
   unallocated_payment: ['1 payment to place', 'payments to place'],
   paid_without_date: ['1 paid job with no date', 'paid jobs with no date'],
@@ -105,6 +112,23 @@ function coverLines(vetted: readonly VettedHandyman[], day: string): string[] {
     : [];
 }
 
+/**
+ * That nobody is told on WhatsApp when a customer is kept waiting, and whose phone is missing: a
+ * notice with nobody to go to is skipped, and is seen nowhere else.
+ */
+function noticeLines(unreachable: readonly WaitingNoticeStep[]): string[] {
+  if (!unreachable.length) return [];
+  if (unreachable.length > 1)
+    return [
+      'Nobody gets a WhatsApp when a customer is waiting on you: no phone is set up for you or the owner.',
+    ];
+  return unreachable[0] === 'approver'
+    ? ['You get no WhatsApp when a customer is waiting on you: no phone is set up for you.']
+    : [
+        'The owner gets no WhatsApp when a customer is still waiting on you: no phone is set up for the owner.',
+      ];
+}
+
 const REACH_PHRASE: Record<QuoteReach, string> = {
   unopened: 'never opened',
   opened: 'opened',
@@ -130,6 +154,15 @@ async function lapsedLines(
   ];
 }
 
+/** Who Ben is to ring: one line, with the biggest quote first so the one worth the call is named. */
+function ringLines(rings: readonly { title: string; totalPence: number }[]): string[] {
+  if (!rings.length) return [];
+  const [biggest] = [...rings].sort((a, b) => b.totalPence - a.totalPence);
+  return [
+    `${countPhrase(rings.length, 'customer to ring', 'customers to ring')} about a big quote, the largest ${pounds(biggest!.totalPence)} for ${biggest!.title}. The list is on your Today screen.`,
+  ];
+}
+
 /**
  * The quotes sent since the last brief and not booked, by how far each customer got: something for
  * Ben to know, with nothing for him to do. Nothing when there are none.
@@ -152,14 +185,15 @@ export async function deskBrief(
 ): Promise<DeskBriefView> {
   const window = briefWindow(now);
   const queue = await exceptionsQueue(scope, now, extras);
-  // A watch (a late start) clears itself: the brief lists what needs Ben.
+  // The brief lists what needs Ben: neither a watch, which clears itself, nor a note.
   const listed = queue.items.filter(
-    (item) => !isWatchItem({ kind: item.kind, reason: 'reason' in item ? item.reason : null }),
+    (item) =>
+      !isWatchItem({ kind: item.kind, reason: 'reason' in item ? item.reason : null }) && !isNoteItem(item),
   );
   const items = listed.map((item) => ({
     id: item.id,
     kind: item.kind,
-    title: item.job?.title ?? 'No job yet',
+    title: exceptionTitle(item) ?? 'No job yet',
     assignee: item.assignee,
   }));
   const counted = listed.filter((item) => item.assignee === 'desk').map(countedAs);
@@ -221,9 +255,11 @@ export async function deskBrief(
         )
     : [];
   const held = new Set(leads.map((row) => row.jobId));
+  const homeVisits = (await heldHomeVisits(scope)).filter((visit) => visit.day === window.day);
   const today = {
     jobs: todayIds.length,
     everyOneHasAHandyman: todayIds.every((jobId) => held.has(jobId)),
+    ...(homeVisits.length ? { homeVisits: homeVisits.length } : {}),
   };
 
   const unbooked = await unbookedQuotesSent(scope, { from: window.lastOpenedAt, until: window.opensAt });
@@ -236,8 +272,10 @@ export async function deskBrief(
     today,
     lines: [
       ...linesOf({ name, now, needsYou: base.needsYou, counted, overnight, today }),
+      ...noticeLines(await unreachableNotices(scope)),
       ...coverLines(vetted, window.day),
       ...(await lapsedLines(scope, vetted, now)),
+      ...ringLines(await ringList(scope, now)),
       ...unbookedLines(unbooked),
     ],
   };
@@ -279,5 +317,8 @@ function linesOf(input: {
       : input.today.everyOneHasAHandyman
         ? `${countPhrase(input.today.jobs, 'job is', 'jobs are')} on today, and every one has a handyman.`
         : `${countPhrase(input.today.jobs, 'job is', 'jobs are')} on today. Not every one has a handyman.`;
-  return [greeting, needs, overnight, today];
+  const homes = input.today.homeVisits
+    ? ` ${countPhrase(input.today.homeVisits, 'home visit is', 'home visits are')} booked today.`
+    : '';
+  return [greeting, needs, overnight, `${today}${homes}`];
 }

@@ -13,7 +13,7 @@ turns:
 - customer: [Something needs fixing at NG1 1AA but I don't know what it's called]
   media: []
   expect:
-    sample: ['Hi, this is Handy 👋 No worries, we''ll work it out.', 'What''s it doing, and which room is it in?']
+    sample: ['Hi, this is Handy 👋 That''s fine, we''ll work it out.', 'What''s it doing, and which room is it in?']
     checks: [asks_question, no_postcode_ask]
 - customer: [It's a thing in the airing cupboard that makes a noise. Text only please]
   media: []

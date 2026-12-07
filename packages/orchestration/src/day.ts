@@ -13,6 +13,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import {
   estimatedPayPence,
   FULL_DAY_WORK_MINUTES,
+  HOME_VISIT_PAY_PENCE,
   insertionScore,
   orderSuggestedDays,
   planDay,
@@ -39,6 +40,7 @@ import {
   type DayCapacity,
   type HalfDay,
   heldExtraVisits,
+  heldHomeVisits,
   type ExtraVisit,
 } from '@handy-os/scheduling';
 import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
@@ -54,7 +56,7 @@ import {
 import { readDayPlanSettings, readMatchingSettings, type RoutingSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
-const { assignments, bookings, jobs, objectives, offers, payouts, properties } = schema;
+const { assignments, bookings, homeVisits, jobs, objectives, offers, payouts, properties } = schema;
 
 const OPEN_STAGES = JOB_STAGES.filter(
   (stage) => stage !== 'done' && stage !== 'closed' && stage !== 'cancelled',
@@ -94,6 +96,8 @@ interface OpenJob extends JobFacts {
   bookedStartDay?: string;
   /** The later visits its accepted extra work was given: their time is not spread over the booked days. */
   extraVisits?: Pick<ExtraVisit, 'days' | 'slot' | 'minutes'>[];
+  /** A home visit, which is not a job: `jobId` holds this id too, to place and drive to it. */
+  visitId?: string;
 }
 
 interface PackedDay {
@@ -424,7 +428,7 @@ async function loadOpenWork(
           inArray(payouts.jobId, ids),
         ),
       );
-    for (const row of rows) recorded.set(row.jobId, row.netPence);
+    for (const row of rows) recorded.set(row.jobId!, row.netPence);
     const booked = await scope.tx
       .select({
         jobId: bookings.jobId,
@@ -469,6 +473,64 @@ async function loadOpenWork(
     job.payPence = payout === undefined ? estimatedPayPence(job.durationMinutes, aimPence) : payout;
   }
   return [...byJob.values()];
+}
+
+/**
+ * His booked home visits as work on their days, for his own suggested day, each paying what Work shows
+ * it pays, so his day's total against the aim counts it as his week's pay does. Matching reads their
+ * time off the resolver instead.
+ */
+async function homeVisitWork(scope: BusinessScope, partyId: string, now: Date): Promise<OpenJob[]> {
+  const today = ukDay(now);
+  const held = (await heldHomeVisits(scope, partyId)).filter((visit) => visit.day >= today);
+  if (!held.length) return [];
+  const homes = await scope.tx
+    .select({
+      visitId: homeVisits.id,
+      postcode: properties.postcode,
+      latitude: properties.latitude,
+      longitude: properties.longitude,
+      address: properties.address,
+      payPence: homeVisits.payPence,
+    })
+    .from(homeVisits)
+    .innerJoin(
+      properties,
+      and(eq(properties.businessId, homeVisits.businessId), eq(properties.id, homeVisits.propertyId)),
+    )
+    .where(
+      and(
+        eq(homeVisits.businessId, scope.businessId),
+        inArray(
+          homeVisits.id,
+          held.map((visit) => visit.visitId),
+        ),
+      ),
+    );
+  return held.flatMap((visit) => {
+    const home = homes.find((row) => row.visitId === visit.visitId);
+    if (!home) return [];
+    return [
+      {
+        customerTimeframe: null,
+        jobId: visit.visitId,
+        visitId: visit.visitId,
+        title: 'Home visit',
+        postcode: home.postcode,
+        latitude: home.latitude,
+        longitude: home.longitude,
+        town: townOf(home.address),
+        durationMinutes: visit.minutes,
+        payPence: home.payPence ?? HOME_VISIT_PAY_PENCE,
+        state: 'accepted' as const,
+        offerId: null,
+        expiresAt: null,
+        bookedDays: [visit.day],
+        bookedHalf: visit.slot,
+        bookingStatus: 'confirmed' as const,
+      },
+    ];
+  });
 }
 
 async function diaryOf(scope: BusinessScope, partyId: string, now: Date): Promise<DayCapacity[]> {
@@ -826,9 +888,12 @@ export async function suggestedDay(
 ): Promise<SuggestedDayView> {
   const settings = await readDayPlanSettings(scope);
   const today = ukDay(now);
-  const work = await loadOpenWork(scope, partyId, now, settings.dayAimPence);
+  const open = await loadOpenWork(scope, partyId, now, settings.dayAimPence);
+  const visits = await homeVisitWork(scope, partyId, now);
+  const work = [...open, ...visits];
   const diary = await diaryOf(scope, partyId, now);
-  if (!work.length || !diary.some((day) => day.offered)) return clearDay(today, settings);
+  // A booked visit is on its day whether or not any day of his still has room.
+  if (!work.length || (!visits.length && !diary.some((day) => day.offered))) return clearDay(today, settings);
   const drive = await driveMinutes(scope, placesOf(work), {
     provider: options.provider,
     persist: options.persist ?? false,
@@ -842,7 +907,8 @@ export async function suggestedDay(
     if (!job) return [];
     return [
       {
-        jobId: job.jobId,
+        jobId: job.visitId ? null : job.jobId,
+        ...(job.visitId ? { visitId: job.visitId } : {}),
         title: job.title,
         area: areaOf(job.town, job.postcode),
         state: job.state,

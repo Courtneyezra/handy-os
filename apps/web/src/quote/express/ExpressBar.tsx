@@ -1,37 +1,31 @@
 /**
  * The sticky bar (the handoff's sections 3.3 and 3.4): what is paid today, the day chosen, Change,
- * and the one Book button, for every customer: Book opens Review and pay, where the wallet is. Change grows the bar over the dimmed quote into every other choice: the
+ * and the one Book button, for every customer. Where the page uses the ready-to-pay sheet, Book and
+ * Change both open it (`CheckoutSheet.tsx`). With that switched off, Book opens Review and pay,
+ * where the wallet is, and Change grows the bar over the dimmed quote into every other choice: the
  * days, Priority, "let us pick", the add-ons and how to pay.
  *
  * The bar decides nothing. Each price on it is the API's for that choice, and it reports what was
  * tapped; the page holds the choice and starts the payment.
  */
-import {
-  EARLY_START_REQUEST,
-  type DiarySlot,
-  type QuotePageView,
-  type ServiceOption,
-  type ServiceOptionOffer,
-} from '@handy-os/contracts';
-import { Check, ChevronRight, Clock, Gift, Zap } from 'lucide-react';
-import { useEffect } from 'react';
-import { pounds, SLOT_LABELS } from '../format';
+import type { QuotePageView, ServiceOption, ServiceOptionOffer } from '@handy-os/contracts';
+import { ChevronRight, Clock, Gift } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { pounds } from '../format';
 import type { QuoteClient } from '../api';
 import { optionPriceWords } from '../ServiceOptions';
-import { WindowNote } from '../WindowNote';
+import { SharedWindowNote, useWidening, type Widening } from '../WindowNote';
 import {
-  choiceShort,
-  dateOf,
-  longDay,
-  NO_DAY_WORDS,
-  noDayOnOffer,
-  tapDay,
-  tierNamed,
-  type VisitChoice,
-} from './choice';
+  DayCalendar,
+  DayParts,
+  LetUsPick,
+  PayRows,
+  PriorityChoice,
+  TodayChoice,
+  type HandyPrice,
+} from './Choosing';
+import { choiceShort, NO_DAY_WORDS, noDayOnOffer, type VisitChoice } from './choice';
 import type { ExpressChoice } from './useExpressChoice';
-
-const DOWS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 export interface ExpressBarProps {
   /** The window the dates were looked for in, and the client that widens it. */
@@ -44,18 +38,18 @@ export interface ExpressBarProps {
   onClose: () => void;
   state: ExpressChoice;
   handymanName: string | null;
-  /**
-   * The instant price is on offer: its Priority is the API's own offer, within 48 hours with no day
-   * to pick, so the tiers' Priority days are not shown. `priorityPence` is null where it offers none.
-   */
-  handyPrice?: { priorityPence: number | null } | null;
+  /** The instant price's own Priority, today and Let us pick, where it is on offer. */
+  handyPrice?: HandyPrice | null;
   /** The priced add-ons on offer. Empty when there are none, or once some are lines of the quote. */
   offered: readonly ServiceOptionOffer[];
   onToggleOption: (option: ServiceOption) => void;
   /** The customer chose a visit in the grown bar. */
   onChoose: (choice: VisitChoice) => void;
   onPayOption: (option: 'deposit_then_balance' | 'pay_in_full') => void;
-  /** The yellow Book button: starts the payment when the choice is ready, else opens the choices. */
+  /**
+   * The yellow Book button: starts the payment when the choice is ready, else opens the choices.
+   * Pressed in the grown bar with nothing chosen, the bar itself then answers the press.
+   */
   onBook: () => void;
   busy: boolean;
   toast: string | null;
@@ -82,19 +76,53 @@ export function ExpressBar(props: ExpressBarProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, props.onClose]);
 
+  const widening = useWidening(props.searched, props.client);
+  const bar = useRef<HTMLDivElement>(null);
+  const nothingChosen = open && state.blocker === 'day';
+  // With no day on the calendar and open days past her window, widening is the way to a day.
+  const showLater =
+    nothingChosen && state.calendar.length === 0 && Boolean(props.searched?.laterDates && widening.target);
+  /** Presses of "Pick a day" with nothing chosen: each one points at the choices again. */
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (!nothingChosen) setAsked(0);
+  }, [nothingChosen]);
+  const press = () => {
+    props.onBook();
+    if (!nothingChosen) return;
+    if (showLater) return widening.go();
+    setAsked((n) => n + 1);
+    // Focusing scrolls the choice into view in the grown bar.
+    (
+      bar.current?.querySelector<HTMLElement>('.ex-cal-day:not(:disabled)') ??
+      bar.current?.querySelector<HTMLElement>('.ex-row')
+    )?.focus();
+  };
+
   const today = state.due ? pounds(state.due.todayPence) : '…';
   const bookText = open
     ? state.blocker === 'day'
-      ? 'Pick a day'
+      ? showLater
+        ? 'Later dates'
+        : 'Pick a day'
       : state.blocker === 'early_start' &&
-          (state.choice.kind === 'priority' || state.choice.kind === 'priority_48h')
+          (state.choice.kind === 'priority' ||
+            state.choice.kind === 'priority_48h' ||
+            state.choice.kind === 'today')
         ? 'Tick to confirm'
         : `Book · ${today}`
     : 'Book';
   return (
     <div className="ex-bar-layer">
       {open && <button type="button" className="ex-scrim" aria-label="Close" onClick={props.onClose} />}
-      <div className="ex-bar" role="region" aria-label="Book and pay" data-open={open} data-theme={theme}>
+      <div
+        ref={bar}
+        className="ex-bar"
+        role="region"
+        aria-label="Book and pay"
+        data-open={open}
+        data-theme={theme}
+      >
         {!open && props.toast && (
           <div className="ex-toast" role="status">
             <span className="ex-toast-icon" aria-hidden="true">
@@ -109,7 +137,15 @@ export function ExpressBar(props: ExpressBarProps) {
             {props.nudge}
           </div>
         )}
-        {open && <Panel {...props} />}
+        {open && <Panel {...props} widening={widening} />}
+        {nothingChosen && !showLater && asked > 0 && (
+          // Keyed by the press, so a repeated one is seen and read out again.
+          <p key={asked} className="ex-bar-alert" role="status">
+            {state.calendar.length > 0
+              ? 'Tap a day above to choose it.'
+              : 'Tap one of the choices above to continue.'}
+          </p>
+        )}
         {props.problem && (
           <p className="ex-bar-alert" role="alert">
             {props.problem}
@@ -145,7 +181,12 @@ export function ExpressBar(props: ExpressBarProps) {
               )
             ) : (
               /* Book is always the page's own: the wallet's button is on the review sheet. */
-              <button type="button" className="ex-book" disabled={props.busy} onClick={props.onBook}>
+              <button
+                type="button"
+                className="ex-book"
+                disabled={props.busy || widening.pending}
+                onClick={press}
+              >
                 {bookText}
                 <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
               </button>
@@ -167,24 +208,10 @@ function Panel({
   onClose,
   searched,
   datesEmpty = false,
-  client,
   handyPrice = null,
-}: ExpressBarProps) {
-  const { choice, tiers } = state;
+  widening,
+}: ExpressBarProps & { widening: Widening }) {
   const who = handymanName ?? 'Your handyman';
-  const priority = handyPrice ? null : tierNamed(tiers, 'priority');
-  const relax = tierNamed(tiers, 'relax');
-  const flex = tierNamed(tiers, 'flex');
-  const priorityDay = priority?.days[0];
-  const exact = choice.kind === 'day' ? state.calendar.find((cell) => cell.day === choice.day) : null;
-  const parts: DiarySlot[] =
-    choice.kind === 'day'
-      ? (exact?.standard?.slots ?? [])
-      : choice.kind === 'priority'
-        ? (priority?.days.find((d) => d.day === choice.day)?.slots ?? [])
-        : [];
-  const selected = (day: string) =>
-    (choice.kind === 'nearby' && choice.days.includes(day)) || (choice.kind === 'day' && choice.day === day);
   const full = state.fullPrice;
   const deposit = state.depositPrice;
   return (
@@ -195,169 +222,28 @@ function Panel({
           Done
         </button>
       </div>
-      {searched && client && <WindowNote window={searched} datesEmpty={datesEmpty} client={client} />}
+      {searched && <SharedWindowNote window={searched} datesEmpty={datesEmpty} widening={widening} />}
 
-      {state.availability && noDayOnOffer(state.availability.tiers, state.availability.dates) && (
-        <p className="ex-nodays">{NO_DAY_WORDS}</p>
-      )}
+      {state.availability &&
+        noDayOnOffer(state.availability.tiers, state.availability.dates) &&
+        !handyPrice?.today &&
+        !(searched?.laterDates && widening.target) && <p className="ex-nodays">{NO_DAY_WORDS}</p>}
 
-      {handyPrice && handyPrice.priorityPence !== null && (
-        <>
-          <button
-            type="button"
-            className="ex-row"
-            data-kind="priority"
-            aria-pressed={choice.kind === 'priority_48h'}
-            onClick={() =>
-              onChoose(choice.kind === 'priority_48h' ? state.standard : { kind: 'priority_48h' })
-            }
-          >
-            <Zap size={22} strokeWidth={2.2} aria-hidden="true" />
-            <span className="ex-row-name">
-              Priority <span>· within 48 hours</span>
-            </span>
-            <span className="ex-row-price">{pounds(handyPrice.priorityPence)}</span>
-          </button>
-          {choice.kind === 'priority_48h' && (
-            <label className="ex-consent">
-              <input
-                type="checkbox"
-                checked={state.earlyStart}
-                onChange={(event) => state.setEarlyStart(event.target.checked)}
-              />
-              <span>{EARLY_START_REQUEST.wording}</span>
-            </label>
-          )}
-        </>
-      )}
-
-      {priority && priorityDay && (
-        <button
-          type="button"
-          className="ex-row"
-          data-kind="priority"
-          aria-pressed={choice.kind === 'priority'}
-          onClick={() =>
-            onChoose(
-              choice.kind === 'priority'
-                ? { kind: 'none' }
-                : { kind: 'priority', day: priorityDay.day, slot: priorityDay.slots[0]! },
-            )
-          }
-        >
-          <Zap size={22} strokeWidth={2.2} aria-hidden="true" />
-          <span className="ex-row-name">
-            Priority <span>· within 48 hours</span>
-          </span>
-          <span className="ex-row-price">{pounds(priority.totalPence)}</span>
-        </button>
-      )}
-      {choice.kind === 'priority' && priority && (
-        <>
-          {priority.days.length > 1 && (
-            <div className="ex-parts" role="radiogroup" aria-label="Priority day">
-              {priority.days.map((d) => (
-                <button
-                  key={d.day}
-                  type="button"
-                  role="radio"
-                  className="ex-part"
-                  aria-checked={choice.day === d.day}
-                  onClick={() => onChoose({ kind: 'priority', day: d.day, slot: d.slots[0]! })}
-                >
-                  {longDay(d.day)}
-                </button>
-              ))}
-            </div>
-          )}
-          <label className="ex-consent">
-            <input
-              type="checkbox"
-              checked={state.earlyStart}
-              onChange={(event) => state.setEarlyStart(event.target.checked)}
-            />
-            <span>{EARLY_START_REQUEST.wording}</span>
-          </label>
-        </>
-      )}
-
-      {state.calendar.length > 0 && (
-        <div className="ex-cal">
-          <div className="ex-cal-dows" aria-hidden="true">
-            {DOWS.map((dow, i) => (
-              <span key={i}>{dow}</span>
-            ))}
-          </div>
-          <ul className="ex-cal-days" aria-label="Dates and prices">
-            {state.calendar.map((cell) => {
-              const on = selected(cell.day);
-              const offeredDay = cell.nearby || cell.standard !== null;
-              const price = cell.pricePence === null ? null : pounds(cell.pricePence);
-              return (
-                <li key={cell.day}>
-                  <button
-                    type="button"
-                    className="ex-cal-day"
-                    data-nearby={cell.nearby}
-                    aria-pressed={on}
-                    disabled={!offeredDay}
-                    aria-label={`${longDay(cell.day)}${
-                      !offeredDay
-                        ? ', unavailable'
-                        : `${cell.nearby ? `, ${who} is nearby` : ''}${price ? `, ${price}` : ''}`
-                    }`}
-                    onClick={() => onChoose(tapDay(choice, cell, flex?.maxDates ?? 1))}
-                  >
-                    <span className="ex-cal-num">{dateOf(cell.day)}</span>
-                    <span className="ex-cal-price">{offeredDay ? (price ?? '') : '–'}</span>
-                    <span className="ex-cal-tag">{cell.nearby ? 'Nearby' : ''}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {flex && flex.days.length > 0 && (
-            <div className="ex-cal-key" aria-hidden="true">
-              <i />
-              {who} is nearby: cheaper, pick up to {flex.maxDates}
-            </div>
-          )}
-        </div>
-      )}
-
-      {parts.length > 1 && (choice.kind === 'day' || choice.kind === 'priority') && (
-        <div className="ex-parts" role="radiogroup" aria-label="Time of day">
-          {parts.map((part) => (
-            <button
-              key={part}
-              type="button"
-              role="radio"
-              className="ex-part"
-              aria-checked={choice.slot === part}
-              onClick={() => onChoose({ ...choice, slot: part })}
-            >
-              {SLOT_LABELS[part].name} · {SLOT_LABELS[part].hours}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {relax && (
-        <button
-          type="button"
-          className="ex-row"
-          aria-pressed={choice.kind === 'relax'}
-          onClick={() => onChoose(choice.kind === 'relax' ? { kind: 'none' } : { kind: 'relax' })}
-        >
-          <span className="ex-box" aria-hidden="true">
-            <Check size={14} strokeWidth={3.4} />
-          </span>
-          <span className="ex-row-name">
-            Let us pick <span>· any day, {relax.windowDays} days</span>
-          </span>
-          <span className="ex-row-price">{pounds(relax.totalPence)}</span>
-        </button>
-      )}
+      <TodayChoice state={state} handyPrice={handyPrice} onChoose={onChoose} off={state.standard} />
+      <PriorityChoice
+        state={state}
+        handyPrice={handyPrice}
+        onChoose={onChoose}
+        off={handyPrice ? state.standard : { kind: 'none' }}
+      />
+      <DayCalendar
+        state={state}
+        who={who}
+        onChoose={onChoose}
+        nearbyKey={(maxDates) => `${who} is nearby: cheaper, pick up to ${maxDates}`}
+      />
+      <DayParts state={state} onChoose={onChoose} />
+      <LetUsPick state={state} handyPrice={handyPrice} onChoose={onChoose} off={{ kind: 'none' }} />
 
       {offered.length > 0 && (
         <div className="ex-group">
@@ -397,67 +283,5 @@ function Panel({
         />
       </div>
     </div>
-  );
-}
-
-/** Deposit or all of it: two rows, the same on the grown bar and the review sheet. */
-export function PayRows({
-  deposit,
-  full,
-  paymentOption,
-  onPayOption,
-}: {
-  deposit: ExpressChoice['depositPrice'];
-  full: ExpressChoice['fullPrice'];
-  paymentOption: 'deposit_then_balance' | 'pay_in_full';
-  onPayOption: (option: 'deposit_then_balance' | 'pay_in_full') => void;
-}) {
-  return (
-    <>
-      <button
-        type="button"
-        role="radio"
-        className="ex-pay"
-        aria-checked={paymentOption === 'deposit_then_balance'}
-        onClick={() => onPayOption('deposit_then_balance')}
-      >
-        <span className="ex-pay-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" />
-          </svg>
-        </span>
-        <span className="ex-pay-words">
-          <b>{deposit ? `${pounds(deposit.duePence)} today` : 'Deposit today'}</b>
-          <span>{deposit ? `${pounds(deposit.balancePence)} after the job` : 'The rest after the job'}</span>
-        </span>
-        <span className="ex-ring" aria-hidden="true">
-          <i />
-        </span>
-      </button>
-      {full && (
-        <button
-          type="button"
-          role="radio"
-          className="ex-pay"
-          aria-checked={paymentOption === 'pay_in_full'}
-          onClick={() => onPayOption('pay_in_full')}
-        >
-          <span className="ex-pay-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="12" cy="12" r="9" fill="currentColor" fillOpacity=".25" />
-              <path d="m8.5 12 2.5 2.5 4.5-5" />
-            </svg>
-          </span>
-          <span className="ex-pay-words">
-            <b>{pounds(full.duePence)} in full</b>
-            <span data-good="true">Save {pounds(full.discountPence)}</span>
-          </span>
-          <span className="ex-ring" aria-hidden="true">
-            <i />
-          </span>
-        </button>
-      )}
-    </>
   );
 }

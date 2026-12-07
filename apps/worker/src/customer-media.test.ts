@@ -195,7 +195,6 @@ it('clears a previous media hold and its exception when the provider recovers, t
         enabled: async () => 'off',
         times: {
           nowCanRing: async () => false,
-          nextSlots: async () => ({ ok: false as const, reason: 'off' }),
         },
       },
       quoting: { jobIdOf: () => seeded.first.jobId, draft: { draft } },

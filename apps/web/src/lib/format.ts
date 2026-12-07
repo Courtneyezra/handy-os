@@ -36,15 +36,30 @@ export function dayWords(at: Date): string {
   return `${WEEKDAY.format(at)} ${DAY_OF_MONTH.format(at)} ${MONTH.format(at)}`;
 }
 
-/** How long between two moments, coarsely: "now", "20 min", "3h", "2 days". Never negative. */
+/** A day just gone, as it is said: "today", "yesterday", then "Thu 8 Oct". */
+export function pastDayWords(at: Date, now: Date): string {
+  const day = DATE_KEY.format(at);
+  if (day === DATE_KEY.format(now)) return 'today';
+  // Midday of today's date, so a clock change cannot move "yesterday" onto another date.
+  const before = new Date(Date.parse(`${DATE_KEY.format(now)}T12:00:00Z`) - 86_400_000);
+  return day === DATE_KEY.format(before) ? 'yesterday' : dayWords(at);
+}
+
+/** How long between two moments, coarsely: "just now", "20 min", "3h", "2 days". Never negative. */
 export function spanLabel(from: Date, to: Date): string {
   const minutes = Math.max(0, Math.floor((to.getTime() - from.getTime()) / 60_000));
-  if (minutes < 1) return 'now';
+  if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   return days === 1 ? '1 day' : `${days} days`;
+}
+
+/** The same span as a time gone by: "20 min ago", while "just now" takes no "ago". */
+export function agoLabel(from: Date, to: Date): string {
+  const span = spanLabel(from, to);
+  return span === 'just now' ? span : `${span} ago`;
 }
 
 /** The time of day, and the day too when it is not today: "10:20", "Mon 5 Oct, 10:20". */
@@ -116,6 +131,10 @@ export function spanDates(from: string, to: string): string {
   return `${CALENDAR_DAY.format(start)} to ${CALENDAR_DAY.format(end)}`;
 }
 
+/** A running time as a recorder shows it: "0:07", "3:00". */
+export const minutesAndSeconds = (seconds: number): string =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
 /** A duration in seconds: "45s", "9m", "1m 20s", "3h 10m". */
 export function durationLabel(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -125,6 +144,11 @@ export function durationLabel(seconds: number): string {
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
   return mins ? `${hours}h ${mins}m` : `${hours}h`;
+}
+
+/** How long a call ran, as the chat says it: "45 sec", "4 min". */
+export function callLength(seconds: number): string {
+  return seconds < 60 ? `${seconds} sec` : `${Math.round(seconds / 60)} min`;
 }
 
 /** How a count moved against the period before: "2 more than the week before". */

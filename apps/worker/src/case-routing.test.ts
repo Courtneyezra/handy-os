@@ -50,10 +50,9 @@ import {
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
   ringUsLineText,
-  bookedLineText,
+  CALL_IN_CHAT_LINE,
 } from '@handy-os/desk';
 import { handleInboundTurn, type RouterReplyKind } from './desk-intake';
-import { bookCallback } from '@handy-os/scheduling';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 let t: TestDatabase;
@@ -221,6 +220,26 @@ it('answers a first message that is only a photo, though the model reads it as a
   expect(
     await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)),
   ).not.toBeNull();
+});
+
+// Mateo, 4 Dec 2026: a letting agent's repairs contact was read as spam and left unanswered. The
+// standing direction is to answer through AI quoting, not to hand them to Ben.
+it('answers a stranger asking for repairs, though the model reads it as spam, with no card for Ben', async () => {
+  const phone = mobile();
+  const arrived = await writesIn(
+    phone,
+    'Hi, I run repairs for a lettings agent. Can you fix a leaking tap at one of our flats?',
+  );
+  await workDeskQueue(
+    t.db,
+    business,
+    worker(models(() => reading({ intent: 'supplier_or_spam', confidence: 0.95 }))),
+  );
+  expect(sentTo(phone).length).toBeGreaterThan(0);
+  expect(
+    await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)),
+  ).not.toBeNull();
+  expect(await cardsOn(arrived.conversationId)).toEqual([]);
 });
 
 /** Ben's cards on a conversation, but for the call card a new lead gets (the founder's call decision of 18 Nov 2026 removes it). */
@@ -594,7 +613,7 @@ describe('routing a message to a case', () => {
     },
   );
 
-  it('delivers form emergency advice and its booked callback confirmation as separate SMS messages', async () => {
+  it('delivers form emergency advice and the answer to a later call as separate SMS, booking nothing', async () => {
     const previousClock = clock;
     clock = Date.parse('2028-10-03T11:00:00Z');
     const phone = mobile();
@@ -611,26 +630,17 @@ describe('routing a message to a case', () => {
       { now },
     );
     if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
-    const slot = {
-      startsAt: new Date(now().getTime() + 24 * 60 * 60_000).toISOString(),
-      endsAt: new Date(now().getTime() + 24 * 60 * 60_000 + 30 * 60_000).toISOString(),
-      label: 'Wednesday 4 October, 12:00pm',
-    };
     await workDeskQueue(t.db, business, {
       ...worker(models()),
       desk: {
         client: models(),
         callOffer: {
           enabled: async () => null,
-          times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots: [slot] }) },
+          times: { nowCanRing: async () => false },
           acts: {
             ringNow: async () => {
-              throw new Error('must book');
+              throw new Error('must not ring');
             },
-            bookSlot: async (_file, selected, sourceTurnId) =>
-              withBusiness(t.db, business, (scope) =>
-                bookCallback(scope, arrived.conversationId, selected, now(), null, sourceTurnId),
-              ),
           },
         },
       },
@@ -638,18 +648,14 @@ describe('routing a message to a case', () => {
     const replies = sentTo(phone).slice(count);
     expect(replies.map((message) => message.channel)).toEqual(['sms', 'sms']);
     expect(words([replies[0]!])).toBe(`${SAFETY_LINES.water} ${ringUsLineText(business.businessPhone)}`);
-    const booked = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).find(
-      (card) => card.conversationId === arrived.conversationId && card.reason === 'callback_booked',
-    );
-    expect(booked).toBeDefined();
-    const callback = (booked!.context as { callback: { startsAt: string; endsAt: string } }).callback;
-    expect(replies[1]!.body).toBe(
-      bookedLineText({
-        ...callback,
-        label: slot.label,
-      }),
-    );
+    // No time is booked for a call (the approved call-card rules, 5 Dec 2026): the chat carries on.
+    expect(replies[1]!.body).toBe(CALL_IN_CHAT_LINE);
     expect(replies[1]!.body).not.toContain('stopcock');
+    expect(
+      (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope)))
+        .filter((card) => card.conversationId === arrived.conversationId)
+        .map((card) => card.reason),
+    ).not.toContain('callback_booked');
     clock = previousClock;
   });
 
@@ -1320,6 +1326,18 @@ it('records a none decision and its rationale even when no case is selected', as
   expect(decisions[0]!.rationale).toContain('none case');
 });
 
+// HAO-525 part 3: a turn the router drops as spam gets neither a reply nor read ticks.
+it('shows no typing indicator for a message the router drops as spam', async () => {
+  const phone = mobile();
+  await writesIn(phone, 'We supply trade stock, would you like our catalogue?');
+  await workDeskQueue(t.db, business, {
+    ...worker(models(() => reading({ intent: 'supplier_or_spam' }))),
+    leadAgent: true,
+  });
+  expect(sentTo(phone)).toEqual([]);
+  expect(providers.messaging.typing.filter((shown) => shown.to === phone)).toEqual([]);
+});
+
 it('reuses the recorded classification and rationale when a prepared burst is retried', async () => {
   const phone = mobile();
   const turn = await writesIn(phone, 'I want to complain about the visit');
@@ -1630,7 +1648,7 @@ it.each([
 });
 
 it.each(['whatsapp', 'sms'] as const)(
-  'books an emergency callback from its own source on %s despite a later address',
+  'answers a later call asked in an emergency on %s despite a later address, booking nothing',
   async (channel) => {
     const phone = mobile();
     await writesIn(phone, 'Please fix my tap');
@@ -1653,25 +1671,11 @@ it.each(['whatsapp', 'sms'] as const)(
     });
     expect(voice.placed).toEqual([]);
     const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
-    const booked = cards.filter(
-      (card) => card.reason === 'callback_booked' && card.conversationId === incoming.conversationId,
-    );
-    expect(booked).toHaveLength(1);
-    const confirmation = sentTo(phone).filter((message) => message.body.startsWith("OK, we'll ring you on"));
-    expect(confirmation).toHaveLength(1);
-    expect(confirmation[0]!.body).not.toContain('stopcock');
-    const start = (booked[0]!.context as { callback: { startsAt: string } }).callback.startsAt;
-    const requestedDay = new Date(now().getTime() + 86_400_000).toISOString().slice(0, 10);
-    expect(start.slice(0, 10)).toBe(requestedDay);
-    const hour = Number(
-      new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Europe/London',
-        hour: 'numeric',
-        hourCycle: 'h23',
-      }).format(new Date(start)),
-    );
-    expect(hour).toBeGreaterThanOrEqual(12);
-    expect(hour).toBeLessThan(17);
+    expect(
+      cards.filter((card) => card.conversationId === incoming.conversationId).map((card) => card.reason),
+    ).not.toContain('callback_booked');
+    // The emergency's own turn is answered, once, and the chat carries on.
+    expect(sentTo(phone).filter((message) => message.body === CALL_IN_CHAT_LINE)).toHaveLength(1);
   },
 );
 

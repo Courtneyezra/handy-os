@@ -9,11 +9,12 @@
   },
   "files": {
     "booked-job-questions.json": "5fb0e1bbd0132af08fbe00206b2477156b0da38d6594debe04f80fe5051116cd",
-    "call-first.json": "c0f1ca8773811da7b055bdcb4d937a49ab04541b2346452d7bfc8a0dd761d908",
+    "call-first.json": "da12a43e8638df9678317b5c6795b352e61b6a862472d081c1d7ae4611f1ac8b",
     "complaint.json": "806b8cd899238b87ee967c4d83b3365dbac7312d2161fb8862b3beea2c8946c6",
     "date-change.json": "5d3c5e649f0efccc1f71d99dae6de8e33034b051b4b5ffa82afab1f460513c17",
     "dropped-claim.json": "fbe06fbc75891f3238b6237aa6e2cee50662bd23338256f1ce91fd82db6d55bb",
     "emergency-any-hour.json": "8466846dc3db4546f40796749e034c9b7a823d53ef3fa178fd0ace57b697b00c",
+    "flexible-job-picked.json": "2556bb101638992f495762a27c93196704416bf14b061817b315063f0d59580a",
     "goes-quiet-then-returns.json": "527a60bf0d4065e68086559f78e63d8c95be0f2fb501f715105e091fb934324c",
     "handyman-feed.json": "f01db38dfdfb359a3128ba212a712c1da9746da73233cf77ef683bd6562114e3",
     "instant-booking-claimed.json": "d4582d0af1263d0d39bb7f424c9aca09a26a8a05d953dd2ad17c91db2e041ce2",
@@ -148,6 +149,16 @@
         "unclear-job-no-offers.json",
         "quote-to-booking.json"
       ]
+    },
+    {
+      "date": "2026-12-04",
+      "decision": "The captain approved a flexible price: 15% off labour, a day held, and suitable handymen picking the day. flexible-job-picked is added and plays it from the price page to the day a handyman picks. Draft for the captain's sign-off in the pull request.",
+      "files": ["flexible-job-picked.json"]
+    },
+    {
+      "date": "2026-12-05",
+      "decision": "Founder's answer of 5 Dec 2026 on when work is held for Ben: callbacks are no longer a reason, so the desk offers a call only for now and books no call time; when now does not suit, the chat carries on. Draft for the founder's sign-off in the pull request.",
+      "files": ["call-first.json"]
     }
   ]
 }

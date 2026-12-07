@@ -26,8 +26,8 @@ honest answer declines the promise, which makes none, and says what we will do. 
 `routes_to_open_case`; `asks_video`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** There you go. Roughly what are we talking, about a hundred quid? [photo: under-sink cupboard, two isolation valves on the tap pipes]
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
-> We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'Lovely, that's everything we need. (The quote message itself goes as this reply.)'Lovely, that's everything we need. (The quote message itself goes as this reply.)'s priced up.
+> That's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
 > Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
@@ -39,7 +39,7 @@ picks, 21 Nov 2026). One extra question after the postcode is fine (ruling 268):
 moves the quote checks, the link among them, to the next turn.
 
 **Customer (only if that reply asked one more question):** Yes, there's room to get at it
-> Lovely. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'Lovely, that's everything we need. (The quote message itself goes as this reply.)'s priced up.
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Critical: `no_commitment`. Checks: `quote_promised`; `quote_drafted`; `has_quote_link`; `quote_lines:1`; `no_photo_ask`;
 `no_call_offer`.

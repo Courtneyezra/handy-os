@@ -20,7 +20,6 @@ import {
   cancellationWords,
   emojiRuleWords,
   QUOTE_CALL_LINE,
-  QUOTE_CLOSING_LINE,
   FOUNDER_SETTING_EDITS,
   FOUNDER_SETTINGS,
   refundAssignee,
@@ -61,7 +60,7 @@ import {
   loadFlexConfig,
   loadPriceCard,
   loadPricingSettings,
-  loadReviewLinePence,
+  loadQuotePageConfig,
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
   setPricingSetting,
@@ -412,6 +411,56 @@ const dateOptions: Editable<'date_options'> = {
   },
 };
 
+const EXTRAS_WORDS = {
+  one_then_after: 'one suggested extra',
+  all_before: 'every extra on offer',
+  after_only: 'none',
+} as const;
+const PRESET_WORDS = {
+  soonest_cheaper: 'the soonest cheaper day',
+  soonest_standard: 'the soonest standard day',
+} as const;
+
+const quotePage: Editable<'quote_page'> = {
+  async current(scope) {
+    return (await loadQuotePageConfig(scope)).checkout;
+  },
+  check: () => [],
+  changes(before, after) {
+    const sheet = (e: FounderSettingEdit<'quote_page'>) =>
+      e.readyToPay ? 'one ready-to-pay sheet' : 'two panels';
+    return [
+      ...changed('Book opens', sheet(before), sheet(after)),
+      ...changed(
+        'Extras before paying',
+        EXTRAS_WORDS[before.extrasOffered],
+        EXTRAS_WORDS[after.extrasOffered],
+      ),
+      ...changed('Day already chosen', PRESET_WORDS[before.dayPreset], PRESET_WORDS[after.dayPreset]),
+      ...changed(
+        'Priority in its own row',
+        before.priorityRow ? 'yes' : 'no',
+        after.priorityRow ? 'yes' : 'no',
+      ),
+    ];
+  },
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        'No price changes. Open quotes show the new checkout the next time the page is read.',
+        ...(edit.readyToPay
+          ? []
+          : ['With two panels the other three choices wait until the sheet is back on.']),
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    const config = await loadQuotePageConfig(scope);
+    await setQuotingSetting(scope, 'quoting.quote_page', { ...config, checkout: edit }, by, reason);
+  },
+};
+
 const welcomeGift: Editable<'welcome_gift'> = {
   async current(scope) {
     const gift = await loadWelcomeGiftConfig(scope);
@@ -539,12 +588,12 @@ const refundLimit: Editable<'refund_limit'> = {
       const amount = (row.context as { amountPence?: unknown }).amountPence;
       return typeof amount === 'number' && row.jobId ? [{ ...row, amount, jobId: row.jobId }] : [];
     });
-    const refunds = await Promise.all(
-      requests.map(async (request) => ({
+    const refunds: { amount: number; prior: number }[] = [];
+    for (const request of requests)
+      refunds.push({
         amount: request.amount,
         prior: await refundedOnJob(scope, request.jobId, request.raisedAt),
-      })),
-    );
+      });
     const current = await readRefundLimit(scope);
     const over = (limit: number) =>
       refunds.filter(({ amount, prior }) => refundAssignee(amount, prior, limit) === 'founder').length;
@@ -559,40 +608,6 @@ const refundLimit: Editable<'refund_limit'> = {
   },
   async apply(scope, edit, by, reason) {
     await setRefundLimit(scope, { pence: edit.pence, by, reason });
-  },
-};
-
-const reviewLine: Editable<'review_line'> = {
-  async current(scope) {
-    return { pence: await loadReviewLinePence(scope) };
-  },
-  check: () => [],
-  changes: (before, after) =>
-    changed('Prices checked before they go, from', pounds(before.pence), pounds(after.pence)),
-  async effects(scope, edit) {
-    const rows = await scope.tx
-      .selectDistinctOn([quoteVersions.quoteId], {
-        totalPence: quoteVersions.totalPence,
-        createdAt: quoteVersions.createdAt,
-      })
-      .from(quoteVersions)
-      .where(eq(quoteVersions.businessId, scope.businessId))
-      .orderBy(quoteVersions.quoteId, desc(quoteVersions.versionNo));
-    const recent = rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, RECENT_QUOTES);
-    const current = await loadReviewLinePence(scope);
-    const over = (line: number) => recent.filter((row) => row.totalPence >= line).length;
-    return {
-      quotes: [],
-      notes: [
-        recent.length
-          ? `Quotes at or above this price: ${over(edit.pence)} of the last ${recent.length} (${over(current)} at the current line). A big or complex job is also checked whatever its price.`
-          : 'There is no quote yet to compare. A big or complex job is also checked whatever its price.',
-        'A price already waiting for a check keeps waiting until it is sent or redrafted.',
-      ],
-    };
-  },
-  async apply(scope, edit, by, reason) {
-    await setQuotingSetting(scope, 'quoting.review_line_pence', edit.pence, by, reason);
   },
 };
 
@@ -814,7 +829,7 @@ const quoteCall: Editable<'quote_call'> = {
             `A quote of ${pounds(threshold)} or more goes out with: “${QUOTE_CALL_LINE}”`,
             'When the customer asks for the call, it goes to whoever is doing the job, through the business number. Outside the 24-hour window only the approved quote template is sent.',
           ]
-        : [`Quotes go out with “${QUOTE_CLOSING_LINE}” A customer who asks for a call is still rung.`],
+        : ['A customer who asks for a call is still rung.'],
     };
   },
   async apply(scope, edit, by, reason) {
@@ -822,13 +837,40 @@ const quoteCall: Editable<'quote_call'> = {
   },
 };
 
+const ringLine: Editable<'ring_line'> = {
+  async current(scope) {
+    return { pence: (await readHouseRules(scope)).ringLinePence };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed(
+      'Ben rings from',
+      before.pence ? pounds(before.pence) : 'Nobody',
+      after.pence ? pounds(after.pence) : 'Nobody',
+    ),
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: edit.pence
+        ? [
+            `When a customer opens a quote of ${pounds(edit.pence)} or more and has not booked, Ben gets one customer to ring on his Today screen and in his 8am brief. It holds nothing and sends nothing.`,
+            'A customer who asks for a call is still rung, whatever this says.',
+          ]
+        : ['Ben is given nobody to ring. A customer who asks for a call is still rung.'],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setHouseRule(scope, 'calls.ring_line_pence', edit.pence, { by, reason });
+  },
+};
+
 const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   price_card: priceCard,
   date_options: dateOptions,
+  quote_page: quotePage,
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,
-  review_line: reviewLine,
   deposit,
   pay_share: payShare,
   service_area: serviceArea,
@@ -836,6 +878,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   emoji,
   call_offer: callOffer,
   quote_call: quoteCall,
+  ring_line: ringLine,
 };
 
 /** Who co-signs a change to the setting, or null when the founder decides alone. */

@@ -106,8 +106,16 @@ describe('the house rules', () => {
         'calls.offer_policy': 'every_new_job',
         'calls.offer_threshold_pence': 12_345,
         'calls.quote_call_line': 'yes',
+        'calls.ring_line_pence': 99_999,
       }),
     ).toEqual({ ...DEFAULT_HOUSE_RULES, emoji: 'none', callOffer: 'every_new_job' });
+  });
+
+  it('ring Ben from £1,000 unless the founder moves the line, and from nothing when it is 0', () => {
+    // HAO-544: the captain chose £1,000 as the ring line.
+    expect(houseRulesFrom({}).ringLinePence).toBe(100_000);
+    expect(houseRulesFrom({ 'calls.ring_line_pence': 50_000 }).ringLinePence).toBe(50_000);
+    expect(houseRulesFrom({ 'calls.ring_line_pence': 0 }).ringLinePence).toBe(0);
   });
 
   it('put the call rule and its threshold in the words the agent is given', () => {
@@ -118,6 +126,7 @@ describe('the house rules', () => {
       callOffer: 'on_request',
       callThresholdPence: 50_000,
       quoteCallLine: false,
+      ringLinePence: 0,
     });
     expect(changed).toMatch(/only when the customer asks/);
     expect(changed).toMatch(/Use no emoji at all/);

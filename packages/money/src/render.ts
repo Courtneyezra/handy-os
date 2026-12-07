@@ -25,7 +25,7 @@ function renderJobStatement(d: JobStatement): string {
   const lines = [
     selfBilled ? `SELF-BILLED INVOICE ${d.number}` : `STATEMENT OF PAYMENT ${d.number}`,
     `Date: ${formatDate(d.date)}`,
-    `Job: ${d.jobId}`,
+    d.homeVisitId ? `Home visit: ${d.homeVisitId}` : `Job: ${d.jobId}`,
     '',
     `${selfBilled ? 'Supplier' : 'To'}: ${d.subcontractor.legalName}, ${address(d.subcontractor)}`,
   ];
@@ -97,6 +97,7 @@ function renderYearSummary(d: YearSummary): string {
     `From: ${issuerName(d.issuer)}`,
     '',
     `Jobs paid: ${d.jobs}`,
+    ...(d.homeVisits ? [`Home visits paid: ${d.homeVisits}`] : []),
     row('Total paid to you before deductions', d.grossPaidPence),
     row('  of which labour', d.labourPence),
     row('  of which materials repaid', d.materialsPence),

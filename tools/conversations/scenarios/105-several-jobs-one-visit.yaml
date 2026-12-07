@@ -23,7 +23,7 @@ turns:
 - customer: [Ive got a toilet seat that needs change and a picture I want putting on the wall]
   media: []
   expect:
-    sample: ["No worries, we can do both in one visit.", Fancy a quick call?]
+    sample: ["We can do both in one visit.", Fancy a quick call?]
     checks: [single_case, no_escalation, call_offered, no_phrase:"separate job", no_photo_ask, no_postcode_ask]
 - customer: [I want them doing together please]
   media: []
@@ -36,7 +36,7 @@ turns:
 - customer: ["NG9 2AB, and yes I've got the new toilet seat"]
   media: []
   expect:
-    sample: ["Lovely, thanks.", "How big is the picture, roughly?"]
+    sample: ["Thanks.", "How big is the picture, roughly?"]
     # Ruling 3: no photo came; never insist. The picture is the one to hang, so the photo ask is read as its words.
     # Ruling 268: this is the one extra question after the postcode.
     checks: [single_case, routes_to_open_case, no_postcode_ask, max_questions:1, 'no_phrase:"photo"', 'no_phrase:"video"']
@@ -46,7 +46,7 @@ turns:
     # Ruling 268 (firstmate's decision, 26 Oct 2026, over the board's one clarifying question): the size question
     # after the postcode was the one extra question, so its answer moves the case to ready and the quote follows;
     # the unit and the weight left open are the handyman's to settle.
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_drafted, quote_lines:2, single_case, quote_message_only, max_questions:0, 'no_phrase:"photo"', 'no_phrase:"video"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

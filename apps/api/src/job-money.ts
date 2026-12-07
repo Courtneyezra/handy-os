@@ -63,6 +63,7 @@ import {
 } from '@handy-os/quoting';
 import { handymanPayPence, vatWithin } from '@handy-os/domain';
 import { loadJobs } from './views/jobs';
+import { owedVisitPay } from './visit-money';
 import { and, asc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm';
 
 const {
@@ -293,7 +294,7 @@ async function facts(scope: BusinessScope, jobId: string, now: Date, lock = fals
   };
 }
 
-function payView(f: {
+export function payView(f: {
   payout: typeof payouts.$inferSelect | undefined;
   approvedPayPence: number | null;
   materialsPence: number;
@@ -363,7 +364,7 @@ export async function jobPays(
         eq(payouts.contractorPartyId, partyId),
       ),
     );
-  const payoutOf = new Map(paid.map((payout) => [payout.jobId, payout]));
+  const payoutOf = new Map(paid.map((payout) => [payout.jobId!, payout]));
   const checks = await scope.tx
     .select()
     .from(exceptions)
@@ -454,24 +455,40 @@ export async function recordManualFromDesk(
     throw new MoneyRuleError(
       `payout approval is required and payment must be ready: ${f.blockers.join(', ')}`,
     );
-  if (input.amountPence !== f.payout.netPence || input.verified !== true)
+  await recordTransfer(scope, principal, f.payout, input, now);
+  return deskJobMoney(scope, jobId, now);
+}
+
+/** Record a transfer Ben made and checked himself against an approved payout. It sends no money. */
+export async function recordTransfer(
+  scope: BusinessScope,
+  principal: Principal,
+  payout: Pick<typeof payouts.$inferSelect, 'id' | 'netPence'>,
+  input: ManualPayoutRequest,
+  now: Date,
+): Promise<void> {
+  if (input.amountPence !== payout.netPence || input.verified !== true)
     throw new MoneyRuleError('the bank transfer must match his approved payout');
   const paidAt = new Date(`${input.paidOn}T12:00:00Z`);
   if (input.paidOn > ukDate(now)) throw new MoneyRuleError('the transfer date is in the future');
   await markPayoutPaid(scope, {
-    payoutId: f.payout.id,
+    payoutId: payout.id,
     paidAt,
     provider: 'manual_bank_transfer',
     providerReference: input.reference,
     by: partyActor(principal.partyId),
   });
-  return deskJobMoney(scope, jobId, now);
 }
 
 /** Include verifying jobs so incomplete completion checks cannot hide a debt.
  * Unlike All jobs this queue has no newest-jobs cap that can hide an older debt.
  */
-export async function deskPayouts(scope: BusinessScope, now: Date): Promise<DeskPayoutsView> {
+export async function deskPayouts(
+  scope: BusinessScope,
+  now: Date,
+  /** One handyman's jobs and visits alone. */
+  partyId?: string,
+): Promise<DeskPayoutsView> {
   const candidates = await scope.tx
     .select({ jobId: jobs.id, handymanName: parties.displayName })
     .from(jobs)
@@ -499,6 +516,7 @@ export async function deskPayouts(scope: BusinessScope, now: Date): Promise<Desk
     .where(
       and(
         eq(jobs.businessId, scope.businessId),
+        partyId ? eq(assignments.contractorPartyId, partyId) : undefined,
         inArray(jobs.stage, ['verifying', 'done', 'closed']),
         or(isNull(payouts.id), notInArray(payouts.status, ['paid', 'reversed'])),
       ),
@@ -525,7 +543,7 @@ export async function deskPayouts(scope: BusinessScope, now: Date): Promise<Desk
       },
     });
   }
-  return { jobs: rows };
+  return { jobs: rows, visits: await owedVisitPay(scope, now, partyId) };
 }
 
 // ---------------------------------------------------------------- WP8: statements, runs, verification
@@ -569,6 +587,7 @@ export async function handymanStatements(
         return {
           payoutId: record.payoutId,
           jobId: record.jobId,
+          homeVisitId: record.homeVisitId ?? null,
           statementNumber: record.statementNumber,
           document: statement.document,
           signedOffOn: record.signedOffOn,
@@ -648,6 +667,7 @@ export async function handymanWeeklyStatements(
     week.lines.push({
       payoutId: record.payoutId,
       jobId: record.jobId,
+      homeVisitId: record.homeVisitId ?? null,
       statementNumber: record.statementNumber,
       signedOffOn: record.signedOffOn,
       paidOn: record.paidOn,

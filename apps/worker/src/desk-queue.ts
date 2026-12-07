@@ -156,6 +156,10 @@ export async function runDeskQueue(
   const now = deps.now ?? (() => new Date());
   const claimed = await withBusiness(db, context, async (scope) => {
     const at = now();
+    // events comes first in FROM because PostgreSQL locks a statement's tables in that order, and
+    // migrations take them in this order too: one that adds a table locks events to change its check
+    // before `handy_apply_guards()` reaches event_outbox. A claim holding event_outbox while it waited
+    // on events would deadlock with such a migration (desk-queue-migration.test.ts).
     const due = await scope.tx
       .select({
         id: eventOutbox.id,
@@ -164,9 +168,9 @@ export async function runDeskQueue(
         attempts: eventOutbox.attempts,
         claimStartedAt: eventOutbox.claimStartedAt,
       })
-      .from(eventOutbox)
+      .from(events)
       .innerJoin(
-        events,
+        eventOutbox,
         and(eq(events.businessId, eventOutbox.businessId), eq(events.id, eventOutbox.eventId)),
       )
       .where(

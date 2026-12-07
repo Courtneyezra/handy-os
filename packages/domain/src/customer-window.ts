@@ -77,8 +77,8 @@ export const inWindow = (window: Pick<CustomerWindow, 'from' | 'through'>, day: 
   day >= window.from && day <= window.through;
 
 /**
- * The next window out, when the customer widens theirs on the quote page: urgent to this week, this
- * week to two weeks, two weeks (or a date) to any time. Null once it is any time already.
+ * The next window out: urgent to this week, this week to two weeks, two weeks (or a date) to any
+ * time. Null once it is any time already.
  */
 export function widerUrgency(urgency: WindowUrgency): WindowUrgency | null {
   switch (urgency) {
@@ -92,6 +92,29 @@ export function widerUrgency(urgency: WindowUrgency): WindowUrgency | null {
     case 'flexible':
       return null;
   }
+}
+
+/** Whether `to` is further out than `from`: reached by widening, one step or several. */
+export function isWiderUrgency(from: WindowUrgency, to: WindowUrgency): boolean {
+  for (let next = widerUrgency(from); next; next = widerUrgency(next)) if (next === to) return true;
+  return false;
+}
+
+/**
+ * The window the quote page offers to widen to: the first one out that holds an open day the current
+ * one does not, so one press shows something new (asked on a Saturday, urgent and this week both end
+ * on Monday). With no later open day at all, the next one out. Null once it is any time.
+ */
+export function widenTarget(
+  window: Pick<CustomerWindow, 'urgency' | 'from' | 'through'>,
+  openDays: readonly string[],
+): WindowUrgency | null {
+  const next = widerUrgency(window.urgency);
+  for (let to = next; to; to = widerUrgency(to)) {
+    const wider = customerWindow({ urgency: to, byDate: null }, window.from);
+    if (openDays.some((day) => day > window.through && (wider.whole || day <= wider.through))) return to;
+  }
+  return next;
 }
 
 /**

@@ -5,10 +5,15 @@
  * The browser PUTs from the web app's origin, so the token routes allow any origin. The token is
  * the secret. The bucket's own CORS is hosting, not a second store.
  */
+import { FOUND_WORK_VIDEO_MAX_BYTES } from '@handy-os/contracts';
 import type { MemoryObjectStore } from '@handy-os/orchestration';
 import type { Env, Hono } from 'hono';
 
 const MAX_OBJECT_BYTES = 15_000_000;
+
+/** The upload token has already bound the size and type it was signed for; this only bounds memory. */
+const maxBytesOf = (contentType: string): number =>
+  contentType.startsWith('video/') ? FOUND_WORK_VIDEO_MAX_BYTES : MAX_OBJECT_BYTES;
 
 function allow(headers: Headers): void {
   headers.set('access-control-allow-origin', '*');
@@ -28,11 +33,12 @@ export function mountObjectRoutes<E extends Env>(app: Hono<E>, photos: MemoryObj
   });
   app.put('/object-uploads/:token', async (c) => {
     allow(c.res.headers);
-    const claimed = Number(c.req.header('content-length'));
-    if (Number.isFinite(claimed) && claimed > MAX_OBJECT_BYTES) return c.json({ error: 'too_large' }, 413);
-    const bytes = new Uint8Array(await c.req.arrayBuffer());
-    if (bytes.byteLength > MAX_OBJECT_BYTES) return c.json({ error: 'too_large' }, 413);
     const contentType = (c.req.header('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+    const max = maxBytesOf(contentType);
+    const claimed = Number(c.req.header('content-length'));
+    if (Number.isFinite(claimed) && claimed > max) return c.json({ error: 'too_large' }, 413);
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.byteLength > max) return c.json({ error: 'too_large' }, 413);
     const ok = await photos.receive(c.req.param('token'), bytes, contentType);
     if (!ok) return c.json({ error: 'forbidden' }, 403);
     return c.body(null, 204);

@@ -12,7 +12,7 @@ Drafted 30 Nov 2026 from the founder's quote review of 28 Nov 2026, retold with 
 Checks: asks about the base; no call offered.
 
 **Customer:** Yes, there is a level slab with room to spare
-> Lovely.
+> Got it.
 > If you can send a quick video of the base it's going on, from far enough back to see all of it, and the boxes if you have them, talking us through it, we can price it without a visit.
 
 Checks: asks for a video of the base.

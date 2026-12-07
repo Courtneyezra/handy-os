@@ -14,7 +14,7 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { VIDEO_CLIP } from '@handy-os/contracts';
+import { FOUND_WORK_VIDEO_MAX_SECONDS, VIDEO_CLIP } from '@handy-os/contracts';
 
 /** The longest ffmpeg may take over one frame before it is stopped. */
 const FRAME_TIMEOUT_MS = 20_000;
@@ -95,6 +95,54 @@ export async function videoPreviewClip(bytes: Uint8Array): Promise<Uint8Array | 
     if (!made) return null;
     const clip = await readFile(output);
     return clip.byteLength ? new Uint8Array(clip.buffer, clip.byteOffset, clip.byteLength) : null;
+  } catch {
+    return null;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** The longest ffmpeg may take over a video of found work. */
+const READING_TIMEOUT_MS = 90_000;
+
+/**
+ * A handyman's video of found work as a model is sent it: small enough to send whole, with what he
+ * says kept. Null when ffmpeg is missing or cannot read the file.
+ */
+export async function videoForReading(bytes: Uint8Array): Promise<Uint8Array | null> {
+  const dir = await mkdtemp(join(tmpdir(), 'handy-reading-'));
+  try {
+    const input = join(dir, 'clip');
+    const output = join(dir, 'reading.mp4');
+    await writeFile(input, bytes, { mode: 0o600 });
+    const made = await new Promise<boolean>((resolve) => {
+      execFile(
+        ffmpegPath(),
+        [
+          ...['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', input],
+          // The first picture and sound tracks: none of the phone's data streams or location tags.
+          ...[
+            '-map',
+            '0:v:0',
+            '-map',
+            '0:a:0?',
+            '-map_metadata',
+            '-1',
+            '-t',
+            String(FOUND_WORK_VIDEO_MAX_SECONDS),
+          ],
+          ...['-vf', "fps=10,scale='trunc(min(480,iw)/2)*2':-2"],
+          ...['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-pix_fmt', 'yuv420p'],
+          ...['-c:a', 'aac', '-ac', '1', '-b:a', '48k'],
+          ...['-movflags', '+faststart', output],
+        ],
+        { timeout: READING_TIMEOUT_MS, windowsHide: true },
+        (error) => resolve(!error),
+      );
+    });
+    if (!made) return null;
+    const small = await readFile(output);
+    return small.byteLength ? new Uint8Array(small.buffer, small.byteOffset, small.byteLength) : null;
   } catch {
     return null;
   } finally {

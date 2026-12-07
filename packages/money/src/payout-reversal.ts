@@ -90,7 +90,7 @@ export async function reversePayout(
   }));
   const { entryId } = await postEntry(scope, {
     kind: 'contractor_payout_reversed',
-    jobId: payout.jobId,
+    jobId: payout.jobId ?? undefined,
     occurredAt: input.at,
     postings,
     by: input.by,
@@ -107,7 +107,7 @@ export async function reversePayout(
     payload: { entryId, reason: input.reason, netPence: payout.netPence },
     idempotencyKey: `payout.reversed:${payout.id}`,
     occurredAt: input.at,
-    jobId: payout.jobId,
+    jobId: payout.jobId ?? undefined,
     partyId: payout.contractorPartyId,
   });
   return { reversed: true, entryId, netPence: payout.netPence };

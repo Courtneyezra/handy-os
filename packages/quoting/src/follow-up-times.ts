@@ -1,7 +1,9 @@
 /**
  * When a follow-up to a quote link may go (the founder's cadence, 30 Nov 2026): two in our own words
- * inside WhatsApp's 24 hours, then a reminder by an approved template on day 3. Pure UK wall-clock
- * arithmetic; the worker reads the facts and applies the skips (apps/worker/src/quote-follow-up.ts).
+ * inside WhatsApp's 24 hours, then a reminder by an approved template on day 3, and never two on one
+ * day, since the captain found some follow-ups repetitive and annoying (6 Dec 2026). Pure UK
+ * wall-clock arithmetic; the worker reads the facts and applies the skips
+ * (apps/worker/src/quote-follow-up.ts).
  */
 import { SOCIABLE_HOURS } from '@handy-os/desk';
 import { addDays, ukDay, ukInstant, ukParts } from '@handy-os/scheduling';
@@ -23,14 +25,11 @@ export const RECENT_PAGE_STEP_MS = 30 * MINUTE_MS;
 export const RECENT_MESSAGE_FROM_US_MS = HOUR_MS;
 /** A follow-up this far past its time is dropped: after an outage its words are out of date. */
 export const FOLLOW_UP_LATE_LIMIT_MS = 12 * HOUR_MS;
-/** Room a follow-up brought forward keeps before the window or the day closes, for a busy queue. */
-const QUEUE_SLACK_MS = 5 * MINUTE_MS;
 
 const hhmm = (hour: number, minute = 0) =>
   `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 // Read when called, never at load: this package sits in an import cycle that can load it first.
 const opens = () => hhmm(SOCIABLE_HOURS.startHour);
-const latestOn = () => hhmm(SOCIABLE_HOURS.endHour - 1, 60 - QUEUE_SLACK_MS / MINUTE_MS);
 
 /** The instant itself inside 8 AM to 8 PM UK time, otherwise the next 8 AM. */
 export function nextSociable(at: Date): Date {
@@ -38,14 +37,6 @@ export function nextSociable(at: Date): Date {
   if (hour < SOCIABLE_HOURS.startHour) return ukInstant(ukDay(at), opens());
   if (hour >= SOCIABLE_HOURS.endHour) return ukInstant(addDays(ukDay(at), 1), opens());
   return at;
-}
-
-/** The latest time inside the day's hours that is no later than the instant. */
-function lastSociable(at: Date): Date {
-  const day = ukDay(at);
-  if (ukParts(at).hour < SOCIABLE_HOURS.startHour) return ukInstant(addDays(day, -1), latestOn());
-  const latest = ukInstant(day, latestOn());
-  return at.getTime() > latest.getTime() ? latest : at;
 }
 
 export function firstFollowUpDue(anchorAt: Date, lastPageStepAt: Date | null): Date {
@@ -60,25 +51,32 @@ export function firstFollowUpDue(anchorAt: Date, lastPageStepAt: Date | null): D
 }
 
 /**
- * The second follow-up: 9 AM the day after the anchor, and at least four hours after the first
- * (`firstAt`, when it went or is still to go). Where WhatsApp's window (`windowEndsAt`) closes
- * before then, the latest earlier time that keeps both rules, or null when there is none.
+ * 9 AM the day after the anchor, and at least four hours after the first (`firstAt`, when it went or
+ * is still to go), inside 8 AM to 8 PM: a landlord's next-morning reminder, and the time Ben's
+ * quiet-quote watch counts a quote as quiet from.
+ */
+export function nextMorningFollowUpDue(anchorAt: Date, firstAt: Date | null): Date {
+  const nextMorning = ukInstant(addDays(ukDay(anchorAt), 1), '09:00').getTime();
+  return nextSociable(
+    new Date(Math.max(nextMorning, firstAt ? firstAt.getTime() + BETWEEN_FOLLOW_UPS_MS : 0)),
+  );
+}
+
+/**
+ * A customer's second follow-up: the next morning as above, but never on the UK day of the first, so
+ * one that would share its day moves to 9 AM the day after it. Where WhatsApp's window
+ * (`windowEndsAt`) would have less than its margin left by then there is none: it is never brought
+ * forward into the day of the first, and the day-3 reminder still follows.
  */
 export function secondFollowUpDue(
   anchorAt: Date,
   firstAt: Date | null,
   windowEndsAt: Date | null,
 ): Date | null {
-  const earliest = firstAt
-    ? firstAt.getTime() + BETWEEN_FOLLOW_UPS_MS
-    : anchorAt.getTime() + FIRST_FOLLOW_UP_AFTER_MS;
-  const nextMorning = ukInstant(addDays(ukDay(anchorAt), 1), '09:00');
-  const due = nextSociable(new Date(Math.max(nextMorning.getTime(), earliest)));
-  if (!windowEndsAt) return due;
-  const lastInWindow = windowEndsAt.getTime() - FOLLOW_UP_WINDOW_MARGIN_MS;
-  if (due.getTime() <= lastInWindow) return due;
-  const brought = lastSociable(new Date(lastInWindow - QUEUE_SLACK_MS));
-  return brought.getTime() >= earliest ? brought : null;
+  let due = nextMorningFollowUpDue(anchorAt, firstAt);
+  if (firstAt && ukDay(due) === ukDay(firstAt)) due = ukInstant(addDays(ukDay(firstAt), 1), '09:00');
+  if (windowEndsAt && due.getTime() > windowEndsAt.getTime() - FOLLOW_UP_WINDOW_MARGIN_MS) return null;
+  return due;
 }
 
 /** The day-3 reminder: 10 AM on the third calendar day, the anchor's own day being the first. */

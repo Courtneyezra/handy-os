@@ -5,7 +5,7 @@ The specification, and the shared evaluation infrastructure. The combined messag
 
 | Here                                        | What it is                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `journeys/*.json`                           | The journey catalogue: the fifteen signed customer journeys (decision Q6, 5 Oct 2026), the handyman Feed, and the five customer-picks journeys of 21 Nov 2026. A journey with `pending` says why it is not played.                                                                                 |
+| `journeys/*.json`                           | The journey catalogue: the fifteen signed customer journeys (decision Q6, 5 Oct 2026), the handyman Feed, the five customer-picks journeys of 21 Nov 2026, and the flexible booking a handyman picks the day of. A journey with `pending` says why it is not played.                               |
 | `journeys.signed.json`                      | Where the catalogue was copied from and the sha256 of each file. A changed journey fails the tests until this file is changed with it.                                                                                                                                                             |
 | `v1/*.json`                                 | The phase 1 journeys. A file with `pending` says why it is not played. The worker and API play the rest through stub doors.                                                                                                                                                                        |
 | `src/journey-schema.ts`                     | The journey format: the types, and `validateJourney`, which refuses a file that proves nothing.                                                                                                                                                                                                    |
@@ -58,7 +58,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `customer`             | The customer writes on WhatsApp, or on `channel` (`sms`, `email`, `form`). `text` is sent as written; `goal` is what an AI-played customer writes towards, in the persona. `media` sends attachment fixtures with the message (locations below)                                                          |
 | `ben_reply`            | The operator types a reply by hand                                                                                                                                                                                                                                                                       |
-| `ben_manual_quote`     | Ben previews and starts a draft from work-input `lines` through the desk API; see [the manual quote guide](../quoting/README.md#bens-manual-quote)                                                                                                                                                       |
+| `ben_manual_quote`     | Ben checks and sends a quote made of `jobs` through the desk API; see [the manual quote guide](../quoting/README.md#bens-manual-quote)                                                                                                                                                                   |
 | `ben_send_quote`       | The operator prices and sends the quote; `edit` changes a line's price first, `message` sends his own words                                                                                                                                                                                              |
 | `clock`, `run`         | The clock moves on; a clock pass runs, as the worker's tick does                                                                                                                                                                                                                                         |
 | `open_quote`, `accept` | The customer opens their quote; accepts it and pays the deposit                                                                                                                                                                                                                                          |
@@ -101,7 +101,12 @@ drafted quote. The V1 journeys that told only that story are deleted; those whos
 customer picks and carry `pending` (always starting `Customer picks: `) until their door plays them.
 The customer-picks fixtures `picks-confident`, `picks-unclear` and `picks-claimed` are a job scoped with confidence, one
 whose scope is not, and a paid instant booking two days out that Dev holds, his time to hand it back over, each with the same invented cast of
-handymen described in the journeys' notes; `apps/api/src/picks-journeys.test.ts` builds them.
+handymen described in the journeys' notes; `picks-flexible` is a confident job whose quote the quote agent drafted, so its price page
+can offer Let us pick; `apps/api/src/picks-journeys.test.ts` builds them.
+The fixture `tenant-repair` is a landlord on Handy's record with their home and its one tenant, and a
+vetted handyman who fits doors; `apps/worker/src/tenant-repair-journey.test.ts` builds it and plays
+`tenant-repair-landlord-approves` on it. That door plays only the tenant's WhatsApp messages and
+refuses a checkpoint on anything but what the tenant was sent.
 The fixtures `offer-chain`, `offer-sequence`, `draft-quote`, `cold-offer-approved`, `cold-offer-held`,
 `accepted-contact` and `scoped-job` have no journey left and go with the chain's code.
 V1 attachment fixtures resolve from `v1/media/` first, then `journeys/media/`; the signed catalogue
@@ -408,7 +413,7 @@ Ben's sign-off on the property, and an invoice delivered after STOP.
 `completion-to-manual-bank-transfer` exercises completion through the production API, retry-safe
 collection, unpaid and missing-paperwork refusals, checked receipt reimbursement, desk sign-off,
 and a verified bank transfer recorded once and visible in the handyman's app. These quote-page
-journeys, `ben-manual-quote-to-deposit` and the end-to-end journeys are pending under customer picks:
+journeys and the end-to-end journeys are pending under customer picks:
 each now starts from Handy's price page, whose payment books the paid day (in
 `booking-from-handyman-diary`, to the handyman whose diary has the day free), and their doors still play
 the old approval.
@@ -454,7 +459,7 @@ checking what can still be read of the customer and that the event record is unc
 ([packages/compliance](../compliance/README.md)).
 
 The synthetic `ben-call-facts-to-scoping` and `ben-call-missing-transcript` journeys cover the
-V1 call handoff and its missing-transcript exception. `call-first-lead-reaches-chat-scoping` is
+V1 call handoff and a call whose recording has no words, which raises no card. `call-first-lead-reaches-chat-scoping` is
 WP2's done-when journey. It plays a WhatsApp lead, Ben's call task, his operative-first call from
 the recorded Twilio and Deepgram exchange, the seeded brief and the follow-up within two minutes of
 `call.ended`, and the next message scoped in chat (`apps/worker/src/v1-call-first-lead.test.ts`). The

@@ -5,15 +5,36 @@
  */
 import { unrecordedInboundSince } from '@handy-os/comms';
 import {
+  HOUSE_RULE_SETTINGS,
+  houseRulesFrom,
   QuoteStop,
   type QuoteFollowUpStep,
   type QuotePageInteractionName,
   type QuoteReach,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray } from 'drizzle-orm';
 
-const { conversations, events, turns } = schema;
+const { bridgeCalls, conversations, events, turns } = schema;
+
+/** The house rules as the record holds them: the call line's switch and the price it applies from. */
+export async function houseRulesOf(scope: BusinessScope) {
+  return houseRulesFrom(
+    Object.fromEntries(
+      (
+        await scope.tx
+          .select({ key: schema.settings.key, value: schema.settings.value })
+          .from(schema.settings)
+          .where(
+            and(
+              eq(schema.settings.businessId, scope.businessId),
+              inArray(schema.settings.key, Object.keys(HOUSE_RULE_SETTINGS)),
+            ),
+          )
+      ).map((row) => [row.key, row.value]),
+    ),
+  );
+}
 
 /** A tap on Book, or any step after it: where a customer who has not paid stopped. */
 const BOOKING_STEPS: ReadonlySet<QuotePageInteractionName> = new Set([
@@ -67,8 +88,13 @@ export async function quotePageStepsOf(scope: BusinessScope, versionId: string) 
     if (stopped.success) stop = stopped.data;
     else if (PAST_A_STOP.has(name)) stop = null;
   }
+  const firstAt = (name: QuotePageInteractionName) =>
+    rows.find((_, index) => steps[index]!.name === name)?.at ?? null;
   return {
     names: new Set(steps.map((step) => step.name)),
+    /** When the customer first opened the quote and first tapped Book; null while they have not. */
+    firstOpenedAt: firstAt('quote_opened'),
+    bookTappedAt: firstAt('book_tapped'),
     lastAt: rows.reduce<Date | null>((last, row) => (last && last > row.at ? last : row.at), null),
     stop,
   };
@@ -133,4 +159,42 @@ export async function customerWroteAfter(
     )
     .limit(1);
   return !!wrote || (await unrecordedInboundSince(scope, partyId, since.at));
+}
+
+/** The least a call must have connected for the customer to have spoken to us (the captain's plan for human contact on quotes). */
+export const SPOKE_TO_US_SECONDS = 20;
+
+/**
+ * Whether the customer has had a phone call with a person that connected for at least
+ * `SPOKE_TO_US_SECONDS`, whoever rang. A voicemail never connects a bridge, and a chat is not a call.
+ */
+export async function spokeToUs(scope: BusinessScope, partyId: string): Promise<boolean> {
+  const [call] = await scope.tx
+    .select({ id: bridgeCalls.id })
+    .from(bridgeCalls)
+    .where(
+      and(
+        eq(bridgeCalls.businessId, scope.businessId),
+        eq(bridgeCalls.customerPartyId, partyId),
+        inArray(bridgeCalls.status, ['connected', 'completed']),
+        gte(bridgeCalls.durationSeconds, SPOKE_TO_US_SECONDS),
+      ),
+    )
+    .limit(1);
+  return !!call;
+}
+
+/**
+ * Whether a quote's first follow-up offers a call: the quote is at or over the call threshold (and the
+ * call line is on), the customer has not spoken to us, and they have not turned a call down on any
+ * of their jobs (ruling 250: never offered again after a no).
+ */
+export async function followUpOffersCall(
+  scope: BusinessScope,
+  input: { partyId: string; totalPence: number; declinedCall: boolean },
+): Promise<boolean> {
+  if (input.declinedCall) return false;
+  const rules = await houseRulesOf(scope);
+  if (!rules.quoteCallLine || input.totalPence < rules.callThresholdPence) return false;
+  return !(await spokeToUs(scope, input.partyId));
 }

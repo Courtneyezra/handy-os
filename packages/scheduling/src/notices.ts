@@ -6,7 +6,9 @@
  * A shut window does not fall back to SMS by itself, so while the template is not configured, or the
  * business has no WhatsApp number, the same words are sent as SMS directly.
  *
- * Every other job notice goes on SMS (`sendJobNotice`): there is no WhatsApp template for them.
+ * The ask about a change to a booked job, and the one for a missing address, go the same way
+ * (`sendJobAsk`). Every other job notice goes on SMS (`sendJobNotice`): there is no WhatsApp template
+ * for them.
  *
  * `sendMessage` opens its own transaction. Call these after the caller's transaction has committed.
  */
@@ -20,6 +22,8 @@ import {
 } from '@handy-os/comms';
 import {
   BOOKING_CONFIRMATION_TEMPLATE,
+  LANDLORD_VISIT_WORDS,
+  TENANT_BOOKED_WORDS,
   greetingFirstName,
   PROPOSED_TEMPLATES,
   systemActor,
@@ -28,7 +32,14 @@ import {
   type BOOKING_REMINDER_TEMPLATE,
   type SendRefusal,
 } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  jobContactPartyId,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { extraVisitsOfJob } from './extra-visits';
 import { SLOT_TIMES, type SlotType } from './slot-times';
@@ -72,6 +83,30 @@ export async function sendJobNotice(
     deps,
   );
 }
+
+/**
+ * A question about the job only the customer can answer: the words as free text inside their WhatsApp
+ * window, the template once it has shut, and the same words by SMS while that cannot go. With no
+ * template, a shut window goes straight to SMS.
+ */
+export async function sendJobAsk(
+  db: Database,
+  context: BusinessContext,
+  notice: JobNotice,
+  closedWindowTemplate: { id: string; variables: Record<string, string> } | undefined,
+  deps: GateDeps,
+): Promise<SendResult> {
+  return whatsappElseText(db, context, aboutJob(notice), closedWindowTemplate, notice.idempotencyKey, deps);
+}
+
+const aboutJob = (notice: Omit<JobNotice, 'idempotencyKey'>) => ({
+  sender: 'system.notification' as const,
+  preparedThrough: notice.preparedThrough,
+  approver: NOTIFIER,
+  toPartyId: notice.toPartyId,
+  jobId: notice.jobId,
+  body: notice.body,
+});
 
 /** "9am", "1pm", "9.30am": a slot's 'HH:MM' as a customer reads it. */
 function clockWords(time: string): string {
@@ -127,6 +162,11 @@ export interface Visit {
   slot: SlotType;
   /** The day is a later visit for extra work, not one of the booking's own. */
   extraWork?: true;
+  /**
+   * A tenant's repair: the visit's messages go to the tenant, so none may carry a price or the quote
+   * link. Its landlord, the job's customer, hears the booking too.
+   */
+  tenantsRepair?: { landlordPartyId: string };
 }
 
 /**
@@ -157,9 +197,15 @@ export async function bookedVisit(
     .from(parties)
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, booking.contractorPartyId)));
   const [customer] = await scope.tx
-    .select({ partyId: parties.id, name: parties.displayName, erasedAt: parties.erasedAt })
+    .select({
+      partyId: parties.id,
+      name: parties.displayName,
+      erasedAt: parties.erasedAt,
+      tenantPartyId: jobs.tenantPartyId,
+      jobCustomerPartyId: jobs.customerPartyId,
+    })
     .from(jobs)
-    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobContactPartyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, booking.jobId)));
   if (!handyman || !customer) return null;
   const extra =
@@ -176,6 +222,7 @@ export async function bookedVisit(
     day: day ?? booking.firstDay,
     slot: extra?.slot ?? booking.slot,
     ...(extra ? { extraWork: true as const } : {}),
+    ...(customer.tenantPartyId ? { tenantsRepair: { landlordPartyId: customer.jobCustomerPartyId } } : {}),
   };
 }
 
@@ -204,7 +251,21 @@ export async function sendVisitNotice(
     },
     idempotencyKey,
     deps,
+    // The tenant did not book it, so they hear that their landlord approved it. Once their window has
+    // shut, the approved template says the booking alone.
+    visit.tenantsRepair && template === BOOKING_CONFIRMATION_TEMPLATE ? tenantBookedWords(visit) : undefined,
   );
+}
+
+/** What a tenant reads once their landlord has paid. */
+export function tenantBookedWords(visit: Visit): string {
+  const slots = [
+    visit.customerFirstName || 'there',
+    visit.handymanName,
+    ukDateWords(visit.day),
+    arrivalWords(visit.slot),
+  ];
+  return TENANT_BOOKED_WORDS.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => slots[Number(slot) - 1]!);
 }
 
 /** Tell the customer of a visit today how late he is running and when to expect him now. */
@@ -244,14 +305,13 @@ export async function sendVisitWords(
   return whatsappElseText(db, context, aboutVisit(visit, body), undefined, idempotencyKey, deps);
 }
 
-const aboutVisit = (visit: Visit, body: string) => ({
-  sender: 'system.notification' as const,
-  preparedThrough: visit.preparedThrough,
-  approver: NOTIFIER,
-  toPartyId: visit.customerPartyId,
-  jobId: visit.jobId,
-  body,
-});
+const aboutVisit = (visit: Visit, body: string) =>
+  aboutJob({
+    preparedThrough: visit.preparedThrough,
+    toPartyId: visit.customerPartyId,
+    jobId: visit.jobId,
+    body,
+  });
 
 async function sendTemplated(
   db: Database,
@@ -261,11 +321,14 @@ async function sendTemplated(
   variables: Record<string, string>,
   idempotencyKey: string,
   deps: GateDeps,
+  words?: string,
 ): Promise<SendResult> {
-  const body = PROPOSED_TEMPLATES[template]!.body.replace(
-    /\{\{(\d+)\}\}/g,
-    (_, slot: string) => variables[slot] || 'there',
-  );
+  const body =
+    words ??
+    PROPOSED_TEMPLATES[template]!.body.replace(
+      /\{\{(\d+)\}\}/g,
+      (_, slot: string) => variables[slot] || 'there',
+    );
   return whatsappElseText(
     db,
     context,
@@ -279,7 +342,7 @@ async function sendTemplated(
 async function whatsappElseText(
   db: Database,
   context: BusinessContext,
-  message: ReturnType<typeof aboutVisit>,
+  message: ReturnType<typeof aboutJob>,
   closedWindowTemplate: { id: string; variables: Record<string, string> } | undefined,
   idempotencyKey: string,
   deps: GateDeps,
@@ -349,7 +412,7 @@ async function confirmBooked(
 ): Promise<'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted'> {
   const visit = await withBusiness(db, context, (scope) => bookedVisit(scope, bookingId));
   if (!visit) return 'not_sendable';
-  return sendInSlots(slots, async (slot) => {
+  const theirs = await sendInSlots(slots, async (slot) => {
     const result = await sendVisitNotice(
       db,
       context,
@@ -361,4 +424,38 @@ async function confirmBooked(
     seen?.(result);
     return result;
   });
+  if (!visit.tenantsRepair) return theirs;
+  // The landlord paid, so hears the day whatever became of the tenant's message.
+  const landlords = await tellLandlordOfVisit(db, context, visit, visit.tenantsRepair, slots, deps);
+  // `retry` first: a message still to be tried keeps the confirmation queued.
+  for (const unsent of ['retry', 'exhausted'] as const)
+    if (theirs === unsent || landlords === unsent) return unsent;
+  return theirs;
+}
+
+/** Once a job: a rebooked day is the tenant's to hear of, who is the one at home for it. */
+async function tellLandlordOfVisit(
+  db: Database,
+  context: BusinessContext,
+  visit: Visit,
+  { landlordPartyId }: NonNullable<Visit['tenantsRepair']>,
+  slots: number,
+  deps: GateDeps,
+) {
+  const preparedThrough = await withBusiness(db, context, (scope) =>
+    customerInputSequence(scope, landlordPartyId),
+  );
+  const words = [ukDateWords(visit.day), arrivalWords(visit.slot)];
+  const body = LANDLORD_VISIT_WORDS.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => words[Number(slot) - 1]!);
+  const message = aboutJob({ preparedThrough, toPartyId: landlordPartyId, jobId: visit.jobId, body });
+  return sendInSlots(slots, (slot) =>
+    whatsappElseText(
+      db,
+      context,
+      message,
+      undefined,
+      slotKey(`booking.confirmed.landlord:${visit.jobId}`, slot),
+      deps,
+    ),
+  );
 }

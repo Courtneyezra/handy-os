@@ -10,7 +10,7 @@ import {
   boundedScope,
   classifiedSource,
 } from '@handy-os/agents/testing';
-import { receiveMessage, setConversationControl, notifyHandyman } from '@handy-os/comms';
+import { receiveMessage, setConversationControl } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { partyActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
@@ -277,11 +277,7 @@ it.each([
   ).toEqual([{ scope: expectedScope, lifted_at: null }]);
 });
 
-/**
- * The seeded handyman holds the job, so a draft waits for him to approve it rather than going out
- * at once at Handy's price (customer picks sends a draft on a job nobody holds with nobody
- * approving it). Holding it twice changes nothing.
- */
+/** The seeded handyman holds the job. Holding it twice changes nothing. */
 async function holdJob(jobId: string) {
   await withBusiness(t.db, seeded.first, async (scope) => {
     const [held] = await scope.tx
@@ -328,6 +324,8 @@ function model(
   options: {
     amendment?: () => string | null;
     price?: boolean;
+    /** Leaves the job with nobody to do it, so AI approval cannot send the draft and it stands. */
+    unplaced?: boolean;
     onCompose?: () => Promise<void>;
     onPrice?: () => Promise<void>;
   } = {},
@@ -398,7 +396,7 @@ function model(
           },
           {
             tool: 'submit_build',
-            input: { lines: [{ lineIndex: 0, time: { minutes: 40, confidence: 'high' }, materials: [] }] },
+            input: { lines: [{ lineIndex: 0, time: { minutes: 240, confidence: 'high' }, materials: [] }] },
           },
           await fakePrice.structured({
             task: 'price_lines',
@@ -413,7 +411,7 @@ function model(
         ];
         answer = candidates.find((candidate) => call.schema.safeParse(candidate).success);
         if (answer === candidates[3]) {
-          await holdJob(await newestJob());
+          if (!options.unplaced) await holdJob(await newestJob());
           await options.onPrice?.();
         }
       }
@@ -435,7 +433,7 @@ it.each([
     providers,
     now,
     quietMs: 0,
-    desk: { client: model({ price: true }) },
+    desk: { client: model({ price: true, unplaced: true }) },
   });
   const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
   const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
@@ -443,12 +441,12 @@ it.each([
   await holdJob(version.jobId);
   await approveOrEditQuote(t.db, seeded.first, {
     versionId: version.id,
-    byPartyId: seeded.first.parties.contractor,
+    byPartyId: seeded.first.parties.operator,
   });
   const approved = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, version.id));
   expect(approved).toMatchObject({
     status: 'approved',
-    approvedBy: partyActor(seeded.first.parties.contractor),
+    approvedBy: partyActor(seeded.first.parties.operator),
   });
   expect(
     await deliverApprovedQuote(t.db, seeded.first, {
@@ -593,7 +591,7 @@ it.each([
   const { providers, writes } = fixture();
   const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
   let amendment: string | null = null;
-  const client = model({ price: true, amendment: () => amendment });
+  const client = model({ price: true, unplaced: true, amendment: () => amendment });
   const deps = { providers, now, quietMs: 0, desk: { client } };
   await workDeskQueue(t.db, seeded.first, deps);
   const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
@@ -833,7 +831,7 @@ it.each([
   async (text) => {
     const { providers, writes } = fixture();
     const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
-    const deps = { providers, now, quietMs: 0, desk: { client: model({ price: true }) } };
+    const deps = { providers, now, quietMs: 0, desk: { client: model({ price: true, unplaced: true }) } };
     await workDeskQueue(t.db, seeded.first, deps);
     const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
     const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
@@ -902,7 +900,7 @@ it.each([
     providers,
     now,
     quietMs: 0,
-    desk: { client: model({ price: true }) },
+    desk: { client: model({ price: true, unplaced: true }) },
   });
   const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
   const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
@@ -996,7 +994,10 @@ it.each([null, 'verifying'] as const)(
     const { providers, writes } = fixture();
     const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
     const deps = { providers, now, quietMs: 0 };
-    await workDeskQueue(t.db, seeded.first, { ...deps, desk: { client: model({ price: true }) } });
+    await workDeskQueue(t.db, seeded.first, {
+      ...deps,
+      desk: { client: model({ price: true, unplaced: true }) },
+    });
     const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
     const jobId = before!.jobId!;
     const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
@@ -1069,18 +1070,30 @@ it.each(['draft', 'approved', 'held', 'offered'] as const)(
   async (status) => {
     const { providers, writes } = fixture();
     const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
-    const deps = { providers, now, quietMs: 0, desk: { client: model({ price: true }) } };
+    const deps = { providers, now, quietMs: 0, desk: { client: model({ price: true, unplaced: true }) } };
     await workDeskQueue(t.db, seeded.first, deps);
     const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
     const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, stored!.jobId!));
     let version = quote!.current!;
     if (status === 'held') {
       await holdJob(version.jobId);
+      await approveOrEditQuote(t.db, seeded.first, {
+        versionId: version.id,
+        byPartyId: seeded.first.parties.operator,
+      });
       const held = await approveOrEditQuote(t.db, seeded.first, {
         versionId: version.id,
         byPartyId: seeded.first.parties.contractor,
-        edit: { lines: [{ lineKey: version.lines[0]!.lineKey, minutes: 400 }] },
-        sentToOperator: [version.lines[0]!.lineKey],
+        kind: 'extra_work',
+        edit: {
+          lines: [
+            {
+              lineKey: 'extra_1',
+              add: { title: 'Fit another blind', category: 'curtain_blinds', minutes: 40 },
+            },
+          ],
+        },
+        sentToOperator: ['extra_1'],
       });
       expect(held.status).toBe('held');
       version = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, held.versionId)))!;
@@ -1153,19 +1166,6 @@ it.each(['draft', 'approved', 'held', 'offered'] as const)(
       approveForPicks(scope, version.id, now()),
     ).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
     expect(picked).not.toBe(true);
-    const notice = await notifyHandyman(
-      t.db,
-      seeded.first,
-      {
-        kind: 'quote_to_approve',
-        jobId: version.jobId,
-        quoteVersionId: version.id,
-        contractorPartyId: seeded.first.parties.contractor,
-        idempotencyKey: `pending:${version.id}`,
-      },
-      { providers, now },
-    );
-    expect(notice.outcome).toBe('skipped');
     if (status === 'approved')
       expect(
         await deliverApprovedQuote(t.db, seeded.first, {

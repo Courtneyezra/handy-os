@@ -38,6 +38,10 @@ export type Channel = (typeof CHANNELS)[number];
 export const MEMBERSHIP_ROLES = ['owner', 'staff', 'tenant', 'landlord_agent'] as const;
 export type MembershipRole = (typeof MEMBERSHIP_ROLES)[number];
 
+/** A landlord lets their own homes; a manager looks after homes for one or several owners. */
+export const LANDLORD_KINDS = ['landlord', 'manager'] as const;
+export type LandlordKind = (typeof LANDLORD_KINDS)[number];
+
 export const OBJECTIVE_STATUSES = ['open', 'in_progress', 'done', 'cancelled'] as const;
 export type ObjectiveStatus = (typeof OBJECTIVE_STATUSES)[number];
 
@@ -58,6 +62,23 @@ export const JOB_STAGES = [
 ] as const;
 export type JobStage = (typeof JOB_STAGES)[number];
 
+/** The stages before the customer accepts: a job at one of them can be quoted, or quoted again. */
+export const STAGES_BEFORE_ACCEPTANCE: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
+
+/**
+ * Why a quote cannot be started for the person typed: their number or postcode does not read as one,
+ * none of a past customer's jobs holds a postcode, the number is one of the team's, or staging does
+ * not list it.
+ */
+export const DESK_START_QUOTE_REFUSALS = [
+  'phone_invalid',
+  'postcode_invalid',
+  'postcode_needed',
+  'not_a_customer',
+  'not_allowed_in_staging',
+] as const;
+export type DeskStartQuoteRefusal = (typeof DESK_START_QUOTE_REFUSALS)[number];
+
 export const JOB_COMPLEXITIES = ['solo_light', 'solo_materials', 'multi_loose', 'multi_managed'] as const;
 export type JobComplexity = (typeof JOB_COMPLEXITIES)[number];
 
@@ -72,13 +93,61 @@ export const PROGRESS_STEPS = ['on_my_way', 'arrived', 'complete'] as const;
 export type ProgressStep = (typeof PROGRESS_STEPS)[number];
 
 /**
- * Extra work found on site. `proposed` is inside the handyman's time steps and waiting for the
- * customer; `held` is outside those steps and waiting for the operator, who passes it on to the
- * customer or declines it. The customer accepts or declines a proposal before that work is done.
+ * Extra work found on site, or a change to work already agreed. `pricing` waits for Handy's price of
+ * what the handyman showed; `asking` waits for him to answer Handy's questions about it;
+ * `checking` is priced and waits for him to send it; `held` waits for the operator, who prices or
+ * decides it; `proposed` waits for the customer, who accepts or declines it before that work is done.
  * `withdrawn` was closed without their answer: a later version replaced it, or the job was finished.
  */
-export const EXTRA_WORK_STATUSES = ['proposed', 'held', 'accepted', 'declined', 'withdrawn'] as const;
+export const EXTRA_WORK_STATUSES = [
+  'pricing',
+  'asking',
+  'checking',
+  'proposed',
+  'held',
+  'accepted',
+  'declined',
+  'withdrawn',
+] as const;
 export type ExtraWorkStatus = (typeof EXTRA_WORK_STATUSES)[number];
+
+/** The statuses of extra work nobody has answered yet: a job has at most one such. */
+export const OPEN_EXTRA_WORK_STATUSES = ['pricing', 'asking', 'checking', 'proposed', 'held'] as const;
+
+/**
+ * Why extra work the handyman described is Ben's to price. `no_price`: Handy had none in time.
+ * `checks`: a check every quote gets holds it. `margin`: it does not cover its costs. `corrected`:
+ * the handyman said twice that Handy's reading was not right. `gas` and `asbestos`: it names them, and
+ * Handy never prices either. Only `no_price` leaves Handy's later price the handyman's to send.
+ */
+export const FOUND_WORK_BEN_REASONS = [
+  'no_price',
+  'checks',
+  'margin',
+  'corrected',
+  'gas',
+  'asbestos',
+] as const;
+export type FoundWorkBenReason = (typeof FOUND_WORK_BEN_REASONS)[number];
+
+/** How long Handy has to price extra work before the operator is asked to. */
+export const FOUND_WORK_PRICE_WAIT_MS = 2 * 60_000;
+
+/** The most photos one description of extra work carries. */
+export const FOUND_WORK_MAX_PHOTOS = 6;
+
+/** The most questions Handy asks the handyman about extra work, in its one round of asking. */
+export const FOUND_WORK_MAX_QUESTIONS = 3;
+
+/** The largest video of extra work taken, as a phone records it. */
+export const FOUND_WORK_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
+
+/** The longest video of extra work: recording stops here, and Handy reads no further. */
+export const FOUND_WORK_VIDEO_MAX_SECONDS = 180;
+
+/** What a find does to the job: adds a line, redoes an agreed one, or takes an agreed one off. */
+export const FOUND_WORK_CHANGES = ['added', 'changed', 'removed'] as const;
+export type FoundWorkChangeKind = (typeof FOUND_WORK_CHANGES)[number];
 
 /**
  * The customer's word on finished work. `not_happy` still completes the job; the reason stays on the
@@ -164,6 +233,10 @@ export const DOCUMENT_KINDS = [
    * after purchase.
    */
   'price_photo',
+  /** A handyman's photo of extra work he found on a job, sent with his video of it. */
+  'extra_work_photo',
+  /** His video showing and saying what extra work is needed, or how agreed work changes. */
+  'extra_work_video',
   /**
    * A handyman's own photo, the face the customer's quote page shows for him once he holds the job.
    * Ben uploads it; it belongs to the handyman's party, not to a job.
@@ -180,8 +253,30 @@ export const DOCUMENT_KINDS = [
    * off the team takes it off the page, and the file stays in the store.
    */
   'team_photo',
+  /** A photo the handyman took on a home visit: of a room or check, or before or after a small fix. */
+  'visit_photo',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+/** `planned`: it waits for a day. `booked`: it has a day in a handyman's diary. `done`: he finished it. */
+export const HOME_VISIT_STATUSES = ['planned', 'booked', 'done'] as const;
+export type HomeVisitStatus = (typeof HOME_VISIT_STATUSES)[number];
+
+/** The half day a home visit is booked in. */
+export const HOME_VISIT_SLOTS = ['am', 'pm'] as const;
+export type HomeVisitSlot = (typeof HOME_VISIT_SLOTS)[number];
+
+/** What a line of a visit's checklist is about. */
+export const HOME_CHECK_KINDS = ['room', 'smoke_alarm', 'co_alarm', 'damp'] as const;
+export type HomeCheckKind = (typeof HOME_CHECK_KINDS)[number];
+
+/** `not_here`: the home has no such room or alarm, which the handyman says rather than leaving it blank. */
+export const HOME_CHECK_STATES = ['good', 'fixed', 'needs_work', 'not_here'] as const;
+export type HomeCheckState = (typeof HOME_CHECK_STATES)[number];
+
+/** A paper kept for a let home, each with the date it runs out. */
+export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy'] as const;
+export type HomePaperKind = (typeof HOME_PAPER_KINDS)[number];
 
 /** `stored`: the durable file store holds it. `local_only`: it does not yet, and the row says so. */
 export const DOCUMENT_DURABILITIES = ['stored', 'local_only'] as const;
@@ -612,10 +707,16 @@ export type QuoteFollowUpStep = (typeof QUOTE_FOLLOW_UP_STEPS)[number];
 
 /**
  * Which words a follow-up used. The first follow-up's go by how far the customer got on the quote
- * page: never opened it, opened it, or tapped Book and has not paid. Each of the others has one.
+ * page: never opened it, opened it, or tapped Book and has not paid. From £300, a customer who has
+ * not spoken to us and not turned a call down gets `call` instead of `book` or `opened`: the offer of a
+ * call, once. Each of the others has one.
  */
-export const QUOTE_FOLLOW_UP_LINES = ['unopened', 'opened', 'book', 'second', 'day_three'] as const;
+export const QUOTE_FOLLOW_UP_LINES = ['unopened', 'opened', 'book', 'call', 'second', 'day_three'] as const;
 export type QuoteFollowUpLine = (typeof QUOTE_FOLLOW_UP_LINES)[number];
+
+/** How a ring item ends: Ben rang, Ben said there is no need, or its call-hours day ended unrung. */
+export const QUOTE_RING_OUTCOMES = ['rung', 'no_need', 'lapsed'] as const;
+export type QuoteRingOutcome = (typeof QUOTE_RING_OUTCOMES)[number];
 
 /**
  * The date tiers a quote offers (PRD requirement 21): Pick a Day at full price, Flex and Relax with
@@ -675,6 +776,8 @@ export const BOOKING_RELEASE_REASONS = [
   'offer_not_picked',
   'offer_lapsed',
   'claim_dropped',
+  // An earlier time held while a flexible customer decided, which they did not take.
+  'gap_not_taken',
 ] as const;
 export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 
@@ -774,6 +877,36 @@ export type JobOfferStatus = (typeof JOB_OFFER_STATUSES)[number];
 export const JOB_OFFER_OUTCOMES = ['won', 'sooner_date', 'price', 'rating', 'lapsed'] as const;
 export type JobOfferOutcome = (typeof JOB_OFFER_OUTCOMES)[number];
 
+/**
+ * A flexible booking (the customer's "Let us pick"): she pays with no day, a day is held for the job
+ * and a handyman picks the one he will do it on, up to this many days after she books.
+ */
+export const FLEXIBLE_PICK_DAYS = 14;
+/** The soonest day held for a flexible booking, in days after she books: room to tell her in time. */
+export const FLEXIBLE_HELD_FROM_DAYS = 4;
+/** She is told the day at least this many hours before it starts. */
+export const FLEXIBLE_DAY_NOTICE_HOURS = 48;
+/** This many days before the held day, a flexible job nobody has picked is booked to its holder. */
+export const FLEXIBLE_BOOK_HOLDER_DAYS = 3;
+
+/**
+ * A short-notice gap: a free time of a handyman's that starts within this many hours, which he may
+ * offer to a flexible customer. Nothing of theirs moves unless they say yes.
+ */
+export const GAP_NOTICE_HOURS = 48;
+/** How long they have to say yes; the time is held in his diary meanwhile. */
+export const GAP_ANSWER_HOURS = 2;
+/** They are asked only from this hour of the UK day until this one. */
+export const GAP_ASK_FROM_HOUR = 8;
+export const GAP_ASK_UNTIL_HOUR = 20;
+
+/**
+ * An earlier time offered to a flexible customer: waiting for them, taken, turned down, run out with
+ * no answer, overtaken by another change to the job, or never sent to them.
+ */
+export const GAP_OFFER_STATUSES = ['pending', 'accepted', 'declined', 'lapsed', 'void', 'unsent'] as const;
+export type GapOfferStatus = (typeof GAP_OFFER_STATUSES)[number];
+
 /** A paid job nobody has claimed is put in front of Ben after this long on the Feed. */
 export const JOB_UNCLAIMED_ALERT_MINUTES = 30;
 /** Dropping a claimed job inside this many hours of its start bars him from claiming. */
@@ -811,12 +944,15 @@ export type PicksAlertKind = (typeof PICKS_ALERT_KINDS)[number];
  *
  *   booked_instant  they booked Handy's price and paid and the job went up to claim: booked, a
  *                   handyman's name to follow unless one holds it by the time this goes
+ *   booked_flexible they paid for a flexible booking: booked, the last day it will be done by, and
+ *                   that they are told the day before it
  *
  * `prices_coming`, `offer_arrived` and `offers_roundup` spoke of handymen's own prices. Nothing
  * sends them; they are kept so that one queued before they were retired is read and dropped.
  */
 export const PICKS_CUSTOMER_NOTICE_KINDS = [
   'booked_instant',
+  'booked_flexible',
   'prices_coming',
   'offer_arrived',
   'offers_roundup',

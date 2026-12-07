@@ -15,6 +15,7 @@
  * may import, and AGENTS.md for the one-path rules.
  */
 export { createApp, type AppOptions } from './app';
+export { createNoticeHub } from './live';
 export {
   authenticateRequest,
   BUSINESS_HEADER,
@@ -51,7 +52,6 @@ export {
   type QuotePreview,
 } from './quote-preview';
 export { CORE_EXCEPTION_SOURCES, type ExceptionSource } from './views/desk';
-export { NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
 export {
   createChannelRoutes,
   handleClerkWebhook,

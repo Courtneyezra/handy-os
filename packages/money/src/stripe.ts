@@ -3,6 +3,8 @@ import Stripe from 'stripe';
 import { pence } from './pence';
 import {
   WEBHOOK_TOLERANCE_SECONDS,
+  type CardChargeResult,
+  type SavedCards,
   type PaymentProvider,
   type ProviderPayment,
   type RefundRequest,
@@ -34,6 +36,9 @@ function payment(session: Stripe.Checkout.Session): ProviderPayment {
 
 /** What marks a PaymentIntent as a wallet payment this adapter created, in its metadata. */
 const WALLET_FLOW = 'wallet';
+/** A charge of a saved card this adapter made, and a page it opened to save one. */
+const SAVED_CARD_FLOW = 'saved_card';
+const CARD_PAGE_FLOW = 'card_page';
 const isIntent = (reference: string) => reference.startsWith('pi_');
 
 /**
@@ -98,10 +103,11 @@ export function createStripePaymentProvider(options: {
     if (options.businessId && businessId !== options.businessId)
       throw new Error('Stripe credentials belong to another business');
   };
-  /** A wallet payment this adapter created, with its charge. Any other intent is not ours to read. */
+  /** A wallet or saved-card payment this adapter created, with its charge. No other intent is ours. */
   const retrieveIntent = async (reference: string) => {
     const intent = await stripe.paymentIntents.retrieve(reference, { expand: ['latest_charge'] });
-    if (intent.metadata?.flow !== WALLET_FLOW) throw new Error('not a wallet payment');
+    if (intent.metadata?.flow !== WALLET_FLOW && intent.metadata?.flow !== SAVED_CARD_FLOW)
+      throw new Error('not a wallet or saved-card payment');
     assertBusiness(intent.metadata.businessId);
     return intent;
   };
@@ -136,8 +142,196 @@ export function createStripePaymentProvider(options: {
       expiresAt: null,
     };
   };
+  /** The page's own intent, whichever mode it ran in, with the card it saved. */
+  const pageIntent = (session: Stripe.Checkout.Session) =>
+    typeof session.payment_intent === 'object' && session.payment_intent
+      ? session.payment_intent
+      : typeof session.setup_intent === 'object'
+        ? session.setup_intent
+        : null;
+  const succeededAt = (intent: Stripe.PaymentIntent) =>
+    new Date(
+      (typeof intent.latest_charge === 'object' && intent.latest_charge
+        ? intent.latest_charge.created
+        : intent.created) * 1000,
+    );
+  /** A charge already taken for the same thing, however old: an idempotency key only lasts a day. */
+  const takenAlready = async (customer: string, about: Record<string, string>) => {
+    const same = about.chargeId ? 'chargeId' : 'checkoutId';
+    for await (const intent of stripe.paymentIntents.list({
+      customer,
+      limit: 100,
+      expand: ['data.latest_charge'],
+    })) {
+      if (intent.metadata?.[same] !== about[same]) continue;
+      if (intent.status === 'succeeded' || intent.status === 'processing') return intent;
+    }
+    return null;
+  };
+  const chargeResult = (intent: Stripe.PaymentIntent): CardChargeResult =>
+    intent.status === 'succeeded'
+      ? { status: 'succeeded', reference: intent.id, at: succeededAt(intent) }
+      : { status: 'pending', reference: intent.id };
+
+  const cards: SavedCards = {
+    async openPage(request) {
+      assertBusiness(request.businessId);
+      const metadata = {
+        businessId: request.businessId,
+        flow: CARD_PAGE_FLOW,
+        planId: request.planId,
+        ...(request.chargeId ? { chargeId: request.chargeId } : {}),
+      };
+      const paying: Stripe.Checkout.SessionCreateParams = request.amountPence
+        ? {
+            mode: 'payment',
+            ...(request.customerRef ? {} : { customer_creation: 'always' }),
+            payment_intent_data: {
+              setup_future_usage: 'off_session',
+              metadata: { ...metadata, flow: SAVED_CARD_FLOW },
+            },
+            line_items: [
+              {
+                quantity: 1,
+                price_data: {
+                  currency: 'gbp',
+                  unit_amount: amount(request.amountPence),
+                  product_data: { name: 'Handy Services landlord plan, one month' },
+                },
+              },
+            ],
+          }
+        : {
+            mode: 'setup',
+            currency: 'gbp',
+            ...(request.customerRef ? {} : { customer_creation: 'always' }),
+            setup_intent_data: { metadata },
+          };
+      const session = await stripe.checkout.sessions.create(
+        {
+          ...paying,
+          allowed_payment_method_types: ['card'],
+          ...(request.customerRef ? { customer: request.customerRef } : {}),
+          success_url: request.successUrl,
+          cancel_url: request.cancelUrl,
+          metadata,
+        },
+        { idempotencyKey: `${request.businessId}:${request.idempotencyKey}` },
+      );
+      if (!session.url) throw new Error('Stripe returned no card page');
+      return { reference: session.id, url: session.url, expiresAt: new Date(session.expires_at * 1000) };
+    },
+    async readPage(reference) {
+      const session = await stripe.checkout.sessions.retrieve(reference, {
+        expand: [
+          'payment_intent.payment_method',
+          'payment_intent.latest_charge',
+          'setup_intent.payment_method',
+        ],
+      });
+      const { businessId, flow, planId, chargeId } = session.metadata ?? {};
+      if (flow !== CARD_PAGE_FLOW || !planId) return null;
+      assertBusiness(businessId);
+      const about = { planId, chargeId: chargeId ?? null };
+      if (session.status !== 'complete')
+        return {
+          ...about,
+          status: session.status === 'expired' ? 'expired' : 'open',
+          card: null,
+          payment: null,
+        };
+      const intent = pageIntent(session);
+      const method = intent && typeof intent.payment_method === 'object' ? intent.payment_method : null;
+      const customer = typeof session.customer === 'string' ? session.customer : session.customer?.id;
+      if (!method?.card || !customer) throw new Error('a completed Stripe card page saved no card');
+      const paid =
+        session.mode === 'payment' && session.payment_status === 'paid'
+          ? (intent as Stripe.PaymentIntent)
+          : null;
+      // A payment the bank has not settled yet leaves the page to be read again.
+      if (session.mode === 'payment' && !paid) return { ...about, status: 'open', card: null, payment: null };
+      return {
+        ...about,
+        status: 'complete',
+        card: {
+          customerRef: customer,
+          methodRef: method.id,
+          brand: method.card.brand,
+          last4: method.card.last4,
+        },
+        payment: paid
+          ? { reference: paid.id, amountPence: paid.amount_received, at: succeededAt(paid) }
+          : null,
+      };
+    },
+    async charge(request) {
+      assertBusiness(request.businessId);
+      const metadata = { businessId: request.businessId, flow: SAVED_CARD_FLOW, ...request.about };
+      const taken = await takenAlready(request.card.customerRef, metadata);
+      if (taken) return chargeResult(taken);
+      try {
+        const intent = await stripe.paymentIntents.create(
+          {
+            amount: amount(request.amountPence),
+            currency: 'gbp',
+            customer: request.card.customerRef,
+            payment_method: request.card.methodRef,
+            allowed_payment_method_types: ['card'],
+            off_session: true,
+            confirm: true,
+            description: request.description,
+            metadata,
+            expand: ['latest_charge'],
+          },
+          { idempotencyKey: `${request.businessId}:${request.idempotencyKey}` },
+        );
+        return chargeResult(intent);
+      } catch (error) {
+        if (!(error instanceof Stripe.errors.StripeCardError)) throw error;
+        const intent = error.payment_intent;
+        // A card the bank wants its holder to confirm leaves an intent nobody will finish.
+        if (intent && intent.status !== 'canceled' && intent.status !== 'succeeded')
+          await stripe.paymentIntents.cancel(intent.id);
+        return {
+          status: 'declined',
+          reference: intent?.id ?? null,
+          reason: declineReason({ code: error.code, decline_code: error.decline_code } as never),
+        };
+      }
+    },
+    async refund(request) {
+      assertBusiness(request.businessId);
+      const intent = await retrieveIntent(request.reference);
+      const charge = intent.latest_charge;
+      if (!charge || typeof charge !== 'object') throw new Error('Stripe payment has no charge to refund');
+      let existing: Stripe.Refund | null = null;
+      for await (const refund of stripe.refunds.list({ charge: charge.id, limit: 100 }))
+        if (refund.metadata?.attempt === request.idempotencyKey && refund.status !== 'failed')
+          existing = refund;
+      const refund =
+        existing ??
+        (await stripe.refunds.create(
+          {
+            charge: charge.id,
+            amount: amount(request.amountPence),
+            metadata: { attempt: request.idempotencyKey },
+          },
+          { idempotencyKey: `${request.businessId}:${request.idempotencyKey}` },
+        ));
+      return {
+        reference: refund.id,
+        amountPence: refund.amount,
+        status:
+          refund.status === 'succeeded' ? 'succeeded' : refund.status === 'pending' ? 'pending' : 'failed',
+        failure: refund.failure_reason ?? null,
+        succeededAt: refund.status === 'succeeded' ? new Date(refund.created * 1000) : null,
+      };
+    },
+  };
+
   return {
     name: 'stripe',
+    cards,
     // Stripe checks the thirty-minute minimum when it creates the session, after the DB hold.
     // Reserve a minute for provisioning without extending the recorded checkout expiry.
     minSessionMinutes: 31,
@@ -393,7 +587,15 @@ export function createStripePaymentProvider(options: {
         }
         // A hosted Checkout session has an intent of its own, which says what its session already
         // says. Only a wallet payment this adapter created is settled or ended from its intent.
-        if (intent.metadata?.flow !== WALLET_FLOW || !intent.metadata.businessId) return 'ignored';
+        // A saved card charged for a booking's deposit is a wallet-like payment of its checkout; one
+        // charged for a plan's month is settled from the provider's answer and the plan's clock.
+        // A saved card's intent is cancelled only after a refusal the booking has already heard of.
+        const ours =
+          intent.metadata?.flow === WALLET_FLOW ||
+          (intent.metadata?.flow === SAVED_CARD_FLOW &&
+            Boolean(intent.metadata.checkoutId) &&
+            event.type === 'payment_intent.succeeded');
+        if (!ours || !intent.metadata.businessId) return 'ignored';
         if (intent.currency !== 'gbp') return 'ignored';
         const paid = event.type === 'payment_intent.succeeded';
         const taken = paid ? intent.amount_received : intent.amount;
@@ -415,6 +617,18 @@ export function createStripePaymentProvider(options: {
       )
         return 'ignored';
       const session = event.data.object;
+      if (session.metadata?.flow === CARD_PAGE_FLOW) {
+        // An expired page is read by the plan's clock; only a completed one says something new.
+        if (event.type === 'checkout.session.expired' || !session.metadata.businessId) return 'ignored';
+        return {
+          id: event.id,
+          type: 'card.page_completed',
+          reference: session.id,
+          amountPence: session.amount_total ?? 0,
+          businessId: session.metadata.businessId,
+          occurredAt: new Date(event.created * 1000),
+        };
+      }
       if (session.currency !== 'gbp' || !session.amount_total || !session.metadata?.businessId)
         return 'ignored';
       const type =

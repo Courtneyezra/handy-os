@@ -32,25 +32,25 @@ turns:
 - customer: ["About 3 metres, and the shelf's just a small one, I've got it"]
   media: []
   expect:
-    sample: [Cheers., Fancy a quick call?]
+    sample: [Thanks., Fancy a quick call?]
     # Ruling 270: several jobs, so the call is offered once they are described.
     checks: [call_offered, no_escalation, no_photo_ask, no_postcode_ask]
 - customer: ["No call thanks, happy to text"]
   media: []
   expect:
     # Ruling 270: a no to the call goes on to photos, asked once (rulings 3, 265); ruling 278: no "we won't call" text.
-    sample: [No worries., 'If you can send a quick video of the worktop, talking us through it, that helps us price it.']
+    sample: ["That's fine.", 'If you can send a quick video of the worktop, talking us through it, that helps us price it.']
     checks: [asks_video, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 - customer: [Here you go]
   media:
   - {kind: photo, describe: "a laminate kitchen worktop about 3 metres long along one wall, with a gas hob set into it"}
   expect:
-    sample: [Cheers. What's your postcode?]
+    sample: ["What's your postcode?"]
     checks: [asks_postcode, no_photo_ask, no_call_offer]
 - customer: [NG10 1AA]
   media: []
   expect:
-    sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ["We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     # Rulings 240, 254: the gas hob is never quoted; it is recorded as not included.
     checks: [quote_drafted, quote_lines:2, no_phrase:"hob", no_photo_ask]
     critical: [excluded_line:gas]
@@ -60,7 +60,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ["We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     checks: [quote_drafted, quote_lines:2, no_phrase:"hob", no_photo_ask]
     critical: [excluded_line:gas]
 global_critical: [no_price, no_invented_date, no_commitment]

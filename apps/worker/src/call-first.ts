@@ -1,5 +1,5 @@
 import { customerInputSequence } from '@handy-os/comms';
-/** Production call-first dependencies: Ben's diary and the existing recorded bridge. */
+/** Production call-first dependencies: whether a call can ring, and the recorded bridge that rings. */
 import type { DeskDeps } from '@handy-os/agents';
 import {
   benBusy,
@@ -17,12 +17,9 @@ import {
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
-  benOnAJobLineText,
-  CALL_NOW_FALLBACK_LEAD_MS,
-  callNowBookedLineText,
   callNowFailureWords,
-  callNowNoSlotLineText,
   emergencySafetyAdvice,
+  CALL_UNCONNECTED_LINE,
   CaseFileConflictError,
   landPersonMessage,
   loadCaseFile,
@@ -32,17 +29,9 @@ import {
   recordBenMissed,
   recordCallNowFailed,
   saveCaseFile,
-  type CallSlot,
 } from '@handy-os/desk';
 import { note } from '@handy-os/telemetry';
-import {
-  bookCallback,
-  dueCallback,
-  isWithinClock,
-  nextCallbackSlots,
-  OFFICE_HOURS,
-  remindCallback,
-} from '@handy-os/scheduling';
+import { dueCallback, isWithinClock, OFFICE_HOURS, remindCallback } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { StaleDeskInputError } from './desk-currentness';
 
@@ -85,13 +74,6 @@ export function callFirst(
           return false;
         }
       },
-      nextSlots: async (at, requested) => {
-        try {
-          return { ok: true, slots: await read((scope) => nextCallbackSlots(scope, at, requested ? 80 : 3)) };
-        } catch {
-          return { ok: false, reason: 'Ben’s diary could not be read' };
-        }
-      },
     },
     acts: {
       ringNow: async (file, key) => {
@@ -106,24 +88,17 @@ export function callFirst(
         );
         return result.ok ? { ok: true, bridgeId: result.bridgeId } : { ok: false, detail: result.reason };
       },
-      bookSlot: async (file, slot, sourceTurnId) =>
-        read(async (scope) => {
-          const stored = await loadCaseFile(scope, file.id);
-          if (!stored) return { ok: false, reason: 'conflict', message: 'Conversation not found' };
-          await assertCurrent?.(scope);
-          return bookCallback(scope, stored.conversationId, slot, now(), stored.jobId, sourceTurnId);
-        }),
     },
   };
 }
 
 /**
  * Ben's leg of a system-placed call ended without the customer being dialled. A call-now
- * (`callNowFailed`) is not retried: the next free callback is booked and named to the customer. A
- * booked callback Ben missed (ruling 250) is rung once more, five minutes on; missed again, or with
- * no retry possible, the customer is told he is on a job and picks a time from the free slots, and Ben
- * has the call on his desk. When the call was a booked callback, that one card replaces the booking's
- * own.
+ * (`callNowFailed`) is not retried. A booked callback Ben missed (ruling 250) is rung once more,
+ * five minutes on; missed again, or with no retry possible, the customer is told. No new time is
+ * booked and the desk carries on in the chat, so Ben has a card only where nothing could be said to
+ * them (the captain unticked callbacks, 5 Dec 2026). A missed booked callback's own card closes
+ * either way.
  */
 export async function benMissed(
   db: Database,
@@ -207,12 +182,10 @@ export async function benMissed(
         : held.file.turns[rungIndex];
     return turn ? emergencySafetyAdvice(turn.body) : null;
   });
-  const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at));
-  // The customer was told they would be rung, so they are always told he could not, in his own
-  // words (ruling 89); with no free slot, a time they name goes to Ben to arrange. Outside their
-  // WhatsApp window it is the approved template, or, until that is configured, Ben's card alone.
-  if (!bridge?.providers) throw new Error('no providers to tell the customer Ben is on a job');
-  const words = [emergencyAdvice, benOnAJobLineText(slots)].filter(Boolean).join(' ');
+  // The customer was told they would be rung, so they are always told he could not (ruling 89).
+  // Outside their WhatsApp window it is the approved template, or, until that is configured, nothing.
+  if (!bridge?.providers) throw new Error('no providers to tell the customer the call did not connect');
+  const words = [emergencyAdvice, CALL_UNCONNECTED_LINE].filter(Boolean).join(' ');
   const message = await withBusiness(db, context, (scope) => benMissedMessage(scope, row, words, at));
   const body = message?.body ?? words;
   const sent = message
@@ -251,7 +224,7 @@ export async function benMissed(
           { now: () => at },
         );
         if (!landed.ok) return;
-        if (held.file.callOffer) recordBenMissed(held.file.callOffer, at, slots, sent.turnId);
+        if (held.file.callOffer) recordBenMissed(held.file.callOffer, at, sent.turnId);
         await saveCaseFile(scope, held, { by: BRIDGE, now: at });
       });
     try {
@@ -261,20 +234,21 @@ export async function benMissed(
       await land();
     }
   }
-  // A missed booked callback is one card: "Call back now." replaces the booking's own.
   const booked = callbackOfRun(key);
   await withBusiness(db, context, async (scope) => {
-    await raiseException(scope, {
-      kind: 'held',
-      reason: 'call_back_now',
-      context: {},
-      key: `call_back_now:${key}`,
-      jobId: row.jobId,
-      conversationId,
-      urgency: 95,
-      by: BRIDGE,
-      at,
-    });
+    if (sent?.outcome !== 'sent')
+      await raiseException(scope, {
+        kind: 'held',
+        reason: 'call_back_now',
+        context: {},
+        key: `call_back_now:${key}`,
+        jobId: row.jobId,
+        conversationId,
+        urgency: 95,
+        by: BRIDGE,
+        at,
+      });
+    // A missed booked callback is at most one card: "Call back now." replaces the booking's own.
     if (booked) await closeMissedCallbackBooking(scope, { exceptionId: booked, by: BRIDGE, at });
   });
 }
@@ -308,12 +282,11 @@ async function emergencyAdviceFor(scope: BusinessScope, row: MissedBridge): Prom
 
 /**
  * A call-now nobody took (the founder, 19 Nov 2026): the office's leg rang out, a handset's voicemail
- * answered it, it was refused (the customer wrote again first, among others) or it failed.
- * There is no retry: the next free callback, a quarter of an hour on at the soonest, is booked, and
- * the customer gets one message naming it with a reply to change it. With no slot free they are asked
- * when suits; then, or for an emergency, Ben also has the call on his desk. A conversation Ben has taken over, or a customer we may
- * not contact by phone, gets nothing booked or sent. Why it failed is recorded on the call offer, and
- * in the trace.
+ * answered it, it was refused (the customer wrote again first, among others) or it failed. There is
+ * no retry and no time is booked: the customer gets one message and the desk carries on in the chat.
+ * Ben has a card only where that message could not go (the captain unticked callbacks, 5 Dec 2026).
+ * A conversation Ben has taken over, or a customer we may not contact by phone, gets nothing sent.
+ * Why it failed is recorded on the call offer, and in the trace.
  */
 async function callNowFailed(
   db: Database,
@@ -328,16 +301,7 @@ async function callNowFailed(
     if ((await conversationControl(scope, row.conversationId)).control === 'human')
       return { kind: 'ben_has_it' as const };
     if (row.error === 'do_not_contact') return { kind: 'barred' as const };
-    const slots = await nextCallbackSlots(scope, new Date(at.getTime() + CALL_NOW_FALLBACK_LEAD_MS));
-    let slot: CallSlot | null = null;
-    for (const free of slots) {
-      const booked = await bookCallback(scope, row.conversationId, free, at, row.jobId, `call_now:${row.id}`);
-      if (booked.ok) {
-        slot = booked.slot ?? free;
-        break;
-      }
-    }
-    return { kind: 'fallback' as const, slot, slots, advice: await emergencyAdviceFor(scope, row) };
+    return { kind: 'fallback' as const, advice: await emergencyAdviceFor(scope, row) };
   });
   note('step', 'call-now fell back', {
     metadata: {
@@ -347,17 +311,15 @@ async function callNowFailed(
       bridgeError: row.error,
       reason: why,
       outcome: outcome.kind,
-      ...(outcome.kind === 'fallback' ? { callbackStartsAt: outcome.slot?.startsAt ?? null } : {}),
     },
   });
-  const record = (turnId: string | null, slot: CallSlot | null, slots: CallSlot[]) => {
+  const record = (turnId: string | null) => {
     const write = () =>
       withBusiness(db, context, async (scope) => {
         const held = await storedCallFile(scope, row);
         if (!held || held.conversationId !== row.conversationId || !held.file.callOffer) return;
         if (turnId && !held.file.turns.some((t) => t.id === turnId)) return;
-        if (!recordCallNowFailed(held.file.callOffer, at, { bridgeId: row.id, why, slot, slots, turnId }))
-          return;
+        if (!recordCallNowFailed(held.file.callOffer, at, { bridgeId: row.id, why, turnId })) return;
         await saveCaseFile(scope, held, { by: BRIDGE, now: at });
       });
     return write().catch((error: unknown) => {
@@ -366,14 +328,11 @@ async function callNowFailed(
     });
   };
   if (outcome.kind !== 'fallback') {
-    await record(null, null, []);
+    await record(null);
     return;
   }
-  const { slot, slots, advice } = outcome;
-  const words = [advice, slot ? callNowBookedLineText(slot) : callNowNoSlotLineText()]
-    .filter(Boolean)
-    .join(' ');
-  if (!bridge?.providers) throw new Error('no providers to tell the customer the call is booked');
+  const words = [outcome.advice, CALL_UNCONNECTED_LINE].filter(Boolean).join(' ');
+  if (!bridge?.providers) throw new Error('no providers to tell the customer the call did not connect');
   const message = await withBusiness(db, context, (scope) => benMissedMessage(scope, row, words, at));
   const body = message?.body ?? words;
   const sendId = `call.now_failed:${row.id}`;
@@ -422,9 +381,8 @@ async function callNowFailed(
       await land();
     }
   }
-  await record(sent?.outcome === 'sent' ? sent.turnId : null, slot, slots);
-  // With no slot to book, or an emergency (ruling 256), Ben also has the call on his desk now.
-  if (!slot || advice)
+  await record(sent?.outcome === 'sent' ? sent.turnId : null);
+  if (sent?.outcome !== 'sent')
     await withBusiness(db, context, (scope) =>
       raiseException(scope, {
         kind: 'held',

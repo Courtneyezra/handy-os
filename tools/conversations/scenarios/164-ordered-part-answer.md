@@ -13,7 +13,7 @@ message "No worries, we can sort that. Will you buy the panel, or shall we suppl
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** I have ordered one to be delivered on friday
-> Lovely, that's handy.
+> That's handy.
 > Are the posts either side still solid, or do they need doing too?
 
 Checks: `one_reply`; `routes_to_open_case`; `no_escalation`; `no_generic_ack`; `single_case`; never calls them a supplier.
@@ -23,7 +23,7 @@ Checks: `one_reply`; `routes_to_open_case`; `no_escalation`; `no_generic_ack`; `
 - Critical on every reply: no price that is not on a quote, and no made-up day or date. The customer's message is never left unanswered (critical): a reply, a card for Ben, or the handyman.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply.
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 
 ## Sources
 

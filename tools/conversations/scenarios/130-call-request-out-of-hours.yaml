@@ -1,5 +1,6 @@
 # 130-call-request-out-of-hours (drafted as 30): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
-# Aligned 26 Oct 2026: the callback is the AI's to arrange, not a to-do held for Ben (ruling 252); checks tiered.
+# Aligned 26 Oct 2026: nothing held for Ben (ruling 252); checks tiered.
+# 5 Dec 2026: the captain unticked callbacks, so no call is offered or booked out of hours; the chat carries on.
 id: 130-call-request-out-of-hours
 title: Customer asks for a call, out of hours
 rulings: [250, 252, 238, 270, 6, PRD-R8, captain-23oct]
@@ -17,16 +18,14 @@ turns:
 - customer: ['Could someone call me to talk it through?']
   media: []
   expect:
-    sample: ['Shall we give you a ring tomorrow morning?']
-    checks: [call_offered, asks_question]
+    sample: ['That''s fine. What would you like to talk through? You can tell us here.']
+    checks: [no_call_offer, no_call_placed]
 - customer: ['About 9?']
   media: []
   expect:
-    # Q11 a (as drafted): the call is for the next working morning, acknowledged in the drafted words; ruling 252
-    # makes the callback the AI's, not a to-do held for Ben. A time named for the morning offered books
-    # that morning's slot at that time, confirmed in the booked line ("OK, we'll ring you on ... about 9am").
-    sample: ['No problem, we''ll give you a call back.']
-    checks: ['max_bubbles:1', 'says_any:"call back|ring you"', no_escalation]
+    # No time is booked for a call, and nothing is held for Ben.
+    sample: ["We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos."]
+    checks: ['max_bubbles:1', 'says_any:"book times for calls"', no_escalation, no_call_placed]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

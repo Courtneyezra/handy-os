@@ -240,6 +240,114 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('property.created', propertyId, {});
 
+    const landlordId = randomUUID();
+    await tx
+      .insert(s.landlords)
+      .values({ id: landlordId, businessId, partyId: parties.landlordAgent, kind: 'manager', addedBy: SEED });
+    await record(
+      'landlord.added',
+      landlordId,
+      { partyId: parties.landlordAgent, kind: 'manager' },
+      { partyId: parties.landlordAgent },
+    );
+    const noteId = randomUUID();
+    await tx.insert(s.landlordNotes).values({
+      id: noteId,
+      businessId,
+      landlordId,
+      body: 'Rang to say hello.',
+      spoke: true,
+      notedBy: SEED,
+    });
+    await record('landlord.noted', noteId, { landlordId, spoke: true });
+    const tenancyId = randomUUID();
+    await tx.insert(s.tenancies).values({
+      id: tenancyId,
+      businessId,
+      landlordId,
+      propertyId,
+      tenantPartyId: parties.tenant,
+      givenName: 'Test Tenant',
+      addedBy: SEED,
+    });
+    await record(
+      'tenancy.started',
+      tenancyId,
+      { landlordId, propertyId, tenantPartyId: parties.tenant },
+      { partyId: parties.tenant },
+    );
+    const visitId = randomUUID();
+    const dueOn = '2026-10-07';
+    await tx
+      .insert(s.homeVisits)
+      .values({ id: visitId, businessId, landlordId, propertyId, status: 'planned', dueOn });
+    await record('home_visit.planned', visitId, { landlordId, propertyId, dueOn });
+    const checkId = randomUUID();
+    await tx
+      .insert(s.homeVisitChecks)
+      .values({ id: checkId, businessId, visitId, position: 0, kind: 'room', name: 'Kitchen' });
+    await record('home_visit_check.added', checkId, { visitId, kind: 'room' });
+    const certificateId = randomUUID();
+    await tx.insert(s.documents).values({
+      id: certificateId,
+      businessId,
+      kind: 'certificate',
+      storageKey: `seed/${certificateId}.pdf`,
+      durability: 'local_only',
+      retentionClass: 'job_record',
+    });
+    await record('document.recorded', certificateId, { kind: 'certificate' });
+    const paperId = randomUUID();
+    await tx.insert(s.homePapers).values({
+      id: paperId,
+      businessId,
+      landlordId,
+      propertyId,
+      kind: 'gas_safety',
+      dueOn: '2027-03-03',
+      documentId: certificateId,
+      addedBy: SEED,
+    });
+    await record('home_paper.added', paperId, { propertyId, kind: 'gas_safety' });
+    const planId = randomUUID();
+    await tx.insert(s.landlordPlans).values({
+      id: planId,
+      businessId,
+      landlordId,
+      agreementVersion: 1,
+      agreedAt: new Date('2026-10-07T09:00:00Z'),
+      agreedBy: SEED,
+      spendingLimitPence: 15_000,
+      emergencyLimitPence: 25_000,
+    });
+    await record('landlord_plan.started', planId, { landlordId, agreementVersion: 1 });
+    const planHomeId = randomUUID();
+    await tx.insert(s.landlordPlanHomes).values({
+      id: planHomeId,
+      businessId,
+      planId,
+      propertyId,
+      addedAt: new Date('2026-10-07T09:00:00Z'),
+    });
+    await record('landlord_plan_home.added', planHomeId, { planId, propertyId });
+    const chargeId = randomUUID();
+    await tx.insert(s.landlordCharges).values({
+      id: chargeId,
+      businessId,
+      planId,
+      periodNumber: 0,
+      periodStart: '2026-10-07',
+      pence: 3000,
+      homes: [propertyId],
+      tryOn: '2026-10-07',
+    });
+    await record('landlord_charge.raised', chargeId, {
+      planId,
+      periodStart: '2026-10-07',
+      pence: 3000,
+      homes: 1,
+    });
+
     const objectiveId = randomUUID();
     await tx.insert(s.objectives).values({
       id: objectiveId,
@@ -1697,6 +1805,39 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId },
     );
     await record('job_offer.closed', jobOfferId, { outcome: 'lapsed', wonByOfferId: null }, { jobId });
+
+    // An earlier time offered on that claim which the customer let lapse, its hold freed.
+    const gapOfferId = randomUUID();
+    const gapExpiresAt = new Date(pickOfferedAt.getTime() + 2 * 3_600_000);
+    await tx.insert(s.gapOffers).values({
+      id: gapOfferId,
+      businessId,
+      jobId,
+      claimId,
+      contractorPartyId: parties.contractor,
+      holdBookingId: offerHoldId,
+      day: '2026-10-06',
+      slot: 'am',
+      askedDay: '2026-10-03',
+      askedAt: pickOfferedAt,
+      expiresAt: gapExpiresAt,
+      status: 'lapsed',
+      closedAt: gapExpiresAt,
+    });
+    await record(
+      'gap_offer.asked',
+      gapOfferId,
+      {
+        jobId,
+        claimId,
+        contractorPartyId: parties.contractor,
+        day: '2026-10-06',
+        slot: 'am',
+        expiresAt: gapExpiresAt.toISOString(),
+      },
+      { jobId },
+    );
+    await record('gap_offer.closed', gapOfferId, { jobId, status: 'lapsed' }, { jobId });
 
     // A finished sign-off and a declined extra, so both tables have a row. The seed job stays in
     // scoping: these rows are not its live progress.

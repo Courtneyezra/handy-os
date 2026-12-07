@@ -14,6 +14,7 @@ import {
   CASE_ROUTER_SYSTEM,
   EXTRACTION_SYSTEM,
   QUOTE_AGENT_SYSTEM,
+  QUOTE_MESSAGE_SYSTEM,
   emptyRecord,
   resetSpendMeterForTests,
 } from '@handy-os/agents';
@@ -24,12 +25,12 @@ import { createFakeModel } from '@handy-os/quoting/testing';
 import { leadScript, leadSend, metered } from '../v1/scripted-production';
 import { conversationsMain } from './cli';
 import { operationalCard } from './checks';
-import { caseReading, FAKE_JUDGE, scriptedClient } from './fake';
+import { caseReading, FAKE_JUDGE, idealQuoteMessage, scriptedClient, type IdealQuoteFacts } from './fake';
 import { openPlay } from './harness';
 import { JUDGE_SYSTEM } from './judge';
 import type { RunReport } from './report';
 import type { Tiers } from './run';
-import { readScenario } from './scenario';
+import { readScenario, SCENARIOS_DIR } from './scenario';
 
 const base = join(process.cwd(), 'eval-results', 'conversations-tests');
 /**
@@ -38,7 +39,7 @@ const base = join(process.cwd(), 'eval-results', 'conversations-tests');
  */
 /** The quote as the turn's one message: composed to the framework, or the short fixed one. */
 const QUOTE_READY =
-  /^Hi Test 👋\n\n(?:Your quote for the \*[^*\n]+\* is ready\.\n\nIt's a \*fixed price\* you can book now, done within 7 days\. No visit needed\.\n\n)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
+  /^Hi Test 👋\n\n(?:Your quote for the \*[^*\n]+\* is ready\.\n\n(?:It's a \*fixed price\* you can book now, earliest start [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\. No visit needed\.\n\n)?)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
 mkdirSync(base, { recursive: true });
 const dirs: string[] = [];
 afterEach(() => {
@@ -57,6 +58,9 @@ const reportIn = (root: string): { json: RunReport & { tiers: Tiers }; md: strin
     md: readFileSync(join(run.dir, 'report.md'), 'utf8'),
   };
 };
+/** The reply a repository scenario writes for a turn of its main path: what the scripted desk sends. */
+const sampleOf = (id: string, turn: number) =>
+  readScenario(join(SCENARIOS_DIR, `${id}.yaml`)).turns.at(turn)!.expect.sample;
 /** The run's own directory, from the line the runner prints last. */
 const logInto = (root: string) => (line: string) => {
   const dir = /^Report: (.+)\/report\.md$/.exec(line)?.[1];
@@ -118,10 +122,7 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   // A bare hello gets the case router's fixed greeting, and no case is opened for it.
   expect(main!.turns[0]!.replies).toEqual(['Hi, how can we help?']);
   // The burst of two messages is read as one turn and answered once, on one case.
-  expect(main!.turns[1]!.replies).toEqual([
-    'No worries, we can sort both of those in one visit.',
-    'Have you already got the TV bracket and the Ring doorbell?',
-  ]);
+  expect(main!.turns[1]!.replies).toEqual(sampleOf('01-two-jobs-has-parts', 1));
   expect(check(2, 'single_case')?.pass).toBe(true);
   expect(check(3, 'routes_to_open_case')?.pass).toBe(true);
   // Call first (ruling 266): the call is offered once the jobs are described, with no photo ask.
@@ -255,7 +256,12 @@ judge: Friendly.
         leadSend("Lovely, that's everything. We'll get your price over shortly."),
       ];
     }),
-    composer: () => composerWrites('Thanks for the details.'),
+    // The quote message is written to its framework: the lead's "that's everything" answers no
+    // question, so the composer drops it (`QUOTE_MESSAGE_SYSTEM`, step 1) and nothing goes beside it.
+    composer: (call) =>
+      call.system === QUOTE_MESSAGE_SYSTEM
+        ? { message: idealQuoteMessage({ ...(JSON.parse(call.user) as IdealQuoteFacts), answer: null }) }
+        : composerWrites('Thanks for the details.'),
     specialist: (call) => {
       // The lead agent's brief, read from the conversation: the shelf, as the customer said it.
       if (call.system === EXTRACTION_SYSTEM) {
@@ -666,10 +672,7 @@ it('re-prices a change to quoted work on the turn: the same charge keeps the quo
   );
   // Nothing she is charged for changed: no new version, nothing held, nothing for Ben.
   expect(stands!.at(-1)).toMatchObject({
-    replies: [
-      "No worries, we've noted that.",
-      "Your price stays the same, so you're good to book on the same link.",
-    ],
+    replies: sampleOf('217-two-prices-then-own-part', -1),
     heldDetail: [],
   });
   // The work changed: confirmed first, then the updated quote is the one message on her yes.
@@ -677,6 +680,25 @@ it('re-prices a change to quoted work on the turn: the same charge keeps the quo
   expect(updated!.at(-2)!.replies.join('\n')).toMatch(/shall we update your quote\?/);
   expect(updated!.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated/);
 }, 600_000);
+
+// Intent (4 Dec 2026): extra work asked for on a call was left out of a quote the customer could still
+// book, and nobody told them.
+it('asks about a change made on a call, and re-prices the quote from the call on her yes', async () => {
+  const root = place('reprice-call');
+  const exit = await conversationsMain(['--fake', '--only', '268'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  const turns = json.scenarios[0]!.paths[0]!.turns;
+  const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
+  expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
+  expect(turns.at(-2)!.replies).toEqual([
+    "Hi Owen, thanks for calling. The change you asked about isn't in your quote yet. Shall we update your quote?",
+  ]);
+  expect(turns.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated/);
+}, 300_000);
 
 it('holds the change and tells Ben the quote is frozen when the re-price cannot be done', async () => {
   const root = place('reprice-fails');
@@ -715,4 +737,127 @@ it('holds the change and tells Ben the quote is frozen when the re-price cannot 
   expect(detail('quote_versions:2')).toBe('1 quote versions sent (1 written)');
   // Nothing sends her to the link or promises a time.
   expect(last.replies.join('\n')).not.toMatch(/link|shortly/i);
+}, 600_000);
+
+// Intent (6 Dec 2026, a tester's conversation): a mirror added after the tap quote was never recorded, the
+// re-price came back with the tap's line alone, and the desk called the quote unchanged and sent the old link.
+it('records a job added after the quote, gives it a line, and re-prices it on her yes', async () => {
+  const root = place('added-job');
+  const exit = await conversationsMain(['--fake', '--only', '269'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const turns = reportIn(root).json.scenarios[0]!.paths[0]!.turns;
+  const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
+  expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
+  // The ask never says the price stands, and her yes carries the updated quote as its one message.
+  expect(turns.at(-2)!.replies.join('\n')).not.toMatch(/stays exactly as quoted|price stays/i);
+  expect(turns.at(-1)!.replies.join('\n')).toMatch(/has been updated/);
+}, 600_000);
+
+// Intent (HAO-536 review): a second job of the same kind as a quoted one (an outside tap beside the kitchen
+// tap) is still a job she named, and the kept tap line never stands in for it. Each case scripts one stage to
+// leave the outside tap out of its first answer, so only that stage's own rule can get its line back.
+it.each([
+  ['the intake', /none of your lines covers/, 'intake'],
+  ['the quote agent', /left out work the customer described/, 'drafter'],
+] as const)(
+  'asks %s again for an added job of the same kind as a quoted one, and gives it a line of its own',
+  async (_stage, retry, which) => {
+    const root = place(`added-same-kind-${which}`);
+    const scripted = scriptedClient();
+    const client: typeof scripted.client = {
+      ...scripted.client,
+      structured: async (call) => {
+        const answer = await scripted.client.structured(call);
+        if (retry.test(call.user) || !answer.output) return answer;
+        const output = answer.output as unknown as { lines: Array<{ title?: string; description?: string }> };
+        if (which === 'intake' && call.user.startsWith('Customer:'))
+          return {
+            ...answer,
+            output: { ...output, lines: output.lines.filter((l) => !/outside/i.test(l.title ?? '')) },
+          } as typeof answer;
+        if (which === 'drafter' && call.system.startsWith(QUOTE_AGENT_SYSTEM))
+          return { ...answer, output: { ...output, lines: output.lines.slice(0, 1) } } as typeof answer;
+        return answer;
+      },
+    };
+    const exit = await conversationsMain(['--only', '270', '--max-run-gbp', '0.5'], {
+      client,
+      beforeTurn: scripted.beforeTurn,
+      guardDir: join(root, 'guard'),
+      ledgerDir: join(root, 'ledger'),
+      outputRoot: root,
+      log: logInto(root),
+    });
+    const turns = reportIn(root).json.scenarios[0]!.paths[0]!.turns;
+    const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
+    expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
+  },
+  600_000,
+);
+
+it('holds an added job for a person when the quote agent leaves it without a line', async () => {
+  const root = place('added-job-dropped');
+  const scripted = scriptedClient();
+  let drafts = 0;
+  // The quote agent drafts the first quote, then answers the re-price with the tap's line alone.
+  const client: typeof scripted.client = {
+    ...scripted.client,
+    structured: async (call) => {
+      const answer = await scripted.client.structured(call);
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM) && ++drafts > 1 && answer.output) {
+        const output = answer.output as unknown as { lines: unknown[] };
+        return { ...answer, output: { ...output, lines: output.lines.slice(0, 1) } } as typeof answer;
+      }
+      return answer;
+    },
+  };
+  await conversationsMain(['--only', '269', '--max-run-gbp', '0.5'], {
+    client,
+    beforeTurn: scripted.beforeTurn,
+    guardDir: join(root, 'guard'),
+    ledgerDir: join(root, 'ledger'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const last = reportIn(root).json.scenarios[0]!.paths[0]!.turns.at(-1)!;
+  const detail = (name: string) => last.checks.find((c) => c.check === name)?.detail;
+  expect(detail('quote_updated')).toMatch(/^re-priced: no;/);
+  expect(last.heldDetail?.filter((line) => line.startsWith('card: '))).toEqual([
+    expect.stringMatching(/^card: quote_frozen /),
+  ]);
+  expect(last.replies.join('\n')).not.toMatch(/stays exactly as quoted|price stays|same link/i);
+}, 600_000);
+
+it('gives an added job its line even when the intake leaves it out of the re-price', async () => {
+  const root = place('added-job-intake-drops');
+  const scripted = scriptedClient();
+  // The intake lists the tap only, as the live one did: only the job list she was recorded on can owe the mirror.
+  const client: typeof scripted.client = {
+    ...scripted.client,
+    structured: async (call) => {
+      const answer = await scripted.client.structured(call);
+      if (call.user.startsWith('Customer:') && answer.output) {
+        const output = answer.output as unknown as { lines: Array<{ title: string }> };
+        return {
+          ...answer,
+          output: { ...output, lines: output.lines.filter((l) => !/mirror/i.test(l.title)) },
+        } as typeof answer;
+      }
+      return answer;
+    },
+  };
+  const exit = await conversationsMain(['--only', '269', '--max-run-gbp', '0.5'], {
+    client,
+    beforeTurn: scripted.beforeTurn,
+    guardDir: join(root, 'guard'),
+    ledgerDir: join(root, 'ledger'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const turns = reportIn(root).json.scenarios[0]!.paths[0]!.turns;
+  const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
+  expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
 }, 600_000);

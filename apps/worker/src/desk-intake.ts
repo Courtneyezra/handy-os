@@ -59,14 +59,24 @@ import {
   liveJobsOf,
   leadOwnsQuote,
   openFileOfUnendedJob,
+  deskStartedJobsOf,
   repeatJobIdOf,
   turnWords,
   unendedJob,
   liveAssigneeOf,
   notOnWhatsApp,
 } from '@handy-os/comms';
-import { DESK_INBOUND_TOPIC, knownName, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
+  DESK_INBOUND_TOPIC,
+  knownName,
+  systemActor,
+  type Actor,
+  type Channel,
+  parseTenantDaysNote,
+  TENANT_DAYS_NOTE,
+} from '@handy-os/contracts';
+import {
+  jobInvolves,
   enqueueJob,
   queueSchema,
   schema,
@@ -80,8 +90,10 @@ import {
   recordScopeAmendment,
   requiresScopeReview,
   scopeReadPending,
+  anyScopeReadPending,
   CUSTOMER_TURN_QUIET_MS,
   NOT_A_CUSTOMER_ROLES,
+  noteTenantHome,
   appendTurn,
   approverFor,
   holdItem,
@@ -126,9 +138,17 @@ import {
   type TurnWait,
   formReachOf,
 } from '@handy-os/desk';
-import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
-import { repricesItself, revisesForHandyman } from './quote-reprice';
-import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
+import {
+  loadQuoteForJob,
+  reviewQuoteScope,
+  scopeReviewLineTitles,
+  lastSentQuote,
+  recordTenantDays,
+  answersRepairPrice,
+  repairsAwaitingLandlord,
+} from '@handy-os/quoting';
+import { repricesItself } from './quote-reprice';
+import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
 import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
 import type { RouterEscalation } from '@handy-os/contracts';
@@ -144,7 +164,7 @@ import {
   type CaseRouterDeps,
 } from './case-routing';
 import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
-import { routeCallTurn } from './call-case-routing';
+import { raiseRouterCard, routeCallTurn } from './call-case-routing';
 import { queueGreetingFollowUp } from './greeting-follow-up';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
@@ -265,7 +285,7 @@ export interface IntakeDeps {
   ) => Promise<void>;
 }
 
-type TurnRow = typeof turns.$inferSelect;
+export type TurnRow = typeof turns.$inferSelect;
 
 /** What the case router itself says where the desk does not run. */
 export type RouterReplyKind = 'question' | 'acknowledgement' | 'greeting' | 'complaint';
@@ -450,6 +470,26 @@ async function readInboundTurn(
     if (routedCall.kind === 'held') {
       if (routedCall.ask && deps.routerReply)
         await deps.routerReply(routedCall.partyId, turnId, 'question', undefined, deps.claim);
+      if (routedCall.followUp) {
+        // Ben took this call, so the hold raised no card; the follow-up he promised is still owed, or a
+        // card when nothing can send it (a stall that held_for_job alone left silent: Nero, 5 Dec).
+        const followed = await deps.callTurn?.(turnId, deps.claim);
+        if (followed) return followed;
+        await withBusiness(db, context, async (scope) => {
+          await deps.claim?.assertCurrent(scope);
+          const [turn] = await scope.tx
+            .select({ conversationId: turns.conversationId, jobId: turns.jobId })
+            .from(turns)
+            .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+          if (turn)
+            await raiseRouterCard(
+              scope,
+              { id: turnId, conversationId: turn.conversationId },
+              turn.jobId,
+              now(),
+            );
+        });
+      }
       return { outcome: 'held_for_job', turnIds: [turnId], jobIds: routedCall.jobIds };
     }
   }
@@ -469,7 +509,10 @@ async function readInboundTurn(
     await deps.claim?.assertCurrent(scope);
     if (!(await burstReady(scope)))
       return { go: false as const, outcome: { outcome: 'waiting' as const, until: now() } };
-    return prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
+    const out = await prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
+    if (out.go && (await noteTenantHome(scope, out.held, { by: DESK_INTAKE, now: now() })))
+      out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
+    return out;
   });
   if (!prepared.go) {
     if (prepared.routerReply && deps.routerReply)
@@ -611,6 +654,11 @@ async function readInboundTurn(
       await assertBurstCurrent(scope, held.file.id, holder, now());
       const saved = await saveCaseFile(scope, held, { by: DESK_INTAKE, runId: result.runId, now: now() });
       await noteScopingBegun(scope, saved, DESK_INTAKE);
+      // The days a tenant gave go on the job, where the price's page and its send read them.
+      const note = saved.file.facts.findLast((fact) => fact.key === `brief_note:${TENANT_DAYS_NOTE}`)?.value;
+      const days = note ? parseTenantDaysNote(note.replace(/^"|"$/g, '')) : null;
+      if (days && saved.jobId)
+        await recordTenantDays(scope, { jobId: saved.jobId, days, by: DESK_INTAKE, at: now() });
     });
   } catch (error) {
     // Currentness is checked by the scoped services, separately from queue ownership. A correction
@@ -707,7 +755,7 @@ async function lockCustomerJobs(scope: BusinessScope, partyId: string): Promise<
     scope.tx
       .select({ id: jobs.id })
       .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, partyId)))
+      .where(and(eq(jobs.businessId, scope.businessId), jobInvolves(partyId)))
       .orderBy(asc(jobs.id));
   const locked = await customerJobs().for('no key update');
   await scope.tx
@@ -834,13 +882,15 @@ async function prepare(
   let standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
   if (standing?.jobId) standing.file.contactJobId = standing.jobId;
   const live = await liveJobsOf(scope, from.partyId);
+  // Jobs Ben opened for them that this, perhaps their first message, may be about.
+  const fromDesk = await deskStartedJobsOf(scope, from.partyId);
   // What the person had open before this burst lands: what the case router attaches it against.
   const picked = (await scopeReadPending(scope, row.id)) ? await readHeldTurn(scope, row.id) : null;
   const ownerRead = picked?.attributedJobId;
   const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
   const files =
     router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
-  const openCases: OpenCase[] = await openCasesOf(scope, files, live);
+  const openCases: OpenCase[] = await openCasesOf(scope, files, [...live, ...fromDesk]);
   if (ownerRead) {
     standing = files.find((f) => f.jobId === ownerRead) ?? null;
     router = undefined;
@@ -1100,8 +1150,7 @@ async function prepare(
         if (!earlier?.ask || earlier.escalations.length) continue;
         if (!pending.liveJobIds.includes(jobId)) break;
         const pendingRead =
-          pending.materialReviewRequired ||
-          (await Promise.all(pending.turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean);
+          pending.materialReviewRequired || (await anyScopeReadPending(scope, pending.turnIds));
         if (
           !pendingRead &&
           (await routeHeldTurn(scope, { turnId: pending.turnId, jobId, by: DESK_INTAKE })) !== 'routed'
@@ -1183,6 +1232,8 @@ async function prepare(
   const repeatJobId = repeatJobIdOf(first);
   const jobId =
     dateJobId ??
+    // Unread by a router, their message is about the one job Ben opened for them.
+    (!classification && fromDesk.length === 1 ? fromDesk[0]!.jobId : null) ??
     (
       await openEnquiryJob(scope, {
         customerPartyId: from.partyId,
@@ -1220,7 +1271,15 @@ async function prepare(
   const deskReaches =
     first.channel === 'form' &&
     formReachOf((await addressesOfParty(scope, from.partyId)).map((a) => a.value)) !== 'ben';
-  if ((!classification?.escalations.length || gasOnly) && !deskReaches && (await callFirstOn(scope)))
+  // A landlord answering a repair's price is Handy's to answer from that quote, not a lead to ring.
+  const repairReply =
+    !!leadAgent && answersRepairPrice(await repairsAwaitingLandlord(scope, from.partyId, now), [words]);
+  if (
+    (!classification?.escalations.length || gasOnly) &&
+    !deskReaches &&
+    !repairReply &&
+    (await callFirstOn(scope))
+  )
     // On the conversation, not the job: Ben's call is to the lead, and it never holds the job up.
     await raiseCallTask(scope, {
       conversationId: row.conversationId,
@@ -1290,7 +1349,11 @@ async function settleHandoff(
   if (save) await saveCaseFile(scope, held, { by: DESK_INTAKE, now });
 }
 
-async function reviewHandoff(
+/**
+ * Holds a possible change to quoted work for a person. Answers whether it was left to the desk
+ * instead, which asks the customer and re-prices it.
+ */
+export async function reviewHandoff(
   scope: BusinessScope,
   row: TurnRow,
   jobId: string,
@@ -1298,23 +1361,18 @@ async function reviewHandoff(
   now: Date,
   /** The desk reads this turn next and re-prices a change that is not a restricted matter itself. */
   deskReprices = false,
-): Promise<void> {
-  if (!(await amendableJob(scope, jobId))) return;
+): Promise<boolean> {
+  if (!(await amendableJob(scope, jobId))) return false;
   const quote = await loadQuoteForJob(scope, jobId);
   const restricted =
     restrictedScopeReview(turnWords(row)) ??
     (quote
       ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, quote.quoteId))
       : null);
-  // A change only the router read, on a job whose standing price is Handy's own, or whose quote the
-  // handyman who holds it approved: nothing is held here. The desk re-prices it, or drafts its
-  // revision for him, on its turn (./quote-reprice.ts) and holds it only if that fails.
-  if (
-    !restricted &&
-    deskReprices &&
-    ((await repricesItself(scope, jobId)) || (await revisesForHandyman(scope, jobId)))
-  )
-    return;
+  // A change only the router read, on a job whose standing price is Handy's own (or one the handyman
+  // who holds it approved before handymen stopped pricing): nothing is held here. The desk re-prices
+  // it on its turn (./quote-reprice.ts) and holds it only if that fails.
+  if (!restricted && deskReprices && (await repricesItself(scope, jobId))) return true;
   const evidence = restricted ?? ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
   if (evidence && quote && !(await lastSentQuote(scope, quote.quoteId))) {
     const [version] = await scope.tx
@@ -1350,12 +1408,12 @@ async function reviewHandoff(
         reopened.value.atMessage = turnsAsRead(file).findIndex((turn) => turn.id === row.id);
       } else if (file.stage === 'ready')
         setStage(file, 'scoping', 'the customer corrected the undelivered scope', { now: () => now });
-      return;
+      return false;
     }
   }
   if (evidence && quote && file.scopeReviewTurnId !== row.id) {
     await recordScopeAmendment(scope, [row.id]);
-    if (await holdForWhichJob(scope, { turnIds: [row.id], by: DESK_INTAKE })) return;
+    if (await holdForWhichJob(scope, { turnIds: [row.id], by: DESK_INTAKE })) return false;
     const versions = await reviewQuoteScope(scope, {
       jobId,
       turnId: row.id,
@@ -1389,6 +1447,7 @@ async function reviewHandoff(
       };
     file.scopeReviewTurnId = row.id;
   }
+  return false;
 }
 
 async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> {
@@ -1448,7 +1507,7 @@ export async function routeOf(
 ): Promise<HandymanRoute | null> {
   const job = live.find((j) => j.jobId === standing.jobId);
   if (!job || !turnIds.length) return null;
-  if ((await Promise.all(turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean)) return null;
+  if (await anyScopeReadPending(scope, turnIds)) return null;
   if (leadAgent && (await leadOwnsQuote(scope, job.jobId))) return null;
   const rows = await scope.tx
     .select({ jobId: turns.jobId, body: turns.body })
@@ -1567,13 +1626,14 @@ async function routeOrHold(
 
 /**
  * Who wrote in, as the desk's record names them. Staff and handymen are asked of `can`, never read
- * from a role's name; anyone else is a customer, known once a job of theirs has been quoted or invoiced.
+ * from a role's name; a person with a live tenancy is a tenant; anyone else is a customer, known once
+ * a job of theirs has been quoted or invoiced.
  */
-/** Who the party is to the desk: staff, a handyman, a customer who has had a quote, or someone new. */
 export async function roleOf(scope: BusinessScope, partyId: string): Promise<Role> {
   const principal = await loadPrincipal(scope, partyId);
   if (principal && can(principal, 'desk.view_all')) return 'internal';
   if (principal && can(principal, 'offers.respond')) return 'contractor';
+  if ((await liveTenanciesOf(scope, partyId)).length) return 'tenant';
   return (await hasQuotedOrInvoicedJob(scope, partyId)) ? 'known_customer' : 'new_person';
 }
 

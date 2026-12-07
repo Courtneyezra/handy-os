@@ -8,19 +8,21 @@
  * with the reasons, at most `QUOTE_MESSAGE_ATTEMPTS` times in all):
  *
  * - greet her by first name (👋);
- * - lead with a fixed price, no visit needed, and when it can be done as her quote page says it: she
- *   can book it now, done within 7 days only while the page's first day is inside the week, else
- *   from its earliest start; with no day online, that there are no dates online yet and she can
- *   message us (only when the version carries an instant price);
+ * - lead with a fixed price, no visit needed, and when it can start as her quote page says it: she
+ *   can book it now, from its earliest start; with no day online, that there are no dates online yet
+ *   and she can message us (only when the version carries an instant price);
  * - the link exactly as given, on its own line: "👉 See your quote: <link>";
  * - the call line, word for word, only where the house rules say so (D4);
  * - *bold* allowed, light emojis (👋 👉 ⭐ and no other), signed "Handy Services";
- * - never a price or any figure, never a handyman's timing, never that the quote is coming: it is here.
+ * - never a price or any figure, never a handyman's timing, never that the quote is coming: it is here;
+ * - the business's approved words that the desk's answer on the turn says, as written, figures and all
+ *   (`approvedSentencesIn`): the rules on what the message may say read only the rest.
  *
  * Where the model fails, or its words are still refused after the retries, the short fixed message
  * goes (`quoteFallbackWords`: the greeting, the link and the sign-off). Nothing is held for Ben.
  */
-import { withoutDashPunctuation } from '@handy-os/desk';
+import { QUOTE_SPOKE_LINE } from '@handy-os/contracts';
+import { sentencesOf, withoutDashPunctuation } from '@handy-os/desk';
 import {
   instantWhenWords,
   pageDayWords,
@@ -41,21 +43,51 @@ const ALLOWED_EMOJI = ['👋', '👉', '⭐'];
 const RE_EMOJI = /\p{Extended_Pictographic}/gu;
 
 /**
- * A time a handyman or the business would have to keep. "Done within 7 days", or the earliest start,
- * is the instant price's own promise, as its page makes it.
+ * A time a handyman or the business would have to keep. The instant price's earliest start is its
+ * page's own day, and is taken out before this is asked.
  */
 const RE_TIMING =
   /\b(?:within (?:the |an? |the next |one |two |a few |a couple of |\d+ )?(?:hours?|minutes?|mins?)|(?:in|by) (?:the next )?(?:\d+|an?|one|two|a few|a couple of) (?:hours?|minutes?|mins?)|by (?:tonight|tomorrow|lunch|the end of (?:the )?day)|this (?:afternoon|evening)|tonight|tomorrow|same day|later today|shortly|soon|any (?:minute|moment)|straight away|right away|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
 
 const RE_MONEY = /£|\bpounds?\b|\bquid\b|\bdeposit\b|\bvat\b|\bper hour\b/i;
 const RE_CALL = /\b(?:call|ring|phone)\b/i;
-/** A promise of the week, which only a page whose first day is inside it makes. */
+/** A promise of the week, which no quote page makes: she picks her day there. */
 const RE_WEEK = /\b(?:7|seven) days\b|\b(?:a|one|the|this|next) week\b/i;
 /** A price she could book now: never while the page has no day to book online. */
 const RE_BOOK_NOW = /\bbook(?:ed)?(?: it)? (?:now|online|today)\b/i;
 
 /** What the message must carry for the link: exactly this line. */
 export const quoteLinkLine = (link: string): string => `👉 See your quote: ${link}`;
+
+/**
+ * Where a sentence of approved words is written: with any run of spaces, either apostrophe and any
+ * case, and only where a sentence starts (a line's head, after one that ended, or after an emoji), so
+ * words put before it cannot turn it into something else.
+ */
+const approvedSentencePattern = (sentence: string, flags: string): RegExp =>
+  new RegExp(
+    '(?<=(?:^|[.?!]|\\p{Extended_Pictographic}\\uFE0F?)\\s*)' +
+      sentence
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\s+/g, '\\s+')
+        .replace(/['’]/g, "['’]") +
+      (/[.?!]$/.test(sentence) ? '' : '(?=\\s|$)'),
+    `imu${flags}`,
+  );
+
+/**
+ * The sentences of the business's approved words that the desk's answer on the turn says
+ * (`QuoteMessageFacts.approvedWords`): the message says each as written. A one-word sentence ("Yes.")
+ * is left out, since it opens anybody's answer.
+ */
+export function approvedSentencesIn(facts: Pick<QuoteMessageFacts, 'answer' | 'approvedWords'>): string[] {
+  const answer = facts.answer?.trim();
+  if (!answer) return [];
+  const sentences = new Set((facts.approvedWords ?? []).flatMap((words) => sentencesOf(words)));
+  return [...sentences]
+    .filter((sentence) => sentence.includes(' ') && approvedSentencePattern(sentence, '').test(answer))
+    .sort((a, b) => b.length - a.length);
+}
 
 /** Why a quote message breaks the framework, one reason each; empty when it may go. */
 export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): string[] {
@@ -81,22 +113,31 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
   const emoji = [...withoutLink.matchAll(RE_EMOJI)].map((m) => m[0]);
   const off = emoji.filter((e) => !ALLOWED_EMOJI.includes(e));
   if (off.length) problems.push(`only these emojis: ${ALLOWED_EMOJI.join(' ')} (not ${off.join(' ')})`);
-  const prose = withoutLink.replace(facts.callLine ?? '\u0000', ' ');
+  const approved = approvedSentencesIn(facts);
+  for (const sentence of approved)
+    if (!approvedSentencePattern(sentence, '').test(body))
+      problems.push(`say the approved words exactly as written: "${sentence}"`);
+  // What the message may say is read from the composer's own words: the call line and the approved
+  // words are the business's, said as written.
+  const prose = approved.reduce(
+    (rest, sentence) => rest.replace(approvedSentencePattern(sentence, 'g'), ' '),
+    withoutLink
+      .replace(facts.callLine ?? '\u0000', ' ')
+      .replace(facts.spoke ? QUOTE_SPOKE_LINE : '\u0000', ' '),
+  );
   if (RE_MONEY.test(prose))
     problems.push('no price, deposit or money of any kind: the prices are on the quote');
-  // When the instant price's page says the job can start: the seven days only while its first day is
-  // inside the week, else that day as the page writes it, or no day at all.
+  // When the instant price's page says the job can start: that day as the page writes it, or no day.
   const start = facts.instant ? facts.start : undefined;
-  const sevenDays = start?.withinWindow === true;
-  const firstDay = start && !start.withinWindow ? pageDayWords(start.day) : null;
+  const firstDay = start ? pageDayWords(start.day) : null;
   const dated = firstDay ? prose.split(firstDay).join(' ') : prose;
-  const figures = dated.replace(sevenDays ? /\b7 days\b/gi : /$^/, ' ');
-  if (/\d/.test(figures)) problems.push('no figures or numbers: the prices are on the quote');
-  const timing = dated.replace(sevenDays ? /\bwithin 7 days\b/gi : /$^/, ' ');
-  if (RE_TIMING.test(timing))
+  if (/\d/.test(dated)) problems.push('no figures or numbers: the prices are on the quote');
+  if (RE_TIMING.test(dated))
     problems.push('promise no time or day: never when a handyman will look, price or come');
   if (RE_QUOTE_COMING.test(prose))
     problems.push('the quote is this message: never say it is coming, on its way or will follow');
+  if (facts.spoke && !body.includes(QUOTE_SPOKE_LINE))
+    problems.push(`after the greeting, say exactly: "${QUOTE_SPOKE_LINE}"`);
   if (facts.callLine) {
     if (!body.includes(facts.callLine)) problems.push(`end with the call line exactly: "${facts.callLine}"`);
   } else if (RE_CALL.test(prose)) problems.push('do not mention a call, a ring or the phone');
@@ -108,7 +149,7 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
     } else if (!/\bbook\b/i.test(prose)) problems.push('say the fixed price can be booked now');
     if (firstDay && !prose.includes(firstDay))
       problems.push(`say its earliest start, the day exactly as "${firstDay}"`);
-    if (!sevenDays && RE_WEEK.test(prose))
+    if (RE_WEEK.test(prose))
       problems.push(
         firstDay
           ? `its quote page promises no week: its earliest start is ${firstDay}`
@@ -129,18 +170,20 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
 export const QUOTE_MESSAGE_SYSTEM = `You write the WhatsApp message that takes a customer of Handy Services, a small local Nottingham handyman business, their quote. The quote is ready and this message carries its link: it is the quote arriving, not a promise of one.
 
 Write it to this framework, in plain warm British English, as the business ("we"), with a blank line between short lines:
-1. Greet them by first name with a wave: "Hi <first name> 👋" ("Hi there 👋" when no name is given). When "answer" is given, it is what we had already written to them on this turn: if it answers a question they asked, keep that answer in one short line after the greeting, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming).
-2. Say their quote for the job is ready (when "updated" is true: their quote has been updated, on the same link). You may put the job in *bold*.
-3. Only when "instant" is true: lead with a *fixed price*, no visit needed, and when it can be done exactly as "when" gives it. When "when" is "done within 7 days": they can book it now, done within 7 days. When it is "earliest start <day>": they can book it now, with that earliest start, the day copied exactly as given, and never "7 days" or "a week". When it is "no dates online yet": there are no dates to book online just now, so they can message us and we will find them one; never that they can book it now, "7 days" or a day. When "when" is null, say no time for it. Do not call the price "instant".
-4. The link, on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character.
-5. Only when "callLine" is given: that line, word for word, after the link.
-6. Sign off with "Handy Services" on its own last line.
+1. Greet them by first name with a wave: "Hi <first name> 👋" ("Hi there 👋" when no name is given). When "answer" is given, it is what we had already written to them on this turn: if it answers a question they asked, keep that answer in one short line after the greeting, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming). When "approvedWords" is given, those sentences of the answer are the business's approved words: keep each one exactly as written, as a sentence of its own, figures and all.
+2. Only when "spoke" is true (they have already spoken to us on the phone): next, on its own line, "${QUOTE_SPOKE_LINE}" word for word, and nothing else about the call.
+3. Say their quote for the job is ready (when "updated" is true: their quote has been updated, on the same link). You may put the job in *bold*.
+4. Only when "instant" is true: lead with a *fixed price*, no visit needed, and when it can be done exactly as "when" gives it. When "when" is "earliest start <day>": they can book it now, with that earliest start, the day copied exactly as given, and never "7 days", "a week" or any other span the work is done within. When it is "no dates online yet": there are no dates to book online just now, so they can message us and we will find them one; never that they can book it now, "7 days" or a day. When "when" is null, say no time for it. Do not call the price "instant".
+5. The link, on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character.
+6. Only when "callLine" is given: that line, word for word, after the link.
+7. Sign off with "Handy Services" on its own last line.
 
-Never a price, a figure, a deposit or any amount: the prices are on the quote. Never a time or a day for anything else: when a handyman will look, price, reply or come. Never say the quote is coming, on its way or will follow. Never name Ben or any person. Emojis only 👋 👉 ⭐, lightly. *Bold* is allowed; no dashes as punctuation. When "problems" is given, your last try was refused for those reasons: write it again without them.`;
+Never a price, a figure, a deposit or any amount: the prices are on the quote. Never a time or a day for anything else: when a handyman will look, price, reply or come. Never say the quote is coming, on its way or will follow. Never name Ben or any person. The approved words are the one exception to this paragraph: they go exactly as written, whatever they hold. Emojis only 👋 👉 ⭐, lightly. *Bold* is allowed; no dashes as punctuation. When "problems" is given, your last try was refused for those reasons: write it again without them.`;
 
 const quoteMessageSchema = z.object({ message: z.string() });
 
 function quoteMessageUser(facts: QuoteMessageFacts, problems: readonly string[]): string {
+  const approved = approvedSentencesIn(facts);
   return JSON.stringify({
     firstName: facts.firstName,
     job: facts.job,
@@ -149,7 +192,9 @@ function quoteMessageUser(facts: QuoteMessageFacts, problems: readonly string[])
     updated: facts.updated,
     link: facts.link,
     callLine: facts.callLine,
+    ...(facts.spoke ? { spoke: true } : {}),
     answer: facts.answer?.trim() || null,
+    ...(approved.length ? { approvedWords: approved } : {}),
     ...(problems.length ? { problems } : {}),
   });
 }
@@ -199,7 +244,12 @@ export async function composeQuoteMessage(
       if (result.failure === 'provider') break;
       continue;
     }
-    const text = withoutDashPunctuation(result.output.message, [facts.link, facts.callLine ?? ''])
+    const text = withoutDashPunctuation(result.output.message, [
+      facts.link,
+      facts.callLine ?? '',
+      facts.spoke ? QUOTE_SPOKE_LINE : '',
+      ...approvedSentencesIn(facts),
+    ])
       .replace(/\r\n/g, '\n')
       .trim();
     problems = quoteMessageProblems(text, facts);

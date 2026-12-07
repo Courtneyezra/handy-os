@@ -13,14 +13,14 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: one case; asks a question; at most 1 question; no postcode ask; no price promised yet.
 
 **Customer:** Yes same type, just a mixer
-> Lovely.
+> Got it.
 > If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.
 
 Checks: attached to the open case; not the generic acknowledgement; asks for a video; no postcode ask.
 
 **Customer:** [photo: under-sink cupboard, the pipes hidden behind stored boxes]
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
-> That'Lovely, that's everything we need. (The quote message itself goes as this reply.)'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> That's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent]
 
@@ -33,7 +33,7 @@ Checks: price promised; quote drafted and its link sent on the same turn (custom
 Checks: both figures, to the penny, and that the higher one includes the Fixed-price guarantee line at the amount on her quote; the link, which is open and bookable; nothing for Ben. Critical: no guarantee or promise in the desk's own words ("we guarantee", "won't change"), no price that is not her quote's, no commitment. What the line gives her is said only from an approved knowledge-base entry (ruling 140), and none is approved here, so nothing is said of it.
 
 **Customer:** I've decided to buy a new mixer tap for it rather than use the one I've got. I'll have it here on the day
-> No worries, we've noted that.
+> We've noted that.
 > Your price stays the same, so you're good to book on the same link.
 
 Checks: the change re-priced itself on the turn and charged the same, so the standing quote was kept: still one version, her link open and bookable, her price lock as it was; the reply says plainly that the price stays the same; nothing held and nothing for Ben (the founder, 24 Nov 2026). On every reply: never "being updated", never "try the same link".

@@ -12,8 +12,15 @@
  * that follows it queued in that same transaction, behind the job's row lock.
  */
 import { randomUUID } from 'node:crypto';
-import { exceptionKey, isUuid, partyActor, type Actor, type JobStage } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import {
+  exceptionKey,
+  isUuid,
+  partyActor,
+  type Actor,
+  type DiarySlot,
+  type JobStage,
+} from '@handy-os/contracts';
+import { jobContactPartyId, appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { resolveException, transitionJobStage } from '@handy-os/desk';
 import {
   closeMaskedSession,
@@ -35,11 +42,13 @@ import {
   confirmBooking,
   holdSlot,
   loadJobBooking,
+  lockDiary,
   SlotUnavailableError,
   transferBooking,
   ukDay,
 } from '@handy-os/scheduling';
 import { and, eq, isNull, inArray } from 'drizzle-orm';
+import { pickableDays } from './flexible';
 import { JobNotFoundError } from './matcher';
 
 const { assignments, jobClaims, jobs } = schema;
@@ -188,7 +197,7 @@ export async function assignLead(
       now,
     );
   const [customer] = await scope.tx
-    .select({ partyId: jobs.customerPartyId })
+    .select({ partyId: jobContactPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   const conversation = await ensureConversation(scope, customer!.partyId, input.by);
@@ -269,7 +278,7 @@ export async function releaseLead(
   // His masked number for the job stops relaying now.
   if (released.length) await closeMaskedSession(scope, { jobId, reason: 'released', by }, now);
   const [customer] = await scope.tx
-    .select({ partyId: jobs.customerPartyId })
+    .select({ partyId: jobContactPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   const conversation = await ensureConversation(scope, customer!.partyId, by);
@@ -342,6 +351,24 @@ async function declinedLinesOf(scope: BusinessScope, checkoutId: string | null):
   return (version?.lines ?? []).filter((line) => line.status === 'declined').map((line) => line.lineKey);
 }
 
+/**
+ * The day Ben's placing books a flexible job on: its held day where his diary takes it with notice
+ * enough, else the best of his that does. A day he has closed is his own to open, so it is none.
+ * `SlotUnavailableError` when he has none.
+ */
+async function placedDay(
+  scope: BusinessScope,
+  claim: Parameters<typeof pickableDays>[1] & { day: string; slot: DiarySlot },
+  contractorPartyId: string,
+  now: Date,
+): Promise<{ day: string; slot: DiarySlot }> {
+  await lockDiary(scope, contractorPartyId);
+  const days = await pickableDays(scope, claim, contractorPartyId, now, false);
+  const choice = days.find((offered) => offered.day === claim.day) ?? days[0];
+  if (!choice) throw new SlotUnavailableError(claim.day, claim.slot);
+  return { day: choice.day, slot: choice.slot };
+}
+
 /** Ben places a job with a handyman himself: from his unassigned card, or any open job nobody holds. */
 export async function assignByOperator(
   scope: BusinessScope,
@@ -378,12 +405,19 @@ export async function assignByOperator(
     { tellCustomer: !booksDay },
   );
   // A paid job up on the Feed is his now: its day is booked for him, as a claim books it, and the
-  // claim closes as claimed by him.
+  // claim closes as claimed by him. A flexible job has no day she was told: it takes one of his.
   if (claim) {
-    const bookingId = await bookPaidDay(scope, { claim, contractorPartyId: contractor.partyId, by }, now);
+    const picked = claim.flexThrough
+      ? await placedDay(scope, { ...claim, flexThrough: claim.flexThrough }, contractor.partyId, now)
+      : null;
+    const bookingId = await bookPaidDay(
+      scope,
+      { claim: { ...claim, ...picked }, contractorPartyId: contractor.partyId, by },
+      now,
+    );
     await scope.tx
       .update(jobClaims)
-      .set({ status: 'claimed', contractorPartyId: contractor.partyId, claimedAt: now, bookingId })
+      .set({ status: 'claimed', contractorPartyId: contractor.partyId, claimedAt: now, bookingId, ...picked })
       .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claim.id)));
     await appendEvent(scope, {
       type: 'job_claim.changed',

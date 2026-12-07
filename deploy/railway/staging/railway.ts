@@ -85,6 +85,7 @@ export const KEPT_OPTIONAL: Record<ServiceName, readonly string[]> = {
   api: [
     'ANTHROPIC_API_KEY',
     'COMMS_MODEL_GATEWAY',
+    'GOOGLE_MAPS_API_KEY',
     'NODE_ENV',
     'STAGING_CLERK_CONTRACTOR_SUBJECT',
     'STAGING_CLERK_OPERATOR_SUBJECT',

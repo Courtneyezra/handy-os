@@ -60,6 +60,51 @@ describe('the Twilio adapter', () => {
     });
   });
 
+  it('asks for the v3 typing indicator against a customer message with the existing sign-in, and only for a message sid', async () => {
+    const { fetch, calls } = stubFetch(() => json(202, {}));
+    const twilio = createTwilioProvider({ ...config, fetch });
+    const sid = `SM${'a1'.repeat(16)}`;
+    await twilio.showTyping!({ to: '+447700900401', messageId: sid });
+    await twilio.showTyping!({ to: '+447700900401', messageId: 'not-a-sid' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('https://messaging.twilio.com/v3/Indicators/Typing.json');
+    expect(calls[0]!.init.method).toBe('POST');
+    expect((calls[0]!.init.headers as Record<string, string>).authorization).toBe(
+      `Basic ${Buffer.from('ACtest:token').toString('base64')}`,
+    );
+    // Twilio's published v3 schema (WhatsAppTypingIndicatorRequest) allows only `WHATSAPP`.
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ channel: 'WHATSAPP', messageId: sid });
+    // Its own limit, apart from the send's: a fetch that never answers is cut off at it.
+    await expect(
+      createTwilioProvider({
+        ...config,
+        typingTimeoutMs: 1,
+        fetch: (_url, init) =>
+          new Promise((_resolve, reject) =>
+            init!.signal!.addEventListener('abort', () => reject(new Error('aborted'))),
+          ),
+      }).showTyping!({ to: '+447700900401', messageId: sid }),
+    ).rejects.toThrow('aborted');
+  });
+
+  it("fails the typing call when Twilio refuses it, naming the status and Twilio's error, for the caller to log", async () => {
+    const refuse = (status: number, body: unknown) =>
+      createTwilioProvider({ ...config, fetch: stubFetch(() => json(status, body)).fetch }).showTyping!({
+        to: '+447700900401',
+        messageId: `SM${'a1'.repeat(16)}`,
+      });
+    // The shape of Twilio's v3 error answer: its own code and message beside the status.
+    await expect(
+      refuse(400, {
+        code: 20422,
+        message: 'Invalid parameter',
+        more_info: 'https://www.twilio.com/docs/errors/20422',
+        status: 400,
+      }),
+    ).rejects.toThrow('Twilio typing indicator answered HTTP 400 (Twilio error 20422: Invalid parameter)');
+    await expect(refuse(403, {})).rejects.toThrow(/^Twilio typing indicator answered HTTP 403$/);
+  });
+
   it('rejects symbolic ContentSids before making any provider request', () => {
     const { fetch, calls } = stubFetch(() => json(201, { sid: 'SM124' }));
     const provider = createTwilioProvider({ ...config, fetch });
@@ -187,6 +232,8 @@ describe('the Resend adapter', () => {
         id: 'e-1',
         from: 'Karen <karen@example.invalid>',
         to: ['hello@example.invalid'],
+        cc: ['hello+k3f8q2rm@example.invalid'],
+        received_for: ['hello+k3f8q2rm@example.invalid'],
         subject: 'Gutters',
         text: 'Hi',
         html: null,
@@ -207,6 +254,8 @@ describe('the Resend adapter', () => {
     expect(calls[0]!.url).toBe('https://api.resend.com/emails/receiving/e-1');
     expect(email).toMatchObject({
       id: 'e-1',
+      cc: ['hello+k3f8q2rm@example.invalid'],
+      receivedFor: ['hello+k3f8q2rm@example.invalid'],
       messageId: '<m1@example.invalid>',
       attachments: [{ id: 'a-1', contentType: 'image/jpeg', inline: false }],
     });
@@ -324,6 +373,52 @@ describe('the Deepgram transcriber', () => {
       ),
     ).toBe('[Customer]: On my way.\n[Speaker 3]: Thanks.');
     expect(transcriptFromDeepgram({ results: { channels: [] } })).toBeNull();
+  });
+
+  // Intent (HAO-269 change 6): a two-person call keeps its order. Deepgram reads each leg of the
+  // recording as one channel, with every word timed on the recording's one clock.
+  it('keeps a two-person call in the order it was spoken', () => {
+    const leg = (...said: Array<[start: number, text: string]>) => ({
+      alternatives: [
+        {
+          transcript: said.map(([, text]) => text).join(' '),
+          words: said.flatMap(([from, text]) =>
+            text.split(' ').map((word, i) => ({
+              word: word.toLowerCase().replace(/[^a-z]/g, ''),
+              punctuated_word: word,
+              start: from + i * 0.3,
+              end: from + i * 0.3 + 0.25,
+            })),
+          ),
+        },
+      ],
+    });
+    expect(
+      transcriptFromDeepgram(
+        {
+          results: {
+            channels: [
+              leg([5, 'This week, if you can.'], [14, 'Yes, I will do it now']),
+              // Ben pauses mid-thought with no full stop, and the customer's answer lands in the gap.
+              leg(
+                [0, 'Hello, it is Ben. When would suit you?'],
+                [9, 'Could you send me a photo'],
+                [18, 'Thanks'],
+              ),
+            ],
+          },
+        },
+        ['Customer', 'Ben'],
+      ),
+    ).toBe(
+      [
+        '[Ben]: Hello, it is Ben. When would suit you?',
+        '[Customer]: This week, if you can.',
+        '[Ben]: Could you send me a photo',
+        '[Customer]: Yes, I will do it now',
+        '[Ben]: Thanks',
+      ].join('\n'),
+    );
   });
 
   it('sends the recording and uses the call’s own speaker labels', async () => {

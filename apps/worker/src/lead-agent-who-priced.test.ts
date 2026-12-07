@@ -5,7 +5,7 @@
  */
 import { runLeadTool, stateConfigMap, type LeadCase } from '@handy-os/agents';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -14,7 +14,6 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { loadCaseFile } from '@handy-os/desk';
-import { assignLead } from '@handy-os/orchestration';
 import { addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
   approveForPicks,
@@ -26,7 +25,7 @@ import {
   startManualQuote,
 } from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { leadAgentFor } from './lead-agent';
 
@@ -140,37 +139,60 @@ describe('who priced the version the link shows', () => {
     expect(await asked(quote)).toBe(SYSTEM);
   });
 
-  it.each(['contractor', 'operator'] as const)('is us for a price the %s approved', async (who) => {
+  it('is us for a price the operator approved', async () => {
     const quote = await drafted();
-    // A contractor may approve only a job they lead.
-    if (who === 'contractor')
-      await scoped((scope) =>
-        assignLead(
-          scope,
-          { jobId: quote.jobId, contractorPartyId: business.parties.contractor, by: systemActor('test') },
-          NOW,
-        ),
-      );
     const approved = await approveOrEditQuote(t.db, business, {
       versionId: quote.versionId,
-      byPartyId: business.parties[who],
+      byPartyId: business.parties.operator,
     });
     expect(approved.status).toBe('approved');
     await send({ ...quote, versionId: approved.versionId });
     expect(await asked(quote)).toBe(PERSON);
   });
 
+  it('is us for a price its handyman approved while handymen still priced', async () => {
+    const quote = await drafted();
+    await scoped(async (scope) => {
+      await scope.tx.execute(
+        sql`update quote_versions
+            set status = 'approved', approved_by = ${partyActor(business.parties.contractor)}, approved_at = ${NOW.toISOString()}
+            where business_id = ${scope.businessId} and id = ${quote.versionId}`,
+      );
+      await appendEvent(scope, {
+        type: 'quote.clarified',
+        actor: partyActor(business.parties.contractor),
+        subjectId: quote.versionId,
+        jobId: quote.jobId,
+        payload: { quoteId: quote.quoteId, versionNo: 1 },
+        idempotencyKey: `test:recorded:${quote.versionId}`,
+      });
+    });
+    await send(quote);
+    expect(await asked(quote)).toBe(PERSON);
+  });
+
   it('is nobody’s sentence for a price we wrote by hand, which the system records as its approval', async () => {
     const jobId = await newJob();
-    const edit = {
-      lines: [{ lineKey: 'leak', add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 30 } }],
+    const request = {
+      jobs: [
+        {
+          lineKey: 'leak',
+          title: 'Stop a leak',
+          category: 'plumbing_minor',
+          minutes: 30,
+          materials: [],
+          steps: [],
+          assumptions: [],
+          notIncluded: [],
+        },
+      ],
     };
     const byPartyId = business.parties.operator;
-    const preview = await previewManualQuote(t.db, business, { jobId, byPartyId, edit });
+    const preview = await previewManualQuote(t.db, business, { jobId, byPartyId, request });
     const written = await startManualQuote(t.db, business, {
       jobId,
       byPartyId,
-      edit,
+      request,
       previewKey: preview.previewKey,
     });
     await scoped((scope) => approveForPicks(scope, written.versionId, NOW));

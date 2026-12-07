@@ -20,6 +20,7 @@
  * the turn, `fake:` the scripted desk cannot express it.
  */
 import {
+  CALL_CHANGE_SYSTEM,
   CALL_READING_SYSTEM,
   CASE_ROUTER_SYSTEM,
   COMMUNICATION_SYSTEM,
@@ -35,6 +36,7 @@ import {
 } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, callReplySource } from '@handy-os/agents/testing';
 import { qualifiedStop } from '@handy-os/comms';
+import { QUOTE_SPOKE_LINE } from '@handy-os/contracts';
 import { RE_BUSINESS_CLAIM, isQuestion, regulatedMatch, sentencesOf } from '@handy-os/desk';
 import { instantPriceLine } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
@@ -98,6 +100,9 @@ export function caseReading(user: string, expect: TurnExpect | null = null) {
     !!listed &&
     !['first_contact', 'scoping', 'chat_scoping', 'enquiry'].includes(listed[3]!) &&
     !complaint &&
+    // A turn the scenario expects to be asked about updating the quote is a change to that quote's work, even
+    // when the job it adds shares no word with the first.
+    !expect?.checks.some((c) => c.kind === 'requote_asked') &&
     jobsIn(message).length > 0 &&
     (old || ![...jobWords(withoutEarlierWork(message))].some((word) => theirs.has(word)));
   // A sales pitch is no customer.
@@ -252,11 +257,7 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
   // A turn that expects the quote re-priced for a change to its work is read as that change.
   const reading = (kind: string, confidence = 0.99) => ({
     communication: { kind, confidence },
-    scopeAmendment:
-      kinds.has('quote_stands') ||
-      kinds.has('quote_updated') ||
-      kinds.has('requote_asked') ||
-      kinds.has('quote_revising'),
+    scopeAmendment: kinds.has('quote_stands') || kinds.has('quote_updated') || kinds.has('requote_asked'),
   });
   // A stop of the messages themselves, never of a leak or a tap ("I can't stop it").
   const withdraws =
@@ -326,7 +327,7 @@ export function callReplyReading(said: string, user: string): { answer: string; 
  * The turn router's reading, as an ideal one reads the words: a turn that asks us to phone them is
  * asking_for_call (the router's own intent for it); anything else a quote request carried on.
  */
-export function turnReading(user: string) {
+export function turnReading(user: string, expect: TurnExpect | null = null) {
   const source = /^Full source input to classify: (.*)$/m.exec(user)?.[1] ?? '';
   const words = RE_ASKS_FOR_CALL.exec(source)?.[0];
   // Gas or asbestos words: the regulated ask, and each job we do beside it as its own ask.
@@ -347,7 +348,17 @@ export function turnReading(user: string) {
         exception: 'callback',
         turnKind: 'question',
       })
-    : routerReading();
+    : routerReading({
+        // A turn that expects to be asked about updating the quote is read as a change to its work,
+        // naming the jobs its words add; her answer to that ask is read against the pending change.
+        ...(expect?.checks.some((c) => c.kind === 'requote_asked')
+          ? { scopeAmendment: { words: source, added: jobsIn(source) } }
+          : {}),
+        ...(/^Pending: we asked her whether to update her quote/m.test(user) &&
+        /^\W*(?:yes|yeah|yep|please|that would be great)\b/i.test(source)
+          ? { requoteAnswer: 'yes' }
+          : {}),
+      });
 }
 
 const COUNT_WORDS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -472,11 +483,13 @@ export interface IdealQuoteFacts {
   firstName: string | null;
   job: string | null;
   instant: boolean;
-  /** When an instant price can be done, in its page's words (`instantWhenWords` in @handy-os/quoting). */
+  /** When an instant price can start, in its page's words (`instantWhenWords` in @handy-os/quoting). */
   when: string | null;
   updated: boolean;
   link: string;
   callLine: string | null;
+  /** She has spoken to us on the phone: the message picks up from the call (`QUOTE_SPOKE_LINE`). */
+  spoke?: boolean;
   answer: string | null;
 }
 
@@ -485,7 +498,7 @@ export interface IdealQuoteFacts {
  * thanks, "that's everything we need", a word on its own. The framework drops it from the quote message.
  */
 const RE_NO_ANSWER =
-  /^(?:(?:lovely|great|perfect|brilliant|super|ok|okay|right|thanks|thank you|cheers|no worries)\b[\s,!]*)*(?:(?:that'?s|that is|we'?ve got|we have) (?:everything|all) we need\b[^.?!]*|thanks\b[^.?!]*|that helps\b[^.?!]*)?[.!]?$/i;
+  /^(?:(?:lovely|great|perfect|brilliant|super|ok|okay|right|thanks|thank you|cheers|no worries)\b[\s,!]*)*(?:(?:that'?s|that is|we'?ve got|we have) (?:everything|all) we need\b[^.?!]*|that(?: gives us the full picture|'?s the lot)\b[^.?!]*|thanks\b[^.?!]*|that helps\b[^.?!]*)?[.!]?$/i;
 
 /** What the framework keeps of the desk's words on the turn: only what answers her, or null. */
 const keptAnswer = (answer: string | null): string | null =>
@@ -503,6 +516,7 @@ export function idealQuoteMessage(f: IdealQuoteFacts): string {
     // What the desk had answered on the turn rides in, as the framework keeps an answer to her
     // question; a thanks or "that's everything we need" is dropped.
     ...(answer ? [answer] : []),
+    ...(f.spoke ? [QUOTE_SPOKE_LINE] : []),
     f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
     ...(f.instant ? [instantPriceLine(f.when)] : []),
     `👉 See your quote: ${f.link}`,
@@ -630,12 +644,15 @@ export function scriptedClient(scenario?: Scenario): {
         ),
         state.invitation,
       );
+      // Refused for its phrasing alone: the scripted desk has no other words, and the same ones sent
+      // again go. The turn's `no_repeat` check still reads them.
+      if (refusedSend?.refused!.includes('Send the whole reply again') && state.tried.length)
+        return { tools: [send(state.tried.at(-1)!)] };
       if (refusedSend)
         next =
           inApprovedWords(state.tried.at(-1) ?? next, refusedSend.refused!, sys) ??
           withoutRefused(state.tried.at(-1) ?? next, refusedSend.refused!);
-      if (!next.trim() || state.tried.includes(next))
-        next = state.tried.includes('Lovely, thanks.') ? '' : 'Lovely, thanks.';
+      if (!next.trim() || state.tried.includes(next)) next = state.tried.includes('Thanks.') ? '' : 'Thanks.';
       if (next && state.tried.length < 4) {
         state.tried.push(next);
         return { tools: [send(next)] };
@@ -677,7 +694,7 @@ export function scriptedClient(scenario?: Scenario): {
           ? FAKE_JUDGE
           : call.system === COMMUNICATION_SYSTEM
             ? communicationReading(call.user, expect)
-            : turnReading(call.user);
+            : turnReading(call.user, expect);
     },
     lead,
     specialist: (call) => {
@@ -687,6 +704,8 @@ export function scriptedClient(scenario?: Scenario): {
           ? { category: null }
           : { statements: [], fields: [], flags: [], counts: [], terms: [] };
       if (call.system === CALL_READING_SYSTEM) return callReading(call.user);
+      if (call.system === CALL_CHANGE_SYSTEM)
+        return { work: expect?.checks.some((c) => c.kind === 'requote_asked') ? 'changed' : 'same' };
       if (call.user.startsWith('Customer:')) return intakeLines(call.user);
       // A turn that expects the Fixed-price guarantee line on the quote drafts an unsure scope.
       if (call.system.startsWith(QUOTE_AGENT_SYSTEM))

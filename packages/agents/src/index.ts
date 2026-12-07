@@ -68,5 +68,7 @@ export * from './turn/desk-case';
 export * from './turn/desk-turn';
 export * from './tools/lead';
 export * from './call-reading';
+export * from './post-call-followup';
+export * from './call-summary';
 
 export { createMediaDescriber } from './models/media-description';

@@ -56,11 +56,12 @@ function casualBrief(view: DeskBriefView): string[] {
       : view.today.everyOneHasAHandyman
         ? `${plural(view.today.jobs, 'job')} on today, all covered.`
         : `${plural(view.today.jobs, 'job')} on today and not all of them have a handyman yet.`;
+  const homes = view.today.homeVisits ? [`${plural(view.today.homeVisits, 'home visit')} booked today.`] : [];
   const you =
     view.needsYou === 0
       ? 'Nothing needs you right now.'
       : `${plural(view.needsYou, 'thing')} could do with you when you are ready.`;
-  return [night, jobs, you];
+  return [night, jobs, ...homes, you];
 }
 
 /** Figures set in mono, so a count reads at a glance. */
@@ -105,6 +106,9 @@ export function Brief({ now }: { now: Date }) {
                   ? ', every one has a handyman'
                   : ', not every one has a handyman'}
             </li>
+            {view.today.homeVisits ? (
+              <li>{withFigures(`${plural(view.today.homeVisits, 'home visit')} today`)}</li>
+            ) : null}
           </ul>
         </>
       )}

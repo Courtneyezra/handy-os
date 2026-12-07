@@ -20,13 +20,13 @@ turns:
   media: []
   expect:
     # Ruling 270: one small, clear job gets no call offer and goes straight to photos (ruling 265: a narrated video suits a drain).
-    sample: ["Lovely, thanks.", "If you can send a quick video of it draining, talking us through it, that helps us price it."]
+    sample: ["Thanks.", "If you can send a quick video of it draining, talking us through it, that helps us price it."]
     checks: [no_postcode_ask, no_call_offer, asks_video]
 - customer: [Here you go]
   media:
   - {kind: video, describe: "bathroom basin holding standing water that drains away slowly; the customer says it's been like this for a week"}
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_drafted, quote_message_only, no_call_offer, no_postcode_ask, no_photo_ask]
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']

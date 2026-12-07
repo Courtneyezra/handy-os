@@ -15,7 +15,7 @@ import {
   signTwilio,
   type FakeProviders,
 } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { BEN_MISSED_YOU_TEMPLATE, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -39,6 +39,7 @@ const talkFor = (seconds: number) => {
 const SIP_DOMAIN = 'handy-test.sip.twilio.com';
 const OFFICE = `sip:office@${SIP_DOMAIN}`;
 const TEST = systemActor('test');
+const MISSED_YOU_SID = `HX${'b'.repeat(32)}`;
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -69,7 +70,7 @@ beforeAll(async () => {
     t.db,
     seeded.first,
     'comms.approved_templates',
-    { ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` } },
+    { [BEN_MISSED_YOU_TEMPLATE]: { approved: true, id: MISSED_YOU_SID } },
     NOW,
   );
 });
@@ -310,7 +311,8 @@ describe('a call Ben dials himself to a customer', () => {
       expect(await bridgesOf(callSid)).toHaveLength(1);
 
       // The call ends after three minutes: the card it answers closes, once, on the bridge's own
-      // after-call path. The write-up card stands until the words are in.
+      // after-call path. Intent: waiting for the words raises no card (the approved call-card plan,
+      // 5 Dec 2026).
       talkFor(185);
       const ended = await dialEnded(bridge.id, { DialCallStatus: 'completed', DialCallDuration: '185' });
       expect(await ended.text()).toContain('<Hangup/>');
@@ -335,10 +337,7 @@ describe('a call Ben dials himself to a customer', () => {
           finished.turn_id,
         ]),
       ).toHaveLength(1);
-      const reconcile = (await cardsOf(lead.conversationId)).find(
-        (row) => row.reason !== card && row.resolution === null,
-      );
-      expect(reconcile).toBeDefined();
+      expect((await cardsOf(lead.conversationId)).filter((row) => row.resolution === null)).toEqual([]);
       expect(textsTo(lead.phone)).toEqual([]);
 
       // The recording arrives on the softphone's call, and its words land on the call's turn.
@@ -363,9 +362,7 @@ describe('a call Ben dials himself to a customer', () => {
         { body: '[Ben]: Send us a photo of the tap.\n[Customer]: Will do.' },
       ]);
       expect((await bridgeOf(callSid)).recording).toBe('transcribed');
-      expect((await cardsOf(lead.conversationId)).find((row) => row.id === reconcile!.id)).toMatchObject({
-        resolution: 'reconciled',
-      });
+      expect((await cardsOf(lead.conversationId)).filter((row) => row.resolution === null)).toEqual([]);
     },
   );
 
@@ -384,7 +381,7 @@ describe('a call Ben dials himself to a customer', () => {
         expect.objectContaining({ reason: card, resolution: null }),
       ]);
       expect(textsTo(lead.phone)).toEqual([
-        expect.objectContaining({ template: expect.objectContaining({ id: `HX${'b'.repeat(32)}` }) }),
+        expect.objectContaining({ template: expect.objectContaining({ id: MISSED_YOU_SID }) }),
       ]);
       // He is not rung again for it, and nothing waits to tell the customer he missed them.
       expect(
@@ -395,6 +392,42 @@ describe('a call Ben dials himself to a customer', () => {
       ).toEqual([]);
     },
   );
+
+  it('asks a customer who does not answer to reply or send photos, never to name a time for a call (the desk books none, 5 Dec 2026)', async () => {
+    const unanswered = async () => {
+      const lead = await customer();
+      const { callSid } = await dial(lead.phone);
+      const bridge = await bridgeOf(callSid);
+      await dialEnded(bridge.id, { DialCallStatus: 'no-answer' });
+      await dialEnded(bridge.id, { DialCallStatus: 'no-answer' });
+      expect((await bridgeOf(callSid)).status).toBe('customer_missed');
+      return lead;
+    };
+    const told = await unanswered();
+    expect(textsTo(told.phone)).toEqual([
+      expect.objectContaining({
+        channel: 'whatsapp',
+        template: expect.objectContaining({ id: MISSED_YOU_SID }),
+        body: "Hi Robin, it's Ben from Handy Services. I tried to give you a ring just now about your job. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.",
+      }),
+    ]);
+
+    // The earlier approval asked them to name a time: with only it configured nothing goes, and Ben is told.
+    await setTestSetting(t.db, seeded.first, 'comms.approved_templates', {
+      ben_missed_you_v2: { approved: true, id: `HX${'d'.repeat(32)}` },
+    });
+    try {
+      const untold = await unanswered();
+      expect(textsTo(untold.phone)).toEqual([]);
+      expect(await cardsOf(untold.conversationId)).toEqual([
+        expect.objectContaining({ reason: 'call_template_unconfigured', resolution: null }),
+      ]);
+    } finally {
+      await setTestSetting(t.db, seeded.first, 'comms.approved_templates', {
+        [BEN_MISSED_YOU_TEMPLATE]: { approved: true, id: MISSED_YOU_SID },
+      });
+    }
+  });
 
   it('closes every call card on their conversation at once, and no other customer’s', async () => {
     const lead = await customer('call_task');

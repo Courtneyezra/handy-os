@@ -34,6 +34,8 @@ change.
 | `payment-terms.ts`                                | The deposit rule and the pay-in-full discount                                                                                                                                                                                                                                      |
 | `cis.ts`                                          | Which work is a construction operation, the per-job flag, and the deduction                                                                                                                                                                                                        |
 | `payout-rules.ts`                                 | What a handyman is paid, and whether his payout is due                                                                                                                                                                                                                             |
+| `visit-payouts.ts`                                | A finished home visit's pay: `approveVisitPayout`, on the same payouts as a job's                                                                                                                                                                                                  |
+| `landlord-plan.ts`                                | The landlord plan's fee: joining, the saved card, each month's charge and its retries, limits and leaving                                                                                                                                                                          |
 | `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings                                                                                                                                                                          |
 | `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                                                                                                                                                                                                |
 | `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement                                                                                                                                                                                  |
@@ -186,6 +188,30 @@ what it said the first time:
   threshold and the Making Tax Digital thresholds. Handy sees only its own payments, so every
   warning says "add your other work".
 
+**A finished home visit pays a fixed sum.** The handyman who finishes it is owed £60
+(`HOME_VISIT_PAY_PENCE` in `@handy-os/domain`) for the visit and its hour of small fixes together,
+fixed on the visit as he finishes it, so a later change of the figure moves no pay already earned.
+A payout is for a job or for a visit, never both. Ben approves a visit's payout from **Owed money**;
+the weekly run, a recorded bank transfer, reversal and his statements then treat it as a job's. It
+waits for no customer invoice, repays no materials, and is within the Construction Industry Scheme,
+so it needs the business's CIS employer reference as any scheme payment does. Proved by
+`src/visit-payouts.test.ts` and `apps/api/src/home-visits.test.ts`.
+
+**A landlord on the plan pays £30 a month for each home** (`LANDLORD_PLAN` in
+`@handy-os/contracts`), by a card saved on the provider's own page. Joining is closed until the
+agreement's wording is approved (`LANDLORD_AGREEMENT.approvedOn`). Each month is one charge for the
+homes on the plan as it begins, one row for each plan and month, so no home is charged twice; the
+provider also answers a repeated charge for the same row with the first. A declined card is tried
+again three and seven days after the first refusal, then goes to Ben, and no later month is raised
+until it is paid. Months that passed meanwhile are then raised and charged, the oldest first, one on each
+pass of the clock, each for the homes it had (a month with none is passed over), and for a plan that was
+left, up to the day it ended, the saved card kept until they are paid. The plan page names them beside
+the month that failed. A paid month is one `plan_fee` entry, its tax point the day the money arrived.
+Cancelling within 14 days pays every month back; otherwise the plan ends with its first twelve months,
+or after them with the month already paid. A repair within the landlord's limit is booked and its
+deposit taken from the saved card through the same checkout the quote page uses. The saved card is
+dropped once the plan has ended and owes nothing. Proved by `src/landlord-plan.test.ts`.
+
 ## How the one ledger is held
 
 - `postEntry` refuses an entry that does not balance, an amount that is not whole pence, and an
@@ -202,15 +228,16 @@ what it said the first time:
 
 Each of these is a reading of the guidance that the tax adviser has yet to confirm.
 
-| Question                                                                            | Where it lives                                    |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------- |
-| That Handy is the principal on these facts                                          | the whole package                                 |
-| Which categories of work are construction operations                                | `CIS_TREATMENT` in `cis.ts`                       |
-| The tax point of a deposit taken at acceptance and of the balance when it is paid   | `recordCustomerPayment`                           |
-| The Flat Rate Scheme: eligibility, the sector percentage, the first-year reduction  | settings `vat.scheme`, `vat.flat_rate_bps`        |
-| How reverse-charge purchases sit beside the Flat Rate Scheme                        | `payoutAmounts`; the amount is kept on the payout |
-| The wording of the self-billed invoice and the self-billing agreement               | `documents.ts`, `agreement.ts`                    |
-| That a Handy-produced statement is a sufficient record for an unregistered handyman | `agreement.ts`, the statements clause             |
+| Question                                                                                                | Where it lives                                    |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| That Handy is the principal on these facts                                                              | the whole package                                 |
+| Which categories of work are construction operations                                                    | `CIS_TREATMENT` in `cis.ts`                       |
+| The tax point of a deposit taken at acceptance and of the balance when it is paid                       | `recordCustomerPayment`                           |
+| The Flat Rate Scheme: eligibility, the sector percentage, the first-year reduction                      | settings `vat.scheme`, `vat.flat_rate_bps`        |
+| How reverse-charge purchases sit beside the Flat Rate Scheme                                            | `payoutAmounts`; the amount is kept on the payout |
+| The wording of the self-billed invoice and the self-billing agreement                                   | `documents.ts`, `agreement.ts`                    |
+| That a home visit, whose terms include small repairs, is wholly within the Construction Industry Scheme | `HOME_VISIT_WITHIN_CIS` in `visit-payouts.ts`     |
+| That a Handy-produced statement is a sufficient record for an unregistered handyman                     | `agreement.ts`, the statements clause             |
 
 Income is taken at the tax point, when the money arrives. Year-end adjustments for work paid for
 but not yet done are the accountant's.
@@ -265,20 +292,27 @@ outstanding: presented, not issued again. The rules below describe job-completio
 invoice collection and its stricter opt-out rules are owned by
 [docs/cutover.md](../../docs/cutover.md#opening-invoice-payment-links).
 
-- Customer invoice collection requires both sign-offs, no open blocking job exceptions (the informational
-  reasons are owned by
-  `INFORMATIONAL_EXCEPTION_REASONS` in `@handy-os/contracts`), and verified before/after
+- Customer invoice collection requires both sign-offs, no open blocking job exceptions (which cards
+  block is owned by `holdingExceptions` in `@handy-os/desk`; a note the desk lists under Good to know
+  and a notice that could not be sent to the handyman do not), and verified before/after
   photos for each task (or a finished-work photo when there are no tasks). The deterministic thin check
   also holds an unhappy customer verdict for Ben. A failed check presents no invoice. When every
   failure is the handyman's to put right (his photos, the leftover report, his sign-off), it goes back
   to him first with what is missing listed, and is checked again two working hours later
   (`handyman.backstop`, the founder's decision of 18 Nov 2026); otherwise, or if it still fails then, it raises
-  `completion_validation_failed` on Ben's exceptions queue. Resolving the
-  exception durably queues a recheck using the current persisted confirmation under the job lock,
-  without rewriting the customer signature. Ben's queue shows the current failure codes and issue
-  reason from the completion record, rather than the original exception snapshot. The customer can also
-  confirm corrected work through the same link. A pass queues durable invoice
-  presentation; the customer quote-link route also presents immediately through the same money seam.
+  `completion_validation_failed` on Ben's exceptions queue. That card does not stop the check itself
+  and cannot be closed by hand: a check that passes clears it. The check runs again, from the persisted
+  confirmation under the job lock and without rewriting the customer signature, when the last other
+  card holding the job is resolved, when a before or after photo is confirmed, when Ben presses Check
+  it again and at the two-hour backstop. Only the customer's answer or the backstop raises the card; any
+  other recheck can clear it. For an unhappy customer Ben asks the handyman to put it right, free to the
+  customer (ruling 140), giving the job to one first when nobody holds it: the handyman is told, reads
+  the customer's words on the job, and the card goes until the customer answers again. Ben can also
+  refund money received, which changes neither the invoice nor the amount still to pay. Ben's queue
+  shows the current failure codes and issue reason from the completion record, rather than the original
+  exception snapshot. The customer can also confirm corrected work through the same link. A pass queues
+  durable invoice presentation; the customer quote-link route also presents immediately through the same
+  money seam.
   `signOffJob`, contractor paperwork and contractor payouts are not gates for customer invoicing or pay.
 - It falls due 14 days after presentation (`BALANCE_DUE_DAYS`). The unpaid balance stays payable
   after that date; the provider is not given an expiry. Stripe uses a Payment Link limited to one

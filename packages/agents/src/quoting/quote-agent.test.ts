@@ -14,6 +14,7 @@ import {
   previewQuotePrice,
   settleDraft,
   runQuoteAgent,
+  PRICE_BOTH_MARK,
   type PriorAttempt,
   type QuoteAgentOutput,
   type QuoteAgentTools,
@@ -583,6 +584,106 @@ describe('the quote agent', () => {
     ]);
   });
 
+  // The captain, 6 Dec 2026, on a shower over a bath priced without knowing whether it was electric
+  // or a mixer: "we shoulld of pushed for an anwer or gave the option of the choice on the quote".
+  describe('a choice between two ways of doing the work goes on the quote, not to the customer', () => {
+    const electric = {
+      ...ANSWER.lines[0]!,
+      description: 'Fit electric shower over bath',
+      category: 'plumbing_minor',
+      materials: [],
+      hours: 3,
+      instead_of: null,
+    };
+    const mixer = { ...electric, description: 'Fit mixer shower over bath', hours: 4 };
+    const which = {
+      question: 'Is it an electric or a mixer shower?',
+      impact: 'high' as const,
+      field: null,
+      choice: true,
+    };
+    const answer = (lines: QuoteAgentOutput['lines']): QuoteAgentOutput => ({
+      ...ANSWER,
+      lines,
+      open_questions: [which],
+      no_catalogue_match: [],
+    });
+    const quote = (client: FakeModelClient) =>
+      runQuoteAgent(
+        { brief: { job: 'Fit a shower over the bath' }, handyman: 'party:h', address: null },
+        tools(),
+        client,
+      );
+
+    it('prices both ways as an either-or pair and asks nobody which', async () => {
+      const client = new FakeModelClient({
+        specialist: () => answer([electric, { ...mixer, instead_of: electric.description }]),
+      });
+      const draft = (await quote(client)).draft!;
+      expect(client.calls).toHaveLength(1);
+      expect(draft.lines.map((line) => [line.description, line.insteadOf])).toEqual([
+        ['Fit electric shower over bath', undefined],
+        ['Fit mixer shower over bath', 'line-1'],
+      ]);
+      expect(draft.openQuestions).toEqual([]);
+      expect(reopensGate(draft)).toBe(false);
+      expect(assumeReopeningQuestions(draft).lines.flatMap((line) => line.assumptions)).toEqual(
+        draft.lines.flatMap((line) => line.assumptions),
+      );
+    });
+
+    it('asks the model once more for the pair when it priced the choice one way', async () => {
+      const client = new FakeModelClient({
+        specialist: (call) =>
+          call.user.includes('Your last answer asks')
+            ? answer([electric, { ...mixer, instead_of: electric.description }])
+            : answer([mixer]),
+      });
+      const draft = (await quote(client)).draft!;
+      expect(client.calls).toHaveLength(2);
+      expect(client.calls[1]!.user).toContain('"Is it an electric or a mixer shower?"');
+      expect(draft.lines.map((line) => line.insteadOf)).toEqual([undefined, 'line-1']);
+      expect(draft.openQuestions).toEqual([]);
+    });
+
+    // The captain, 6 Dec 2026: "price both" holds for any either-or the customer asks about, not only
+    // a mixer. The reading's ask rides on the intake line, and the draft is checked against it.
+    it('asks for the pair when the customer asked for both and the model priced one, with no question raised', async () => {
+      const asked = [
+        {
+          lineKey: 'line_1',
+          title: 'Fit a bath panel',
+          detail: `${PRICE_BOTH_MARK}tiled bath panel.`,
+        },
+      ];
+      const client = new FakeModelClient({
+        specialist: (call) =>
+          call.user.includes('asked for the price of both ways')
+            ? { ...answer([electric, { ...mixer, instead_of: electric.description }]), open_questions: [] }
+            : { ...answer([mixer]), open_questions: [] },
+      });
+      const draft = (
+        await runQuoteAgent(
+          { brief: { job: 'Fit a bath panel' }, handyman: 'party:h', address: null, intakeLines: asked },
+          tools(),
+          client,
+        )
+      ).draft!;
+      expect(client.calls).toHaveLength(2);
+      expect(client.calls[1]!.user).toContain('asked for the price of both ways: tiled bath panel');
+      expect(draft.lines.map((line) => line.insteadOf)).toEqual([undefined, 'line-1']);
+    });
+
+    it('asks the choice as any question when the model still prices it one way', async () => {
+      const client = new FakeModelClient({ specialist: () => answer([mixer]) });
+      const draft = (await quote(client)).draft!;
+      expect(client.calls).toHaveLength(2);
+      expect(draft.lines.map((line) => line.description)).toEqual(['Fit mixer shower over bath']);
+      expect(draft.openQuestions).toEqual([{ question: which.question, impact: 'high', field: null }]);
+      expect(reopensGate(draft)).toBe(true);
+    });
+  });
+
   it('turns a part with no catalogue item into an allowance at its estimated cost, and never prices one at nothing in silence', () => {
     const settled = settleDraft(
       {
@@ -700,6 +801,37 @@ describe('the quote agent', () => {
     expect(run.draft!.lines[0]!.allowances).toEqual([]);
   });
 
+  // The goal: "Extra work whose words name asbestos is never priced by Handy".
+  it('keeps the asbestos found work raised when its parts would be looked up and asked about again', async () => {
+    const gap = { line: 'Replace kitchen mixer tap', material: 'tap washer' };
+    const answers: QuoteAgentOutput[] = [
+      {
+        ...ANSWER,
+        open_questions: [{ question: 'Is there asbestos under the old lino?', impact: 'high', field: null }],
+        no_catalogue_match: [gap],
+      },
+      { ...ANSWER, open_questions: [], no_catalogue_match: [] },
+    ];
+    const run = await runQuoteAgent(
+      {
+        brief: { category: 'plumbing_minor' },
+        handyman: 'party:h',
+        address: null,
+        tiers: [],
+        foundWork: { description: 'Said: The tap needs replacing and the floor is up.', agreed: [] },
+      },
+      {
+        ...tools(),
+        materials_search: async (terms) =>
+          terms.includes('washer')
+            ? [{ ref: 'sku:tap-washer-12mm', name: 'Tap washer, 12mm', unit: 'item', unitCostPence: 40 }]
+            : [],
+      },
+      new FakeModelClient({ specialist: () => answers.shift()! }),
+    );
+    expect(run.draft).toMatchObject({ asbestos: true });
+  });
+
   it('comes back with the error and the tool calls when the model fails, and never throws', async () => {
     const run = await runQuoteAgent(
       { brief: {}, handyman: 'party:h', address: null },
@@ -716,6 +848,126 @@ describe('the quote agent', () => {
       new FakeModelClient({}),
     );
     expect(broken.error).toBe('a quote tool failed: no rate card');
+  });
+});
+
+/**
+ * The goal: "A drafted quote never silently loses a piece of work the intake read from the
+ * conversation". Seen with the real drafter on invented text: a mixer tap and a TV mount came back
+ * as the tap's line alone, its headline still promising both. Invented jobs.
+ */
+describe('every job the customer described is on the draft', () => {
+  const TAP_AND_TV = [
+    { lineKey: 'line_1', title: 'Replace kitchen mixer tap', category: 'plumbing_minor' },
+    { lineKey: 'line_2', title: 'Mount 55 inch TV on living room wall', category: 'tv_mounting' },
+  ];
+  const TAP: QuoteAgentOutput['lines'][number] = {
+    line_key: 'line_1',
+    description: 'Replace kitchen mixer tap',
+    hours: 1.5,
+    materials: [{ ref: 'sku:mixer-tap-chrome', quantity: 1 }],
+    confidence: 0.8,
+    category: 'plumbing_minor',
+    not_included: [],
+    assumptions: [],
+  };
+  const TV: QuoteAgentOutput['lines'][number] = {
+    line_key: 'line_2',
+    description: 'Mount customer-supplied 55 inch TV',
+    hours: 1.5,
+    materials: [],
+    confidence: 0.8,
+    category: 'tv_mounting',
+    not_included: [],
+    assumptions: ['The customer has the bracket'],
+  };
+  const TAP_ONLY: QuoteAgentOutput = {
+    lines: [TAP],
+    open_questions: [],
+    no_catalogue_match: [],
+    explanation: 'We will replace your kitchen mixer tap and mount your 55 inch TV on the living room wall.',
+    headline: 'Tap swapped and TV mounted',
+    job_top_line: 'Kitchen mixer tap replaced and 55 inch TV wall mounted',
+  };
+
+  it('asks again, naming the job its answer left out, and drafts every job', async () => {
+    const answers = [TAP_ONLY, { ...TAP_ONLY, lines: [TAP, TV] }];
+    const client = new FakeModelClient({ specialist: () => answers.shift()! });
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines: TAP_AND_TV },
+      tools(),
+      client,
+    );
+    expect(client.calls).toHaveLength(2);
+    expect(client.calls[1]!.user).toContain(
+      'Your last answer left out work the customer described: line_2 "Mount 55 inch TV on living room wall".',
+    );
+    expect(run.error).toBeUndefined();
+    expect(run.draft!.lines.map((line) => [line.lineKey, line.description])).toEqual([
+      ['line_1', 'Replace kitchen mixer tap'],
+      ['line_2', 'Mount customer-supplied 55 inch TV'],
+    ]);
+  });
+
+  it('drafts nothing when the second answer leaves the job out too', async () => {
+    const client = new FakeModelClient({ specialist: () => TAP_ONLY });
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines: TAP_AND_TV },
+      tools(),
+      client,
+    );
+    expect(client.calls).toHaveLength(2);
+    expect(run.draft).toBeNull();
+    expect(run.error).toBe('the answer left out a job the customer described');
+  });
+
+  // The drafter is told a TV mount is one line that holds its cable work: that is not a job left out.
+  it('takes the TV mount line as holding the cable job the customer described beside it', async () => {
+    const client = new FakeModelClient({
+      specialist: () => ({
+        ...TAP_ONLY,
+        lines: [TAP, { ...TV, assumptions: ['Cables hidden in surface trunking'] }],
+      }),
+    });
+    const run = await runQuoteAgent(
+      {
+        brief: {},
+        handyman: 'party:h',
+        address: null,
+        intakeLines: [
+          ...TAP_AND_TV,
+          { lineKey: 'line_3', title: 'Hide the cables in trunking', category: 'tv_mounting' },
+        ],
+      },
+      tools(),
+      client,
+    );
+    expect(client.calls).toHaveLength(1);
+    expect(run.draft!.lines.map((line) => line.lineKey)).toEqual(['line_1', 'line_2']);
+  });
+
+  // HAO-536: on a re-price the tap line kept from the sent quote shares the word "tap" with the outside
+  // tap she added, but it is not that job's line.
+  it('does not take a kept line for the line of a job added of the same kind', async () => {
+    const intakeLines = [
+      { lineKey: 'line_1', title: 'Replace kitchen mixer tap', category: 'plumbing_minor' },
+      { lineKey: 'line_2', title: 'Fit an outside tap in the garden', category: 'plumbing_minor' },
+    ];
+    const answers = [
+      TAP_ONLY,
+      { ...TAP_ONLY, lines: [TAP, { ...TAP, line_key: 'line_2', description: 'Fit outside garden tap' }] },
+    ];
+    const client = new FakeModelClient({ specialist: () => answers.shift()! });
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines, standingKeys: ['line_1'] },
+      tools(),
+      client,
+    );
+    expect(client.calls).toHaveLength(2);
+    expect(client.calls[1]!.user).toContain(
+      'left out work the customer described: line_2 "Fit an outside tap in the garden".',
+    );
+    expect(run.draft!.lines.map((line) => line.lineKey)).toEqual(['line_1', 'line_2']);
   });
 });
 
@@ -926,6 +1178,102 @@ describe('the pricing rules a draft is settled by', () => {
     expect(settled.lines.map((l) => [l.minutes, l.extraMinutes])).toEqual([[90, 30]]);
   });
 
+  // The founder, 4 Dec 2026: Ben's price stays on a job a change left alone. The answer is a real
+  // drafter's to "There are actually two TVs to mount now", which says nothing of the cables.
+  type Names = [quoted: string, redrafted: string];
+  const reworded: Names = ['Cable trunking, white', '2m white cable trunking'];
+  it.each<[string, Partial<Line>, Names, boolean, string[], boolean | undefined]>([
+    [
+      'unchanged on the quoted time and parts, though called changed',
+      {},
+      reworded,
+      false,
+      ['mount', 'cables'],
+      true,
+    ],
+    [
+      'unchanged where the rewording adds a counting word',
+      {},
+      ['Cable trunking, white', 'White cable trunking, 2m length'],
+      false,
+      ['mount', 'cables'],
+      true,
+    ],
+    ['changed where its time moved', { hours: 1 }, reworded, false, ['mount', 'cables'], undefined],
+    ['changed where she now supplies its part', {}, reworded, true, ['mount', 'cables'], undefined],
+    [
+      'changed where its part is another one',
+      {},
+      ['Cable trunking, white', '2m brushed brass cable trunking'],
+      false,
+      ['mount', 'cables'],
+      undefined,
+    ],
+    [
+      'changed where its part is another size',
+      {},
+      ['Cable trunking, white, 2m', '3m white cable trunking'],
+      false,
+      ['mount', 'cables'],
+      undefined,
+    ],
+    ['changed where the reading named the job afresh', {}, reworded, false, ['mount'], undefined],
+  ])(
+    'keeps a quoted cable job on its own line, %s',
+    (_, said, [quoted, material], hers, leftAlone, unchanged) => {
+      const quotedLine = { materials: [], category: 'general_fixing' as const };
+      const prior: PriorAttempt = {
+        versionNo: 2,
+        openQuestions: [],
+        clarification: null,
+        lines: [
+          { ...quotedLine, lineKey: 'mount', description: 'Mount a TV on the living room wall', hours: 1 },
+          {
+            ...quotedLine,
+            lineKey: 'cables',
+            description: 'Hide the TV cables in trunking',
+            hours: 0.5,
+            allowances: [{ name: quoted, quantity: 2 }],
+          },
+        ],
+      };
+      const settled = settleDraft(
+        answer(
+          [
+            line('Mount a TV on the living room wall', 'tv_mounting', 1, {
+              line_key: 'mount',
+              unchanged: true,
+            }),
+            line('Mount a TV on the bedroom wall', 'tv_mounting', 1),
+            line('Fit trunking to hide TV cables', 'electrical_minor', 0.5, {
+              line_key: 'cables',
+              unchanged: false,
+              ...said,
+            }),
+          ],
+          [
+            {
+              line: 'Fit trunking to hide TV cables',
+              material,
+              quantity: 2,
+              ...(hers ? { customer_supplies: true } : { estimated_unit_cost_pence: 600 }),
+            },
+          ],
+        ),
+        [],
+        prior,
+        [],
+        [],
+        leftAlone,
+      );
+      expect(settled.lines.map((l) => [l.lineKey, l.unchanged])).toEqual([
+        ['mount', true],
+        ['line-1', undefined],
+        ['cables', unchanged],
+      ]);
+    },
+  );
+
   it('keeps a new socket behind the TV as its own line', () => {
     const settled = settleDraft(
       answer([
@@ -1108,4 +1456,51 @@ it('keeps estimation input, scope, materials, dates and money invariant under pr
   expect(b.explanation).toEqual(a.explanation);
   expect(b.flexDates).toEqual(a.flexDates);
   expect(previewQuotePrice(b)).toEqual(previewQuotePrice(a));
+});
+
+/**
+ * The goal: "a part the handyman says he will supply is charged for". His words are the video
+ * readings from the trial of extra-work pricing on invented footage, where the real model marked the
+ * first two parts as the customer's.
+ */
+describe('who supplies a part on found work', () => {
+  it.each([
+    ['I’d be supplying the grout white.', false],
+    ["Said: that'll be a new mixer tap, I'll supply it.", false],
+    ["Said: I haven't got any on the van so I need to get them.", false],
+    [
+      "Said: The customer's already bought the new one, it's here in the box, so there's nothing for me to supply.",
+      true,
+    ],
+    ["Said: They want three now. They've already got the third one here.", true],
+  ])('is settled by his words: %s', async (words, theirs) => {
+    const output: QuoteAgentOutput = {
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          materials: [{ ref: 'sku:mixer-tap-chrome', quantity: 1, customer_supplies: true }],
+          assumptions: ['Customer supplies the new mixer tap', 'Isolation valves work'],
+        },
+      ],
+      no_catalogue_match: [],
+      open_questions: [],
+    };
+    const run = await runQuoteAgent(
+      {
+        brief: { category: 'plumbing_minor' },
+        handyman: 'party:h',
+        address: null,
+        tiers: [],
+        foundWork: { description: words, agreed: [] },
+      },
+      tools(),
+      new FakeModelClient({ specialist: () => output }),
+    );
+    const [line] = run.draft!.lines;
+    expect(line!.materials.map((material) => material.customerSupplies ?? false)).toEqual([theirs]);
+    expect(line!.assumptions).toEqual(
+      theirs ? ['Customer supplies the new mixer tap', 'Isolation valves work'] : ['Isolation valves work'],
+    );
+  });
 });

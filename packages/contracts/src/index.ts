@@ -17,8 +17,13 @@ export * from './api-ops-threads';
 export * from './api-eval-scoreboard';
 export * from './api-knowledge';
 export * from './api-handymen';
+export * from './api-home-visits';
 export * from './api-desk-home';
+export * from './api-desk-team';
 export * from './api-feed';
+export * from './api-landlords';
+export * from './api-landlord-page';
+export * from './landlord-plan';
 export * from './api-picks';
 export * from './events';
 export * from './exceptions';
@@ -28,6 +33,7 @@ export * from './knowledge-base';
 export * from './lead-agent';
 export * from './model-route';
 export * from './money';
+export * from './pay';
 export * from './person-name';
 export * from './privacy';
 export * from './production-env';
@@ -48,6 +54,7 @@ export * from './scoping';
 export * from './gate-taxonomy';
 
 export { CustomerTimeframe } from './customer-timeframe';
+export * from './tenant-repair';
 
 export * from './customer-picture';
 

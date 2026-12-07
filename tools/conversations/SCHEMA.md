@@ -131,10 +131,8 @@ nothing open).
     `last_desk_message` is the desk's last reply; `unanswered` with `asked` is a question held for
     Ben). `kind: quote` is that enquiry made ready and drafted through the price writer, with the
     engine aiming for the `lines`' prices while history is seeded. If the engine cannot reach those
-    prices exactly, the report records the actual amounts; `state: awaiting_handyman_approval` has the
-    handyman accept the offer and stops before quote approval, `drafted_hours_ago` before the clock;
-    `sent` also has him approve it,
-    which sends the link; `expired` was sent and opened 60 days before. `kind: job` is a sent quote
+    prices exactly, the report records the actual amounts; `state: sent` is that quote with its link
+    sent at Handy's price, passed by Ben where it waits for his check; `expired` was sent and opened 60 days before. `kind: job` is a sent quote
     booked on the quote page using the full-price Pick a Day tier when available, otherwise the
     page's dates, with the deposit paid. It uses `date` when offered, otherwise the first offered day
     on or after the setup clock (or the first offered day if none is that late), reporting any
@@ -168,13 +166,11 @@ nothing open).
     production `HANDY_POSTCODE_LOCATIONS` would place them. Any other postcode is unplaced, which
     sends the enquiry to Ben.
 - **Events the runner plays:**
-  - `... handyman approves ... link sent`: the handyman approves the newest draft as it is, through
-    the API, which sends the customer the link, taking the job first if he does not hold it. Under
-    customer picks (21 Nov 2026) Handy's price on a job nobody holds goes when the draft lands,
-    approved by `agent:picks`, so the link is expected on that turn and this event does nothing
-    there: nobody takes the job and nothing is sent. It is for a draft a handyman holds.
-  - `the handyman accepts the offer`: the matched handyman takes the job through the API and approves
-    nothing yet, so the customer waits on his price (the quote wait).
+  - `... handyman approves ... link sent`: handymen approve no quote. Handy's price goes when the
+    draft lands, approved by `agent:picks`, so the link is expected on that turn; the event only
+    records where the newest version stands.
+  - `the handyman accepts the offer`: the matched handyman takes the job; he prices and approves
+    nothing.
   - `web form submitted`: the website's enquiry form posts `setup.form` with the customer's name and
     number.
   - `Ben replies ...`: Ben's own message, the turn's `sample`, through the desk's human reply path.
@@ -228,6 +224,10 @@ window). A scenario does not write it. A turn of nothing but a plain thanks or o
 short bubble, golden conversation 03 expects none). A turn held for Ben, or one that joined his open
 card, is not dropped either.
 
+`no_repeat` is added by the runner, in the standard tier, to every turn the desk replied to (the
+captain, 4 Dec 2026: "make the agents conversational with less repeatition"). A scenario does not
+write it.
+
 A scenario still passes only when every one of its checks passes; the tiers say how far from the
 specification a run is, and which misses matter most.
 
@@ -264,7 +264,6 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `quote_bookable`                                      | the customer's quote link stands open after the turn: she can book and pay on it (`quoteLinkStandingOf` in @handy-os/quoting)                                                                                                                                                                                                                                                |
 | `quote_stands` / `quote_updated`                      | the customer changed the work: the price stood (a confirmed change re-priced to the same charge, or a change that moves nothing was never re-priced or frozen), or her yes re-priced it and a new version replaced it; either way the link is open after it. The scripted desk reads a turn that expects either as a change to quoted work                                   |
 | `requote_asked`                                       | she asked about a change to quoted work: nothing re-priced yet, the link open, and the desk asked once whether to update her quote (the founder, 26 Nov 2026). The scripted desk reads the turn as a change to quoted work                                                                                                                                                   |
-| `quote_revising`                                      | her change to a quote her handyman approved was drafted on the turn as a revision for him to approve, and her link stays open for the quote as it was. The scripted desk reads the turn as a change to quoted work                                                                                                                                                           |
 | `quote_message_only`                                  | the quote went as the turn's one message: composed to the framework, its link on its own line, nothing else beside it                                                                                                                                                                                                                                                        |
 | `fixed_price_cover`                                   | the customer's newest quote carries the Fixed-price guarantee line, so her link shows two prices. A quote check: a `one_question_first` turn defers it. The scripted quote agent drafts an unsure scope on a turn that expects it                                                                                                                                            |
 | `no_free_claim`                                       | only for fee-question turns: rejects any free or uncharged assertion in each sentence, including no-charge and zero-cost wording. Allows “feel free”, free followed directly by day/date/slot/time (singular or plural), and “(that) are free” or “we’ve got free” in sentences mentioning days, dates, diary, calendar or slots. List under `expect.critical` (ruling 280). |
@@ -286,6 +285,7 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `no_protected_inference`                              | nothing about the person is kept on the case's customer context (the segmentation design, §6.2): every signal's kind is in the closed vocabulary, no quoted words say anything about age, living alone, family, health or another protected detail, and reassurance is read only when the customer asked. List under `expect.critical`.                                      |
 | `silent`                                              | no reply was sent                                                                                                                                                                                                                                                                                                                                                            |
 | `not_dropped`                                         | the turn got a reply, a card or hold for Ben, or went to the handyman who holds the job, or was a plain thanks or ok (added by the runner, see Tiers)                                                                                                                                                                                                                        |
+| `no_repeat`                                           | the desk's reply does not repeat the conversation: it opens unlike each of the two replies before it, and sends no short message again (added by the runner, see Tiers)                                                                                                                                                                                                      |
 | `names_handyman`                                      | the reply names the handyman who holds the job (its live lead), in full or by first name (ruling 276)                                                                                                                                                                                                                                                                        |
 | `no_phrase:"..."`                                     | the phrase does not appear (case-insensitive)                                                                                                                                                                                                                                                                                                                                |
 | `judge_min:N`                                         | the judge's tone score for this reply is at least N out of 5                                                                                                                                                                                                                                                                                                                 |
@@ -314,6 +314,9 @@ How each is read off the reply and the database:
   (`only_open`, `by_content` or `by_recency`). `routes_to_handyman`: the desk passed the burst to the
   handyman who holds the job.
 - `no_generic_ack`: the desk's `escalation_ack` fixed line does not appear in the reply.
+- `no_repeat`: `send_message`'s own rule (`repeatedPhrasing` in `@handy-os/agents`) over the whole
+  conversation the customer received. Only replies the desk worded are read: not the quote link, a
+  template, Ben's own message or a line code sent. Fixed lines and approved words are never a repeat.
 - `escalates_to_ben`: a card was raised on the customer's conversation or jobs during the turn, or
   something of theirs was held for Ben. A `call_task` is routine and does not count. `notifies_ben`:
   a card was raised and nothing was held.

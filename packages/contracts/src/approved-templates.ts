@@ -3,11 +3,22 @@
  */
 /**
  * What a numbered variable holds. A missing name, job or time reads as a neutral word ("there",
- * "your job", "shortly"); a missing link, handyman, visit day, arrival window or list of working
- * days refuses the send,
+ * "your job", "shortly"); a missing link, handyman, visit day, arrival window, list of working
+ * days or amount refuses the send,
  * because there is no honest stand-in for any of them.
  */
-export type TemplateVariableKind = 'name' | 'job' | 'link' | 'time' | 'handyman' | 'day' | 'arrival' | 'days';
+export type TemplateVariableKind =
+  | 'name'
+  | 'job'
+  | 'link'
+  | 'time'
+  | 'handyman'
+  | 'day'
+  | 'arrival'
+  | 'days'
+  | 'landlord'
+  | 'address'
+  | 'amount';
 
 export interface ApprovedTemplate {
   id: string;
@@ -192,21 +203,70 @@ export const QUOTE_WAIT_UPDATE_TEMPLATE = 'quote_wait_update_v1';
 
 /** The proposed utility copy for a customer whose call did not reach their handyman (`PROPOSED_TEMPLATES`). */
 export const HANDYMAN_MISSED_CALL_TEMPLATE = 'handyman_missed_call_v1';
+/** The proposed utility copy for a customer who did not answer Ben's call (`PROPOSED_TEMPLATES`). */
+export const BEN_MISSED_YOU_TEMPLATE = 'ben_missed_you_v3';
 /** The proposed utility copy of a handyman's sign-in invitation (`PROPOSED_TEMPLATES`). */
 export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
 
+/** The proposed utility copy of a new tenant's welcome (`PROPOSED_TEMPLATES`). */
+export const TENANT_WELCOME_TEMPLATE = 'tenant_welcome_v1';
+
+/** The proposed utility copy of a tenant's repair price to the landlord, for a shut window (`PROPOSED_TEMPLATES`). */
+export const LANDLORD_PRICE_TEMPLATE = 'landlord_repair_price_v1';
+
+/**
+ * A landlord's link to their own form, texted when Ben sends it: fixed copy, by text only.
+ * {{1}} their first name, {{2}} the link.
+ */
+export const LANDLORD_LINK_WORDS =
+  'Hi {{1}}, this is Handy Services. Add your homes and tenants here: {{2}}\nThe link works for 30 days.';
+
+/**
+ * The texts about a home visit: fixed copy, by text only. The notice is the tenant's written notice
+ * of a visit. {{1}} the first name, {{2}} the home, {{3}} the day, {{4}} the hours or the link.
+ */
+export const HOME_VISIT_NOTICE_WORDS =
+  'Hi {{1}}, this is Handy Services. We will visit {{2}} on {{3}}, between {{4}}, to check the home for your landlord. If that does not suit, reply to this message.';
+export const HOME_VISIT_OFF_WORDS =
+  'Hi {{1}}, this is Handy Services. Our visit to {{2}} on {{3}} is off. We will write again with any new day.';
+export const HOME_VISIT_BOOKED_WORDS =
+  'Hi {{1}}, this is Handy Services. The check of {{2}} is booked for {{3}}, between {{4}}. We send any tenant written notice.';
+export const HOME_VISIT_REPORT_WORDS =
+  'Hi {{1}}, this is Handy Services. We have checked {{2}}. Your report with photos: {{3}}';
+/**
+ * A tenant's word that the visit is running late. {{2}} the handyman, {{3}} how late, and {{4}} the
+ * new arrival time.
+ */
+export const HOME_VISIT_LATE_WORDS =
+  'Hi {{1}}, {{2}} is running about {{3}} late today. Your new arrival time for the home check is {{4}}. Sorry for the wait.';
+export const HOME_VISIT_LATE_NO_FIT_WORDS =
+  'Hi {{1}}, {{2}} is running about {{3}} late today and may not be able to fit the home check in. Handy will be in touch about it.';
+
 /** The proposed utility copy of the quote-ready message, for a shut window (`PROPOSED_TEMPLATES`). */
-export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v2';
+export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v3';
 
 /** Retired: the copy of a handyman's price arriving (`PROPOSED_TEMPLATES`). */
 export const PRICE_ARRIVED_TEMPLATE = 'handyman_price_arrived_v1';
 /** The video ask after a call that named the job, carrying it (`PROPOSED_TEMPLATES`). */
 export const VIDEO_REQUEST_JOB_TEMPLATE = 'video_request_job_v1';
+/**
+ * The proposed utility copy of the follow-up to a call about a quote, and to any other call that
+ * needs one, for a shut window (`PROPOSED_TEMPLATES`). Inside the window the AI writes the words.
+ */
+export const POST_CALL_QUOTE_TEMPLATE = 'post_call_quote_v1';
+export const POST_CALL_GENERAL_TEMPLATE = 'post_call_general_v1';
 /** The proposed utility copy of a booking's confirmation, with its day (`PROPOSED_TEMPLATES`). */
 export const BOOKING_CONFIRMATION_TEMPLATE = 'booking_confirmation_v1';
 /** The proposed utility copy of the reminder the day before a visit (`PROPOSED_TEMPLATES`). */
 export const BOOKING_REMINDER_TEMPLATE = 'booking_reminder_v1';
 export const VISIT_RUNNING_LATE_TEMPLATE = 'visit_running_late_v1';
+/** The proposed utility copy asking a customer to answer a change to their booked job (`PROPOSED_TEMPLATES`). */
+export const EXTRA_WORK_ASK_TEMPLATE = 'extra_work_ask_v1';
+/** The proposed utility copy of a paid customer's link to pick their day (`PROPOSED_TEMPLATES`). */
+export const PICK_DAY_TEMPLATE = 'pick_day_ask_v1';
+
+/** The proposed utility copy of the alarm to the owner and Ben that the model credit is low (`PROPOSED_TEMPLATES`). */
+export const CREDIT_ALARM_TEMPLATE = 'credit_alarm_v1';
 
 /**
  * The proposed utility copy of the weekly question to a handyman about his usual working days
@@ -247,25 +307,39 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  * sending legacy copy, as the photo ask is held for Ben.
  *
  *   missed_call_utility_v2   a missed inbound call, named as a call (PRD requirement 4), in Ben's first person
- *   ben_missed_you_v2        Ben rang a lead and they did not answer, in his first person (ruling 89)
+ *   ben_missed_you_v3        Ben rang a lead and they did not answer, in his first person (ruling 89):
+ *                            a reply or photos, never a time for a call, which the desk no longer books
+ *   ben_missed_you_v2        retired: it asked them to name a time for a call
  *   handyman_missed_call_v1  the customer rang the handyman on their job and did not reach him
  *   quote_photos_request_v1  the handyman asks for photos or a video of a job he is quoting without them
  *   handyman_assigned_v1     the customer is told the first name of the handyman taking their job (ruling 276)
  *   handyman_invitation_v1   a new handyman's link to sign in to the app, sent when Ben adds him; also
  *                            the fixed copy the same invitation goes as by text
  *   quote_wait_update_v1     the one update to a customer still waiting for a handyman's price
- *   quote_ready_picks_v2     the customer's quote is ready, with the instant price
+ *   quote_ready_picks_v3     the customer's quote with an instant price is ready, in service words:
+ *                            Meta filed the copy that offered the price as marketing (4 Dec 2026)
  *   handyman_price_arrived_v1 retired: nothing sends it, since no handyman prices a job
  *   video_request_job_v1     the video ask after a call that named the job, carrying it
+ *   post_call_quote_v1       the follow-up to a call about a quote, for a shut window
+ *   post_call_general_v1     the follow-up to any other call, for a shut window
  *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
  *   booking_reminder_v1      the same, the evening before each booked day
+ *   extra_work_ask_v1        a change or extra work on the booked job waits for the customer's answer
+ *   pick_day_ask_v1          a paid customer with no day, whom Ben's own words cannot reach, picks one
  *   quote_reminder_day3_v1   marketing: the day-3 reminder of a quote nobody has booked
  *   week_confirm_v1          the weekly question to a handyman about his usual days, with a Yes button
+ *   tenant_welcome_v1        a new tenant's welcome, saying their landlord sees their repair messages;
+ *                            until it is approved the welcome waits, and nothing else is sent
+ *   landlord_repair_price_v1 a tenant's repair price is ready for the landlord, naming the home and
+ *                            the tenant's days; until it is configured the quote-ready copy goes
+ *   credit_alarm_v1          the owner and Ben are told the OpenRouter credit is low (Meta filed it as
+ *                            marketing, 6 Dec 2026); until it is configured the alarm reaches only
+ *                            someone whose window is open
  *
  * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
  * meaning goes as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's
- * quick reply). The two booking messages also go by text, in the same words, until their template is
- * configured. The marketing reminder is only ever a template.
+ * quick reply). The two booking messages and the ask about a change to a job also go by text, in the
+ * same words, until their template is configured. The marketing reminder is only ever a template.
  */
 export const PROPOSED_TEMPLATES: Readonly<
   Record<
@@ -278,6 +352,16 @@ export const PROPOSED_TEMPLATES: Readonly<
     }
   >
 > = {
+  [POST_CALL_QUOTE_TEMPLATE]: {
+    body: 'Hi {{1}}, thanks for calling about {{2}}. If there is anything else you want to ask or change, reply to this message and we will pick it up from there.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
+  },
+  [POST_CALL_GENERAL_TEMPLATE]: {
+    body: 'Hi {{1}}, good to speak just now about {{2}}. If there is anything else you need, reply to this message and we will pick it up from there.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
+  },
   [WEEK_CONFIRM_TEMPLATE]: {
     body: 'Hi {{1}}, are these still your usual working days? {{2}}. Tap Yes and customers can keep booking them. If any date is different, mark it at {{3}} first, then tap Yes.',
     category: 'utility',
@@ -359,7 +443,7 @@ export const PROPOSED_TEMPLATES: Readonly<
    * takes a new name: Meta approves the words, and the old approval must not send the new ones.
    */
   [QUOTE_READY_TEMPLATE]: {
-    body: 'Hi {{1}}, your quote for {{2}} is ready. It has an instant fixed price you can book now.',
+    body: 'Hi {{1}}, your quote for {{2}} is ready. Everything is on the link, the itemised price and the booking. Any questions, just reply here.',
     category: 'utility',
     variables: { '1': 'name', '2': 'job', '3': 'link' },
     buttons: [{ type: 'url', text: 'See your quote', url: '{origin}/q/{{3}}' }],
@@ -375,6 +459,29 @@ export const PROPOSED_TEMPLATES: Readonly<
     buttons: [{ type: 'url', text: 'Compare prices', url: '{origin}/q/{{3}}' }],
   },
   /**
+   * A tenant a landlord or Ben has just added: {{1}} their first name, {{2}} the landlord's or
+   * manager's name, {{3}} the home. It says that the landlord sees their repair messages, which
+   * they must be told. Nothing sends it unless `comms.approved_templates` names it.
+   */
+  [TENANT_WELCOME_TEMPLATE]: {
+    body: 'Hi {{1}}, this is Handy Services. {{2}} has asked us to look after repairs at {{3}}. When something needs fixing, message or call us on this number. Your landlord can see your repair messages.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'landlord', '3': 'address' },
+  },
+  /**
+   * A tenant's repair price is ready for the landlord who pays for it, for a window that has shut.
+   * {{1}} their first name, {{2}} the home, {{3}} the job's title, {{4}} the days the tenant is in;
+   * the button's {{5}} is the quote link's token. Never a figure. Inside the window the longer fixed
+   * words go instead (`landlordQuoteWords` in @handy-os/quoting). Until it is configured, the
+   * quote-ready copy goes with the home as its job. Approved by Meta as utility on 5 Dec 2026.
+   */
+  [LANDLORD_PRICE_TEMPLATE]: {
+    body: 'Hi {{1}}, this is Handy Services. Your tenant at {{2}} has reported a repair, and the price for {{3}} is ready. You can approve it and pay the deposit on the link. Your tenant is in on {{4}}. Any questions, just reply here.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'address', '3': 'job', '4': 'days', '5': 'link' },
+    buttons: [{ type: 'url', text: 'See the price', url: '{origin}/q/{{5}}' }],
+  },
+  /**
    * The video ask after a call that named the job (the founder, 26 Nov 2026: the generic
    * `video_request`, "could you send us a quick video of the job?", went after calls where the
    * customer had described it). {{1}} her first name, {{2}} the call's scoped job as a short title
@@ -387,6 +494,30 @@ export const PROPOSED_TEMPLATES: Readonly<
     variables: { '1': 'name', '2': 'job' },
   },
   /**
+   * A change or extra work on the booked job waits for the customer's answer, for a window that has
+   * shut. {{1}} their first name, {{2}} the handyman's; the button's {{3}} is the quote link's token.
+   * Never a price: the video, the price and the answer are on the link. Inside the window, and by
+   * text, the longer words naming the change and the new total go instead.
+   */
+  [EXTRA_WORK_ASK_TEMPLATE]: {
+    body: 'Hi {{1}}, {{2}} has suggested a change to your booked job. Nothing changes until you say yes. The details and your answer are on the link. Any questions, just reply here.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'handyman', '3': 'link' },
+    buttons: [{ type: 'url', text: 'See the change', url: '{origin}/q/{{3}}' }],
+  },
+  /**
+   * A paid job has no day, and neither Ben's own words nor an email can reach the customer. Ben
+   * presses it from their chat. {{1}} their first name, {{2}} the job's title; the button's {{3}} is
+   * the quote link's token, whose page offers the days. No price and no fee is named, and no promise
+   * of a day. Approved by Meta as utility on 5 Dec 2026.
+   */
+  [PICK_DAY_TEMPLATE]: {
+    body: 'Hi {{1}}, we have your payment for {{2}}, but it has no day booked yet, sorry. Pick the day that suits you on your job page. Any questions, just reply here.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job', '3': 'link' },
+    buttons: [{ type: 'url', text: 'Pick your day', url: '{origin}/q/{{3}}' }],
+  },
+  /**
    * Day 3 after a quote link, with no booking and no reply. {{1}} her first name, {{2}} the quote
    * link. It promises no price, since the price's hold may have lapsed and the link offers the page's
    * refresh. Marketing, so it carries the way to stop. Approved by Meta as marketing on 1 Dec 2026;
@@ -397,6 +528,21 @@ export const PROPOSED_TEMPLATES: Readonly<
     category: 'marketing',
     variables: { '1': 'name', '2': 'link' },
   },
+  /**
+   * The customer did not answer Ben's call, or a call they asked for could not be connected, for a
+   * window that has shut: {{1}} their first name, {{2}} the job's title. It asks for no time to ring,
+   * since the desk books none (the captain unticked callbacks, 5 Dec 2026); the chat carries on.
+   * Inside the window the desk's own words go as free text. Approved by Meta as utility on 5 Dec 2026.
+   */
+  [BEN_MISSED_YOU_TEMPLATE]: {
+    body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.",
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
+  },
+  /**
+   * Retired: it asked the customer to name a time for a call. Nothing sends it; it stays a purpose so
+   * that a setting still naming its approval is accepted.
+   */
   ben_missed_you_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with a time that suits for a call, or send me a few photos or a quick video of the job and I'll get it priced up.",
     category: 'utility',
@@ -432,6 +578,18 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: 'Hi {{1}}, {{2}} is running about {{3}} late today. Your new arrival time is {{4}}. Sorry for the wait.',
     category: 'utility',
     variables: { '1': 'name', '2': 'handyman', '3': 'time', '4': 'arrival' },
+  },
+  /**
+   * The OpenRouter credit is low (ruling 198): {{1}} what is left, in dollars as `$8.69`. Sent to the
+   * owner and Ben by `system.credit_alarm`, and only on WhatsApp (the captain, 6 Dec 2026: no text
+   * message). Until it is configured the same words go as free text, and only inside a window.
+   * Approved by Meta as marketing on 6 Dec 2026. It stays utility here: the gate's marketing consent
+   * and opt-outs are a customer's, and the ruling wants the alarm unconditional.
+   */
+  [CREDIT_ALARM_TEMPLATE]: {
+    body: "Handy's OpenRouter credit is down to {{1}}. When it runs out, Handy's AI stops. Top up: https://openrouter.ai/settings/credits",
+    category: 'utility',
+    variables: { '1': 'amount' },
   },
 };
 

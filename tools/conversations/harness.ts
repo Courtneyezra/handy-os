@@ -64,6 +64,7 @@ import {
 import {
   CUSTOMER_TURN_QUIET_MS,
   allContactStops,
+  approvedKnowledge,
   approveKnowledgeEntry,
   listKnowledgeBase,
   markKnowledgeFactChecked,
@@ -438,6 +439,8 @@ async function preparePlay(
   });
 
   const transcript: TranscriptLine[] = [];
+  /** Every send to the customer so far, for the checks that read a reply against the earlier ones. */
+  const received: Reply[] = [];
   let partyId: string | null = null;
   let seenSends = 0;
   let seenCalls = 0;
@@ -589,10 +592,7 @@ async function preparePlay(
     return jobId;
   }
 
-  /**
-   * The handyman takes the job and does nothing more: the draft is his to approve, and the
-   * customer waits on him. What follows is theirs to see (his name, then the wait's update).
-   */
+  /** The handyman takes the job and does nothing more: he prices and approves nothing. */
   async function handymanAcceptsOffer(): Promise<void> {
     if (!partyId) throw new Error('no customer yet');
     await handymanTakesJob();
@@ -600,48 +600,25 @@ async function preparePlay(
   }
 
   /**
-   * The handyman approves the newest draft as it is, taking the job first if he does not hold it, or
-   * the revision a change to the quote he approved drafted for him.
-   * Under customer picks (21 Nov 2026) Handy's price on a job nobody holds went out when the draft
-   * landed, approved by `agent:picks`: there is nothing for him to approve, and approving is not one
-   * of the ways a handyman becomes a job's lead, so nobody takes the job and nothing is sent. A
-   * scenario that put him on the job another way finds the same price already gone.
+   * The `handyman approves … link sent` event, as the scenarios write it. Handymen approve no quote:
+   * Handy's price goes when the draft lands, so this only records where the newest version stands.
    */
   async function handymanApprovesQuote(): Promise<void> {
     if (!partyId) throw new Error('no customer yet');
     const jobId = await latestJob();
-    const [held] = await database.admin<{ id: string }>(
-      `select id from assignments where business_id=$1 and job_id=$2 and role='lead' and released_at is null`,
+    const [version] = await database.admin<{ status: string }>(
+      `select v.status from quote_versions v join quotes q on q.business_id=v.business_id and q.id=v.quote_id
+        where q.business_id=$1 and q.job_id=$2 order by v.version_no desc limit 1`,
       [business.businessId, jobId],
     );
-    const newest = async () => {
-      const [version] = await database.admin<{ id: string; status: string; approved_by: string | null }>(
-        `select v.id, v.status, v.approved_by from quote_versions v join quotes q on q.business_id=v.business_id and q.id=v.quote_id
-          where q.business_id=$1 and q.job_id=$2 order by v.version_no desc limit 1`,
-        [business.businessId, jobId],
-      );
-      if (!version) throw new Error('no quote version to approve');
-      return version;
-    };
-    const priced = await newest();
-    if (priced.status === 'approved' && priced.approved_by === 'agent:picks') {
-      transcript.push({
-        at: now().toISOString(),
-        from: 'event',
-        text: "[Handy's price went when the draft landed: there is nothing to approve]",
-      });
-      return;
-    }
-    await handymanTakesJob();
-    if (!held) await settle();
-    const version = await newest();
-    if (version.status !== 'draft' && version.status !== 'revision')
-      throw new Error(`the newest quote version is ${version.status}, not a draft or a revision`);
-    await api('handymanQuoteDecision', 'handyman', { jobId }, { versionId: version.id });
+    if (!version) throw new Error('no quote version to approve');
     transcript.push({
       at: now().toISOString(),
-      from: 'handyman',
-      text: held ? '[approves the revised quote]' : '[takes the job and approves the quote]',
+      from: 'event',
+      text:
+        version.status === 'approved'
+          ? "[Handy's price went when the draft landed: there is nothing to approve]"
+          : `[the newest quote version is ${version.status}: it waits on Ben]`,
     });
   }
 
@@ -1020,9 +997,11 @@ async function preparePlay(
         template: recorded ? templateName(recorded) : null,
         turnId: row?.id ?? m.id,
         quoteLink: row?.approver === systemActor('quote'),
+        byDesk: !!row?.approver?.startsWith('agent:'),
       });
       transcript.push({ at: now().toISOString(), from: 'ben', text: m.body });
     }
+    received.push(...replies);
     return replies;
   }
 
@@ -1086,6 +1065,10 @@ async function preparePlay(
     before: Map<string, string>,
   ): Promise<Omit<TurnObservation, 'judge'>> {
     const replies = await newReplies();
+    const earlier = received.slice(0, received.length - replies.length);
+    const approvedWords = await withBusiness(database.db, business, async (scope) =>
+      (await approvedKnowledge(scope, now())).map((entry) => entry.words),
+    );
     const callsPlaced = voice.placed.length - seenCalls;
     seenCalls = voice.placed.length;
     const links = linksRead - seenLinks;
@@ -1118,6 +1101,8 @@ async function preparePlay(
     if (!partyId)
       return {
         replies,
+        earlier,
+        approvedWords,
         openCases: 0,
         quoteVersions: 0,
         quoteVersionsSent: 0,
@@ -1275,6 +1260,8 @@ async function preparePlay(
     );
     return {
       replies,
+      earlier,
+      approvedWords,
       openCases: cases?.n ?? 0,
       quoteVersions: versions.length,
       quoteVersionsSent: versions.filter((v) => v.sent).length,

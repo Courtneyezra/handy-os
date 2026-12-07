@@ -81,7 +81,6 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.price_band_percent': value('quoting'),
   'quoting.fast_track': value('quoting'),
   'quoting.fixed_price_cover_percent': value('quoting'),
-  'quoting.review_line_pence': value('quoting'),
 
   'vat.scheme': value('money'),
   'vat.flat_rate_bps': value('money'),
@@ -120,6 +119,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'calls.offer_policy': value('desk'),
   'calls.offer_threshold_pence': value('desk'),
   'calls.quote_call_line': flag('desk'),
+  'calls.ring_line_pence': value('desk'),
   'voice.emoji': value('desk'),
   'call.speed_to_lead_minutes': value('api'),
   'comms.approved_templates': value('comms'),
@@ -239,6 +239,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     keys: ['calls.quote_call_line'],
     signer: 'founder',
   },
+  {
+    id: 'ring_line',
+    group: 'calls',
+    label: 'Ring on big quotes',
+    keys: ['calls.ring_line_pence'],
+    signer: 'founder',
+  },
   { id: 'hours', group: 'calls', label: 'Hours', keys: [], signer: 'ben' },
   {
     id: 'price_card',
@@ -248,17 +255,17 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     signer: 'founder',
   },
   {
-    id: 'review_line',
-    group: 'prices',
-    label: 'Price check line',
-    keys: ['quoting.review_line_pence'],
-    signer: 'founder',
-  },
-  {
     id: 'date_options',
     group: 'prices',
     label: 'Date options',
     keys: ['quoting.flex_tiers'],
+    signer: 'founder',
+  },
+  {
+    id: 'quote_page',
+    group: 'prices',
+    label: 'Quote page checkout',
+    keys: ['quoting.quote_page'],
     signer: 'founder',
   },
   {
@@ -579,6 +586,8 @@ export const HOUSE_RULE_SETTINGS = {
   'calls.offer_policy': z.enum(CALL_OFFER_POLICIES),
   'calls.offer_threshold_pence': z.number().int().min(10_000).max(200_000).multipleOf(5_000),
   'calls.quote_call_line': z.boolean(),
+  /** The quote total from which Ben rings a customer who hesitates; 0 means he rings nobody. */
+  'calls.ring_line_pence': z.number().int().min(0).max(500_000).multipleOf(5_000),
 } as const;
 export type HouseRuleKey = keyof typeof HOUSE_RULE_SETTINGS;
 
@@ -587,6 +596,8 @@ export interface HouseRules {
   callOffer: CallOfferPolicy;
   callThresholdPence: number;
   quoteCallLine: boolean;
+  /** The quote total from which Ben rings once when the customer hesitates; 0 is off. */
+  ringLinePence: number;
 }
 
 export const DEFAULT_HOUSE_RULES: HouseRules = {
@@ -594,6 +605,7 @@ export const DEFAULT_HOUSE_RULES: HouseRules = {
   callOffer: 'selective',
   callThresholdPence: 30_000,
   quoteCallLine: true,
+  ringLinePence: 100_000,
 };
 
 /** The house rules from stored values by key, each read over its default; a value that is not valid is ignored. */
@@ -607,6 +619,7 @@ export function houseRulesFrom(stored: Readonly<Record<string, unknown>>): House
     callOffer: read('calls.offer_policy') ?? DEFAULT_HOUSE_RULES.callOffer,
     callThresholdPence: read('calls.offer_threshold_pence') ?? DEFAULT_HOUSE_RULES.callThresholdPence,
     quoteCallLine: read('calls.quote_call_line') ?? DEFAULT_HOUSE_RULES.quoteCallLine,
+    ringLinePence: read('calls.ring_line_pence') ?? DEFAULT_HOUSE_RULES.ringLinePence,
   };
 }
 
@@ -628,24 +641,16 @@ export const emojiRuleWords = (emoji: EmojiStyle): string =>
     : 'Emojis: only a wave, a smile or a laugh where it fits, at most one a reply, none in a serious message.';
 
 /**
- * The line a quote message carries at or over the threshold (D4): the customer may reply for a call
- * with the person doing the job, bridged through the business number.
+ * The line a quote message carries at or over the threshold (D4): the customer may reply for a call,
+ * bridged through the business number. In the "we" voice, because before booking it is Ben who rings.
  */
-export const QUOTE_CALL_LINE =
-  'If it helps to talk it through, just reply here and whoever is doing the job will give you a ring.';
+export const QUOTE_CALL_LINE = "If it helps to talk it through, just reply here and we'll give you a ring.";
 
 /**
- * The line a quote message ends on below the threshold (ruling 264: a line in the spirit of "Any
- * questions, happy to answer."). It offers more detail once, so a customer who wants the quote
- * explained, or kept short, can say so in their own words; it asks nothing.
+ * Where a quote message picks up for a customer who has already spoken to us on the phone. It stands
+ * in for the call line: they have had their call, and the message repeats nothing they covered.
  */
-export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail on anything, happy to answer.";
-
-/**
- * How many days the instant price is said to be done within, by the desk and the quote-ready
- * message, while the quote page's first day on offer is inside them.
- */
-export const HANDY_AI_WINDOW_DAYS = 7;
+export const QUOTE_SPOKE_LINE = 'It was good to speak with you.';
 
 /**
  * The months the quote page's guarantee runs for (apps/web/src/quote/Protection.tsx: "put it right at
@@ -665,9 +670,9 @@ export const QUOTE_GUARANTEE_MONTHS = 12;
  *                   "within the hour" and no morning either (the founder, 24 Nov 2026). Under
  *                   customer picks the link still goes at once at any hour, so the line says the
  *                   price is on its way and promises no time.
- *   noHandymanLine  the job waits for Ben to place it: it is with him, and he comes back to the customer.
- *   reviewLine      the price is big or complex and waits for a person's check (ruling 159): one of
- *                   ruling 273's no-promise lines, with no time and no fee.
+ *   noHandymanLine  no handyman fits the job yet: the desk comes back to the customer when one does.
+ *   reviewLine      the price is held for a person's check: one of ruling 273's no-promise lines,
+ *                   with no time and no fee.
  *   updateLine      the one update when the price has not gone `updateMinutes` after the wait message.
  *
  * `promiseMinutes` is the time `line` promises (its words say "within the hour", so the two change
@@ -679,6 +684,16 @@ export const QUOTE_GUARANTEE_MONTHS = 12;
 export const QUOTE_WAIT_LINE = "We'll have your price over within the hour.";
 export const QUOTE_WAIT_CLOSED_LINE = 'Your price is on its way.';
 export const QUOTE_WAIT_NO_HANDYMAN_LINE = "We'll come back to you.";
+/**
+ * What the unsent-quote sweep tells a customer it found nobody, or no day, for. It reaches them on its
+ * own, weeks later perhaps, so unlike the desk's `noHandymanLine` it says what is missing.
+ */
+export const QUOTE_NO_HANDYMAN_NOTICE_WORDS =
+  "We don't have a handyman free to take your job yet. We'll message you as soon as we do.";
+export const QUOTE_NO_DAY_NOTICE_WORDS =
+  "There's no day free for your job just now. We'll message you as soon as one opens.";
+/** What a customer told no day was free hears once one opens. */
+export const QUOTE_DAY_OPEN_WORDS = 'A day has opened for your job. You can pick it on your quote: {{1}}';
 export const QUOTE_WAIT_UPDATE_LINE = "We're still working on your price. It's nearly there.";
 export const QUOTE_WAIT_REVIEW_LINE = 'Let us have a look at it.';
 

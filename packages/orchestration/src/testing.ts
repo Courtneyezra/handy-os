@@ -89,6 +89,8 @@ export interface TestJob {
   priced?: boolean;
   skills: readonly string[];
   accreditations?: readonly string[];
+  /** What the job is called; "Test job" unless given. */
+  title?: string;
   /** The work in minutes; an hour unless given. */
   minutes?: number;
   /** Null for a job whose address has not been placed. */
@@ -128,7 +130,7 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
     await tx.insert(schema.objectives).values({
       id: objectiveId,
       businessId,
-      title: 'Test job',
+      title: job.title ?? 'Test job',
       requestedByPartyId: job.customerPartyId,
       propertyId,
     });

@@ -1,12 +1,14 @@
 /**
  * The frame of Ben's Today screen (ruling 288): its own colours, dark unless he asks for light, and
- * one top bar holding every other desk page. The other desk pages keep `DeskTabs`.
+ * one top bar holding its three views, Cards, Pipeline and Team, and every other desk page. The other
+ * desk pages keep `DeskTabs`.
  */
-import type { MeView } from '@handy-os/contracts';
+import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, OutlineIcon, Screen } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import handyMark from '../assets/handy-mark.png';
+import { NEW_QUOTE_PATH } from '../lib/deskQuote';
 import { deskPages } from '../screens/DeskTabs';
 import '../screens/desk-today.css';
 
@@ -92,6 +94,30 @@ function MorePages({ me, theme, onTheme }: { me: MeView; theme: Theme; onTheme: 
   );
 }
 
+const VIEWS = [
+  { href: '/desk', label: 'Cards' },
+  { href: '/desk/pipeline', label: 'Pipeline' },
+  { href: '/desk/team', label: 'Team' },
+];
+
+function DeskViews() {
+  const [location] = useLocation();
+  return (
+    <nav aria-label="Desk views" className="hb-tabs">
+      {VIEWS.map((view) => {
+        // A handyman's own address is part of the Team view.
+        const here =
+          location === view.href || (view.href !== '/desk' && location.startsWith(`${view.href}/`));
+        return (
+          <Link key={view.href} href={view.href} aria-current={here ? 'page' : undefined}>
+            {view.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function DeskShell({
   me,
   onSignOut,
@@ -110,6 +136,12 @@ export function DeskShell({
             <img src={handyMark} alt="" />
             <b>Handy</b>
           </span>
+          <DeskViews />
+          {routeOpenTo('deskManualQuote', me.capabilities) && (
+            <Link className="hb-new-quote" href={NEW_QUOTE_PATH}>
+              New quote
+            </Link>
+          )}
           <MorePages me={me} theme={theme} onTheme={swap} />
           <span className="hb-who">{me.displayName}</span>
           <button type="button" className="hb-out" onClick={onSignOut}>

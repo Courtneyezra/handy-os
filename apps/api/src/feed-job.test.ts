@@ -195,7 +195,10 @@ describe("a job's Feed post", () => {
         post.parts.length > 0 &&
         post.picks &&
         (post.picks.action === 'hand_back' ||
-          (post.picks.action === 'claim' && !!post.picks.day && !post.passed)),
+          !!post.picks.gap ||
+          (!post.passed &&
+            ((post.picks.action === 'claim' && !!post.picks.day) ||
+              (post.picks.action === 'pick' && !!post.picks.flexible?.days.length)))),
     );
     expect(feed.toAct).toBe(asking.length);
     // The next pages and Ben's view carry no count.
@@ -279,7 +282,10 @@ describe('a handyman passing on a job', () => {
     const before = await counted();
     // Counted only while it still asks him: a paid job that is his to claim.
     const post = await seen();
-    const asking = post.picks?.action === 'claim' && !!post.picks.day;
+    const asking =
+      !post.picks?.gap &&
+      ((post.picks?.action === 'claim' && !!post.picks.day) ||
+        (post.picks?.action === 'pick' && !!post.picks.flexible?.days.length));
     const already = (await passEvents()).length;
 
     await pass(true, null, new Date(NOW.getTime() + 1_000));

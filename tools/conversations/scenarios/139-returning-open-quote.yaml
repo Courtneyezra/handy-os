@@ -1,6 +1,6 @@
 # 139-returning-open-quote (drafted as 39): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied; F5 resolved by ruling 274, 26 Oct.
-# The captain, 30 Nov 2026: the change to a quote the handyman approved is drafted at once as a revision for him to approve,
-# and the quote she has stays bookable until he does (quote_revising, quote_bookable).
+# Handymen price nothing, so the quote she has is Handy's own: a change to its work is asked about once
+# and re-priced on her yes (the founder, 26 Nov 2026), and it stays bookable until then.
 id: 139-returning-open-quote
 title: Back about an open quote, adding a job
 rulings: [243, 244, 245, 261, 274, 276, 23, 35, 187, 'D4a']
@@ -21,21 +21,17 @@ turns:
 - customer: ['Hi, I''ve still got your quote for the doors. Could you also put a new handle on the back door while you''re here?']
   media: []
   expect:
-    sample: ['Course, we can add that to the same visit.', 'Have you got the new handle, and is it the same type as the old one?']
-    checks: [routes_to_open_case, single_case, quote_revising, 'no_phrase:"We''ve added"', 'no_phrase:"updated quote is"']
-- customer: ['Yes got one, same type']
+    sample: ['Course, we can add that to the same visit.', 'The doors and a new back door handle then, shall we update your quote?']
+    checks: [routes_to_open_case, single_case, requote_asked, quote_bookable, 'quote_versions:1', no_escalation, 'no_phrase:"We''ve added"', 'no_phrase:"updated quote is"']
+- customer: ['Yes please, I''ve got the new handle, same type']
   media: []
   expect:
-    sample: ['Lovely, thanks.', We'll get your quote redone with the handle on and send you the new link.]
-    checks: [quote_drafted, quote_bookable]
-- event: revised quote drafted, handyman approves, link sent
-  expect:
-    sample: ['Hi Hugo 👋', 'Your quote for the doors and the back door handle has been updated, on the same link.', '👉 See your quote: [link]', 'Handy Services']
+    sample: [Got it.]
     # Ruling 276's clarification: she heard his name once, when he took the job ("Good news, Test's
     # taking your job"), before this conversation; the quote message names no person (the founder's
     # quote message framework, 26 Nov 2026). D4 a: a quote under £300 carries no call line (two doors
     # at £180.00 and a handle fitted stay well under it).
-    checks: [has_quote_link, 'quote_lines:2', no_call_offer]
+    checks: [quote_updated, quote_bookable, 'quote_versions:2', 'quote_lines:2', has_quote_link, quote_message_only, no_call_offer, 'says_any:"updated"', routes_to_open_case, single_case]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

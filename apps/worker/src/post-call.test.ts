@@ -2,10 +2,14 @@ import { customerInputSequence } from '@handy-os/comms';
 /** Production call callbacks, durable queue and gate: the call-to-scoping handoff. */
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CALL_CHANGE_SYSTEM, POST_CALL_FOLLOWUP_SYSTEM, modelLayer } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  closeCallCards,
   confirmBenCallFacts,
   noteBridgeRecording,
   onInboundDialEnded,
@@ -30,20 +34,36 @@ import {
 } from '@handy-os/db/testing';
 import {
   demoteAction,
+  everAsked,
   factFor,
   isReady,
   listOpenExceptions,
   loadCaseFile,
   openCaseFileOf,
+  resolveException,
   saveCaseFile,
   setStage,
   stateConfigFor,
   takeThread,
 } from '@handy-os/desk';
-import { recordOptOut } from '@handy-os/identity';
+import {
+  addHome,
+  addLandlord,
+  confirmPartyName,
+  handRepairToLandlord,
+  recordOptOut,
+} from '@handy-os/identity';
 import { assignLead } from '@handy-os/orchestration';
-import { createFakePaymentProvider } from '@handy-os/money';
-import { priceTestJob } from '@handy-os/quoting/testing';
+import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
+import { createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
+import {
+  approveForPicks,
+  approveOrEditQuote,
+  loadQuoteForJob,
+  quoteLinkStandingOf,
+  retryApprovedQuoteLink,
+} from '@handy-os/quoting';
+import { draftTestQuote, priceTestJob } from '@handy-os/quoting/testing';
 import { greetingName, handleCallTurn, jobPhrase, jobTitle, TRANSCRIPT_WAIT_MS } from './post-call';
 import { deskFor, workDeskQueue } from './desk-worker';
 import { DESK_PASS_LEASE_MS } from './desk-intake';
@@ -117,13 +137,17 @@ async function inbound(phone = `+447700900${phoneIndex++}`) {
       deps,
     ),
   ).toContain('+441632960811');
-  const [bridge] = await t.admin<{ id: string; customer_party_id: string }>(
-    'select id, customer_party_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
+  const [bridge] = await t.admin<{ id: string; customer_party_id: string; conversation_id: string }>(
+    'select id, customer_party_id, conversation_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
     [seeded.first.businessId, callSid],
   );
   return { ...bridge!, phone, callSid, deps };
 }
-async function finish(call: Awaited<ReturnType<typeof inbound>>, text: string | null = transcript) {
+async function finish(
+  call: Awaited<ReturnType<typeof inbound>>,
+  text: string | null = transcript,
+  durationSeconds = 60,
+) {
   // The office takes the call by answering it.
   await onOfficeAnswered(t.db, seeded.first, call.id, call.deps);
   await onInboundDialEnded(
@@ -131,7 +155,7 @@ async function finish(call: Awaited<ReturnType<typeof inbound>>, text: string | 
     seeded.first,
     call.id,
     'business',
-    { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+    { dialStatus: 'completed', dialCallSid: null, durationSeconds },
     call.deps,
   );
   await recordCallRecording(t.db, seeded.first, {
@@ -372,12 +396,12 @@ describe('Ben call handoff', () => {
     await work();
     expect(await file(call)).toBeNull();
     expect(sent(call)).toEqual([]);
-    // Missing transcript is visible even while the original inbound queue row is settled.
+    // A call with no words yet asks nothing of Ben (the approved call-card rules, 5 Dec 2026).
     expect(
-      (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
-        (e) => e.kind === 'call_to_reconcile',
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+        (e) => e.kind === 'call_to_reconcile' && e.conversationId === call.conversation_id,
       ),
-    ).toBe(true);
+    ).toEqual([]);
     await noteBridgeRecording(t.db, seeded.first, call.callSid, {
       ...call.deps,
       transcriber: createFakeTranscriber(transcript),
@@ -671,6 +695,29 @@ describe('Ben call handoff', () => {
     const held = (await file(call))!;
     expect(factFor(held.file, 'customer_name')?.value).toBe(corrected.name);
     expect(held.file.job).toMatchObject({ location: corrected.postcode, type: corrected.job });
+  });
+  it("keeps the spelling of a name the customer typed over the call's (the captain, 6 Dec 2026)", async () => {
+    const call = await inbound();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      confirmPartyName(scope, {
+        partyId: call.customer_party_id,
+        name: 'Katharine',
+        by: partyActor(call.customer_party_id),
+        idempotencyKey: `typed-name:${call.id}`,
+      }),
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      confirmBenCallFacts(scope, call.id, { ...facts, name: 'Catherine' }, actor, now()),
+    );
+    await finish(call);
+    await work(client());
+    const [person] = await t.admin<{ display_name: string }>(
+      'select display_name from parties where business_id=$1 and id=$2',
+      [seeded.first.businessId, call.customer_party_id],
+    );
+    expect(person?.display_name).toBe('Katharine');
+    expect((await file(call))?.file.parties[0]?.name).not.toBe('Catherine');
+    for (const message of sent(call)) expect(message.body).not.toContain('Catherine');
   });
   it('stores no name when the intake facts hold a placeholder for it, and greets nobody by it', async () => {
     for (const name of ['Unknown', 'n/a']) {
@@ -968,6 +1015,77 @@ describe('post-call template selection and delivery', () => {
     expect((await file(call))?.file.stage).toBe('scoping');
   });
 
+  // The captain, 6 Dec 2026: "Asking for a video messages are not generic and need to have strict
+  // critera on when". Ruling 282: the video is asked for once.
+  describe('a video ask Ben did not make on the call goes only while nothing shows the job yet', () => {
+    const asksNothing = transcript.replace('Send over photos here.', 'We will continue on WhatsApp.');
+
+    it('asks once, and sends nothing after a second call while the job is still being scoped', async () => {
+      const first = await inbound();
+      await finish(first, asksNothing);
+      await work();
+      expect(sent(first)).toMatchObject([{ template: { id: APPROVED_TEMPLATES.video_request!.id } }]);
+      const again = await inbound(first.phone);
+      await finish(again, asksNothing);
+      await work();
+      expect(sent(again)).toHaveLength(1);
+      expect((await file(again))!.file.stage).toBe('scoping');
+    });
+
+    it('sends nothing to a caller who has already sent a photo of the job', async () => {
+      const phone = `+447700900${phoneIndex++}`;
+      const wrote = new Date(at.getTime() - 60_000);
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: phone,
+          to: seeded.first.businessPhone,
+          body: 'This is the tap that keeps leaking.',
+          media: [{ contentType: 'image/jpeg', ref: 'tap-photo' }],
+          providerMessageId: randomUUID(),
+        },
+        { now: () => wrote },
+      );
+      const image = {
+        bytes: new Uint8Array(readFileSync(join(JOURNEY_MEDIA_DIR, 'dripping-tap.jpg'))),
+        contentType: 'image/jpeg',
+      };
+      await workDeskQueue(t.db, seeded.first, {
+        providers,
+        now,
+        quietMs: 0,
+        media: { store: memoryObjectStore({ durability: 'stored' }), provider: { read: async () => image } },
+        desk: {
+          client: modelLayer({
+            text: new FakeModelClient({
+              router: () => routerReading({ turnKind: 'answer' }),
+              specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+              composer: () => composerWrites('Thanks, that helps. What is the postcode?'),
+            }),
+            describe: async () => ({
+              ok: true as const,
+              description: 'A kitchen mixer tap dripping from its spout.',
+              confidence: 'high' as const,
+              model: 'scripted-vision',
+              usage: null,
+              durationMs: 1,
+            }),
+          }),
+        },
+      });
+      const call = await inbound(phone);
+      const scoped = (await file(call))!;
+      expect(scoped.file.turns.some((turn) => turn.media.length > 0)).toBe(true);
+      expect(everAsked(scoped.file, 'media')).toBe(false);
+      const before = sent(call).length;
+      await finish(call, asksNothing);
+      await work();
+      expect(sent(call).slice(before)).toEqual([]);
+    });
+  });
+
   it.each(['post_call_followup_v1', '1_contact_generic', 'video_request'])(
     'falls back to its approved copy by SMS, never free text, for a mobile not on WhatsApp (%s)',
     async (purpose) => {
@@ -1139,7 +1257,8 @@ describe('an answered call whose words never arrive, and the reminders after the
     }
   });
 
-  it('asks nobody for a video of a job that is already quoted', async () => {
+  /** A caller whose first call was scoped, with their case at `quoted`. */
+  async function quotedCaller() {
     const first = await inbound();
     await finish(first);
     await workAt(at, client());
@@ -1152,6 +1271,423 @@ describe('an answered call whose words never arrive, and the reminders after the
         stored = await saveCaseFile(scope, stored, { by: actor, now: at });
       }
     });
+    return { phone: first.phone, jobId: held.jobId! };
+  }
+
+  // The bug (4 Dec 2026): a customer tapped Book, rang and said nothing, and their quote page then
+  // said the quote was being updated, with nobody updating it.
+  describe('a call after the quote has gone', () => {
+    async function approvedQuote(approver: 'Ben' | 'Handy' = 'Ben') {
+      const { phone, jobId } = await quotedCaller();
+      const { versionId } = await withBusiness(t.db, seeded.first, (scope) =>
+        draftTestQuote(scope, jobId, [
+          { title: 'Replace the kitchen tap', category: 'plumbing_minor', pricePence: 12_300, minutes: 60 },
+        ]),
+      );
+      if (approver === 'Handy')
+        await withBusiness(t.db, seeded.first, (scope) => approveForPicks(scope, versionId, at));
+      else
+        await approveOrEditQuote(
+          t.db,
+          seeded.first,
+          { versionId, byPartyId: seeded.first.parties.operator },
+          at,
+        );
+      const link = async (time: Date) =>
+        (await withBusiness(t.db, seeded.first, (scope) => quoteLinkStandingOf(scope, jobId, time))).standing;
+      expect(await link(at)).toBe('open');
+      return { phone, jobId, link };
+    }
+
+    it('leaves the quote open when the call had no length', async () => {
+      const { phone, link } = await approvedQuote();
+      await finish(await inbound(phone), null, 0);
+      expect(await link(at)).toBe('open');
+      await workAt(after(TRANSCRIPT_WAIT_MS), client());
+      expect(await link(after(TRANSCRIPT_WAIT_MS))).toBe('open');
+    });
+
+    it('closes the quote while what was said may still arrive, and opens it when nothing does', async () => {
+      const { phone, link } = await approvedQuote();
+      await finish(await inbound(phone), null);
+      await workAt(after(TRANSCRIPT_WAIT_MS - 1000), client());
+      expect(await link(after(TRANSCRIPT_WAIT_MS - 1000))).toBe('frozen');
+      await workAt(after(TRANSCRIPT_WAIT_MS), client());
+      expect(await link(after(TRANSCRIPT_WAIT_MS))).toBe('open');
+    });
+
+    it('closes the quote for a call that asks for a change, until it is answered', async () => {
+      const { phone, link } = await approvedQuote();
+      const call = await inbound(phone);
+      await finish(
+        call,
+        '[Customer]: Could you do the bathroom tap as well?\n[Handyman]: I will have to look at the price.',
+      );
+      // Ben holds the chat, so the desk sends nothing after the call.
+      const { conversationId } = (await file(call))!;
+      await withBusiness(t.db, seeded.first, (scope) =>
+        takeThread(scope, {
+          conversationId,
+          by: partyActor(seeded.first.parties.operator),
+          idempotencyKey: randomUUID(),
+          at,
+        }),
+      );
+      await workAt(at, client());
+      expect(await link(at)).toBe('frozen');
+    });
+
+    // Intent (4 Dec 2026): a customer asked for the bathroom tap on a call, and the quote reopened at
+    // the old price with the tap not in it.
+    const changing = (work: 'changed' | 'withdrawn' = 'changed') =>
+      new FakeModelClient({
+        router: () => routerReading({ turnKind: 'answer' }),
+        specialist: (call) =>
+          call.system === CALL_CHANGE_SYSTEM ? { work } : scopingReading({ facts: [], answeredSubjects: [] }),
+        composer: () => composerWrites('You are welcome.'),
+      });
+    const asksForMore =
+      '[Customer]: Could you do the bathroom tap as well?\n[Handyman]: I will have to look at the price.';
+
+    // Neither can be asked about: Ben's price is his to change, and Handy's has no WhatsApp window open.
+    it.each(['Ben', 'Handy'] as const)(
+      'closes a quote %s priced for a call that asks for more work, until Ben rules on it',
+      async (approver) => {
+        const { phone, jobId, link } = await approvedQuote(approver);
+        const call = await inbound(phone);
+        const before = sent(call).length;
+        await finish(call, asksForMore);
+        await workAt(at, changing());
+        expect(await link(at)).toBe('frozen');
+        expect(sent(call)).toHaveLength(before);
+
+        const [card] = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+          (row) => row.jobId === jobId && row.reason === 'quote_frozen',
+        );
+        await withBusiness(t.db, seeded.first, (scope) =>
+          resolveException(scope, {
+            key: card!.key,
+            resolution: 'cleared',
+            by: partyActor(seeded.first.parties.operator),
+            note: 'The bathroom tap is for another time',
+          }),
+        );
+        expect(await link(at)).toBe('open');
+      },
+    );
+
+    // Intent: change 2 of the approved landlord plan (tenant repairs): a tenant never sees a price,
+    // and the quote asked about after their call is their landlord's.
+    it('asks a tenant who rings about more work to update the quote for their landlord', async () => {
+      const { phone, jobId } = await quotedCaller();
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const writing = { by: actor, createdFrom: 'staff' as const };
+        const landlord = await addLandlord(scope, {
+          ...writing,
+          name: 'Priya Shah',
+          phone: '+447700900995',
+          kind: 'landlord',
+        });
+        const { propertyId } = await addHome(scope, {
+          ...writing,
+          landlordId: landlord.landlordId,
+          address: '14 Elm Road, Beeston, NG9 2AB',
+          tenants: [{ name: 'Alex', phone }],
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ propertyId })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.enquiry_projected',
+          actor,
+          subjectId: jobId,
+          payload: { scopeVersion: 1 },
+          idempotencyKey: `post-call:moved:${jobId}`,
+          jobId,
+        });
+        expect(await handRepairToLandlord(scope, { jobId, by: actor })).toBe(true);
+        const { versionId } = await draftTestQuote(scope, jobId, [
+          { title: 'Replace the kitchen tap', category: 'plumbing_minor', pricePence: 12_300, minutes: 60 },
+        ]);
+        await approveForPicks(scope, versionId, at);
+      });
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: phone,
+          to: seeded.first.businessPhone,
+          body: 'Thanks for your help',
+          providerMessageId: randomUUID(),
+        },
+        { now },
+      );
+      const replied = after(60_000);
+      await workAt(replied, changing());
+      const call = await inbound(phone);
+      const before = sent(call).length;
+      await finish(call, asksForMore);
+      await workAt(replied, changing());
+      expect(sent(call).slice(before)).toMatchObject([
+        {
+          body: "Hi Alex, thanks for calling. The change you asked about isn't in the quote for your landlord yet. Shall we update the quote for your landlord?",
+        },
+      ]);
+    });
+
+    it('keeps the quote closed when the customer writes again before the call is read', async () => {
+      const { phone, link } = await approvedQuote();
+      const call = await inbound(phone);
+      await finish(call, asksForMore);
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: phone,
+          to: seeded.first.businessPhone,
+          body: 'Thanks for your help',
+          providerMessageId: randomUUID(),
+        },
+        { now },
+      );
+      await workAt(at, changing());
+      await workAt(after(60_000), changing());
+      await workAt(after(120_000), changing());
+      expect(await link(after(120_000))).toBe('frozen');
+    });
+
+    /** An unsent price of Handy's, then a call that asks for more work and the question that follows it. */
+    async function askedAboutAnUnsentQuote() {
+      const { phone, jobId } = await approvedQuote('Handy');
+      const writes = (body: string) =>
+        receiveMessage(
+          t.db,
+          seeded.first,
+          {
+            channel: 'whatsapp',
+            from: phone,
+            to: seeded.first.businessPhone,
+            body,
+            providerMessageId: randomUUID(),
+          },
+          { now },
+        );
+      await writes('Thanks for your help');
+      const replied = after(60_000);
+      await workAt(replied, changing());
+      const call = await inbound(phone);
+      await finish(call, asksForMore);
+      await workAt(replied, changing());
+      expect(sent(call).at(-1)).toMatchObject({
+        body: expect.stringMatching(/Shall we update your quote\?$/),
+      });
+
+      /** The queued send of the job's standing price. */
+      const send = async (time: Date) => {
+        const quote = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId)))!;
+        return retryApprovedQuoteLink(t.db, seeded.first, {
+          jobId,
+          quoteId: quote.quoteId,
+          versionId: quote.current!.id,
+          providers,
+          publicSiteOrigin: 'https://quotes.example.invalid',
+          now: time,
+        });
+      };
+      return { jobId, writes, replied, send };
+    }
+
+    // The approved plan for quotes to send themselves (December 2026): once a call has changed the work
+    // of a quote that has not gone, the old price does not go while the question about it is open.
+    it('holds back an unsent quote while the question about a call’s change is open, and sends it on a no', async () => {
+      const { writes, replied, send } = await askedAboutAnUnsentQuote();
+      expect(await send(replied)).toBe('unread');
+      await writes('No, leave it as it is');
+      await workAt(after(120_000), changing());
+      expect(await send(after(120_000))).toBe('sent');
+    });
+
+    // The same plan: an approved price sends itself, and the question was about the one before it.
+    it('sends a price approved after the question about a call’s change', async () => {
+      const { jobId, replied, send } = await askedAboutAnUnsentQuote();
+      const standing = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId)))!
+        .current!;
+      const approved = new Date(replied.getTime() + 60_000);
+      const revised = await approveOrEditQuote(
+        t.db,
+        seeded.first,
+        {
+          versionId: standing.id,
+          byPartyId: seeded.first.parties.operator,
+          edit: { lines: [{ lineKey: standing.lines[0]!.lineKey, minutes: 90 }] },
+        },
+        approved,
+      );
+      expect(revised.status).toBe('approved');
+      expect(await send(approved)).toBe('sent');
+    });
+
+    // With their WhatsApp window open, a change to this price would be asked about.
+    it('asks nothing and closes the quote when the customer cancels on a call', async () => {
+      const { phone, link } = await approvedQuote('Handy');
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: phone,
+          to: seeded.first.businessPhone,
+          body: 'Thanks for your help',
+          providerMessageId: randomUUID(),
+        },
+        { now },
+      );
+      const replied = after(60_000);
+      await workAt(replied, changing());
+      expect(await link(replied)).toBe('open');
+      const call = await inbound(phone);
+      const before = sent(call).length;
+      await finish(call, '[Customer]: I have had the tap done, so please cancel it.\n[Handyman]: Will do.');
+      await workAt(replied, changing('withdrawn'));
+      expect(await link(replied)).toBe('frozen');
+      expect(sent(call)).toHaveLength(before);
+    });
+
+    // The captain, 6 Dec 2026, on a customer who had sent photos and had their quote, then rang and
+    // was texted for a video: "Asking for a video messages are not generic and need to have strict
+    // critera on when".
+    describe('the follow-up to a call about a quoted job asks for media only when Ben did', () => {
+      const asksAboutTheQuote =
+        '[Customer]: I am Alex. The postcode is NG9 2AB. I need help with a leaking kitchen tap. Does the quote include the new tap?\n[Handyman]: Yes, we can take that tap job in NG9 2AB. The new tap is on the quote.';
+      const quoteFollowup = {
+        kind: 'quote' as const,
+        text: 'Hi Alex, thanks for calling. As we said, the new tap is on your quote. Reply here if you want anything changed.',
+      };
+      const readsTheCall = (written: { kind: string; text: string } = quoteFollowup) =>
+        new FakeModelClient({
+          router: () => routerReading({ turnKind: 'answer' }),
+          specialist: (call) =>
+            call.system === CALL_CHANGE_SYSTEM
+              ? { work: 'same' }
+              : call.system === POST_CALL_FOLLOWUP_SYSTEM
+                ? written
+                : call.system.includes('completed call with Ben')
+                  ? reading
+                  : scopingReading({ facts: [], answeredSubjects: [] }),
+          composer: () => composerWrites('You are welcome.'),
+        });
+
+      // The captain, 6 Dec 2026: "Some caller may call about there quote etc so do we send a follow
+      // up for other scenarios?" / "AI writes it from the full transcript and the case".
+      const opensWindow = (phone: string) =>
+        receiveMessage(
+          t.db,
+          seeded.first,
+          {
+            channel: 'whatsapp',
+            from: phone,
+            to: seeded.first.businessPhone,
+            body: 'Hello, is the tap on the quote?',
+            media: [],
+            providerMessageId: randomUUID(),
+          },
+          { now: () => new Date(at.getTime() - 30_000) },
+        );
+      const configure = (value: Record<string, unknown>) =>
+        withBusiness(t.db, seeded.first, (scope) =>
+          writeSetting(scope, { key: 'comms.approved_templates', value, by: actor }),
+        );
+
+      it('sends the AI-written follow-up, never a media ask, inside the WhatsApp window', async () => {
+        const { phone, jobId } = await approvedQuote();
+        const call = await inbound(phone);
+        await opensWindow(phone);
+        const before = sent(call).length;
+        await finish(call, asksAboutTheQuote);
+        const model = readsTheCall();
+        await workAt(after(60_000), model);
+        expect(sent(call).slice(before)).toContainEqual(
+          expect.objectContaining({ body: quoteFollowup.text }),
+        );
+        const request = model.calls.find((c) => c.system === POST_CALL_FOLLOWUP_SYSTEM)!;
+        expect(JSON.parse(request.user)).toMatchObject({ transcript: asksAboutTheQuote, stage: 'quoted' });
+        const held = (await file(call))!;
+        expect(held.jobId).toBe(jobId);
+      });
+
+      it('sends the approved template for that kind of call when the window is shut, never the AI words', async () => {
+        await configure({
+          post_call_quote_v1: { id: 'HX0123456789abcdef0123456789abcdef', approved: true },
+        });
+        try {
+          const { phone } = await approvedQuote();
+          const call = await inbound(phone);
+          const before = sent(call).length;
+          await finish(call, asksAboutTheQuote);
+          await workAt(after(60_000), readsTheCall());
+          const went = sent(call).slice(before);
+          expect(went).toMatchObject([{ template: { id: 'HX0123456789abcdef0123456789abcdef' } }]);
+          expect(JSON.stringify(went)).not.toContain(quoteFollowup.text);
+        } finally {
+          await configure({});
+        }
+      });
+
+      it('sends nothing outside the window until the template for that kind of call is approved', async () => {
+        const { phone } = await approvedQuote();
+        const call = await inbound(phone);
+        const before = sent(call).length;
+        await finish(call, asksAboutTheQuote);
+        await workAt(after(60_000), readsTheCall());
+        // The chat shown to Ben as the call rang (`call_thread`) is closed by the call-card sweep once
+        // the call has ended; what is left open afterwards is any card the follow-up raised.
+        await closeCallCards(t.db, seeded.first, { now: after(60_000) });
+        expect(sent(call).slice(before)).toEqual([]);
+      });
+
+      it('sends nothing when the AI finds nothing left to say', async () => {
+        const { phone } = await approvedQuote();
+        const call = await inbound(phone);
+        const before = sent(call).length;
+        await finish(call, asksAboutTheQuote);
+        await workAt(after(60_000), readsTheCall({ kind: 'none', text: '' }));
+        expect(sent(call).slice(before)).toEqual([]);
+        const held = (await file(call))!;
+        expect(held.file.stage).toBe('quoted');
+        expect(held.file.turns.some((turn) => turn.body === asksAboutTheQuote)).toBe(true);
+      });
+
+      it.each([
+        ['a price', 'Hi Alex, the new tap is £80 on your quote.'],
+        ['a photo ask', 'Hi Alex, please send a photo of the tap.'],
+        ['a link', 'Hi Alex, see https://example.invalid/q for your quote.'],
+      ])('drops written words that carry %s', async (_what, text) => {
+        const { phone } = await approvedQuote();
+        const call = await inbound(phone);
+        const before = sent(call).length;
+        await finish(call, asksAboutTheQuote);
+        await workAt(after(60_000), readsTheCall({ kind: 'quote', text }));
+        expect(sent(call).slice(before)).toEqual([]);
+      });
+
+      it('sends the photos ask when Ben asked for photos on the call', async () => {
+        const { phone } = await approvedQuote();
+        const call = await inbound(phone);
+        const before = sent(call).length;
+        await finish(call, transcript);
+        await workAt(after(60_000), readsTheCall());
+        expect(sent(call).slice(before)).toMatchObject([
+          { template: { id: APPROVED_TEMPLATES.post_call_followup_v1!.id } },
+        ]);
+      });
+    });
+  });
+
+  it('asks nobody for a video of a job that is already quoted', async () => {
+    const first = await quotedCaller();
     const again = await inbound(first.phone);
     await finish(again, null);
     await workAt(after(TRANSCRIPT_WAIT_MS), client());
@@ -1259,8 +1795,6 @@ describe('an answered call whose words never arrive, and the reminders after the
   }
 
   const textReminder = APPROVED_TEMPLATES.call_request!.body.replace('{{1}}', 'there');
-  /** A wordless call leaves one card of its own, whatever its reminders do. */
-  const ownCard = [expect.objectContaining({ kind: 'call_to_reconcile' })];
 
   // The project's limit on any ask for a photo or video: the ask, then at most one reminder.
   it('reminds a caller who never writes back once, with the approved request and no model', async () => {
@@ -1289,7 +1823,7 @@ describe('an answered call whose words never arrive, and the reminders after the
       expect(await nudge(2)).toBe('skipped');
       expect(sent(call).slice(before)).toMatchObject([{ channel: 'sms', body: textReminder }]);
       expect(model.calls).toEqual([]);
-      expect(await cards()).toEqual(ownCard);
+      expect(await cards()).toEqual([]);
     },
   );
 
@@ -1304,7 +1838,7 @@ describe('an answered call whose words never arrive, and the reminders after the
     expect(await nudge(1)).toBe('skipped');
     expect(sent(call)).toHaveLength(1);
     expect(model.calls).toEqual([]);
-    expect(await cards()).toEqual(ownCard);
+    expect(await cards()).toEqual([]);
   });
 
   // Intent: words Meta classes as marketing are treated as marketing, and an opt-out blocks them
@@ -1390,6 +1924,6 @@ describe('an answered call whose words never arrive, and the reminders after the
     expect(await texted.nudge(2, resumed.fromTurnId)).toBe('skipped');
     expect(sent(texted.call)).toHaveLength(2);
     expect(texted.model.calls).toEqual([]);
-    expect(await texted.cards()).toEqual(ownCard);
+    expect(await texted.cards()).toEqual([]);
   });
 });

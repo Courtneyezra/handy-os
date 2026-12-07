@@ -17,11 +17,12 @@
  * payment at the provider. Money received after the close books nothing: it is held on the ledger,
  * unallocated, for a person to decide on a refund.
  */
-import { hasPendingQuoteInput, serviceAddressOf } from '@handy-os/desk';
+import { hasPendingQuoteInput, jobPostcodeOf, serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   PAYMENT_OPTIONS,
   PricedLine,
+  SERVICE_ADDRESS_ASK_AFTER_MS,
   WelcomeGiftGrant,
   isUuid,
   systemActor,
@@ -32,6 +33,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raisePaidVersionReplaced, raiseUnallocatedPayment } from '@handy-os/desk';
+import { repairLandlordStands } from '@handy-os/identity';
 import { and, asc, eq, isNull, ne, or } from 'drizzle-orm';
 import {
   InvalidLinesError,
@@ -51,35 +53,50 @@ const { checkouts, invoices, jobs, quoteVersions } = schema;
 export type CheckoutRow = typeof checkouts.$inferSelect;
 
 export class CheckoutCustomerUnavailableError extends MoneyRuleError {}
+/** A tenant's repair whose tenant no longer rents the home from the payer: our team's to sort out. */
+export class RepairHomeGoneError extends CheckoutCustomerUnavailableError {}
 
 export async function assertCheckoutCustomer(scope: BusinessScope, jobId: string) {
   const [job] = await scope.tx
-    .select({ id: jobs.id, customerPartyId: jobs.customerPartyId, stage: jobs.stage })
+    .select({
+      id: jobs.id,
+      customerPartyId: jobs.customerPartyId,
+      tenantPartyId: jobs.tenantPartyId,
+      stage: jobs.stage,
+    })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
   if (!job) throw new NotFoundError('job', jobId);
-  const [party] = await scope.tx
-    .select({ erasedAt: schema.parties.erasedAt, mergedIntoPartyId: schema.parties.mergedIntoPartyId })
-    .from(schema.parties)
-    .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)))
-    .for('update');
-  const [erasure] = await scope.tx
-    .select({ id: schema.erasureRequests.id })
-    .from(schema.erasureRequests)
-    .where(
-      and(
-        eq(schema.erasureRequests.businessId, scope.businessId),
-        or(
-          eq(schema.erasureRequests.partyId, job.customerPartyId),
-          party?.mergedIntoPartyId ? eq(schema.erasureRequests.partyId, party.mergedIntoPartyId) : undefined,
+  // A tenant's repair needs both its people: without the tenant there is no work to do or anyone to
+  // visit.
+  for (const partyId of [job.customerPartyId, ...(job.tenantPartyId ? [job.tenantPartyId] : [])]) {
+    const [party] = await scope.tx
+      .select({ erasedAt: schema.parties.erasedAt, mergedIntoPartyId: schema.parties.mergedIntoPartyId })
+      .from(schema.parties)
+      .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, partyId)))
+      .for('update');
+    const [erasure] = await scope.tx
+      .select({ id: schema.erasureRequests.id })
+      .from(schema.erasureRequests)
+      .where(
+        and(
+          eq(schema.erasureRequests.businessId, scope.businessId),
+          or(
+            eq(schema.erasureRequests.partyId, partyId),
+            party?.mergedIntoPartyId
+              ? eq(schema.erasureRequests.partyId, party.mergedIntoPartyId)
+              : undefined,
+          ),
+          isNull(schema.erasureRequests.completedAt),
         ),
-        isNull(schema.erasureRequests.completedAt),
-      ),
-    )
-    .limit(1);
-  if (!party || party.erasedAt || erasure)
-    throw new CheckoutCustomerUnavailableError('customer unavailable for checkout');
+      )
+      .limit(1);
+    if (!party || party.erasedAt || erasure)
+      throw new CheckoutCustomerUnavailableError('customer unavailable for checkout');
+  }
+  if (!(await repairLandlordStands(scope, jobId)))
+    throw new RepairHomeGoneError('the tenant no longer rents this home from the payer');
   return job;
 }
 
@@ -178,7 +195,8 @@ export async function openCheckout(
     throw new MoneyRuleError('a checkout is opened only while its price is held');
 
   await assertCheckoutCustomer(scope, input.jobId);
-  if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
+  if (!(await jobPostcodeOf(scope, input.jobId)))
+    throw new ServiceAddressRequiredError(input.jobId, 'postcode');
   if (await liveInvoiceOf(scope, input.jobId)) throw new InvoiceExistsError(input.jobId);
 
   const terms = input.terms ?? (await loadPaymentTerms(scope));
@@ -646,10 +664,35 @@ export async function settleCheckout(
     jobId: checkout.jobId,
   });
   if (checkout.welcomeGift) await postWelcomeGift(scope, checkout, checkout.welcomeGift, input);
+  if (!(await serviceAddressOf(scope, checkout.jobId))) await chaseServiceAddress(scope, checkout, input);
   const other = await loadOpenCheckout(scope, checkout.jobId);
   if (other) await close(scope, other, 'abandoned', input.by, input.receivedAt);
   await noteReplacedPaidVersion(scope, checkout.quoteVersionId, input.by, input.receivedAt);
   return { ...settled, recorded: true };
+}
+
+/** Paid with only a postcode: the clocks for the address, from the moment the money arrived. */
+async function chaseServiceAddress(
+  scope: BusinessScope,
+  checkout: { id: string; jobId: string },
+  { receivedAt }: { receivedAt: Date },
+) {
+  const payload = { jobId: checkout.jobId, checkoutId: checkout.id };
+  await enqueueJob(
+    scope,
+    {
+      type: 'booking.address_ask',
+      payload,
+      dedupeKey: `booking.address_ask:${checkout.id}`,
+      runAt: new Date(receivedAt.getTime() + SERVICE_ADDRESS_ASK_AFTER_MS),
+    },
+    receivedAt,
+  );
+  await enqueueJob(
+    scope,
+    { type: 'booking.address_check', payload, dedupeKey: `booking.address_check:${checkout.id}` },
+    receivedAt,
+  );
 }
 
 /**

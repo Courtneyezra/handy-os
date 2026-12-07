@@ -1,11 +1,12 @@
 /**
- * One handyman's suggested day: a bar of the day from 8am to 6pm, the jobs in visit order, the drive
- * between them, and his pay against the aim. It shows; it does not book. The customer price is not on
+ * One handyman's suggested day: a bar of the day from 8am to 6pm, the jobs and home visits in the
+ * order he reaches them, the drive between them, and his pay against the aim. It shows; it does not book. The customer price is not on
  * this screen.
  */
 import { formatPence } from '@handy-os/domain';
 import { Timeline } from '@handy-os/ui';
 import { Link } from 'wouter';
+import type { SuggestedDayStop } from '@handy-os/contracts';
 import { LIVE_REFRESH_MS, useJobSheets, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel, timeLabel } from '../lib/format';
@@ -25,10 +26,14 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
 const dayLabel = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`));
 const ukToday = (now: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
 
+type JobStop = SuggestedDayStop & { jobId: string };
+const isJob = (stop: SuggestedDayStop): stop is JobStop => stop.jobId !== null;
+const keyOf = (stop: SuggestedDayStop): string => stop.jobId ?? stop.visitId!;
+
 export function SuggestedDay() {
   const day = useRoute('handymanDay', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const now = useNow();
-  const accepted = day.data?.stops.filter((stop) => stop.state !== 'offer') ?? [];
+  const accepted = day.data?.stops.filter(isJob).filter((stop) => stop.state !== 'offer') ?? [];
   const sheets = useJobSheets(accepted.map((stop) => stop.jobId));
   const sheetsByJob = new Map(accepted.map((stop, index) => [stop.jobId, sheets[index]?.data]));
   const current = accepted.find((stop) => {
@@ -112,7 +117,11 @@ export function SuggestedDay() {
           />
           <section aria-label="Your stops" className="hs-stack">
             {stops.map((stop) =>
-              stop.state === 'offer' ? (
+              !isJob(stop) ? (
+                <Link key={keyOf(stop)} href={`/visits/${stop.visitId}`} className="hs-btn hs-btn-ghost">
+                  Open home visit{stop.area ? ` in ${stop.area}` : ''}
+                </Link>
+              ) : stop.state === 'offer' ? (
                 <Link key={stop.jobId} href={`/jobs/${stop.jobId}`} className="hs-btn hs-btn-ghost">
                   Open offer: {stop.title}
                 </Link>

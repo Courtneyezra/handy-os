@@ -1092,6 +1092,43 @@ describe('routeCase', () => {
       ).toMatchObject({ attachment: 'none', prefiltered: expect.anything(), call: null });
   });
 
+  // Mateo, 4 Dec 2026: a property manager asking for repairs was read as a sales pitch and never answered.
+  it.each([
+    'Hi, I run repairs for a lettings agent. Can you fix a leaking tap at one of our flats?',
+    'We manage several rental properties and need a quote for replacing two fence panels',
+    'Do you cover repairs for landlords? How much to fix a broken door lock?',
+  ])(
+    'a stranger asking us to do work is a new enquiry for the desk, however sure the reading of spam: %s',
+    async (text) => {
+      const client = new FakeModelClient({
+        router: () => reading({ intent: 'supplier_or_spam', confidence: 0.95 }),
+      });
+      for (const channel of ['whatsapp', 'sms', 'email', 'form'] as const)
+        expect(await routeCase(input(text, { channel }), client), channel).toMatchObject({
+          intent: 'new_enquiry',
+          caseId: null,
+          attachment: 'new',
+          toHuman: false,
+          escalations: [],
+        });
+    },
+  );
+
+  it.each([
+    'We supply trade stock, can you take a look at our catalogue?',
+    'Special offer on our services: can you fix your website SEO? Reply STOP to opt out',
+    'Your order has been delivered, can you confirm receipt',
+    'Hello, are you interested in our marketing services?',
+  ])('a pitch or a notice from a stranger is still no one’s case: %s', async (text) => {
+    const client = new FakeModelClient({
+      router: () => reading({ intent: 'supplier_or_spam', confidence: 0.95 }),
+    });
+    expect(await routeCase(input(text), client)).toMatchObject({
+      intent: 'supplier_or_spam',
+      attachment: 'none',
+    });
+  });
+
   it('a photo with no words from someone with no open case is a new enquiry for the desk, however unsure the reading', async () => {
     const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.2 }) });
     expect(await routeCase(input('', { mediaCount: 1 }), client)).toMatchObject({

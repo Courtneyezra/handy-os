@@ -10,6 +10,7 @@
 import {
   communicationThreshold,
   createMediaDescriber,
+  gatewayCredits,
   MODEL_SETTINGS,
   modelLayer,
   prewarmModelCache,
@@ -19,6 +20,7 @@ import {
   voiceNotesThroughTheLayer,
 } from '@handy-os/agents';
 import {
+  alarmLowCredit,
   createResendProvider,
   createTwilioProvider,
   createTwilioRecordingProvider,
@@ -36,10 +38,18 @@ import {
   stagingProviders,
   stagingVoice,
   type BridgeDeps,
+  sendTenantWelcomes,
+  closeCallCards,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
-import { configuredVroom, watchUnsentQuotes } from '@handy-os/orchestration';
-import { screwfixApifyFromEnv } from '@handy-os/quoting';
+import {
+  closeRetiredCards,
+  returnRetiredOfferThreads,
+  configuredVroom,
+  videoForReading,
+  watchUnsentQuotes,
+} from '@handy-os/orchestration';
+import { raiseRingItems, screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
   DIRECT_MEDIA_CONFIRMED_ENV,
@@ -48,7 +58,8 @@ import {
   type ProductionConfig,
 } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
-import { openDatabase, openSystemPool } from '@handy-os/db/production';
+import { postcodeDirectory } from '@handy-os/desk';
+import { migrationsFolder, openDatabase, openSystemPool } from '@handy-os/db/production';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import {
   bankPayoutProviderFromEnv,
@@ -56,25 +67,31 @@ import {
   createUnavailablePaymentProvider,
   s3ObjectStore,
   documentStoreFromObjectStore,
+  runLandlordPlanClock,
 } from '@handy-os/money';
 import { scheduleBookingReminders, scheduleWeekNudges } from '@handy-os/scheduling';
 import { registerCaseLifecycle } from './dbos/case-lifecycle';
 import { registerLeadNudges, type LeadNudges } from './dbos/lead-nudges';
 import { leadNudgeDue, leadScopedTurn } from './lead-agent';
-import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
+import { configureDbos, handOverDbos, launchDbos, shutdownDbos } from './dbos/runtime';
 import { startHealthServer } from './health';
+import { untilMigrated } from './migrated';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
 import { createWorker } from './queue';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { startDeskLoop } from './desk-loop';
+import { runHomeVisitClock } from './home-visit-clock';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { scheduleMaterialsImport } from './materials-import';
-import { postcodeDirectory } from './postcode-locations';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waiting';
 
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
+const TENANT_WELCOME_INTERVAL_MS = 60_000;
+const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
+const HOME_VISIT_INTERVAL_MS = 60_000;
+const LANDLORD_PLAN_INTERVAL_MS = 5 * 60_000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -154,6 +171,23 @@ export function workerComposition(
     onFailure: (about: { turnId: string; stage: string; status?: number; reason?: string }) =>
       reportFailure({ about: 'voice note transcription', ...about }, new Error('voice note not transcribed')),
   };
+  const describe = createMediaDescriber({
+    read: (path) => objects.get(path),
+    shrinkVideo: videoForReading,
+    env: {
+      OPENROUTER_API_KEY: config.openRouterApiKey,
+      GEMINI_API_KEY: config.geminiApiKey,
+      [MODELS_DIRECT_ENV]: env[MODELS_DIRECT_ENV],
+      [DIRECT_MEDIA_CONFIRMED_ENV]: env[DIRECT_MEDIA_CONFIRMED_ENV],
+      [MODEL_SETTINGS.media]: env[MODEL_SETTINGS.media],
+    },
+    ...fetched,
+    onFailure: (about) =>
+      reportFailure(
+        { about: 'customer media description', ...about },
+        new Error('customer media description unavailable'),
+      ),
+  });
   return {
     providers,
     bridge,
@@ -162,23 +196,10 @@ export function workerComposition(
     /** Where a retention pass deletes aged-out files from. */
     files: objects,
     scoping: {
-      describe: createMediaDescriber({
-        read: (path) => objects.get(path),
-        env: {
-          OPENROUTER_API_KEY: config.openRouterApiKey,
-          GEMINI_API_KEY: config.geminiApiKey,
-          [MODELS_DIRECT_ENV]: env[MODELS_DIRECT_ENV],
-          [DIRECT_MEDIA_CONFIRMED_ENV]: env[DIRECT_MEDIA_CONFIRMED_ENV],
-          [MODEL_SETTINGS.media]: env[MODEL_SETTINGS.media],
-        },
-        ...fetched,
-        onFailure: (about) =>
-          reportFailure(
-            { about: 'customer media description', ...about },
-            new Error('customer media description unavailable'),
-          ),
-      }),
+      describe,
     },
+    /** What the landlord plans' clock takes each month's fee through. */
+    payments,
     handlers: queueHandlers({
       db,
       leadNudges,
@@ -201,6 +222,8 @@ export function workerComposition(
         ? createPushoverProvider({ appToken: config.pushoverAppToken, ...fetched })
         : null,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
+      describeMedia: describe,
+      callSummaries: modelLayer(),
       quoteMessage: quoteMessageComposer(modelLayer()),
       screwfix,
     }),
@@ -215,7 +238,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const locatePostcode = postcodeDirectory(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
   const system = openSystemPool(config.databaseUrl);
-  const { providers, bridge, media, voiceNotes, files, scoping, handlers, materialsImport } =
+  const { providers, bridge, media, voiceNotes, files, scoping, payments, handlers, materialsImport } =
     workerComposition(
       handle.db,
       config,
@@ -233,6 +256,9 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     db: handle.db,
     started: () => started,
   });
+  // Nothing below reads the database before it has this build's migrations. Until then the worker
+  // answers not ready, so Railway keeps the previous worker running (./migrated.ts).
+  await untilMigrated(handle.db, migrationsFolder(env));
   // DBOS Transact (decisions 2 and 4): the `dbos` schema in the same Postgres, the in-flight cases
   // of this version resumed before the queue is worked.
   configureDbos({ pool: system });
@@ -247,6 +273,8 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     desk: { scoping, communicationThreshold: confidenceThreshold },
     publicBaseUrl: config.webBaseUrl,
     bridge,
+    typingIndicator: env.HANDY_TYPING_INDICATOR?.trim().toLowerCase() !== 'off',
+    typingFailed: (line) => reportFailure({ about: 'typing indicator' }, new Error(line)),
     ...PRODUCTION_DESK_FLAGS,
     onError: (error, { turnId, attempts, gaveUp }) =>
       reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
@@ -296,6 +324,33 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       (error: unknown) => reportFailure({ about: 'desk queue' }, error),
     ),
   );
+  // A new tenant's welcome, once its template is approved and configured.
+  const tenantWelcomes = startDeskLoop(
+    () =>
+      sendTenantWelcomes(handle.db, context, { providers }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'tenant welcomes' }, error),
+      ),
+    TENANT_WELCOME_INTERVAL_MS,
+  );
+  // Landlords' home visits: planned, given their days and told of.
+  const homeVisits = startDeskLoop(
+    () =>
+      runHomeVisitClock(handle.db, context, { providers }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'home visits' }, error),
+      ),
+    HOME_VISIT_INTERVAL_MS,
+  );
+  // Landlords' plans: each month raised and taken from the saved card, retries, leaving and reminders.
+  const landlordPlans = startDeskLoop(
+    () =>
+      runLandlordPlanClock({ db: handle.db, context, provider: payments }, new Date()).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'landlord plans' }, error),
+      ),
+    LANDLORD_PLAN_INTERVAL_MS,
+  );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -323,12 +378,47 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     STALL_WATCH_INTERVAL_MS,
   );
-  // A draft nothing sent goes on Ben's queue, and a card whose quote has moved on is closed.
+  // Open call cards the rules would not raise are closed, and Activity lists them.
+  const callCards = startDeskLoop(
+    () =>
+      closeCallCards(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'call cards' }, error),
+      ),
+    STALL_WATCH_INTERVAL_MS,
+  );
+  // Sends standing drafts, tells a customer who waits for a handyman or a day, and cards only a quote
+  // nothing will move.
   const unsentQuotes = startDeskLoop(
     () =>
       watchUnsentQuotes(handle.db, context).then(
         () => undefined,
         (error: unknown) => reportFailure({ about: 'unsent quotes' }, error),
+      ),
+    UNSENT_QUOTE_WATCH_INTERVAL_MS,
+  );
+  // The ring list's moments (a ring falling due, a ring left unrung) go on the record.
+  const ringItems = startDeskLoop(
+    () =>
+      withBusiness(handle.db, context, (scope) => raiseRingItems(scope, new Date())).catch((error: unknown) =>
+        reportFailure({ about: 'ring list' }, error),
+      ),
+    UNSENT_QUOTE_WATCH_INTERVAL_MS,
+  );
+  const retiredCards = startDeskLoop(
+    () =>
+      closeRetiredCards(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'retired cards' }, error),
+      ),
+    UNSENT_QUOTE_WATCH_INTERVAL_MS,
+  );
+  // A customer whose thread only a retired offer's handyman holds is the desk's again.
+  const retiredOfferThreads = startDeskLoop(
+    () =>
+      returnRetiredOfferThreads(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'retired offer threads' }, error),
       ),
     UNSENT_QUOTE_WATCH_INTERVAL_MS,
   );
@@ -345,25 +435,51 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     LOST_RETRY_SWEEP_INTERVAL_MS,
   );
+  // Ruling 198's credit alarm. This covers the API's model calls too: it spends from the same key.
+  const creditWatch = startDeskLoop(
+    () =>
+      gatewayCredits({ apiKey: config.openRouterApiKey })
+        .then(({ remaining }) => alarmLowCredit(handle.db, context, remaining, { providers }))
+        .catch((error: unknown) => reportFailure({ about: 'credit alarm' }, error)),
+    CREDIT_WATCH_INTERVAL_MS,
+  );
   const stop = () => {
     const deskStopped = desk.stop();
     const lostRetriesStopped = lostRetries.stop();
     const retentionStopped = retention.stop();
+    const tenantWelcomesStopped = tenantWelcomes.stop();
+    const homeVisitsStopped = homeVisits.stop();
+    const landlordPlansStopped = landlordPlans.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
+    const callCardsStopped = callCards.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
+    const retiredCardsStopped = retiredCards.stop();
+    const ringItemsStopped = ringItems.stop();
+    const retiredOfferThreadsStopped = retiredOfferThreads.stop();
+    const creditWatchStopped = creditWatch.stop();
     server.close(() => {
       void Promise.all([
         worker.stop(),
         deskStopped,
         retentionStopped,
+        tenantWelcomesStopped,
+        landlordPlansStopped,
+        homeVisitsStopped,
         stallWatchStopped,
         waitingNoticesStopped,
+        callCardsStopped,
         unsentQuotesStopped,
+        retiredCardsStopped,
+        ringItemsStopped,
+        retiredOfferThreadsStopped,
+        creditWatchStopped,
         lostRetriesStopped,
       ])
         .then(() => shutdownDbos({ waitMs: 60_000 }))
         .then(() => system.end())
+        .then(() => handOverDbos(config.databaseUrl))
+        .catch((error: unknown) => reportFailure({ about: 'workflow runtime shutdown' }, error))
         .then(() => handle.close())
         .then(() => shutdownTelemetry())
         .then(() => process.exit(0));

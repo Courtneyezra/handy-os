@@ -5,7 +5,7 @@
  * phone is scoped beside another job's handyman (his control covers his job, not the customer).
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
 import {
@@ -39,6 +39,8 @@ import {
   loadCaseFile,
   openEnquiryJob,
   resolveException,
+  startDeskQuote,
+  titleUntitledJob,
   type StoredCaseFile,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
@@ -83,9 +85,10 @@ function caseReading(user: string) {
   };
 }
 
-function client(facts: { name: string; job: string; evidence: string }) {
+function client(facts: { name: string; job: string; evidence: string }, read: Record<string, unknown> = {}) {
   return new FakeModelClient({
-    router: (call) => (call.system === CASE_ROUTER_SYSTEM ? caseReading(call.user) : routerReading()),
+    router: (call) =>
+      call.system === CASE_ROUTER_SYSTEM ? { ...caseReading(call.user), ...read } : routerReading(),
     specialist: (call) =>
       call.system.includes('completed call with Ben')
         ? {
@@ -233,9 +236,10 @@ const callCards = (bridgeId: string) =>
   );
 
 /**
- * They ring the business number, Ben answers, and the recording's transcript comes back. A customer
- * whose job a handyman holds (`initialJobId`) would ring him, and nobody after him, so theirs is the
- * call back the office gets after ringing them a moment before.
+ * They ring the business number, Ben answers, and the recording's transcript comes back.
+ * `initialJobId` is the job the bridge names before anything is said: the one a handyman holds, or
+ * their only one. A handyman who holds it would be rung, and nobody after him, so such a call is made
+ * the call back the office gets after ringing them a moment before.
  */
 async function rings(
   phone: string,
@@ -329,11 +333,41 @@ describe('an inbound call goes through the case router before it is put on a job
       caseId: customer.fence.jobId,
     });
     expect(await bridgeJob(bridgeId)).toBe(customer.fence.jobId);
-    const [fence, tap] = await withBusiness(t.db, business, (scope) =>
-      Promise.all([loadCaseFile(scope, customer.fence.file.id), loadCaseFile(scope, customer.tap.file.id)]),
-    );
+    const [fence, tap] = await withBusiness(t.db, business, async (scope) => [
+      await loadCaseFile(scope, customer.fence.file.id),
+      await loadCaseFile(scope, customer.tap.file.id),
+    ]);
     expect(fence!.file.turns.some((turn) => turn.channel === 'call')).toBe(true);
     expect(tap!.file.turns.some((turn) => turn.channel === 'call')).toBe(false);
+  });
+
+  // Intent (the approved desk quoting plan, "A quote for someone new"): someone Ben quotes before they
+  // have been in touch is a customer of that job, so what they say on a call belongs to it.
+  it('puts the first call from someone Ben started a quote for on that job, and opens no other', async () => {
+    const phone = `+447700900${serial++}`;
+    const jobId = await withBusiness(t.db, business, async (scope) => {
+      const made = await startDeskQuote(scope, {
+        request: { who: 'new', name: 'Wren Example', phone, postcode: 'NG5 1AA' },
+        byPartyId: business.parties.operator,
+      });
+      if (made.outcome !== 'started') throw new Error(made.outcome);
+      await titleUntitledJob(scope, { jobId: made.jobId, title: 'tap repair', by: actor, key: 'call' });
+      return made.jobId;
+    });
+    const bridgeId = await rings(
+      phone,
+      '[Customer]: I am Wren. The postcode is NG9 2AB. It is about the tap repair you quoted.\n[Handyman]: Yes, we can do that in NG9 2AB.',
+      undefined,
+      jobId,
+    );
+    await work(client({ name: 'Wren', job: 'tap repair', evidence: 'tap repair' }));
+    expect(await bridgeJob(bridgeId)).toBe(jobId);
+    expect(
+      await t.admin(
+        'select j.id from jobs j join bridge_calls b on b.business_id = j.business_id and b.customer_party_id = j.customer_party_id where b.id = $1',
+        [bridgeId],
+      ),
+    ).toEqual([{ id: jobId }]);
   });
 
   it('sends separate follow-ups for two answered calls inside fifteen minutes', async () => {
@@ -357,9 +391,10 @@ describe('an inbound call goes through the case router before it is put on a job
     expect(sent()).toHaveLength(2);
     expect(sent()[1]!.body).toContain('fence repair');
     expect(tap).not.toBe(fence);
-    const [tapFile, fenceFile] = await withBusiness(t.db, business, (scope) =>
-      Promise.all([loadCaseFile(scope, customer.tap.file.id), loadCaseFile(scope, customer.fence.file.id)]),
-    );
+    const [tapFile, fenceFile] = await withBusiness(t.db, business, async (scope) => [
+      await loadCaseFile(scope, customer.tap.file.id),
+      await loadCaseFile(scope, customer.fence.file.id),
+    ]);
     expect(tapFile!.file.stage).toBe('scoping');
     expect(fenceFile!.file.stage).toBe('scoping');
     expect(fenceFile!.file.sends).toHaveLength(1);
@@ -444,11 +479,28 @@ describe('an inbound call goes through the case router before it is put on a job
         await withBusiness(t.db, business, (scope) =>
           routeCallTurn(scope, turnId, { client: complaintModel() }, async () => 'known_customer', at),
         ),
-      ).toMatchObject({ kind: 'held' });
+      ).toMatchObject({ kind: 'held', followUp: true });
     expect(await decisionOf(bridgeId)).toMatchObject({ escalations: 'complaint' });
     expect(await routerCards(bridgeId)).toHaveLength(0);
   });
 
+  // Nero, 5 Dec: Ben answered a call the router escalated; the hold sent nothing and raised no card.
+  const answeredCall = (read: Record<string, unknown>) =>
+    client({ name: 'Sam', job: 'tap repair', evidence: 'tap repair' }, read);
+  const tapCall =
+    '[Customer]: I am Sam. The postcode is NG9 2AB. It is about the tap repair.\n[Ben]: Yes, we can do that in NG9 2AB. Send over photos here.';
+
+  it('gives Ben one card, and sends nothing, for an answered complaint', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(customer.phone, tapCall);
+    const sent = () => providers.messaging.sent.filter((m) => m.to.includes(customer.phone));
+    const model = answeredCall({ intent: 'complaint' });
+    await work(model);
+    await work(model);
+    expect((await decisionOf(bridgeId))!.escalations).toBe('complaint');
+    expect(sent()).toHaveLength(0);
+    expect(await routerCards(bridgeId)).toHaveLength(1);
+  });
   it('raises the router card for a complaint left on voicemail, once', async () => {
     const customer = await twoCases();
     const bridgeId = await rings(
@@ -733,6 +785,8 @@ describe('an inbound call goes through the case router before it is put on a job
   });
 
   it('creates one arrival-timed callback task for a returning customer’s new voicemail enquiry', async () => {
+    await setTestSetting(t.db, business, 'call.task_on_new_lead', true, at);
+    onTestFinished(() => setTestSetting(t.db, business, 'call.task_on_new_lead', false, at));
     const customer = await twoCases(true, true, true);
     const bridgeId = await rings(
       customer.phone,
@@ -746,7 +800,8 @@ describe('an inbound call goes through the case router before it is put on a job
         'select id from exceptions where business_id=$1 and public_key=$2 and resolved_at is null',
         [business.businessId, `call_back_now:${bridgeId}`],
       );
-    expect(await callbackCards()).toHaveLength(1);
+    // Texted first: "Call back now." waits two working hours for a reply.
+    expect(await callbackCards()).toHaveLength(0);
     const model = client({ name: 'Sam', job: 'three shelves put up', evidence: 'three shelves put up' });
     await work(model);
     expect(await decisionOf(bridgeId)).toMatchObject({ attachment: 'new' });
@@ -838,5 +893,75 @@ describe('an inbound call goes through the case router before it is put on a job
       [business.businessId, jobId],
     );
     expect(exceptions.map((e) => e.reason)).not.toContain('post_call_follow_up_waiting');
+  });
+});
+
+// A gate hinge at business premises was asked about garden access past the house, after a call that
+// said where it was (the captain, 6 Dec 2026: "Was the business context avaiable for the llm when
+// this message was created?").
+describe('what was said on an answered call is on the conversation the desk answers next', () => {
+  const premisesCall =
+    '[Customer]: I am Sam. The hinge on the gate at our business premises has snapped, in the yard at the back of the unit. The postcode is NG9 2AB.\n[Ben]: Yes, we can do that in NG9 2AB. Send over photos here.';
+  const later = new Date(at.getTime() + 4 * 60 * 60 * 1000);
+
+  it.each([
+    ['a call about a new job', {}],
+    ['a call about a new job the router reads as a complaint', { intent: 'complaint' }],
+  ] as const)('puts %s before the message that follows it', async (_label, read) => {
+    const phone = `+447700900${serial++}`;
+    const cases: string[] = [];
+    const model = new FakeModelClient({
+      router: (call) =>
+        call.system === CASE_ROUTER_SYSTEM
+          ? { ...caseReading(call.user), intent: 'new_enquiry', case_id: null, ...read }
+          : call.system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : routerReading(),
+      specialist: (call) =>
+        call.system.includes('completed call with Ben')
+          ? {
+              facts: { name: 'Sam', postcode: 'NG9 2AB', job: 'gate hinge repair', fit: 'clear' },
+              evidence: {
+                name: 'I am Sam.',
+                postcode: 'The postcode is NG9 2AB.',
+                job: 'The hinge on the gate',
+              },
+              fitEvidence: 'Yes, we can do that in NG9 2AB.',
+            }
+          : {},
+      composer: () => composerWrites('Thanks.'),
+      lead: ({ messages }) => {
+        const opening = messages?.[0];
+        if (opening?.role === 'user') cases.push(opening.text);
+        return messages?.at(-1)?.role === 'tool_results'
+          ? { final: { rationale: 'thanked them', outcome: 'replied', declined: false } }
+          : { tools: [{ name: 'send_message', input: { text: 'Thanks Sam, got them.', template: null } }] };
+      },
+    });
+    await rings(phone, premisesCall);
+    await work(model);
+    await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: 'Here are the photos of the gate',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => later },
+    );
+    await workDeskQueue(t.db, business, {
+      providers,
+      now: () => new Date(later.getTime() + 60_000),
+      caseRouter: true,
+      leadAgent: true,
+      desk: { client: model },
+    });
+    const first = cases[0] ?? '';
+    const thread = first.slice(first.indexOf('The thread'));
+    expect(thread).toMatch(/^1\. call: .*our business premises/m);
+    expect(thread).toMatch(/^\d+\. customer: "Here are the photos of the gate"$/m);
   });
 });

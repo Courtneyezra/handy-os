@@ -1,0 +1,155 @@
+/**
+ * What a customer's choice on a quote is charged as: the one working of it, for the quote page, the
+ * checkout and whether Handy's price may be sold flexibly (`./flexible-sale`).
+ */
+import type { FlexTier, PricedLine } from '@handy-os/contracts';
+import type { BusinessScope } from '@handy-os/db';
+import { allocate, pricedLinesOfQuote, sumPence } from '@handy-os/money';
+import { assertCommercialSelection } from './commercial-policy';
+import { emergencyChargeLines } from './emergency-charge';
+import {
+  assertAcceptedCommercialEnvelope,
+  flexConfigForPricing,
+  flexOptionsOf,
+  keptTierPrice,
+  routeBanded,
+  routeBandFor,
+  type FlexOption,
+} from './flex-options';
+import { instantFeeLinesOf, isFastTrackLine, isFixedPriceCoverLine } from './picks';
+import { keptLinesPriced } from './price-writer';
+import { loadFlexConfig } from './quote-agent-settings';
+import type { QuoteVersionView } from './quotes';
+import { isServiceOptionLine } from './service-options';
+
+/** What a choice is charged as: priced lines that add up to what the customer pays, and what the tier took off or added. */
+export interface ChargedChoice {
+  lines: PricedLine[];
+  discountPence: number;
+  /** Priority's premium, on the labour lines; 0 at any other tier. */
+  premiumPence: number;
+  /** Pick a Day's route band for the day picked, on the labour lines; 0 otherwise. */
+  routeBandPence: number;
+  /** The fast-track booking's own line, on Handy's instant price sold fast-track; absent or 0 otherwise. */
+  fastTrackPence?: number;
+  /** The fixed-price guarantee's own line, on Handy's instant price sold checked first; absent or 0 otherwise. */
+  fixedPriceCoverPence?: number;
+}
+
+/** The tier is not one the quote offers. */
+export class TierUnavailableError extends Error {
+  constructor(readonly tier: FlexTier) {
+    super(`the quote offers no ${tier} tier`);
+    this.name = 'TierUnavailableError';
+  }
+}
+
+/** Pick a Day has route bands, and none for the day picked: the version does not offer that day. */
+export class DayUnpricedError extends Error {
+  constructor(readonly day: string | null) {
+    super(`Pick a Day offers no band for ${day ?? 'no day'}`);
+    this.name = 'DayUnpricedError';
+  }
+}
+
+/** A tier's saving taken off the lines it discounts, shared by what each comes to. */
+function lessTierDiscount(
+  lines: readonly PricedLine[],
+  option: Pick<FlexOption, 'discountBasis'>,
+  discountPence: number,
+): PricedLine[] {
+  const off = allocate(
+    discountPence,
+    lines.map((line) => (option.discountBasis !== 'labour' || line.kind === 'labour' ? line.grossPence : 0)),
+  );
+  return lines.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! }));
+}
+
+/**
+ * The lines a choice is charged as: the `accepted` lines, at the tier's discount or premium (none for
+ * a null tier), then the service options among them and Handy's own fee lines. Throws
+ * `TierUnavailableError`, `DayUnpricedError`, and the commercial scope and envelope errors.
+ */
+export async function chargeQuoteChoice(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  { accepted, tier, day }: { accepted: readonly string[]; tier: FlexTier | null; day?: string | null },
+): Promise<ChargedChoice> {
+  assertCommercialSelection(version, accepted);
+  // The lines kept, priced as if they were the whole quote (the price writer's figures).
+  const kept = keptLinesPriced(version, accepted);
+  const added = pricedLinesOfQuote(kept.filter(isServiceOptionLine));
+  const work = kept.filter((line) => !isServiceOptionLine(line));
+  const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
+  const lines = pricedLinesOfQuote(emergency ?? work);
+  const charged = await chargeWork(scope, version, lines, tier, emergency !== null, day ?? null);
+  const option = flexOptionsOf(version.flexOptions)?.tiers.find((o) => o.tier === tier);
+  const band = option && day ? routeBandFor(option, day) : null;
+  assertAcceptedCommercialEnvelope(
+    version.pricing,
+    accepted,
+    sumPence(charged.lines.map((line) => line.grossPence)),
+    tier,
+    band && band !== 'unpriced' ? band.kind : undefined,
+  );
+  // Fast-track and the fixed-price guarantee: on Handy's instant price, each is its own line on
+  // the work, after the envelope is checked on the work alone.
+  const fees = await instantFeeLinesOf(scope, version, charged.lines);
+  const fastTrack = fees.find(isFastTrackLine);
+  const cover = fees.find(isFixedPriceCoverLine);
+  return {
+    ...charged,
+    lines: [...charged.lines, ...added, ...fees],
+    ...(fastTrack ? { fastTrackPence: fastTrack.grossPence } : {}),
+    ...(cover ? { fixedPriceCoverPence: cover.grossPence } : {}),
+  };
+}
+
+/** A sum added to the labour: shared over the labour lines, or every line where none is labour. */
+function onLabour(lines: PricedLine[], addPence: number): PricedLine[] {
+  const weights = lines.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
+  const on = allocate(
+    addPence,
+    weights.some((w) => w > 0) ? weights : lines.map((line) => line.grossPence || 1),
+  );
+  return lines.map((line, i) => ({ ...line, grossPence: line.grossPence + on[i]! }));
+}
+
+/** The work's lines at the tier's discount or published premium, and Pick a Day's route band for the day. */
+async function chargeWork(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  lines: PricedLine[],
+  tier: FlexTier | null,
+  emergency: boolean,
+  day: string | null,
+): Promise<ChargedChoice> {
+  const none = { discountPence: 0, premiumPence: 0, routeBandPence: 0 };
+  if (tier === null) return { lines, ...none };
+  const options = flexOptionsOf(version.flexOptions);
+  const option = options?.tiers.find((o) => o.tier === tier);
+  if (!options || !option) throw new TierUnavailableError(tier);
+  if (emergency) return { lines, ...none };
+  if (tier === 'pick_a_day' && routeBanded(option)) {
+    // Pick a Day is at full price; the day's band, as the version stored it, is what it adds. With
+    // no day picked yet (the page's price before the tap) it adds nothing.
+    const band = day ? routeBandFor(option, day) : null;
+    if (band === 'unpriced') throw new DayUnpricedError(day);
+    const routeBandPence = band?.pence ?? 0;
+    return { lines: routeBandPence > 0 ? onLabour(lines, routeBandPence) : lines, ...none, routeBandPence };
+  }
+  const base = sumPence(lines.map((line) => line.grossPence));
+  const labourPence = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
+  const { roundToWholePounds } = flexConfigForPricing(await loadFlexConfig(scope), version.pricing).config;
+  const { discountPence, premiumPence } = keptTierPrice(
+    options,
+    option,
+    base,
+    labourPence,
+    roundToWholePounds,
+  );
+  // The premium is on labour.
+  if (premiumPence > 0) return { lines: onLabour(lines, premiumPence), ...none, premiumPence };
+  if (discountPence === 0) return { lines, ...none };
+  return { lines: lessTierDiscount(lines, option, discountPence), ...none, discountPence };
+}

@@ -12,6 +12,8 @@ import { QUOTE_PAGE_BASELINE, type QuotePageView } from '@handy-os/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { QuoteClient } from '../api';
 import { QuotePage, type QuotePageProps } from '../QuotePage';
+import { AddressStep } from './AddressStep';
+import { AfterPayment } from './AfterPayment';
 import { BookedSheet, type PaidFor } from './BookedSheet';
 import { ExpressPage, type EXPRESS_PACE } from './ExpressPage';
 import { ExpressSkeleton } from './Skeleton';
@@ -19,7 +21,7 @@ import { PicksBooked } from '../picks/PicksBooked';
 import { payingThrough, usePicks } from '../picks/usePicks';
 import { trackFailure, useTrack } from './track';
 import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
-import type { WalletLoader } from './wallet';
+import type { CardLoader, WalletLoader } from './wallet';
 
 export interface QuoteRouterProps {
   client: QuoteClient;
@@ -34,6 +36,7 @@ export interface QuoteRouterProps {
   storedGift: string | null;
   onGiftChange: (gift: string | null) => void;
   loadWallet?: WalletLoader | undefined;
+  loadCard?: CardLoader | undefined;
   /** The live page's own props, for the arm that shows it. */
   live: Pick<QuotePageProps, 'intro' | 'onIntroDone' | 'gift' | 'returning'>;
   pace?: typeof EXPRESS_PACE;
@@ -59,6 +62,7 @@ export function QuoteRouter({
   storedGift,
   onGiftChange,
   loadWallet,
+  loadCard,
   live,
   pace,
 }: QuoteRouterProps) {
@@ -166,6 +170,21 @@ export function QuoteRouter({
     view?.state === 'accepted' &&
     Boolean(view.booking?.slot && view.booking.days.length > 0) &&
     (view.visit ?? 'booked') === 'booked';
+  // Shown first on whichever booked page this is, and only once: the overlay's while it is up. The
+  // address comes first; the offers after payment sit under it.
+  const addressStep =
+    view?.state === 'accepted' ? (
+      <>
+        <AddressStep
+          view={view}
+          client={client}
+          track={track}
+          suggestion={paidFor?.billing}
+          onSaved={changed}
+        />
+        <AfterPayment view={view} client={client} onSaved={changed} />
+      </>
+    ) : null;
   const booked =
     express && bookedShown && view && (justBooked || confirming) ? (
       <BookedSheet
@@ -173,6 +192,7 @@ export function QuoteRouter({
         paidFor={paidFor}
         waitedTooLong={waitedTooLong}
         onClose={() => setBookedShown(false)}
+        addressStep={addressStep}
       />
     ) : null;
   // Handy's price paid for and no handyman has taken the job yet: booked, with the first available handyman.
@@ -181,9 +201,11 @@ export function QuoteRouter({
       <>
         {failureNotice}
         <PicksBooked
+          client={client}
           view={view}
           booked={picks.booked}
           checkFirst={Boolean(picks.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
+          addressStep={addressStep}
         />
       </>
     );
@@ -198,13 +220,13 @@ export function QuoteRouter({
           onPay={onPay}
           {...(express ? {} : live)}
           track={track}
+          addressStep={booked ? null : addressStep}
         />
         {booked}
       </>
     );
   return (
     <>
-      {failureNotice}
       <ExpressPage
         view={instantDays ? { ...open, dates: instantDays } : open}
         quote={open.quote!}
@@ -217,6 +239,8 @@ export function QuoteRouter({
         firstVisit={firstVisit}
         track={track}
         loadWallet={loadWallet}
+        loadCard={loadCard}
+        paymentNotice={failureMessage}
         onWalletPaid={walletPaid}
         onWalletActive={walletActivity}
         onWalletFailed={walletFailed}

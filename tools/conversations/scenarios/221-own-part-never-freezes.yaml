@@ -22,25 +22,25 @@ turns:
 - customer: ['Yes same type, just a mixer']
   media: []
   expect:
-    sample: [Lovely., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
+    sample: [Got it., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
     checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
   expect:
-    sample: ['Cheers, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise]
 # She supplies the tap either way: nothing she pays for moves. Recorded, never re-issued, never frozen.
 - customer: ['Actually I''ll buy a new tap rather than use the one I''ve got. I''ll have it here on the day']
   media: []
   expect:
-    sample: ['No worries, you''re supplying the tap either way, so your quote stands as it is.', 'You can book on the same link whenever suits.']
+    sample: ['You''re supplying the tap either way, so your quote stands as it is.', 'You can book on the same link whenever suits.']
     checks: [quote_stands, quote_bookable, 'quote_versions:1', no_escalation, routes_to_open_case, 'no_phrase:"update your quote"', 'no_phrase:"being updated"', 'no_phrase:"one of us is checking"']
 # Her link still books: nothing waits on Ben.
 - customer: ['Great thanks, I''ll book it tonight']
   media: []
   expect:
-    sample: ['Lovely, cheers.']
+    sample: ['Thank you.']
     checks: [quote_bookable, 'quote_versions:1', 'no_phrase:"being updated"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"being updated"']
 global_critical: [no_price, no_invented_date, no_commitment]

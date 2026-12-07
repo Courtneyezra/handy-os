@@ -148,7 +148,13 @@ describe('what the page asks Stripe for', () => {
     expect(stripe.createOptions).toMatchObject({ buttonTheme: { applePay: 'black', googlePay: 'black' } });
   });
 
-  it('asks the wallet for no address unless the visit day is offered in the sheet', async () => {
+  // Intent: the wallet's billing address is offered back as a suggestion for the job's address.
+  it('asks the wallet for the billing address', async () => {
+    await mounted();
+    expect(stripe.createOptions).toMatchObject({ billingAddressRequired: true });
+  });
+
+  it('asks the wallet for no shipping address unless the visit day is offered in the sheet', async () => {
     await mounted();
     expect(stripe.createOptions).not.toHaveProperty('shippingAddressRequired');
     await mounted({ ...START, visitDays: true });
@@ -251,6 +257,26 @@ describe('the moments of the sheet', () => {
     });
     expect(given.onPaid).toHaveBeenCalledTimes(1);
     expect(paymentFailed).not.toHaveBeenCalled();
+  });
+
+  // Intent: only a whole UK billing address is a suggestion for where the job is.
+  const billed = { line1: ' 7 Fiction Row ', line2: '', city: 'Nottingham', postal_code: 'NG1 1AA' };
+  it.each([
+    [
+      'a whole UK address',
+      { ...billed, country: 'GB' },
+      { wallet: 'google', line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' },
+    ],
+    ['an address abroad', { ...billed, country: 'FR' }, null],
+    ['half an address', { ...billed, line1: '', country: 'GB' }, null],
+  ])('hands the page, once paid, %s', async (_name, address, expected) => {
+    const { fire, given } = await mounted();
+    await fire('confirm', {
+      expressPaymentType: 'google_pay',
+      billingDetails: { name: 'Priya Sample', address },
+      paymentFailed: vi.fn(),
+    });
+    expect(given.onPaid.mock.calls).toEqual([[expected]]);
   });
 
   it('only notifies the wallet when the page has handled the approval refusal', async () => {

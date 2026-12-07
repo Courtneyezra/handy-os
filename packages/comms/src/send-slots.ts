@@ -48,14 +48,19 @@ export function sendDisposition(result: SendResult): 'sent' | 'refused' | 'in_fl
  * - `sent` / `refused`: settled; nothing more to do.
  * - `retry`: not sent yet; try again later.
  * - `exhausted`: every slot has been tried and failed.
+ *
+ * `pastRefusals` is for a send a person asks for again: what barred an earlier try may be gone, so
+ * a refusal on the record leaves that slot behind as a failure does.
  */
 export async function sendInSlots(
   slots: number,
   run: (slot: number) => Promise<SendResult>,
+  { pastRefusals = false } = {},
 ): Promise<'sent' | 'refused' | 'retry' | 'exhausted'> {
   for (let slot = 0; slot < slots; slot++) {
     const result = await run(slot);
     const disposition = sendDisposition(result);
+    if (pastRefusals && disposition === 'refused' && 'duplicate' in result && result.duplicate) continue;
     if (disposition === 'sent' || disposition === 'refused') return disposition;
     if (disposition === 'in_flight') return 'retry';
     // A fresh try that failed: leave the next slot for the next attempt.

@@ -2,6 +2,7 @@
  * The founder's week and month. Figures come from the API for the last closed London week and
  * month, each against the one before. A figure the record cannot count says so. Tapping a figure
  * opens the jobs behind it. The refunds that are the founder's are listed; the provider still takes the refund.
+ * So are the jobs waiting for a handyman and the under-floor prices honoured lately, which raise no card.
  */
 import { BEN_REFUND_LIMIT_PENCE, type Channel, type FounderWeek } from '@handy-os/contracts';
 import { Button, Funnel, KeyValue, Kpi, Meter, TabBar } from '@handy-os/ui';
@@ -163,6 +164,35 @@ function WeekPanel({
           })}
         </section>
       )}
+      {week.ring.linePence > 0 && (
+        <section aria-label="Quotes Ben rings" className="hs-card hs-stack">
+          <b>Quotes of {poundsLabel(week.ring.linePence)} or more</b>
+          <KeyValue
+            rows={[
+              ['Due a ring, Ben rang', ringShare(week.ring.rung)],
+              ['Due a ring, Ben did not ring', ringShare(week.ring.notRung)],
+              ['No ring was due', ringShare(week.ring.rest)],
+            ]}
+          />
+        </section>
+      )}
+      <section aria-label="Flexible bookings" className="hs-card hs-stack">
+        <b>Flexible bookings</b>
+        <KeyValue rows={[['Booked with Let us pick', String(week.flexible.booked.count)]]} />
+        <Trace
+          noun={week.flexible.booked.count === 1 ? 'flexible booking' : 'flexible bookings'}
+          jobs={week.flexible.booked.jobs}
+          open={open === 'flexible'}
+          onToggle={() => onToggle('flexible')}
+        />
+        <KeyValue rows={[['Days handymen picked', String(week.flexible.picked.count)]]} />
+        <Trace
+          noun={week.flexible.picked.count === 1 ? 'day a handyman picked' : 'days handymen picked'}
+          jobs={week.flexible.picked.jobs}
+          open={open === 'picked-days'}
+          onToggle={() => onToggle('picked-days')}
+        />
+      </section>
       <section aria-label="Handymen" className="hs-card hs-stack">
         <b>Handymen</b>
         <div>
@@ -235,6 +265,26 @@ function WeekPanel({
     </div>
   );
 }
+
+function JobList({ title, rows }: { title: string; rows: readonly { job: JobRef; note: string }[] }) {
+  if (!rows.length) return null;
+  return (
+    <section aria-label={title} className="hs-card hs-stack">
+      <b>{title}</b>
+      <ul className="hs-stack">
+        {rows.map((row) => (
+          <li key={`${row.job.jobId}:${row.note}`}>
+            <Link href={jobHref(row.job.jobId)}>{row.job.title}</Link>
+            <span className="hs-mut"> {row.note}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const ringShare = ({ quotes, paid }: { quotes: number; paid: number }) =>
+  quotes === 0 ? 'none' : `${quotes}, ${paid} paid (${Math.round((paid / quotes) * 100)}%)`;
 
 export function FounderView() {
   const view = useRoute('founderView');
@@ -324,6 +374,17 @@ export function FounderView() {
           />
         </div>
       )}
+      <JobList
+        title="Waiting for a handyman"
+        rows={data.waitingForHandyman.map((row) => ({
+          ...row,
+          note: row.why === 'nobody_fits' ? 'no handyman fits yet' : 'no day is free',
+        }))}
+      />
+      <JobList
+        title="Honoured below the floor, last 7 days"
+        rows={data.honouredBelowFloor.map((row) => ({ ...row, note: 'price agreed before' }))}
+      />
       <section aria-label={`Refunds past ${limit} on the job`} className="hs-card hs-stack">
         <b>Past {limit} on the job</b>
         {data.founderRefunds.length ? (

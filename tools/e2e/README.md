@@ -14,8 +14,9 @@ CI runs this lane inside Playwright's own image (`mcr.microsoft.com/playwright`,
 downloads them. When Playwright is upgraded, change the image tag in `.github/workflows/ci.yml` with it;
 `tools/e2e/ci-image.test.ts` fails until they match.
 
-A journey that stalls fails at its own 90-second timeout, naming the test; a stuck tap, wait or page
-load fails sooner, naming its locator or address. The whole run stops after ten minutes.
+A journey that stalls fails at its own 90-second timeout, naming the test; the visit journey, about
+90 seconds in CI, has 180. A stuck tap, wait or page load fails sooner, naming its locator or
+address. The whole run, about 9 minutes in CI, stops after fifteen.
 
 WebKit in CI is the iPhone proof. `pnpm e2e:iphone:local` is only a local convenience for machines that cannot install WebKit's system libraries: it runs the same iPhone descriptor in Chromium, which is not Safari's engine, and CI never runs it. It uses Playwright's own Chromium (`pnpm exec playwright install chromium`), or the browser at `PLAYWRIGHT_CHROMIUM_PATH` when that is set.
 
@@ -29,7 +30,10 @@ pages stay outside that session.
 
 Screenshots are attached at each named step. The HTML report and failure traces are uploaded by CI, including on failure. Concurrency is capped at two workers, and each spec file runs its tests in order on one worker. Each test writes to jobs no other test touches, so any one of them can run alone; the customer/visit flow runs in order within one test. Retries are off: the database is shared by every attempt, so a retry would start from the state the failed attempt left. Each invocation starts a fresh database and owns its servers; it never reuses a running application.
 
-The customer's confirmation presents the balance through the real API, and the real payment webhook settles it: the handyman journey (`handyman-journey.spec.ts`) pays its balance that way. The older visit journey still calls a loopback-only bridge to `packages/money` (`/__e2e/present-balance`) to present its balance before the customer signs off. The worker is not hosted here: `/__e2e/journey/refresh-flex` runs the Flex suggestions queued for the handyman journey's quote as the worker's handlers run them, and nothing else consumes the queue. No state or price is fabricated to make these steps pass.
+The customer's confirmation presents the balance through the real API, and the real payment webhook settles it: the handyman journey (`handyman-journey.spec.ts`) pays its balance that way. The older visit journey still calls a loopback-only bridge to `packages/money` (`/__e2e/present-balance`) to present its balance before the customer signs off. The worker is not hosted here: `/__e2e/journey/refresh-flex` runs the Flex suggestions queued for the handyman journey's quote as the worker's handlers run them, and `/__e2e/extra/price` answers the extra work waiting on the visit journey's job in place of the
+video reading and the quote agent, with one fixed question the first time and then one fixed drafted
+line, priced through the real price writer. Extra work is recorded from a stand-in camera and recorder
+(`camera.ts`), since the WebKit runner has neither. Nothing else consumes the queue. No state or price is fabricated to make these steps pass.
 
 `ops-console.spec.ts` covers the remaining ops-console launch checks through the real UI and API:
 metrics and its weekly trend, an eligible autonomy promotion retained on reload, a weekly payout
@@ -38,10 +42,30 @@ updated preview, and a paid customer's refund with a selected reason resolved fr
 The promotion fixture records 100 distinct synthetic reviewed cases through the desk services.
 The form uses the real channel route with fake providers; no worker or model is started.
 
+`desk-computer.spec.ts` opens the desk at computer width (1280 by 800, with a mouse): Activity's view
+tabs sit inside its panel and change the view while a card is open.
+
+`desk-live.spec.ts` opens the desk at the same width and checks that it reads again by itself: within
+seconds of a change, with no reload (the desk's live stream), and after the stream drops, within about 30
+seconds (the poll). The fixture host feeds the desk's live stream from its database's own notices, and the
+session cookie the stream signs in with is set by the entry. Three loopback doors drive it:
+`POST /__e2e/live/poke` records one change, `POST /__e2e/live/drop` ends every open desk stream in the
+run and refuses new ones with a 503 until `POST /__e2e/live/restore`.
+
+`desk-quote.spec.ts` has Ben make a quote from New quote for an invented customer
+(`desk-quote-fixtures.ts`): he has Handy draft it from the customer's message, adds a job of his own
+for Handy to fill in, looks at the conversation, checks the quote, sees the message that goes with it
+and sends it, through the real price writer and API. Handy's answers come from a scripted stand-in
+model; no model is called.
+Its second test starts quotes with no job to hand: someone new, first at a postcode outside the service
+area and then inside it, and an invented past customer whose one job is finished.
+
 `iphone.spec.ts` covers takeover/release ("Ben takes a thread from All jobs and the job, and marks
 a held case scoped"). The payout browser check asserts the seeded real service run's visible sent
 amount and ledger reconciliation; it does not execute a payout through the UI.
 The enquiry's existing privacy-link check remains alongside the new submission journey.
+On the desk's top bar it checks that, with Cards, Pipeline and Team, the Handy mark stays 20 pixels
+square, Ben's name shows whole and the current view's highlight stays inside the bar.
 
 `feed.spec.ts` opens the handymen's Feed as the preview handyman over invented posts
 (`feed-fixtures.ts`: journey media, drawn tiles and the drawn test-pattern video only). None of those

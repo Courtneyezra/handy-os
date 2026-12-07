@@ -13,20 +13,22 @@
  */
 import { randomUUID } from 'node:crypto';
 import type {
+  CompletionAction,
+  CompletionActionResult,
   ExceptionActionResult,
   ExceptionAssignee,
   ExceptionResolution,
   RefundReason,
 } from '@handy-os/contracts';
-import { EXCEPTION_REASON, isUuid, partyActor, refundAssignee } from '@handy-os/contracts';
 import {
-  enqueueJob,
-  DuplicateEventError,
-  schema,
-  withBusiness,
-  type BusinessScope,
-  type Database,
-} from '@handy-os/db';
+  type FoundWorkPriceRequest,
+  EXCEPTION_REASON,
+  isNoteItem,
+  isUuid,
+  partyActor,
+  refundAssignee,
+} from '@handy-os/contracts';
+import { DuplicateEventError, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   noteRefundFailed,
   openException,
@@ -48,7 +50,10 @@ import { assertRefundable, MoneyRuleError, refundCustomer, type PaymentProvider 
 import { SlotUnavailableError } from '@handy-os/scheduling';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import {
+  declineFoundWork,
+  priceFoundWork,
   approveUnsentQuote,
+  askToPutRight,
   assignByOperator,
   closeUnsentQuote,
   decideHeldExtraWork,
@@ -59,6 +64,8 @@ import {
   noteUndeliverable,
   putBackOnFeed,
   raiseIfNothingToBook,
+  revalidateCustomerCompletion,
+  type ObjectStore,
   type ExtraWorkNotices,
 } from '@handy-os/orchestration';
 import { sendProposedReply, type GateDeps } from '@handy-os/comms';
@@ -73,7 +80,7 @@ import {
   releaseHeldPrice,
   reviseHeldPrice,
   QuoteVersionNotFoundError,
-  retryApprovedQuoteLink,
+  sendQuoteLinkAgain,
   StaleQuoteScopeError,
   StaleQuoteVersionError,
 } from '@handy-os/quoting';
@@ -93,6 +100,8 @@ export class DeskActionError extends Error {
       | 'delivery_not_configured'
       | 'refund_failed'
       | 'send_failed',
+    /** Why an approved held reply did not go (`HeldReplyRefusal`). */
+    readonly reason?: string,
   ) {
     super(code);
     this.name = 'DeskActionError';
@@ -145,6 +154,41 @@ function heldVersionOf(open: OpenException<'held'>, seen: string | undefined): s
   if (!held || !seen) throw new DeskActionError(400, 'bad_request');
   if (held !== seen) throw new DeskActionError(409, 'stale');
   return held;
+}
+
+/**
+ * The operator prices extra work a handyman described, and it goes to the customer. Once a price has
+ * been sent, Handy's through the handyman included, the card is stale.
+ */
+export async function priceFoundWorkCard(
+  db: Database,
+  principal: Principal,
+  exceptionId: string,
+  input: FoundWorkPriceRequest,
+  notices: ExtraWorkNotices | null,
+): Promise<{ versionId: string; pricePence: number }> {
+  const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
+  if (open?.kind !== 'found_work') throw new DeskActionError(404, 'not_found');
+  try {
+    const priced = await priceFoundWork(
+      db,
+      principal,
+      {
+        extraWorkId: open.context.extraWorkId,
+        byPartyId: principal.partyId,
+        lines: input.lines,
+        ...(input.removeLineKeys ? { removeLineKeys: input.removeLineKeys } : {}),
+      },
+      notices,
+    );
+    return { versionId: priced.versionId, pricePence: priced.pricePence };
+  } catch (error) {
+    if (error instanceof JobCommandError && error.code === 'out_of_order')
+      throw new DeskActionError(409, 'stale');
+    const mapped = badRequest(error);
+    if (mapped) throw mapped;
+    throw error;
+  }
 }
 
 /** Change the lines of a price held for a check. The new price waits on the same job's card. */
@@ -239,6 +283,10 @@ export async function resolveDeskException(
   if (open.assignee === 'founder' && !can(principal, 'business.manage'))
     throw new DeskActionError(403, 'forbidden');
   if (open.kind === 'unassigned' && resolution === 'assigned') throw new DeskActionError(400, 'bad_request');
+  // Closed by hand, the failed check would still hold the invoice with no card to say so: it ends
+  // through its own steps (`actOnCompletionCard`) or when the check passes.
+  if (open.kind === 'held' && open.reason === 'completion_validation_failed')
+    throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'held' && open.context.recovery) {
     const decision =
       resolution === 'confirm_opt_out' || resolution === 'decline_opt_out' ? resolution : undefined;
@@ -271,7 +319,7 @@ export async function resolveDeskException(
         if (mapped) throw mapped;
         throw error;
       });
-      if (sent?.outcome !== 'sent') throw new DeskActionError(502, 'send_failed');
+      if (sent?.outcome !== 'sent') throw new DeskActionError(502, 'send_failed', sent?.why);
       return { id: exceptionId, outcome: 'resolved' };
     }
     const closed = await withBusiness(db, principal, (scope) =>
@@ -328,8 +376,30 @@ export async function resolveDeskException(
   }
   // Approving a held price sends it. Closed any other way, its draft would have no card to send it from.
   if (isHeldPrice(open)) throw new DeskActionError(400, 'bad_request');
-  if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
+  // A note asks nothing of Ben, so Got it closes it with nothing to write.
+  const { recovery, turnId } = open.context as { recovery?: unknown; turnId?: unknown };
+  if (
+    open.kind === 'held' &&
+    !note &&
+    !isNoteItem({ kind: open.kind, reason: open.reason, recovery, turnId })
+  )
+    throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'complaint' && !note?.trim()) throw new DeskActionError(400, 'bad_request');
+  if (open.kind === 'found_work') {
+    // Pricing it is its own route (`priceFoundWorkCard`): here it can only be turned down.
+    if (resolution !== 'declined') throw new DeskActionError(400, 'bad_request');
+    try {
+      await declineFoundWork(db, principal, {
+        extraWorkId: open.context.extraWorkId,
+        byPartyId: principal.partyId,
+      });
+    } catch (error) {
+      const mapped = badRequest(error);
+      if (mapped) throw mapped;
+      throw error;
+    }
+    return { id: exceptionId, outcome: 'resolved' };
+  }
   if (open.kind === 'outside_guardrails') {
     if (resolution !== 'approved' && resolution !== 'declined') throw new DeskActionError(400, 'bad_request');
     const decision = resolution === 'approved' ? 'approve' : 'decline';
@@ -406,27 +476,16 @@ export async function resolveDeskException(
       throw error;
     }
   }
-  const closed = await withBusiness(db, principal, async (scope) => {
-    const resolved = await resolveException(scope, {
+  const closed = await withBusiness(db, principal, (scope) =>
+    resolveException(scope, {
       key: exceptionId,
       resolution,
       by,
       at: now,
       note,
       ...(reply ? { reply: true } : {}),
-    });
-    if (resolved && open.reason === 'completion_validation_failed' && open.jobId)
-      await enqueueJob(
-        scope,
-        {
-          type: 'invoice.present',
-          payload: { jobId: open.jobId },
-          dedupeKey: `invoice.present:completion_recheck:${open.id}`,
-        },
-        now,
-      );
-    return resolved;
-  }).catch((error: unknown) => {
+    }),
+  ).catch((error: unknown) => {
     const mapped = badRequest(error);
     if (mapped) throw mapped;
     throw error;
@@ -436,9 +495,71 @@ export async function resolveDeskException(
 }
 
 /**
+ * Ben's steps on a failed completion check. None closes the card on his word alone: asking the
+ * handyman closes it with the invoice still held, checking again closes it only if the check passes,
+ * and a refund leaves it standing and the invoice as it was.
+ */
+export async function actOnCompletionCard(
+  db: Database,
+  principal: Principal,
+  exceptionId: string,
+  body: CompletionAction,
+  now: Date,
+  { evidence, payments }: { evidence: ObjectStore; payments: PaymentProvider | null },
+): Promise<CompletionActionResult> {
+  const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
+  if (!open) throw new DeskActionError(404, 'not_found');
+  if (open.kind !== 'held' || open.reason !== 'completion_validation_failed' || !open.jobId)
+    throw new DeskActionError(400, 'bad_request');
+  if (open.assignee === 'founder' && !can(principal, 'business.manage'))
+    throw new DeskActionError(403, 'forbidden');
+  const jobId = open.jobId;
+  try {
+    if (body.action === 'ask_handyman') {
+      await askToPutRight(
+        db,
+        principal,
+        { jobId, ...(body.contractorPartyId ? { contractorPartyId: body.contractorPartyId } : {}) },
+        now,
+      );
+      return { outcome: 'asked' };
+    }
+    if (body.action === 'check') {
+      const checked = await revalidateCustomerCompletion(db, principal, jobId, evidence);
+      if (!checked) throw new DeskActionError(400, 'bad_request');
+      return { outcome: 'checked', failures: checked.failures };
+    }
+    if (!payments) throw new DeskActionError(503, 'payments_not_configured');
+    // Asked first, so a sum the job never received leaves no refund card holding the invoice.
+    await withBusiness(db, principal, (scope) => assertRefundable(scope, jobId, body.amountPence));
+    const raised = await raiseJobRefund(db, principal, jobId, body.amountPence, now, body.reason);
+    if (raised.assignee === 'founder' && !can(principal, 'business.manage'))
+      return { outcome: 'with_founder' };
+    const refunded = await resolveDeskException(
+      db,
+      principal,
+      raised.id,
+      'refunded',
+      now,
+      undefined,
+      null,
+      null,
+      undefined,
+      payments,
+      body.reason,
+    );
+    return { outcome: refunded.outcome === 'reassigned' ? 'with_founder' : 'refunded' };
+  } catch (error) {
+    const mapped = badRequest(error);
+    if (mapped) throw mapped;
+    throw error;
+  }
+}
+
+/**
  * Ben sends or closes a quote that was never sent. Sent: the version is approved and its link goes at
- * once. A link that does not go leaves the card open: to be tried again, or, once the gate will not
- * carry it, only to be closed.
+ * once. A link that does not go leaves the card open to be pressed again, until every keyed try a
+ * press can make has been used; then it can only be closed.
  */
 async function decideUnsentQuote(
   db: Database,
@@ -468,11 +589,12 @@ async function decideUnsentQuote(
     ...(delivery.compose ? { compose: delivery.compose } : {}),
     pageStart: instantPageStart,
   };
-  // The first try's key answers from the record, so a later press needs the next one.
+  // A used key answers from the record, refusals included, so a later press makes a fresh try: what
+  // refused the last one (an opt-out, a person holding the conversation) may have gone since.
   const outcome = approved.retry
-    ? await retryApprovedQuoteLink(db, principal, link)
+    ? (await sendQuoteLinkAgain(db, principal, link)).outcome
     : (await deliverQuoteNow(db, principal, link)).outcome;
-  if (outcome === 'refused' || outcome === 'exhausted') await noteUndeliverable(db, principal, input, now);
+  if (outcome === 'exhausted') await noteUndeliverable(db, principal, input, now);
   if (outcome !== 'sent') throw new DeskActionError(502, 'send_failed');
   await withBusiness(db, principal, (scope) =>
     resolveException(scope, { key, resolution: 'sent', by: partyActor(principal.partyId), at: now }),

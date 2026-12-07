@@ -25,6 +25,8 @@ import {
   FEED_POST_STATUSES,
   FEED_PASS_REASONS,
   FEED_REACTIONS,
+  DIARY_SLOTS,
+  SERVICE_OPTIONS,
 } from './vocabulary';
 import { FeedMaterialSearchView, FeedMineView, FeedPicksView } from './api-picks';
 
@@ -129,6 +131,8 @@ export const FeedPostView = z.object({
   media: z.array(FeedMedia),
   /** The job's parts, in the quote's order. Empty on a tip. */
   parts: z.array(FeedPartView),
+  /** The extras the customer added to the job (key collection, an arrival window): their own line, never a part to time. */
+  extras: z.array(z.object({ option: z.enum(SERVICE_OPTIONS), label: z.string() })).optional(),
   /** How many handymen have a time stored for every part. */
   timedBy: count,
   /** He did this job himself: it is revealed to him. */
@@ -234,21 +238,35 @@ export const FEED_ROUTES = {
     response: FeedPostView,
   },
   /**
-   * The price list searched by words (`?q=`), for a material to add to extra work on the day. Trade
-   * cost only, never a customer price.
+   * The price list searched by words (`?q=`), for a material to add to extra work. Trade cost only,
+   * never a customer price.
    */
   feedMaterialSearch: {
     path: '/v1/handyman/materials',
     query: ['q'],
-    anyOf: ['feed.take_part', 'jobs.report_progress'],
+    anyOf: ['feed.take_part', 'jobs.report_progress', 'approvals.decide'],
     response: FeedMaterialSearchView,
   },
-  /** He claims a paid job at Handy's price: the first eligible claim wins. */
+  /**
+   * He claims a paid job at Handy's price: the first eligible claim wins. A flexible job is claimed
+   * with the `day` he picks for it.
+   */
   feedClaim: {
     path: '/v1/feed/:postId/claim',
     method: 'POST',
     anyOf: ['feed.take_part'],
-    body: z.strictObject({}),
+    body: z.strictObject({ day: z.iso.date().optional() }),
+    response: FeedPostView,
+  },
+  /**
+   * He offers one of his free times that starts soon to a flexible job's customer, who is asked
+   * whether they want it. Nothing moves until they say yes.
+   */
+  feedOfferGap: {
+    path: '/v1/feed/:postId/gap',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: z.strictObject({ day: z.iso.date(), slot: z.enum(DIARY_SLOTS) }),
     response: FeedPostView,
   },
   /** He gives back a job he claimed. Inside 48 hours of it: a week without claiming. */

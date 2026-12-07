@@ -7,13 +7,16 @@ import { randomUUID } from 'node:crypto';
 import {
   DEFAULT_DEPOSIT_PERCENT,
   DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+  LANDLORD_AGREEMENT,
   partyActor,
   systemActor,
   type PaymentOption,
   type PricedLine,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
+import { completeCardPage, openCardPage, startPlan } from './landlord-plan';
+import { createFakePaymentProvider, type FakePaymentProvider } from './provider';
 import { issueInvoice, recordCustomerPayment, type IssuedInvoice } from './invoices';
 import { paymentTermsOf, type PaymentTerms } from './payment-terms';
 import { setMoneySetting, setVatRegistration } from './settings';
@@ -186,4 +189,43 @@ export async function addValidatedCompletion(scope: BusinessScope, jobId: string
     idempotencyKey: `test:completion:${id}`,
     jobId,
   });
+}
+
+/**
+ * A landlord who joined the plan and paid the first month on the fake provider's card page, the terms
+ * taken as approved.
+ */
+export async function joinedPlan(
+  db: Database,
+  context: { businessId: string },
+  input: {
+    landlordId: string;
+    propertyIds: readonly string[];
+    at: Date;
+    provider?: FakePaymentProvider;
+  },
+): Promise<{ planId: string; provider: FakePaymentProvider }> {
+  const provider = input.provider ?? createFakePaymentProvider({ now: () => input.at });
+  const { planId } = await withBusiness(db, context, (scope) =>
+    startPlan(scope, {
+      landlordId: input.landlordId,
+      agreementVersion: LANDLORD_AGREEMENT.version,
+      propertyIds: input.propertyIds,
+      by: TEST,
+      now: input.at,
+      agreement: { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-01-01' },
+    }),
+  );
+  const money = { db, context, provider };
+  const { url } = await openCardPage(money, {
+    planId,
+    successUrl: 'https://app.example.invalid/done',
+    cancelUrl: 'https://app.example.invalid/cancelled',
+    by: TEST,
+    now: input.at,
+  });
+  const page = url.slice(url.lastIndexOf('/') + 1);
+  provider.completeCardPage(page, input.at);
+  await completeCardPage(money, page, input.at);
+  return { planId, provider };
 }

@@ -63,6 +63,22 @@ describe('the job sheet', () => {
     expect(screen.queryByRole('region', { name: 'What has happened' })).not.toBeInTheDocument();
   });
 
+  // The approved plan for quotes to send themselves (December 2026): a job paid on an unsure scope is
+  // its handyman's to check against the photos.
+  it('asks the booked handyman to check the photos of a job sold before the work was certain', async () => {
+    open('contractor', { ...sheet(), checkFirst: true });
+    const check = await screen.findByRole('region', { name: 'Check the photos first' });
+    expect(check).toHaveTextContent('Look at the photos before you go.');
+    expect(check).toHaveTextContent('record the extra work on video');
+  });
+
+  it('does not send the handyman to photos a job sold before the work was certain does not have', async () => {
+    open('contractor', sheet({ checkFirst: true, photos: [] }));
+    const check = await screen.findByRole('region', { name: 'Check the work first' });
+    expect(check).toHaveTextContent('There are no photos, so check the work before you start.');
+    expect(check).not.toHaveTextContent('Look at the photos');
+  });
+
   it('shows a photo once it has an address to load from', async () => {
     const [first, second] = sheet().photos;
     open(
@@ -323,15 +339,6 @@ describe('the job sheet', () => {
           { step: 'complete', words: 'Test Handyman has finished the work.' },
           { jobId: JOB_ID },
         ),
-        ...answer(
-          'jobExtraWork',
-          {
-            extraWorkId: '00000000-0000-4000-8000-000000000880',
-            status: 'proposed',
-            lineKey: 'line_extra',
-          },
-          { jobId: JOB_ID },
-        ),
         ...answer('jobRunningLate', { told: 2, toMove: 1 }, { jobId: JOB_ID }),
       },
     });
@@ -370,15 +377,8 @@ describe('the job sheet', () => {
       ),
     ).toBeInTheDocument();
 
-    await userEvent.click(within(day).getByText('Found more work', { exact: true }));
+    await userEvent.click(within(day).getByText('Extra or changed work', { exact: true }));
     await userEvent.click(within(day).getByText('Add a receipt', { exact: true }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'What else is needed' }), 'An extra shelf');
-    await userEvent.click(screen.getByRole('button', { name: 'Send the extra work' }));
-    expect(calls.find((call) => call.path.endsWith('/extra-work'))?.body).toEqual({
-      title: 'An extra shelf',
-      category: 'general_fixing',
-      minutes: 30,
-    });
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: /paid|pounds|price/i })).toHaveAccessibleName(
       'What you paid for each, in pounds',

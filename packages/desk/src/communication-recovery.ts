@@ -1,7 +1,7 @@
 /** The existing desk's recovery card, enriched from erasable conversation records. */
 import { PREFERENCE_CONFIRMATIONS, type Actor, type HeldException } from '@handy-os/contracts';
 import { recordOffer } from './call-offer';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import {
   holdItem,
@@ -15,8 +15,10 @@ import {
 import { loadCaseFile, saveCaseFile, openCaseFilesOf } from './database-store';
 import { landPersonMessage } from './person-reply';
 import {
+  changesFrozenWith,
   CUSTOMER_WAITING_MS,
   INBOUND_EXHAUSTED_HOLD,
+  QUOTE_FROZEN,
   listOpenExceptions,
   raiseCommunicationRecovery,
   resolveException,
@@ -351,8 +353,14 @@ export async function readCommunicationRecovery(
       .flatMap(
         (run) => run.failures?.map((failure) => `${failure.role} (${failure.kind}): ${failure.error}`) ?? [],
       ) ?? [];
+  // What closing a frozen-quote card settles besides its own change, so the person reads it first.
+  const alsoAsked =
+    row.reason === QUOTE_FROZEN.reason && row.jobId && item && !item.proposal
+      ? (await changesFrozenWith(scope, row.jobId, item.id)).map((other) => other.asked)
+      : [];
   return {
     ...recovery,
+    ...(alsoAsked.length ? { alsoAsked } : {}),
     conversationId: conversation.id,
     customerPartyId: conversation.partyId,
     request:
@@ -379,7 +387,10 @@ export async function readCommunicationRecovery(
       ...new Set([
         ...(item?.failures ?? []),
         ...failures,
-        ...(recovery.failureCode ? [recovery.failureCode] : []),
+        // The stall watch's code is already said in words in `reason`.
+        ...(recovery.failureCode && recovery.failureKind !== 'customer_waiting'
+          ? [recovery.failureCode]
+          : []),
       ]),
     ],
     control: conversation.control,
@@ -387,6 +398,7 @@ export async function readCommunicationRecovery(
     closureProposed:
       item?.missing.kind === 'rule' && item.missing.name === missingFor('not_serviceable_proposed').name,
     sendProposed: item ? isSendProposal(item) : false,
+    ...(item && isSendProposal(item) ? { sendChannel: item.proposal.channel } : {}),
     // Assignment and reading this card establish neither notification nor human acknowledgement.
     notification: 'not_recorded',
     acknowledgement: 'not_recorded',
@@ -560,7 +572,7 @@ export async function resolveCommunicationRecovery(
     input.row.context.recovery?.sourceId === `which-job:${input.row.context.recovery?.turnId}`;
   if (attributedHold) {
     const [job] = await scope.tx
-      .select({ customerPartyId: schema.jobs.customerPartyId })
+      .select({ customerPartyId: jobContactPartyId })
       .from(schema.jobs)
       .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.row.jobId!)))
       .for('no key update');
@@ -791,7 +803,6 @@ export async function resolveCommunicationRecovery(
             at: input.at,
             turnId: input.sent.turnId,
             nowOffered: item.proposal.offer === 'now',
-            slots: [],
           });
           const party = partyOf(stored.file, stored.partyId);
           if (party) party.callOffered = true;

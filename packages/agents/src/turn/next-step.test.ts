@@ -59,6 +59,26 @@ describe('the next step', () => {
     expect(nextStep(tap(), 'scoped', config)).toEqual({ kind: 'ready' });
   });
 
+  // Review finding on tenant repairs: a price a landlord left unanswered must not stop their new
+  // enquiry being scoped.
+  it('leaves a landlord’s reply to the lead only while the price is chased and no other place is named', () => {
+    const repair = (chased: boolean) => ({
+      quoteRef: 'q1',
+      title: 'Rehang the back door',
+      home: '14 Elm Road, Beeston, NG9 2AB',
+      tenantIn: 'Tuesday 8 December, morning',
+      days: [{ day: '2026-12-08', slot: 'am' as const }],
+      chased,
+    });
+    expect(kind(tap())).not.toBeNull();
+    expect(kind(tap({ landlordRepairs: [repair(true)] }))).toBeNull();
+    expect(kind(tap({ landlordRepairs: [repair(true)], location: 'NG9 2AB' }))).toBeNull();
+    expect(kind(tap({ landlordRepairs: [repair(false)] }))).toBe(kind(tap()));
+    const elsewhere = tap({ landlordRepairs: [repair(true)], location: 'NG7 2QP' });
+    expect(kind(elsewhere)).toBe(kind(tap({ location: 'NG7 2QP' })));
+    expect(kind(elsewhere)).not.toBeNull();
+  });
+
   it('goes call, video, open question, gate, hidden detail, postcode, ready', () => {
     const replied = thread(
       ['customer', 'Can you fit a door and put up two curtain poles?'],
@@ -336,7 +356,9 @@ describe('the next step', () => {
     const ready = { isolation_valve: { value: true, confidence: 0.95, evidence: 1 } };
     const unsaid = tap({}, ready);
     expect(nextStep(unsaid, 'inbound', config)).toEqual({ kind: 'ask_postcode', invite: true });
-    expect(renderCase(unsaid, 'inbound', config)).toContain(POSTCODE_ASK_INVITING);
+    expect(renderCase(unsaid, 'inbound', config)).toContain(
+      'whether it is their own home or one they rent out',
+    );
 
     // Invited once already (a partial postcode came back): the second ask is plain.
     const invited = tap(
@@ -355,7 +377,7 @@ describe('the next step', () => {
     const said = tap({ whosePlaceSaid: true }, ready);
     expect(nextStep(said, 'inbound', config)).toEqual({ kind: 'ask_postcode', invite: false });
     const text = renderCase(said, 'inbound', config);
-    expect(text.split('\n\n')[0]).toContain(`"${POSTCODE_ASK}"`);
+    expect(text.split('\n\n')[0]).toContain('ask for the postcode of the job plainly and on its own');
     for (const words of [...(await delivered(said)), text]) {
       expect(words).not.toContain('rent out or manage');
       expect(words).not.toMatch(/own home/);
@@ -472,6 +494,32 @@ describe('the video ask', () => {
     const line = nextStepLine({ kind: 'ask_video', shots: videoShots(tv) });
     expect(line).toMatch(/whole wall/);
     expect(line).toMatch(/price it without a visit/);
+  });
+
+  // The journey map's S5: a text cannot carry a video to us, yet the desk asked texting customers
+  // for one. It asks them to email it to their own desk address instead.
+  it('asks a texting customer to email the video to their own desk address', async () => {
+    const desk = 'hello+k3f8q2rm@example.invalid';
+    const described = (channel: LeadCase['channel']) =>
+      tap({
+        channel,
+        deskEmail: desk,
+        thread: thread(
+          ['customer', 'Please replace my kitchen mixer tap'],
+          ['agent', 'Is there plenty of room under the sink?'],
+          ['customer', 'Yes plenty'],
+        ),
+      });
+    const shots = videoShots(described('sms'));
+    expect(nextStep(described('sms'), 'inbound', config)).toEqual({
+      kind: 'ask_video',
+      shots,
+      emailTo: desk,
+    });
+    expect(nextStep(described('whatsapp'), 'inbound', config)).toEqual({ kind: 'ask_video', shots });
+    const prompt = (await delivered(described('sms'))).join('\n');
+    expect(prompt).toContain(`desk email: ${desk}; a text cannot carry a photo or a video to us`);
+    expect(prompt).toContain(`emailed to ${desk} since a text cannot carry it to us`);
   });
 
   it('falls back to plain words for work with no shots named', () => {

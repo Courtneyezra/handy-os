@@ -75,6 +75,22 @@ export const PROCESSORS: readonly Processor[] = [
     agreement: 'Paid-tier Gemini API terms (no training on prompts or media); confirm before the trial',
   },
   {
+    id: 'google_maps',
+    name: 'Google Maps (Places API)',
+    purpose:
+      'Suggesting addresses while a customer searches for the job’s address on their quote page. Our server asks Google, so nothing of Google’s loads on the page; typing the address by hand sends Google nothing. Google’s privacy policy applies to what it receives: policies.google.com/privacy',
+    data: [
+      'what a customer types into the address search',
+      'which suggested address they pick',
+      'the approximate area of the job, so that nearby addresses come first',
+    ],
+    location: 'United States and global; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement:
+      'Google Maps Platform terms (section 4.4) and its Controller-Controller Data Protection Terms: Google is a controller of what it receives, not our processor, may keep and use search terms to improve its services, and is not barred from training on them. The founder accepted these terms on 6 Dec 2026, and production has had GOOGLE_MAPS_API_KEY since then. The terms also say we give Google no UK end user’s personal data: whether a typed address with no name is personal data is still for an adviser to confirm',
+  },
+  {
     id: 'openrouter',
     name: 'OpenRouter',
     purpose: 'Model gateway for every model call: the desk and quote agents, and photo and video description',

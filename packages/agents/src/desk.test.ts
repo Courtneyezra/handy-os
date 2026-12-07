@@ -6,6 +6,7 @@ import { boundedScope } from './testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EMERGENCY_UNBRIDGED_LINE,
+  CALL_IN_CHAT_LINE,
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
   OPT_OUT_HOLD,
@@ -20,7 +21,6 @@ import {
   recordOffer,
   startFromPerson,
   type CallOfferDeps,
-  type CallSlot,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, DRAMA_SECOND_PHONE } from '@handy-os/desk/testing';
 import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
@@ -825,32 +825,11 @@ describe('a subject for a lane that is not built yet', () => {
 
 // ---------------------------------------------------------------- the call offer
 
-const SLOTS: CallSlot[] = [
-  {
-    startsAt: '2026-10-07T09:00:00.000Z',
-    endsAt: '2026-10-07T10:00:00.000Z',
-    label: 'Wednesday 7 October, 10:00am',
-  },
-  {
-    startsAt: '2026-10-07T10:00:00.000Z',
-    endsAt: '2026-10-07T10:30:00.000Z',
-    label: 'Wednesday 7 October, 11:00am',
-  },
-];
-
-function callFirst(
-  overrides: Partial<CallOfferActs> = {},
-): CallOfferDeps & { acts: CallOfferActs; booked: CallSlot[] } {
-  const booked: CallSlot[] = [];
+function callFirst(overrides: Partial<CallOfferActs> = {}): CallOfferDeps & { acts: CallOfferActs } {
   return {
-    booked,
     enabled: async () => null,
-    times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+    times: { nowCanRing: async () => true },
     acts: {
-      bookSlot: async (_file, slot) => {
-        booked.push(slot);
-        return { ok: true, exceptionId: 'booked-callback' };
-      },
       ringNow: async () => ({ ok: false, detail: 'no bridge in the stub' }),
       ...overrides,
     },
@@ -1072,112 +1051,37 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       {
         callOffer: {
           ...callFirst({ ringNow }),
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+          times: { nowCanRing: async () => true },
         },
       },
       { 'Any discount? Can you ring me?': 'now' },
     );
     const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips' });
-    recordOffer(first.file, { at: NOW, turnId: null, nowOffered: true, slots: [] });
+    recordOffer(first.file, { at: NOW, turnId: null, nowOffered: true });
     door.store.put(first.file);
     const result = await door.message({ from: DRAMA_PHONE, text: 'Any discount? Can you ring me?' });
     expect(ringNow).toHaveBeenCalledTimes(1);
     expect(result.received.join(' ')).not.toBe(DEFAULT_FIXED_LINES.discount);
   });
 
-  // The founder's instruction of 23 Nov 2026: a time the desk cannot book is answered with the
-  // nearest free times, and is Ben's only when his diary has none to offer.
+  // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026): no call time is booked.
   it.each(['2', 'the second one', 'tomorrow at 2pm', 'Wednesday at 2pm'])(
-    'offers the nearest free times for call time %s, with no card for a person, and books the one picked',
+    'carries on in the chat on call time %s, booking nothing, with no card for a person',
     async (text) => {
-      const offer = callFirst();
-      const door = offerDoor(
-        { callOffer: offer, now: () => NOW },
-        { [text]: atTime(text), '11am': atTime('11am') },
-      );
+      const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'must-not-ring' }));
+      const door = offerDoor({ callOffer: callFirst({ ringNow }), now: () => NOW }, { [text]: atTime(text) });
       await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
       await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
       const third = await door.message({ from: DRAMA_PHONE, text });
-      expect(offer.booked).toEqual([]);
+      expect(ringNow).not.toHaveBeenCalled();
+      expect(third.received).toContain(CALL_IN_CHAT_LINE);
+      expect(third.file.callOffer).toMatchObject({ state: 'declined', takenAs: null });
       expect(third.file.held.some((item) => item.exception === 'callback')).toBe(false);
-      // The apology goes only where their words held a clock time ("the second one" holds none).
-      expect(third.received.join(' ')).toContain(
-        `${text === 'the second one' ? '' : "Sorry, we can't ring you then. "}We could ring you on Wednesday 7 October about 10am or 11am. Which suits?`,
-      );
-      expect(third.received.join(' ')).not.toContain(DEFAULT_FIXED_LINES.callback_to_ben);
-      expect(third.file.callOffer).toMatchObject({ state: 'offered', slotMenuShown: true, slots: SLOTS });
-      const fourth = await door.message({ from: DRAMA_PHONE, text: '11am' });
-      expect(offer.booked).toEqual([SLOTS[1]]);
-      expect(fourth.received.join(' ')).toMatch(/we'll ring you on Wednesday 7 October about 11am/);
+      expect(third.file.requests!.filter((request) => request.turnId === third.turn.id)).toEqual([
+        expect.objectContaining({ intent: 'quote_request', outcome: 'unresolved', evidenceId: null }),
+      ]);
     },
   );
-
-  it('books a stated time the offer never held when the diary has it free', async () => {
-    const offer = callFirst();
-    const door = offerDoor(
-      {
-        now: () => NOW,
-        callOffer: {
-          ...offer,
-          times: {
-            nowCanRing: async () => false,
-            nextSlots: async (_at, requested) => ({ ok: true, slots: requested ? SLOTS : [SLOTS[0]!] }),
-          },
-        },
-      },
-      { 'Wednesday at 11am please': atTime('Wednesday at 11am') },
-    );
-    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
-    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
-    const third = await door.message({ from: DRAMA_PHONE, text: 'Wednesday at 11am please' });
-    expect(offer.booked).toEqual([SLOTS[1]]);
-    expect(third.file.held.some((item) => item.exception === 'callback')).toBe(false);
-    expect(third.received.join(' ')).toMatch(/we'll ring you on Wednesday 7 October about 11am/);
-  });
-
-  it('holds a requested call time for Ben only when the diary has no time to offer', async () => {
-    const offer = callFirst();
-    const door = offerDoor(
-      {
-        now: () => NOW,
-        callOffer: {
-          ...offer,
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-        },
-      },
-      { 'At 9pm please': atTime('At 9pm') },
-    );
-    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
-    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
-    const third = await door.message({ from: DRAMA_PHONE, text: 'At 9pm please' });
-    expect(offer.booked).toEqual([]);
-    expect(
-      third.file.held.some(
-        (item) => item.exception === 'callback' && /no free call time could be offered/.test(item.reason),
-      ),
-    ).toBe(true);
-    expect(third.received.join(' ')).toContain(DEFAULT_FIXED_LINES.callback_to_ben);
-    expect(third.file.callOffer?.state).toBe('declined');
-  });
-
-  it('hands a named time to a person when booking loses availability', async () => {
-    const bookSlot = vi.fn(async () => ({
-      ok: false as const,
-      reason: 'taken' as const,
-      message: 'slot taken',
-    }));
-    const door = offerDoor(
-      { callOffer: callFirst({ bookSlot }) },
-      { 'Wednesday at 11am': atTime('Wednesday at 11am') },
-    );
-    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
-    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
-    const third = await door.message({ from: DRAMA_PHONE, text: 'Wednesday at 11am' });
-    expect(bookSlot).toHaveBeenCalledOnce();
-    expect(third.file.held.some((item) => item.exception === 'callback')).toBe(true);
-    expect(third.file.callOffer?.takenAs).toBeNull();
-    expect(third.received.join(' ')).not.toMatch(/When would suit/);
-  });
 
   it('asks for basic where before offering the call', async () => {
     const door = offerDoor();
@@ -1193,8 +1097,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
     expect(second.result.delivered).toBe(true);
     expect(second.received.join('\n')).toMatch(/Fancy a quick call\?/);
-    expect(second.received.join('\n')).not.toMatch(/Wednesday 7 October/);
-    expect(second.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false });
+    expect(second.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
     expect(second.file.callOffer!.offeredTurnId).toBe(second.result.landedTurnId);
     // The offer is this turn's one question: the postcode is not asked beside it.
     expect(second.file.ledger.find((l) => l.subject === 'postcode')?.askedAt ?? null).toBeNull();
@@ -1252,24 +1155,17 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     ['Yes please. It began an hour ago.', 'now', 'ring'],
     ['Give me a buzz. Found the stopcock', 'now', 'ring'],
     ['Yes ring me, I switched it off before messaging', 'now', 'ring'],
-    ['Yes please. Tomorrow would be better', atTime('Tomorrow'), 'book'],
-    ['Yes please. At 3pm if possible.', atTime('At 3pm'), 'near'],
-    ["Yes please. In five minutes since I'm at work.", { answer: 'later', time: 'In five minutes' }, 'ask'],
-    ['Yes ring me after I finish dinner', { answer: 'later', time: 'after I finish dinner' }, 'ask'],
-    ["Yes please, it's not a good time", 'later', 'ask'],
+    ['Yes please. Tomorrow would be better', atTime('Tomorrow'), 'chat'],
+    ['Yes please. At 3pm if possible.', atTime('At 3pm'), 'chat'],
+    ["Yes please. In five minutes since I'm at work.", { answer: 'later', time: 'In five minutes' }, 'chat'],
+    ['Yes ring me after I finish dinner', { answer: 'later', time: 'after I finish dinner' }, 'chat'],
+    ["Yes please, it's not a good time", 'later', 'chat'],
     ['The leak is around the base', 'not_an_answer', 'scope'],
     ['This is a mixer tap', 'not_an_answer', 'scope'],
   ] as const)('acts on the reading of a reply to an ordinary offer: %s', async (text, reading, outcome) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'timing-bridge' }));
-    const offer = callFirst({ ringNow });
     const door = offerDoor(
-      {
-        now: () => NOW,
-        callOffer: {
-          ...offer,
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
-        },
-      },
+      { now: () => NOW, callOffer: callFirst({ ringNow }) },
       reading ? { [text]: reading } : {},
     );
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
@@ -1279,17 +1175,47 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const said = answer.received.join(' ');
     const callback = answer.file.held.some((item) => item.exception === 'callback');
     expect(ringNow).toHaveBeenCalledTimes(outcome === 'ring' ? 1 : 0);
-    expect(offer.booked).toHaveLength(outcome === 'book' ? 1 : 0);
-    // A time that cannot be booked is answered with the nearest free ones, never handed to a person.
+    // A call put off books nothing and is nobody's card: the chat carries on (the captain, 5 Dec 2026).
     expect(callback).toBe(false);
     expect(said.includes(DEFAULT_FIXED_LINES.callback_to_ben)).toBe(false);
-    expect(/We could ring you on Wednesday 7 October about 10am or 11am/.test(said)).toBe(outcome === 'near');
-    expect(/When would suit you for a (?:quick )?call/.test(said)).toBe(outcome === 'ask');
+    expect(said.includes(CALL_IN_CHAT_LINE)).toBe(outcome === 'chat');
+    // Only a customer's own no marks the offer refused; asking for a call later does not (the ring list reads it).
+    expect(answer.file.callOffer?.refused).toBeUndefined();
     // Job information goes on to scoping: the legacy lane leaves the offer standing and scopes the turn.
     if (outcome === 'scope') {
       expect(answer.file.callOffer?.state).toBe('offered');
       expect(said).toMatch(/Is the replacement supplied\?|Thanks for that/);
     }
+  });
+
+  it('marks the offer refused when the customer says no to the call, and not when they carry on', async () => {
+    const door = offerDoor({ now: () => NOW, callOffer: callFirst({}) }, { 'No thanks': 'declined' });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const said = await door.message({ from: DRAMA_PHONE, text: 'No thanks' });
+    expect(said.file.callOffer).toMatchObject({ state: 'declined', refused: true });
+    const carried = offerDoor(
+      { now: () => NOW, callOffer: callFirst({}) },
+      { "Yes please, it's not a good time": 'later' },
+    );
+    await carried.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await carried.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const left = await carried.message({ from: DRAMA_PHONE, text: "Yes please, it's not a good time" });
+    expect(left.file.callOffer?.state).toBe('declined');
+    expect(left.file.callOffer?.refused).toBeUndefined();
+  });
+
+  it('clears the refusal when a customer who said no later asks for a call', async () => {
+    const door = offerDoor(
+      { now: () => NOW, callOffer: callFirst({}) },
+      { 'No thanks': 'declined', 'Could you ring me tomorrow?': atTime('tomorrow') },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const said = await door.message({ from: DRAMA_PHONE, text: 'No thanks' });
+    expect(said.file.callOffer?.refused).toBe(true);
+    const asked = await door.message({ from: DRAMA_PHONE, text: 'Could you ring me tomorrow?' });
+    expect(asked.file.callOffer?.refused).toBeUndefined();
   });
 
   it('offers a gas emergency the call and waits for consent on the legacy lane', async () => {
@@ -1330,6 +1256,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       expect(offered.file.callOffer?.state).toBe('offered');
       const next = await door.message({ from: DRAMA_PHONE, text: request });
       expect(next.file.callOffer?.state).toBe('declined');
+      // A price request in place of an answer is carrying on in text, not a no.
+      expect(next.file.callOffer?.refused).toBeUndefined();
       expect(next.received.join(' ')).not.toMatch(/give you a call|ring you/i);
     },
   );
@@ -1343,7 +1271,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
           return { ok: true, bridgeId: 'bridge' };
         },
       }),
-      times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true as const, slots: SLOTS }) },
+      times: { nowCanRing: async () => true },
     };
     const door = offerDoor({ callOffer: offer });
     await door.message({ from: DRAMA_PHONE, text: 'Just need a price for my dripping kitchen tap.' });
@@ -1436,7 +1364,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     ).toBe(true);
   });
 
-  it('holds an emergency after a standing offer when Ben cannot be bridged', async () => {
+  // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026).
+  it('carries on in the chat, with no callback card, after a standing offer when Ben cannot be bridged', async () => {
     const door = offerDoor();
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     const second = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
@@ -1455,12 +1384,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(offer.state).toBe('offered');
     expect(third.received.join(' ')).toMatch(/stopcock/);
     const accepted = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
-    expect(
-      accepted.file.held.some((item) =>
-        item.reason.startsWith('emergency: Ben could not be bridged immediately'),
-      ),
-    ).toBe(true);
-    expect(accepted.received.join(' ')).toContain("We'll pick this up as soon as we can");
+    expect(accepted.received).toContain(EMERGENCY_UNBRIDGED_LINE);
+    expect(accepted.file.held.map((item) => item.id)).toEqual(third.file.held.map((item) => item.id));
   });
 
   it('waits while the customer is still listing what they want done', async () => {
@@ -1497,89 +1422,39 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(second.file.callOffer ?? null).toBeNull();
   });
 
-  it.each(['Now please', 'Wednesday at 11am please'])(
-    'attributes the call receipt to its offered source for %s',
-    async (answer) => {
-      const door = offerDoor({
-        now: () => NOW,
-        callOffer: {
-          ...callFirst({ ringNow: async () => ({ ok: true, bridgeId: 'bridge' }) }),
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
-        },
-        models: {
-          router: callRepliesRead(
-            {
-              'Could you call me?': 'now',
-              'Now please': 'now',
-              'Wednesday at 11am please': atTime('Wednesday at 11am'),
-            },
-            ({ n }) =>
-              routerReading(
-                n === 1
-                  ? {
-                      intent: 'quote_request',
-                      exception: 'callback',
-                      asks: [{ intent: 'asking_for_call', words: 'Could you call me?' }],
-                    }
-                  : { turnKind: 'answer' },
-              ),
+  it('attributes the call receipt to its offered source', async () => {
+    const door = offerDoor({
+      now: () => NOW,
+      callOffer: {
+        ...callFirst({ ringNow: async () => ({ ok: true, bridgeId: 'bridge' }) }),
+        times: { nowCanRing: async () => true },
+      },
+      models: {
+        router: callRepliesRead({ 'Could you call me?': 'now', 'Now please': 'now' }, ({ n }) =>
+          routerReading(
+            n === 1
+              ? {
+                  intent: 'quote_request',
+                  exception: 'callback',
+                  asks: [{ intent: 'asking_for_call', words: 'Could you call me?' }],
+                }
+              : { turnKind: 'answer' },
           ),
-        },
-      });
-      const first = await door.message({ from: DRAMA_PHONE, text: 'Could you call me?' });
-      const origin = first.file.requests!.find((request) => request.intent === 'asking_for_call')!;
-      expect(origin.outcome).not.toBe('action');
-      const next = await door.message({ from: DRAMA_PHONE, text: answer });
-      expect(origin).toMatchObject({
-        outcome: 'action',
-        evidenceId: answer === 'Now please' ? 'bridge' : 'booked-callback',
-      });
-      expect(
-        next.file
-          .requests!.filter(
-            (request) => request.turnId === next.turn.id && request.intent !== 'asking_for_call',
-          )
-          .every((request) => request.outcome !== 'action'),
-      ).toBe(true);
-    },
-  );
-
-  it('books the slot a customer picks, and says so in the fixed line', async () => {
-    const offer = callFirst();
-    const door = offerDoor(
-      { callOffer: offer, now: () => NOW },
-      { 'Wednesday at 11am please': atTime('Wednesday at 11am') },
-    );
-    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
-    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
-    const third = await door.message({ from: DRAMA_PHONE, text: 'Wednesday at 11am please' });
-
-    expect(offer.booked).toEqual([SLOTS[1]]);
-    expect(third.file.callOffer).toMatchObject({
-      state: 'taken',
-      takenAs: 'slot',
-      slotStartsAt: SLOTS[1]!.startsAt,
+        ),
+      },
     });
-    expect(third.received.join('\n')).toMatch(/we'll ring you on Wednesday 7 October about 11am/);
-    expect(third.file.requests!.filter((request) => request.turnId === third.turn.id)).toEqual([
-      expect.objectContaining({ intent: 'quote_request', outcome: 'unresolved', evidenceId: null }),
-    ]);
-  });
-
-  it('offers the nearest free times for a time with no day named, without booking a hidden slot', async () => {
-    const offer = callFirst();
-    const door = offerDoor({ callOffer: offer, now: () => NOW }, { '11am please': atTime('11am') });
-    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
-    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
-    const reply = await door.message({ from: DRAMA_PHONE, text: '11am please' });
-
-    // Today's 11am has gone, and tomorrow's was never named: it is offered, not booked on a guess.
-    expect(offer.booked).toEqual([]);
-    expect(reply.file.callOffer).toMatchObject({ state: 'offered', takenAs: null, slotMenuShown: true });
-    expect(reply.file.held.some((item) => item.exception === 'callback')).toBe(false);
-    expect(reply.received.join('\n')).toContain(
-      'We could ring you on Wednesday 7 October about 10am or 11am. Which suits?',
-    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Could you call me?' });
+    const origin = first.file.requests!.find((request) => request.intent === 'asking_for_call')!;
+    expect(origin.outcome).not.toBe('action');
+    const next = await door.message({ from: DRAMA_PHONE, text: 'Now please' });
+    expect(origin).toMatchObject({ outcome: 'action', evidenceId: 'bridge' });
+    expect(
+      next.file
+        .requests!.filter(
+          (request) => request.turnId === next.turn.id && request.intent !== 'asking_for_call',
+        )
+        .every((request) => request.outcome !== 'action'),
+    ).toBe(true);
   });
 
   it('is made at ready while the quote request waits for the Quoting lane, once the job is described (ruling 258)', async () => {
@@ -1632,67 +1507,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(second.received.join(' ')).not.toMatch(/quick call/i);
   });
 
-  it('tells them the slot is booked even when a message of theirs lands while the reply is being written', async () => {
-    const offer = callFirst();
-    const door = offerDoor({ callOffer: offer }, { '11am please': atTime('11am') });
-    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
-    const { file } = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
-    const pick = appendTurn(
-      file,
-      {
-        at: tick().toISOString(),
-        channel: 'whatsapp',
-        direction: 'inbound',
-        partyId: file.parties[0]!.personId,
-        kind: 'text',
-        body: '11am please',
-        media: [],
-        runId: null,
-        approver: null,
-      },
-      {},
-    );
-    if (!pick.ok) throw new Error(pick.reason);
-    const result = await door.desk.handleTurn(file, pick.value, {
-      lateArrivals: () => [{ ...pick.value, id: 'turn_late', body: 'thanks' }],
-    });
-
-    expect(offer.booked).toEqual([SLOTS[1]]);
-    expect(result.joined).toEqual(['turn_late']);
-    expect(result.delivered).toBe(true);
-    expect(door.gate.sent.at(-1)!.body).toMatch(/we'll ring you on Wednesday 7 October about 11am/);
-  });
-
-  it('holds the booked slot for a person to tell them when nothing can carry it', async () => {
-    const offer = callFirst();
-    const door = offerDoor({ callOffer: offer }, { '11am please': atTime('11am') });
-    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
-    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
-    door.gate.refuseWith = 'person_in_control';
-    const third = await door.message({ from: DRAMA_PHONE, text: '11am please' });
-
-    expect(offer.booked).toEqual([SLOTS[1]]);
-    expect(third.result.delivered).toBe(false);
-    expect(third.file.held.some((i) => /tell them: .*11am/.test(i.reason))).toBe(true);
-  });
-
-  it('records the reply that went, its offer and the times it showed, when the redelivered attempt reads the turn differently', async () => {
-    const later: CallSlot[] = [
-      {
-        startsAt: '2026-10-08T09:00:00.000Z',
-        endsAt: '2026-10-08T10:00:00.000Z',
-        label: 'Thursday 8 October, 10:00am',
-      },
-    ];
-    let reads = 0;
+  it('records the reply that went and its offer, when the redelivered attempt reads the turn differently', async () => {
     const door = offerDoor({
-      callOffer: {
-        ...callFirst(),
-        times: {
-          nowCanRing: async () => false,
-          nextSlots: async () => ({ ok: true as const, slots: reads++ ? later : SLOTS }),
-        },
-      },
       models: {
         // The redelivered attempt reads the turn as a further job, so it would make no offer of its own.
         router: ({ n }) =>
@@ -1741,8 +1557,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(unsaved.callOffer).toMatchObject({
       state: 'offered',
       offeredTurnId: first.landedTurnId,
-      nowOffered: false,
-      slots: SLOTS,
+      nowOffered: true,
     });
     const asks = (f: typeof file) => f.ledger.map((l) => [l.subject, l.askCount]);
     expect(asks(unsaved)).toEqual(asks(file));
@@ -1820,7 +1635,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
   });
 
-  it('sends gas safety advice separately from offering the nearest free callback times', async () => {
+  it('sends gas safety advice beside the answer to a call asked for later, which books nothing', async () => {
     const door = offerDoor(
       {
         now: () => NOW,
@@ -1843,9 +1658,9 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     });
 
     expect(third.received.join(' ')).toContain(SAFETY_LINES.gas);
-    expect(third.file.callOffer?.state).toBe('offered');
+    expect(third.file.callOffer?.state).toBe('declined');
     expect(third.received.join(' ')).not.toContain(DEFAULT_FIXED_LINES.callback_to_ben);
-    expect(third.received.join(' ')).toMatch(/We could ring you on Wednesday 7 October about 10am or 11am/);
+    expect(third.received).toContain(CALL_IN_CHAT_LINE);
     // The emergency is on Ben's desk as an emergency; the call time itself is held for nobody.
     expect(third.file.held.map((i) => i.reason)).toEqual(["emergency (gas): on Ben's desk at once"]);
   });
@@ -1954,19 +1769,21 @@ describe('a customer asks whether the desk is a real person', () => {
     },
   );
 
-  it('offers a call without times when no call can ring now', async () => {
-    const door = tapDoor(['Yes I am a person.'], { callOffer: callFirst() });
+  it('offers no call when none can ring now', async () => {
+    const door = tapDoor(['Yes I am a person.'], {
+      callOffer: { ...callFirst(), times: { nowCanRing: async () => false } },
+    });
     const { file, result, received } = await door.message({ from: DRAMA_PHONE, text: 'Is this a bot?' });
-    expect(received.join(' ')).toBe('Want a quick call with Ben?');
+    expect(received).toEqual([]);
     expect(result.calls.map((call) => call.role)).toEqual(['router']);
     expect(file.held.some((item) => item.exception === 'callback')).toBe(true);
-    expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: false, slots: SLOTS });
+    expect(file.callOffer ?? null).toBeNull();
   });
 
   it('offers now where a call can ring', async () => {
     const offer = {
       ...callFirst(),
-      times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true as const, slots: SLOTS }) },
+      times: { nowCanRing: async () => true },
     };
     const door = tapDoor(['Yes I am a person.'], { callOffer: offer });
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Are you a real person?' });
@@ -2002,7 +1819,7 @@ describe('a customer asks whether the desk is a real person', () => {
     await offered.message({ from: DRAMA_PHONE, text: 'Is this a bot?' });
     const again = await offered.message({ from: DRAMA_PHONE, text: 'Are you a real person?' });
     expect(again.received).toEqual([]);
-    expect(again.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false });
+    expect(again.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
     expect(again.file.callOffer!.history.map((h) => h.event)).toEqual(['offered']);
   });
 });

@@ -1,11 +1,12 @@
 /**
- * A notice to a handyman: an offer, a quote ready for him, a change to a job he holds, a
- * customer booking and paying for one, or a customer's message waiting for him in the app (her
- * words and her number stay in the app: the notice says only that there is one).
+ * A notice to a handyman: an offer, a change to a job he holds, a customer booking and paying for
+ * one, what became of an earlier time he offered a customer, or a customer's message waiting for him
+ * in the app (her words and her number stay in the app: the notice says only that there is one).
  *
- * `open_days` is the one notice about a job that is not his yet: it fits him, he has opened no
- * working days, and the offer is held unsent until he does. It links to his working days, not the
- * job, and is sent only while that hold stands.
+ * Two kinds of notice may be about a job that is not his. `open_days`: it fits him, he has opened no
+ * working days, and the offer is held unsent until he does; it links to his working days, not the
+ * job, and is sent only while that hold stands. `gap_kept` and `gap_unsent`: he offered its customer
+ * an earlier time and it was not taken; they go while that offer is on record, and link to the Feed.
  *
  * It leaves through the one outbound gate. Channel and approved-template configuration are owned
  * by docs/deploy.md. The words are a lead, the job's title, the area, and a link into his app. Never
@@ -15,10 +16,10 @@
  * The public origin is the setting `app.public_origin` (an https origin, no path). Without it the
  * link is the path alone.
  */
-import { systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
+import { HANDYMAN_NOTICE_REFUSAL, systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { hasPendingQuoteInput, raiseMessageUnsent } from '@handy-os/desk';
+import { raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
 export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
@@ -29,10 +30,13 @@ const ORIGIN = /^https:\/\/[^\s/]+$/;
 const FULL_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i;
 const PRICE = /£|\bprice\b/i;
 
+/** Notices that asked a handyman to price a quote. He prices none now: one still queued is never sent. */
+const RETIRED = ['quote_to_approve', 'quote_waiting'] as const satisfies readonly HandymanNotifyKind[];
+type RetiredKind = (typeof RETIRED)[number];
+
 const LEADS = {
   // The business's offer clock (`matching.offer_timeout_minutes`, thirty by default) replaces the 30.
   offer: 'A job has been offered to you. Please answer within 30 minutes.',
-  quote_to_approve: 'A quote is ready for you to approve.',
   job_change: 'A job of yours has changed.',
   date_change: 'Your customer has changed the date.',
   booked: 'A customer has booked your job.',
@@ -41,9 +45,11 @@ const LEADS = {
   // She did not reach him (he did not take it, or was on another call): the call back is his.
   customer_rang: 'Your customer rang and could not reach you. Ring them back from the app.',
   open_days: 'A job is waiting for you. Open your working days to see it.',
+  gap_booked: 'Your customer took the earlier time.',
+  gap_kept: 'Your customer has not taken the earlier time you offered. Nothing has changed.',
+  gap_unsent: 'We could not ask your customer about the earlier time you offered. Nothing has changed.',
   // The handyman-first nudges (the founder's decision of 18 Nov 2026): the problem is his for two working hours before Ben has it.
   message_waiting: 'Your customer is still waiting for your reply. Read and reply in the app.',
-  quote_waiting: 'Your customer is still waiting for your quote. Please review it in the app.',
   review_waiting: 'A job you accepted is still waiting for you to review its quote in the app.',
   // The failures replace this with what is missing (`completionWords`).
   completion_returned: 'Your job could not be signed off yet. See what is missing in the app.',
@@ -57,7 +63,12 @@ const LEADS = {
   // words are on the job's thread in the app, never in this notice.
   complaint:
     "Your customer is not happy with the work on this job. We've told them you'll be in touch. Read what they said and reply in the app.",
-} as const satisfies Record<HandymanNotifyKind | 'offer', string>;
+} as const satisfies Record<Exclude<HandymanNotifyKind, RetiredKind> | 'offer', string>;
+
+// Passed on from the completion check: she wrote on her job page, so her words are on the job and not
+// its thread, and nothing has told her he will be in touch.
+const COMPLETION_COMPLAINT =
+  'Your customer is not happy with the work on this job. Putting it right is free to them. Read what they said on the job in the app.';
 
 /** Each completion failure he can put right, as he would read it. */
 const COMPLETION_WORDS: Record<string, string> = {
@@ -95,6 +106,10 @@ const MESSAGE_PAGES: ReadonlySet<HandymanNoticeKind> = new Set([
 
 /** His working days screen. */
 const DAYS_PAGE = '/days';
+const FEED_PAGE = '/feed';
+
+/** The notices of an earlier time not taken, which reach a handyman who asked about a job they do not hold. */
+const GAP_UNTAKEN: ReadonlySet<HandymanNoticeKind> = new Set(['gap_kept', 'gap_unsent']);
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
@@ -105,7 +120,7 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
 const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as const;
 
 /** A booked day as he reads it: "Wednesday 14 October". The day is a date, not a moment, so no zone moves it. */
-const dayWords = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
+export const dayWords = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
 
 /** A booking as words: "Wednesday 14 October, full day", or its first and last day when it takes several. */
 export function bookingWords(days: readonly string[], slot: keyof typeof SLOT_WORDS): string {
@@ -144,12 +159,13 @@ export function answerWords(minutes: number): string {
 }
 
 export interface HandymanNotice {
-  quoteVersionId?: string;
   jobId: string;
   contractorPartyId: string;
-  kind: HandymanNoticeKind;
+  kind: HandymanNoticeKind | RetiredKind;
   /** For an offer: the business's offer timeout in working minutes. Thirty when not given. */
   answerWithinMinutes?: number;
+  /** A `complaint` passed on from the completion check. */
+  about?: 'completion' | 'check_photos';
   /** The same for the same notice however often it is retried. */
   idempotencyKey: string;
 }
@@ -161,7 +177,7 @@ export function isSafeHandymanNotice(text: string): boolean {
 
 export type NoticeResult =
   | SendResult
-  | { outcome: 'skipped'; reason: 'no_job' | 'unsafe_notice' | 'providers_unconfigured' | 'obsolete_quote' };
+  | { outcome: 'skipped'; reason: 'no_job' | 'unsafe_notice' | 'providers_unconfigured' | 'retired' };
 
 /** Visible assistance for Ben; no new wire path or automatic customer/handyman chase. */
 export const holdHandymanNotice = (
@@ -175,7 +191,7 @@ export const holdHandymanNotice = (
     raiseMessageUnsent(scope, {
       jobId: notice.jobId,
       key: notice.idempotencyKey,
-      refusal: `handyman_notice_${reason}`,
+      refusal: `${HANDYMAN_NOTICE_REFUSAL}${reason}`,
       by: systemActor('handyman_notice'),
       ...(now ? { at: now() } : {}),
     }),
@@ -257,6 +273,42 @@ export async function appLink(scope: BusinessScope, path: string): Promise<strin
   return `${(await originOf(scope)) ?? ''}${path}`;
 }
 
+/** Whether the notice's handyman leads its job. */
+async function leads(
+  scope: BusinessScope,
+  notice: Pick<HandymanNotice, 'jobId' | 'contractorPartyId'>,
+): Promise<boolean> {
+  const [lead] = await scope.tx
+    .select({ id: schema.assignments.id })
+    .from(schema.assignments)
+    .where(
+      and(
+        eq(schema.assignments.businessId, scope.businessId),
+        eq(schema.assignments.jobId, notice.jobId),
+        eq(schema.assignments.contractorPartyId, notice.contractorPartyId),
+        eq(schema.assignments.role, 'lead'),
+        isNull(schema.assignments.releasedAt),
+      ),
+    );
+  return Boolean(lead);
+}
+
+async function hasCustomerMedia(scope: BusinessScope, jobId: string) {
+  const { documents } = schema;
+  const [found] = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        inArray(documents.kind, ['customer_photo', 'customer_video']),
+      ),
+    )
+    .limit(1);
+  return found !== undefined;
+}
+
 /**
  * Tell the handyman. The read happens first; the send is the gate's own transaction, so this is
  * never nested inside a caller's `withBusiness`. A refusal or a missing job does not throw.
@@ -267,9 +319,12 @@ export async function notifyHandyman(
   notice: HandymanNotice,
   deps: Omit<GateDeps, 'providers'> & { providers: GateDeps['providers'] | null },
 ): Promise<NoticeResult> {
+  const { kind } = notice;
+  if (RETIRED.some((retired) => retired === kind)) return { outcome: 'skipped', reason: 'retired' };
   const prepared = await withBusiness(db, context, async (scope) => {
     const facts = await factsOf(scope, notice.jobId);
     if (!facts) return { skip: 'no_job' as const };
+    let unled = false;
     if (notice.kind === 'open_days') {
       // Only while the job is still held for his days: once it is sent or has moved on, say nothing.
       const [held] = await scope.tx
@@ -285,30 +340,36 @@ export async function notifyHandyman(
           ),
         );
       if (!held) return { skip: 'no_job' as const };
-    } else if (notice.kind !== 'offer') {
-      const [lead] = await scope.tx
-        .select({ id: schema.assignments.id })
-        .from(schema.assignments)
+    } else if (GAP_UNTAKEN.has(notice.kind as HandymanNoticeKind)) {
+      // They may not hold the job: what makes it theirs to hear of is that they asked.
+      const [asked] = await scope.tx
+        .select({ id: schema.gapOffers.id })
+        .from(schema.gapOffers)
         .where(
           and(
-            eq(schema.assignments.businessId, scope.businessId),
-            eq(schema.assignments.jobId, notice.jobId),
-            eq(schema.assignments.contractorPartyId, notice.contractorPartyId),
-            eq(schema.assignments.role, 'lead'),
-            isNull(schema.assignments.releasedAt),
+            eq(schema.gapOffers.businessId, scope.businessId),
+            eq(schema.gapOffers.jobId, notice.jobId),
+            eq(schema.gapOffers.contractorPartyId, notice.contractorPartyId),
           ),
         );
-      if (!lead) return { skip: 'no_job' as const };
+      if (!asked) return { skip: 'no_job' as const };
+      unled = !(await leads(scope, notice));
+    } else if (notice.kind !== 'offer' && !(await leads(scope, notice))) {
+      return { skip: 'no_job' as const };
     }
     const origin = await originOf(scope);
+    const fromCompletion = notice.kind === 'complaint' && notice.about === 'completion';
+    // A job they do not hold has no page of theirs: the Feed is where they saw it.
     const page =
       notice.kind === 'open_days'
         ? DAYS_PAGE
-        : MESSAGE_PAGES.has(notice.kind)
-          ? `/jobs/${notice.jobId}/messages`
-          : `/jobs/${notice.jobId}`;
+        : unled
+          ? FEED_PAGE
+          : MESSAGE_PAGES.has(notice.kind as HandymanNoticeKind) && !fromCompletion
+            ? `/jobs/${notice.jobId}/messages`
+            : `/jobs/${notice.jobId}`;
     const link = `${origin ?? ''}${page}`;
-    let lead: string = LEADS[notice.kind];
+    let lead: string = fromCompletion ? COMPLETION_COMPLAINT : LEADS[notice.kind as HandymanNoticeKind];
     if (notice.kind === 'offer' && notice.answerWithinMinutes)
       lead = `A job has been offered to you. Please answer within ${answerWords(notice.answerWithinMinutes)}.`;
     if (notice.kind === 'completion_returned') {
@@ -316,7 +377,7 @@ export async function notifyHandyman(
       if (missing)
         lead = `Your job could not be signed off yet. Still needed: ${missing}. Add it in the app.`;
     }
-    if (notice.kind === 'date_change' || notice.kind === 'booked') {
+    if (notice.kind === 'date_change' || notice.kind === 'booked' || notice.kind === 'gap_booked') {
       const [booking] = await scope.tx
         .select({ days: schema.bookings.days, slot: schema.bookings.slot })
         .from(schema.bookings)
@@ -329,13 +390,22 @@ export async function notifyHandyman(
           ),
         );
       if (!booking) return { skip: 'no_job' as const };
+      const when = bookingWords(booking.days, booking.slot);
       lead =
         notice.kind === 'booked'
-          ? `A customer has booked and paid: your job is booked for ${bookingWords(booking.days, booking.slot)}.`
-          : `Your job is now booked for ${bookingWords(booking.days, booking.slot)}.`;
+          ? `A customer has booked and paid: your job is booked for ${when}.`
+          : notice.kind === 'gap_booked'
+            ? `${LEADS.gap_booked} Your job is now booked for ${when}.`
+            : `Your job is now booked for ${when}.`;
       if (notice.kind === 'booked') {
         const until = await openHandBack(scope, notice, (deps.now ?? (() => new Date()))());
         if (until) lead += ` Cannot do it? Hand it back in the app by ${handBackWords(until)}.`;
+        if (notice.about === 'check_photos') {
+          const check = (await hasCustomerMedia(scope, notice.jobId))
+            ? 'Check the photos before you go.'
+            : 'There are no photos, so check the work before you start.';
+          lead += ` ${check} If the job is bigger, record the extra work on video.`;
+        }
       }
     }
     const body = `${lead} ${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;
@@ -343,7 +413,6 @@ export async function notifyHandyman(
     return {
       message: {
         sender: 'system.handyman_notice' as const,
-        ...(notice.quoteVersionId ? { quoteVersionId: notice.quoteVersionId } : {}),
         approver: systemActor('handyman_notice'),
         toPartyId: notice.contractorPartyId,
         body,
@@ -370,50 +439,7 @@ export async function notifyHandyman(
     await holdHandymanNotice(db, context, notice, 'providers_unconfigured', deps.now);
     return { outcome: 'skipped', reason: 'providers_unconfigured' };
   }
-  const assertCurrent = async (scope: BusinessScope) => {
-    await deps.assertCurrent?.(scope);
-    if (notice.kind !== 'quote_to_approve' || !notice.quoteVersionId) return;
-    const [current] = await scope.tx
-      .select({ id: schema.quoteVersions.id })
-      .from(schema.quoteVersions)
-      .innerJoin(
-        schema.quotes,
-        and(
-          eq(schema.quotes.businessId, schema.quoteVersions.businessId),
-          eq(schema.quotes.id, schema.quoteVersions.quoteId),
-        ),
-      )
-      .innerJoin(jobs, and(eq(jobs.businessId, schema.quotes.businessId), eq(jobs.id, schema.quotes.jobId)))
-      .where(
-        and(
-          eq(jobs.businessId, scope.businessId),
-          eq(jobs.id, notice.jobId),
-          eq(schema.quoteVersions.id, notice.quoteVersionId),
-          inArray(schema.quoteVersions.status, ['draft', 'revision']),
-          eq(schema.quoteVersions.scopeVersion, jobs.scopeVersion),
-        ),
-      )
-      .for('no key update', { of: jobs });
-    if (!current || (await hasPendingQuoteInput(scope, notice.jobId, notice.quoteVersionId))) {
-      const error = new Error('the quote notice describes an obsolete scope or version');
-      error.name = 'ObsoleteHandymanQuoteError';
-      throw error;
-    }
-  };
-  let result: SendResult;
-  try {
-    result = await sendMessage(db, context, prepared.message, {
-      ...deps,
-      providers: deps.providers,
-      ...((notice.kind === 'quote_to_approve' && notice.quoteVersionId) || deps.assertCurrent
-        ? { assertCurrent }
-        : {}),
-    });
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ObsoleteHandymanQuoteError')
-      return { outcome: 'skipped', reason: 'obsolete_quote' };
-    throw error;
-  }
+  const result = await sendMessage(db, context, prepared.message, { ...deps, providers: deps.providers });
   if (result.outcome === 'refused' || result.outcome === 'pending')
     await holdHandymanNotice(
       db,

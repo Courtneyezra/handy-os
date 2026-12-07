@@ -1,6 +1,6 @@
 /**
  * The Express quote page's server side (docs/handover/quote-express): the variation a link is
- * shown, the device wallet on offer, a wallet payment from hold to booking, and the first-party
+ * shown, the ready-to-pay sheet's settings (the approved checkout plan), the device wallet on offer, a wallet payment from hold to booking, and the first-party
  * record of page interactions. Driven through the real quote routes; an embedded Postgres and the
  * fake provider, no keys and no network.
  *
@@ -36,6 +36,7 @@ import {
 import {
   approveOrEditQuote,
   DEFAULT_COST_ASSUMPTIONS,
+  DEFAULT_QUOTE_PAGE,
   quotePageVariation,
   setCostAssumptions,
   setQuotingSetting,
@@ -55,7 +56,10 @@ const WED = '2026-10-07';
 const KEY = 'pk_test_invented';
 const TEST = systemActor('test');
 const DEPOSIT: QuoteCheckoutRequest = { day: WED, slot: 'am', paymentOption: 'deposit_then_balance' };
+/** The ready-to-pay sheet as the approved plan sends it out: on, with the settings submitted with it. */
+const SHEET = { extrasOffered: 'one_then_after', dayPreset: 'soonest_cheaper', priorityRow: true } as const;
 const ALL_RUNNING: QuotePageConfig = {
+  ...DEFAULT_QUOTE_PAGE,
   walletVisitDays: true,
   experiments: { page: true, defaultDay: true, barTheme: true, giftCard: true },
 };
@@ -166,14 +170,18 @@ describe('how the page is set out', () => {
     expect((await page(token)).express).toEqual({
       variation: QUOTE_PAGE_BASELINE,
       wallet: { provider: 'stripe', publishableKey: KEY, visitDays: false },
+      sheet: SHEET,
     });
   });
 
   it('offers no wallet when the provider has none, and none when payments are off', async () => {
     const { token } = await quoted();
     const cardOnly = routesWith(createFakePaymentProvider({ now: () => NOW }));
-    expect((await page(token, cardOnly)).express).toEqual({ variation: QUOTE_PAGE_BASELINE });
-    expect((await page(token, routesWith(null))).express).toEqual({ variation: QUOTE_PAGE_BASELINE });
+    expect((await page(token, cardOnly)).express).toEqual({ variation: QUOTE_PAGE_BASELINE, sheet: SHEET });
+    expect((await page(token, routesWith(null))).express).toEqual({
+      variation: QUOTE_PAGE_BASELINE,
+      sheet: SHEET,
+    });
   });
 
   it('gives a link the variant its own hash picks, the same on every read, once tests run', async () => {
@@ -199,6 +207,13 @@ describe('how the page is set out', () => {
     await configure(ALL_RUNNING);
     expect(await priceOf()).toEqual(baseline);
     await configure({
+      ...DEFAULT_QUOTE_PAGE,
+      checkout: {
+        readyToPay: false,
+        extrasOffered: 'all_before',
+        dayPreset: 'soonest_standard',
+        priorityRow: false,
+      },
       walletVisitDays: false,
       experiments: { page: false, defaultDay: true, barTheme: false, giftCard: true },
     });
@@ -207,6 +222,19 @@ describe('how the page is set out', () => {
     const before = await priced();
     await configure(ALL_RUNNING);
     expect(await priced()).toEqual(before);
+  });
+
+  it('sends the sheet its settings, and none once it is switched off, back to the two panels', async () => {
+    const { token } = await quoted();
+    const checkout = {
+      extrasOffered: 'all_before',
+      dayPreset: 'soonest_standard',
+      priorityRow: false,
+    } as const;
+    await configure({ ...DEFAULT_QUOTE_PAGE, checkout: { readyToPay: true, ...checkout } });
+    expect((await page(token)).express?.sheet).toEqual(checkout);
+    await configure({ ...DEFAULT_QUOTE_PAGE, checkout: { readyToPay: false, ...checkout } });
+    expect((await page(token)).express).not.toHaveProperty('sheet');
   });
 
   it('refuses a quote page setting that is not its shape', async () => {
@@ -332,7 +360,7 @@ describe('page interactions', () => {
       seeded.first,
       {
         versionId: first.versionId,
-        byPartyId: handyman,
+        byPartyId: seeded.first.parties.operator,
         edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
       },
       NOW,

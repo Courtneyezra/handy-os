@@ -4,7 +4,8 @@
  * through the one outbound gate, as `system.handyman_notice`, the same route as his other notices.
  *
  *   "A paid job is up to claim for Wednesday 25 November, morning. The first to claim it gets it."
- *   Reposted after a drop, it says it is urgent; a job paid as Priority says so. An `offers` alert
+ *   Reposted after a drop, it says it is urgent; a job paid as Priority says so, and a flexible one
+ *   asks him to pick its day, with the day it is to be done by. An `offers` alert
  *   chosen before handymen's prices were retired is not sent.
  *
  * Then the job's title, the area (town and outward postcode, never the door) and a link that opens the
@@ -22,7 +23,13 @@ import { APPROVED_TEMPLATE_SETTING, PICKS_JOB_ALERT_TEMPLATE, systemActor } from
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
-import { bookingWords, HANDYMAN_NOTICE_TEMPLATE, isSafeHandymanNotice, originOf } from './handyman-notice';
+import {
+  bookingWords,
+  dayWords,
+  HANDYMAN_NOTICE_TEMPLATE,
+  isSafeHandymanNotice,
+  originOf,
+} from './handyman-notice';
 
 const { feedPosts, jobClaims, jobs, objectives, picksAlerts, properties, settings } = schema;
 
@@ -38,7 +45,11 @@ export function picksAlertLine(claim: {
   slot: 'am' | 'pm' | 'full_day';
   urgent: boolean;
   priority?: boolean;
+  /** A flexible job: he picks its day, up to this one. */
+  flexThrough?: string | null;
 }): string {
+  if (claim.flexThrough)
+    return `A paid job needs a day: pick yours, to be done by ${dayWords(claim.flexThrough)}. The first to take it gets it.`;
   const when = bookingWords([claim.day], claim.slot);
   const job = claim.priority ? 'paid Priority job' : 'paid job';
   return claim.urgent
@@ -108,6 +119,7 @@ export async function sendPicksAlert(
         slot: jobClaims.slot,
         urgent: jobClaims.urgent,
         priorityThrough: jobClaims.priorityThrough,
+        flexThrough: jobClaims.flexThrough,
       })
       .from(jobClaims)
       .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, alert.subjectId)));
@@ -118,6 +130,7 @@ export async function sendPicksAlert(
       slot: claim.slot,
       urgent: claim.urgent,
       priority: claim.priorityThrough !== null,
+      flexThrough: claim.flexThrough,
     });
     const [post] = await scope.tx
       .select({ id: feedPosts.id })

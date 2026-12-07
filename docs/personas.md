@@ -129,16 +129,75 @@ whatever is counted for the founder must be accurate and explainable enough to s
 
 - take a number on trust that cannot be traced to the record behind it.
 
-## Later: landlord, tenant, letting agent
+## Landlords and tenants
 
-Not V1 customers. They are listed so that what is built now does not shut them out.
+Not V1 customers. The landlord service is being built after V1, one change at a time (answers 26 and
+150 of the rulings record).
 
 **Role and decisions.** A landlord or letting agent approves and pays for work on a property they do
 not live in. A tenant lives there and gives access.
 
 **Needs.** Approvals, reporting and access; the property's history and its costs.
 
-**Sees in V1.** Nothing: no V1 screen is built for them.
+**Built: homes and tenants.** Ben keeps landlords and property managers on the desk's **Landlords** page:
+their homes, who rents each, the repairs on record there, his notes, and who to ring next (after joining,
+after the first finished repair, then every three months). The page raises no card. A landlord can also
+add homes and tenants, one at a time or as a pasted list, through a link that needs no sign-in and lasts
+30 days. A tenant is welcomed once, told that their landlord sees their repair messages, and never pays.
+When they write or ring from their own number the desk knows them, their home and its past repairs. A
+tenant who has moved out is an ordinary customer again. A known phone number is always the same person.
+
+**Built: home visits.** Each home on a paid landlord plan has a visit twice a year. The first is offered
+at joining: the landlord picks its half day through their link, or Ben picks it on their desk page. A later one is
+given its day by itself three weeks before it falls due. Any tenant is texted the day, and the visit
+cannot start unless that notice left at least 24 hours before it. The handyman sees the visit in
+**Work**, on **Today** and on their calendars, can say they are running late for it, and answers it one room at a time (good, fixed or needs work, with photos), then the smoke and carbon
+monoxide alarms and any damp; it cannot be finished with anything missed. Fixes take an hour at most,
+each with a photo before and after. The landlord is texted a link to the report, and anything that needs
+work is priced by Handy from the handyman's note and photo and sent as any quote is; where Handy gives
+the pricing up, Ben has a card to price it.
+
+**Built: a tenant's repair.** The tenant reports a problem and says which days they are in. Their
+landlord is the job's customer: the price, its link, the deposit and the receipts go to the landlord, and
+the tenant is never sent a price. Paying on the quote page books one of the tenant's days. The tenant
+hears when it is approved, booked and done, and the handyman's calls and messages go to them. The
+landlord hears when it is booked, and may move the visit only to another of the tenant's days (an
+emergency booked with none can move to any day). When it
+is finished the landlord is sent their link, to see the photos, confirm the work and pay what is left. A
+landlord who writes back about the price is answered by Handy from that repair's quote; a change to
+the work, another day or anything about the tenant goes to Ben. If none of the tenant's days can be
+booked, it is on Ben's list too. A tenant who no longer rents the home from that landlord stops the
+price and the payment: a landlord who still tries to pay is told our team will be in touch, and Ben
+has a card. Arranging access
+and the photo report are included. Handy's price goes
+with no check, however big. A landlord who has not answered is reminded after two hours
+and again the next morning, then leads Ben's list to ring. In an emergency the tenant gets the safety
+steps and the landlord is told at once. One reported only through the web form stays the tenant's own
+job, which Ben checks before a price goes.
+
+**Built: the landlord's page.** Ben invites a landlord to sign in, and they get **Your homes**, with
+**Repairs**, **Homes**, **Visits** and **Plan**. Repairs that need their yes come first, and approving one opens
+its quote page, where paying books it. A repair shows the tenant's messages and photos, from their
+welcome until they move out; a call shows without its words, and a message that
+may be about the landlord is kept from them. Homes show each tenant, the open repairs, the year's repair
+cost and the certificates Ben has added, with the next one marked when it is due within 60 days. Handy
+does no gas work: it keeps the certificates, and sends no reminder about them yet. A moved-out
+tenant's number is not shown. The landlord can add a home, pick a first visit and download costs,
+certificates and invoices. A repair that is not paid for leaves the page when its tenant moves out.
+
+**Built: the monthly plan.** A signed-in landlord joins under **Plan**: they choose homes, agree the
+terms and pay the first month on the payment provider's page, which saves their card. Each home costs
+£30 a month, VAT included, for at least 12 months, with 14 days to cancel for a full refund. They add
+and take off homes, change the card and leave there. A failed payment is retried twice, then Ben has a
+card. A tenant's repair priced within the landlord's spending limit (£150 to start; £250 for an
+emergency) is booked on one of the tenant's days, the deposit is taken from the saved card and the
+landlord is told. An emergency within the emergency limit takes the first free handyman, without
+waiting for the tenant's days. Joining is open only under terms whose wording the captain has approved. Visits are
+given only for homes on a paid plan; Ben can still book one himself.
+
+**Not built.** Certificate reminders, and one monthly bill for a manager in place of a saved card. A
+tenant cannot move a booked repair to another day themselves. A landlord's or letting agent's own
+enquiries are treated as any customer's.
 
 **V1 must never**
 

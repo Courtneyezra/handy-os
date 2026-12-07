@@ -15,7 +15,7 @@
  * own card on the time kept (call C5a): an option's minutes pay him as any line's do.
  */
 import { SERVICE_OPTIONS, type ServiceOption } from '@handy-os/contracts';
-import type { BusinessScope } from '@handy-os/db';
+import { isTenantsRepair, type BusinessScope } from '@handy-os/db';
 import { serviceOptionPence, type ChosenServiceOption } from '@handy-os/domain';
 import {
   CommercialSnapshotSchema,
@@ -73,6 +73,9 @@ const pricedAtPriceCard = (version: Pick<QuoteVersionView, 'pricing'>): boolean 
   return typeof pricing?.factorBasis === 'object' && pricing.factorBasis !== null;
 };
 
+/** What a landlord is not charged for on a repair their tenant reported: both come with it. */
+export const TENANT_REPAIR_INCLUDED = ['photo_report', 'tenant_liaison'] as const satisfies ServiceOption[];
+
 /** The options switched on, in the vocabulary's order. */
 const enabledOf = (config: ServiceOptionsConfig): ServiceOptionOffered[] =>
   SERVICE_OPTIONS.flatMap((option) => {
@@ -91,6 +94,20 @@ const enabledOf = (config: ServiceOptionsConfig): ServiceOptionOffered[] =>
       : [];
   });
 
+/** The options the business has on for a version, as its price was frozen, before any gate on its state. */
+async function enabledFor(scope: BusinessScope, version: QuoteVersionView): Promise<ServiceOptionOffered[]> {
+  const frozen = CommercialSnapshotSchema.safeParse(
+    (version.pricing as { factorBasis?: { inputs?: { commercial?: unknown } } }).factorBasis?.inputs
+      ?.commercial,
+  );
+  const offered =
+    frozen.success && frozen.data.serviceOptions
+      ? frozen.data.serviceOptions
+      : enabledOf(await loadServiceOptionsConfig(scope));
+  if (!(await isTenantsRepair(scope, version.jobId))) return offered;
+  return offered.filter((o) => !(TENANT_REPAIR_INCLUDED as readonly ServiceOption[]).includes(o.option));
+}
+
 /**
  * The options a version offers: every one the business has on, the same for every customer, on an
  * approved version priced at Handy's price card that has none chosen yet. Empty otherwise.
@@ -101,12 +118,57 @@ export async function serviceOptionsOffered(
 ): Promise<ServiceOptionOffered[]> {
   if (version.status !== 'approved' || !pricedAtPriceCard(version)) return [];
   if (version.lines.some(isServiceOptionLine)) return [];
-  const frozen = CommercialSnapshotSchema.safeParse(
-    (version.pricing as { factorBasis?: { inputs?: { commercial?: unknown } } }).factorBasis?.inputs
-      ?.commercial,
+  return enabledFor(scope, version);
+}
+
+/** The options already lines of a version, whenever they were added. */
+export const recordedServiceOptions = (version: Pick<QuoteVersionView, 'lines'>): ServiceOption[] =>
+  version.lines.flatMap((line) => {
+    const option = serviceOptionOfLine(line);
+    return option ? [option] : [];
+  });
+
+/**
+ * The options a customer added after booking, as the price record keeps them: the lines the
+ * checkout charged are the others.
+ */
+export const optionsAddedAfterBooking = (version: Pick<QuoteVersionView, 'pricing'>): ServiceOption[] => {
+  const added = (version.pricing as { optionsAddedAfterBooking?: unknown } | null)?.optionsAddedAfterBooking;
+  return (Array.isArray(added) ? added : []).filter((option): option is ServiceOption =>
+    (SERVICE_OPTIONS as readonly unknown[]).includes(option),
   );
-  if (frozen.success && frozen.data.serviceOptions) return frozen.data.serviceOptions;
-  return enabledOf(await loadServiceOptionsConfig(scope));
+};
+
+/**
+ * What the work was charged when it was booked, the base of every option's percentage: the one the
+ * options chosen with it were priced on, or, with none, the charged lines but for the instant-price fees.
+ */
+export const optionWorkPence = (
+  version: Pick<QuoteVersionView, 'pricing'>,
+  chargedLines: ReadonlyArray<{ category: string; grossPence: number }>,
+): number => {
+  const factors = (version.pricing as { factors?: unknown } | null)?.factors;
+  const entry = (Array.isArray(factors) ? factors : []).find(
+    (factor: { name?: unknown }) => factor?.name === 'service_option',
+  ) as { inputs?: { options?: Array<{ workPence?: unknown }> } } | undefined;
+  const recorded = entry?.inputs?.options?.[0]?.workPence;
+  if (typeof recorded === 'number') return recorded;
+  return chargedLines
+    .filter((line) => line.category !== 'fast_track_fee' && line.category !== 'fixed_price_cover_fee')
+    .reduce((sum, line) => sum + line.grossPence, 0);
+};
+
+/**
+ * The options still on offer to a customer who has booked: those of the same offer that are not
+ * lines of the version yet, at the price they would have paid before booking.
+ */
+export async function serviceOptionsLeft(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+): Promise<ServiceOptionOffered[]> {
+  if (version.status !== 'approved' || !pricedAtPriceCard(version)) return [];
+  const chosen = recordedServiceOptions(version);
+  return (await enabledFor(scope, version)).filter((o) => !chosen.includes(o.option));
 }
 
 /** The settings version the options were priced at, for the price record. */

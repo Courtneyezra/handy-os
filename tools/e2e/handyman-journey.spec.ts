@@ -140,7 +140,7 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await shot(her, info, 'journey-06-customer-flex');
   await herBar.getByRole('button', { name: /^Book/ }).tap();
   await her
-    .getByRole('dialog', { name: 'Review and pay' })
+    .getByRole('dialog', { name: 'Book your visit' })
     .getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ })
     .tap();
   await her.getByRole('button', { name: 'Pay with fake provider' }).tap();

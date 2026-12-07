@@ -23,8 +23,8 @@ export const SendLine = z.object({
   text: z.string(),
   /** The reviewed knowledge-base row the words came from, or null for the default wording. */
   kbId: z.string().nullable(),
-  /** A call offer only: whether a call now was offered, and the times shown. */
-  offer: z.object({ nowOffered: z.boolean(), slots: z.array(SendLineSlot) }).optional(),
+  /** A call offer only: whether a call now was offered, and the times a send held from before shows. */
+  offer: z.object({ nowOffered: z.boolean(), slots: z.array(SendLineSlot).optional() }).optional(),
 });
 export type SendLine = z.infer<typeof SendLine>;
 

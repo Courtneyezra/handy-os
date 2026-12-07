@@ -168,9 +168,7 @@ function trialCalls(result: LeadTurnResult, turn: number): ToolCall[] {
     trialCall(
       call.name === 'offer_call' &&
         !call.refused &&
-        !questionsIn(result.reply?.text ?? '').some((q) =>
-          isCallInvitation(q, call.args.when as 'now' | 'next_working_morning'),
-        )
+        !questionsIn(result.reply?.text ?? '').some((q) => isCallInvitation(q, call.args.when as 'now'))
         ? { ...call, refused: 'the authorized call invitation was not delivered' }
         : call,
       turn,

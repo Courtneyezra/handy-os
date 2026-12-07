@@ -1,5 +1,6 @@
 import { assessSkuAutoSend } from './sku-auto-send';
-import { assertQuoteScopeCurrent, StaleQuoteScopeError } from './price-writer';
+import { assertQuoteScopeCurrent, QuoteInputPendingError, StaleQuoteScopeError } from './price-writer';
+import { houseRulesOf, spokeToUs } from './follow-up-record';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { instantPriceOf } from './picks';
 /**
@@ -14,13 +15,15 @@ import { instantPriceOf } from './picks';
  * message goes instead (`quoteFallbackWords`: the greeting, the link and the sign-off), never a hold.
  *
  * The words lead with a fixed price she can book now, with no visit needed. When it can be done is said as her quote
- * page says it, from the page's first day (`instantWhenWords`): done within 7 days only while that day
- * is inside the week. The body carries the link and no price, and never a handyman's timing. A version that
+ * page says it: the earliest start, the page's first day (`instantWhenWords`), never a span of days the
+ * job is done within, since the page asks her to pick one. The body carries the link and no price, and never a handyman's timing. A version that
  * replaces one she was already sent is told as an update (a re-price after she changed the work).
  * Once her 24-hour window has shut, the gate sends the proposed quote-ready template
- * (`quote_ready_picks_v2`, for a quote with an instant price) once it is approved and configured;
+ * (`quote_ready_picks_v3`, for a quote with an instant price) once it is approved and configured;
  * until then, or for a quote without one, the approved `quote_ready_link` template goes (Meta
- * requires a template there).
+ * requires a template there). A landlord paying for a tenant's repair is sent their own template
+ * instead (`landlord_repair_price_v1`: the tenant, the home and the days), once it is configured;
+ * until then the quote-ready one, naming the home.
  *
  * A customer who texts, or whose number WhatsApp has refused (`notOnWhatsApp`), gets the approved
  * quote-ready words by SMS (`quoteTextWords`), never the composed ones. One with no phone, who wrote
@@ -36,23 +39,31 @@ import { instantPriceOf } from './picks';
  * recorded (PRD section 7, non-negotiable 3; WP5), whoever the caller is. Under customer picks that
  * approver is the system (`agent:picks`, `approveForPicks`), with the authorization the database checks. Proved by
  * `price-writer.test.ts` and `agent-quote.test.ts`.
+ *
+ * A link that has gone moves its job from enquiry or scoping to quoted (`system:quote`), where it
+ * stays until she accepts; a job she has already paid for is never moved back. Jobs sent a link
+ * before this move existed are moved by the deploy's migrate step (`backfillQuotedStages`).
  */
 import {
   exceptionKey,
-  HANDY_AI_WINDOW_DAYS,
-  HOUSE_RULE_SETTINGS,
-  houseRulesFrom,
   QUOTE_CALL_LINE,
+  QUOTE_SPOKE_LINE,
   quoteLinkPath,
   quoteLinkSendKeys,
+  QUOTE_LINK_PRESSED_SLOTS,
   QUOTE_LINK_SLOTS,
   QUOTE_READY_SMS_BODY,
   QUOTE_READY_TEMPLATE,
+  LANDLORD_PRICE_TEMPLATE,
   APPROVED_TEMPLATES,
   greetingFirstName,
   systemActor,
+  type Actor,
+  type JobStage,
+  type SendRefusal,
 } from '@handy-os/contracts';
 import {
+  conversationOf,
   CUSTOMER_SIGN_OFF,
   jobTopic,
   notOnWhatsApp,
@@ -63,11 +74,20 @@ import {
   slotKey,
   SMS_SLOT_MAX,
   customerInputSequence,
+  resolveApprovedTemplate,
   type Providers,
   type SendResult,
 } from '@handy-os/comms';
-import { leadReplyChannel, resolveException } from '@handy-os/desk';
-import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
+import {
+  approvedKnowledge,
+  leadReplyChannel,
+  quoteUpdateAsked,
+  raiseException,
+  resolveException,
+  transitionJobStage,
+} from '@handy-os/desk';
+import { loadPaidCheckout } from '@handy-os/money';
+import { addressesOfParty, isUkNonMobile, repairLandlordStands } from '@handy-os/identity';
 import {
   enqueueJob,
   schema,
@@ -76,8 +96,9 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
+import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
 import { createQuoteLink } from './quote-links';
 
 const { jobs } = schema;
@@ -126,14 +147,15 @@ export interface QuoteMessageFacts {
   /** The version carries an instant fixed price she can book now. */
   instant: boolean;
   /**
-   * With an instant price, when its page says the job can start (`InstantPageStart`): the words say
-   * done within the week only when the page does. Absent where the page's days were not read: the
-   * words then name no time for it.
+   * With an instant price, when its page says the job can start (`InstantPageStart`). Absent where
+   * the page's days were not read: the words then name no time for it.
    */
   start?: InstantPageStart;
   link: string;
   /** The house rules' call line (D4), to ride after the link, or null. */
   callLine: string | null;
+  /** She has spoken to us on the phone: the message picks up from the call and offers none. */
+  spoke?: boolean;
   /** An earlier version of this quote already went to her: this one replaces it. */
   updated: boolean;
   /**
@@ -142,6 +164,12 @@ export interface QuoteMessageFacts {
    * a line, and drops the rest.
    */
   answer?: string | null;
+  /**
+   * The business's approved answers in their approved words (`approvedKnowledge` in @handy-os/desk),
+   * read where an answer rides: a sentence of them the answer says goes into the message as written,
+   * figures and all (the guarantee's "within 12 months", ruling 140).
+   */
+  approvedWords?: readonly string[];
 }
 
 /** Writes the WhatsApp quote message to the framework (`quoteMessageComposer` in @handy-os/agents). */
@@ -149,10 +177,9 @@ export type QuoteMessageComposer = (facts: QuoteMessageFacts) => Promise<string>
 
 /**
  * When an instant price's page says the job can start (`instantPageStart` in
- * @handy-os/orchestration): the first day it offers to book, and whether that day keeps the promise
- * of done within `HANDY_AI_WINDOW_DAYS`; null when it offers no day.
+ * @handy-os/orchestration): the first day it offers to book; null when it offers no day.
  */
-export type InstantPageStart = { day: string; withinWindow: boolean } | null;
+export type InstantPageStart = { day: string } | null;
 
 /** Reads an instant price's page start for a version (`instantPageStart` in @handy-os/orchestration). */
 export type InstantPageStartReader = (
@@ -176,14 +203,12 @@ export const pageDayWords = (day: string): string => DAY_WORDS.format(new Date(`
 export const NO_DATES_ONLINE = 'no dates online yet';
 
 /**
- * When an instant price's job can be done, by the days its page offers: "done within 7 days" only
- * while its first day is inside the week, else "earliest start Mon 19 Oct", or `NO_DATES_ONLINE` when
- * it offers no day. Null where the page's days were not read.
+ * When an instant price's job can start, by the days its page offers: "earliest start Mon 19 Oct", or
+ * `NO_DATES_ONLINE` when it offers no day. Null where the page's days were not read.
  */
 export function instantWhenWords(start: InstantPageStart | undefined): string | null {
   if (start === undefined) return null;
   if (!start) return NO_DATES_ONLINE;
-  if (start.withinWindow) return `done within ${HANDY_AI_WINDOW_DAYS} days`;
   return `earliest start ${pageDayWords(start.day)}`;
 }
 
@@ -205,10 +230,11 @@ export function instantPriceLine(when: string | null): string {
  * link where the house rules say so (D4).
  */
 export function quoteFallbackWords(
-  facts: Pick<QuoteMessageFacts, 'firstName' | 'link' | 'callLine'>,
+  facts: Pick<QuoteMessageFacts, 'firstName' | 'link' | 'callLine' | 'spoke'>,
 ): string {
   return [
     `Hi ${facts.firstName ?? 'there'} 👋`,
+    ...(facts.spoke ? [QUOTE_SPOKE_LINE] : []),
     `👉 See your quote: ${facts.link}`,
     ...(facts.callLine ? [facts.callLine] : []),
     CUSTOMER_SIGN_OFF,
@@ -229,12 +255,14 @@ export function quoteReadyWords(input: {
   start?: InstantPageStart;
   link: string;
   callLine: string | null;
+  spoke?: boolean;
   /** An earlier version of this quote already went to her: this one replaces it, and the words say so. */
   updated?: boolean;
 }): string {
   const state = input.updated ? 'has been updated' : 'is ready';
   return [
     `Hi ${input.firstName ?? 'there'} 👋`,
+    ...(input.spoke ? [QUOTE_SPOKE_LINE] : []),
     input.job ? `Your quote for the *${input.job}* ${state}.` : `Your quote ${state}.`,
     ...(input.instant ? [instantPriceLine(instantWhenWords(input.start))] : []),
     `👉 See your quote: ${input.link}`,
@@ -258,6 +286,9 @@ export function quoteTextWords(
   return words.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => slots[Number(slot) - 1]!);
 }
 
+/** What a landlord's text calls the job: the home it is at, shortened to fit a slot of approved copy. */
+const landlordTextJob = (home: string): string => `the repair at ${home}`.slice(0, SMS_SLOT_MAX);
+
 /** WhatsApp's bold marks, taken out for an email. */
 const unmarked = (body: string) => body.replace(/\*([^*\n]+)\*/g, '$1');
 
@@ -278,6 +309,10 @@ export interface DeliverQuoteInput {
   pageStart?: InstantPageStartReader;
   /** The lead's own words on the turn the quote goes as its reply (`QuoteMessageFacts.answer`). */
   answer?: string | null;
+  /** A person asked for it again, or this retries such a send: earlier refusals are passed over. */
+  again?: boolean;
+  /** The customer turns this reply answers, which do not count as unread (`hasPendingQuoteInput`). */
+  answering?: readonly string[];
 }
 
 /** What went, when the link did: the outbound turn, its channel and its words. */
@@ -285,6 +320,8 @@ export interface DeliveredQuote {
   turnId: string;
   channel: string;
   body: string;
+  /** False when the lead's `answer` is not in the words that went: it still has to reach them. */
+  answered: boolean;
 }
 
 /** How long after the first try its retry falls due. The retry does nothing if the first went. */
@@ -297,7 +334,7 @@ const linkKeys = (versionId: string, slot: number) => {
 };
 
 /** The channel her link starts on, and whether an email address or a possible mobile stands behind it. */
-async function quoteReach(scope: BusinessScope, customerPartyId: string) {
+export async function quoteSendReach(scope: BusinessScope, customerPartyId: string) {
   const addresses = await addressesOfParty(scope, customerPartyId);
   const phone = addresses.find((a) => a.kind === 'phone_e164');
   const email = addresses.some((a) => a.kind === 'email');
@@ -355,7 +392,7 @@ export async function deliverQuoteNow(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,
-): Promise<{ outcome: QuoteLinkOutcome; sent: DeliveredQuote | null }> {
+): Promise<{ outcome: QuoteLinkOutcome; sent: DeliveredQuote | null; refusal: SendRefusal | null }> {
   const now = input.now ?? new Date();
   try {
     await withBusiness(db, context, (scope) =>
@@ -373,11 +410,15 @@ export async function deliverQuoteNow(
   } catch {
     // The database is away: the send below cannot be recorded either, and says so.
   }
-  const delivered: { sent: DeliveredQuote | null } = { sent: null };
+  const delivered: Attempted = { sent: null, refusal: null };
   const outcome = await deliverQuoteLink(db, context, input, 1, delivered).catch(() => 'retry' as const);
   // The link has gone whatever happens here: the queued retry above puts them on the clock again.
   if (outcome === 'sent') await queueFollowUpsFromLink(db, context, input).catch(() => null);
-  return { outcome, sent: outcome === 'sent' ? delivered.sent : null };
+  return {
+    outcome,
+    sent: outcome === 'sent' ? delivered.sent : null,
+    refusal: outcome === 'sent' ? null : delivered.refusal,
+  };
 }
 
 /**
@@ -426,17 +467,101 @@ export async function requeueRefusedQuoteLink(
 
 /**
  * The queued retry of a version's link (`quote.send_link`). `retry` means it has not gone and
- * should be tried again later; `exhausted` that every keyed try failed. Throws for a database
- * that could not be reached, so the queue tries again.
+ * should be tried again later; `exhausted` that every keyed try failed; `unread` that something the
+ * customer sent has to be read first, or a question about changing the quote is open, for which a
+ * later try is queued here. Throws for a database that could not be reached, so the queue tries again.
  */
 export async function retryApprovedQuoteLink(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,
 ): Promise<QuoteLinkOutcome> {
-  const outcome = await deliverQuoteLink(db, context, input, QUOTE_LINK_SLOTS);
+  return retryQuoteLink(db, context, input);
+}
+
+/**
+ * A person asks again for a link that has not gone: a fresh try, whatever refused the earlier ones,
+ * with its own queued retry where the try fails.
+ */
+export async function sendQuoteLinkAgain(
+  db: Database,
+  context: BusinessContext,
+  input: DeliverQuoteInput,
+): Promise<{ outcome: QuoteLinkOutcome; refusal: SendRefusal | null }> {
+  const now = input.now ?? new Date();
+  const delivered: Attempted = { sent: null, refusal: null };
+  const outcome = await retryQuoteLink(db, context, { ...input, again: true }, delivered);
+  if (outcome === 'retry')
+    await withBusiness(db, context, (scope) =>
+      enqueueJob(
+        scope,
+        {
+          type: 'quote.send_link',
+          payload: { jobId: input.jobId, quoteId: input.quoteId, versionId: input.versionId, again: true },
+          dedupeKey: `quote.send_link:${input.versionId}:again:${now.toISOString()}`,
+          runAt: new Date(now.getTime() + QUOTE_LINK_RETRY_DELAY_MS),
+        },
+        now,
+      ),
+    );
+  return { outcome, refusal: outcome === 'sent' ? null : delivered.refusal };
+}
+
+async function retryQuoteLink(
+  db: Database,
+  context: BusinessContext,
+  input: DeliverQuoteInput,
+  delivered?: Attempted,
+): Promise<QuoteLinkOutcome> {
+  const slots = input.again ? QUOTE_LINK_PRESSED_SLOTS : QUOTE_LINK_SLOTS;
+  const outcome = await deliverQuoteLink(db, context, input, slots, delivered);
   if (outcome === 'sent') await queueFollowUpsFromLink(db, context, input);
+  if (outcome === 'unread') await queueAfterReading(db, context, input);
   return outcome;
+}
+
+/** The longest a send that waits on an unread message is left before it is looked at again. */
+export const QUOTE_LINK_UNREAD_MAX_DELAY_MS = 60 * 60_000;
+
+/**
+ * Not a queue attempt: a message can wait on a person for days, and the send must outlast the
+ * queue's attempts. The delay grows with the wait. A job that has closed is not asked again.
+ */
+async function queueAfterReading(
+  db: Database,
+  context: BusinessContext,
+  input: DeliverQuoteInput,
+): Promise<void> {
+  const now = input.now ?? new Date();
+  await withBusiness(db, context, async (scope) => {
+    const [job] = await scope.tx
+      .select({ closedAt: jobs.closedAt })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+    const version = await loadQuoteVersion(scope, input.versionId);
+    if (!job || job.closedAt || !version?.approvedAt) return;
+    const waited = now.getTime() - new Date(version.approvedAt).getTime();
+    const runAt = new Date(
+      now.getTime() +
+        Math.min(QUOTE_LINK_UNREAD_MAX_DELAY_MS, Math.max(QUOTE_LINK_RETRY_DELAY_MS, waited / 4)),
+    );
+    await enqueueJob(
+      scope,
+      {
+        type: 'quote.send_link',
+        payload: {
+          jobId: input.jobId,
+          quoteId: input.quoteId,
+          versionId: input.versionId,
+          // A person's press keeps trying past recorded refusals, however long it waits to be read.
+          ...(input.again ? { again: true as const } : {}),
+        },
+        dedupeKey: `quote.send_link:${input.versionId}:unread:${input.again ? 'again:' : ''}${runAt.toISOString()}`,
+        runAt,
+      },
+      now,
+    );
+  });
 }
 
 /** The follow-ups of a link that has gone, timed from the message that carried it. */
@@ -459,14 +584,20 @@ async function queueFollowUpsFromLink(
   });
 }
 
-export type QuoteLinkOutcome = 'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted';
+export type QuoteLinkOutcome = 'sent' | 'not_sendable' | 'unread' | 'refused' | 'retry' | 'exhausted';
+
+/** What a try leaves behind: the message that went, or the reason the gate last refused one. */
+interface Attempted {
+  sent: DeliveredQuote | null;
+  refusal: SendRefusal | null;
+}
 
 async function deliverQuoteLink(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,
   slots: number,
-  delivered?: { sent: DeliveredQuote | null },
+  delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
   const outcome = await tryQuoteLink(db, context, input, slots, delivered);
   // The price has gone: Ben's card for a customer still waiting for it (`quote_wait`) has nothing
@@ -487,7 +618,87 @@ async function deliverQuoteLink(
           ...(input.now ? { at: input.now } : {}),
         });
     }).catch(() => null);
+  // The message has gone whatever the move does. A link that went on its first try has this
+  // version's queued send behind it, which answers `sent` for a link already gone and moves the job
+  // again; a link that went on any later try has nothing behind it, and a failed move there waits
+  // for the next deploy's backfill (`backfillQuotedStages`).
+  if (outcome === 'sent')
+    await withBusiness(db, context, (scope) =>
+      moveToQuoted(scope, {
+        jobId: input.jobId,
+        versionId: input.versionId,
+        by: systemActor('quote'),
+        ...(input.now ? { at: input.now } : {}),
+      }),
+    ).catch(() => null);
   return outcome;
+}
+
+/** The stages a job is at before its quote has gone. */
+const BEFORE_QUOTED: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping'];
+
+/**
+ * Move a job whose quote has gone to quoted. Only from a stage before it: the machine also lets an
+ * accepted job go back to quoted, and a queued send can run after she paid. A closed job stays.
+ */
+async function moveToQuoted(
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string; by: Actor; at?: Date },
+): Promise<boolean> {
+  // Locked before it is read, so a payment moving the job on cannot land between this read and the move.
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+    .for('no key update');
+  if (!job || job.closedAt || !BEFORE_QUOTED.includes(job.stage)) return false;
+  const { moved } = await transitionJobStage(scope, {
+    jobId: input.jobId,
+    to: 'quoted',
+    by: input.by,
+    evidence: `quote_version:${input.versionId}`,
+    ...(input.at ? { at: input.at } : {}),
+  });
+  return moved;
+}
+
+/**
+ * Move every job whose quote went before a sent link moved it, and still waits at enquiry or scoping,
+ * to quoted. The deploy's migrate step runs it for each business; a second run moves nothing.
+ */
+export async function backfillQuotedStages(scope: BusinessScope): Promise<void> {
+  const waiting = await scope.tx
+    .select({ jobId: jobs.id, quoteId: schema.quotes.id })
+    .from(jobs)
+    .innerJoin(
+      schema.quotes,
+      and(eq(schema.quotes.businessId, jobs.businessId), eq(schema.quotes.jobId, jobs.id)),
+    )
+    .where(
+      and(eq(jobs.businessId, scope.businessId), inArray(jobs.stage, BEFORE_QUOTED), isNull(jobs.closedAt)),
+    );
+  for (const { jobId, quoteId } of waiting) {
+    const sent = await lastSentQuote(scope, quoteId);
+    if (sent)
+      await moveToQuoted(scope, { jobId, versionId: sent.id, by: systemActor('quoted-stage-backfill') });
+  }
+}
+
+/** Ben's card for a tenant's repair price whose home is no longer the payer's, sent or not. */
+export async function raiseRepairHomeGone(
+  scope: BusinessScope,
+  version: Pick<QuoteVersionView, 'id' | 'jobId' | 'createdAt'>,
+  at?: Date,
+): Promise<void> {
+  await raiseException(scope, {
+    key: exceptionKey.quoteNotSent(version.id),
+    kind: 'held',
+    reason: 'quote_not_sent',
+    jobId: version.jobId,
+    context: { unsentQuote: { versionId: version.id, draftedAt: version.createdAt.toISOString() } },
+    by: systemActor('quote'),
+    ...(at ? { at } : {}),
+  });
 }
 
 async function tryQuoteLink(
@@ -495,15 +706,18 @@ async function tryQuoteLink(
   context: BusinessContext,
   input: DeliverQuoteInput,
   slots: number,
-  delivered?: { sent: DeliveredQuote | null },
+  delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
   if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return 'sent';
   const prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId })
+      .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
     if (!job) return null;
+    // A tenant's emergency booked before its price went has nothing left for the landlord to approve.
+    if (job.tenantPartyId && (await loadPaidCheckout(scope, input.jobId))?.quoteVersionId === input.versionId)
+      return null;
     const version = await loadQuoteVersion(scope, input.versionId);
     if (
       !version ||
@@ -514,16 +728,47 @@ async function tryQuoteLink(
     )
       return null;
     try {
-      await assertQuoteScopeCurrent(scope, version);
+      await assertQuoteScopeCurrent(scope, version, { answering: input.answering });
     } catch (error) {
+      if (error instanceof QuoteInputPendingError) return 'unread' as const;
       if (error instanceof StaleQuoteScopeError) return null;
       throw error;
     }
+    // A call can ask for a change to a price that has not gone: the old one waits while the question
+    // about it is open. A desk turn answering them has settled the question itself.
+    if (
+      !input.answering?.length &&
+      (await quoteUpdateAsked(scope, input.jobId, new Date(version.approvedAt!)))
+    )
+      return 'unread' as const;
     if (
       version.approvedBy === 'agent:sku-auto-send' &&
       !(await assessSkuAutoSend(scope, version, false)).eligible
     )
       return null;
+    // The home on a tenant's repair may no longer be the payer's: Ben's, with nothing sent.
+    if (!(await repairLandlordStands(scope, input.jobId))) {
+      await raiseRepairHomeGone(scope, version, input.now);
+      return null;
+    }
+    // A tenant's repair waits for the days they are in: the landlord is told them with the price,
+    // and the page offers no other.
+    const landlord = await landlordQuoteOf(scope, input.jobId);
+    if (landlord && !landlord.days.length) {
+      // Only an emergency within the landlord's limit is booked without waiting: the booker judges.
+      const at = input.now ?? new Date();
+      await enqueueJob(
+        scope,
+        {
+          type: 'landlord_plan.auto_book',
+          payload: { jobId: input.jobId, versionId: input.versionId },
+          dedupeKey: `landlord_plan.auto_book:${input.versionId}:awaiting_days`,
+          runAt: at,
+        },
+        at,
+      );
+      return null;
+    }
     // Validated before creating a durable quote token.
     const origin = await publicSiteOriginOf(scope, input.publicSiteOrigin);
     if (!origin) return null;
@@ -542,29 +787,48 @@ async function tryQuoteLink(
       )
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
     const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
-    const rules = houseRulesFrom(
-      Object.fromEntries(
-        (
-          await scope.tx
-            .select({ key: schema.settings.key, value: schema.settings.value })
-            .from(schema.settings)
-            .where(
-              and(
-                eq(schema.settings.businessId, scope.businessId),
-                inArray(schema.settings.key, Object.keys(HOUSE_RULE_SETTINGS)),
-              ),
-            )
-        ).map((row) => [row.key, row.value]),
-      ),
-    );
+    const rules = await houseRulesOf(scope);
+    const spoke = await spokeToUs(scope, job.customerPartyId);
     const instant = (await instantPriceOf(scope, input.jobId)).instant;
+    const topic = jobTopic(objective?.title);
+    const landlordTemplate = landlord?.home
+      ? {
+          id: LANDLORD_PRICE_TEMPLATE,
+          variables: {
+            '1': greetingFirstName(customer?.name ?? '') ?? '',
+            '2': landlord.home,
+            '3': topic ?? '',
+            '4': tenantDayWords(landlord.days),
+            '5': link.token,
+          },
+        }
+      : null;
+    // The gate sends nothing automated into a conversation a person has taken over. A quote Ben
+    // made by hand is his to send there, as his own message.
+    const conversation = await conversationOf(scope, job.customerPartyId);
+    const bens =
+      (version.pricing as { manualRequestKey?: string }).manualRequestKey &&
+      conversation &&
+      (conversation.control === 'human' || conversation.humanHoldsThread)
+        ? (version.createdBy as Actor)
+        : null;
     return {
-      callLine: rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
+      landlord,
+      bens,
+      // Asked here because the gate takes one template for a shut window: where Meta has not approved
+      // the landlord's own, the quote-ready one still names the home, which `quote_ready_link` would not.
+      landlordTemplate:
+        landlordTemplate && (await resolveApprovedTemplate(scope, landlordTemplate, job.customerPartyId))
+          ? landlordTemplate
+          : null,
+      // Someone who has spoken to us has had their call: the message picks up from it instead.
+      spoke,
+      callLine: !spoke && rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
       customerPartyId: job.customerPartyId,
       token: link.token,
       origin,
       name: customer?.name ?? '',
-      job: jobTopic(objective?.title),
+      job: topic,
       instant,
       start:
         instant && input.pageStart
@@ -573,11 +837,15 @@ async function tryQuoteLink(
       // A version that replaces one she was already sent (a re-price after she changed the work, a
       // reissue) is told as an update, on the same link.
       updated: (await lastSentQuote(scope, input.quoteId)) !== null,
+      approvedWords: input.answer?.trim()
+        ? (await approvedKnowledge(scope, input.now ?? new Date())).map((entry) => entry.words)
+        : [],
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
-      reach: await quoteReach(scope, job.customerPartyId),
+      reach: await quoteSendReach(scope, job.customerPartyId),
     };
   });
   if (!prepared) return 'not_sendable';
+  if (prepared === 'unread') return 'unread';
   // A try still with its provider may yet reach her: another, on a channel under its own key, waits.
   // Asked only of a version that can still be sent, so the retry of one that cannot finishes.
   const tries = await withBusiness(db, context, (scope) =>
@@ -595,35 +863,46 @@ async function tryQuoteLink(
     ...(prepared.start !== undefined ? { start: prepared.start } : {}),
     link,
     callLine: prepared.callLine ? QUOTE_CALL_LINE : null,
+    ...(prepared.spoke ? { spoke: true } : {}),
     updated: prepared.updated,
     answer: input.answer ?? null,
+    ...(prepared.approvedWords.length ? { approvedWords: prepared.approvedWords } : {}),
   };
   // The WhatsApp words, composed to the framework; the short fixed message where the composer fails
   // or is not wired. Whatever it wrote, a message without the link exactly as given never goes.
-  const { reach } = prepared;
-  const fallback = quoteFallbackWords(facts);
+  const { reach, landlord, bens } = prepared;
+  const landlordWords = landlord && landlordQuoteWords({ firstName, job: prepared.job, ...landlord, link });
+  // Sent as Ben's own, it says what his card showed him: no start day, no call line, nothing composed.
+  // A text is the approved quote-ready words whoever sends it: the gate texts no others.
+  const bensWords = bens ? quoteReadyWords({ ...facts, start: undefined, callLine: null }) : null;
+  const fallback = landlordWords ?? bensWords ?? quoteFallbackWords(facts);
   const composed =
-    input.compose && reach.channel === 'whatsapp'
+    !landlord && !bens && input.compose && reach.channel === 'whatsapp'
       ? await input.compose(facts).catch(() => fallback)
       : fallback;
   const body = composed.includes(link) ? composed : fallback;
   // The email and the text stay fixed words.
-  const emailBody = unmarked(quoteReadyWords(facts));
-  const textBody = quoteTextWords(facts);
-  // Outside her window, with an instant price: the proposed template, once approved and configured.
-  const closedWindowTemplate = prepared.instant
-    ? {
-        id: QUOTE_READY_TEMPLATE,
-        variables: { '1': firstName ?? '', '2': prepared.job ?? '', '3': prepared.token },
-      }
-    : undefined;
+  const emailBody = unmarked(landlordWords ?? bensWords ?? quoteReadyWords(facts));
+  // A landlord may let several homes, so the fixed words name this one where they name the job.
+  const about = landlord ? landlordTextJob(landlord.home) : prepared.job;
+  const textBody = quoteTextWords(landlord ? { ...facts, job: about, instant: true } : facts);
+  // Outside the window: a landlord's own template where it is configured; otherwise, with an instant
+  // price or for a landlord, the quote-ready template, once approved and configured.
+  const closedWindowTemplate =
+    prepared.landlordTemplate ??
+    (prepared.instant || landlord
+      ? {
+          id: QUOTE_READY_TEMPLATE,
+          variables: { '1': firstName ?? '', '2': about ?? '', '3': prepared.token },
+        }
+      : undefined);
   const deps = {
     providers: input.providers,
     ...(input.now ? { now: () => input.now as Date } : {}),
     assertCurrent: async (scope: BusinessScope) => {
       const version = await loadQuoteVersion(scope, input.versionId);
       if (!version || version.status !== 'approved') throw new StaleQuoteScopeError(input.versionId);
-      await assertQuoteScopeCurrent(scope, version);
+      await assertQuoteScopeCurrent(scope, version, { answering: input.answering });
       if (
         version.approvedBy === 'agent:sku-auto-send' &&
         !(await assessSkuAutoSend(scope, version, false)).eligible
@@ -631,11 +910,12 @@ async function tryQuoteLink(
         throw new StaleQuoteScopeError(input.versionId);
     },
   };
-  const approver = systemActor('quote');
+  const from = bens
+    ? ({ sender: 'desk.human_reply', approver: bens } as const)
+    : ({ sender: 'system.quote', approver: systemActor('quote') } as const);
   const base = {
-    sender: 'system.quote' as const,
+    ...from,
     preparedThrough: prepared.preparedThrough,
-    approver,
     toPartyId: prepared.customerPartyId,
     body,
     jobId: input.jobId,
@@ -650,6 +930,7 @@ async function tryQuoteLink(
         turnId: result.turnId,
         channel: result.channel,
         body: result.duplicate ? result.body : words,
+        answered: !input.answer || (!result.duplicate && words === body && body !== fallback),
       };
     return result;
   };
@@ -688,16 +969,31 @@ async function tryQuoteLink(
     const first = await sendMessage(
       db,
       context,
-      { ...base, ...(closedWindowTemplate ? { closedWindowTemplate } : {}), idempotencyKey: keys.text },
+      {
+        ...base,
+        ...(closedWindowTemplate && !bens ? { closedWindowTemplate } : {}),
+        idempotencyKey: keys.text,
+      },
       deps,
     );
     if (first.outcome !== 'refused' || first.reason !== 'window_shut') return [first, body];
+    // The gate gives a person's message no template of its own for a shut window, and
+    // `quote_ready_link` does not name the home: Ben's send to a landlord names theirs here.
+    const landlords =
+      bens &&
+      landlord &&
+      closedWindowTemplate &&
+      (await withBusiness(db, context, (scope) =>
+        resolveApprovedTemplate(scope, closedWindowTemplate, prepared.customerPartyId),
+      ))
+        ? closedWindowTemplate
+        : null;
     const approved = await sendMessage(
       db,
       context,
       {
         ...base,
-        template: {
+        template: landlords ?? {
           id: 'quote_ready_link',
           variables: { '1': prepared.name, '2': link },
         },
@@ -716,10 +1012,15 @@ async function tryQuoteLink(
     // The gate's own SMS in WhatsApp's place already found no mobile: asking again changes nothing.
     return result.attempts.some((a) => a.notMobile) && reach.email ? byEmail(slot) : bySms(slot);
   };
-  const attempt = async (slot: number): Promise<SendResult> => went(...(await tryOnce(slot)));
+  const attempt = async (slot: number): Promise<SendResult> => {
+    const result = went(...(await tryOnce(slot)));
+    if (result.outcome === 'refused' && delivered) delivered.refusal = result.reason;
+    return result;
+  };
   try {
-    return await sendInSlots(slots, attempt);
+    return await sendInSlots(slots, attempt, { pastRefusals: input.again });
   } catch (error) {
+    if (error instanceof QuoteInputPendingError) return 'unread';
     // The version stopped standing while it was being sent: there is nothing left to send.
     if (error instanceof StaleQuoteScopeError) return 'not_sendable';
     throw error;

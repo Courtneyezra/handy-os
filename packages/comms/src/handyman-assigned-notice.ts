@@ -26,6 +26,7 @@
  */
 import { systemActor } from '@handy-os/contracts';
 import {
+  jobContactPartyId,
   appendEvent,
   schema,
   withBusiness,
@@ -70,7 +71,7 @@ async function standingAssignment(scope: BusinessScope, assignmentId: string) {
     .select({
       jobId: assignments.jobId,
       contractorPartyId: assignments.contractorPartyId,
-      customerPartyId: jobs.customerPartyId,
+      customerPartyId: jobContactPartyId,
       stage: jobs.stage,
       role: assignments.role,
       releasedAt: assignments.releasedAt,

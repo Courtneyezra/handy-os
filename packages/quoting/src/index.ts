@@ -9,12 +9,14 @@
  *   runEstimate              the estimator: it measures, and its belt refuses a price
  *   priceEstimate            an estimate, priced by the engine
  *   draftQuoteFromIntake     scoped job -> estimate -> engine -> the draft quote
- *   approveOrEditQuote       the assigned handyman approves, or changes time, materials and lines;
- *                            the engine recalculates; outside the envelope it is held for the operator
+ *   approveOrEditQuote       the operator approves, or changes time, materials and lines; the engine
+ *                            recalculates. The assigned handyman only adds extra work found on site
  *   decideHeldQuote          the operator approves or declines what was held
  *   acceptOfferedQuote       the customer accepts extra work; it replaces the quote that stood
  *   declineOfferedQuote      the customer declines extra work; the quote that stood is untouched
  *   withdrawOfferWithin      extra work nobody answered is closed when the job is finished
+ *   priceFoundWorkWithin     extra work a handyman described is priced as new lines
+ *   offerFoundWorkWithin     he sends Handy's price of it to the customer
  *   createQuoteLink          the address the customer opens the quote at
  *   recordQuoteOpened        the first open starts the version's price lock
  *   reissueQuote             a lapsed quote issued again: once at five per cent more, once renewed
@@ -118,20 +120,47 @@ export {
   type QuoteMessageComposer,
   type QuoteMessageFacts,
   retryApprovedQuoteLink,
+  sendQuoteLinkAgain,
   QUOTE_LINK_RETRY_DELAY_MS,
   type QuoteLinkOutcome,
+  QUOTE_LINK_UNREAD_MAX_DELAY_MS,
   quoteLinkWasSent,
   quoteLinksWereSent,
   requeueRefusedQuoteLink,
   lastSentQuote,
+  backfillQuotedStages,
   quoteLink,
   publicSiteOriginOf,
+  quoteSendReach,
   requeueQuoteFollowUps,
+  raiseRepairHomeGone,
   type DeliverQuoteInput,
 } from './deliver-quote';
 export { queueQuoteFollowUps, quoteFollowUpJobKey } from './follow-up-queue';
-export { customerWroteAfter, quoteFollowUpsSent, quotePageStepsOf, quoteReachOf } from './follow-up-record';
-export { quoteQuietness, unbookedQuotesSent, type UnbookedQuote } from './quiet-quotes';
+export {
+  landlordQuoteOf,
+  landlordQuoteWords,
+  queueLandlordReminders,
+  recordTenantDays,
+  repairsAwaitingLandlord,
+  answersRepairPrice,
+  LANDLORD_REMINDERS_OVER_MS,
+  tenantDayWords,
+  unansweredLandlordSince,
+  type LandlordQuote,
+  type RepairAwaitingLandlord,
+} from './tenant-quote';
+export {
+  customerWroteAfter,
+  followUpOffersCall,
+  houseRulesOf,
+  quoteFollowUpsSent,
+  quotePageStepsOf,
+  quoteReachOf,
+  SPOKE_TO_US_SECONDS,
+  spokeToUs,
+} from './follow-up-record';
+export { quoteFirstSentAt, quoteQuietness, unbookedQuotesSent, type UnbookedQuote } from './quiet-quotes';
 export {
   AFTER_PAGE_STEP_MS,
   dayThreeFollowUpDue,
@@ -148,6 +177,9 @@ export {
   acceptOfferedQuote,
   acceptOfferedWithin,
   approveForPicks,
+  endReviewHold,
+  heldForTenantsHome,
+  priceDraft,
   sendHandyPrice,
   passUnheldPrice,
   releaseHeldPrice,
@@ -161,11 +193,14 @@ export {
   draftQuote,
   keptLinesPriced,
   quoteAsPicked,
-  previewManualQuote,
   startManualQuote,
+  assertManualDraftAllowed,
+  manualDraftOf,
+  loadManualStanding,
+  manualQuoteJobsOf,
+  manualQuoteOpen,
   ManualQuoteConflictError,
   JobNotFoundError,
-  previewQuoteEdit,
   PRICING_ENGINE,
   QuoteAlreadyAcceptedError,
   QuoteEditRejectedError,
@@ -176,8 +211,14 @@ export {
   ReissueSpentError,
   StaleQuoteVersionError,
   StaleQuoteScopeError,
+  QuoteInputPendingError,
   assertQuoteScopeCurrent,
   reviewQuoteScope,
+  EXTRA_APPROVER,
+  priceFoundWorkWithin,
+  offerFoundWorkWithin,
+  type FoundLines,
+  type FoundWorkVersion,
   withdrawOfferWithin,
   type ApproveOrEditInput,
   type DraftQuoteDeps,
@@ -187,12 +228,14 @@ export {
   type OfferedDecision,
   type OfferedDecisionInput,
   type QuoteDecision,
-  type QuoteEditPreview,
   type ImportedQuote,
   type ImportedQuoteLine,
   type ReissuedQuote,
   type ReissueInput,
+  type ManualQuoteInput,
+  type ManualQuoteVisit,
 } from './price-writer';
+export { previewManualQuote, sendManualQuote, sentAndUnopenedIn } from './manual-quote';
 export { handymanPayOf, type PayLine } from './pay';
 export { APPROVED_CLAIMS, BANNED_PHRASES, MODEL_FALLBACK_MULTIPLIER } from './pricing-model';
 export {
@@ -205,6 +248,7 @@ export {
   type PricingModelConfig,
 } from './pricing-models';
 export {
+  BEFORE_BOOKING,
   businessOfQuoteLinkToken,
   createQuoteLink,
   findQuoteLink,
@@ -323,6 +367,7 @@ export {
   dearestPickPence,
   jobAwaitsReview,
   quoteReviewReasons,
+  foundWorkReviewReasons,
   keepAnEyeOf,
   reviewOf,
   reviewReleasedAt,
@@ -334,7 +379,7 @@ export {
   draftAgentQuote,
   sameCharge,
   repriceableVersion,
-  revisableVersion,
+  waitingRevision,
   withdrawRevision,
   storedAgentDraft,
   decideQuoteLines,
@@ -343,16 +388,13 @@ export {
   QuoteLinesFixedError,
   type QuoteLinesDecision,
   addServiceOptionLines,
+  addServiceOptionLinesAfterBooking,
   recordDateRouteChoice,
   type ServiceOptionsChoice,
   setQuoteFlexDays,
   renewQuoteFlexDays,
   retainQuoteFlexDays,
   QUOTE_AGENT,
-  recordQuoteClarification,
-  sendQuoteBack,
-  flagVisitNeeded,
-  type ClarificationInput,
   type AgentDraftInput,
   type AgentDraftLine,
 } from './price-writer';
@@ -386,6 +428,13 @@ export {
   type FlexOption,
   type FlexOptions,
 } from './flex-options';
+export {
+  chargeQuoteChoice,
+  DayUnpricedError,
+  TierUnavailableError,
+  type ChargedChoice,
+} from './choice-charge';
+export { flexibleSaleAllowed } from './flexible-sale';
 export { priorityPlaces, priorityReachEnds, tierDays, type TierDaysRule } from './date-tiers';
 export {
   DEFAULT_FLEX_CONFIG,
@@ -406,8 +455,6 @@ export {
   loadFastTrackConfig,
   loadFixedPriceCoverPercent,
   DEFAULT_FIXED_PRICE_COVER_PERCENT,
-  loadReviewLinePence,
-  DEFAULT_REVIEW_LINE_PENCE,
   DEFAULT_FAST_TRACK_CONFIG,
   FastTrackConfigSchema,
   type FastTrackConfig,
@@ -454,10 +501,16 @@ export {
 export {
   isServiceOptionLine,
   priceServiceOptions,
+  SERVICE_OPTION_CATEGORY,
   serviceOptionLineKey,
   serviceOptionOfLine,
   serviceOptionQuotedLines,
+  optionsAddedAfterBooking,
+  optionWorkPence,
+  recordedServiceOptions,
+  serviceOptionsLeft,
   serviceOptionsOffered,
+  TENANT_REPAIR_INCLUDED,
   serviceOptionVatRateBps,
   ServiceOptionUnavailableError,
   type PricedServiceOption,
@@ -554,3 +607,4 @@ export {
   type JobMaterialsLine,
 } from './job-materials';
 export { materialSourceOf } from './engine-types';
+export { closeRingItem, raiseRingItems, ringContext, ringList, ringWeek } from './ring-list';

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
 import {
@@ -12,7 +12,8 @@ import {
 import { eraseParty, type FileEraser } from './erasure';
 import { keepInboundForRetry, retryInboundReceipt } from '@handy-os/comms';
 import { recordAgentDecision } from '@handy-os/desk';
-import { draftAgentQuote, recordQuoteClarification } from '@handy-os/quoting';
+import { draftAgentQuote } from '@handy-os/quoting';
+import { holdPriceForBen } from '@handy-os/quoting/testing';
 import { ERASED_NAME, ERASED_WORDS } from './redact';
 import { seedCustomerHistory, type CustomerHistory } from './testing';
 
@@ -129,6 +130,13 @@ describe('erasing a customer', () => {
     );
     expect(party).toMatchObject({ display_name: ERASED_NAME });
     expect(party?.erased_at).not.toBeNull();
+
+    // Intent (HAO-269 change 6): erasing a customer removes the summary of their call.
+    const [call] = await t.admin<{ body: string; call_summary: string | null }>(
+      'select body, call_summary from turns where id = $1',
+      [history.callTurnId],
+    );
+    expect(call).toEqual({ body: '', call_summary: null });
 
     // Their photo, recording and transcript are gone from the store; the invoice PDF is kept.
     expect(files.kept.has(history.documents.photo.storageKey)).toBe(false);
@@ -599,8 +607,7 @@ describe("the customer's words on the job's own records", () => {
     const [job] = await t.admin<{ objective_id: string }>('select objective_id from jobs where id = $1', [
       history.jobId,
     ]);
-    // A handyman already holds the job, so the draft waits for him (a requote of his booked job)
-    // instead of going out as Handy's price under customer picks: the clarification needs a draft.
+    // A handyman holds the job.
     await withBusiness(t.db, seeded.first, async (scope) => {
       const assignmentId = randomUUID();
       await scope.tx.insert(schema.assignments).values({
@@ -619,6 +626,8 @@ describe("the customer's words on the job's own records", () => {
         jobId: history.jobId,
       });
     });
+    // Held for Ben's check, so the version is still a draft that takes a note.
+    await withBusiness(t.db, seeded.first, (scope) => holdPriceForBen(scope, history.jobId));
     const draft = await draftAgentQuote(t.db, seeded.first, {
       jobId: history.jobId,
       pricedForPartyId: seeded.first.parties.contractor,
@@ -627,7 +636,7 @@ describe("the customer's words on the job's own records", () => {
           lineKey: 'tap',
           description: KEPT.line,
           category: 'plumbing_minor',
-          minutes: 60,
+          minutes: 240,
           materials: [],
           confidence: 0.8,
           assumptions: [],
@@ -639,10 +648,20 @@ describe("the customer's words on the job's own records", () => {
       flexDays: {},
       attemptKey: `test:${history.jobId}`,
     });
-    await recordQuoteClarification(t.db, seeded.first, {
-      versionId: draft.versionId,
-      byPartyId: seeded.first.parties.operator,
-      text: WORDS.clarification,
+    // What a handyman wrote on a draft while he could still answer one: kept rows hold it.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.execute(
+        sql`update quote_versions set clarification = ${WORDS.clarification}, clarified_by = ${by}
+            where id = ${draft.versionId}`,
+      );
+      await appendEvent(scope, {
+        type: 'quote.clarified',
+        actor: by,
+        subjectId: draft.versionId,
+        jobId: history.jobId,
+        payload: { quoteId: draft.quoteId, versionNo: draft.versionNo },
+        idempotencyKey: `words:clarified:${draft.versionId}`,
+      });
     });
     const completionId = randomUUID();
     await withBusiness(t.db, seeded.first, async (scope) => {

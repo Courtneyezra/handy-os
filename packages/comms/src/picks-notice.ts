@@ -8,6 +8,12 @@
  *                   holding the job by then, it says booked and paid and promises nothing more. A
  *                   payment that books a handyman queues none: the booking's dated confirmation
  *                   tells them.
+ *   booked_flexible they paid for a flexible booking: booked, the day it will be done by, and that
+ *                   we tell them the day before it. Read when it goes: once the job has its day, the
+ *                   booking's own confirmation names it and this says booked and paid.
+ *
+ * On a tenant's repair the customer is the landlord, who is told the visit is arranged with the
+ * tenant, and the tenant is told the landlord approved it, with no price and no link.
  *
  * A notice about handymen's own prices (`prices_coming`, `offer_arrived`, `offers_roundup`), queued
  * before those were retired, sends nothing. Once their window has shut the gate holds the notice for
@@ -15,12 +21,13 @@
  *
  * The handyman's name, once one holds the job, is `customer.handyman_assigned`'s message.
  */
-import { systemActor, type PicksCustomerNoticeKind } from '@handy-os/contracts';
+import { FLEXIBLE_DAY_NOTICE_HOURS, systemActor, type PicksCustomerNoticeKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseMessageUnsent } from '@handy-os/desk';
 import { and, eq, isNull } from 'drizzle-orm';
 import { carriesCustomerWords } from './approved-templates';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
+import { dayWords } from './handyman-notice';
 import { customerInputSequence } from './inbound-currentness';
 import { ENDED_JOB_STAGES } from './live-jobs';
 
@@ -32,8 +39,17 @@ export const PICKS_CUSTOMER_WORDS = {
     "You're booked and paid. We'll tell you who's coming as soon as one of our handymen takes the job.",
 } as const satisfies Partial<Record<PicksCustomerNoticeKind, string>>;
 
-/** `booked_instant` once a handyman holds the job: who is coming is no longer ours to promise. */
+/** `booked_flexible`, while the job waits for its day; `through` is the last day it will be done. */
+export const bookedFlexibleWords = (through: string): string =>
+  `You're booked and paid. We'll get your job done by ${dayWords(through)}, and tell you the day at least ${FLEXIBLE_DAY_NOTICE_HOURS} hours before.`;
+
+/** Either, once a handyman holds the job: who is coming, and when, is no longer ours to promise. */
 export const BOOKED_WITH_A_HANDYMAN_WORDS = "You're booked and paid.";
+
+/** `booked_instant` on a tenant's repair, while no handyman holds the job: the landlord, then the tenant. */
+export const LANDLORD_BOOKED_WORDS = "You're booked and paid. We'll arrange the visit with your tenant.";
+export const TENANT_APPROVED_WORDS =
+  "Your landlord has approved the repair. We'll tell you who's coming as soon as one of our handymen takes the job.";
 
 /** How the customer's messages around the quote are signed. */
 export const CUSTOMER_SIGN_OFF = 'Handy Services';
@@ -63,6 +79,20 @@ export const picksNoticeKey = (input: { jobId: string; kind: PicksCustomerNotice
 export type PicksCustomerNoticeResult =
   SendResult | { outcome: 'skipped'; reason: 'not_current' | 'providers_unconfigured' };
 
+/** What she is told, read as it goes. */
+async function noticeWords(
+  scope: BusinessScope,
+  input: { jobId: string; kind: PicksCustomerNoticeKind; subjectId: string },
+): Promise<string> {
+  if (await heldByAHandyman(scope, input.jobId)) return BOOKED_WITH_A_HANDYMAN_WORDS;
+  if (input.kind !== 'booked_flexible') return PICKS_CUSTOMER_WORDS.booked_instant;
+  const [claim] = await scope.tx
+    .select({ through: schema.jobClaims.flexThrough })
+    .from(schema.jobClaims)
+    .where(and(eq(schema.jobClaims.businessId, scope.businessId), eq(schema.jobClaims.id, input.subjectId)));
+  return claim?.through ? bookedFlexibleWords(claim.through) : BOOKED_WITH_A_HANDYMAN_WORDS;
+}
+
 /** Whether a handyman already holds the job. */
 async function heldByAHandyman(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [lead] = await scope.tx
@@ -85,52 +115,69 @@ export async function sendPicksCustomerNotice(
   input: { jobId: string; kind: PicksCustomerNoticeKind; subjectId: string },
   deps: Omit<GateDeps, 'providers'> & { providers: GateDeps['providers'] | null },
 ): Promise<PicksCustomerNoticeResult> {
-  if (input.kind !== 'booked_instant') return { outcome: 'skipped', reason: 'not_current' };
+  if (input.kind !== 'booked_instant' && input.kind !== 'booked_flexible')
+    return { outcome: 'skipped', reason: 'not_current' };
   const key = picksNoticeKey(input);
   const prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
-      .select({ customerPartyId: schema.jobs.customerPartyId, stage: schema.jobs.stage })
+      .select({
+        customerPartyId: schema.jobs.customerPartyId,
+        tenantPartyId: schema.jobs.tenantPartyId,
+        stage: schema.jobs.stage,
+      })
       .from(schema.jobs)
       .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)));
     if (!job || ENDED.includes(job.stage)) return null;
     return {
-      customerPartyId: job.customerPartyId,
-      body: (await heldByAHandyman(scope, input.jobId))
-        ? BOOKED_WITH_A_HANDYMAN_WORDS
-        : PICKS_CUSTOMER_WORDS.booked_instant,
+      partyId: job.customerPartyId,
+      body: await noticeWords(scope, input),
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+      tenant: job.tenantPartyId && {
+        partyId: job.tenantPartyId,
+        preparedThrough: await customerInputSequence(scope, job.tenantPartyId),
+      },
     };
   });
   if (!prepared) return { outcome: 'skipped', reason: 'not_current' };
-  const hold = (refusal: string) =>
+  const hold = (sendKey: string, refusal: string) =>
     withBusiness(db, context, (scope) =>
       raiseMessageUnsent(scope, {
         jobId: input.jobId,
-        key,
+        key: sendKey,
         refusal: `picks_${input.kind}_${refusal}`,
         by: NOTIFIER,
         ...(deps.now ? { at: deps.now() } : {}),
       }),
     );
   if (!deps.providers) {
-    await hold('providers_unconfigured');
+    await hold(key, 'providers_unconfigured');
     return { outcome: 'skipped', reason: 'providers_unconfigured' };
   }
-  const result = await sendMessage(
-    db,
-    context,
-    {
-      sender: 'system.notification',
-      preparedThrough: prepared.preparedThrough,
-      approver: NOTIFIER,
-      toPartyId: prepared.customerPartyId,
-      channel: 'whatsapp',
-      body: prepared.body,
-      jobId: input.jobId,
-      idempotencyKey: key,
-    },
-    { ...deps, providers: deps.providers },
-  );
-  if (result.outcome === 'refused' && !QUIET_REFUSALS.has(result.reason)) await hold(result.reason);
-  return result;
+  const providers = deps.providers;
+  const tell = async (to: { partyId: string; preparedThrough: number }, body: string, sendKey: string) => {
+    const result = await sendMessage(
+      db,
+      context,
+      {
+        sender: 'system.notification',
+        preparedThrough: to.preparedThrough,
+        approver: NOTIFIER,
+        toPartyId: to.partyId,
+        channel: 'whatsapp',
+        body,
+        jobId: input.jobId,
+        idempotencyKey: sendKey,
+      },
+      { ...deps, providers },
+    );
+    if (result.outcome === 'refused' && !QUIET_REFUSALS.has(result.reason))
+      await hold(sendKey, result.reason);
+    return result;
+  };
+  // With a handyman holding the job, the booking's own confirmation is the tenant's news.
+  if (prepared.tenant && prepared.body === PICKS_CUSTOMER_WORDS.booked_instant) {
+    await tell(prepared.tenant, TENANT_APPROVED_WORDS, `${key}:tenant`);
+    return tell(prepared, LANDLORD_BOOKED_WORDS, key);
+  }
+  return tell(prepared, prepared.body, key);
 }

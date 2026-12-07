@@ -83,6 +83,30 @@ describe('the founder’s week', () => {
     },
   );
 
+  // The approved plan for quotes to send themselves (December 2026): what used to be a card is a
+  // line in the founder's week.
+  it('lists the jobs waiting for a handyman and the prices honoured below the floor', async () => {
+    const view = emptyFounderView();
+    view.waitingForHandyman = [
+      { job: door, since: minutesAgo(90), why: 'nobody_fits' },
+      { job: tap, since: minutesAgo(30), why: 'no_days' },
+    ];
+    view.honouredBelowFloor = [{ job: tap, since: minutesAgo(60) }];
+    renderApp({ answers: { ...owner, ...answer('founderView', view) } });
+    const waiting = await screen.findByRole('region', { name: 'Waiting for a handyman' });
+    expect(
+      within(waiting)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Hang a door no handyman fits yet', 'Fix a tap no day is free']);
+    const honoured = screen.getByRole('region', { name: 'Honoured below the floor, last 7 days' });
+    expect(within(honoured).getByRole('link', { name: 'Fix a tap' })).toHaveAttribute(
+      'href',
+      `/jobs/${tap.jobId}`,
+    );
+    expect(honoured).toHaveTextContent('price agreed before');
+  });
+
   it('shows an empty week as zeros, and does not draw a funnel or a review', async () => {
     renderApp({ answers: { ...owner, ...answer('founderView', emptyFounderView()) } });
     expect(await screen.findByRole('heading', { name: 'Your week' })).toBeInTheDocument();

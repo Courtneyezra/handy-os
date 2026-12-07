@@ -12,12 +12,14 @@
 import { z } from 'zod';
 import { ROUTER_ESCALATIONS } from './router';
 import { URGENCY_LEVELS } from './agent-tools';
+import { systemActor } from './actors';
 
 /**
  * What can need a person at the desk:
  *
  *   unassigned           the offer chain ran out, and nobody holds the job
  *   outside_guardrails   a handyman changed a quote beyond the steps he may take himself
+ *   found_work           extra work a handyman found on site is the operator's to price
  *   complaint            a customer complained
  *   refund               a refund was asked for; above £250 it is the founder's
  *   unallocated_payment  money arrived and is not on a job yet (the checkout lane raises it)
@@ -29,13 +31,15 @@ import { URGENCY_LEVELS } from './agent-tools';
  *   payout_failed        the bank refused a handyman's payout, or what it sent is not what the ledger holds
  *   escalation           the case router sent a message to Ben before any reply beyond an acknowledgement:
  *                        low confidence, a complaint, safety or legal content, or an urgent job (PRD 2)
- *   payment_failed       a customer's card or bank payment failed after they paid at the checkout
+ *   payment_failed       a customer's card or bank payment failed after they paid at the checkout, or a
+ *                        month of a landlord's plan failed every try of their saved card
  *   anomaly              the money on a job broke a rule no single posting can see (`ANOMALY_CHECKS`)
  *   held                 something else the desk held for a person
  */
 export const EXCEPTION_KINDS = [
   'unassigned',
   'outside_guardrails',
+  'found_work',
   'complaint',
   'refund',
   'unallocated_payment',
@@ -52,15 +56,68 @@ export const EXCEPTION_KINDS = [
 ] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
 
-/** Business notices visible at the desk that do not hold completion or invoicing. */
-export const INFORMATIONAL_EXCEPTION_REASONS = ['commercial_acceptance_pullback'] as const;
+/**
+ * Held cards that ask nothing of Ben. The desk lists them in Activity under Good to know and never
+ * lays one on its pile; one closes with no written word; none holds a job's completion or invoice
+ * (HAO-269, "notes are activity").
+ */
+export const NOTE_HOLD_REASONS = [
+  'complaint_with_handyman',
+  'regulated_work',
+  'lead_flag',
+  'late_start',
+  'commercial_acceptance_pullback',
+  'withheld_call',
+  'call_not_fit',
+] as const;
+
+/**
+ * True for a note. A held card that carries a message to decide (`recovery`, `turnId`) is a card
+ * whatever its reason.
+ */
+export const isNoteItem = (item: {
+  kind: string;
+  reason?: string | null;
+  recovery?: unknown;
+  turnId?: unknown;
+}): boolean =>
+  item.kind === 'held' &&
+  (NOTE_HOLD_REASONS as readonly string[]).includes(item.reason ?? '') &&
+  !item.recovery &&
+  !item.turnId;
+
+/** Who closes the open call cards today's rules would not raise. Activity lists what it closed. */
+export const CALL_CARDS_ACTOR = systemActor('call_card_rules');
+
+/** How the refusal on a `message_unsent` card begins when the message was a notice to the handyman. */
+export const HANDYMAN_NOTICE_REFUSAL = 'handyman_notice_';
+
+/** The refusal on the one card for a handyman whose number is not on WhatsApp. */
+export const HANDYMAN_NOT_ON_WHATSAPP = `${HANDYMAN_NOTICE_REFUSAL}not_on_whatsapp`;
+
+/**
+ * Cards of the retired offers to one handyman at a time: nothing raises them, and an open one is
+ * closed by `RETIRED_CARDS_ACTOR`.
+ */
+export const RETIRED_OFFER_CARD_REASONS = {
+  unassigned: ['offers_ran_out', 'offers_expired', 'awaiting_handyman_days'],
+  held: ['accepted_offer_review'],
+} as const;
+
+/** Who closes the cards today's rules would not raise. Activity lists what it closed. */
+export const RETIRED_CARDS_ACTOR = systemActor('retired_cards');
+
+/** Who hands a customer's thread back to the desk when only a retired offer's handyman held it. */
+export const RETIRED_OFFER_THREADS_ACTOR = systemActor('retired_offer_threads');
 
 /**
  * Why a job is unassigned: everyone offered it said no or did not answer, there was nobody to offer it
  * to, or its offers ran out of time unanswered as many times as the business allows.
  * `awaiting_handyman_days`: before 18 Nov 2026, a handyman fit the job but had opened no working days,
- * so the offer was held unsent. Nothing raises it now (he accepts by picking his days); it stays for
- * the cards already raised, as does `no_offers`. The queue watches it (`WATCH_UNASSIGNED_REASONS`).
+ * so the offer was held unsent. Nothing raises it now (he accepts by picking his days). The queue
+ * watches an open one (`WATCH_UNASSIGNED_REASONS`) until the system closes it with the other retired
+ * offer cards (`RETIRED_OFFER_CARD_REASONS`). Nothing raises `no_offers` now either; it stays for the
+ * cards already raised.
  */
 export const UNASSIGNED_REASONS = [
   'offers_ran_out',
@@ -84,13 +141,17 @@ export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
  *
  *   ready          it can be sent as it is
  *   not_gone       it is approved, and its link has not reached the customer
- *   undeliverable  its link was refused or every try failed, and the same version is not tried again
+ *   undeliverable  every keyed try Ben's presses can make was refused or failed, and the same version
+ *                  is not tried again
  *   no_address     there is no phone number or email address to send it to
  *   nobody_fits    no handyman holds the job and no vetted one covers its trades, accreditations and
  *                  area (`eligibleForJob`, as the price writer asks), so nobody could be booked
  *   sent_back      the handyman sent it back to the desk
  *   work_changed   the job's work changed after it was priced
  *   job_ended      the job is finished or closed
+ *   not_their_home a tenant's repair whose tenant no longer rents the home from who would pay
+ *   awaiting_days  a tenant's repair whose tenant has not said when they are in: the price waits
+ *   sent_not_their_home  the price was sent, and the home has since stopped being the payer's
  *
  * Only `ready` and `not_gone` can be sent; every one can be closed without sending.
  */
@@ -103,6 +164,9 @@ export const UNSENT_QUOTE_STATES = [
   'sent_back',
   'work_changed',
   'job_ended',
+  'awaiting_days',
+  'not_their_home',
+  'sent_not_their_home',
 ] as const;
 export type UnsentQuoteState = (typeof UNSENT_QUOTE_STATES)[number];
 export const SENDABLE_UNSENT_QUOTE_STATES: readonly UnsentQuoteState[] = ['ready', 'not_gone'];
@@ -123,6 +187,8 @@ export const EXCEPTION_URGENCY: Record<ExceptionKind, number> = {
   anomaly: 70,
   unassigned: 60,
   outside_guardrails: 50,
+  // The handyman is on site and the customer has no price yet.
+  found_work: 75,
   message_unsent: 40,
   call_to_reconcile: 40,
   held: 30,
@@ -153,6 +219,9 @@ export const QUOTE_REVIEW_REASONS = [
   'survey_needed',
   'many_jobs',
   'unmeasured_area',
+  'tenant_home',
+  /** Handy restarted the draft of a customer an earlier fault left waiting: a person reads it before it goes. */
+  'restarted',
 ] as const;
 export type QuoteReviewReason = (typeof QUOTE_REVIEW_REASONS)[number];
 
@@ -210,8 +279,8 @@ export type PayoutReversalReason = (typeof PAYOUT_REVERSAL_REASONS)[number];
 export const ANOMALY_CHECKS = ['refund_after_payout', 'payout_exceeds_receipts'] as const;
 export type AnomalyCheck = (typeof ANOMALY_CHECKS)[number];
 
-/** Which payment a `payment_failed` card is about. */
-export const FAILED_PAYMENT_STAGES = ['deposit', 'balance'] as const;
+/** Which payment a `payment_failed` card is about. `plan` is a landlord's monthly fee, out of tries. */
+export const FAILED_PAYMENT_STAGES = ['deposit', 'balance', 'plan'] as const;
 export type FailedPaymentStage = (typeof FAILED_PAYMENT_STAGES)[number];
 
 /**
@@ -317,6 +386,7 @@ export type CommunicationRecovery = z.infer<typeof CommunicationRecovery>;
  */
 export const EXCEPTION_CONTEXT = {
   unassigned: z.strictObject({}),
+  found_work: z.strictObject({ extraWorkId: id }),
   outside_guardrails: z.strictObject({
     versionId: id,
     handymanPartyId: id,
@@ -369,7 +439,11 @@ export const EXCEPTION_CONTEXT = {
      */
     overspendPence: pence.optional(),
   }),
-  message_unsent: z.strictObject({ refusal: reasonWord }),
+  message_unsent: z.strictObject({
+    refusal: reasonWord,
+    /** On the one card for a handyman whose number is not on WhatsApp: it is about him, not a job. */
+    handymanPartyId: id.optional(),
+  }),
   call_to_reconcile: z.strictObject({ callId: id }),
   /** The total of the quote the customer was asked to accept, and what they had already paid. */
   below_paid: z.strictObject({ proposedTotalPence: pence, paidPence: pence }),
@@ -409,6 +483,8 @@ export const EXCEPTION_CONTEXT = {
     actualPence: pence,
   }),
   held: z.strictObject({
+    /** The home visit a card about a tenant is for (`late_visit`, `late_visit_untold`). */
+    homeVisitId: id.optional(),
     economics: z
       .strictObject({
         grandfathered: z.boolean().optional(),
@@ -453,10 +529,16 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     /**
-     * The customer was told their price was on its way and none has gone (`quote_wait`): the wait
-     * message they were sent and when, so the card can say how long they have waited.
+     * The customer was told their price was on its way, none has gone and nothing the system does will
+     * send it (`quote_wait`): the wait message they were sent, when, and why it cannot go.
      */
-    quoteWait: z.strictObject({ turnId: id, waitingSince: z.iso.datetime() }).optional(),
+    quoteWait: z
+      .strictObject({
+        turnId: id,
+        waitingSince: z.iso.datetime(),
+        why: z.enum(UNSENT_QUOTE_STATES).optional(),
+      })
+      .optional(),
     /**
      * A quote drafted and never sent (`quote_not_sent`): which version, when it was drafted, and who
      * pressed Send on the card, so a link that goes on a later retry is recorded as their decision.
@@ -471,7 +553,12 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     reviewDueAt: z.iso.datetime().optional(),
-    /** A big or complex price waiting for Ben before it goes (`quote_review`): the draft, and why. */
+    /**
+     * On a closed `no_bookable_dates` card: the version has had a day to offer since a person closed
+     * it. Written for a tenant's repair, whose card is still raised.
+     */
+    daysReturned: z.literal(true).optional(),
+    /** A price waiting for Ben's check before it goes (`quote_review`): the draft, and why. */
     review: z
       .strictObject({ quoteVersionId: id, reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)).min(1) })
       .optional(),
@@ -504,8 +591,8 @@ export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
 
 /**
  * How long a draft quote may stand unsent before the desk puts it to Ben (`quote_not_sent`). A draft
- * is normally sent as it is written; this leaves one that waits on a handyman or on the customer's
- * answers time to move.
+ * is normally sent as it is written; this leaves one that waits on the customer's answers time to
+ * move.
  */
 export const QUOTE_UNSENT_AFTER_HOURS = 48;
 
@@ -540,12 +627,16 @@ export const exceptionKey = {
   deskModelUnavailable: () => 'desk_model_unavailable',
   unassigned: (jobId: string) => `unassigned:${jobId}`,
   outsideGuardrails: (versionId: string) => `outside_guardrails:${versionId}`,
+  foundWork: (extraWorkId: string) => `found_work:${extraWorkId}`,
   unallocatedPayment: (paymentKey: string) => `unallocated_payment:${paymentKey}`,
   paidWithoutDate: (jobId: string) => `paid_without_date:${jobId}`,
+  /** A signed-off job whose completion check failed: one card per job. */
+  completionValidation: (jobId: string) => `completion_validation:${jobId}`,
   complaint: (subjectId: string) => `complaint:${subjectId}`,
   refund: (subjectId: string) => `refund:${subjectId}`,
   receiptToCheck: (documentId: string) => `receipt_to_check:${documentId}`,
   messageUnsent: (key: string) => `message_unsent:${key}`,
+  handymanNotOnWhatsApp: (partyId: string) => `message_unsent:handyman_not_on_whatsapp:${partyId}`,
   callToReconcile: (callId: string) => `call_to_reconcile:${callId}`,
   belowPaid: (versionId: string) => `below_paid:${versionId}`,
   payoutFailed: (payoutId: string) => `payout_failed:${payoutId}`,
@@ -557,17 +648,24 @@ export const exceptionKey = {
   visitNeeded: (jobId: string) => `visit_needed:${jobId}`,
   /** A quote drafted and never sent: one card per quote version, Ben's to send or close. */
   quoteNotSent: (versionId: string) => `quote_not_sent:${versionId}`,
-  /** A big or complex price waiting for Ben's check before it goes: one card per job. */
+  /** A price waiting for Ben's check before it goes: one card per job. */
   quoteReview: (jobId: string) => `quote_review:${jobId}`,
   /** One card per hold item (or per turn, before a case holds it). */
   escalation: (subjectId: string) => `escalation:${subjectId}`,
   /** One card per job and payment stage: a later failure of the same stage is the same card. */
   paymentFailed: (jobId: string, stage: FailedPaymentStage) => `payment_failed:${jobId}:${stage}`,
+  /** A landlord's monthly charge that has run out of tries. */
+  planPaymentFailed: (chargeId: string) => `payment_failed:plan:${chargeId}`,
   anomaly: (check: AnomalyCheck, jobId: string) => `anomaly:${check}:${jobId}`,
   /** A booking on a day the handyman's diary has since shut: one card per booking. */
   dateClash: (bookingId: string) => `date_clash:${bookingId}`,
   /** A visit a late handyman cannot fit and no picker can move: one card per booking and day. */
   lateNoDay: (bookingId: string, day: string) => `late_no_day:${bookingId}:${day}`,
+  /** A home visit a late handyman cannot fit, or whose tenant could not be told: one card of each a day. */
+  lateVisit: (visitId: string, day: string, why: 'no_fit' | 'untold') =>
+    `late_visit:${visitId}:${day}:${why}`,
+  /** A home visit's finding Handy gave up pricing: one card per finding. */
+  findingUnpriced: (checkId: string) => `finding_unpriced:${checkId}`,
   /** A sent quote whose handyman's diary has no day to offer: one card per quote version. */
   noBookableDates: (versionId: string) => `no_bookable_dates:${versionId}`,
   /** Gas or other regulated work asked about on a conversation: Ben is told once per conversation. */
@@ -579,6 +677,8 @@ export const exceptionKey = {
   bookingCancelled: (jobId: string) => `booking_cancelled:${jobId}`,
   /** A complaint about work done, passed to the handyman who did it: Ben is told once per message. */
   complaintWithHandyman: (turnId: string) => `complaint_with_handyman:${turnId}`,
-  /** A job sold at once on an unsure scope was paid for: its photos are checked before a handyman goes. */
-  checkFirst: (jobId: string) => `check_first:${jobId}`,
+  /** A paid job still with no full address as its visit nears, or at once on Priority: one per job. */
+  addressMissing: (jobId: string) => `address_missing:${jobId}`,
+  /** An address the customer gave outside the area their quote was priced for: one open per job. */
+  addressOutsideQuote: (jobId: string) => `address_outside_quote:${jobId}`,
 } as const;

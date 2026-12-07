@@ -7,6 +7,7 @@ export { migrationsFolder } from './migrations-folder';
 export {
   GRANT_APP_ROLE,
   openDatabase,
+  listenToEvents,
   openSystemPool,
   runMigrations,
   type ProductionHandle,

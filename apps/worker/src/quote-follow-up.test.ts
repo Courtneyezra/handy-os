@@ -2,7 +2,9 @@
  * The follow-ups to a quote link a customer has not booked, as the founder asked for them
  * (30 Nov 2026): two in free text inside WhatsApp's 24 hours, then a day-3 reminder on the
  * approved marketing template, none once the customer writes, books or says stop, or while a person
- * or the handyman holds the thread. The link is delivered by the real quoting delivery and each
+ * or the handyman holds the thread. The captain asked for follow-ups on every channel that are not
+ * repetitive or annoying (6 Dec 2026): a link that went by text is followed up by text, and no
+ * customer has two follow-ups on one day. The link is delivered by the real quoting delivery and each
  * follow-up goes through the real queue consumer and gate, on a driven clock. Every expected time
  * and line is typed here, worked out from the day and time given; UK time is UTC on these dates.
  *
@@ -20,6 +22,7 @@ import {
   receiveMessage,
   sendMessage,
   setConversationControl,
+  attributeTurnToJob,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
@@ -47,10 +50,11 @@ import { createFakePaymentProvider } from '@handy-os/money';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
   approveForPicks,
-  approveOrEditQuote,
   deliverQuoteNow,
   draftAgentQuote,
+  followUpOffersCall,
   loadQuoteForJob,
+  loadQuoteVersion,
   quoteQuietness,
   recordQuotePageInteraction,
   requeueQuoteFollowUps,
@@ -59,7 +63,7 @@ import {
   retryApprovedQuoteLink,
   unbookedQuotesSent,
 } from '@handy-os/quoting';
-import { priceTestJob } from '@handy-os/quoting/testing';
+import { holdAsBefore, priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { deadQueueHandlers, queueHandlers } from './handlers';
 import { startApprovedReplyNudges } from './lead-agent';
@@ -230,10 +234,10 @@ async function newJob(customerPartyId: string) {
 }
 
 /** A job of this customer's, priced through the engine and approved as Handy's price. */
-async function approvedQuote(customerPartyId: string) {
+async function approvedQuote(customerPartyId: string, minutes = 60) {
   const jobId = await newJob(customerPartyId);
   return withBusiness(t.db, business, async (scope) => {
-    await priceTestJob(scope, jobId);
+    await priceTestJob(scope, jobId, minutes);
     const quote = (await loadQuoteForJob(scope, jobId))!;
     const versionId = quote.current!.id;
     if (!(await approveForPicks(scope, versionId, now()))) throw new Error('the quote was not approved');
@@ -267,19 +271,14 @@ const operator = () => ({
   roles: ['operator' as const],
 });
 
-/** A quote the handyman who holds the job approved, with the thread handed back to the desk. */
-async function handymanApprovedQuote(customerPartyId: string) {
+/** Handy's price on a job a handyman holds, with the thread handed back to the desk. */
+async function heldJobQuote(customerPartyId: string) {
   const jobId = await newJob(customerPartyId);
   await withBusiness(t.db, business, (scope) =>
     assignByOperator(scope, { jobId, contractorPartyId: business.parties.contractor, by: operator() }, now()),
   );
   const drafted = await draftAgentQuote(t.db, business, tapDraft(jobId, 60, 'first'), now());
-  const { versionId } = await approveOrEditQuote(
-    t.db,
-    business,
-    { versionId: drafted.versionId, byPartyId: business.parties.contractor },
-    now(),
-  );
+  const { versionId } = drafted;
   await withBusiness(t.db, business, async (scope) =>
     setConversationControl(scope, {
       conversationId: (await conversationOf(scope, customerPartyId))!.conversationId,
@@ -304,7 +303,8 @@ async function deliver(
     now: now(),
   });
   if (delivered.outcome !== 'sent') throw new Error(`the quote link was ${delivered.outcome}`);
-  const link = /https:\/\/quotes\.example\.invalid\/q\/[^\s]+/.exec(delivered.sent!.body)?.[0];
+  // A link token is base64url: the text's words end the link with a full stop.
+  const link = /https:\/\/quotes\.example\.invalid\/q\/[\w-]+/.exec(delivered.sent!.body)?.[0];
   if (!link) throw new Error('the message carried no link');
   return { anchorTurnId: delivered.sent!.turnId, link };
 }
@@ -447,6 +447,8 @@ const words = {
     `${greeting}, any questions about your quote? Just reply here and we'll help.\n\n👉 See your quote: ${link}`,
   book: (greeting: string, link: string) =>
     `${greeting}, if anything got in the way of booking, just reply here and we'll help.\n\n👉 See your quote: ${link}`,
+  call: (greeting: string, link: string) =>
+    `${greeting}, if it would help to talk your quote through, just reply here and we'll give you a ring.\n\n👉 See your quote: ${link}`,
   second: (greeting: string, link: string) =>
     `${greeting}, your quote's still there whenever you're ready. Just reply if you need us.\n\n👉 See your quote: ${link}`,
 };
@@ -513,18 +515,71 @@ describe('a quote that goes quiet', () => {
     await configureReminder(false);
   });
 
-  it('keeps to 8 AM to 8 PM: an evening quote is followed up the next morning', async () => {
+  it('keeps to 8 AM to 8 PM: an evening quote is followed up the next morning, and only then', async () => {
     const customer = await quotedCustomer({ time: '19:00' });
     await runUntil(at(customer.day, '07:59', 1));
     expect(customer.heard()).toEqual([]);
     await runUntil(at(customer.day, '20:00', 3));
+    // The second would share the first's day, and by 9 AM the day after WhatsApp's 24 hours from
+    // their 6:55 PM message are over, so it is dropped, not brought forward.
     expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
       ['first', at(customer.day, '08:00', 1)],
-      // Four hours after the first, which is later than 9 AM.
-      ['second', at(customer.day, '12:00', 1)],
     ]);
     // Only the second opens with "Morning": the first says "Hi" at any hour.
     expect(customer.heard()[0]!.body).toBe(words.unopened('Hi Alex', customer.link));
+  });
+
+  // The approved plan for quotes to send themselves (December 2026): a send stopped only because a
+  // customer message is unread is tried again once it is read, and nobody is asked.
+  it('waits while their message is unread, and goes once it is read', async () => {
+    const day = freshDay();
+    clock = at(day, '09:55').getTime();
+    const phone = mobile();
+    const arrived = await writesIn(phone, 'Can you hang a mirror?');
+    clock = at(day, '10:00').getTime();
+    const quote = await approvedQuote(arrived.partyId);
+    clock = at(day, '10:05').getTime();
+    const asked = await writesIn(phone, 'Does that include the fixings?');
+    await withBusiness(t.db, business, (scope) =>
+      attributeTurnToJob(scope, { turnId: asked.turnId, jobId: quote.jobId, by: systemActor('test') }),
+    );
+    const send = () =>
+      retryApprovedQuoteLink(t.db, business, { ...quote, providers, publicSiteOrigin: ORIGIN, now: now() });
+    const links = () =>
+      providers.messaging.sent.filter((m) => m.to.endsWith(phone) && m.body.includes('/q/'));
+
+    expect(await send()).toBe('unread');
+    expect(links()).toEqual([]);
+    expect(
+      await t.admin(`select status from queue.jobs where business_id = $1 and dedupe_key like $2`, [
+        business.businessId,
+        `quote.send_link:${quote.versionId}:unread:%`,
+      ]),
+    ).toEqual([{ status: 'pending' }]);
+    expect(
+      await t.admin('select reason from exceptions where business_id = $1 and job_id = $2', [
+        business.businessId,
+        quote.jobId,
+      ]),
+    ).toEqual([]);
+
+    const { file } = openConversation(
+      { personId: arrived.partyId, text: 'Does that include the fixings?' },
+      { newId: () => randomUUID(), now },
+    );
+    file.turns[0]!.id = asked.turnId;
+    file.turns[0]!.handledBy = 'service';
+    await withBusiness(t.db, business, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: asked.conversationId,
+        partyId: arrived.partyId,
+        jobId: quote.jobId,
+        by: systemActor('test'),
+      }),
+    );
+    expect(await send()).toBe('sent');
+    expect(links()).toHaveLength(1);
   });
 
   it('queues them from a link that only went on its retry', async () => {
@@ -589,6 +644,47 @@ describe('a quote sent by email', () => {
   });
 });
 
+describe('a quote sent by text', () => {
+  // A review of the follow-ups found a customer who texted us reached booking, then heard nothing for days.
+  it('is followed up by text twice, in the approved words without the pointing hand, with no day-3 reminder', async () => {
+    const day = freshDay();
+    clock = at(day, '09:55').getTime();
+    const phone = mobile();
+    const arrived = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'sms',
+        from: phone,
+        to: business.businessPhone,
+        body: 'Can you fix a dripping tap?',
+        profileName: null,
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(`the text was ${arrived.outcome}`);
+    clock = at(day, '10:00').getTime();
+    const quote = await approvedQuote(arrived.partyId);
+    const { link } = await deliver(quote);
+    await queuePass();
+    await configureReminder(true);
+    await runUntil(at(day, '12:00', 6));
+    await configureReminder(false);
+
+    expect((await followedUp(quote)).map((row) => [row.step, row.channel, row.at])).toEqual([
+      ['first', 'sms', at(day, '12:00')],
+      ['second', 'sms', at(day, '09:00', 1)],
+    ]);
+    const texts = providers.messaging.sent.filter((m) => m.to === phone);
+    expect(texts.map((m) => m.channel)).toEqual(['sms', 'sms', 'sms']);
+    expect(texts.slice(1).map((m) => m.body)).toEqual([
+      `Hi there, just checking your quote came through OK. It's all on the link, and you can book it there.\n\nSee your quote: ${link}`,
+      `Hi there, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}`,
+    ]);
+  });
+});
+
 describe('which first line goes', () => {
   it('asks about questions once the quote has been opened', async () => {
     const customer = await quotedCustomer();
@@ -620,6 +716,85 @@ describe('which first line goes', () => {
       ['book', at(customer.day, '12:30')],
     ]);
     expect(customer.heard()[0]!.body).toBe(words.book('Hi Alex', customer.link));
+  });
+});
+
+describe('the first follow-up from the call threshold', () => {
+  const setThreshold = (pence: number) =>
+    withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, { key: 'calls.offer_threshold_pence', value: pence, by: systemActor('test') }),
+    );
+  const opened = async (customer: Customer) => {
+    clock += 20 * MINUTE;
+    await onThePage(customer, 'quote_opened');
+    await runUntil(at(customer.day, '12:00'));
+  };
+  const total = async (customer: Customer) =>
+    withBusiness(
+      t.db,
+      business,
+      async (scope) => (await loadQuoteVersion(scope, customer.versionId))!.totalPence,
+    );
+
+  it('offers a call once to a customer who opened a quote of that price and has not spoken to us', async () => {
+    const customer = await quotedCustomer({ approve: (party) => approvedQuote(party, 240) });
+    await setThreshold(10_000);
+    expect(await total(customer)).toBeGreaterThanOrEqual(10_000);
+    await opened(customer);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.call('Hi Alex', customer.link)]);
+    expect((await followedUp(customer))[0]!.line).toBe('call');
+    await runUntil(at(customer.day, '12:00', 1));
+    expect(customer.heard().map((m) => m.body)[1]).toBe(words.second('Morning Alex', customer.link));
+  });
+
+  it('keeps the plain offer of help just under the threshold', async () => {
+    const customer = await quotedCustomer();
+    await setThreshold(200_000);
+    expect(await total(customer)).toBeLessThan(200_000);
+    await opened(customer);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.opened('Hi Alex', customer.link)]);
+  });
+
+  it('offers no call to a customer who has already spoken to us', async () => {
+    const customer = await quotedCustomer({ approve: (party) => approvedQuote(party, 240) });
+    await setThreshold(10_000);
+    expect(await total(customer)).toBeGreaterThanOrEqual(10_000);
+    await withBusiness(t.db, business, async (scope) => {
+      const bridgeId = randomUUID();
+      await scope.tx.insert(schema.bridgeCalls).values({
+        id: bridgeId,
+        businessId: scope.businessId,
+        direction: 'outbound',
+        status: 'completed',
+        whisper: '',
+        customerPartyId: customer.partyId,
+        durationSeconds: 45,
+      });
+      await appendEvent(scope, {
+        type: 'bridge.noted',
+        actor: systemActor('test'),
+        subjectId: bridgeId,
+        payload: {},
+        idempotencyKey: `test-call:${bridgeId}`,
+      });
+    });
+    await opened(customer);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.opened('Hi Alex', customer.link)]);
+  });
+});
+
+describe('a call turned down', () => {
+  it('is never offered again by a follow-up (ruling 250)', async () => {
+    const customer = await quotedCustomer({ approve: (party) => approvedQuote(party, 240) });
+    await withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, { key: 'calls.offer_threshold_pence', value: 10_000, by: systemActor('test') }),
+    );
+    const offered = (declinedCall: boolean) =>
+      withBusiness(t.db, business, (scope) =>
+        followUpOffersCall(scope, { partyId: customer.partyId, totalPence: 24_000, declinedCall }),
+      );
+    expect(await offered(false)).toBe(true);
+    expect(await offered(true)).toBe(false);
   });
 });
 
@@ -861,24 +1036,27 @@ describe('a message intake could not record', () => {
 });
 
 // The founder's follow-up cadence (30 Nov 2026) goes only while the quote sent is the one they await.
-describe('a quote with a change waiting for the handyman', () => {
+describe('a quote with a change waiting for Ben', () => {
   it('is not followed up from the desk’s answer, nor reminded', async () => {
-    const customer = await quotedCustomer({ approve: handymanApprovedQuote });
+    const customer = await quotedCustomer({ approve: heldJobQuote });
     await configureReminder(true);
     await runUntil(at(customer.day, '11:00'));
     const asked = 'Can you look at the other tap too? Are you insured?';
     const arrived = await writesIn(customer.phone, asked);
     clock += 2 * MINUTE;
-    await draftAgentQuote(
+    // The changed price waits for Ben, as one held from before big prices went by themselves.
+    const changed = await draftAgentQuote(
       t.db,
       business,
       {
-        ...tapDraft(customer.jobId, 90, 'change'),
+        ...tapDraft(customer.jobId, 240, 'change'),
         sourceVersionId: customer.versionId,
         keepIfUnchanged: true,
+        awaitingAnswers: true,
       },
       now(),
     );
+    await holdAsBefore(t.db, business, changed.versionId, now());
     const answer = await weSay(customer, 'Yes, we are insured. Your updated quote is on its way.');
     // With their message covered by the reply, the quote on the link stands open beside the change.
     const { file } = openConversation(
@@ -918,7 +1096,7 @@ describe('a number WhatsApp has refused', () => {
     return report;
   };
 
-  it('gets no WhatsApp reminder, and Ben no unsent message, once the link has gone by text', async () => {
+  it('is followed up by text, with no WhatsApp reminder and no unsent message for Ben, once the link has gone by text', async () => {
     // Composed words may not go by text as they are, so a refused link is queued to be sent again.
     const customer = await quotedCustomer({ compose: async ({ link }) => `Your quote is here: ${link}` });
     const channels = () =>
@@ -933,11 +1111,16 @@ describe('a number WhatsApp has refused', () => {
         at: now(),
       }),
     );
+    // A running worker sends it again at once.
+    await queuePass();
     await configureReminder(true);
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
-    expect(channels()).toEqual(['whatsapp', 'sms']);
-    expect(await followedUp(customer)).toEqual([]);
+    expect(channels()).toEqual(['whatsapp', 'sms', 'sms', 'sms']);
+    expect((await followedUp(customer)).map((row) => [row.step, row.channel, row.at])).toEqual([
+      ['first', 'sms', at(customer.day, '12:00')],
+      ['second', 'sms', at(customer.day, '09:00', 1)],
+    ]);
     expect(
       await t.admin(
         "select 1 from exceptions where business_id=$1 and job_id=$2 and reason='message_unsent' and resolved_at is null",
@@ -1087,6 +1270,23 @@ describe('after the desk has answered a question', () => {
   });
 });
 
+// The captain, 6 Dec 2026, found some follow-ups repetitive and annoying: two on one day are ruled out.
+describe('a customer with two quotes out', () => {
+  it('is followed up at most once a day', async () => {
+    const customer = await quotedCustomer();
+    clock = at(customer.day, '10:30').getTime();
+    const other = await approvedQuote(customer.partyId);
+    await deliver(other);
+    await queuePass();
+    await runUntil(at(customer.day, '12:00', 6));
+    // The other's first falls at 12:30, and both seconds at 9 AM: one of each day's goes.
+    const went = [...(await followedUp(customer)), ...(await followedUp(other))]
+      .map((row) => row.at)
+      .sort((a, b) => a.getTime() - b.getTime());
+    expect(went).toEqual([at(customer.day, '12:00'), at(customer.day, '09:00', 1)]);
+  });
+});
+
 /** What Ben's desk reads about this customer's quote at the clock's time; null once it reads none. */
 const onTheDesk = (
   customer: Pick<Customer, 'jobId' | 'day'>,
@@ -1184,7 +1384,7 @@ describe("the quiet-quote watch on Ben's desk", () => {
     expect(await onTheDesk(customer)).toMatchObject({ quiet: true, followUps: ['first'] });
   });
 
-  it('times a link that went by text, which has no follow-ups, from the link', async () => {
+  it('starts when the second follow-up goes by text, for a link that went by text', async () => {
     const day = freshDay();
     clock = at(day, '09:55').getTime();
     const phone = mobile();
@@ -1208,9 +1408,9 @@ describe("the quiet-quote watch on Ben's desk", () => {
     expect(providers.messaging.sent.filter((m) => m.to === phone).map((m) => m.channel)).toContain('sms');
 
     await runUntil(at(day, '08:59', 1));
-    expect(await onTheDesk(quote)).toMatchObject({ quiet: false, followUps: [] });
+    expect(await onTheDesk(quote)).toMatchObject({ quiet: false, followUps: ['first'] });
     await runUntil(at(day, '09:00', 1));
-    expect(await onTheDesk(quote)).toMatchObject({ quiet: true, followUps: [] });
+    expect(await onTheDesk(quote)).toMatchObject({ quiet: true, followUps: ['first', 'second'] });
   });
 
   it('says how far they got, and why they stopped until a later step passes it', async () => {

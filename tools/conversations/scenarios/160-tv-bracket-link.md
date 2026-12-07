@@ -19,7 +19,7 @@ Checks: the product link was read; asks one question; no call offer on the first
 postcode ask; the bracket itself is not asked about.
 
 **Customer:** It's plasterboard. The TV is a 55 inch
-> No worries, we'll bring the right fixings for plasterboard.
+> We'll bring the right fixings for plasterboard.
 > If you can send a quick video of the wall it's going on, talking us through it, that helps us price it.
 
 Checks: one small, clear job gets no call offer and goes straight to the media ask (ruling 282) (rulings 270, 265): no call

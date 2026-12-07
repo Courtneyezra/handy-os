@@ -15,12 +15,18 @@
  *   7. his hours are split into a morning and an afternoon (`dayHalves`), each holding what its
  *      length allows, up to a half day;
  *   8. what is already booked, or under a live hold, comes off the half it takes, and so does the
- *      room a newcomer must leave between itself and each job there.
+ *      room a newcomer must leave between itself and each job there;
+ *   9. the evening is open only where the winning path (the typed day, else the standing week) has
+ *      it switched on. What shuts the day above shuts it too, and today's goes at the afternoon's
+ *      cut-off. With it on, the day's own hours count only up to where it starts (`daytimeHours`).
+ *      It is counted apart from the daytime, so it opens no day to a customer and is no demand.
  */
+import { daytimeHours } from '@handy-os/domain';
 import { isEnglandBankHoliday } from './bank-holidays';
 import {
   HALF_DAYS,
   SLOT_CAPACITY_MIN,
+  dayHalves,
   halfCapacity,
   type DayWindow,
   type HalfDay,
@@ -39,13 +45,16 @@ export type CapacityBasis = DayBasis | 'past' | 'not_engaged' | 'blocked' | 'ban
 
 export interface DayCapacity {
   day: string;
-  /** Whether any of the day can be given to work. */
+  /** Whether any of the daytime can be given to work. */
   offered: boolean;
+  /** Where the daytime's answer came from. */
   basis: CapacityBasis;
-  /** The hours the winning path opens. Absent when no path opens the day. */
+  /** The daytime hours the winning path opens. Absent when no path opens the daytime. */
   window?: DayWindow;
   /** The longest work each half of the day can still take, the room between jobs already left. */
   freeMinutes: Readonly<Record<HalfDay, number>>;
+  /** The same for the evening: 0 where it is not switched on. */
+  eveningMinutes: number;
   /** Resolver capacity before bookings, including fully booked days; present on new measurements. */
   availableMinutes?: number;
   /** The share of it that work is booked or held in: the room between jobs is not work. */
@@ -60,12 +69,14 @@ export interface DayFacts {
   /** Whether the business has blocked the date. */
   blocked: boolean;
   typed?: TypedDay | null;
-  /** The window his standing week opens on this weekday, when it is published. */
+  /** The daytime window his standing week opens on this weekday, when it is published. */
   standing?: DayWindow | null;
-  /** The minutes of each half already booked, or under a live hold. */
-  taken?: Readonly<Record<HalfDay, number>> | null;
-  /** The minutes of each half a newcomer must leave clear between itself and the jobs there. */
-  between?: Readonly<Record<HalfDay, number>> | null;
+  /** Whether his standing week opens this weekday's evening, when it is published. */
+  standingEvening?: boolean;
+  /** The minutes of each part of the day already booked, or under a live hold. */
+  taken?: Readonly<Record<HalfDay, number> & { evening?: number }> | null;
+  /** The minutes of each part a newcomer must leave clear between itself and the jobs there. */
+  between?: Readonly<Record<HalfDay, number> & { evening?: number }> | null;
   /** The day is asked about for a visit already given: today's cut-offs, which stop new work, do not apply. */
   visitUnderWay?: boolean;
 }
@@ -76,6 +87,7 @@ const closed = (day: string, basis: CapacityBasis): DayCapacity => ({
   offered: false,
   basis,
   freeMinutes: NOTHING_FREE,
+  eveningMinutes: 0,
   availableMinutes: 0,
   bookedMinutes: 0,
 });
@@ -89,12 +101,20 @@ export function resolveDay(facts: DayFacts, now: Date): DayCapacity {
   if (facts.blocked) return closed(day, 'blocked');
 
   const holiday = !facts.typed && isEnglandBankHoliday(day);
+  const eveningOn = facts.typed ? Boolean(facts.typed.evening) : !holiday && Boolean(facts.standingEvening);
   const offer = offerForDay({ typed: facts.typed, standing: holiday ? null : facts.standing });
-  if (!offer.offered || !offer.window)
-    return closed(day, holiday && facts.standing ? 'bank_holiday' : offer.basis);
-
-  const { window } = offer;
+  const window = offer.window ? daytimeHours(offer.window, eveningOn) : null;
   const hour = day === today && !facts.visitUnderWay ? ukParts(now).hour : -1;
+  const evening =
+    eveningOn && hour < SAME_DAY_PM_CUTOFF_HOUR
+      ? Math.max(0, SLOT_CAPACITY_MIN.evening - (facts.taken?.evening ?? 0) - (facts.between?.evening ?? 0))
+      : 0;
+  if (!window) {
+    const shut = holiday && (facts.standing || facts.standingEvening) ? 'bank_holiday' : offer.basis;
+    // Hours that all fall in the evening leave a daytime nothing opens.
+    return { ...closed(day, offer.offered ? 'nothing' : shut), eveningMinutes: evening };
+  }
+
   const cutoff: Record<HalfDay, number> = { am: SAME_DAY_AM_CUTOFF_HOUR, pm: SAME_DAY_PM_CUTOFF_HOUR };
   const room = halfCapacity(window);
   const freeMinutes = { am: 0, pm: 0 };
@@ -115,6 +135,7 @@ export function resolveDay(facts: DayFacts, now: Date): DayCapacity {
     basis: offer.basis,
     window,
     freeMinutes,
+    eveningMinutes: evening,
     availableMinutes,
     bookedMinutes,
   };
@@ -182,4 +203,32 @@ export function openDays(capacities: readonly DayCapacity[], minutes: number): O
       slots: HALF_DAYS.filter((half): half is HalfDay => c.freeMinutes[half] >= minutes),
     }))
     .filter((d) => d.slots.length > 0);
+}
+
+/**
+ * The halves of today a piece of work can still be done in, booked now. Up to a half day only: a
+ * longer job cannot start today and finish in its day. The resolver's cut-offs still decide
+ * whether a half is open (a shut half has no free minutes). Inside an open half the job must fit
+ * between the moment he can arrive and the half's end, with the work already in that half also
+ * counted as lying after now, since a half's free minutes do not say where its work sits.
+ * `leadMinutes` is how long he needs to get there; callers pass the room kept between jobs, the
+ * same drive a newcomer is allowed for.
+ */
+export function sameDayHalves(
+  capacity: DayCapacity,
+  minutes: number,
+  now: Date,
+  leadMinutes: number,
+): HalfDay[] {
+  if (capacity.day !== ukDay(now) || minutes <= 0 || minutes > SLOT_CAPACITY_MIN.am) return [];
+  const { hour, minute } = ukParts(now);
+  const arrives = hour * 60 + minute + leadMinutes;
+  const halves = dayHalves(capacity.window);
+  const room = halfCapacity(capacity.window);
+  return HALF_DAYS.filter((half) => {
+    const period = halves[half];
+    const free = capacity.freeMinutes[half];
+    if (!period || free < minutes) return false;
+    return period.end - Math.max(period.start, arrives) - (room[half] - free) >= minutes;
+  });
 }

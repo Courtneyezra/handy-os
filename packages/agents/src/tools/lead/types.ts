@@ -19,8 +19,9 @@ import type {
   LeadTool,
   StateConfigEntry,
   HouseRules,
+  TenantDay,
 } from '@handy-os/contracts';
-import type { ApprovedKnowledge, HandymanRoster } from '@handy-os/desk';
+import type { ApprovedKnowledge, HandymanRoster, TenantHome } from '@handy-os/desk';
 import type { Coverage } from '@handy-os/domain';
 import type { QuotePricedBy } from '@handy-os/quoting';
 import type { z } from 'zod';
@@ -109,11 +110,17 @@ export interface LeadQuoteRef {
    */
   change?: 'unchanged' | 'updated' | 'confirm';
   /**
-   * A revision of her quote, for a change she asked for, waits for her handyman to approve it (the
-   * captain, 30 Nov 2026). Her link stays open for the quote as it was, and the revised quote's link
-   * is sent to her here once he has approved it, so it may be said to be coming.
+   * A revision of her quote, for a change she asked for, waits for a person's check (one left from
+   * when handymen priced). Her link stays open for the quote as it was, and the revised quote's link
+   * is sent to her here once it passes, so it may be said to be coming.
    */
   revising?: boolean;
+  /**
+   * With `change: 'confirm'`: the change adds work her sent quote has no line for, so her link still
+   * shows the quote without it. The reply does not send the link unasked, never says the price stands,
+   * and asks whether to update the quote.
+   */
+  updatePending?: boolean;
 }
 
 export type QuoteLinkState = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted';
@@ -133,6 +140,22 @@ export interface LeadCase {
    * postcode ask then carries no invitation to say it. Absent reads as not said.
    */
   whosePlaceSaid?: boolean;
+  /** Set for a tenant who has written from their own number: the home or homes they rent. */
+  homes?: TenantHome[];
+  /** Set once this job is a repair the tenant's landlord pays for. */
+  tenantRepair?: { priceSentToLandlord: boolean };
+  /** Set for a landlord writing while a price for a tenant's repair waits for their yes. */
+  landlordRepairs?: Array<{
+    quoteRef: string;
+    title: string;
+    home: string;
+    tenantIn: string;
+    days: TenantDay[];
+    /** Its reminders are not over and its price lock has not lapsed. */
+    chased: boolean;
+    /** Where the repair's quote link stands; absent where nothing holds it back. */
+    link?: LeadQuoteRef['link'];
+  }>;
 
   releasedQuestion?: {
     itemId: string;
@@ -160,6 +183,12 @@ export interface LeadCase {
    * email address. Absent on every other channel.
    */
   formReach?: 'whatsapp' | 'email' | 'ben';
+  /**
+   * The desk's own email address for this customer (`deskEmailFor` in @handy-os/comms): what they
+   * email there lands on this conversation, from any mailbox. The one email address a reply may
+   * carry. Absent where the business has no mailbox.
+   */
+  deskEmail?: string;
   /**
    * Whether the sender is proven to be the case's contact: a message on the case's own number is,
    * any other channel is not until it is matched (PRD.md section 7, rule 5).
@@ -271,18 +300,15 @@ export interface QuoteSummary {
 }
 
 /**
- * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now with no day of her
- * own to pick: done within the window (`windowDays`) while the first day it offers (`firstDay`) is
- * inside it, otherwise from that day, and with no day at all, none to book online; its one date option
- * is Priority, a faster Handy's price, while the page offers it. `guide`: Handy's
+ * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now from the first day
+ * it offers (`firstDay`), and with no day at all, none to book online; its date options are
+ * Priority, a faster Handy's price, and `relax`, the page's Let us pick, each while the page offers it. `guide`: Handy's
  * guide range, with nothing to book. `full`: the quote page with its own dates,
  * and the date options it offers (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only
  * where the quote carries them).
  */
 export interface QuotePageFacts {
   kind: 'instant' | 'guide' | 'full';
-  /** The days the instant page promises the job is done within; null where it makes no such promise. */
-  windowDays: number | null;
   /** The first day the instant page offers to book, `YYYY-MM-DD`; null where it offers none, and on other pages. */
   firstDay: string | null;
   dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];
@@ -292,6 +318,11 @@ export interface QuotePageFacts {
   payInFullPercent: number | null;
   /** The months the page's guarantee runs for (`Protection.tsx`). */
   guaranteeMonths: number;
+  /**
+   * The parts of today the instant page sells at Priority's price (apps/api's `instant.today`); empty
+   * or absent where it sells none.
+   */
+  today?: readonly ('am' | 'pm' | 'full_day')[];
 }
 
 /** A day the diary has room on, with why it suits. */
@@ -326,8 +357,9 @@ export interface QuoteWaitLine {
 
 /** What became of sending the quote as the turn's reply (`LeadPorts.deliverQuote`). */
 export interface QuoteDelivery {
-  outcome: 'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted';
-  sent: { turnId: string; channel: string; body: string } | null;
+  outcome: 'sent' | 'not_sendable' | 'unread' | 'refused' | 'retry' | 'exhausted';
+  /** `answered` false when the lead's answer is not in the words that went. */
+  sent: { turnId: string; channel: string; body: string; answered: boolean } | null;
 }
 
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
@@ -356,6 +388,8 @@ export interface LeadPorts {
    * false). Null when there is nothing to wait for: the quote sends itself, and the reply stands.
    */
   quoteWait?(input: { versionId: string; covered: boolean }): Promise<QuoteWaitLine | null>;
+  /** Whether the job is a tenant's repair on the record now: drafting its quote hands it to the landlord. */
+  tenantsRepair?(): Promise<boolean>;
   /**
    * Sends the job's approved quote whose link has not gone, now, as this turn's reply (the founder,
    * 26 Nov 2026: the quote message is the lead's own reply on the turn it goes, composed to the
@@ -365,12 +399,6 @@ export interface LeadPorts {
    * this call sent it; an outcome of `sent` with no `sent` means it had gone already.
    */
   deliverQuote?(input: { answer: string | null }): Promise<QuoteDelivery | null>;
-  /**
-   * A postcode the brief has just recorded inside the service area: where the postcode directory
-   * does not place it, nobody can be offered the job, so Ben has the directory-gap card now rather
-   * than at quoting (the same card, raised once).
-   */
-  postcodeLanded?(postcode: string): Promise<void>;
   /**
    * A business question the knowledge base cannot answer yet, put on Ben's knowledge-gaps list as a
    * draft entry for him to write (ruling 277): nothing is held and the conversation carries on.
@@ -466,7 +494,7 @@ export type LeadEffect =
     }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
-  | { kind: 'offer_call'; when: 'now' | 'next_working_morning' }
+  | { kind: 'offer_call'; when: 'now' }
   | {
       kind: 'record_response';
       quoteRef: string;
@@ -511,6 +539,14 @@ export interface LeadToolState {
   knowledge?: ApprovedKnowledge[];
   /** The entries the staged reply cites (`[kb:<key>]`), each one approved. */
   cited?: string[];
+  /**
+   * Set once this turn's reply was refused for repeating ours, which happens once a turn; the reply
+   * stays staged. `asked` in the round of the refusal, `open` while the next send takes its place,
+   * `closed` after that.
+   */
+  rephrase?: 'asked' | 'open' | 'closed';
+  /** The words refused for repeating ours are still in the staged reply: nothing was staged in their place. */
+  refusedWordsStaged?: boolean;
   /**
    * The honest line for an address outside the business's service area, once a tool found it outside
    * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.

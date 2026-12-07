@@ -6,6 +6,8 @@ As of 18 October 2026. This file is the PRD of record for the first release; the
 
 The later [catalogue auto-send policy](../sku-auto-send.md) supersedes this document's universal
 handyman price-check requirement. References below to that check describe the default flow.
+The later [vision](../../STRATEGY.md#vision) supersedes this document's one number: Handy OS is judged by the
+share of paid jobs that reached paid with nobody touching them. Time to quote sent below is no longer that number.
 
 The first release takes a customer from first contact on WhatsApp, phone or the website to a sent quote, a paid booking and a weekly payout to the handyman, with Ben calling under the [current call policy](../../README.md#notification-and-message-tone) and the handyman approving one quote per job, and nothing else passing through a human unless something goes wrong. It is measured by one number: time from first contact to quote sent, in working hours.
 

@@ -662,17 +662,17 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
   for (const match of sample.matchAll(RE_AREA_COVERED_LINE))
     tools.push({ name: 'check_area', input: { place: match[1]! } });
   const when = invitationIn(e.sample);
-  let reply = sample.trim() ? sample : 'Lovely, thanks.';
-  // A call now is offered only in working hours; outside them the sample's invitation is left out.
-  if (when === 'now' && !view.workingHours) reply = withoutInvitation(reply);
+  let reply = sample.trim() ? sample : 'Thanks.';
+  // Only a call now, in working hours, is offered; any other invitation a sample makes is left out.
+  if (when && (when !== 'now' || !view.workingHours)) reply = withoutInvitation(reply);
   else if (when && !view.callOffered) tools.push({ name: 'offer_call', input: { when } });
-  else if (!when && expects(e, 'call_offered') && !view.callOffered) {
+  else if (!when && expects(e, 'call_offered') && !view.callOffered && view.workingHours) {
     // A call the sample offers in other words ("We can give you a ring now, shall we?") is offered
     // in the approved wording offer_call hands back, in its place.
-    tools.push({ name: 'offer_call', input: { when: view.workingHours ? 'now' : 'next_working_morning' } });
+    tools.push({ name: 'offer_call', input: { when: 'now' } });
     reply = withInvitationSlot(reply);
   }
-  return { tools, reply: reply.trim() ? reply : 'Lovely, thanks.', escalated, readied };
+  return { tools, reply: reply.trim() ? reply : 'Thanks.', escalated, readied };
 }
 
 const RE_OFFER_IN_OTHER_WORDS = /\b(?:give you a (?:quick )?(?:ring|call|bell)|call you|ring you)\b/i;

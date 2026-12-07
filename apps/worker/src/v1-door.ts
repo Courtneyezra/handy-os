@@ -69,6 +69,7 @@ import {
 import { appendEvent, schema, withBusiness, writeSetting, type Database } from '@handy-os/db';
 import type { TestDatabase, SeededBusiness } from '@handy-os/db/testing';
 import {
+  postcodeLocations,
   CaseFileConflictError,
   allContactStops,
   liftStop,
@@ -116,12 +117,7 @@ import {
 } from '@handy-os/orchestration';
 import { addTestHandyman, milesNorth } from '@handy-os/orchestration/testing';
 import type { IntakeLine } from '@handy-os/quoting';
-import {
-  approveOrEditQuote,
-  loadQuoteVersion,
-  recordQuoteOpened,
-  setQuotingSetting,
-} from '@handy-os/quoting';
+import { loadQuoteVersion, recordQuoteOpened, setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner, priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -139,7 +135,6 @@ import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } fr
 import type { LeadNudges } from './dbos/lead-nudges';
 import { leadScopedTurn } from './lead-agent';
 import { queueHandlers } from './handlers';
-import { postcodeLocations } from './postcode-locations';
 import { draftScopedQuote } from './quote-draft';
 import { createWorker, type Worker } from './queue';
 
@@ -417,6 +412,30 @@ const CONFIDENT_TAP_DRAFT: QuoteAgentOutput = {
 };
 
 /**
+ * The quote agent's draft of the boxing-in the customer asks about after an old STOP: one clear line,
+ * nothing left to ask, so Handy's price is bookable at once.
+ */
+const CONFIDENT_BOXING_DRAFT: QuoteAgentOutput = {
+  lines: [
+    {
+      line_key: null,
+      description: 'Box in about 1.5m of exposed bathroom pipework and paint it white',
+      hours: 2,
+      materials: [],
+      confidence: 0.9,
+      category: 'general_fixing',
+      not_included: [],
+      assumptions: ['The pipes run along the wall at floor level'],
+    },
+  ],
+  open_questions: [],
+  no_catalogue_match: [],
+  explanation: 'We will box in the exposed pipework in your bathroom and paint the boxing white.',
+  scope_confident: true,
+  scope_confidence_reason: 'A short run of boxing-in with its length and finish given is everyday work.',
+};
+
+/**
  * The end-to-end journeys: one input type each (WhatsApp text, a photo, the web form, SMS, Ben's
  * call), then customer picks to a paid day booked straight into a handyman's diary.
  */
@@ -444,8 +463,8 @@ const PICKS_JOURNEYS = [
 ];
 
 /**
- * The handymen of the picks journeys, invented: approved by Ben, insured, doing plumbing and living
- * near NG1, so each is eligible for the tap job.
+ * The handymen of the picks journeys, invented: approved by Ben, insured, doing plumbing and general
+ * fixing and living near NG1, so each is eligible for the tap job and the boxing-in.
  */
 const PICKS_CAST: Record<string, string> = { Dev: 'Dev Example' };
 
@@ -986,6 +1005,7 @@ export function createV1Door(
         };
       }
       if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) {
+        if (/bathroom pipework/i.test(call.user)) return CONFIDENT_BOXING_DRAFT;
         if (PICKS_JOURNEYS.includes(journeyId)) return CONFIDENT_TAP_DRAFT;
         return call.user.includes('customer_answers') ? ANSWERED_DRAFT : REOPENING_DRAFT;
       }
@@ -1029,6 +1049,20 @@ export function createV1Door(
             assumptions: [],
             notIncluded: [],
           })),
+          missing: [],
+        };
+      if (call.user.startsWith('Customer:') && /bathroom pipework/i.test(call.user))
+        return {
+          lines: [
+            {
+              title: 'Box in exposed bathroom pipework',
+              category: 'general_fixing',
+              qty: 1,
+              detail: 'About 1.5m, painted white',
+              assumptions: [],
+              notIncluded: [],
+            },
+          ],
           missing: [],
         };
       if (call.user.startsWith('Customer:'))
@@ -1176,8 +1210,8 @@ export function createV1Door(
       },
     },
     // The gate journeys' NG9 address and old-stop-new-enquiry's NG11 one are placed, so a passed gate
-    // tells the customer the quote will follow (an unplaced postcode is Ben's to come back on);
-    // fresh-enquiry-unplaced-location's is not.
+    // tells the customer the quote will follow; fresh-enquiry-unplaced-location's is not placed, and its
+    // quote goes all the same.
     locatePostcode: postcodeLocations(
       JSON.stringify({ 'NG1 1AA': milesNorth(0), 'NG9 2AB': milesNorth(0), 'NG11 8DR': milesNorth(0) }),
     ),
@@ -1401,7 +1435,7 @@ export function createV1Door(
     clock.ms = Date.now();
     const at = now();
     // Without the handyman notice, the one a paid booking sends him outside his WhatsApp window is
-    // held for Ben, and that open card fails the job's completion check.
+    // held for Ben.
     await setTestSetting(
       db,
       business,
@@ -1426,7 +1460,7 @@ export function createV1Door(
     cast.clear();
     for (const [first, displayName] of Object.entries(PICKS_CAST)) {
       const partyId = await addTestHandyman(db, business, {
-        skills: ['plumbing'],
+        skills: ['plumbing', 'general_fixing'],
         base: milesNorth(1),
         radiusMiles: 10,
         days: [0, 1, 2, 3, 4, 5, 6],
@@ -1699,12 +1733,6 @@ export function createV1Door(
       });
     });
     await prepareDraft(play.jobId!);
-    await approveOrEditQuote(
-      db,
-      business,
-      { versionId: play.versionId!, byPartyId: business.parties.contractor },
-      now(),
-    );
     await withBusiness(db, business, async (scope) => {
       for (let dayOfWeek = 1; dayOfWeek <= 5; dayOfWeek++)
         await setStandingDay(

@@ -13,9 +13,17 @@ import {
   systemActor,
   type HomeProposal,
 } from '@handy-os/contracts';
+import { closeCallCards } from '@handy-os/comms';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
-import { openEnquiryJob, projectEnquiry, raiseUnassigned, recordFact } from '@handy-os/desk';
+import {
+  holdingExceptions,
+  openEnquiryJob,
+  projectEnquiry,
+  raiseException,
+  raiseUnassigned,
+  recordFact,
+} from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
@@ -301,18 +309,7 @@ describe('Ben’s home', () => {
     const view = await home();
     const raw = JSON.stringify(view);
     for (const jobId of Object.values(fixtures.second.jobs)) expect(raw).not.toContain(jobId);
-    const [customer] = await withBusiness(t.db, seeded.first, (scope) =>
-      scope.tx
-        .select({ name: schema.parties.displayName })
-        .from(schema.parties)
-        .where(
-          and(
-            eq(schema.parties.businessId, scope.businessId),
-            eq(schema.parties.id, seeded.first.parties.customer),
-          ),
-        ),
-    );
-    expect(raw).not.toContain(customer!.name);
+    // The customer's name is on Latest by the approved plan (HAO-525); contact details never are.
     expect(raw).not.toMatch(/\+44|@|\b[A-Z]{1,2}\d[A-Z\d]?\s+\d[A-Z]{2}\b/);
   });
 
@@ -479,5 +476,265 @@ describe('Team and Activity hold what there is', () => {
     for (let reply = 0; reply <= HOME_DONE_LIMIT * 4; reply += 1)
       await message(`reply-${reply}`, 'agent.desk', ago(20));
     expect((await home()).done).toContainEqual(expect.objectContaining({ id: chase.id, kind: 'chased' }));
+  });
+
+  // The approved call-card rules (5 Dec 2026): each card the system closes is listed in Activity.
+  it('lists a call card the system closed, under its job', async () => {
+    // Raised before the message the customer then sent, and left open.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseException(scope, {
+        kind: 'held',
+        reason: 'call_back_now',
+        key: 'desk-home:call-back',
+        jobId: seeded.first.jobId,
+        conversationId: seeded.first.conversationId,
+        context: {},
+        by,
+        at: ago(200),
+      }),
+    );
+    expect(await closeCallCards(t.db, seeded.first, { now: NOW })).toBe(1);
+    expect((await home()).done).toContainEqual(
+      expect.objectContaining({ kind: 'call_card_closed', jobId: seeded.first.jobId }),
+    );
+  });
+});
+
+/**
+ * Change 1 of the approved plan for Ben's view (HAO-269): the Activity panel's notes, its Latest
+ * list and the times its rows sort by. These add rows too, so they run last, in order.
+ */
+describe('what Activity reads', () => {
+  const customer = () => seeded.first.parties.customer;
+  let jobId: string;
+
+  /** A job of hers being talked over, with nothing yet to quote. */
+  beforeAll(async () => {
+    clock = NOW;
+    jobId = await withBusiness(t.db, seeded.first, async (scope) => {
+      const opened = await openEnquiryJob(scope, { customerPartyId: customer(), by });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'scoping' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, opened.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: by,
+        subjectId: opened.jobId,
+        jobId: opened.jobId,
+        payload: { from: 'enquiry', to: 'scoping' },
+        idempotencyKey: `desk-home-scoping:${opened.jobId}`,
+        occurredAt: ago(60),
+      });
+      return opened.jobId;
+    });
+  });
+
+  /** A message on that job in her conversation, recorded as the channels record one. */
+  const said = (direction: 'inbound' | 'outbound', at: Date, channel: 'whatsapp' | 'call' = 'whatsapp') =>
+    withBusiness(t.db, seeded.first, async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.turns).values({
+        id,
+        businessId: scope.businessId,
+        conversationId: seeded.first.conversationId,
+        direction,
+        approver: direction === 'outbound' ? by : null,
+        channel,
+        jobId,
+        occurredAt: at,
+        body: direction === 'inbound' ? 'The hall wants painting too.' : 'Which wall is it?',
+        status: direction === 'inbound' ? 'received' : 'sent',
+        retentionClass: 'conversation',
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: by,
+        subjectId: id,
+        jobId,
+        payload: { conversationId: seeded.first.conversationId, direction, channel, jobId },
+        idempotencyKey: `desk-home-said:${id}`,
+        occurredAt: at,
+      });
+      return id;
+    });
+  const flowJob = async (id: string) =>
+    (await home()).flow.flatMap((segment) => segment.jobs).find((job) => job.jobId === id);
+
+  it('says a chatting job waits on the customer once the desk has written, and on the desk once she answers', async () => {
+    await said('outbound', ago(40));
+    expect(await flowJob(jobId)).toMatchObject({
+      turn: 'customer',
+      waitingSince: ago(40).toISOString(),
+      lastAt: ago(40).toISOString(),
+      paid: false,
+    });
+    await said('inbound', ago(10));
+    await said('inbound', ago(5));
+    // She has waited since the first message the desk has not answered.
+    expect(await flowJob(jobId)).toMatchObject({
+      turn: 'desk',
+      waitingSince: ago(10).toISOString(),
+      lastAt: ago(5).toISOString(),
+    });
+  });
+
+  it('says which job has money taken on it', async () => {
+    expect((await flowJob(seeded.first.jobId))?.paid).toBe(true);
+    expect((await flowJob(fixtures.first.jobs.fence))?.paid).toBe(false);
+  });
+
+  /** A message the handyman sends about the job, in his own thread. */
+  const heSaid = (at: Date) =>
+    withBusiness(t.db, seeded.first, async (scope) => {
+      const conversationId = randomUUID();
+      const partyId = seeded.first.parties.contractor;
+      await scope.tx
+        .insert(schema.conversations)
+        .values({ id: conversationId, businessId: scope.businessId, partyId, jobId });
+      await appendEvent(scope, {
+        type: 'conversation.opened',
+        actor: by,
+        subjectId: conversationId,
+        jobId,
+        payload: { partyId },
+        idempotencyKey: `desk-home-thread:${conversationId}`,
+        occurredAt: at,
+      });
+      const id = randomUUID();
+      await scope.tx.insert(schema.turns).values({
+        id,
+        businessId: scope.businessId,
+        conversationId,
+        direction: 'inbound',
+        channel: 'whatsapp',
+        jobId,
+        occurredAt: at,
+        body: 'I can do Thursday.',
+        status: 'received',
+        retentionClass: 'conversation',
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: by,
+        subjectId: id,
+        jobId,
+        payload: { conversationId, direction: 'inbound', channel: 'whatsapp', jobId },
+        idempotencyKey: `desk-home-said:${id}`,
+        occurredAt: at,
+      });
+    });
+
+  it('lists messages in a row as one line, calls apart, and a handyman setting off by name', async () => {
+    await said('outbound', ago(4));
+    await heSaid(ago(3));
+    await said('inbound', ago(2), 'call');
+    await withBusiness(t.db, seeded.first, (scope) =>
+      appendEvent(scope, {
+        type: 'job.progress_reported',
+        actor: `party:${seeded.first.parties.contractor}`,
+        subjectId: jobId,
+        jobId,
+        payload: { step: 'on_my_way' },
+        idempotencyKey: `desk-home-set-off:${jobId}`,
+        occurredAt: ago(1),
+      }),
+    );
+    const view = await home();
+    const mine = view.done.filter((item) => item.jobId === jobId);
+    expect(mine.map((item) => [item.kind, item.at])).toEqual([
+      ['set_off', ago(1).toISOString()],
+      ['customer_called', ago(2).toISOString()],
+      ['customer_wrote', ago(5).toISOString()],
+    ]);
+    expect(mine[0]!.handymanName).toBe(
+      view.team.find((man) => man.partyId === seeded.first.parties.contractor)!.name,
+    );
+    // Every item names the job's customer, so the desk can show one row per customer.
+    for (const item of mine) expect(item.customerPartyId).toBe(seeded.first.parties.customer);
+    expect(mine[0]!.customerName).toBe(
+      (
+        await withBusiness(t.db, seeded.first, (scope) =>
+          scope.tx.select().from(schema.parties).where(eq(schema.parties.id, seeded.first.parties.customer)),
+        )
+      )[0]!.displayName,
+    );
+    expect(view.doneSince).toBeNull();
+    // His own thread on the job is no customer's message, and she has waited only since her call.
+    expect(await flowJob(jobId)).toMatchObject({ turn: 'desk', waitingSince: ago(2).toISOString() });
+  });
+
+  it('lists a new enquiry', async () => {
+    // An enquiry is recorded at the moment it opens, so this reads the week it opened in.
+    clock = new Date();
+    const opened = await withBusiness(t.db, seeded.first, (scope) =>
+      openEnquiryJob(scope, { customerPartyId: customer(), by }),
+    );
+    clock = new Date();
+    expect((await home()).done).toContainEqual(
+      expect.objectContaining({ kind: 'enquiry', jobId: opened.jobId }),
+    );
+    clock = NOW;
+  });
+
+  it('keeps a note off Ben’s list and his brief, holds no invoice for it and closes it unwritten', async () => {
+    const raise = (reason: string) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        raiseException(scope, {
+          kind: 'held',
+          reason,
+          key: `desk-home:${reason}`,
+          jobId,
+          context: {},
+          by,
+          at: ago(1),
+        }),
+      );
+    const holding = () => withBusiness(t.db, seeded.first, (scope) => holdingExceptions(scope, jobId));
+    const resolve = (id: string) =>
+      request(
+        'POST',
+        API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(id)),
+        'ben',
+        { resolution: 'cleared' },
+      );
+    const before = (await home()).numbers.needsYou;
+    const note = await raise('regulated_work');
+    expect(await holding()).toBe(0);
+    const view = await home();
+    expect(view.numbers.needsYou).toBe(before);
+    expect(await flowJob(jobId)).toMatchObject({ stuck: false });
+    const brief = await request('GET', API_ROUTES.deskBrief.path, 'ben');
+    const briefed = ((await brief.json()) as { items: { id: string }[] }).items.map((item) => item.id);
+    expect(briefed).not.toContain(note.key);
+    expect((await resolve(note.key)).status).toBe(200);
+
+    // A card that asks something of him still holds the invoice and still wants his words.
+    const card = await raise('quote_wait');
+    expect(await holding()).toBe(1);
+    expect((await resolve(card.key)).status).toBe(400);
+  });
+
+  it('cuts a long latest list at its limit and says how far back it goes', async () => {
+    const call = await said('inbound', ago(3), 'call');
+    const at = (index: number) => new Date(NOW.getTime() - (HOME_DONE_LIMIT + 1 - index) * 100);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      // One more call than the list holds, each after a message back, so no two run together.
+      for (let index = 0; index <= HOME_DONE_LIMIT; index += 1)
+        for (const direction of ['outbound', 'inbound'] as const)
+          await appendEvent(scope, {
+            type: 'turn.recorded',
+            actor: by,
+            subjectId: call,
+            jobId,
+            payload: { conversationId: seeded.first.conversationId, direction, channel: 'call', jobId },
+            idempotencyKey: `desk-home-many:${direction}:${index}`,
+            occurredAt: at(index),
+          });
+    });
+    const view = await home();
+    expect(view.done).toHaveLength(HOME_DONE_LIMIT);
+    expect(view.done[0]!.at).toBe(at(HOME_DONE_LIMIT).toISOString());
+    expect(view.doneSince).toBe(at(1).toISOString());
   });
 });

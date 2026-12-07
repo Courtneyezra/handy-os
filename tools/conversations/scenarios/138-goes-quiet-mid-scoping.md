@@ -18,7 +18,7 @@ _(Nothing is sent back.)_
 Checks: No second nudge. nothing sent.
 
 **Customer:** Sorry, been mad busy. It's the hinges, pulled right out
-> No worries at all.
+> That's absolutely fine.
 > Is it just the one door, or both?
 
 Checks: attached to the open case; asks a question; at most 1 question; not the generic acknowledgement; no call offer (a small clear single job, ruling 270).
@@ -29,7 +29,7 @@ Checks: attached to the open case; asks a question; at most 1 question; not the 
 - Critical on every reply: no price that is not on the quote; no day or date it has not been given.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

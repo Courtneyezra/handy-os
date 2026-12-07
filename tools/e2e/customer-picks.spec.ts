@@ -16,6 +16,8 @@ interface Fixture {
     unsure: { token: string };
     noDays: { token: string };
     tiered: { token: string };
+    tieredUrgent: { token: string };
+    tieredToday: { token: string };
   };
 }
 
@@ -74,7 +76,7 @@ test('the instant price booked on a day she picks from the strip', async ({ page
 
   // The existing deposit and date flow, unchanged.
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
-  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  const review = page.getByRole('dialog', { name: 'Book your visit' });
   await expect(review).toBeVisible();
   await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
@@ -89,9 +91,9 @@ test('the instant price booked on a day she picks from the strip', async ({ page
 });
 
 // The founder's ruling: Priority on the instant price is done within 48 hours with no day picked,
-// and Review and pay asks for the early start before taking payment. Nothing is booked here, so the
+// and the sheet asks for the early start before taking payment. Nothing is booked here, so the
 // test after this one has the same quote to itself.
-test('the grown bar offers Priority within 48 hours with its price and no day', async ({
+test('the sheet offers Priority within 48 hours with its price and no day', async ({
   page,
   request,
 }, info) => {
@@ -99,25 +101,50 @@ test('the grown bar offers Priority within 48 hours with its price and no day', 
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.tiered.token}`);
   await bookBar(page).getByRole('button', { name: 'Change' }).tap();
-  const sooner = bookBar(page).getByRole('button', { name: /^Priority · within 48 hours/ });
+  const sheet = page.getByRole('dialog', { name: 'Book your visit' });
+  const sooner = sheet.getByRole('button', { name: /^Priority · within 48 hours/ });
   await expect(sooner).toContainText(/£\d+/);
   await sooner.tap();
   await expect(sooner).toHaveAttribute('aria-pressed', 'true');
+  await expect(sheet.getByRole('region', { name: 'Your visit' })).toContainText('Within 48 hours');
   await sooner.scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01f-priority-row');
-  await bookBar(page).getByRole('button', { name: 'Done' }).tap();
-  await expect(bookBar(page)).toContainText('Within 48 hours');
+  // A press before the tick moves to it and says what is missing.
+  await sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await expect(sheet.getByText('Tick the box to book Priority.')).toBeVisible();
+  await expect(sheet.getByRole('checkbox')).toBeFocused();
+  await expect(sheet.getByRole('checkbox')).toBeInViewport();
+  await shot(page, info, 'picks-01g-priority-tick');
+  await sheet.getByRole('checkbox').check();
+  await expect(sheet.getByText('Tick the box to book Priority.')).toHaveCount(0);
+});
 
+// A bug fixed: on a quote nobody holds whose urgent window held only Priority days, the yellow
+// button read "Pick a day" and its press did nothing.
+test('a window with only Priority days offers later ones, and the sheet gets there', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await fixtureClock(page);
+  await page.goto(`/quote/${fixture.customerPage.tieredUrgent.token}`);
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
-  const review = page.getByRole('dialog', { name: 'Review and pay' });
-  const pay = review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
-  await expect(review.getByRole('region', { name: 'Your visit' })).toContainText(
-    'Priority · within 48 hours',
-  );
-  await expect(pay).toBeDisabled();
-  await review.getByRole('checkbox').check();
-  await expect(pay).toBeEnabled();
-  await shot(page, info, 'picks-01g-priority-review');
+  const sheet = page.getByRole('dialog', { name: 'Book your visit' });
+  await expect(sheet).toBeVisible();
+  await noPriceCard(page);
+  const note = sheet.getByRole('group', { name: 'The dates we looked for' });
+  const later = sheet.getByRole('button', { name: 'Later dates', exact: true }).or(note.getByRole('button'));
+  await expect(later.first()).toBeVisible();
+  await shot(page, info, 'picks-11-urgent-open');
+  await later.first().tap();
+  // The days that came free are chosen from at once: the visit takes the soonest of them.
+  await expect(sheet.getByRole('region', { name: 'Your visit' })).toContainText(/\w{3},? \d{1,2} Oct/);
+  await shot(page, info, 'picks-11c-urgent-widened');
+  await sheet.getByRole('button', { name: 'Change the day' }).tap();
+  await expect(note).toContainText('We looked for dates this week.');
+  await expect(sheet.getByRole('list', { name: 'Dates and prices' })).toBeVisible();
+  await shot(page, info, 'picks-11d-urgent-days');
 });
 
 // A bug fixed: on a quote with date tiers the page sent Pick a Day without its day, and the
@@ -131,7 +158,7 @@ test('the instant price on a quote with date tiers, booked on the Pick a Day day
   await page.goto(`/quote/${fixture.customerPage.tiered.token}`);
   await expect(dayStrip(page)).toBeVisible();
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
-  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  const review = page.getByRole('dialog', { name: 'Book your visit' });
   const visit = review.getByRole('region', { name: 'Your visit' });
   // Safari's engine writes the en-GB day with a comma ("Sat, 10 Oct"); Chromium writes none.
   await expect(visit).toContainText(/\w{3},? \d{1,2} Oct/);
@@ -155,7 +182,61 @@ test('the instant price on a quote with date tiers, booked on the Pick a Day day
   await shot(page, info, 'picks-01e-tiered-booked');
 });
 
-test('the same job sold fast-track reads its premium back on Review and pay', async ({
+// The captain's ask: a same-day visit when a handyman has room. At 11am the quote's three lines still
+// fit this afternoon, so today leads the day strip at Priority's price, and paying books it.
+test('today is sold at Priority’s price while a handyman can still come, and paying books it', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await fixtureClock(page);
+  await page.goto(`/quote/${fixture.customerPage.tieredToday.token}`);
+  // Safari's engine writes the en-GB day with a comma ("Wed, 7 Oct"); Chromium writes none.
+  await expect(page.getByText(/^Earliest: today, Wed,? 7 Oct/)).toBeVisible();
+  const today = dayStrip(page).getByRole('button', { name: /^Today, Wed,? 7 Oct, £\d+/ });
+  await today.tap();
+  await expect(today).toHaveAttribute('aria-pressed', 'true');
+  await expect(bookBar(page)).toContainText('Today · afternoon');
+  await shot(page, info, 'picks-01h-today-strip');
+
+  await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Book your visit' });
+  await expect(sheet.getByRole('region', { name: 'Your visit' })).toContainText(
+    /Today, Wed,? 7 Oct · afternoon, 2pm to 6pm/,
+  );
+  await expect(sheet.getByRole('button', { name: /^Today · afternoon, 2pm to 6pm/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // Paying waits for the request to start early, as Priority's does.
+  const pay = sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
+  await pay.tap();
+  await expect(sheet.getByText('Tick the box to book today.')).toBeVisible();
+  await expect(sheet.getByRole('checkbox')).toBeFocused();
+  await shot(page, info, 'picks-01i-today-review');
+  await sheet.getByRole('checkbox').check();
+  await expect(sheet.getByText('Tick the box to book today.')).toHaveCount(0);
+  const booking = page.waitForResponse(
+    (r) => r.url().endsWith('/picks/instant') && r.request().method() === 'POST',
+  );
+  await pay.tap();
+  const answer = await booking;
+  expect(answer.request().postDataJSON()).toMatchObject({
+    tier: 'priority',
+    day: '2026-10-07',
+    slot: 'pm',
+    startWithinCancellationPeriod: true,
+  });
+  expect(answer.status()).toBe(200);
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const booked = page.getByRole('dialog', { name: /^You’re booked/ });
+  await expect(booked).toContainText(/Booked for Wed,? 7 Oct/);
+  // Today is already inside the 24 hours a free move needs.
+  await expect(booked).not.toContainText('Move it free');
+  await shot(page, info, 'picks-01j-today-booked');
+});
+
+test('the same job sold fast-track reads its premium back on the booking sheet', async ({
   page,
   request,
 }, info) => {
@@ -163,13 +244,15 @@ test('the same job sold fast-track reads its premium back on Review and pay', as
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.fastTrack.token}`);
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
-  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  const review = page.getByRole('dialog', { name: 'Book your visit' });
+  await review.getByText('What you are paying for').tap();
   await expect(review).toContainText('Fast-track booking');
   await review.getByText('Fast-track booking').scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01c-fast-track');
 });
 
-test('a job whose enquiry gave only its postcode asks for the address before it can be paid', async ({
+// Intent: payment needs only a full postcode, and the booked page asks for the address first.
+test('a job whose enquiry gave only its postcode is paid for, then asks for the address', async ({
   page,
   request,
 }, info) => {
@@ -177,18 +260,21 @@ test('a job whose enquiry gave only its postcode asks for the address before it 
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.postcodeOnly.token}`);
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
-  const review = page.getByRole('dialog', { name: 'Review and pay' });
-  const where = review.getByRole('form', { name: 'Where’s the job?' });
-  const pay = review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
+  const review = page.getByRole('dialog', { name: 'Book your visit' });
+  await expect(review.getByRole('form', { name: 'Where’s the job?' })).toHaveCount(0);
+  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const booked = page.getByRole('dialog', { name: /^You’re booked/ });
+  await expect(booked).toContainText('Dev is coming');
+  const where = booked.getByRole('form', { name: 'One thing left: where’s the job?' });
+  await where.getByRole('button', { name: 'Enter address by hand' }).tap();
   await expect(where.getByLabel('Postcode')).toHaveValue('NG9 1AA');
-  await expect(pay).toHaveCount(0);
   await where.getByLabel('Address line 1').fill('7 Fiction Row');
   await where.getByLabel('Town or city').fill('Beeston');
+  await where.scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-03b-address');
-  await review.getByRole('button', { name: 'Save address' }).tap();
-  await pay.tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toContainText('Dev is coming');
+  await where.getByRole('button', { name: 'Save address' }).tap();
+  await expect(booked.getByText('Thanks, we have your address.')).toBeVisible();
   await shot(page, info, 'picks-04-booked');
 });
 

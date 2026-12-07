@@ -24,7 +24,7 @@ import {
   signOffFromDesk,
 } from './job-money';
 import { seedQuoteFixture } from './quote-fixtures';
-import { handymanWork, NO_DRAFT_QUOTES } from './views/handyman';
+import { handymanWork } from './views/handyman';
 import { deskJobs } from './views/desk';
 
 const client = new PGlite();
@@ -91,8 +91,7 @@ it('batches accumulated work with currentness locks and retains mutation locks a
       idempotencyKey: `test:support:${assignment}`,
     });
   });
-  const readWork = () =>
-    withBusiness(db, first, (scope) => handymanWork(scope, first.parties.contractor, NO_DRAFT_QUOTES));
+  const readWork = () => withBusiness(db, first, (scope) => handymanWork(scope, first.parties.contractor));
   queries = 0;
   const small = await readWork();
   const smallQueries = queries;
@@ -142,7 +141,7 @@ it('batches accumulated work with currentness locks and retains mutation locks a
   await withBusiness(db, first, async (scope) => {
     expect(await jobPay(scope, first.parties.contractor, fixture.jobId)).toEqual(approved);
     expect((await deskJobMoney(scope, fixture.jobId)).approvedPayPence).toBe(approved?.approvedPayPence);
-    await handymanWork(scope, first.parties.contractor, NO_DRAFT_QUOTES);
+    await handymanWork(scope, first.parties.contractor);
     // Quote currentness locks the job; invoice locks remain exclusive to money mutations.
     expect(await locks(scope)).toEqual([{ table_name: 'jobs' }]);
     expect(await jobPay(scope, first.parties.vatContractor, fixture.jobId)).toBeNull();

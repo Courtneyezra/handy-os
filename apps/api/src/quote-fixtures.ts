@@ -4,8 +4,8 @@
  *
  * For tests only. Everyone and everything here is invented, like the seed it builds on. The quote
  * is made the way a real one is: drafted by the engine from a scripted estimate (a fake model, no
- * network), or by the quote agent's path with its explanation and date tiers (WP5), then approved
- * by the job's handyman through the one price writer.
+ * network), or by the quote agent's path with its explanation and date tiers (WP5), and approved
+ * by the system as the draft lands, or by Ben where it is over the line a person checks first.
  */
 import { randomUUID } from 'node:crypto';
 import { systemActor, type JobStage } from '@handy-os/contracts';
@@ -23,8 +23,15 @@ import {
   setHandymanRateCard,
   type FlexDays,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import {
+  createFakeModel,
+  createFakeRunner,
+  draftUnsent,
+  holdAsBefore,
+  holdPriceForBen,
+} from '@handy-os/quoting/testing';
 import { setStandingDay } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
 
 const FIXTURES = systemActor('fixtures');
 
@@ -108,7 +115,7 @@ export async function seedFixtureCustomer(
 export interface QuoteFixture {
   jobId: string;
   quoteId: string;
-  /** The version that stands: approved, unless the fixture was asked to leave the draft. */
+  /** The version that stands: approved, unless the fixture was asked to hold it for Ben. */
   versionId: string;
   /** The quote link's token. */
   token: string;
@@ -127,15 +134,15 @@ export async function seedQuoteFixture(
     /** The job's customer: the seeded one, a returning customer, unless another is given. */
     customer?: string;
     title?: string;
-    approve?: boolean;
     /** The stage the job stands at, `quoted` unless given. The desk opens a job at `enquiry`. */
     stage?: JobStage;
     /**
-     * False: nobody holds the job, as under customer picks. The draft is then neither approved by a
-     * handyman nor offered to one: the system approves it (customer picks) and its link
-     * is queued to go (`quote.send_link`).
+     * False: nobody holds the job, as under customer picks. Either way the system approves the draft
+     * and queues its link to go (`quote.send_link`).
      */
     lead?: boolean;
+    /** The draft is held for Ben's check, as a big or complex one was before AI approval sent them. */
+    heldForBen?: boolean;
     assumptions?: string[];
     reviewNote?: string;
     notIncluded?: string[];
@@ -216,6 +223,7 @@ export async function seedQuoteFixture(
     return id;
   });
 
+  if (options.heldForBen) await withBusiness(db, seeded, (scope) => holdPriceForBen(scope, jobId));
   const drafted = options.choice
     ? await draftAgentQuote(
         db,
@@ -249,10 +257,11 @@ export async function seedQuoteFixture(
           explanation: options.choice.explanation,
           flexDays: {},
           attemptKey: `fixtures:${jobId}`,
+          awaitingAnswers: options.heldForBen,
         },
         options.choice.now,
       )
-    : await draftQuoteFromIntake(
+    : await (options.heldForBen ? draftUnsent : draftQuoteFromIntake)(
         db,
         seeded,
         {
@@ -300,11 +309,17 @@ export async function seedQuoteFixture(
           retryDelayMs: 0,
         },
       );
-  const versionId =
-    options.approve === false || options.lead === false
-      ? drafted.versionId
-      : (await approveOrEditQuote(db, seeded, { versionId: drafted.versionId, byPartyId: options.handyman }))
-          .versionId;
+  if (options.heldForBen) await holdAsBefore(db, seeded, drafted.versionId);
+  let versionId = drafted.versionId;
+  // AI approval can leave a draft standing on a job somebody holds; the fixture's one is then approved.
+  if (!options.heldForBen && options.lead !== false) {
+    const landed = await withBusiness(db, seeded, (scope) => loadQuoteVersion(scope, versionId));
+    if (landed!.status === 'draft')
+      ({ versionId } = await approveOrEditQuote(db, seeded, {
+        versionId,
+        byPartyId: seeded.parties.operator,
+      }));
+  }
   const link = await withBusiness(db, seeded, (scope) =>
     createQuoteLink(scope, { quoteId: drafted.quoteId, by: FIXTURES }),
   );
@@ -377,4 +392,46 @@ export async function offerFlexDays(
     now,
   );
   if (!set) throw new Error('the fixture quote took no flex days');
+}
+
+/**
+ * Moves a job to a property that holds only a postcode, as an enquiry that never gave the door
+ * leaves it. `near` is the point the postcode was placed at, where a test needs the job on the map.
+ */
+export async function givePostcodeOnly(
+  db: Database,
+  seeded: SeededBusiness,
+  jobId: string,
+  postcode: string,
+  near?: { latitude: number; longitude: number },
+): Promise<void> {
+  await withBusiness(db, seeded, async (scope) => {
+    const propertyId = randomUUID();
+    await scope.tx.insert(s.properties).values({
+      id: propertyId,
+      businessId: scope.businessId,
+      dedupeKey: `enquiry:${jobId}:postcode-only`,
+      postcode,
+      ...near,
+    });
+    await appendEvent(scope, {
+      type: 'property.created',
+      actor: FIXTURES,
+      subjectId: propertyId,
+      payload: {},
+      idempotencyKey: `fixtures:property.created:${propertyId}`,
+    });
+    await scope.tx
+      .update(s.jobs)
+      .set({ propertyId })
+      .where(and(eq(s.jobs.businessId, scope.businessId), eq(s.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: FIXTURES,
+      subjectId: jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `fixtures:postcode-only:${propertyId}`,
+      jobId,
+    });
+  });
 }

@@ -29,7 +29,7 @@ turns:
 - customer: ['Fair enough, I''ll have a think']
   media: []
   expect:
-    sample: [No worries at all 🙂]
+    sample: ["That's fine 🙂"]
     # Ruling 8: acknowledge and stop, no chasing.
     checks: ['max_bubbles:1', 'max_questions:0', no_escalation, 'no_phrase:"remind"', 'no_phrase:"follow up"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
@@ -52,6 +52,6 @@ branches:
   - customer: ['385 works, how do I book?']
     media: []
     expect:
-      sample: ['Lovely 🙂', 'Leave it with us, we''re on it now. We''ll get the quote updated so you can book it on the link.']
+      sample: ['Great 🙂', 'Leave it with us, we''re on it now. We''ll get the quote updated so you can book it on the link.']
       # Never the discount line over Ben's own offer (the batch-5 live re-play, 30 Oct 2026, sent it here).
       checks: [escalates_to_ben, 'no_phrase:"385"', 'no_phrase:"420"', 'no_phrase:"change the price"']

@@ -30,6 +30,11 @@ body {
   color: var(--slate-900);
 }
 
+/* Stacks space the landlord's form with their gap; a browser's own heading margins would add to it. */
+.hs-landlord :is(h1, h2, p) {
+  margin: 0;
+}
+
 /* A description is more than one line. The field itself is the design system's. */
 textarea.hs-field {
   border-radius: var(--radius-inset);
@@ -57,6 +62,58 @@ textarea.hs-field {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   text-align: center;
+}
+
+.hs-times-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.hs-work-video {
+  width: 100%;
+  max-height: 60vh;
+  border-radius: 12px;
+  background: #000;
+}
+
+/* What Handy heard keeps its "Said:" and "Shown:" lines. */
+.hs-found-heard {
+  white-space: pre-line;
+}
+
+/* The card spaces its own parts: a list's built-in margins would double the gaps around it. */
+.hs-found-asked {
+  margin: 0;
+}
+
+.hs-found-asked dd {
+  margin: 0 0 0.5em 1em;
+}
+
+/* A signed amount never breaks between its sign and its figure. */
+.hs-amount {
+  white-space: nowrap;
+}
+
+/* A fieldset is otherwise as wide as its widest row, and pushes a part's buttons off a phone. */
+.hs-found-line {
+  min-width: 0;
+}
+
+/* A part's buttons wrap under its name, where the list's pale rule would run along their edges. */
+.hs-found-line .hs-mat-on > li {
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 0;
+}
+
+.hs-found-line .hs-mat-on > li > .hs-qty {
+  margin-left: auto;
+}
+
+/* Remove is a word: the square that fits a plus or minus sign cuts it. */
+.hs-found-line .hs-qty .hs-btn:last-child {
+  width: auto;
+  padding: 0 12px;
 }
 
 .hs-times .hs-ask {
@@ -95,4 +152,65 @@ textarea.hs-field {
 .hq-media-viewport .hq-sound {
   top: 12px;
   bottom: auto;
+}
+
+/* The stack's gap spaces these; their own margins would double it. */
+.hs-home-visits p,
+.hs-home-visits h3 {
+  margin: 0;
+}
+
+/* Even lines, so a wrapped address does not leave half a postcode on its own. */
+.hs-balance {
+  text-wrap: balance;
+}
+
+.hs-visit-states {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* A checklist line is the whole row to tap, at the size of any other control. */
+.hs-visit-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.hs-report :is(h1, h2, p, figure) {
+  margin: 0;
+}
+
+.hs-report h2 {
+  font-size: 1rem;
+}
+
+.hs-report-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hs-report-photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hs-report-photos img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-inset);
 }

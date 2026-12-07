@@ -15,7 +15,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { assignRole, revokeRole } from '@handy-os/identity';
-import { blockDate, setStandingDay, setTypedDay, unblockDate } from './availability';
+import { blockDate, setStandingDay, setTypedDay, setTypedEvening, unblockDate } from './availability';
 import { setAvailabilitySetting } from './availability-settings';
 import { quoteDiary } from './quote-diary';
 import { capacityOverDays, dayCapacity, isEngaged, standingWeek } from './resolver';
@@ -305,6 +305,96 @@ describe('a handyman’s diary', () => {
   });
 });
 
+// Intent (approved plan for evening work): the evening is its own saved switch on a weekday and on a
+// date, set apart from the daytime, and nobody's existing hours start selling evenings.
+describe('the saved evening switch', () => {
+  /** Thursdays 8 and 15 October 2026. */
+  const THU = '2026-10-08';
+  const NEXT_THU = '2026-10-15';
+  const day = { dayOfWeek: 4, startTime: '09:00', endTime: '18:00', isActive: true };
+  /** A write's moment is part of its event's key, so no two writes share one. */
+  let writes = 0;
+  const later = () => new Date(NOW.getTime() + ++writes);
+  const usually = (partyId: string, over: { isActive?: boolean; evening?: boolean }, at: Date = later()) =>
+    inFirst((scope) => setStandingDay(scope, { partyId, ...day, ...over, by }, at));
+  const typed = (partyId: string, on: string, over: { isAvailable: boolean; evening?: boolean }) =>
+    inFirst((scope) => setTypedDay(scope, { partyId, day: on, ...over, by }, later()));
+  const evening = (partyId: string, on: string, set: boolean) =>
+    inFirst((scope) => setTypedEvening(scope, { partyId, day: on, evening: set, by }, later()));
+  const read = async (partyId: string, date: string) => {
+    const { offered, eveningMinutes } = await on(partyId, date);
+    return { offered, eveningMinutes };
+  };
+
+  it('is off until switched on, then outlasts a write that does not name it', async () => {
+    const handyman = await newHandyman();
+    await usually(handyman, {});
+    expect(await read(handyman, THU)).toEqual({ offered: true, eveningMinutes: 0 });
+    await usually(handyman, { evening: true });
+    await usually(handyman, { isActive: false });
+    expect(await read(handyman, THU)).toEqual({ offered: false, eveningMinutes: 180 });
+    expect(await inFirst((scope) => standingWeek(scope, handyman, NOW))).toMatchObject({
+      state: 'published',
+    });
+    await usually(handyman, { evening: false });
+    expect(await read(handyman, THU)).toEqual({ offered: true, eveningMinutes: 0 });
+  });
+
+  it('stays on a date typed as a working day, goes with a day off, and is set alone on one date', async () => {
+    const handyman = await newHandyman();
+    await usually(handyman, { evening: true });
+    await typed(handyman, THU, { isAvailable: true });
+    expect(await read(handyman, THU)).toEqual({ offered: true, eveningMinutes: 180 });
+    await typed(handyman, THU, { isAvailable: false });
+    expect(await read(handyman, THU)).toEqual({ offered: false, eveningMinutes: 0 });
+    await evening(handyman, THU, true);
+    expect(await read(handyman, THU)).toEqual({ offered: false, eveningMinutes: 180 });
+    // Switching one date's evening off leaves that date's daytime and every other week alone.
+    await evening(handyman, NEXT_THU, false);
+    expect(await read(handyman, NEXT_THU)).toEqual({ offered: true, eveningMinutes: 0 });
+    expect(await read(handyman, '2026-10-22')).toEqual({ offered: true, eveningMinutes: 180 });
+  });
+
+  it('lapses with the week, and setting a date’s evening does not bring the lapsed daytime back', async () => {
+    const handyman = await newHandyman();
+    await usually(handyman, { evening: true }, new Date('2026-09-21T09:00:00Z'));
+    expect(await read(handyman, THU)).toEqual({ offered: false, eveningMinutes: 0 });
+    await evening(handyman, THU, true);
+    expect(await read(handyman, THU)).toEqual({ offered: false, eveningMinutes: 180 });
+  });
+
+  it('is shut by a blocked date, a bank holiday and retirement', async () => {
+    const handyman = await newHandyman();
+    await inFirst(async (scope) => {
+      await setStandingDay(scope, { partyId: handyman, ...day, dayOfWeek: 5, evening: true, by }, NOW);
+      await setStandingDay(scope, { partyId: handyman, ...day, evening: true, by }, NOW);
+      await blockDate(scope, { day: NEXT_THU, reason: 'Office closed', by }, NOW);
+    });
+    expect(await read(handyman, THU)).toEqual({ offered: true, eveningMinutes: 180 });
+    expect(await read(handyman, NEXT_THU)).toEqual({ offered: false, eveningMinutes: 0 });
+    expect(await read(handyman, '2026-12-25')).toEqual({ offered: false, eveningMinutes: 0 });
+    await inFirst(async (scope) => {
+      await unblockDate(scope, { day: NEXT_THU, by }, NOW);
+      await revokeRole(scope, { partyId: handyman, role: 'contractor', by });
+    });
+    expect(await read(handyman, THU)).toEqual({ offered: false, eveningMinutes: 0 });
+  });
+
+  it('is on the event record with the rest of the day', async () => {
+    const handyman = await newHandyman();
+    await usually(handyman, { evening: true });
+    await evening(handyman, THU, false);
+    const events = await t.admin<{ payload: unknown }>(
+      `select payload from events where party_id = $1 and type like 'availability.%' order by seq`,
+      [handyman],
+    );
+    expect(events.map((event) => event.payload)).toEqual([
+      { partyId: handyman, dayOfWeek: 4, isActive: true, evening: true },
+      { partyId: handyman, day: THU, isAvailable: true, evening: false },
+    ]);
+  });
+});
+
 describe('the resolver and business separation', () => {
   it('reads only the business it is asked in: another business’s block and diary do not reach it', async () => {
     const handyman = await newHandyman();
@@ -391,12 +481,12 @@ describe('what the writers and the resolver refuse', () => {
       {
         type: 'availability.pattern_set',
         actor: by,
-        payload: { partyId: handyman, dayOfWeek: 2, isActive: true },
+        payload: { partyId: handyman, dayOfWeek: 2, isActive: true, evening: false },
       },
       {
         type: 'availability.exception_set',
         actor: by,
-        payload: { partyId: handyman, day: '2026-10-09', isAvailable: false },
+        payload: { partyId: handyman, day: '2026-10-09', isAvailable: false, evening: false },
       },
     ]);
   });

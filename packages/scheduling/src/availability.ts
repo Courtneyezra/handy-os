@@ -6,7 +6,10 @@ import { randomUUID } from 'node:crypto';
 import { isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, isNull } from 'drizzle-orm';
-import { isDay } from './uk-time';
+import { availabilityVouchDays } from './availability-settings';
+import { isEnglandBankHoliday } from './bank-holidays';
+import { standingDayPublishable } from './standing-availability';
+import { isDay, weekdayOf } from './uk-time';
 
 const { availabilityExceptions, availabilityPatterns, blockedDates } = schema;
 
@@ -30,8 +33,10 @@ export interface StandingDay {
   dayOfWeek: number;
   startTime: string;
   endTime: string;
-  /** False switches the day off; the row stays, saying who did it and when. */
+  /** False switches the daytime off; the row stays, saying who did it and when. */
   isActive: boolean;
+  /** The weekday's evening. Left out, the weekday keeps what it has; a new one has none. */
+  evening?: boolean;
   /** Who is saying so. Writing the day is vouching for it. */
   by: Actor;
 }
@@ -54,7 +59,7 @@ export async function setStandingDay(
   const day = { startTime: input.startTime, endTime: input.endTime, isActive: input.isActive };
   const vouch = { confirmedBy: input.by, confirmedAt: now };
   const [held] = await scope.tx
-    .select({ id: availabilityPatterns.id })
+    .select({ id: availabilityPatterns.id, evening: availabilityPatterns.evening })
     .from(availabilityPatterns)
     .where(
       and(
@@ -64,10 +69,11 @@ export async function setStandingDay(
       ),
     );
   const patternId = held?.id ?? randomUUID();
+  const evening = input.evening ?? held?.evening ?? false;
   if (held) {
     await scope.tx
       .update(availabilityPatterns)
-      .set({ ...day, ...vouch })
+      .set({ ...day, evening, ...vouch })
       .where(
         and(eq(availabilityPatterns.businessId, scope.businessId), eq(availabilityPatterns.id, patternId)),
       );
@@ -78,6 +84,7 @@ export async function setStandingDay(
       partyId: input.partyId,
       dayOfWeek: input.dayOfWeek,
       ...day,
+      evening,
       ...vouch,
     });
   }
@@ -85,7 +92,7 @@ export async function setStandingDay(
     type: 'availability.pattern_set',
     actor: input.by,
     subjectId: patternId,
-    payload: { partyId: input.partyId, dayOfWeek: input.dayOfWeek, isActive: input.isActive },
+    payload: { partyId: input.partyId, dayOfWeek: input.dayOfWeek, isActive: input.isActive, evening },
     idempotencyKey: `availability.pattern_set:${patternId}:${now.toISOString()}`,
     occurredAt: now,
     partyId: input.partyId,
@@ -97,15 +104,91 @@ export interface TypedDayInput {
   partyId: string;
   /** The calendar day, 'YYYY-MM-DD' in UK time. */
   day: string;
-  /** False is a holiday: the day is not offered, whatever the standing week says. */
+  /** False is a day off: the daytime is not offered, whatever the standing week says. */
   isAvailable: boolean;
+  /**
+   * The date's evening. Left out, a working day keeps the evening the date has now, and a day off
+   * takes the evening too.
+   */
+  evening?: boolean;
   /** The hours he can work that day; the whole working day when not given. */
   startTime?: string;
   endTime?: string;
   by: Actor;
 }
 
-/** Type one day in by hand: a holiday, or a one-off day he can work. It wins over the standing week. */
+/**
+ * One date's daytime and evening as they stand for whoever reads the diary now: the typed day, else
+ * the standing week where its vouch is recent and the date is no bank holiday.
+ */
+async function dayAsItStands(
+  scope: BusinessScope,
+  query: { partyId: string; day: string },
+  now: Date,
+): Promise<{ hours: { startTime: string | null; endTime: string | null } | null; evening: boolean }> {
+  const [typed] = await scope.tx
+    .select()
+    .from(availabilityExceptions)
+    .where(
+      and(
+        eq(availabilityExceptions.businessId, scope.businessId),
+        eq(availabilityExceptions.partyId, query.partyId),
+        eq(availabilityExceptions.day, query.day),
+        isNull(availabilityExceptions.clearedAt),
+      ),
+    );
+  if (typed)
+    return {
+      hours: typed.isAvailable ? { startTime: typed.startTime, endTime: typed.endTime } : null,
+      evening: typed.evening,
+    };
+  if (isEnglandBankHoliday(query.day)) return { hours: null, evening: false };
+  const [row] = await scope.tx
+    .select()
+    .from(availabilityPatterns)
+    .where(
+      and(
+        eq(availabilityPatterns.businessId, scope.businessId),
+        eq(availabilityPatterns.partyId, query.partyId),
+        eq(availabilityPatterns.dayOfWeek, weekdayOf(query.day)),
+      ),
+    );
+  const vouchDays = await availabilityVouchDays(scope);
+  if (!row || !standingDayPublishable(row, undefined, { now, vouchDays }).publishable)
+    return { hours: null, evening: false };
+  return {
+    hours: row.isActive ? { startTime: row.startTime, endTime: row.endTime } : null,
+    evening: row.evening,
+  };
+}
+
+/**
+ * Switch one date's evening and leave its daytime as it stands, by typing the date in as it then is.
+ */
+export async function setTypedEvening(
+  scope: BusinessScope,
+  input: { partyId: string; day: string; evening: boolean; by: Actor },
+  now: Date = new Date(),
+): Promise<{ exceptionId: string }> {
+  checkParty(input.partyId);
+  checkDay(input.day);
+  const { hours } = await dayAsItStands(scope, input, now);
+  return setTypedDay(
+    scope,
+    {
+      ...input,
+      isAvailable: hours !== null,
+      startTime: hours?.startTime ?? undefined,
+      endTime: hours?.endTime ?? undefined,
+    },
+    now,
+  );
+}
+
+/**
+ * Type one day in by hand: a day off, a one-off day he can work, or its evening. It wins over the
+ * standing week.
+ */
 export async function setTypedDay(
   scope: BusinessScope,
   input: TypedDayInput,
@@ -117,8 +200,10 @@ export async function setTypedDay(
   if (hasWindow && !input.isAvailable) throw new TypeError('a day he cannot work has no hours');
   if (hasWindow) checkWindow(input.startTime ?? '', input.endTime ?? '');
 
+  const evening = input.evening ?? (input.isAvailable && (await dayAsItStands(scope, input, now)).evening);
   const typed = {
     isAvailable: input.isAvailable,
+    evening,
     startTime: input.startTime ?? null,
     endTime: input.endTime ?? null,
     setBy: input.by,
@@ -160,7 +245,7 @@ export async function setTypedDay(
     type: 'availability.exception_set',
     actor: input.by,
     subjectId: exceptionId,
-    payload: { partyId: input.partyId, day: input.day, isAvailable: input.isAvailable },
+    payload: { partyId: input.partyId, day: input.day, isAvailable: input.isAvailable, evening },
     idempotencyKey: `availability.exception_set:${exceptionId}:${now.toISOString()}`,
     occurredAt: now,
     partyId: input.partyId,

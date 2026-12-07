@@ -23,7 +23,7 @@ import { inboundDocumentIds } from './inbound-media';
  * reads it as a new enquiry.
  */
 import { type Actor, type Channel, type JobStage } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import {
   turnWords,
   closeFile,
@@ -32,15 +32,17 @@ import {
   restrictedScopeReview,
   requiresScopeReview,
   scopeReadPending,
+  anyScopeReadPending,
   approvedScopeJobIds,
   raiseCommunicationRecovery,
   resolveCommunicationRecovery,
+  STARTED_AT_DESK,
   type StoredCaseFile,
 } from '@handy-os/desk';
-import { and, asc, eq, exists, gte, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, gte, inArray, isNull, notExists, notInArray, or, sql } from 'drizzle-orm';
 import { conversationOf } from './conversations';
 
-const { assignments, documents, events, jobs, turns } = schema;
+const { assignments, caseFiles, documents, events, jobs, turns } = schema;
 
 /** Candidate live stages; liveJobsOf also checks transfer evidence and Ben takeover. */
 export const LIVE_JOB_STAGES = [
@@ -48,6 +50,14 @@ export const LIVE_JOB_STAGES = [
   'scoping',
   'chat_scoping',
   'quoted',
+  'accepted',
+  'scheduled',
+  'in_progress',
+  'verifying',
+] as const satisfies readonly JobStage[];
+
+/** Stages from the customer's acceptance on: a handyman who leads such a job holds it, however he came to it. */
+export const ACCEPTED_JOB_STAGES = [
   'accepted',
   'scheduled',
   'in_progress',
@@ -125,6 +135,30 @@ export async function openFileOfUnendedJob(
 }
 
 /**
+ * Jobs Ben opened for them from the desk that no conversation stands for yet (`startDeskQuote`): what
+ * their first message or call is about, where it is not something new.
+ */
+export async function deskStartedJobsOf(scope: BusinessScope, partyId: string): Promise<{ jobId: string }[]> {
+  return scope.tx
+    .select({ jobId: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobContactPartyId, partyId),
+        notInArray(jobs.stage, [...ENDED_JOB_STAGES]),
+        sql`${jobs.scope} @> ${JSON.stringify({ [STARTED_AT_DESK]: true })}::jsonb`,
+        notExists(
+          scope.tx
+            .select({ id: caseFiles.id })
+            .from(caseFiles)
+            .where(and(eq(caseFiles.businessId, jobs.businessId), eq(caseFiles.jobId, jobs.id))),
+        ),
+      ),
+    );
+}
+
+/**
  * Her live jobs, one row each: a live lead, and a stage in {@link LIVE_JOB_STAGES}.
  * Two of them are not a guess about which message is which.
  */
@@ -150,10 +184,13 @@ export async function liveJobsOf(
     .where(
       and(
         eq(jobs.businessId, scope.businessId),
-        eq(jobs.customerPartyId, customerPartyId),
+        eq(jobContactPartyId, customerPartyId),
         inArray(jobs.stage, [...LIVE_JOB_STAGES]),
+        // A lead from the retired one-at-a-time offers, on a job the customer has not accepted, holds
+        // nothing: nobody offers any more, and the desk answers her.
+        or(isNull(assignments.offerId), inArray(jobs.stage, [...ACCEPTED_JOB_STAGES])),
         or(
-          inArray(jobs.stage, ['accepted', 'scheduled', 'in_progress', 'verifying']),
+          inArray(jobs.stage, [...ACCEPTED_JOB_STAGES]),
           exists(
             scope.tx
               .select({ id: events.id })
@@ -594,10 +631,7 @@ export async function readHeldTurn(
     .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, hold.turnIds)))
     .orderBy(asc(turns.occurredAt), asc(turns.id));
   let attributedJobId = rows.find((row) => row.id === turnId)?.jobId;
-  if (
-    attributedJobId &&
-    (await Promise.all(hold.turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean)
-  ) {
+  if (attributedJobId && (await anyScopeReadPending(scope, hold.turnIds))) {
     const selections = await scope.tx
       .select({ actor: events.actor })
       .from(events)
@@ -616,11 +650,7 @@ export async function readHeldTurn(
     (await requiresScopeReview(scope, hold.turnIds)) ||
     (!!attributedJobId &&
       (await materialReviewForJob(scope, attributedJobId, rows.map(turnWords).join('\n'))));
-  if (
-    attributedJobId &&
-    !materialReviewRequired &&
-    !(await Promise.all(hold.turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean)
-  )
+  if (attributedJobId && !materialReviewRequired && !(await anyScopeReadPending(scope, hold.turnIds)))
     return null;
   const jobIds = attributedJobId
     ? [attributedJobId]
@@ -729,7 +759,7 @@ export async function routeHeldTurn(
   input: { turnId: string; jobId: string; by: Actor },
 ): Promise<RouteHeldTurnResult> {
   const [job] = await scope.tx
-    .select({ customerPartyId: jobs.customerPartyId })
+    .select({ customerPartyId: jobContactPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
     .for('no key update');
@@ -745,7 +775,10 @@ export async function routeHeldTurn(
   if (
     !input.by.startsWith('party:') &&
     (held.materialReviewRequired ||
-      (await Promise.all(held.messages.map((message) => scopeReadPending(scope, message.id)))).some(Boolean))
+      (await anyScopeReadPending(
+        scope,
+        held.messages.map((message) => message.id),
+      )))
   )
     return 'absent';
   for (const message of held.messages)
@@ -775,9 +808,10 @@ export async function routeHeldTurn(
       subjectId: input.turnId,
       payload: {
         jobId: input.jobId,
-        scopeReadPending: (
-          await Promise.all(held.messages.map((message) => scopeReadPending(scope, message.id)))
-        ).some(Boolean),
+        scopeReadPending: await anyScopeReadPending(
+          scope,
+          held.messages.map((message) => message.id),
+        ),
       },
       idempotencyKey: `turn.job_attributed:owner:${input.turnId}:${input.jobId}`,
       jobId: input.jobId,

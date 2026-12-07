@@ -67,8 +67,10 @@
   height: 52px;
   padding: 0 16px;
 }
+/* A crowded bar shrinks the name, never the mark. */
 .hs-bens-desk .hb-brand {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   margin-inline-end: auto;
@@ -82,6 +84,25 @@
 }
 .hs-bens-desk .hb-brand b {
   font-weight: 500;
+}
+.hs-bens-desk .hb-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.hs-bens-desk .hb-tabs a {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--desk-radius-md);
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+.hs-bens-desk .hb-tabs a[aria-current='page'] {
+  background: var(--desk-bg-2);
+  color: var(--desk-fg-1);
 }
 .hs-bens-desk .hb-who {
   overflow: hidden;
@@ -218,6 +239,46 @@
 .hs-bens-desk .hb-dot-ok {
   background: var(--desk-accent);
 }
+.hs-bens-desk .hb-dot-live {
+  background: var(--desk-live);
+  animation: hb-pulse 1.6s ease-out infinite;
+}
+@keyframes hb-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--desk-live);
+  }
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hs-bens-desk .hb-dot-live {
+    animation: none;
+  }
+}
+.hs-bens-desk .hb-customer-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.hs-bens-desk .hb-customer-head > .hb-row {
+  flex: 1;
+  min-width: 0;
+}
+.hs-bens-desk .hb-count {
+  flex: none;
+  min-height: 24px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+.hs-bens-desk .hb-actions {
+  margin-inline-start: 14px;
+}
 .hs-bens-desk .hb-dot-ring {
   border: 1px solid var(--desk-fg-2);
   background: transparent;
@@ -272,16 +333,8 @@
   flex-direction: column;
   min-height: 0;
 }
-.hs-bens-desk .hb-jobs {
+.hs-bens-desk :is(.hb-team, .hb-activity) {
   flex: 1;
-}
-.hs-bens-desk .hb-team {
-  flex: 0 1 auto;
-  max-height: 65%;
-}
-.hs-bens-desk .hb-activity {
-  flex: 1 1 0;
-  min-height: 140px;
 }
 .hs-bens-desk .hb-panel-head {
   display: flex;
@@ -316,18 +369,57 @@
   /* Room for the focus ring of the rows at the edges. */
   padding: 3px;
 }
+.hs-bens-desk .hb-activity-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin: 0 3px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .hb-activity-tabs button {
+  flex: 1 0 auto;
+  min-height: 26px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--desk-fg-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hs-bens-desk .hb-activity-tabs button:hover {
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .hb-activity-tabs button[aria-pressed='true'] {
+  background: var(--desk-accent-dim);
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .hb-sort {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 34px;
+  margin: 0;
+  padding: 4px 6px 0;
+  color: var(--desk-fg-3);
+  font-size: 11.5px;
+}
+.hs-bens-desk .hb-sort select {
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-sm);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
+  font: inherit;
+}
 .hs-bens-desk .hb-group h3 {
   margin: 0;
-}
-.hs-bens-desk .hb-group > h3.hb-label {
-  padding: 6px 6px 4px;
-}
-.hs-bens-desk .hb-group h4 {
-  margin: 0;
-  padding: 6px 6px 2px 20px;
-  color: var(--desk-fg-3);
-  font-size: 11px;
-  font-weight: 400;
 }
 .hs-bens-desk .hb-list {
   display: flex;
@@ -340,7 +432,7 @@
 .hs-bens-desk .hb-row {
   display: grid;
   grid-template-columns: 6px minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: start;
   column-gap: 8px;
   width: 100%;
   min-height: 30px;
@@ -351,6 +443,12 @@
   color: var(--desk-fg-2);
   font-size: 12.5px;
   text-align: start;
+}
+.hs-bens-desk .hb-row > .hb-dot {
+  margin-top: 6px;
+}
+.hs-bens-desk .hb-row > .hb-mono {
+  margin-top: 2px;
 }
 .hs-bens-desk button.hb-row {
   cursor: pointer;
@@ -364,10 +462,10 @@
 /* The dim words drop under a long name rather than cut it short. */
 .hs-bens-desk .hb-row-main {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 6px;
+  flex-direction: column;
   min-width: 0;
+  /* A row nothing opens is no button, and would else take the page's taller lines. */
+  line-height: normal;
 }
 .hs-bens-desk .hb-row-title {
   overflow: hidden;
@@ -415,6 +513,9 @@
 .hs-bens-desk .hb-fold:hover {
   background: var(--desk-bg-3);
 }
+.hs-bens-desk .hb-mine .hb-fold .hb-label {
+  color: var(--desk-fg-1);
+}
 .hs-bens-desk .hb-caret {
   margin-inline-start: auto;
   color: var(--desk-fg-2);
@@ -430,29 +531,24 @@
   color: var(--desk-fg-3);
   font-size: 12.5px;
 }
-.hs-bens-desk .hb-quiet {
-  margin-top: 4px;
+.hs-bens-desk :is(.hb-all, .hb-live a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 6px 4px 20px;
+  border: 0;
+  border-radius: var(--desk-radius-sm);
+  background: none;
+  color: var(--desk-accent-text);
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
 }
-/* A quiet quote says too much for one line, so its words stack and the dot stays by the first. */
-.hs-bens-desk .hb-quiet .hb-row {
-  align-items: start;
+.hs-bens-desk :is(.hb-all, .hb-live a):hover {
+  text-decoration: underline;
 }
-.hs-bens-desk .hb-quiet .hb-dot {
-  margin-top: 5px;
-}
-.hs-bens-desk .hb-quiet .hb-row-main {
-  flex-direction: column;
-  align-items: flex-start;
-}
-/* The note sits under the rows' words, past the dot. */
-.hs-bens-desk .hb-quiet .hb-empty {
-  padding-inline-start: 20px;
-  font-size: 11.5px;
-}
-.hs-bens-desk .hb-watch {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.hs-bens-desk .hb-live {
+  margin: 4px 0 0;
 }
 
 .hs-bens-desk .hb-man {
@@ -470,12 +566,6 @@
 }
 .hs-bens-desk .hb-man:hover {
   background: var(--desk-bg-3);
-}
-.hs-bens-desk .hb-man[aria-current='true'] {
-  background: var(--desk-accent-dim);
-}
-.hs-bens-desk .hb-man[aria-current='true'] .hb-mono {
-  color: var(--desk-fg-2);
 }
 .hs-bens-desk .hb-man-line {
   display: grid;
@@ -574,53 +664,6 @@
 .hs-bens-desk .hb-key .booked i {
   border-color: var(--desk-accent);
   background: var(--desk-accent);
-}
-
-/* Newest at the bottom, and the scroll starts there. */
-.hs-bens-desk .hb-feed {
-  display: flex;
-  flex: 1;
-  flex-direction: column-reverse;
-  min-height: 0;
-  overflow-y: auto;
-  margin-inline-start: 12px;
-  padding: 3px 6px 3px 10px;
-  border-inline-start: 1px solid var(--desk-line-1);
-  /* A line leaving at the top fades out instead of being cut through. */
-  mask-image: linear-gradient(to bottom, transparent, #000 12px);
-}
-.hs-bens-desk .hb-feed ul {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 7px;
-  margin: 0;
-  /* The height of the fade, so the oldest line scrolls clear of it. */
-  padding: 12px 0 0;
-  list-style: none;
-}
-.hs-bens-desk .hb-feed li {
-  display: grid;
-  grid-template-columns: 5px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 8px;
-  color: var(--desk-fg-1);
-  font-size: 12.5px;
-}
-.hs-bens-desk .hb-feed li > span:nth-child(2) {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.hs-bens-desk .hb-feed .hb-dot {
-  width: 5px;
-  height: 5px;
-}
-/* Older lines fade by colour, never by opacity, so each still reads at 4.5:1. */
-.hs-bens-desk .hb-feed li.hb-older {
-  color: var(--desk-fg-2);
-}
-.hs-bens-desk .hb-feed li.hb-oldest {
-  color: var(--desk-fg-3);
 }
 
 /* ---------------------------------------------------------------- the stage */
@@ -839,7 +882,8 @@
 .hs-bens-desk .hb-thread-body {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  /* Reversed, a scrolling chat stays on its newest message as one arrives or the box under it grows. */
+  flex-direction: column-reverse;
   gap: 10px;
   min-height: 0;
   overflow-y: auto;
@@ -847,6 +891,39 @@
 }
 .hs-bens-desk .hb-thread-body > * {
   flex: none;
+  /* A chat too short to scroll still starts at the top. */
+  margin-bottom: auto;
+}
+
+.hs-bens-desk .hb-writer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 100%;
+  gap: 8px;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+}
+.hs-bens-desk .hb-writer textarea {
+  width: 100%;
+  min-height: 64px;
+  max-height: 35dvh;
+  resize: vertical;
+}
+.hs-bens-desk .hb-writer p {
+  margin: 0;
+}
+.hs-bens-desk .hb-writer blockquote {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: 10px;
+}
+.hs-bens-desk .hb-thread > .hb-writer {
+  flex: none;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--desk-line-1);
 }
 
 .hs-bens-desk .hb-pager {
@@ -1091,35 +1168,148 @@
 
 .hs-bens-desk .dk-decide {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--desk-warn);
-  border-radius: var(--desk-radius-md);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
 }
 .hs-bens-desk .dv-slim {
-  gap: 10px;
-}
-.hs-bens-desk .dv-what {
-  gap: 6px;
-}
-.hs-bens-desk .dv-what :is(p, blockquote) {
-  margin: 0;
-}
-.hs-bens-desk .dv-what blockquote {
-  padding: 8px 10px;
-  border-left: 3px solid var(--desk-edge);
-  border-radius: var(--desk-radius-sm);
-  background: var(--desk-bg-3);
-}
-.hs-bens-desk .dv-why {
-  margin: 0;
-  color: var(--desk-fg-2);
-  font-size: 12.5px;
+  gap: 12px;
 }
 .hs-bens-desk .dv-slim textarea {
   min-height: 0;
 }
-.hs-bens-desk :is(.dv-older, .dv-more) summary {
+.hs-bens-desk .dp-decision {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+.hs-bens-desk .dp-older {
+  margin: 0;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+}
+.hs-bens-desk .dp-facts {
+  margin: 0;
+}
+/* A card's fact is read before a decision, so it wraps where the job card's figures cut short. */
+.hs-bens-desk .dk-figures.dp-facts dd {
+  overflow: visible;
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+.hs-bens-desk .dp-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+  overflow-wrap: anywhere;
+}
+.hs-bens-desk .dp-panel h3 {
+  margin: 0;
+  color: var(--desk-fg-2);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.hs-bens-desk .dp-panel :is(p, blockquote, ul, ol) {
+  margin: 0;
+}
+.hs-bens-desk .dp-panel blockquote {
+  white-space: pre-wrap;
+}
+.hs-bens-desk .dp-panel > img {
+  max-width: 100%;
+}
+.hs-bens-desk .dp-lines {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+.hs-bens-desk .dp-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hs-bens-desk .dp-buttons {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hs-bens-desk .dp-main {
+  flex: 1 1 100%;
+}
+/* A link drawn as a button takes the touch height a button does, and centres its words in it. */
+.hs-bens-desk .dp-buttons > a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.hs-bens-desk .dp-track {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-bens-desk .dp-track li {
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 3px solid var(--desk-line-1);
+  color: var(--desk-fg-2);
+  font-size: 11px;
+  line-height: 1.25;
+}
+.hs-bens-desk .dp-track li.dp-past {
+  border-top-color: var(--desk-edge);
+}
+.hs-bens-desk .dp-track li[aria-current='step'] {
+  border-top-color: var(--desk-accent-text);
+  color: var(--desk-fg-1);
+  font-weight: 500;
+}
+.hs-bens-desk .dp-said {
+  margin: 0;
+  padding: 0 16px;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+}
+.hs-bens-desk .hb-card-body > .dp-said {
+  padding: 0;
+}
+.hs-bens-desk .hb-card-foot > .dp-said {
+  flex: 1 1 100%;
+  padding: 0;
+}
+.hs-bens-desk .dp-bar {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 8px;
+}
+.hs-bens-desk .dp-bar > .hb-btn {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  min-width: 0;
+  padding-inline: 8px;
+  text-decoration: none;
+}
+.hs-bens-desk .dp-more {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--desk-line-1);
+}
+.hs-bens-desk .dp-more > details {
+  justify-self: stretch;
+}
+.hs-bens-desk .dv-older summary,
+.hs-bens-desk .dv-more summary {
   color: var(--desk-fg-2);
   font-size: 12.5px;
   cursor: pointer;
@@ -1191,13 +1381,15 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.hs-bens-desk .dk-figures.dk-four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
 .hs-bens-desk .dk-thread {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.hs-bens-desk .dk-end {
+  display: block;
+  /* An empty box on a scroller's very edge can read as out of view. */
+  min-height: 1px;
 }
 .hs-bens-desk .dk-thread .hs-msg {
   max-width: 85%;
@@ -1246,25 +1438,6 @@
   font-weight: 500;
   text-decoration: none;
 }
-.hs-bens-desk .dk-flags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.hs-bens-desk .dk-flags li {
-  padding: 3px 9px;
-  border-radius: var(--desk-radius-sm);
-  background: var(--desk-warn-dim);
-  color: var(--desk-warn);
-  font-size: 11.5px;
-}
-.hs-bens-desk .dk-flags li.dk-ok {
-  background: var(--desk-accent-dim);
-  color: var(--desk-accent-text);
-}
 .hs-bens-desk .dk-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1300,13 +1473,6 @@
   display: grid;
   align-content: start;
   gap: 8px;
-}
-.hs-bens-desk .dk-week-line {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px 16px;
-  margin: 0;
 }
 .hs-bens-desk .dv-list {
   display: flex;
@@ -1536,6 +1702,15 @@
 
 /* The screen holds still on a desk: the rails and the card scroll inside it. */
 @media (min-width: 900px) {
+  /* Centred on the bar itself, however long the name beside the other controls. */
+  .hs-bens-desk .hb-top {
+    position: relative;
+  }
+  .hs-bens-desk .hb-tabs {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+  }
   .hs-bens-desk,
   .hs-bens-desk .hb-screen {
     height: 100dvh;
@@ -1546,7 +1721,68 @@
   }
 }
 
+/* Eight names of unequal length: columns sized to them keep the longer ones apart. */
+@media (min-width: 900px) {
+  .hs-bens-desk .dp-track {
+    display: flex;
+    gap: 4px;
+  }
+  .hs-bens-desk .dp-track li {
+    flex: 1 1 auto;
+  }
+}
+
 @media (max-width: 899.98px) {
+  .hs-bens-desk .dp-track li:not([aria-current='step']) > span {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .hs-bens-desk .dp-track li[aria-current='step'] {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 899.98px) {
+  /* The tabs need the room: the mark stands for the name, which is still read out. */
+  .hs-bens-desk .hb-brand b {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* The tightest spacing that fits three views, the name and Sign out on a phone 375 pixels wide,
+     with each tab at least 44 pixels square. */
+  .hs-bens-desk .hb-top {
+    gap: 4px;
+  }
+  .hs-bens-desk .hb-tabs {
+    gap: 0;
+  }
+  .hs-bens-desk .hb-tabs a {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 6px;
+  }
+  .hs-bens-desk .hb-out {
+    padding: 0 6px;
+  }
+  /* A name that does not fit on one line takes a second rather than being cut short. */
+  .hs-bens-desk .hb-who {
+    display: -webkit-box;
+    min-width: 0;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.25;
+    text-align: end;
+    white-space: normal;
+  }
   .hs-bens-desk .hb {
     display: flex;
     flex-direction: column;
@@ -1588,23 +1824,12 @@
   .hs-bens-desk .hb-over > .hb-btn {
     align-self: flex-start;
   }
-  .hs-bens-desk .hb-over :is(.hb-team, .hb-activity) {
+  .hs-bens-desk .hb-over .hb-team {
     max-height: none;
   }
   .hs-bens-desk .hb-over .hb-activity {
     flex: none;
     max-height: calc(100dvh - 130px);
-  }
-  /* A touch screen has no hover to show a cut line's title, so the line wraps to be read whole. */
-  .hs-bens-desk .hb-feed li {
-    align-items: start;
-  }
-  .hs-bens-desk .hb-feed li > span:nth-child(2) {
-    overflow: visible;
-    white-space: normal;
-  }
-  .hs-bens-desk .hb-feed .hb-dot {
-    margin-top: 7px;
   }
   .hs-bens-desk .hb-stage {
     flex: 1;
@@ -1635,6 +1860,13 @@
     height: calc(100dvh - 250px);
     min-height: 360px;
   }
+  /* A message shown whole under the chat is tall: the chat grows rather than lose its messages. */
+  .hs-bens-desk .hb-thread:has(.hb-writer blockquote) {
+    height: auto;
+  }
+  .hs-bens-desk .hb-thread:has(.hb-writer blockquote) .hb-thread-body {
+    min-height: 110px;
+  }
   .hs-bens-desk .hb-foot {
     height: 40px;
   }
@@ -1653,6 +1885,9 @@
     height: 44px;
   }
   .hs-bens-desk :is(.hb-out, .hb-row, .hb-man, .hb-fold, .hb-new, .hb-btn, .hs-btn),
+  .hs-bens-desk :is(.hb-activity-tabs button, .hb-all, .hb-live a),
+  /* Named in full: the sort box's own height would outrank the plain select below. */
+  .hs-bens-desk .hb-sort select,
   .hs-bens-desk .hb-nudge > .hs-btn,
   .hs-bens-desk .hb-menu :is(a, button),
   .hs-bens-desk .dk-tabs button,
@@ -1673,11 +1908,456 @@
 }
 
 @media (max-width: 640px) {
-  .hs-bens-desk .dk-figures.dk-four {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .hs-bens-desk .dk-timeline li {
     grid-template-columns: 1fr;
     gap: 2px;
+  }
+}
+
+/* ---------------------------------------------------------------- the quote card */
+
+.hs-bens-desk .hb-new-quote {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
+  color: var(--desk-fg-1);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.hs-bens-desk a.hb-new-quote,
+.hs-bens-desk a.hb-btn {
+  color: var(--desk-fg-1);
+  text-decoration: none;
+}
+.hs-bens-desk a.hb-btn {
+  display: inline-flex;
+  align-items: center;
+}
+.hs-bens-desk .hb-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.hs-bens-desk .hb-btn.hq-go {
+  border-color: var(--desk-accent);
+  background: var(--desk-accent-dim);
+  color: var(--desk-accent-text);
+}
+.hs-bens-desk .hb-table > .hq-card {
+  max-height: 100%;
+}
+.hs-bens-desk .hq-head-buttons {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+/* The shared surface lets every box shrink below its words (`.hs *`), so these keep their own width. */
+.hs-bens-desk .hq-card .hb-btn,
+.hs-bens-desk .hq-read > li > b,
+.hs-bens-desk .hq-price > span {
+  flex: none;
+}
+.hs-bens-desk .hq-card .hb-card-body > * {
+  flex: none;
+}
+.hs-bens-desk .hq-jobs,
+.hs-bens-desk .hq-read,
+.hs-bens-desk .hq-parts,
+.hs-bens-desk .hq-which {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-bens-desk .hq-job,
+.hs-bens-desk .hq-read > li {
+  border-bottom: 1px solid var(--desk-line-1);
+  padding-bottom: 8px;
+}
+.hs-bens-desk .hq-read > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hs-bens-desk .hq-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 92px;
+  align-items: center;
+  gap: 8px;
+}
+.hs-bens-desk .hq-name {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hs-bens-desk .hq-name b {
+  font-weight: 500;
+}
+.hs-bens-desk .hq-card small,
+.hs-bens-desk .hq-under {
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+}
+.hs-bens-desk .hq-time {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.hs-bens-desk .hq-time > span {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.hs-bens-desk .hq-price {
+  display: flex;
+  align-items: center;
+  /* The field's focus ring reaches 4px out, so this keeps it off the pound sign. */
+  gap: 6px;
+}
+.hs-bens-desk .hq-price input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-sm);
+  background: var(--desk-bg-1);
+  color: var(--desk-fg-1);
+  font: inherit;
+  text-align: right;
+}
+.hs-bens-desk .hq-price input[aria-invalid='true'] {
+  border-color: var(--desk-danger);
+}
+.hs-bens-desk .hq-under {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px 8px;
+  padding-top: 4px;
+}
+.hs-bens-desk .hq-low {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--desk-danger);
+  text-align: right;
+}
+.hs-bens-desk .hq-details {
+  display: grid;
+  gap: 12px;
+  padding: 12px 0 4px;
+}
+.hs-bens-desk .hq-field {
+  display: grid;
+  gap: 4px;
+}
+.hs-bens-desk .hq-card :is(.hs-field, textarea) {
+  width: 100%;
+  border: 1px solid var(--desk-edge);
+  background: var(--desk-bg-1);
+  color: var(--desk-fg-1);
+  font: inherit;
+}
+.hs-bens-desk .hq-card textarea {
+  resize: vertical;
+}
+.hs-bens-desk .hq-details .hs-mut {
+  color: var(--desk-fg-2);
+}
+.hs-bens-desk .hq-details :is(.hs-mat-on, .hs-mat-add) li {
+  border-color: var(--desk-line-1);
+}
+.hs-bens-desk .hq-parts li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.hs-bens-desk .hq-typed {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+}
+.hs-bens-desk .hq-typed > small {
+  grid-column: 1 / -1;
+}
+.hs-bens-desk .hq-remove {
+  justify-self: start;
+  color: var(--desk-danger);
+}
+.hs-bens-desk .hq-add {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.hs-bens-desk .hq-add textarea {
+  min-width: 0;
+  resize: none;
+}
+.hs-bens-desk .hq-choices {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.hs-bens-desk .hq-choice {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 1px solid var(--desk-line-2);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
+  font: inherit;
+  text-align: start;
+}
+.hs-bens-desk button.hq-choice {
+  cursor: pointer;
+}
+.hs-bens-desk .hq-choice b {
+  font-weight: 500;
+}
+.hs-bens-desk .hq-handy {
+  border-color: var(--desk-accent);
+  background: var(--desk-accent-dim);
+}
+.hs-bens-desk .hq-handy b {
+  color: var(--desk-accent-text);
+}
+.hs-bens-desk .hq-under.hq-ask {
+  justify-content: flex-start;
+}
+/* On its own line: inside the sentence, a phone's 44px target would open up the lines around it. */
+.hs-bens-desk .hq-failed > .dk-link {
+  display: block;
+}
+.hs-bens-desk .hq-under > .hq-words {
+  flex-basis: 100%;
+  margin: 0;
+}
+.hs-bens-desk .hq-notes {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--desk-line-2);
+  border-radius: var(--desk-radius-md);
+}
+.hs-bens-desk .hq-notes h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.hs-bens-desk .hq-notes ul {
+  margin: 0;
+  padding-inline-start: 18px;
+}
+.hs-bens-desk .hq-emergency {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.hs-bens-desk .hq-emergency > span {
+  display: grid;
+}
+.hs-bens-desk .hq-undo,
+.hs-bens-desk .hq-said,
+.hs-bens-desk .hq-headline {
+  margin: 0;
+}
+.hs-bens-desk .hq-said,
+.hs-bens-desk .hq-headline {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.hs-bens-desk .hq-notice {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--desk-line-2);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .hq-link {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.hs-bens-desk .hq-steps {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+}
+.hs-bens-desk .hq-dates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.hs-bens-desk .hq-dates > div {
+  padding: 8px 10px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+}
+.hs-bens-desk .hq-dates dt {
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+}
+.hs-bens-desk .hq-dates dd {
+  margin: 0;
+  font-weight: 500;
+}
+.hs-bens-desk .hq-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+}
+.hs-bens-desk .hq-total b {
+  font-size: 18px;
+  font-weight: 500;
+}
+.hs-bens-desk .hq-total span {
+  color: var(--desk-fg-2);
+}
+.hs-bens-desk .hq-foot {
+  align-items: center;
+}
+.hs-bens-desk .hq-foot > :is(.hq-total, .hq-back) {
+  margin-inline-end: auto;
+}
+.hs-bens-desk .hq-pending .hs-msg {
+  border: 1px dashed var(--desk-accent-text);
+  background: transparent;
+  color: var(--desk-fg-1);
+  white-space: pre-wrap;
+}
+.hs-bens-desk .hq-words {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}
+.hs-bens-desk .hq-which {
+  padding: 4px 10px 10px;
+}
+.hs-bens-desk .hq-which button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: start;
+}
+.hs-bens-desk .hq-whole {
+  display: contents;
+}
+.hs-bens-desk .hq-new {
+  display: grid;
+  gap: 12px;
+}
+.hs-bens-desk .hq-elsewhere {
+  display: grid;
+  gap: 8px;
+  padding: 4px 10px 10px;
+}
+.hs-bens-desk .dv-card > .hq-notice {
+  margin: 4px 10px 10px;
+}
+.hs-bens-desk .hq-card .hq-someone {
+  min-height: 44px;
+}
+
+@media (max-width: 899.98px) {
+  .hs-bens-desk .hb-table > .hq-card {
+    max-height: none;
+  }
+  .hs-bens-desk .hq-choices {
+    grid-auto-flow: row;
+  }
+  .hs-bens-desk .hq-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .hs-bens-desk .hq-time {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .hs-bens-desk .hq-price {
+    grid-column: 2;
+    max-width: 160px;
+  }
+  .hs-bens-desk .hq-typed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hs-bens-desk .hq-dates {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hs-bens-desk .hb-new-quote,
+  .hs-bens-desk .hq-price input,
+  .hs-bens-desk .hq-card :is(.dk-link, .dv-row, input[type='search']) {
+    min-height: 44px;
+  }
+  .hs-bens-desk .hb-new-quote {
+    padding: 0 10px;
+  }
+  .hs-bens-desk .hq-card .hs-qty button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* The desk's 36px field rule outweighs its 44px phone rule, so the card names its fields again. */
+  .hs-bens-desk .hq-card :is(.hs-field, select, input:not([type='checkbox'], [type='radio'], [type='file'])) {
+    min-height: 44px;
+  }
+  .hs-bens-desk .hq-card .hb-btn {
+    min-width: 44px;
+  }
+}
+
+/*
+ * A phone's bar has no width for New quote and More pages beside the tabs, the name shown whole and
+ * Sign out, so where there is a New quote those two take a second row.
+ */
+@media (max-width: 479.98px) {
+  .hs-bens-desk .hb-top:has(.hb-new-quote) {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 4px;
+  }
+  .hs-bens-desk .hb-new-quote,
+  .hs-bens-desk .hb-new-quote + nav {
+    order: 1;
+  }
+  .hs-bens-desk .hb-new-quote {
+    flex: 1 0 calc(100% - 48px);
+    justify-content: center;
+  }
+  /* A row that wraps moves the name or Sign out down before it shrinks either: the name takes what is left. */
+  .hs-bens-desk .hb-top:has(.hb-new-quote) .hb-who {
+    flex: 1 1 0;
+  }
+  .hs-bens-desk .hb-top:has(.hb-new-quote) .hb-menu {
+    top: 100px;
+    max-height: calc(100dvh - 112px);
+  }
+  /* Beside the card's two buttons a customer's name and town wrap word by word. */
+  .hs-bens-desk .hq-card .hb-card-meta {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .hs-bens-desk .hq-card .hb-card-meta > .hb-mono {
+    flex-basis: 100%;
+    order: 1;
   }
 }

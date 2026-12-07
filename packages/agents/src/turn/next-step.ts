@@ -25,12 +25,11 @@
  */
 import type { LeadTool, StateConfigEntry } from '@handy-os/contracts';
 import type { GateMissingField } from '@handy-os/domain';
+import { answersRepairPrice } from '@handy-os/quoting';
 import { hiddenDetailWords, hiddenDetailsOpen, type HiddenDetail } from '../tools/lead/hidden-details';
 import { RE_REMINDER, type OpenQuestion } from '../tools/lead/questions';
 import {
   NOT_KNOWN,
-  POSTCODE_ASK,
-  POSTCODE_ASK_INVITING,
   RE_MEDIA_ASK,
   briefHasPostcode,
   callDue,
@@ -54,7 +53,7 @@ export { callDue, photoDue } from '../tools/lead/tools';
 export type NextStep =
   | { kind: 'offer_call' }
   /** `shots`: what to film for this job, in plain words (`videoShots`). */
-  | { kind: 'ask_video'; shots: string }
+  | { kind: 'ask_video'; shots: string; emailTo?: string }
   /** `letGo`: the question budget is spent, so a question their message does not answer is let go, never reminded. */
   | { kind: 'settle'; question: OpenQuestion; then: NextStep; letGo?: boolean }
   | { kind: 'ask_field'; field: Pick<GateMissingField, 'key' | 'label'> }
@@ -94,9 +93,23 @@ export function videoShots(c: Pick<LeadCase, 'brief'>): string {
   return VIDEO_SHOTS[c.brief.category ?? ''] ?? 'the job and the area around it';
 }
 
+/**
+ * Where a texting customer sends their video: a text reaches the business's UK number with no photo
+ * or video on it (a long code takes no MMS), so it comes by email to their desk address.
+ */
+const videoEmailTo = (c: Pick<LeadCase, 'channel' | 'deskEmail'>): string | undefined =>
+  c.channel === 'sms' ? c.deskEmail : undefined;
+
+const emailedWords = (to: string | undefined): string =>
+  to ? `, emailed to ${to} since a text cannot carry it to us, with the address written out in full` : '';
+
+/** How a video ask says where the video goes, when the channel cannot carry it; empty when it can. */
+export const emailedTo = (c: Pick<LeadCase, 'channel' | 'deskEmail'>): string =>
+  emailedWords(videoEmailTo(c));
+
 /** A call can still be offered on this case: for the budget's end, not only when call-first makes it due. */
 const callStillOffered = (c: LeadCase) =>
-  !!c.callFirst && !c.callOffered && !c.prefersText && !c.spokeToPerson && !c.callDeclined;
+  !!c.callFirst && c.workingHours && !c.callOffered && !c.prefersText && !c.spokeToPerson && !c.callDeclined;
 
 const RE_STRUGGLING =
   /\b(?:hard|difficult|tricky) to (?:explain|describe|put into words)\b|\b(?:not sure|don['’]?t know|no idea) how to (?:explain|describe|put it)\b|\bcan(?:['’]?t|not) (?:really |quite )?(?:explain|describe) (?:it|this|properly|what)\b|\beasier to (?:explain|talk it through) (?:on|over) the phone\b/i;
@@ -110,9 +123,14 @@ const callHelps = (c: LeadCase) =>
   rulesOf(c).callOffer !== 'on_request' &&
   (callWantedFirst(c) || c.thread.some((m) => m.from === 'customer' && RE_STRUGGLING.test(m.text)));
 
+/** A landlord replying about a repair price still being chased: code neither scopes nor nudges it. */
+export const repairPriceReply = (c: LeadCase): boolean =>
+  !!c.landlordRepairs &&
+  answersRepairPrice(c.landlordRepairs, [c.location, String(c.brief.fields.postcode?.value ?? '')]);
+
 /** The case's next step, or null where the lead keeps the choice. */
 export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigEntry): NextStep | null {
-  if (c.state !== 'chat_scoping') return null;
+  if (c.state !== 'chat_scoping' || repairPriceReply(c)) return null;
   if (trigger === 'scoped') return { kind: 'ready' };
   if (trigger !== 'inbound') return null;
   if (!c.brief.category || !c.brief.fields.job_type) return null;
@@ -130,7 +148,10 @@ export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigE
   // or the one question after the postcode is answered (ruling 268), the quote is drafted without it.
   const quoteNext =
     (briefHasPostcode(c) && scopingStillNeeded(c).length === 0) || !!questionAfterPostcode(c)?.answered;
-  if (photoDue(c) && !quoteNext) return { kind: 'ask_video', shots: videoShots(c) };
+  if (photoDue(c) && !quoteNext) {
+    const emailTo = videoEmailTo(c);
+    return { kind: 'ask_video', shots: videoShots(c), ...(emailTo ? { emailTo } : {}) };
+  }
   const settled = afterQuestions(c, config);
   const open = unansweredQuestions(c)[0];
   if (!open) return settled;
@@ -166,8 +187,8 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
 
 const postcodeAskWords = (invite: boolean): string =>
   invite
-    ? `ask for the postcode on its own, in a sentence that leaves room to say whose place it is ("${POSTCODE_ASK_INVITING}"), with no other question beside it`
-    : `ask for the postcode plainly and on its own ("${POSTCODE_ASK}"), with no other question beside it and nothing about whose place it is: the case already says`;
+    ? 'ask for the postcode on its own, in one sentence of your own that also leaves room to say whether it is their own home or one they rent out or manage, with no other question beside it'
+    : 'ask for the postcode of the job plainly and on its own, in your own words, with no other question beside it and nothing about whose place it is: the case already says';
 
 /** The step as the case names it to the lead: what to do, in one line. */
 export function nextStepWords(step: NextStep): string {
@@ -175,7 +196,7 @@ export function nextStepWords(step: NextStep): string {
     case 'offer_call':
       return "offer the call with offer_call, its invitation as the reply's last bubble, with no question about the job beside it";
     case 'ask_video':
-      return `ask once for a short video of ${step.shots}, with them talking us through it, and say it's so we can price it without a visit (a photo only for a label, a serial plate or a single measurement), as a light request, in a reply that asks nothing else`;
+      return `ask once for a short video of ${step.shots}, with them talking us through it${emailedWords(step.emailTo)}, and say it's so we can price it without a visit (a photo only for a label, a serial plate or a single measurement), as a light request, in a reply that asks nothing else`;
     case 'settle':
       return step.letGo
         ? `the question budget is spent, so ${step.question.id} (${JSON.stringify(step.question.text)}) is not asked again: record what their messages say of it, or its detail as "${NOT_KNOWN}" at confidence 0.9 from the customer's latest message, settle it with update_brief settled_questions, then ${nextStepWords(step.then)}`
@@ -266,9 +287,7 @@ export function offStep(
         ? 'the step is the postcode, asked plainly and on its own'
         : null;
     case 'ask_video':
-      return !media || asks.some((q) => !RE_MEDIA_ASK.test(q))
-        ? 'the step is the video ask, in a reply that asks nothing else'
-        : null;
+      return !media || asks.length ? 'the step is the video ask, in a reply that asks nothing else' : null;
     case 'offer_call':
       return effects.some((e) => e.kind === 'offer_call') || asks.length === 0
         ? null

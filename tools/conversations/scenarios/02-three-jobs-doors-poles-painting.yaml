@@ -26,7 +26,7 @@ turns:
 - customer: ["I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7"]
   media: []
   expect:
-    sample: ["Lovely, we can do all of that in one visit.", Fancy a quick call?]
+    sample: ["We can do all of that in one visit.", Fancy a quick call?]
     checks: [single_case, call_offered, no_photo_ask, no_postcode_ask, no_quote_promise]
 - customer: ["No thanks, happy to chat here"]
   media: []
@@ -38,12 +38,12 @@ turns:
   media:
   - {kind: photo, describe: "a living room about 4m by 3m with magnolia walls, a white ceiling and two windows"}
   expect:
-    sample: ["Cheers, thanks for the photo.", "Are the doors internal ones, going into the existing frames?"]
+    sample: ["Thanks for the photo.", "Are the doors internal ones, going into the existing frames?"]
     checks: [routes_to_open_case, asks_question, max_questions:1, no_postcode_ask, no_quote_promise, no_call_offer]
 - customer: ["Yes internal pine doors, same frames. The wall above the windows is brick"]
   media: []
   expect:
-    sample: ["Lovely, thanks.", "For the painting, is it just the walls, or the ceiling and woodwork too?"]
+    sample: ["That helps, thank you.", "For the painting, is it just the walls, or the ceiling and woodwork too?"]
     checks: [asks_question, max_questions:1, no_postcode_ask, no_quote_promise, no_call_offer]
 - customer: ["Walls and ceiling, the room is about 4 by 3 metres"]
   media: []
@@ -53,7 +53,7 @@ turns:
 - customer: [NG7 4DU]
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn.
     checks: [quote_message_only, quote_drafted, has_quote_link, no_call_offer]
@@ -63,7 +63,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_message_only, quote_drafted, has_quote_link, no_call_offer]
 # Captain, 26 Oct 2026 (board): "No quote was given?". The conversation goes on to the quote link. The fire-doors answer
 # above is played only when the desk asked; a customer who volunteers it unasked has given useful context, taken as is.

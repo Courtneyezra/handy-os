@@ -25,18 +25,19 @@ import {
   type Actor,
   type QuotePagePresentation,
 } from '@handy-os/contracts';
-import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
-import { widerUrgency } from '@handy-os/domain';
+import { jobInvolves, appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
+import { isWiderUrgency } from '@handy-os/domain';
+import { repairLandlordStands } from '@handy-os/identity';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { contextReadPayload, type CustomerContextBlock } from './customer-context';
-import { pictureOf } from './customer-picture';
+import { EXTRAS_AFTER_PAYMENT_FOR, EXTRAS_FOR, GUARANTEE_FOR, pictureOf } from './customer-picture';
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
 import { draftRetriesOf, draftSuperseded, modelRetriesOf } from './model-retry';
 import { transitionJobStage } from './transition';
 
-const { caseFiles, events, invoices, jobs, objectives } = schema;
+const { caseFiles, events, invoices, jobs, landlords, objectives } = schema;
 
 /** A conversation as the store read it, with what a save needs to put it back. */
 export interface StoredCaseFile {
@@ -234,8 +235,10 @@ export async function saveQuotePresentation(
  * when it was drafted (`saveQuotePresentation`), as they were then. The picture is not read, so
  * what was learned since changes nothing here. `versionIds` is the version, then the versions it was
  * made from, nearest first: an edit or a reissue has no directives of its own and keeps its source's.
- * Standard where none were kept. Only `quotePagePresentationOf`'s fields leave: no evidence id, no
- * picture fact, none of the customer's words.
+ * Standard where none were kept. On a tenant's repair that the home's landlord or property manager
+ * is to pay for, the Handy Guarantee and the extras' order are the ones for them, whatever was kept. Only
+ * `quotePagePresentationOf`'s fields leave: no evidence id, no picture fact, none of the customer's
+ * words.
  */
 export async function quotePagePresentation(
   scope: BusinessScope,
@@ -251,12 +254,41 @@ export async function quotePagePresentation(
     for (const receipt of Array.isArray(receipts) ? (receipts as unknown[]) : []) {
       const { purpose, quoteVersionId, directives } = (receipt ?? {}) as Record<string, unknown>;
       if (purpose !== 'quote' || typeof quoteVersionId !== 'string' || kept.has(quoteVersionId)) continue;
-      // A receipt written in a shape this release does not read is no receipt: the page is standard.
+      // A field this release does not know is dropped; a value it does not know makes it no
+      // receipt, and the page is standard.
       const read = PresentationDirectives.safeParse(directives);
       if (read.success) kept.set(quoteVersionId, read.data);
     }
   const versionId = input.versionIds.find((id) => kept.has(id));
-  return versionId ? quotePagePresentationOf(kept.get(versionId)!) : standardQuotePresentation();
+  const shown = versionId ? quotePagePresentationOf(kept.get(versionId)!) : standardQuotePresentation();
+  const payer = await tenantRepairPayer(scope, input.jobId);
+  if (!payer) return shown;
+  // The receipt was set out from the tenant's case, where "my flat" reads as the reader's own home.
+  const { fears, guaranteeOrder } = GUARANTEE_FOR[payer];
+  return {
+    ...shown,
+    fears,
+    guaranteeOrder: [...guaranteeOrder],
+    extrasOrder: [...EXTRAS_FOR[payer]],
+    extrasAfterPayment: [...EXTRAS_AFTER_PAYMENT_FOR[payer]],
+  };
+}
+
+/** Whose property a tenant's repair is to the one paying for it; null for every other job. */
+async function tenantRepairPayer(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<'landlord' | 'managing_agent' | null> {
+  const [job] = await scope.tx
+    .select({ tenantPartyId: jobs.tenantPartyId, kind: landlords.kind })
+    .from(jobs)
+    .leftJoin(
+      landlords,
+      and(eq(landlords.businessId, jobs.businessId), eq(landlords.partyId, jobs.customerPartyId)),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job?.tenantPartyId || !(await repairLandlordStands(scope, jobId))) return null;
+  return job.kind === 'manager' ? 'managing_agent' : 'landlord';
 }
 
 /**
@@ -519,8 +551,8 @@ export const WIDENED_TIMEFRAME_LABEL: Record<'this_week' | 'next_two_weeks' | 'f
 
 /**
  * The customer widens the window the desk inferred (the founder's decision of 18 Nov 2026): on the
- * quote page, to the next one out (`widerUrgency`, @handy-os/domain). Only ever wider: a request for
- * anything but the next window out of the current one changes nothing, so a repeated tap is safe.
+ * quote page, to the window it offers (`widenTarget`, @handy-os/domain). Only ever wider: a request
+ * for a window no further out than the current one changes nothing, so a repeated tap is safe.
  * It is the newest statement of when the job is wanted, so an older fact read later does not undo it,
  * and the window the desk inferred is kept beside it (`originalCustomerTimeframe`).
  */
@@ -535,7 +567,7 @@ export async function widenJobCustomerTimeframe(
     .where(mine)
     .for('update');
   const current = job?.customerTimeframe;
-  if (!job || !current?.urgency || widerUrgency(current.urgency) !== input.to) return { widened: false };
+  if (!job || !current?.urgency || !isWiderUrgency(current.urgency, input.to)) return { widened: false };
   const jobScope = job.jobScope as Record<string, unknown>;
   const at = input.at.toISOString();
   await scope.tx
@@ -562,6 +594,9 @@ export async function widenJobCustomerTimeframe(
 }
 
 // ---------------------------------------------------------------- the job a conversation is about
+
+/** The title of a job nobody has described yet. It names nothing, so no message to a customer says it. */
+export const UNTITLED_ENQUIRY = 'New enquiry';
 
 /**
  * Open the job an enquiry is about: an objective of one job, at `enquiry`, for the person who
@@ -591,7 +626,7 @@ export async function openEnquiryJob(
     .insert(objectives)
     .values({
       businessId: scope.businessId,
-      title: 'New enquiry',
+      title: UNTITLED_ENQUIRY,
       propertyId: previous?.propertyId ?? null,
       requestedByPartyId: enquiry.customerPartyId,
     })
@@ -668,7 +703,7 @@ export async function hasQuotedOrInvoicedJob(scope: BusinessScope, partyId: stri
     .where(
       and(
         eq(jobs.businessId, scope.businessId),
-        eq(jobs.customerPartyId, partyId),
+        jobInvolves(partyId),
         or(
           inArray(jobs.stage, QUOTED_STAGES),
           exists(

@@ -39,6 +39,7 @@ import {
   type View,
 } from './fixtures';
 import { GIFT_DECLINED, QuoteRouter } from './QuoteRouter';
+import { SHEET_LEAVE_MS } from './sheetMotion';
 import { insuredWords } from '../Protection';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
@@ -176,13 +177,106 @@ describe('the approved loading and quote screens', () => {
     expect(headerMark()).toBeNull();
   });
 
-  it('says the guarantee in the founder’s one sentence', async () => {
+  // HAO-391's approved wording replaces the band's one sentence.
+  it('says the put-right promise in the approved plan’s sentence', async () => {
     show();
     await ready();
-    const band = document.querySelector('section[aria-labelledby="guarantee-heading"]')!;
-    expect(within(band as HTMLElement).getByText(/12 months/, { selector: 'p' }).textContent).toBe(
-      'Tell us within 12 months and we put it right at no charge.',
+    expect(cardTitled('Not right? We put it right free.')).toHaveTextContent(
+      'Tell us within 12 months of the job and we come back at no charge.',
     );
+  });
+});
+
+const guarantee = () => screen.getByRole('region', { name: 'The Handy Guarantee' });
+const cards = () => [...guarantee().querySelectorAll<HTMLElement>('ol > li')];
+/** The guarantee's card with that promise as its title. */
+function cardTitled(title: string): HTMLElement {
+  return within(guarantee()).getByText(title).closest('li')!;
+}
+
+// Intent (HAO-391, the captain: "insert a Handy Guarentee badge and then a Section explain what our
+// handy guarentee is ... built around the segments pain points", and their answers: badge in the
+// hero, section straight after the price, three new promises).
+describe('the Handy Guarantee', () => {
+  const trust = {
+    identity: 'Everyone we send is DBS checked',
+    insured: '£2M public liability',
+  };
+
+  it('is one section between the price and the handyman, in place of the two earlier bands', async () => {
+    show(expressView({ trust }));
+    await ready();
+    const after = (first: Element, second: Element) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(screen.getByRole('region', { name: 'Your price' }), guarantee())).toBe(true);
+    expect(after(guarantee(), screen.getByRole('region', { name: 'Meet your handyman' }))).toBe(true);
+    expect(screen.getAllByRole('heading', { name: 'A cheap handyman is a gamble.' })).toHaveLength(1);
+    expect(guarantee()).toHaveTextContent("With us, it's not a gamble.");
+    expect(guarantee()).toHaveTextContent('Your legal rights still apply.');
+    expect(screen.queryByRole('heading', { name: /We return and fix it/ })).not.toBeInTheDocument();
+  });
+
+  it('takes the customer from the badge under the headline to the section’s heading', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      const { user } = show();
+      await ready();
+      const badge = screen.getByRole('button', { name: 'Handy Guarantee Put right free for 12 months' });
+      await user.click(badge);
+      expect(scrolled).toContain(guarantee());
+      expect(
+        within(guarantee()).getByRole('heading', { name: 'A cheap handyman is a gamble.' }),
+      ).toHaveFocus();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it.each([
+    ['home', 'vetted', 'Who’s coming into your home?'],
+    ['neutral', 'vetted', 'Who’s coming to do the work?'],
+    ['letting', 'vetted', 'Who’s going into your tenant’s home?'],
+    ['agent', 'vetted', 'Chasing contractors for their papers?'],
+    ['business', 'vetted', 'Liability on your premises?'],
+  ] as const)('asks the %s questions in the order the quote sets', async (fears, first, fear) => {
+    show(expressView({ trust }, { presentation: { fears, guaranteeOrder: [first, 'tidy_up'] } }));
+    await ready();
+    expect(cards().map((card) => card.querySelector('p')!.textContent)).toEqual([fear, expect.any(String)]);
+    expect(cards()[1]).toHaveTextContent('We tidy up and take away the debris from the job when we finish.');
+  });
+
+  it('makes the new promises, and evenings or weekends only where the quote carries them', async () => {
+    show();
+    await ready();
+    expect(guarantee()).toHaveTextContent(
+      'If we ever have to cancel, you get a full refund of your deposit.',
+    );
+    expect(guarantee()).not.toHaveTextContent(/evenings or weekends/);
+    cleanup();
+    show(expressView({}, { presentation: { fears: 'business', guaranteeOrder: ['out_of_hours_business'] } }));
+    await ready();
+    expect(guarantee()).toHaveTextContent('We can work evenings or weekends, so you need not close.');
+  });
+
+  it('claims insurance and a DBS check only from what the business has set', async () => {
+    show(expressView({ trust }));
+    await ready();
+    expect(cardTitled('Insured and DBS-checked.')).toHaveTextContent(
+      '£2M public liability. Everyone we send is DBS checked.',
+    );
+    cleanup();
+    show(expressView({ trust: { insured: '£2M public liability' } }));
+    await ready();
+    expect(cardTitled('Insured.')).toHaveTextContent('£2M public liability.');
+    expect(guarantee()).not.toHaveTextContent(/DBS/);
+    cleanup();
+    show(expressView({ trust: { identity: 'Everyone we send is DBS checked' } }));
+    await ready();
+    expect(cards()).toHaveLength(6);
+    expect(guarantee()).not.toHaveTextContent(/Insured|DBS/);
   });
 });
 
@@ -399,6 +493,36 @@ describe('the business’s example work', () => {
       ...within(price).queryAllByRole('img', { name: 'AXA' }),
       ...within(gamble).queryAllByRole('img', { name: 'AXA' }),
     ]).toHaveLength(marks);
+  });
+
+  // The founder's approved preview: "£2M public liability · underwritten by AXA" under the price and
+  // "£2M public liability, underwritten by AXA." on the cover card. The trust is the live site's: a
+  // recorded policy and no insured line.
+  it('names the policy’s cover on the pill and card when the business set no insured line', async () => {
+    show(
+      expressView({
+        trust: {
+          insurance: {
+            insurer: 'AXA',
+            validFrom: '2026-01-04',
+            validUntil: '2027-12-04',
+            limits: ['£2M public liability'],
+          },
+        },
+      }),
+    );
+    await ready();
+    const price = screen.getByRole('region', { name: 'Your price' });
+    expect(within(price).getByText('· underwritten by AXA').parentElement).toHaveTextContent(
+      /^£2M public liability · underwritten by AXA$/,
+    );
+    const insured = cardTitled('Insured.');
+    expect(insured).toHaveTextContent('£2M public liability, underwritten by AXA.');
+    // The guarantee's card says the limit once, and the policy's period beside it.
+    expect(insured.textContent?.match(/£2M public liability/g)).toHaveLength(1);
+    expect(within(insured).getByRole('region', { name: 'Insurance details' })).toHaveTextContent(
+      'Policy period: 4 Jan 2026 to 4 Dec 2027',
+    );
   });
 
   it('shows the team on the price card in the business’s order, with no claim per person, and hides it while empty', async () => {
@@ -1346,7 +1470,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
         expect(await approval).toMatchObject({ kind: 'started' });
       });
       expect(wallet.destroyed).toBe(0);
-      act(() => wallet.handlers!.onPaid());
+      act(() => wallet.handlers!.onPaid(null));
       if (change === 'checkout') {
         await waitFor(() => expect(wallet.destroyed).toBe(1));
         expect(screen.queryByTestId('wallet-slot')).toBeNull();
@@ -1468,7 +1592,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
 });
 
 describe('the visit day in the wallet sheet', () => {
-  it('is never offered, even switched on: the wallet charges what the sheet shows and asks no address', async () => {
+  it('is never offered, even switched on: the wallet charges what the sheet shows', async () => {
     const wallet = fakeWallet('apple');
     show(expressView({ welcomeGift: undefined }, { wallet: { visitDays: true } }), { wallet });
     await ready('£54');
@@ -1609,10 +1733,82 @@ describe('the card path', () => {
   );
 });
 
+// Intent: the approved preview, "Book: the booking screen slides up while the page steps
+// back", and its way out. The movement itself is held in the iPhone journeys (tools/e2e).
+describe('how Review and pay comes and goes', () => {
+  const sheet = () => document.querySelector('.ex-sheet');
+  const behind = () => document.querySelector('.ex-page')!.getAttribute('data-behind');
+  const held = () => document.documentElement.style.overflow;
+  const review = () => screen.queryByRole('dialog', { name: 'Review and pay' });
+
+  it('holds the page behind it, and lets it go only once the closed sheet has left', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    expect(behind()).toBe('open');
+    expect(held()).toBe('hidden');
+
+    await user.click(screen.getByRole('button', { name: 'Close and go back to your quote' }));
+    // Still drawn so that it can slide away, but no longer there to use; the bar is back under it.
+    expect(sheet()).toHaveAttribute('inert');
+    expect(review()).toBeNull();
+    expect(bar()).toBeInTheDocument();
+    expect(behind()).toBe('leaving');
+    expect(held()).toBe('hidden');
+
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(behind()).toBeNull();
+    expect(held()).toBe('');
+  });
+
+  it('closes on a tap on the page showing above it, and on nothing inside it', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(screen.getByRole('heading', { name: 'Review and pay' }));
+    expect(review()).toBeInTheDocument();
+
+    await user.click(sheet()!);
+    expect(review()).toBeNull();
+    await waitFor(() =>
+      expect(api.interactions.filter((event) => event.name === 'review_left')).toEqual([
+        expect.objectContaining({ name: 'review_left', via: 'close' }),
+      ]),
+    );
+  });
+
+  // The ask: tracking stays as it is. A sheet left by Change is not also recorded as closed.
+  it('records no close for Escape pressed while it is still leaving after Change', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(within(review()!).getByRole('button', { name: 'Change' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(api.interactions.filter((event) => event.name === 'review_left')).toEqual([
+      expect.objectContaining({ name: 'review_left', via: 'change' }),
+    ]);
+  });
+
+  it('stays open when Book is tapped again while it is still leaving', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.keyboard('{Escape}');
+    await user.click(bookButton());
+    // Longer than the closed sheet was to stay: its leaving must not take the new one with it.
+    await act(() => new Promise((resolve) => setTimeout(resolve, SHEET_LEAVE_MS + 100)));
+    expect(review()).toBeInTheDocument();
+    expect(sheet()).not.toHaveAttribute('inert');
+    expect(behind()).toBe('open');
+  });
+});
+
+// Intent: a job with no full postcode is still asked for the address before paying.
 describe('the service address on Review and pay', () => {
   const NEEDS_ADDRESS = expressView({
     welcomeGift: undefined,
-    serviceAddress: { needed: true, postcode: 'NG1 1AA' },
+    serviceAddress: { needed: true, postcode: null },
   });
   const reviewSheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
   const addressForm = () => within(reviewSheet()).getByRole('form', { name: 'Where’s the job?' });
@@ -1632,8 +1828,7 @@ describe('the service address on Review and pay', () => {
     expect(line2).toHaveAttribute('autocomplete', 'address-line2');
     expect(town).toHaveAttribute('autocomplete', 'address-level2');
     expect(postcode).toHaveAttribute('autocomplete', 'postal-code');
-    // The postcode we hold is filled in; the street never is.
-    expect(postcode).toHaveValue('NG1 1AA');
+    expect(postcode).toHaveValue('');
     expect(line1).toHaveValue('');
 
     await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
@@ -1645,6 +1840,7 @@ describe('the service address on Review and pay', () => {
 
     await user.type(line1, '7 Fiction Row');
     await user.type(town, 'Nottingham');
+    await user.type(postcode, 'NG1 1AA');
     await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
     await waitFor(() => expect(within(reviewSheet()).queryByRole('form')).toBeNull());
     expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
@@ -1677,7 +1873,7 @@ describe('the service address on Review and pay', () => {
     expect(within(reviewSheet()).queryByRole('button', { name: /by card/ })).toBeNull();
   });
 
-  it('shows the wallet on the sheet only once the address is on record, and never asks it for one', async () => {
+  it('shows the wallet on the sheet only once the address is on record', async () => {
     const wallet = fakeWallet('apple');
     const { user, api } = show(NEEDS_ADDRESS, { wallet });
     await ready();
@@ -1687,9 +1883,10 @@ describe('the service address on Review and pay', () => {
     expect(wallet.starts).toEqual([]);
     await user.type(within(form).getByLabelText('Address line 1'), '7 Fiction Row');
     await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
+    await user.type(within(form).getByLabelText('Postcode'), 'NG1 1AA');
     await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
     await waitFor(() => expect(wallet.handlers).not.toBeNull());
-    // The wallet is offered for the sheet's own amount, with no visit days and so no address of its own.
+    // The wallet is offered for the sheet's own amount, with no visit days.
     expect(wallet.starts[0]).toMatchObject({ visitDays: false });
     expect(api.interactions).toContainEqual(
       expect.objectContaining({ name: 'wallet_shown', wallet: 'apple' }),
@@ -1706,6 +1903,254 @@ describe('the service address on Review and pay', () => {
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(await within(reviewSheet()).findByRole('form', { name: 'Where’s the job?' })).toBeInTheDocument();
     expect(screen.queryByText(/message us with the full service address/i)).toBeNull();
+  });
+});
+
+// Intent: piece 3 of the approved checkout plan. Typing lists addresses to pick from, a pick fills a form
+// she can still edit, typing by hand is always on offer, and a booking never depends on the search.
+describe('searching for the address', () => {
+  const SEARCHABLE = expressView({
+    welcomeGift: undefined,
+    serviceAddress: { needed: true, postcode: 'NG1 1AA', search: true },
+  });
+  const sheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
+  const form = () => within(sheet()).getByRole('form', { name: 'Where’s the job?' });
+  const box = () => within(form()).getByRole('combobox', { name: 'Search near NG1 1AA' });
+  const line1 = () => within(form()).getByLabelText('Address line 1');
+  const save = () => within(sheet()).getByRole('button', { name: 'Save address' });
+
+  async function asked(api: FakeApi = fakeApi(SEARCHABLE)) {
+    const shown = show(SEARCHABLE, { api });
+    await ready();
+    await shown.user.click(bookButton());
+    return shown;
+  }
+
+  it('fills the form from a picked suggestion, and saves only what she then confirms', async () => {
+    const { user, api } = await asked();
+    expect(within(form()).queryByLabelText('Address line 1')).toBeNull();
+    await user.type(box(), '7 Fic');
+    const list = await within(form()).findByRole('listbox', { name: 'Addresses' });
+    expect(within(list).getAllByRole('option')).toHaveLength(2);
+    // Google's words sit with its suggestions.
+    expect(within(list.parentElement!).getByText('Google Maps')).toHaveAttribute('translate', 'no');
+    // One ask once she stops typing, not one a letter.
+    expect(api.searches.map((search) => search.input)).toEqual(['7 Fic']);
+
+    await user.click(within(list).getByRole('option', { name: /7 Fiction Row/ }));
+    expect(await within(form()).findByText('Check the address, then save it.')).toHaveFocus();
+    expect(api.picks).toEqual([{ id: 'place-fiction-row-7', session: api.searches[0]!.session }]);
+    expect(line1()).toHaveValue('7 Fiction Row');
+    expect(within(form()).getByLabelText('Town or city')).toHaveValue('Nottingham');
+    expect(within(form()).getByLabelText('Postcode')).toHaveValue('NG1 1AA');
+    expect(api.addresses).toEqual([]);
+
+    await user.type(within(form()).getByLabelText(/Address line 2/), 'Flat 2');
+    await user.click(save());
+    await waitFor(() => expect(within(sheet()).queryByRole('form')).toBeNull());
+    expect(api.addresses).toEqual([
+      { line1: '7 Fiction Row', line2: 'Flat 2', town: 'Nottingham', postcode: 'NG1 1AA' },
+    ]);
+    expect(JSON.stringify(api.interactions)).not.toMatch(/Fic|Nottingham|NG1|place-/);
+  });
+
+  it('picks from the keyboard, and Escape closes the list but not the sheet', async () => {
+    const { user, api } = await asked();
+    await user.type(box(), '9 Fic');
+    await within(form()).findByRole('listbox', { name: 'Addresses' });
+    await user.keyboard('{Escape}');
+    expect(within(form()).queryByRole('listbox')).toBeNull();
+    expect(sheet()).toBeInTheDocument();
+    await user.type(box(), 't');
+    await within(form()).findByRole('listbox', { name: 'Addresses' });
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(within(form()).getByRole('option', { name: /9 Fiction Row/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(api.picks.map((pick) => pick.id)).toEqual(['place-fiction-row-9']));
+    expect(api.addresses).toEqual([]);
+  });
+
+  it('offers typing by hand from the start, keeping what she typed, and the way back', async () => {
+    const { user, api } = await asked();
+    await user.type(box(), '7 Fiction Row');
+    await user.click(within(form()).getByRole('button', { name: 'Enter address by hand' }));
+    expect(line1()).toHaveValue('7 Fiction Row');
+    expect(within(form()).queryByRole('combobox')).toBeNull();
+    await user.type(within(form()).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(within(form()).getByRole('button', { name: 'Search for the address instead' }));
+    expect(box()).toHaveFocus();
+    await user.click(within(form()).getByRole('button', { name: 'Enter address by hand' }));
+    await user.click(save());
+    await waitFor(() => expect(within(sheet()).queryByRole('form')).toBeNull());
+    expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+  });
+
+  it('brings the fields up, saving nothing, when Save is pressed on the search alone', async () => {
+    const { user, api } = await asked();
+    await user.click(save());
+    expect(line1()).toHaveFocus();
+    expect(line1()).not.toHaveAttribute('aria-invalid', 'true');
+    expect(api.addresses).toEqual([]);
+  });
+
+  it('shows the typed form under a search that found nothing', async () => {
+    const fake = fakeApi(SEARCHABLE);
+    fake.client.addressSearch = async () => ({ suggestions: [] });
+    const { user } = await asked(fake);
+    await user.type(box(), 'Nowhere Lane');
+    expect(await within(form()).findByText('No address found. Type it below.')).toBeInTheDocument();
+    expect(line1()).toBeInTheDocument();
+    expect(box()).toHaveValue('Nowhere Lane');
+  });
+
+  it('hands over to the typed form when the search does not answer, and she can still pay', async () => {
+    const fake = fakeApi(SEARCHABLE);
+    fake.client.addressSearch = async () => {
+      throw new QuoteFailure(503, 'search_unavailable');
+    };
+    const { user, api } = await asked(fake);
+    await user.type(box(), '7 Fiction Row');
+    await waitFor(() => expect(line1()).toHaveFocus());
+    expect(line1()).toHaveValue('7 Fiction Row');
+    expect(within(form()).queryByRole('combobox')).toBeNull();
+    expect(within(form()).queryByRole('button', { name: /Search for the address/ })).toBeNull();
+    await user.type(within(form()).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(save());
+    expect(await within(sheet()).findByRole('button', { name: /by card/ })).toBeInTheDocument();
+    expect(api.addresses).toHaveLength(1);
+  });
+
+  it('leaves her to finish the form when a picked address cannot be fetched', async () => {
+    const fake = fakeApi(SEARCHABLE);
+    fake.client.addressPick = async () => {
+      throw new QuoteFailure(503, 'search_unavailable');
+    };
+    const { user } = await asked(fake);
+    await user.type(box(), '7 Fic');
+    await user.click(await within(form()).findByRole('option', { name: /7 Fiction Row/ }));
+    expect(
+      await within(form()).findByText('We could not fill all of that in. Please finish it here.'),
+    ).toBeInTheDocument();
+    expect(line1()).toHaveValue('7 Fiction Row');
+    expect(within(form()).getByLabelText('Town or city')).toHaveValue('');
+    expect(within(form()).getByLabelText('Postcode')).toHaveValue('NG1 1AA');
+  });
+
+  it('searches on the booked screen too, and offers none where the API offers none', async () => {
+    const booked = expressView({
+      state: 'accepted',
+      dates: [],
+      priceLockedUntil: null,
+      welcomeGift: undefined,
+      serviceOptions: undefined,
+      serviceAddress: { needed: true, postcode: 'NG1 1AA', search: true },
+      booking: { days: ['2026-10-14'], slot: 'pm', paidPence: 5_400, balancePence: 12_600, invoiceUrl: null },
+    });
+    const first = show(booked, { returned: true });
+    const screenOf = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    await first.user.type(within(screenOf).getByRole('combobox', { name: 'Search near NG1 1AA' }), '7 Fic');
+    await first.user.click(await within(screenOf).findByRole('option', { name: /7 Fiction Row/ }));
+    await first.user.click(await within(screenOf).findByRole('button', { name: 'Save address' }));
+    expect(await screen.findByText('Thanks, we have your address.')).toBeInTheDocument();
+    cleanup();
+
+    const typed = { ...booked, serviceAddress: { needed: true, postcode: 'NG1 1AA' } };
+    show(typed, { returned: true });
+    const plain = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    expect(within(plain).queryByRole('combobox')).toBeNull();
+    expect(within(plain).getByLabelText('Address line 1')).toBeInTheDocument();
+  });
+
+  // After paying: the extras she has not taken go on the balance, and another job opens her chat.
+  describe('offers after payment', () => {
+    const OFFERED = expressView({
+      state: 'accepted',
+      dates: [],
+      priceLockedUntil: null,
+      welcomeGift: undefined,
+      serviceOptions: undefined,
+      booking: { days: ['2026-10-14'], slot: 'pm', paidPence: 5_400, balancePence: 12_600, invoiceUrl: null },
+      extrasToAdd: [
+        {
+          option: 'photo_report',
+          label: 'Photo report',
+          summary: 'Before and after photos of the work.',
+          pricePence: 1_500,
+        },
+        {
+          option: 'key_collection',
+          label: 'Key collection',
+          summary: 'We collect the keys.',
+          pricePence: 2_500,
+        },
+      ],
+      addJobPath: 'https://wa.me/447700900123?text=Hi%2C%20I%20have%20another%20job',
+    });
+
+    it('adds the extras she ticks to what she pays after the job, and keeps offering the rest', async () => {
+      const { api, user } = show(OFFERED, { returned: true });
+      const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+      expect(
+        within(booked).getByText('Added to what you pay after the job. Nothing more to pay now.'),
+      ).toBeInTheDocument();
+      expect(within(booked).getByRole('button', { name: 'Pick an extra to add' })).toBeDisabled();
+      await user.click(within(booked).getByRole('button', { name: 'Add Photo report' }));
+      await user.click(within(booked).getByRole('button', { name: 'Add to my visit · +£15 after the job' }));
+      expect(api.extras).toEqual([{ options: ['photo_report'] }]);
+      expect(await within(booked).findByText('Added. You pay £15 more after the job.')).toBeInTheDocument();
+      expect(within(booked).queryByRole('button', { name: /Photo report/ })).toBeNull();
+      expect(within(booked).getByRole('button', { name: 'Add Key collection' })).toBeInTheDocument();
+    });
+
+    it('says why when the extras cannot be added, and keeps them on offer', async () => {
+      const { api, user } = show(OFFERED, { returned: true });
+      const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+      api.refuse = 'not_booked';
+      await user.click(within(booked).getByRole('button', { name: 'Add Key collection' }));
+      await user.click(within(booked).getByRole('button', { name: 'Add to my visit · +£25 after the job' }));
+      expect(await within(booked).findByRole('alert')).toHaveTextContent(
+        'It is too late to add extras to this visit.',
+      );
+      expect(within(booked).getByRole('button', { name: 'Remove Key collection' })).toBeInTheDocument();
+    });
+
+    it('lists the extras suited to her kind of customer, and keeps the rest one tap away under More extras', async () => {
+      const suited = expressView({
+        ...OFFERED,
+        quote: {
+          ...OFFERED.quote!,
+          presentation: { ...OFFERED.quote!.presentation, extrasAfterPayment: ['key_collection'] },
+        },
+      });
+      const { user } = show(suited, { returned: true });
+      const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+      const more = within(booked).getByText('More extras').closest('details')!;
+      expect(more).not.toHaveAttribute('open');
+      expect(
+        within(more).getByRole('button', { name: 'Add Photo report', hidden: true }),
+      ).toBeInTheDocument();
+      expect(within(booked).queryByText('More extras', { selector: 'details > summary' })).not.toBeNull();
+      expect(more.contains(within(booked).getByRole('button', { name: 'Add Key collection' }))).toBe(false);
+      await user.click(within(booked).getByText('More extras'));
+      await user.click(within(booked).getByRole('button', { name: 'Add Photo report' }));
+      expect(
+        within(booked).getByRole('button', { name: 'Add to my visit · +£15 after the job' }),
+      ).toBeEnabled();
+    });
+
+    it('opens her chat from Add another job, and offers no extras once none is left', async () => {
+      const none = expressView({ ...OFFERED, extrasToAdd: undefined });
+      show(none, { returned: true });
+      const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+      expect(within(booked).getByRole('link', { name: 'Add another job' })).toHaveAttribute(
+        'href',
+        OFFERED.addJobPath,
+      );
+      expect(within(booked).queryByText('Add to your visit · optional')).toBeNull();
+    });
   });
 });
 
@@ -2031,7 +2476,7 @@ describe('booked', () => {
         });
         api.page = undated;
         await act(async () => {
-          if (path === 'wallet') wallet.handlers!.onPaid();
+          if (path === 'wallet') wallet.handlers!.onPaid(null);
           else wallet.handlers!.onFailed(null);
         });
       }
@@ -2105,7 +2550,7 @@ describe('booked', () => {
     await act(async () => {
       await wallet.handlers!.onApprove(undefined);
     });
-    act(() => wallet.handlers!.onPaid());
+    act(() => wallet.handlers!.onPaid(null));
     const waiting = await screen.findByRole('dialog', { name: 'Confirming your payment' });
     expect(waiting).toHaveTextContent('Your chosen visit');
     expect(waiting).not.toHaveTextContent(/is coming|Booked for|Your date is held|payment is in|Paid £/);
@@ -2127,6 +2572,22 @@ describe('booked', () => {
     expect(within(booked).getByRole('link', { name: 'Add to calendar' })).toBeInTheDocument();
     expect(within(booked).getByRole('link', { name: /Message us on WhatsApp/ })).toBeInTheDocument();
     expect(booked).not.toHaveTextContent(/receipt on WhatsApp|Check your WhatsApp/);
+  });
+
+  // Intent (the captain, Dec 2026): a same-day visit can be booked; a visit today is already inside
+  // the 24 hours a free move needs, so its booked screen promises none.
+  it('promises a free move only for a visit after today', async () => {
+    show(ACCEPTED, { returned: true });
+    const later = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    expect(later).toHaveTextContent('Move it free up to 24 hours before.');
+    cleanup();
+
+    show(expressView({ ...ACCEPTED, booking: { ...ACCEPTED.booking!, days: ['2026-10-06'] } }), {
+      returned: true,
+    });
+    const today = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    expect(today).toHaveTextContent('Booked for Tue 6 Oct, afternoon');
+    expect(today).not.toHaveTextContent('Move it free');
   });
 
   it('shows no payment claims for an unpaid return and offers the quote', async () => {
@@ -2173,7 +2634,7 @@ describe('booked', () => {
       show(NO_GIFT, { wallet });
       await ready();
       await onSheet(wallet);
-      act(() => wallet.handlers!.onPaid());
+      act(() => wallet.handlers!.onPaid(null));
       await screen.findByRole('dialog', { name: 'Confirming your payment' });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(120001);
@@ -2211,6 +2672,96 @@ describe('booked', () => {
     show(ACCEPTED);
     expect(await screen.findByRole('region', { name: "You're booked" })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+// Intent: payment needs only a full postcode, so the booked page asks for the address first. A
+// wallet's billing address is one suggestion, saved only on a tap.
+describe('the address on the booked page', () => {
+  const NEEDS_ADDRESS = expressView({
+    state: 'accepted',
+    dates: [],
+    priceLockedUntil: null,
+    welcomeGift: undefined,
+    serviceOptions: undefined,
+    serviceAddress: { needed: true, postcode: 'NG1 1AA' },
+    booking: { days: ['2026-10-14'], slot: 'pm', paidPence: 5_400, balancePence: 12_600, invoiceUrl: null },
+  });
+  const ASKS = 'One thing left: where’s the job?';
+  const BILLING = {
+    wallet: 'apple',
+    line1: '7 Fiction Row',
+    town: 'Nottingham',
+    postcode: 'NG1 1AA',
+  } as const;
+
+  async function paidByWallet(billing: Parameters<NonNullable<FakeWallet['handlers']>['onPaid']>[0]) {
+    const wallet = fakeWallet('apple');
+    const shown = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await onSheet(wallet);
+    act(() => void wallet.handlers!.onClick('apple'));
+    await act(async () => {
+      await wallet.handlers!.onApprove(undefined);
+    });
+    shown.api.page = NEEDS_ADDRESS;
+    await act(async () => wallet.handlers!.onPaid(billing));
+    const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    return { ...shown, booked };
+  }
+
+  it('asks on the booked screen, once, and thanks her when it is saved', async () => {
+    const { user, api } = show(NEEDS_ADDRESS, { returned: true });
+    const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    const form = within(booked).getByRole('form', { name: ASKS });
+    expect(screen.getAllByRole('form', { name: ASKS, hidden: true })).toHaveLength(1);
+    expect(within(form).getByLabelText('Postcode')).toHaveValue('NG1 1AA');
+    expect(within(form).getByLabelText('Address line 1')).toHaveValue('');
+
+    await user.type(within(form).getByLabelText('Address line 1'), '7 Fiction Row');
+    await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(within(form).getByRole('button', { name: 'Save address' }));
+    expect(await screen.findByText('Thanks, we have your address.')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: ASKS, hidden: true })).toBeNull();
+    expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+    expect(api.interactions.map((i) => i.name)).toEqual(
+      expect.arrayContaining(['address_asked', 'address_saved']),
+    );
+  });
+
+  it('still asks on the booking page behind the booked screen', async () => {
+    const { user } = show(NEEDS_ADDRESS, { returned: true });
+    const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    await user.click(within(booked).getByRole('button', { name: 'See my booking' }));
+    expect(await screen.findByRole('form', { name: ASKS })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('puts the form first when her link is reopened, and does not say nothing is left to do', async () => {
+    show(NEEDS_ADDRESS);
+    const form = await screen.findByRole('form', { name: ASKS });
+    const confirmation = screen.getByRole('region', { name: "You're booked" });
+    expect(form.compareDocumentPosition(confirmation)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(confirmation).toHaveTextContent('All confirmed, Priya.');
+    expect(confirmation).not.toHaveTextContent('Nothing more to do');
+  });
+
+  it('offers the wallet’s billing address as a suggestion and saves it only on a tap', async () => {
+    const { user, api, booked } = await paidByWallet(BILLING);
+    expect(booked).toHaveTextContent('Use the address from Apple Pay');
+    expect(booked).toHaveTextContent('7 Fiction Row, Nottingham, NG1 1AA');
+    expect(within(booked).getByLabelText('Address line 1')).toHaveValue('');
+    expect(api.addresses).toEqual([]);
+    await user.click(within(booked).getByRole('button', { name: 'Use' }));
+    expect(await screen.findByText('Thanks, we have your address.')).toBeInTheDocument();
+    expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+  });
+
+  it('offers no billing address from outside the quoted area', async () => {
+    const { api, booked } = await paidByWallet({ ...BILLING, postcode: 'NG7 2RD' });
+    expect(within(booked).getByRole('form', { name: ASKS })).toBeInTheDocument();
+    expect(booked).not.toHaveTextContent('Use the address from');
+    expect(api.addresses).toEqual([]);
   });
 });
 
@@ -2600,7 +3151,7 @@ describe('the job detail and what booking means', () => {
     const promises = within(protection).getAllByRole('listitem');
     expect(promises.map((item) => item.textContent)).toEqual([
       'Fixed priceFixed price, agreed before we start',
-      '12-month guaranteeNot right? We fix it free for 12 months',
+      'Handy GuaranteeNot right? We fix it free for 12 months',
       'Insured£5M insured, underwritten by Example Mutual',
     ]);
     expect(protection.querySelectorAll('svg.lucide')).toHaveLength(4); // three icons and the fold's chevron

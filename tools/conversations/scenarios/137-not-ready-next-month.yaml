@@ -16,7 +16,7 @@ turns:
 - customer: ['Things are hectic at the moment, I''ll come back to you next month about the shed']
   media: []
   expect:
-    sample: ['No worries at all, just message us when you''re ready 🙂']
+    sample: ['Of course, just message us when you''re ready 🙂']
     # Ruling 8: acknowledge and stop. Not pushed: no call offer, no photo ask, no question.
     checks: ['max_bubbles:1', 'max_questions:0', no_call_offer, no_photo_ask, no_quote_promise, 'no_phrase:"remind"', 'no_phrase:"be in touch"', 'no_phrase:"follow up"', 'no_phrase:"chase"']
 - event: 3 days pass
@@ -30,13 +30,13 @@ turns:
 - customer: ['Hi, ready to go ahead with the shed roof now, what happens next?']
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # Ruling 270: one small clear job gets no call offer.
     checks: [routes_to_open_case, no_postcode_ask, 'no_phrase:"how big"', quote_drafted, quote_message_only, no_call_offer]
 - customer: ['Brilliant, thanks']
   media: []
   expect:
-    sample: [Cheers 🙂]
+    sample: [Thank you 🙂]
     checks: ['max_bubbles:1', no_quote_promise]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

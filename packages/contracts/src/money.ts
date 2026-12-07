@@ -182,6 +182,10 @@ export const LEDGER_ENTRY_KINDS = [
   'contractor_payout_reversed',
   /** A welcome gift given with a paid booking: its list price, as a discount the business funds. */
   'welcome_gift',
+  /** A landlord's monthly fee, taken by their saved card; it belongs to no job. */
+  'plan_fee',
+  /** A monthly fee given back inside the cooling-off days. */
+  'plan_fee_refund',
 ] as const;
 export type LedgerEntryKind = (typeof LEDGER_ENTRY_KINDS)[number];
 
@@ -273,10 +277,12 @@ export interface DocumentSubcontractor {
   cisVerificationReference: string | null;
 }
 
-/** One payment on a monthly statement: a payout paid in the tax month for a job within the scheme. */
+/** One payment on a monthly statement: a payout paid in the tax month for work within the scheme. */
 export interface CisStatementPaymentRecord {
   payoutId: string;
-  jobId: string;
+  /** Null on a home visit's payment, which has `homeVisitId` instead; a job's payment never does. */
+  jobId: string | null;
+  homeVisitId?: string;
   statementNumber: number;
   paidOn: string;
   grossPence: number;

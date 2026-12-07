@@ -5,7 +5,8 @@
  * stage (New, Chatting, Quote, Sent, Booked) with the stuck ones in red, and the list of what needs
  * him, one line and one button each. The same read carries the team board and what the system did
  * on its own, which sit one tap away. Every proposal is a fixed rule over the rows; no model writes
- * any of it.
+ * any of it. The Pipeline tab reads the same answer: every live job from first contact to booked,
+ * and a call with no job yet, each in one place (`PIPELINE_PLACES`).
  *
  * What reaches the screen about a place is a postcode district. About a customer, nothing at all:
  * no name, no number, no address. A handyman is his name, which the desk already shows. The objects
@@ -15,7 +16,7 @@ import { z } from 'zod';
 import { EXCEPTION_ASSIGNEES, EXCEPTION_KINDS, UNASSIGNED_REASONS } from './exceptions';
 import { IsoDate } from './money';
 import { QUOTE_REACHES, QuoteStop } from './quote-express';
-import { JOB_STAGES, PROGRESS_STEPS, QUOTE_FOLLOW_UP_STEPS } from './vocabulary';
+import { DIARY_SLOTS, JOB_STAGES, PROGRESS_STEPS, QUOTE_FOLLOW_UP_STEPS } from './vocabulary';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -39,10 +40,10 @@ export const WATCH_HOLD_REASONS = ['late_start'] as const;
 export type WatchHoldReason = (typeof WATCH_HOLD_REASONS)[number];
 
 /**
- * Unassigned reasons that are watched the same way: the chain is still working the job by itself.
+ * Unassigned reasons that are watched the same way, with nothing for Ben to decide.
  *
- *   awaiting_handyman_days   the job is held for a handyman until he opens working days; it goes to
- *                            him when he does, or moves on when the hold runs out
+ *   awaiting_handyman_days   an offer held unsent for a handyman with no working days; retired, so an
+ *                            open card is watched only until the system closes it
  */
 export const WATCH_UNASSIGNED_REASONS = ['awaiting_handyman_days'] as const;
 
@@ -50,6 +51,21 @@ export const WATCH_UNASSIGNED_REASONS = ['awaiting_handyman_days'] as const;
 export const isWatchItem = (item: { kind: string; reason?: string | null }): boolean =>
   (item.kind === 'held' && (WATCH_HOLD_REASONS as readonly string[]).includes(item.reason ?? '')) ||
   (item.kind === 'unassigned' && (WATCH_UNASSIGNED_REASONS as readonly string[]).includes(item.reason ?? ''));
+
+/**
+ * The faces of a failed completion check's card (`completion_validation_failed`). An unhappy customer
+ * comes first, then another card holding the job, then missing proof.
+ */
+export const COMPLETION_CHECK_FACES = ['unhappy', 'held', 'unchecked'] as const;
+export type CompletionCheckFace = (typeof COMPLETION_CHECK_FACES)[number];
+
+export function completionCheckFaceOf(item: {
+  completionFailures?: readonly string[] | undefined;
+  completion?: { otherCard?: unknown } | undefined;
+}): CompletionCheckFace {
+  if (item.completionFailures?.includes('customer_not_happy')) return 'unhappy';
+  return item.completion?.otherCard ? 'held' : 'unchecked';
+}
 
 /**
  * What the board marks amber on a customer's row: worth watching, not yet Ben's.
@@ -154,7 +170,8 @@ export const HomeJudgement = z.strictObject({
 export type HomeJudgement = z.infer<typeof HomeJudgement>;
 
 /**
- * What the system did on its own, read from the event record.
+ * What happened, read from the event record: what the system did on its own, and what customers and
+ * handymen did.
  *
  *   scoped          the desk marked a case scoped
  *   quote_drafted   a quote was drafted
@@ -162,6 +179,17 @@ export type HomeJudgement = z.infer<typeof HomeJudgement>;
  *   offered         a job was offered to a handyman
  *   booked          a customer booked and paid
  *   chased          a customer was followed up
+ *   enquiry         a new enquiry arrived
+ *   customer_wrote  a customer wrote; messages in a row are one item, at the newest
+ *   customer_called  a customer rang; calls in a row are one item, at the newest
+ *   set_off         a handyman set off
+ *   arrived         a handyman arrived
+ *   finished        a handyman signed the job off
+ *   offer_card_closed   the system closed a card of the retired offers to one handyman at a time
+ *   notice_card_closed  the system closed a card for one undelivered notice to a handyman whose
+ *                       number is not on WhatsApp
+ *   call_card_closed  the system closed a call card the desk's rules would not raise
+ *   card_retired      the system closed any other card its rules would not raise
  */
 export const HOME_DONE_KINDS = [
   'scoped',
@@ -170,6 +198,16 @@ export const HOME_DONE_KINDS = [
   'offered',
   'booked',
   'chased',
+  'enquiry',
+  'customer_wrote',
+  'customer_called',
+  'set_off',
+  'arrived',
+  'finished',
+  'offer_card_closed',
+  'notice_card_closed',
+  'call_card_closed',
+  'card_retired',
 ] as const;
 export type HomeDoneKind = (typeof HOME_DONE_KINDS)[number];
 
@@ -178,16 +216,20 @@ export const HomeDone = z.strictObject({
   id,
   at,
   kind: z.enum(HOME_DONE_KINDS),
-  jobId: id,
+  /** Null for a message or a call from a customer who has no job yet. */
+  jobId: id.nullable(),
+  /** The customer it is about (the job's, or whoever wrote or rang), so the desk can group by them and open their record. */
+  customerPartyId: id.optional(),
+  customerName: z.string().optional(),
   title,
   district: HomeDistrict.nullable(),
-  /** The handyman an offer or a booking names. */
+  /** The handyman an offer, a booking or a step of the visit names. */
   handymanName: z.string().nullable(),
 });
 export type HomeDone = z.infer<typeof HomeDone>;
 
-/** The most done-for-you items one answer carries, newest first. */
-export const HOME_DONE_LIMIT = 50;
+/** The most of these items one answer carries, newest first. */
+export const HOME_DONE_LIMIT = 200;
 
 /**
  * The stages of the home's one flow bar, in order. Each live job is in at most one:
@@ -207,7 +249,7 @@ export type FlowStage = (typeof FLOW_STAGES)[number];
 /**
  * Whose move it is on a job, as a fixed rule over its stage: `you` when it is on Ben's list, the
  * desk while it scopes or places it, the handyman who holds it, or the customer once a quote is
- * with them.
+ * with them, or while the desk's question to them has no answer.
  */
 export const HOME_TURNS = ['you', 'desk', 'handyman', 'customer'] as const;
 export type HomeTurn = (typeof HOME_TURNS)[number];
@@ -222,6 +264,16 @@ export const HomeFlowJob = z.strictObject({
   turn: z.enum(HOME_TURNS),
   /** On Ben's list: an offer ran out with nobody holding it, or the customer was kept waiting. */
   stuck: z.boolean(),
+  /**
+   * Since when whoever's turn it is has had it: the customer's first message not yet answered, the
+   * desk's last word to the customer, when the handyman was given the job. Absent on a booked job,
+   * which is known by its day.
+   */
+  waitingSince: at.optional(),
+  /** The newest thing on the job's record. */
+  lastAt: at.optional(),
+  /** Money has been taken for it. */
+  paid: z.boolean().optional(),
 });
 export type HomeFlowJob = z.infer<typeof HomeFlowJob>;
 
@@ -250,6 +302,133 @@ export const HomeQuietQuote = z.strictObject({
 });
 export type HomeQuietQuote = z.infer<typeof HomeQuietQuote>;
 
+/**
+ * A customer Ben is to ring once: they opened a quote over the ring line, hesitated and have not
+ * booked. It is not a held item and holds nothing; the desk carries on with the customer.
+ */
+export const HomeRing = z.strictObject({
+  versionId: id,
+  jobId: id,
+  /** The conversation the call is placed from; null when the customer has none. */
+  conversationId: id.nullable(),
+  title,
+  totalPence: pence,
+  reach: z.enum(QUOTE_REACHES),
+  quotedAt: at,
+  dueAt: at,
+  /** They have already spoken to a person on the phone, so Ben picks up from that call. */
+  spoke: z.boolean(),
+  /** What the quote prices, line by line. */
+  lines: z.array(z.string()),
+  /** The chat so far, oldest first. */
+  chat: z.array(z.strictObject({ from: z.enum(['customer', 'us']), at: z.string(), text: z.string() })),
+  /** The summary of the customer's latest call, when it has one. */
+  call: z.string().nullable(),
+});
+export type HomeRing = z.infer<typeof HomeRing>;
+
+/**
+ * The places of the pipeline, in order. Each live job from first contact to booked is in exactly one:
+ *
+ *   calls      a call is ringing, was missed, or has just ended, and nothing has moved the job on
+ *   messages   a first message with no answer yet
+ *   chatting   the desk or a person is working the job out
+ *   pricing    a quote is drafted and not sent
+ *   sent       the quote has gone to the customer, who has not accepted it
+ *   paid       paid, and waiting for a handyman or a day
+ *   booked     booked this week, or overdue from an earlier one, and not yet done
+ *   on_hold    stopped until Ben acts, whatever its stage
+ *
+ * A job booked only for a later week is in no place, unless it is on hold.
+ */
+export const PIPELINE_PLACES = [
+  'calls',
+  'messages',
+  'chatting',
+  'pricing',
+  'sent',
+  'paid',
+  'booked',
+  'on_hold',
+] as const;
+export type PipelinePlace = (typeof PIPELINE_PLACES)[number];
+
+/**
+ * Queue reasons that put nothing on hold. The first seven are notes, which tell Ben something. The
+ * rest ask him to ring the customer while the job carries on (`raiseCallTask`: the call never holds
+ * the job up).
+ */
+export const PIPELINE_UNSTOPPING_REASONS: readonly string[] = [
+  'complaint_with_handyman',
+  'regulated_work',
+  'lead_flag',
+  'late_start',
+  'commercial_acceptance_pullback',
+  'withheld_call',
+  'call_not_fit',
+  'call_task',
+  'call_back_now',
+  'callback_booked',
+  'call_thread',
+];
+
+/** How long a call with no job yet and no card stays under Calls in after it ends. */
+export const PIPELINE_CALL_ENDED_MINUTES = 60;
+
+/** Where a job or a call stands within its place, as a fixed rule over its rows. */
+export const PIPELINE_STANDINGS = [
+  'ringing',
+  'on_call',
+  'missed_call',
+  'call_ended',
+  'first_message',
+  'desk_replying',
+  'customer_turn',
+  'person_has_chat',
+  'working_out',
+  'quote_drafted',
+  'quote_sent',
+  'needs_handyman',
+  'needs_day',
+  'booked',
+  'on_the_way',
+  'on_site',
+  'checking',
+] as const;
+export type PipelineStanding = (typeof PIPELINE_STANDINGS)[number];
+
+/** One live job on the pipeline, or one call that has no job yet. */
+export const PipelineCard = z.strictObject({
+  /** The job's id, or `call:<bridge id>` for a call with no job yet. */
+  key: z.string().min(1),
+  place: z.enum(PIPELINE_PLACES),
+  jobId: id.nullable(),
+  /** Who rang, for a call with no job yet: an id, so their record can be opened. */
+  callerPartyId: id.nullable(),
+  /** The card of Ben's to open when it is pressed; null when none waits on it. */
+  exceptionId: z.string().min(1).nullable(),
+  title,
+  district: HomeDistrict.nullable(),
+  /** The handyman who holds it; null when nobody does. */
+  holder: z.string().nullable(),
+  standing: z.enum(PIPELINE_STANDINGS),
+  /** When it rang, was written to, or was put to Ben; null where the rows give no such time. */
+  since: at.nullable(),
+  /** The booked day and half, when it is booked. */
+  bookedDay: IsoDate.nullable(),
+  slot: z.enum(DIARY_SLOTS).nullable(),
+  /** Why it is on hold: set exactly when its place is `on_hold`, with `exceptionId` its card. */
+  hold: z
+    .strictObject({
+      kind: z.enum(EXCEPTION_KINDS),
+      reason: reasonWord.nullable(),
+      /** Which face a failed completion check's card shows, so both name it alike. */
+      check: z.enum(COMPLETION_CHECK_FACES).optional(),
+    })
+    .nullable(),
+});
+export type PipelineCard = z.infer<typeof PipelineCard>;
+
 export const DeskHomeView = z.strictObject({
   at,
   /** The UK day this is. */
@@ -258,6 +437,8 @@ export const DeskHomeView = z.strictObject({
   week: z.array(IsoDate).length(5),
   /** The live jobs by stage: the home's one flow bar, New to Booked. */
   flow: z.array(HomeFlowSegment).length(FLOW_STAGES.length),
+  /** The Pipeline tab's cards: by place, and the longest waiting first within one. */
+  pipeline: z.array(PipelineCard),
   numbers: z.strictObject({
     /** Queue items with Ben, watches left out. */
     needsYou: count,
@@ -270,14 +451,30 @@ export const DeskHomeView = z.strictObject({
   proposals: z.array(HomeProposal),
   judgement: z.array(HomeJudgement),
   done: z.array(HomeDone),
+  /** How far back `done` goes when the limit cut it short; null when it holds the whole week. */
+  doneSince: at.nullable().optional(),
   /** Red first, then amber, then the fullest week. */
   team: z.array(HomeHandyman),
   /** Live jobs nobody holds. */
   unheld: z.array(HomeCustomer),
   /** The `quote_quiet` watches, newest quote first. */
   quietQuotes: z.array(HomeQuietQuote),
+  /** Customers Ben is to ring, the longest-waiting first. */
+  rings: z.array(HomeRing),
 });
 export type DeskHomeView = z.infer<typeof DeskHomeView>;
+
+/**
+ * The desk's live stream (server-sent events), apart from `API_ROUTES` because it answers no schema:
+ * each `notice` event says only that something changed for the business, and the browser reads again.
+ * An EventSource cannot set headers, so the business is named in the `business` query.
+ */
+export const DESK_LIVE_ROUTE = {
+  path: '/v1/desk/live',
+  anyOf: ['approvals.decide'],
+  /** A comment line this often keeps a quiet stream open through proxies. */
+  heartbeatMs: 25_000,
+} as const;
 
 export const DESK_HOME_ROUTES = {
   /** Ben's home: the report, then the team board. It decides and sends nothing. */

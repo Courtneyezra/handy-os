@@ -16,6 +16,7 @@
  *
  * Pure: no database, no clock of its own.
  */
+import { daytimeHours } from '@handy-os/domain';
 import type { DayWindow } from './slot-times';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -36,6 +37,7 @@ export interface StandingDayRow {
   startTime: string | null;
   endTime: string | null;
   isActive: boolean;
+  evening?: boolean;
   confirmedBy: string | null;
   confirmedAt: Date | string | null;
 }
@@ -58,7 +60,10 @@ export type StandingRefusal =
 export interface StandingDayVerdict {
   publishable: boolean;
   refusal?: StandingRefusal;
+  /** The daytime hours it opens. Absent on a weekday that opens its evening alone. */
   window?: DayWindow;
+  /** Whether it opens its evening. */
+  evening?: boolean;
 }
 
 const asDate = (v: Date | string | null | undefined): Date | null => {
@@ -74,13 +79,16 @@ export function standingDayPublishable(
   clock: VouchClock,
 ): StandingDayVerdict {
   if (holder?.engaged === false) return { publishable: false, refusal: 'contractor_retired' };
-  if (!row.isActive) return { publishable: false, refusal: 'day_inactive' };
+  if (!row.isActive && !row.evening) return { publishable: false, refusal: 'day_inactive' };
   // A named person, at a known time. Both, or it is not offered.
   const confirmedAt = asDate(row.confirmedAt);
   if (!row.confirmedBy || !confirmedAt) return { publishable: false, refusal: 'not_confirmed' };
   if (clock.vouchDays !== null && clock.now.getTime() - confirmedAt.getTime() > clock.vouchDays * DAY_MS)
     return { publishable: false, refusal: 'lapsed' };
-  return { publishable: true, window: { startTime: row.startTime, endTime: row.endTime } };
+  const window = row.isActive
+    ? daytimeHours({ startTime: row.startTime, endTime: row.endTime }, Boolean(row.evening))
+    : null;
+  return { publishable: true, ...(window ? { window } : {}), evening: Boolean(row.evening) };
 }
 
 /** The state of a standing week, for the people who keep it honest. */
@@ -100,8 +108,10 @@ export type StandingWeekState =
 
 export interface StandingWeek {
   state: StandingWeekState;
-  /** Weekday (0 is Sunday) to the window it opens. Only publishable days appear. */
+  /** Weekday (0 is Sunday) to the daytime window it opens. Only publishable days appear. */
   publishableDays: Map<number, DayWindow>;
+  /** The weekdays whose evening is on and publishable. */
+  publishableEvenings: Set<number>;
   /** The oldest confirmation among publishable days: the age of the weakest vouch. */
   oldestConfirmedAt: Date | null;
   /** The age of that confirmation in whole days; null when nothing is published. */
@@ -120,6 +130,7 @@ export function readStandingWeek(
   clock: VouchClock,
 ): StandingWeek {
   const publishableDays = new Map<number, DayWindow>();
+  const publishableEvenings = new Set<number>();
   let oldestConfirmedAt: Date | null = null;
   let lastConfirmedAt: Date | null = null;
   let lastConfirmedBy: string | null = null;
@@ -132,12 +143,13 @@ export function readStandingWeek(
       lastConfirmedAt = confirmedAt;
       lastConfirmedBy = row.confirmedBy ?? null;
     }
-    if (row.isActive) anyActive = true;
+    if (row.isActive || row.evening) anyActive = true;
     if (row.dayOfWeek === null || row.dayOfWeek === undefined) continue;
     const verdict = standingDayPublishable(row, holder, clock);
     if (verdict.refusal === 'lapsed') lapsedDays.push(row.dayOfWeek);
-    if (!verdict.publishable || !verdict.window) continue;
-    publishableDays.set(row.dayOfWeek, verdict.window);
+    if (!verdict.publishable) continue;
+    if (verdict.window) publishableDays.set(row.dayOfWeek, verdict.window);
+    if (verdict.evening) publishableEvenings.add(row.dayOfWeek);
     if (confirmedAt && (!oldestConfirmedAt || confirmedAt < oldestConfirmedAt))
       oldestConfirmedAt = confirmedAt;
   }
@@ -145,7 +157,7 @@ export function readStandingWeek(
   const state: StandingWeekState =
     holder?.engaged === false
       ? 'retired'
-      : publishableDays.size > 0
+      : publishableDays.size + publishableEvenings.size > 0
         ? 'published'
         : rows.length === 0
           ? 'never_published'
@@ -162,6 +174,7 @@ export function readStandingWeek(
   return {
     state,
     publishableDays,
+    publishableEvenings,
     oldestConfirmedAt,
     ageDays,
     lapsedDays: holder?.engaged === false ? [] : lapsedDays.sort((a, b) => a - b),
@@ -192,12 +205,14 @@ export interface DayOffer {
 /** One hand-typed day: the fields the rules read. */
 export interface TypedDay {
   isAvailable: boolean;
+  evening?: boolean;
   startTime: string | null;
   endTime: string | null;
 }
 
 /**
- * The precedence, in one place: A HAND-TYPED DAY ALWAYS WINS, INCLUDING WHEN IT SAYS NO. A holiday
+ * The precedence of a day's daytime, in one place (the evening follows the same winning path, in
+ * `capacity.ts`): A HAND-TYPED DAY ALWAYS WINS, INCLUDING WHEN IT SAYS NO. A holiday
  * is a typed day that says no, and it removes a day the standing week offers; it does not fall
  * through to the pattern.
  */

@@ -20,7 +20,7 @@ turns:
 - customer: ['Brick I think']
   media: []
   expect:
-    sample: ['Lovely.', 'If you can send a quick video of the wall it''s going on, from far enough back to see the whole wall, and the sockets near it, talking us through it, we can price it without a visit.']
+    sample: ['Got it.', 'If you can send a quick video of the wall it''s going on, from far enough back to see the whole wall, and the sockets near it, talking us through it, we can price it without a visit.']
     checks: [asks_video, 'says_any:"without a visit"', 'says_any:"sockets"', no_postcode_ask]
 - customer: ['What do you want me to film exactly?']
   media: []

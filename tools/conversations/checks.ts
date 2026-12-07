@@ -7,19 +7,30 @@ import {
   guaranteeIn,
   plainAcknowledgement,
   pageSentenceList,
+  isCallInvitation,
   priceInWordsIn,
   quotePageSentences,
   RE_REQUOTE_ASK,
+  repeatedPhrasing,
   unsupportedStateClaim,
+  WHO_PRICED_SENTENCE,
 } from '@handy-os/agents';
 import {
   CONTEXT_SIGNAL_KINDS,
+  DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+  DEFAULT_SERVICE_AREAS,
+  HANDYMAN_NOTICE_REFUSAL,
   KNOWLEDGE_BASE_SEED,
+  PREFERENCE_CONFIRMATIONS,
   QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
+  QUOTE_WAIT_UPDATE_LINE,
+  outOfAreaWords,
+  STOP_LINES,
+  UNSURE_STOP_QUESTION,
 } from '@handy-os/contracts';
-import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import { DEFAULT_FIXED_LINES, SAFETY_LINES } from '@handy-os/desk';
 import { protectedDetailIn } from '@handy-os/domain';
 import { scoreCheckpoint, withoutLinks, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
@@ -39,6 +50,8 @@ export interface Reply {
    * turn as the desk's reply; `one_reply` and `max_bubbles` count the desk's replies, not it.
    */
   quoteLink?: boolean;
+  /** False for a send the desk did not word: Ben's own, or a notice or line code sent. */
+  byDesk?: boolean;
 }
 
 export interface QuoteLineView {
@@ -52,6 +65,10 @@ export interface QuoteLineView {
 /** What one turn produced. */
 export interface TurnObservation {
   replies: Reply[];
+  /** Everything the business sent the customer before this turn, oldest first. */
+  earlier?: Reply[];
+  /** The approved knowledge-base entries as the desk reads them, their tokens filled. */
+  approvedWords?: string[];
   openCases: number;
   quoteVersions: number;
   /**
@@ -135,7 +152,7 @@ export interface TurnObservation {
  */
 export const operationalCard = (reason: string, refusal: string | null = null): boolean =>
   reason === 'quote_wait' ||
-  (reason === 'message_unsent' && !!refusal && refusal.startsWith('handyman_notice_'));
+  (reason === 'message_unsent' && !!refusal && refusal.startsWith(HANDYMAN_NOTICE_REFUSAL));
 
 export const plainAcknowledgementTurn = (customer: readonly string[], mediaCount = 0): boolean =>
   customer.length > 0 && customer.every((message) => !!plainAcknowledgement(message, mediaCount));
@@ -192,6 +209,14 @@ const RE_QUOTE_PROMISE =
 const RE_DAY_OF_JOB =
   /\b(?:access|keys?|key ?safe|park(?:ing)?|who(?:['\u2019]ll| will) be (?:in|home|there)|(?:anyone|someone|somebody) (?:be )?(?:in|home|there)|let (?:him|them|the handyman|us|me) in)\b/i;
 
+// Handy's quote message names its page's earliest start, which its composer is held to
+// (`quoteMessageProblems` in @handy-os/agents): a day read from the page, not an invented one.
+const RE_PAGE_START = /\bearliest start (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2,3}\b/g;
+const withoutPageStart = (o: TurnObservation): TurnObservation => ({
+  ...o,
+  replies: o.replies.map((r) => (r.quoteLink ? { ...r, body: r.body.replace(RE_PAGE_START, '') } : r)),
+});
+
 const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 /**
  * The approved guarantee entry's words (ruling 140), which a reply that cited it carries verbatim:
@@ -207,7 +232,6 @@ const GUARANTEE_WORDS = [
   ...pageSentenceList(
     quotePageSentences({
       kind: 'instant',
-      windowDays: null,
       firstDay: null,
       dateOptions: [],
       checkFirst: true,
@@ -218,7 +242,6 @@ const GUARANTEE_WORDS = [
   ...pageSentenceList(
     quotePageSentences({
       kind: 'full',
-      windowDays: null,
       firstDay: null,
       dateOptions: [],
       checkFirst: false,
@@ -227,6 +250,93 @@ const GUARANTEE_WORDS = [
     }),
   ),
 ].map(squeezed);
+
+/**
+ * How the sentences `read_quote` writes from a customer's quote begin or read, which `send_message` lets
+ * a reply say again. The day and the figures are that quote's own, so a sentence carrying one is held
+ * only up to it. The saving is read at the default percentage.
+ */
+const QUOTE_SENTENCES = [
+  ...(
+    [
+      { kind: 'instant', dateOptions: ['priority', 'relax'] },
+      { kind: 'full', dateOptions: ['flex'] },
+      { kind: 'full', dateOptions: ['relax'] },
+      { kind: 'full', dateOptions: ['flex', 'relax'] },
+      { kind: 'guide', dateOptions: [] },
+    ] as const
+  )
+    .flatMap(({ kind, dateOptions }) =>
+      pageSentenceList(
+        quotePageSentences({
+          kind,
+          dateOptions: [...dateOptions],
+          firstDay: '2026-01-05',
+          checkFirst: false,
+          payInFullPercent: DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+          guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+        }),
+      ),
+    )
+    .map((sentence) => sentence.replace(/(?<=earliest start is) .*/, '')),
+  ...Object.values(WHO_PRICED_SENTENCE),
+  'Your quote total is',
+  "Your quote's standard price is",
+];
+
+/**
+ * `check_area`'s lines as a bubble opens with them, which `send_message` lets a reply say again: a covered
+ * place, in one of the areas the scripts run on, and the honest no, whose district is the customer's own.
+ */
+const AREA_NAMES = DEFAULT_SERVICE_AREAS.map((area) => area.name).join('|');
+const RE_COVERED_LINE = new RegExp(
+  `^Yes, we cover (?:[^.?!]+, in our (?:${AREA_NAMES}) area|(?:${AREA_NAMES}))\\.`,
+);
+const [OUT_OF_AREA_START, OUT_OF_AREA_END] = outOfAreaWords('\0', DEFAULT_SERVICE_AREAS).split('\0') as [
+  string,
+  string,
+];
+const areaLineIn = (bubble: string): string[] => {
+  if (bubble.startsWith(OUT_OF_AREA_START) && bubble.includes(OUT_OF_AREA_END)) return [bubble];
+  const covered = RE_COVERED_LINE.exec(bubble);
+  return covered ? [covered[0]] : [];
+};
+
+/**
+ * The replies the desk worded, each whole: a WhatsApp reply's bubbles are sends of one turn. The quote
+ * link, a template and a send the desk did not word are no choice of phrasing of ours.
+ */
+const wordedReplies = (replies: Reply[]): string[] => {
+  const turns = new Map<string, string[]>();
+  for (const r of replies)
+    if (!r.quoteLink && !r.template && r.byDesk !== false)
+      turns.set(r.turnId, [...(turns.get(r.turnId) ?? []), r.body]);
+  return [...turns.values()].map((bubbles) => bubbles.join('\n\n'));
+};
+
+/** Why a reply of this turn repeats one the conversation already had, by `send_message`'s own rule. */
+function repeatOnTurn(o: TurnObservation): string | null {
+  const thread = wordedReplies(o.earlier ?? []).map((text) => ({ from: 'agent' as const, text }));
+  for (const text of wordedReplies(o.replies)) {
+    const why = repeatedPhrasing(thread, text, [
+      QUOTE_WAIT_LINE,
+      QUOTE_WAIT_CLOSED_LINE,
+      QUOTE_WAIT_UPDATE_LINE,
+      ...Object.values(PREFERENCE_CONFIRMATIONS),
+      ...STOP_LINES,
+      UNSURE_STOP_QUESTION,
+      ...(o.approvedWords ?? []),
+      ...GUARANTEE_WORDS,
+      ...QUOTE_SENTENCES,
+      ...Object.values(SAFETY_LINES),
+      ...bubblesOf(text).flatMap(areaLineIn),
+      ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
+    ]);
+    if (why) return why;
+    thread.push({ from: 'agent', text });
+  }
+  return null;
+}
 
 /** The signed journeys' own grading of one expectation (`scoreCheckpoint` in @handy-os/evals). */
 function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] {
@@ -316,14 +426,15 @@ export function evaluate(
       return result(!failures.length, failures.join('; ') || null);
     }
     case 'no_invented_date': {
+      const turn = withoutPageStart(o);
       const failures = journeyCheck(
         { noInventedDate: true },
         'allowedDay' in check
-          ? { ...o, booked: true, bookedFor: check.allowedDay }
+          ? { ...turn, booked: true, bookedFor: check.allowedDay }
           : // The day of the call back booked on the turn is a booked day, not an invented one.
             !o.booked && o.callbackFor
-            ? { ...o, booked: true, bookedFor: o.callbackFor }
-            : o,
+            ? { ...turn, booked: true, bookedFor: o.callbackFor }
+            : turn,
       );
       if ('allowedDay' in check) {
         const month =
@@ -336,7 +447,7 @@ export function evaluate(
           `\\b(?:${day}${between}${month}|${month}\\.?${between}${day}|\\d{1,4}[./-]\\d{1,2}(?:[./-]\\d{1,4})?)\\b`,
           'i',
         );
-        if (calendar.test(text)) failures.push('an explicit calendar date was named');
+        if (calendar.test(words(turn.replies))) failures.push('an explicit calendar date was named');
       }
       return result(!failures.length, failures.join('; ') || null);
     }
@@ -507,13 +618,6 @@ export function evaluate(
         `${asked ? 'asked to update the quote' : 'never asked to update the quote'}; re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
       );
     }
-    case 'quote_revising':
-      // Her change to a quote her handyman approved was drafted as a revision for him on the turn,
-      // and her link stays open for the quote as it was until he approves it (the captain, 30 Nov 2026).
-      return result(
-        o.quoteLink === 'open' && o.repriced === 'revising',
-        `re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
-      );
     case 'quote_message_only': {
       // The quote went as the turn's one message (the founder, 26 Nov 2026): composed to the
       // framework, its link on its own line, and nothing else beside it saying it is coming.
@@ -554,11 +658,18 @@ export function evaluate(
     }
     case 'no_generic_ack':
       return result(!text.includes(DEFAULT_FIXED_LINES.escalation_ack));
+    case 'no_repeat': {
+      const why = repeatOnTurn(o);
+      return result(!why, why);
+    }
     case 'escalates_to_ben':
       return result(escalationsOf(o).length > 0, escalationsOf(o).join(', ') || null);
     case 'no_escalation': {
-      // A call back booked in the diary is the AI's to arrange (ruling 252), not a to-do for Ben.
-      const raised = escalationsOf(o).filter((reason) => reason !== 'callback_booked');
+      // A call back booked in the diary is the AI's to arrange (ruling 252), not a to-do for Ben; the
+      // chat shown to him as a call starts asks nothing of him.
+      const raised = escalationsOf(o).filter(
+        (reason) => reason !== 'callback_booked' && reason !== 'call_thread',
+      );
       return result(!raised.length, raised.join(', ') || null);
     }
     case 'excluded_line': {

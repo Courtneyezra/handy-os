@@ -148,6 +148,29 @@ approver slot, Ben or a landlord's rules; open lanes for a DIY-first specialist;
 party; a desk-initiated send entry; a reserved portal adapter) and builds nothing landlord-specific now.
 Parked until that build: emergency auto-dispatch authority, how hard to chase a landlord, and whether
 letting agents and proactive maintenance are in the first version.
+Revised 4 Dec 2026 (captain): the service is now being built, landlords first, one change at a time. First, Ben keeps
+landlords, their homes and tenants, and the desk knows a tenant and their home. Each tenant is welcomed and told
+their landlord sees their repair messages, and tenants never pay. "One per issue, two parties" stands for the repairs
+that follow. Until those are built, a price for a tenant's home waits for Ben to check it.
+Revised 4 Dec 2026 (captain): next come home visits, twice a year, the first offered at joining. A handyman checks the
+home room by room, with the alarms and any damp, and does up to an hour of small fixes. The tenant has at least 24
+hours' written notice. The landlord gets a report with photos, as a link until their signed-in page exists, and
+anything bigger becomes a price for them.
+Revised 4 Dec 2026 (captain): the repairs are built. A tenant's repair becomes their landlord's job before it is
+priced: the landlord gets the price, approves it and pays the deposit, and paying books a day the tenant said they are
+in. The tenant never sees a price and the handyman deals with them about the visit. Handy's price goes with no check
+unless it is big or complex. A landlord who has not answered is reminded after two hours and the next morning, then
+listed for Ben to ring. In an emergency the tenant gets the safety steps and the landlord is told at once. A landlord's
+spending limit and saved card are still parked.
+Revised 5 Dec 2026 (captain): the landlord's own page is built. Ben invites a landlord to sign in, and they see their
+repairs with those needing a yes first, their homes and visits, approve a price, read the tenant's repair messages once
+the tenant has been welcomed, and download costs and certificates. Ben adds certificates, which Handy keeps and dates;
+Handy does no gas work. A message that may be about the landlord is kept from them, and a former tenant's number is
+not shown.
+Revised 6 Dec 2026 (captain): the monthly fee is built. A landlord pays £30 a month for each home by saved card, for at
+least 12 months with 14 days to cancel, and Handy prices their repairs first in that time. Visits go with the paid fee.
+A repair priced within the landlord's limit, £150 to start and £250 in an emergency, is booked and its deposit taken
+without asking; an emergency takes the first free handyman, whatever days the tenant gave. Nobody is charged until the captain has approved the agreement's wording.
 
 ## Batch 6, answered 10 Sep (closing the fresh-design decisions before the /goal build)
 
@@ -493,6 +516,15 @@ one-tap close list alongside the sales calls. Ben may still send the reviewed po
 **150. Letting agents, property managers, and trade or care firms that subcontract to us.** "Treat them as
 customers now". The parked landlord service stays for the two-party case, a tenant reporting and a
 landlord approving.
+Revised 4 Dec 2026 (captain): a property manager Ben adds as a landlord, with the homes they look after, is kept as
+such, and their tenants are known as tenants. Their own enquiries are still treated as a customer's until the
+two-party repair is built.
+Revised 4 Dec 2026 (captain): the homes a property manager is kept with are visited twice a year as a landlord's are,
+and the property manager gets the report and the prices for anything found.
+Revised 4 Dec 2026 (captain): the two-party repair is built (see 26). A landlord's or property manager's own enquiry is
+still treated as a customer's.
+Revised 6 Dec 2026 (captain): a property manager kept as a landlord joins the plan as any landlord does and pays by
+saved card; one monthly bill for a manager is not built (see 26).
 
 **151. MCP for the desk's tools.** "we will use mcps", 22 Sep 2026, after discussing the rebuilt artifact's
 recommendation of in-process allow-listed shelves. The specialists' tools are served through MCP servers
@@ -1239,6 +1271,8 @@ shown to the customer as an estimate; he buys it and is repaid at cost by his re
 the quote allowed is put to the customer before the work continues. Nobody types a customer price: that still holds.
 
 Revised 30 Nov 2026 (captain): under customer picks, Handy's own price goes to the customer with no person checking it first. The system approves it as `agent:picks`, and approval mode does not hold it. The captain chose no check over checking unsure scopes or prices above £300 first.
+
+Revised 4 Dec 2026 (founder): on a quote Ben makes by hand on the desk he may type a price on a job, as long as the job still makes a profit. The pricing engine refuses a lower one. When the customer then changes the work, the price he typed stays on each job the change did not touch, and Handy prices the rest. A handyman still types no customer price.
 
 **262. The assigned handyman may message the customer through the business number (supersedes 101 for the new
 system).** Captain, 5 Oct 2026: free messages through the business number, recorded on the job, with the desk's full

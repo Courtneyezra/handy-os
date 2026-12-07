@@ -1018,7 +1018,7 @@ describe('the Resend inbound email webhook', () => {
     expect(await emailTurns(email.id)).toHaveLength(1);
   });
 
-  it('acknowledges other events and automated mail without a turn, and refuses mail for another mailbox', async () => {
+  it('acknowledges other events, automated mail and mail for another mailbox without a turn', async () => {
     expect(await (await resend({ type: 'email.opened', data: {} })).json()).toEqual({
       ok: true,
       ignored: 'event_type',
@@ -1026,8 +1026,14 @@ describe('the Resend inbound email webhook', () => {
     expect((await resend({ type: 'email.received', data: {} })).status).toBe(400);
     const auto = received({ headers: { 'Auto-Submitted': 'auto-generated' } });
     expect(await (await resend(auto.event)).json()).toEqual({ ok: true, outcome: 'ignored' });
+    // Resend sends every received email to every webhook of the account: mail for the other
+    // environment's mailbox is answered 200, so it is not sent again, and kept nowhere.
     const stray = received({ to: [seeded.second.businessEmail] });
-    expect((await resend(stray.event)).status).toBe(422);
+    const answered = await resend(stray.event);
+    expect([answered.status, await answered.json()]).toEqual([
+      200,
+      { ok: true, outcome: 'refused', reason: 'not_our_address' },
+    ]);
     expect(await emailTurns(stray.email.id)).toEqual([]);
   });
 });
@@ -1438,12 +1444,12 @@ describe('staging inbound allowlists', () => {
         );
         expect(response.status).toBe(403);
       }
-      for (const headers of [{}, { From: `Stranger <${address}>` }] as Record<string, string>[]) {
+      const email = async (to: string, from: string, headers: Record<string, string> = {}) => {
         const id = randomUUID();
         providers.email.inbox.set(id, {
           id,
-          from: Object.keys(headers).length ? 'tester@example.invalid' : address,
-          to: [seeded.first.businessEmail],
+          from,
+          to: [to],
           subject: 'Test',
           text: 'Fix a tap',
           html: null,
@@ -1453,22 +1459,27 @@ describe('staging inbound allowlists', () => {
         });
         const body = JSON.stringify({ type: 'email.received', data: { email_id: id } });
         const timestamp = Math.floor(NOW.getTime() / 1000);
-        expect(
-          (
-            await routes(
-              new Request(`${BASE}/webhooks/resend/${seeded.first.businessId}/inbound-email`, {
-                method: 'POST',
-                body,
-                headers: {
-                  'svix-id': id,
-                  'svix-timestamp': String(timestamp),
-                  'svix-signature': signSvix(RESEND_SECRET, id, timestamp, body),
-                },
-              }),
-            )
-          ).status,
-        ).toBe(403);
-      }
+        return (
+          await routes(
+            new Request(`${BASE}/webhooks/resend/${seeded.first.businessId}/inbound-email`, {
+              method: 'POST',
+              body,
+              headers: {
+                'svix-id': id,
+                'svix-timestamp': String(timestamp),
+                'svix-signature': signSvix(RESEND_SECRET, id, timestamp, body),
+              },
+            }),
+          )
+        ).status;
+      };
+      expect(await email(seeded.first.businessEmail, address)).toBe(403);
+      expect(
+        await email(seeded.first.businessEmail, 'tester@example.invalid', { From: `Stranger <${address}>` }),
+      ).toBe(403);
+      // Mail for the other environment's mailbox, on the receiving domain they share, comes from its
+      // customers: answered 200 so the provider stops sending it, and kept nowhere.
+      expect(await email(seeded.second.businessEmail, address)).toBe(200);
       expect(await counts()).toEqual(before);
       const accepted = await twilio('messages', whatsappFields('+447700900997'));
       expect(accepted.status).toBe(200);

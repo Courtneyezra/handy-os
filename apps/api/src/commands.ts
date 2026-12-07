@@ -4,7 +4,10 @@
  */
 import type { GateDeps } from '@handy-os/comms';
 import {
+  ExtraWorkNotRightRequest,
+  ExtraWorkSendRequest,
   ExtraWorkAnswerRequest,
+  ExtraWorkRepliesRequest,
   ExtraWorkRequest,
   isUuid,
   JobCompleteRequest,
@@ -17,13 +20,16 @@ import type { BusinessContext, Database } from '@handy-os/db';
 import { PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { type InvoicePdfDelivery, type PaymentProvider, TotalBelowPaidError } from '@handy-os/money';
 import {
+  answerFoundQuestions,
+  correctFoundWork,
+  reportFoundWork,
+  sendFoundWork,
   acceptExtraWork,
   completeJob,
   confirmJobFile,
   declineExtraWork,
   JobCommandError,
   prepareJobFile,
-  proposeExtraWork,
   raiseExtraWorkBelowPaid,
   reportProgress,
   reportRunningLate,
@@ -185,6 +191,7 @@ export async function postComplete(deps: CommandDeps, principal: Principal, jobI
   return completed;
 }
 
+/** The handyman describes work he found. Handy is asked for its price from the queue. */
 export async function postExtraWork(
   deps: CommandDeps,
   principal: Principal,
@@ -192,21 +199,70 @@ export async function postExtraWork(
   request: Request,
 ) {
   const parsed = ExtraWorkRequest.parse(await body(request));
-  return proposeExtraWork(
+  return reportFoundWork(
     deps.db,
     principal,
     {
       jobId: jobOf(jobId),
       byPartyId: principal.partyId,
-      line: {
-        title: parsed.title,
-        category: parsed.category,
-        minutes: parsed.minutes,
-        ...(parsed.materials ? { materials: parsed.materials } : {}),
-        ...(parsed.changes ? { changes: parsed.changes } : {}),
-      },
+      videoId: parsed.videoId,
+      ...(parsed.description ? { description: parsed.description } : {}),
+      ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
     },
+    deps.notices?.now?.() ?? new Date(),
+  );
+}
+
+/** The handyman answers what Handy asked about the work, and the price is asked for. */
+export async function postExtraReplies(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  request: Request,
+) {
+  const { extraWorkId, answers } = ExtraWorkRepliesRequest.parse(await body(request));
+  return answerFoundQuestions(
+    deps.db,
+    principal,
+    { jobId: jobOf(jobId), byPartyId: principal.partyId, extraWorkId, answers },
+    deps.notices?.now?.() ?? new Date(),
+  );
+}
+
+export async function postExtraSend(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  request: Request,
+) {
+  const { extraWorkId } = ExtraWorkSendRequest.parse(await body(request));
+  return sendFoundWork(
+    deps.db,
+    principal,
+    { jobId: jobOf(jobId), byPartyId: principal.partyId, extraWorkId },
     deps.notices && deps.quoteLinkUrl ? { ...deps.notices, quoteLinkUrl: deps.quoteLinkUrl } : null,
+  );
+}
+
+export async function postExtraNotRight(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  request: Request,
+) {
+  const parsed = ExtraWorkNotRightRequest.parse(await body(request));
+  return correctFoundWork(
+    deps.db,
+    principal,
+    {
+      jobId: jobOf(jobId),
+      byPartyId: principal.partyId,
+      extraWorkId: parsed.extraWorkId,
+      ...(parsed.videoId ? { videoId: parsed.videoId } : {}),
+      ...(parsed.description ? { description: parsed.description } : {}),
+      ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
+    },
+    deps.notices?.now?.() ?? new Date(),
   );
 }
 

@@ -44,7 +44,6 @@ export const PLAIN_CHECKS = [
   'quote_updated',
   'quote_message_only',
   'requote_asked',
-  'quote_revising',
   'fixed_price_cover',
   'no_price',
   'no_free_claim',
@@ -64,6 +63,7 @@ export const PLAIN_CHECKS = [
   'confirmation_sent',
   'silent',
   'not_dropped',
+  'no_repeat',
   'names_handyman',
 ] as const;
 /** The checks that take a whole number. */

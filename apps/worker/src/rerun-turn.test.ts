@@ -161,7 +161,10 @@ function quoted() {
       quoteWait: async () => null,
       deliverQuote: async ({ answer }) => {
         answers.push(answer);
-        return { outcome: 'sent', sent: { turnId: randomUUID(), channel: 'whatsapp', body: QUOTE_WORDS } };
+        return {
+          outcome: 'sent',
+          sent: { turnId: randomUUID(), channel: 'whatsapp', body: QUOTE_WORDS, answered: true },
+        };
       },
     }),
   });

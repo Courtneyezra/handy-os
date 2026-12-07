@@ -2,47 +2,30 @@
  * The handyman's list: the jobs one handyman holds, read from his assignments. New work reaches him
  * on the Feed (customer picks), so `offers` is always empty.
  *
- * A read only. Approving a requote of his job is `approveOrEditQuote`; this list only says which
- * jobs have a draft waiting.
+ * A read only. He does not price or approve a quote: Handy's AI or Ben does, so a job still to be
+ * priced is listed as waiting.
  */
 import type { AssignedJobCard, HandymanWorkView, JobStage } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
-import {
-  loadCurrentQuoteVersions,
-  listHeldQuoteVersions,
-  quoteLinkWasSent,
-  loadPricingSettings,
-} from '@handy-os/quoting';
+import { loadCurrentQuoteVersions, listHeldQuoteVersions, quoteLinkWasSent } from '@handy-os/quoting';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
+import { handymanVisitCards } from './home-visits';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { heldExtraVisits } from '@handy-os/scheduling';
 import { jobPays } from '../job-money';
-import { payOf } from './quotes';
 
 const { assignments, bookings, documents, jobs } = schema;
 
 /**
- * Which of the jobs he holds have a draft quote waiting for him to check, read for one business.
- * `jobsWithDraftQuotes` is the source `createApp` uses. A test can hand a different one.
+ * Which list a job he holds is on, by its stage. Before it is quoted, it is on his list only once
+ * there is a quote for it.
  */
-export type DraftQuoteSource = (
-  scope: BusinessScope,
-  partyId: string,
-  jobIds: readonly string[],
-) => Promise<ReadonlySet<string>>;
-
-export const NO_DRAFT_QUOTES: DraftQuoteSource = async () => new Set();
-
-/**
- * Which list a job he holds is on, by its stage. Before it is quoted, it is on his list only while a
- * draft quote waits for him to check.
- */
-const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked' | 'completed'>> = {
-  enquiry: 'toApprove',
-  scoping: 'toApprove',
-  chat_scoping: 'toApprove',
+const LIST_OF: Partial<Record<JobStage, 'unquoted' | 'quoted' | 'booked' | 'completed'>> = {
+  enquiry: 'unquoted',
+  scoping: 'unquoted',
+  chat_scoping: 'unquoted',
   quoted: 'quoted',
   accepted: 'booked',
   scheduled: 'booked',
@@ -55,9 +38,9 @@ const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked' | 'com
 export async function handymanWork(
   scope: BusinessScope,
   partyId: string,
-  draftQuotes: DraftQuoteSource,
   photos: ObjectStore | null = null,
   requestUrl: string | null = null,
+  now: Date = new Date(),
 ): Promise<HandymanWorkView> {
   const held = await scope.tx
     .select({ jobId: assignments.jobId, assignedAt: assignments.assignedAt })
@@ -106,21 +89,12 @@ export async function handymanWork(
   for (const [jobId, record] of records) {
     record.card.thumbnailUrl = thumbnails.get(jobId) ?? null;
   }
-  const unquoted = held
-    .map((a) => a.jobId)
-    .filter((jobId) => {
-      const stage = records.get(jobId)?.card.stage;
-      return stage !== undefined && LIST_OF[stage] === 'toApprove';
-    });
   const preBooking = held
     .map((assignment) => assignment.jobId)
     .filter((jobId) => {
       const stage = records.get(jobId)?.card.stage;
       return stage !== undefined && ['enquiry', 'scoping', 'chat_scoping', 'quoted'].includes(stage);
     });
-  const drafted = unquoted.length ? await draftQuotes(scope, partyId, unquoted) : new Set<string>();
-
-  const { settings } = drafted.size ? await loadPricingSettings(scope) : { settings: null };
   const versions = await loadCurrentQuoteVersions(scope, preBooking);
   const heldJobs = new Set((await listHeldQuoteVersions(scope)).map((version) => version.jobId));
   const sentVersions = new Set<string>();
@@ -131,12 +105,12 @@ export async function handymanWork(
   }
   const view: HandymanWorkView = {
     offers: [],
-    toApprove: [],
     quoted: [],
     booked: [],
     verifying: [],
     completed: [],
     withDesk: [],
+    visits: await handymanVisitCards(scope, partyId, now),
   };
   // Customer picks: a job reaches him on the Feed (claims and offers), never as an offer here.
   const pay = await jobPays(
@@ -164,7 +138,7 @@ export async function handymanWork(
   const later = await heldExtraVisits(scope, partyId);
   for (const assignment of held) {
     const record = records.get(assignment.jobId);
-    let list: 'toApprove' | 'quoted' | 'booked' | 'completed' | 'withDesk' | undefined =
+    let list: 'unquoted' | 'quoted' | 'booked' | 'completed' | 'withDesk' | undefined =
       record && LIST_OF[record.card.stage];
     if (!record || !list) continue;
     const version = versions.get(assignment.jobId);
@@ -176,22 +150,16 @@ export async function handymanWork(
       } else if (version?.status === 'approved') {
         list = sentVersions.has(version.id) ? 'quoted' : 'withDesk';
         if (list === 'withDesk') quoteAttention = 'approved_not_sent';
-      } else if (list === 'toApprove' && !drafted.has(assignment.jobId)) continue;
+      } else if (list === 'unquoted' && version?.status === 'draft') {
+        list = 'withDesk';
+        quoteAttention = 'pricing';
+      }
     }
-    // A draft waiting for him: how many lines it has and what it would pay him, for his home card.
-    const draft = list === 'toApprove' && version?.status === 'draft' && settings ? version : null;
+    if (list === 'unquoted') continue;
     const card: AssignedJobCard = {
       ...record.card,
       customerName: record.customerName,
       ...(quoteAttention ? { quoteAttention } : {}),
-      ...(draft
-        ? {
-            quoteDraft: {
-              lineCount: draft.lines.length,
-              payPence: payOf(draft, settings!.handymanLabourSharePercent),
-            },
-          }
-        : {}),
       assignedAt: assignment.assignedAt.toISOString(),
       pay: pay.get(assignment.jobId),
       ...(later.some((visit) => visit.jobId === assignment.jobId)

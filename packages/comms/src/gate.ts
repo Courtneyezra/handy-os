@@ -1,6 +1,14 @@
 import { hasNewerInbound } from './inbound-currentness';
 import { customerContactHeld, lockContact } from './contact-lock';
-import { approvedSms, emergencySms, emergencyFollowupSms, notOnWhatsApp, systemSms } from './sms-policy';
+import {
+  approvedSms,
+  emergencySms,
+  emergencyFollowupSms,
+  notOnWhatsApp,
+  quoteFollowUpSms,
+  quoteLinkSms,
+  systemSms,
+} from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import {
   takeThread,
@@ -8,6 +16,7 @@ import {
   withoutBoldMarks,
   withoutDashPunctuation,
   DEFAULT_FIXED_LINES,
+  RE_FIGURE,
 } from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
@@ -52,12 +61,18 @@ import {
   Actor,
   EXCEPTION_REASON,
   HANDYMAN_INVITATION_TEMPLATE,
+  TENANT_WELCOME_TEMPLATE,
+  HANDYMAN_NOTICE_REFUSAL,
   PRICE_ARRIVED_TEMPLATE,
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_REMINDER_TEMPLATE,
+  EXTRA_WORK_ASK_TEMPLATE,
   VISIT_RUNNING_LATE_TEMPLATE,
   QUOTE_READY_TEMPLATE,
+  LANDLORD_PRICE_TEMPLATE,
   VIDEO_REQUEST_JOB_TEMPLATE,
+  POST_CALL_QUOTE_TEMPLATE,
+  POST_CALL_GENERAL_TEMPLATE,
   PICKS_JOB_ALERT_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
@@ -68,11 +83,17 @@ import {
   type MessageChannel,
   type OutboundPurpose,
   type SendRefusal,
+  type ThreadUndelivered,
   type TurnStatus,
   type WhatsAppFailure,
   quoteLinkSendKeys,
+  PROPOSED_TEMPLATES,
+  quoteLinkPath,
+  quotePagePath,
 } from '@handy-os/contracts';
 import {
+  jobInvolves,
+  jobContactPartyId,
   appendEvent,
   enqueueJob,
   schema,
@@ -90,6 +111,7 @@ import {
   hasMarketingConsent,
   marketingNeedsConsent,
   type PartyIdentifier,
+  repairLandlordStands,
 } from '@handy-os/identity';
 import {
   clearCallCardsOnPersonReply,
@@ -99,6 +121,7 @@ import {
 } from '@handy-os/desk';
 import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
+import { cardIfNotOnWhatsApp, noticeReachedHandyman, recipientOf } from './handyman-whatsapp-card';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
 import { carriesSomeoneElsesContact } from './personal-contact';
@@ -149,6 +172,37 @@ const fallsBackToSms = (failure: WhatsAppFailure): boolean => failure === 'not_o
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const isRunId = (value: unknown): value is string => typeof value === 'string' && RUN_ID.test(value);
 
+/** An approved template's quote link is in its button, filled from a bare token. */
+const templateLinksToAQuote = (template: TemplateRef | undefined): boolean =>
+  !!template &&
+  !!PROPOSED_TEMPLATES[template.id]?.buttons?.some(
+    (button) => 'url' in button && button.url.includes(quoteLinkPath('')),
+  );
+
+const carriesPriceOrQuoteLink = (message: OutboundMessage): boolean => {
+  const templates = [message.template, message.closedWindowTemplate];
+  const words = [message.body, ...templates.flatMap((t) => Object.values(t?.variables ?? {}))].join('\n');
+  return (
+    RE_FIGURE.test(words) ||
+    [quoteLinkPath(''), quotePagePath('')].some((path) => words.includes(path)) ||
+    templates.some(templateLinksToAQuote)
+  );
+};
+
+async function isTenantOf(scope: BusinessScope, jobId: string, partyId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(
+      and(
+        eq(schema.jobs.businessId, scope.businessId),
+        eq(schema.jobs.id, jobId),
+        eq(schema.jobs.tenantPartyId, partyId),
+      ),
+    );
+  return Boolean(job);
+}
+
 /**
  * WhatsApp copy is written as short bursts split on a lone `---` line. On SMS each burst would be
  * billed and could arrive out of order, so they are joined into one message. Same words, one send.
@@ -198,6 +252,16 @@ interface MessageContent {
   runId?: string;
   contactRevision?: string;
   datePicker?: boolean;
+  /**
+   * The customer's WhatsApp message this desk reply answers. Between a reply's bubbles the gate asks
+   * for the typing indicator against it again; a failure never delays a bubble.
+   */
+  typingFor?: string;
+  /**
+   * The words are the desk's own reply, held for a person and approved unchanged
+   * (`sendProposedReply`): by SMS they answer as the desk's would. Read for `desk.human_reply` only.
+   */
+  heldDraft?: boolean;
   unansweredSince?: string;
   jobId?: string;
   quoteVersionId?: string;
@@ -207,15 +271,9 @@ export type PreparedThrough = number | string | readonly string[];
 export type OutboundMessage = MessageContent &
   (
     | {
-        sender: Exclude<
-          SenderKey,
-          | 'desk.human_reply'
-          | 'contractor.message'
-          | 'system.handyman_notice'
-          | 'system.handyman_invitation'
-          | 'system.staff_notice'
-          | 'system.masked_relay'
-        >;
+        // Not narrowed to the senders the second arm leaves out: TypeScript stops matching a value
+        // typed `SenderKey` against a split union once the registry passes 25 senders.
+        sender: SenderKey;
         preparedThrough: PreparedThrough;
       }
     | {
@@ -225,6 +283,7 @@ export type OutboundMessage = MessageContent &
           | 'system.handyman_notice'
           | 'system.handyman_invitation'
           | 'system.staff_notice'
+          | 'system.credit_alarm'
           | 'system.masked_relay';
         preparedThrough?: PreparedThrough;
       }
@@ -295,12 +354,15 @@ export interface GateDeps {
   assertCurrent?: (scope: BusinessScope) => Promise<void>;
   providers: Providers;
   now?: () => Date;
+  /** One line about something that failed without stopping the send, such as a typing indicator. */
+  log?: (line: string) => void;
 }
 
 /**
  * Who answers a customer by SMS on the conversation she wrote on by SMS (the founder's decision of 18 Nov 2026): the desk
- * and its router's fixed lines. Ben's own words and every other sender keep the approved-copy rule.
- * The same words go by email where WhatsApp refuses her number.
+ * and its router's fixed lines, and a person approving the desk's held reply unchanged (`heldDraft`).
+ * Ben's own words and every other sender keep the approved-copy rule. The desk's and the router's
+ * words go by email where WhatsApp refuses her number.
  */
 const SMS_ANSWERERS: ReadonlySet<string> = new Set<SenderKey>(['agent.desk', 'system.case_router']);
 
@@ -372,6 +434,7 @@ interface Plan {
   approver: Actor;
   datePicker?: boolean;
   unansweredSince?: string;
+  typingFor?: string;
   fallback?: boolean;
   /** WhatsApp has refused this number and nothing else may carry the words: no provider is asked. */
   refusedNumber?: true;
@@ -399,18 +462,21 @@ type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
 /**
  * The approved copy a sender may fall back to when the WhatsApp session is shut: a notice to a
  * handyman, his sign-in invitation, the customer's quote-ready message, a handyman's price
- * arriving, and a booking's confirmation and day-before reminder. Proposed copy goes only once
- * approved and configured. Any other sender's free text is refused once it has shut.
+ * arriving, a booking's confirmation and day-before reminder, and the ask about a change to a booked
+ * job. Proposed copy goes only once approved and configured. Any other sender's free text is refused
+ * once it has shut.
  */
 const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
   'system.handyman_notice': ['handy_handyman_notice', PICKS_JOB_ALERT_TEMPLATE],
   'system.handyman_invitation': [HANDYMAN_INVITATION_TEMPLATE],
-  'system.quote': [QUOTE_READY_TEMPLATE],
+  'system.tenant_welcome': [TENANT_WELCOME_TEMPLATE],
+  'system.quote': [QUOTE_READY_TEMPLATE, LANDLORD_PRICE_TEMPLATE],
   'system.notification': [
     PRICE_ARRIVED_TEMPLATE,
     BOOKING_CONFIRMATION_TEMPLATE,
     BOOKING_REMINDER_TEMPLATE,
     VISIT_RUNNING_LATE_TEMPLATE,
+    EXTRA_WORK_ASK_TEMPLATE,
   ],
 };
 
@@ -457,6 +523,7 @@ export async function sendMessage(
       deps.now ?? (() => new Date()),
       transportGuard,
       completed,
+      deps.log,
     );
   } catch (error) {
     if (guardRejected) {
@@ -570,6 +637,7 @@ async function decide(
     message.sender !== 'system.handyman_notice' &&
     message.sender !== 'system.handyman_invitation' &&
     message.sender !== 'system.staff_notice' &&
+    message.sender !== 'system.credit_alarm' &&
     message.sender !== 'system.masked_relay';
   if (customerAutomated && message.preparedThrough === undefined)
     return refuse('superseded', 'the preparation boundary is missing');
@@ -616,9 +684,13 @@ async function decide(
     (message.sender === 'system.call_bridge' && message.postCallFollowup === true) ||
     message.template?.id === 'post_call_followup_v1' ||
     (message.sender === 'system.call_bridge' &&
-      ['1_contact_generic', 'video_request', VIDEO_REQUEST_JOB_TEMPLATE].includes(
-        message.template?.id ?? '',
-      ));
+      [
+        '1_contact_generic',
+        'video_request',
+        VIDEO_REQUEST_JOB_TEMPLATE,
+        POST_CALL_QUOTE_TEMPLATE,
+        POST_CALL_GENERAL_TEMPLATE,
+      ].includes(message.template?.id ?? ''));
   const purpose = approved?.category === 'marketing' ? 'marketing' : entry.purpose;
   if (!(await approverMaySend(scope, entry, who, message.toPartyId, message.jobId)))
     return refuse('not_permitted', `${who} may not send as ${message.sender}`, { purpose });
@@ -669,6 +741,22 @@ async function decide(
     );
   if (conversation?.control === 'human' && entry.actor.is === 'party' && entry.actor.assignedToCustomer)
     return refuse('person_in_control', 'Ben has taken over customer contact', { purpose });
+  // Tenants never pay: whatever composed it, nothing automated tells one the price of their landlord's
+  // repair or links them to the page that does.
+  if (entry.kind !== 'person' && addressedJobId && carriesPriceOrQuoteLink(message)) {
+    if (await isTenantOf(scope, addressedJobId, message.toPartyId))
+      return refuse(
+        'not_permitted',
+        "a tenant is never sent the price or the link of their landlord's repair",
+        {
+          purpose,
+        },
+      );
+    if (!(await repairLandlordStands(scope, addressedJobId)))
+      return refuse('not_permitted', 'the tenant no longer rents this home from the landlord who would pay', {
+        purpose,
+      });
+  }
   // A handyman holds the contact on his own jobs only: a follow-up about another case still goes
   // (WP2). Human takeover above is the whole conversation, whatever the job.
   if (
@@ -686,7 +774,7 @@ async function decide(
             and(
               eq(jobs.businessId, scope.businessId),
               eq(jobs.id, message.jobId),
-              eq(jobs.customerPartyId, message.toPartyId),
+              jobInvolves(message.toPartyId),
             ),
           )
       : [];
@@ -853,11 +941,12 @@ async function decide(
       !!from.sms &&
       (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId))));
   const smsApproved =
-    needsSmsApproval && (await approvedSms(scope, body, message.sender, conversation?.conversationId));
+    needsSmsApproval &&
+    (await approvedSms(scope, body, message.sender, conversation?.conversationId, message.quoteVersionId));
   // A customer who writes to us by SMS is answered by SMS, in the desk's own words (the founder's decision of 18 Nov 2026).
   const answersSms =
     channel === 'sms' &&
-    SMS_ANSWERERS.has(message.sender) &&
+    (SMS_ANSWERERS.has(message.sender) || (message.sender === 'desk.human_reply' && !!message.heldDraft)) &&
     !!conversation &&
     (await wroteBySms(scope, conversation.conversationId, target.identifierId));
   // An emergency's reply (ruling 279) goes to whoever has just written to us about it, by the form
@@ -867,16 +956,19 @@ async function decide(
     channel === 'sms' &&
     !!conversation?.conversationId &&
     (await emergencyFollowupSms(scope, body, message.sender, conversation.conversationId));
+  const quoteLink =
+    quoteLinkSms(body, message.sender, message.quoteVersionId) || quoteFollowUpSms(body, message.sender);
   if (
     channel === 'sms' &&
     !masked &&
     !answersSms &&
     (!smsApproved ||
-      // The quote link is WhatsApp's first: its text needs a refused number or one that texts us.
-      ((!systemSms(message.sender) || message.sender === 'system.quote') &&
+      // The quote link and its follow-ups are WhatsApp's first: their text needs a refused number or
+      // one that texts us.
+      ((!systemSms(message.sender) || quoteLink) &&
         !emergency &&
         !emergencyFollowup &&
-        !(message.sender === 'system.quote' && (await hasInboundSms(scope, target.identifierId))) &&
+        !(quoteLink && (await hasInboundSms(scope, target.identifierId))) &&
         !(await notOnWhatsApp(scope, target.identifierId))))
   )
     return refuse(
@@ -1005,6 +1097,7 @@ async function decide(
       approver: who,
       datePicker: message.datePicker,
       unansweredSince: message.unansweredSince,
+      typingFor: message.sender === 'agent.desk' ? message.typingFor : undefined,
       inboundSequence,
       ...(refusedNumber ? { refusedNumber } : {}),
       ...(emailInstead ? { emailInstead } : {}),
@@ -1029,7 +1122,7 @@ async function insteadOfWhatsApp(
     } else if (
       !isUkNonMobile(to.phone) &&
       (await senderIdentityFor(scope, 'sms')) &&
-      (await approvedSms(scope, to.body, message.sender, to.conversationId))
+      (await approvedSms(scope, to.body, message.sender, to.conversationId, message.quoteVersionId))
     )
       return 'sms';
   }
@@ -1166,6 +1259,39 @@ export async function sendResultOf(scope: BusinessScope, key: string): Promise<S
   };
 }
 
+/**
+ * The key a person's next try at a send goes under, for a send a person may try again once what
+ * refused it is gone (approving a held reply). `sendMessage` answers every later send under a key
+ * from its record, a refusal included, so a refused try passes to the next numbered key
+ * (`<key>:try:2`, `<key>:try:3`, ...). A try that went, may have gone, failed at the provider or is
+ * still going keeps its key, and the record answers it: nothing is ever sent twice. A refused try is
+ * passed over only while every message recorded under its key failed with no delivery id, so no
+ * provider took it (a reply new input superseded before it went is one). A recorded message that is
+ * not failed, or has a delivery id, holds the try where it is, even with a refusal after it, as when
+ * two sends race under one key. Bubble receipts are not read, so a caller's sends must never go as
+ * bubbles: only the desk's own sender and the call bridge split a reply into them.
+ */
+export async function nextTryKey(scope: BusinessScope, key: string): Promise<string> {
+  const first = key.trim();
+  for (let attempt = 1; ; attempt += 1) {
+    const tryKey = attempt === 1 ? first : `${first}:try:${attempt}`;
+    const prior = await sendResultOf(scope, tryKey);
+    if (prior?.outcome !== 'refused') return tryKey;
+    const recorded = await scope.tx
+      .select({ status: turns.status, deliveryId: turns.deliveryId })
+      .from(events)
+      .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.type, 'turn.recorded'),
+          eq(events.idempotencyKey, recordedKey(tryKey)),
+        ),
+      );
+    if (recorded.some((turn) => turn.status !== 'failed' || turn.deliveryId !== null)) return tryKey;
+  }
+}
+
 /** Whether the approver is who the registry row allows. Access is asked of `can`, never of a role's name. */
 async function approverMaySend(
   scope: BusinessScope,
@@ -1190,7 +1316,7 @@ async function approverMaySend(
         eq(assignments.businessId, scope.businessId),
         eq(assignments.contractorPartyId, name),
         isNull(assignments.releasedAt),
-        eq(jobs.customerPartyId, toPartyId),
+        eq(jobContactPartyId, toPartyId),
         eq(assignments.role, 'lead'),
         ...(jobId ? [eq(jobs.id, jobId)] : []),
       ),
@@ -1200,7 +1326,7 @@ async function approverMaySend(
 }
 
 /** A switchable sender is on unless its setting says `false`. A read that fails throws, and nothing is sent. */
-async function switchedOn(scope: BusinessScope, sender: SenderKey): Promise<boolean> {
+export async function switchedOn(scope: BusinessScope, sender: SenderKey): Promise<boolean> {
   const [row] = await scope.tx
     .select({ value: settings.value })
     .from(settings)
@@ -1383,6 +1509,7 @@ async function guardedDelivery(
   now: () => Date,
   assertCurrent?: GateDeps['assertCurrent'],
   completed: SendAttempt[] = [],
+  log?: GateDeps['log'],
 ): Promise<Delivery> {
   const track = async (send: () => Promise<SendAttempt>, scope?: BusinessScope) => {
     const tried = await send();
@@ -1412,13 +1539,20 @@ async function guardedDelivery(
     plan.entry.kind === 'agent' ||
     (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   )
-    return deliver(plan, providers, (send, channel) =>
-      withBusiness(db, context, async (scope) =>
-        (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send, scope) : null,
-      ),
+    return deliver(
+      plan,
+      providers,
+      (send, channel) =>
+        withBusiness(db, context, async (scope) =>
+          (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send, scope) : null,
+        ),
+      log,
     );
-  return deliver(plan, providers, async (send, channel) =>
-    (await mayDeliver(db, context, plan, now, channel)) ? track(send) : null,
+  return deliver(
+    plan,
+    providers,
+    async (send, channel) => ((await mayDeliver(db, context, plan, now, channel)) ? track(send) : null),
+    log,
   );
 }
 
@@ -1470,7 +1604,7 @@ async function contactMayDeliver(
   }
   const [work] = plan.jobId
     ? await scope.tx
-        .select({ id: jobs.id, customerPartyId: jobs.customerPartyId })
+        .select({ id: jobs.id, customerPartyId: jobContactPartyId })
         .from(jobs)
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId)))
         .for('no key update')
@@ -1577,11 +1711,7 @@ async function contactMayDeliver(
             .select({ stage: jobs.stage })
             .from(jobs)
             .where(
-              and(
-                eq(jobs.businessId, scope.businessId),
-                eq(jobs.id, plan.jobId),
-                eq(jobs.customerPartyId, plan.partyId),
-              ),
+              and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId), jobInvolves(plan.partyId)),
             )
         : [];
       if (
@@ -1622,6 +1752,7 @@ async function deliver(
   plan: Plan,
   providers: Providers,
   authorized: (send: () => Promise<SendAttempt>, channel: MessageChannel) => Promise<SendAttempt | null>,
+  log?: GateDeps['log'],
 ): Promise<Delivery> {
   // Every SMS, sent first or as the fallback, is a mobile's: the line type is read before it goes.
   const sms = async (from: string): Promise<SendAttempt | null> => {
@@ -1708,6 +1839,10 @@ async function deliver(
   if (whatsapp.ok) {
     const attempts = [whatsapp];
     for (const burst of later) {
+      if (plan.typingFor && providers.messaging.showTyping)
+        void providers.messaging
+          .showTyping({ to: plan.to, messageId: plan.typingFor })
+          .catch((error) => log?.(`typing indicator failed: ${String(error?.message ?? error)}`));
       await (providers.messaging.pace
         ? providers.messaging.pace(typingGap(burst))
         : new Promise<void>((done) => setTimeout(done, typingGap(burst))));
@@ -1768,12 +1903,16 @@ async function noteUndelivered(
   },
 ): Promise<void> {
   if (!input.sender) return;
+  if (input.sender === 'system.handyman_notice') {
+    const to = await recipientOf(scope, input.turnId);
+    if (to && (await cardIfNotOnWhatsApp(scope, { ...to, by: input.by }))) return;
+  }
   const refusal = input.refusal && EXCEPTION_REASON.test(input.refusal) ? input.refusal : 'delivery_failed';
   await raiseMessageUnsent(scope, {
     jobId: input.jobId,
     conversationId: input.conversationId,
     key: input.turnId,
-    refusal: input.sender === 'system.handyman_notice' ? `handyman_notice_${refusal}` : refusal,
+    refusal: input.sender === 'system.handyman_notice' ? `${HANDYMAN_NOTICE_REFUSAL}${refusal}` : refusal,
     by: input.by,
   });
 }
@@ -2186,14 +2325,35 @@ export async function sendTurnsByKey(
       {
         turnId: row.turnId,
         at: row.at,
-        status: row.receipts.some((receipt) => receipt.bubble !== undefined)
-          ? (row.status as TurnStatus)
-          : row.receipts.some((receipt) => receipt.status === 'delivered')
-            ? 'delivered'
-            : (row.status as TurnStatus),
+        status: sendStatusOf(row.status, row.receipts),
       },
     ]),
   );
+}
+
+/** A send that arrived on an earlier attempt is delivered, whatever became of the attempt after it. */
+function sendStatusOf(status: TurnStatus, receipts: readonly Receipt[]): TurnStatus {
+  if (receipts.some((receipt) => receipt.bubble !== undefined)) return status;
+  return receipts.some((receipt) => receipt.status === 'delivered') ? 'delivered' : status;
+}
+
+/** Why an outbound turn cannot be read as having gone; undefined when it went. */
+export function undeliveredOf(
+  status: TurnStatus,
+  receipts: readonly Receipt[],
+): ThreadUndelivered | undefined {
+  const reached = sendStatusOf(status, receipts);
+  if (reached === 'pending') return 'sending';
+  if (reached === 'unknown') return 'unconfirmed';
+  if (reached !== 'failed') return undefined;
+  // One failed bubble fails the turn. A `pending:` bubble was never taken by the provider.
+  const went = receipts.some(
+    (receipt) =>
+      receipt.bubble !== undefined &&
+      receipt.status !== 'failed' &&
+      !receipt.deliveryId.startsWith('pending:'),
+  );
+  return went ? 'part' : 'failed';
 }
 
 interface RecordedSend {
@@ -2302,6 +2462,7 @@ async function noteReport(
       channel,
       occurredAt: now,
     });
+    await noticeReachedHandyman(scope, turn, systemGate, now);
     return { outcome: 'unchanged', turnId: turn.id };
   }
   if (prior?.status === 'failed' && report.status === 'failed') {
@@ -2402,6 +2563,7 @@ async function noteReport(
         by: systemGate,
         at: now,
       });
+      await noticeReachedHandyman(scope, turn, systemGate, now);
     } else if (report.status === 'delivered') {
       await appendEvent(scope, {
         type: 'turn.delivery_receipt_reconciled',
@@ -2484,7 +2646,11 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
   if (recorded.seq === undefined || !recorded.sender || !recorded.idempotencyKey) return false;
   const [job] = plan.jobId
     ? await scope.tx
-        .select({ scopeVersion: jobs.scopeVersion, customerPartyId: jobs.customerPartyId })
+        .select({
+          scopeVersion: jobs.scopeVersion,
+          customerPartyId: jobs.customerPartyId,
+          tenantPartyId: jobs.tenantPartyId,
+        })
         .from(jobs)
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId)))
     : [];
@@ -2521,7 +2687,11 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
       !version ||
       version.jobId !== plan.jobId ||
       version.scopeVersion !== job.scopeVersion ||
-      version.status !== (recorded.sender === 'system.quote' ? 'approved' : 'draft')
+      version.status !==
+        (recorded.sender === 'system.quote' ||
+        quoteLinkSms(plan.body, recorded.sender, recorded.quoteVersionId)
+          ? 'approved'
+          : 'draft')
     )
       return false;
   }
@@ -2541,7 +2711,10 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
     if (!lead) return false;
   }
   if (isSwitchable(plan.entry) && !(await switchedOn(scope, plan.sender as SenderKey))) return false;
-  const people = [...new Set([plan.partyId, ...(job ? [job.customerPartyId] : [])])];
+  // A tenant's visit message does not wait on their landlord: the landlord is no party to it.
+  const people = [
+    ...new Set([plan.partyId, ...(job && job.tenantPartyId !== plan.partyId ? [job.customerPartyId] : [])]),
+  ];
   const conversations: string[] = [];
   for (const person of people) {
     const contact = await conversationOf(scope, person);
@@ -2605,7 +2778,13 @@ async function fallbackPlan(
     (sender !== 'contractor.message' || !!masked) &&
     (!!sms || !!masked) &&
     (!!masked ||
-      (await approvedSms(scope, turn.body, sender as SenderKey, turn.conversationId ?? undefined))) &&
+      (await approvedSms(
+        scope,
+        turn.body,
+        sender as SenderKey,
+        turn.conversationId ?? undefined,
+        recorded.quoteVersionId,
+      ))) &&
     (!!masked || systemSms(sender as SenderKey) || (await hasInboundSms(scope, turn.partyIdentifierId))) &&
     (!!entry.smsWhenWhatsAppFails || (await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)));
   const letter =

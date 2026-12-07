@@ -1,4 +1,4 @@
-import { serviceAddressOf } from '@handy-os/desk';
+import { jobPostcodeOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   DATE_CHANGE_FEE_PENCE,
@@ -78,7 +78,8 @@ export async function issueInvoice(scope: BusinessScope, input: IssueInvoice): P
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
     .for('update');
   if (!job) throw new NotFoundError('job', input.jobId);
-  if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
+  if (!(await jobPostcodeOf(scope, input.jobId)))
+    throw new ServiceAddressRequiredError(input.jobId, 'postcode');
   const [live] = await scope.tx
     .select({ id: invoices.id })
     .from(invoices)
@@ -435,6 +436,92 @@ export async function extendInvoice(
       dueOnAcceptancePence,
       status,
     })
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  await appendEvent(scope, {
+    type: 'invoice.extended',
+    actor: input.by,
+    subjectId: invoice.id,
+    payload: {
+      jobId: input.jobId,
+      totalGrossPence: newTotal,
+      vatPence,
+      balancePence: outstandingPence,
+      cisInScope,
+    },
+    idempotencyKey: key,
+    jobId: input.jobId,
+    partyId: invoice.customerPartyId,
+  });
+  return {
+    invoiceId: invoice.id,
+    totalGrossPence: newTotal,
+    vatPence,
+    outstandingPence,
+    balancePayUrl: invoice.balancePayUrl,
+    extended: true,
+  };
+}
+
+export interface AddInvoiceLines {
+  jobId: string;
+  /** What the customer added since they paid, as the price writer priced it. */
+  lines: readonly QuotedLine[];
+  by: Actor;
+  /** Names this addition: the same key twice changes the invoice once. */
+  additionKey: string;
+}
+
+/**
+ * The customer added to the job after paying (a service option picked on the booked page): its lines
+ * join the invoice and the balance grows by their price. What was charged for the work, at its tier,
+ * and what is paid stay as they are; nothing is charged now, the balance is asked for when the job
+ * is finished. The same addition twice changes nothing; a job with no invoice yet is left alone.
+ */
+export async function addInvoiceLines(
+  scope: BusinessScope,
+  input: AddInvoiceLines,
+): Promise<ExtendedInvoice | null> {
+  if (!isUuid(input.jobId)) throw new NotFoundError('job', String(input.jobId));
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        eq(invoices.jobId, input.jobId),
+        ne(invoices.status, 'void'),
+      ),
+    )
+    .for('update');
+  if (!invoice) return null;
+  const key = `invoice.extended:${input.additionKey}`;
+  const [already] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)));
+  const paidPence = await paidSoFar(scope, invoice.id);
+  if (already) {
+    return {
+      invoiceId: invoice.id,
+      totalGrossPence: invoice.totalGrossPence,
+      vatPence: invoice.vatPence,
+      outstandingPence: invoice.totalGrossPence - paidPence,
+      balancePayUrl: invoice.balancePayUrl,
+      extended: false,
+    };
+  }
+  const added = pricedLinesOfQuote(input.lines);
+  if (added.length === 0)
+    throw new InvalidLinesError('an addition needs lines to charge, each with its VAT rate');
+  const lines = [...invoice.lines, ...added];
+  const newTotal = sumPence(lines.map((line) => line.grossPence));
+  const outstandingPence = newTotal - paidPence;
+  const vatPence = lineTotals(lines, await loadVatAccounting(scope)).vatPence;
+  const cisInScope = jobWithinCis(lines);
+  const status = outstandingPence > 0 && invoice.status === 'paid' ? 'open' : invoice.status;
+  await scope.tx
+    .update(invoices)
+    .set({ lines, totalGrossPence: newTotal, vatPence, cisInScope, status })
     .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
   await appendEvent(scope, {
     type: 'invoice.extended',

@@ -5,7 +5,7 @@
  * Every colour is a design token from @handy-os/ui (tokens.css): the slates, navy, amber, and the
  * quote page's own green and yellow. A tint is the token mixed with transparent, never a new hex.
  * Sizes are the prototype's. Everything that moves stops under prefers-reduced-motion (the block
- * at the end), as the handoff's section 9 asks.
+ * at the end), as the handoff's section 9 asks; Review and pay keeps a short fade there.
  */
 .ex {
   --ex-green: var(--quote-green);
@@ -517,6 +517,10 @@
 .ex-strip-day[aria-pressed='true'] .ex-strip-tag {
   color: var(--ex-ink);
 }
+.ex-strip-day[data-today] .ex-strip-tag svg {
+  display: block;
+  color: var(--amber-400);
+}
 
 /* ---------------------------------------------------------------- sticky bar */
 .ex-bar-layer {
@@ -810,6 +814,9 @@ a.ex-book {
   font-weight: 500;
   color: var(--slate-300);
 }
+.ex-row-name .ex-row-date {
+  white-space: nowrap;
+}
 .ex-row-price {
   font-size: 15px;
   font-weight: 800;
@@ -958,6 +965,30 @@ a.ex-book {
   background: var(--white);
   color: var(--ex-ink);
   border-color: var(--white);
+}
+.ex-flex-note {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--slate-300);
+}
+.ex-flex-days h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--white);
+}
+.ex-flex-days .ex-parts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ex-flex-day[aria-pressed='true'] {
+  text-decoration: line-through;
+  color: var(--slate-500);
+  border-style: dashed;
+}
+.ex-flex-day:disabled {
+  opacity: 0.5;
 }
 .ex-consent {
   display: flex;
@@ -1113,18 +1144,64 @@ a.ex-book {
   z-index: 70;
   display: flex;
   justify-content: center;
-  background: color-mix(in srgb, var(--slate-900) 70%, transparent);
-  animation: ex-fade 0.25s ease-out both;
+  background: color-mix(in srgb, black 45%, transparent);
+  animation: ex-dim 0.45s ease both;
 }
 .ex-sheet-body {
   width: 100%;
   max-width: 480px;
-  height: 100%;
+  /* The strip left above shows the page stepped back, and a tap on it closes the sheet. */
+  margin-top: calc(44px + env(safe-area-inset-top, 0px));
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px 24px 0 0;
   background: var(--ex-ink);
   color: var(--white);
-  animation: ex-sheet 0.35s cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: ex-sheet 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
+}
+/* The sheet's parts follow it up one after another. Filled backwards only: a transform held after
+   the end would become the containing block of anything fixed inside a part. */
+.ex-sheet-head,
+.ex-sheet-main > *,
+.ex-sheet-foot {
+  animation: ex-part 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+}
+.ex-sheet-main > * {
+  animation-delay: 0.24s;
+}
+.ex-sheet-main > .ex-visit {
+  animation-delay: 0s;
+}
+.ex-sheet-main > .ex-consent,
+.ex-sheet-main > .ex-receipt {
+  animation-delay: 0.08s;
+}
+.ex-sheet-main > .ex-group,
+.ex-sheet-foot {
+  animation-delay: 0.16s;
+}
+.ex-sheet[data-leaving] {
+  pointer-events: none;
+  animation: ex-undim 0.45s ease both;
+}
+.ex-sheet[data-leaving] .ex-sheet-body {
+  animation: ex-sheet-away 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
+}
+/* The page behind: what is on screen of it shrinks about its own middle (sheetMotion.ts measures
+   it), with the stage around it. The stage is darker than the page's header, which is all a phone
+   shows above the sheet: in the same colour the smaller page and its corners could not be seen. */
+.ex-stage {
+  background: color-mix(in srgb, var(--slate-900), black 50%);
+}
+.ex-page[data-behind] {
+  transform-origin: 50% var(--ex-view-mid);
+}
+.ex-page[data-behind='open'] {
+  animation: ex-step-back 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
+}
+.ex-page[data-behind='leaving'] {
+  animation: ex-step-forward 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
 }
 .ex-sheet-head {
   flex-shrink: 0;
@@ -1155,6 +1232,7 @@ a.ex-book {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 16px 16px;
   display: grid;
   grid-auto-rows: max-content;
@@ -1380,6 +1458,11 @@ a.ex-book {
   color: var(--slate-400);
 }
 /* The link to the privacy notice reads in the note's own ink, on whichever sheet it sits. */
+/* The reset makes an icon a block, which would leave it alone on a line. */
+.ex-note svg {
+  display: inline;
+  vertical-align: -1px;
+}
 .ex-note a.hs-notice-link {
   color: var(--slate-300);
 }
@@ -1453,6 +1536,287 @@ a.ex-book {
 .ex-card-btn:disabled {
   opacity: 0.6;
 }
+/* ---------------------------------------------------------------- the ready-to-pay sheet */
+.ex-checkout:focus {
+  outline: none;
+}
+.ex-checkout .ex-sheet-head p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--slate-400);
+}
+.ex-checkout .ex-sheet-main {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.ex-sec {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--ex-card);
+  border: 2px solid color-mix(in srgb, var(--white) 8%, transparent);
+}
+/* An author's display would otherwise beat the attribute. */
+.ex-sec[hidden],
+.ex-fold[hidden] {
+  display: none;
+}
+.ex-sec > h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+.ex-sec-bare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  border-radius: 14px;
+}
+.ex-sec-bare:empty {
+  display: none;
+}
+.ex-when {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ex-when-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: break-word;
+}
+.ex-when-words small {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--slate-400);
+}
+.ex-when-words b {
+  font-size: 16.5px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.ex-when-words span {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--slate-300);
+}
+.ex-when-words span[data-good='true'] {
+  font-weight: 600;
+  color: var(--ex-green-text);
+}
+.ex-link {
+  flex-shrink: 0;
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--ex-green-text);
+}
+.ex-swap {
+  min-height: 32px;
+  padding: 0;
+  text-align: left;
+}
+.ex-fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  animation: ex-rise 0.25s ease-out both;
+}
+.ex-sec .ex-window {
+  margin: 0;
+}
+.ex-fold .ex-cal {
+  padding: 8px 4px;
+}
+.ex-fold .ex-nodays {
+  margin: 0;
+}
+.ex-hint {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--amber-400);
+}
+/* What a press found missing. The outline stays; only its arrival moves. */
+.ex-checkout [data-nudge] {
+  outline: 2px solid var(--amber-400);
+  outline-offset: var(--ex-nudge-offset, 2px);
+  animation: ex-nudged 0.5s ease-out;
+}
+/* A bare section has no padding of its own: the outline stands off its words. */
+.ex-checkout .ex-sec-bare[data-nudge] {
+  --ex-nudge-offset: 6px;
+}
+@keyframes ex-nudged {
+  30% {
+    outline-offset: calc(var(--ex-nudge-offset, 2px) + 4px);
+  }
+}
+.ex-extras {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.ex-extras li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ex-wash);
+  border: 1.5px solid var(--ex-line);
+}
+.ex-extras li[data-on='true'] {
+  border-color: var(--ex-green);
+  background: var(--ex-green-wash);
+}
+.ex-extra-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--slate-300);
+}
+.ex-extra-words b {
+  font-size: 13.5px;
+  color: var(--white);
+}
+.ex-extra-words em {
+  font-style: normal;
+  white-space: nowrap;
+  color: var(--ex-green-text);
+}
+.ex-extras .ex-add {
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+/* Deposit or all of it, side by side: the rows' words without their icons and rings. */
+.ex-pays {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.ex-pays .ex-pay {
+  border: 2px solid var(--ex-line);
+  border-radius: 14px;
+  background: var(--ex-wash);
+  text-align: left;
+}
+.ex-pays .ex-pay[aria-checked='true'] {
+  border-color: var(--ex-green);
+  background: var(--ex-green-wash);
+}
+.ex-pays .ex-pay-icon,
+.ex-pays .ex-ring {
+  display: none;
+}
+.ex-card-fields {
+  min-height: 44px;
+}
+/* On the narrowest phones the calendar sits inside the visit's own padding: "nearby" and the amount
+   in full still fit on one line. */
+@media (max-width: 359px) {
+  .ex-checkout .ex-cal-days,
+  .ex-checkout .ex-cal-dows {
+    gap: 2px;
+  }
+  .ex-checkout .ex-cal-day {
+    border-width: 1.5px;
+  }
+  .ex-checkout .ex-cal-tag {
+    font-size: 7px;
+    letter-spacing: 0;
+  }
+  .ex-pays .ex-pay {
+    padding-inline: 8px;
+  }
+  .ex-pays .ex-pay-words b {
+    font-size: 13.5px;
+  }
+}
+.ex-price-fold {
+  display: grid;
+  gap: 10px;
+}
+.ex-price-fold > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--slate-300);
+  cursor: pointer;
+}
+/* A flex summary loses the marker, so the fold draws its own. */
+.ex-price-fold[open] > summary svg {
+  transform: rotate(180deg);
+}
+.ex-price-fold > * + * {
+  margin-top: 10px;
+}
+.ex-price-fold .ex-visit-jobs {
+  padding-top: 14px;
+}
+.ex-checkout div.ex-bar-alert {
+  margin: 0;
+  font-size: 13px;
+}
+.ex-checkout div.ex-bar-alert p {
+  margin: 0;
+}
+.ex-checkout-foot {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.ex-checkout-foot .ex-hint {
+  color: var(--amber-800);
+}
+.ex-foot-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ex-checkout-foot .ex-foot-pay {
+  position: relative;
+}
+.ex-checkout-foot .ex-book {
+  width: 100%;
+}
+.ex-alt {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ex-ink);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Accepted-payment marks under the price: marks to read, never buttons. */
 .ex-marks {
   margin: 8px 0 6px;
@@ -1462,6 +1826,106 @@ a.ex-book {
   gap: 4px;
   font-size: 10.5px;
   color: var(--slate-400);
+}
+
+/* On a booked page, dark or light: the card carries its own colour, and its heading is not the
+   booked screen's own. */
+.ex-address-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  color: var(--white);
+}
+.ex-address-step .ex-address h2 {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0;
+  color: var(--white);
+}
+.ex-address-step .ex-bar-alert {
+  margin: 0;
+  font-size: 13px;
+}
+.ex-address-offer,
+.ex-address-saved {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--ex-card);
+}
+.ex-address-saved {
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.ex-address-saved svg {
+  color: var(--ex-green);
+}
+.ex-address-offer > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ex-address-offer b {
+  font-size: 14px;
+}
+.ex-address-offer > span > span {
+  font-size: 13px;
+  color: var(--slate-300);
+  overflow-wrap: anywhere;
+}
+.ex-address-offer button {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1.5px solid var(--slate-300);
+  background: var(--white);
+  color: var(--ex-ink);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+/* The offers once she has paid: the extras that can still be added, and another job. They carry the
+   same colour as the address step above them, on a dark or a light booked page. */
+.ex-after-payment {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  color: var(--white);
+}
+.ex-after-payment .ex-sec > h2 {
+  font-size: 16px;
+}
+.ex-after-lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--slate-300);
+}
+.ex-more-extras > summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ex-after-payment .ex-outline {
+  gap: 8px;
+  padding: 0 14px;
+}
+.ex-after-payment .ex-outline:disabled {
+  opacity: 0.55;
+}
+.ex-after-payment .ex-bar-alert {
+  margin: 0;
+  font-size: 13px;
 }
 
 /* ---------------------------------------------------------------- the service address step */
@@ -1526,6 +1990,89 @@ a.ex-book {
   color: var(--amber-400);
 }
 
+.ex-search {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ex-suggestions {
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--white) 18%, transparent);
+  background: var(--ex-ink);
+  overflow: hidden;
+}
+.ex-suggestions ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ex-suggestions li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 48px;
+  justify-content: center;
+  padding: 8px 14px;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
+}
+.ex-suggestions li[aria-selected='true'],
+.ex-suggestions li:hover {
+  background: color-mix(in srgb, var(--white) 10%, transparent);
+}
+.ex-suggestions li b {
+  font-size: 14px;
+  font-weight: 700;
+}
+.ex-suggestions li span {
+  font-size: 13px;
+  color: var(--slate-300);
+}
+/* Google's own rules for its name beside its suggestions: Roboto, normal weight and spacing, white on
+   a dark ground, 12 to 16px. */
+.ex-google {
+  margin: 0;
+  padding: 8px 14px;
+  text-align: right;
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--white);
+}
+.ex-search-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.ex-search-status:empty {
+  /* Kept in the page so that what it says next is announced. */
+  margin-top: -8px;
+}
+.ex-address-way {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--white);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ex-address-note {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.ex-address-note:focus {
+  outline: none;
+}
+
 /* ---------------------------------------------------------------- booked */
 .ex-booked {
   position: fixed;
@@ -1540,6 +2087,9 @@ a.ex-book {
 .ex-booked-body {
   width: 100%;
   max-width: 480px;
+  /* Not stretched to the screen's height: a stretched column squashes the tick and drops the bottom
+     padding once its content is taller than the screen. */
+  height: max-content;
   min-height: 100%;
   padding: 44px 20px 28px;
   display: flex;
@@ -1776,6 +2326,55 @@ a.ex-book {
     transform: none;
   }
 }
+@keyframes ex-sheet-away {
+  0% {
+    transform: none;
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+@keyframes ex-part {
+  0% {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+@keyframes ex-dim {
+  0% {
+    background-color: transparent;
+  }
+}
+@keyframes ex-undim {
+  100% {
+    background-color: transparent;
+  }
+}
+@keyframes ex-fade-away {
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes ex-step-back {
+  0% {
+    transform: none;
+    clip-path: inset(var(--ex-view-top) 0 var(--ex-view-bottom) 0 round 0);
+  }
+  100% {
+    transform: translateY(-8px) scale(0.92);
+    clip-path: inset(var(--ex-view-top) 0 var(--ex-view-bottom) 0 round 22px);
+  }
+}
+@keyframes ex-step-forward {
+  0% {
+    transform: translateY(-8px) scale(0.92);
+    clip-path: inset(var(--ex-view-top) 0 var(--ex-view-bottom) 0 round 22px);
+  }
+  100% {
+    transform: none;
+    clip-path: inset(var(--ex-view-top) 0 var(--ex-view-bottom) 0 round 0);
+  }
+}
 @keyframes ex-pop {
   0% {
     opacity: 0;
@@ -1793,6 +2392,8 @@ a.ex-book {
 /*
  * Reduced motion: nothing turns, waves, builds, fades in, sweeps, pulses, slides or pops. The toast
  * still appears and still leaves (the page removes it on a timer), it just does not move or fade.
+ * Review and pay fades in and out briefly instead of sliding, with the page behind it left where it
+ * is.
  */
 @media (prefers-reduced-motion: reduce) {
   .ex-bone,
@@ -1804,8 +2405,14 @@ a.ex-book {
   .ex-nudge,
   .ex-panel,
   .ex-scrim,
-  .ex-sheet,
   .ex-sheet-body,
+  .ex-sheet[data-leaving] .ex-sheet-body,
+  .ex-sheet-head,
+  .ex-sheet-main > *,
+  .ex-sheet-foot,
+  .ex-fold,
+  .ex-checkout [data-nudge],
+  .ex-page[data-behind],
   .ex-booked-tick,
   .ex-booked-tick[data-waiting='true'] {
     animation: none;
@@ -1813,6 +2420,17 @@ a.ex-book {
   }
   .ex-gift-sweep {
     display: none;
+  }
+  .ex-sheet {
+    animation: ex-fade 0.2s ease both;
+  }
+  .ex-sheet[data-leaving] {
+    animation: ex-fade-away 0.2s ease both;
+  }
+  /* The quote pages' stylesheet (tailwind.css) cuts every animation under .cq-tw to almost nothing
+     here, and this fade is the one to be seen. */
+  .cq-tw .ex-sheet {
+    animation-duration: 0.2s !important;
   }
   .ex-bar,
   .ex-gift-tile {

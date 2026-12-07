@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import { COPY_NAMES, type CopyName } from './image-variants';
 import {
   AGENT_TOOLS,
@@ -8,6 +9,11 @@ import {
   REVIEW_TAGS,
 } from './agent-tools';
 import {
+  HOME_CHECK_KINDS,
+  HOME_PAPER_KINDS,
+  HOME_CHECK_STATES,
+  HOME_VISIT_SLOTS,
+  LANDLORD_KINDS,
   AGENT_NAMES,
   ASSIGNMENT_ROLES,
   BRIDGE_STATUSES,
@@ -20,6 +26,7 @@ import {
   STOP_LIFT_REASONS,
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
+  FOUND_WORK_BEN_REASONS,
   ERASURE_VERIFICATIONS,
   ESCALATION_REASONS,
   ENVELOPE_BREACH_KINDS,
@@ -37,6 +44,7 @@ import {
   TIME_CHANGE_REASONS,
   PROGRESS_STEPS,
   QUOTE_FOLLOW_UP_LINES,
+  QUOTE_RING_OUTCOMES,
   QUOTE_FOLLOW_UP_STEPS,
   QUOTE_LINE_STATUSES,
   SERVICE_OPTIONS,
@@ -68,6 +76,7 @@ import {
   FEED_PASS_REASONS,
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
+  GAP_OFFER_STATUSES,
   JOB_CLAIM_STATUSES,
   PICKS_ALERT_KINDS,
   JOB_OFFER_OUTCOMES,
@@ -98,7 +107,8 @@ import {
 import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './knowledge-base';
 import { ContextMarkedPayload, ContextReadPayload } from './customer-context';
 import { LEAD_STATES } from './lead-agent';
-import { QuotePageInteractionPayload } from './quote-express';
+import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-express';
+import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
 
@@ -187,7 +197,17 @@ export const DOMAIN_TABLES = [
   'job_offers',
   'job_claims',
   'picks_alerts',
+  'gap_offers',
   'inbound_receipts',
+  'landlords',
+  'landlord_notes',
+  'tenancies',
+  'home_papers',
+  'home_visits',
+  'home_visit_checks',
+  'landlord_plans',
+  'landlord_plan_homes',
+  'landlord_charges',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -349,6 +369,110 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ scopeVersion: z.number().int().positive() }),
   },
   'property.created': { subject: 'properties', version: 1, payload: none },
+  /** A home already held was recorded as a landlord's: its owner or manager is named on the row. */
+  'property.landlord_recorded': { subject: 'properties', version: 1, payload: none },
+  'landlord.added': {
+    subject: 'landlords',
+    version: 1,
+    payload: z.strictObject({ partyId: id, kind: z.enum(LANDLORD_KINDS) }),
+  },
+  /** A new link to the landlord's own form; the one before it no longer opens. */
+  'landlord.link_issued': { subject: 'landlords', version: 1, payload: none },
+  'landlord.link_revoked': { subject: 'landlords', version: 1, payload: none },
+  /** Ben's note on a landlord, and whether it records that he spoke to them. */
+  'landlord.noted': {
+    subject: 'landlord_notes',
+    version: 1,
+    payload: z.strictObject({ landlordId: id, spoke: z.boolean() }),
+  },
+  'tenancy.started': {
+    subject: 'tenancies',
+    version: 1,
+    payload: z.strictObject({ landlordId: id, propertyId: id, tenantPartyId: id }),
+  },
+  'tenancy.ended': {
+    subject: 'tenancies',
+    version: 1,
+    payload: z.strictObject({ propertyId: id, tenantPartyId: id }),
+  },
+  /** The welcome message for the tenancy was taken by the provider. */
+  'tenancy.welcomed': { subject: 'tenancies', version: 1, payload: none },
+  /** A paper was added to a let home. */
+  'home_paper.added': {
+    subject: 'home_papers',
+    version: 1,
+    payload: z.strictObject({ propertyId: id, kind: z.enum(HOME_PAPER_KINDS) }),
+  },
+  /** A home's next visit now waits for a day. */
+  'home_visit.planned': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({ landlordId: id, propertyId: id, dueOn: z.iso.date() }),
+  },
+  /** A visit was given a day in a handyman's diary, or moved to another. */
+  'home_visit.booked': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({
+      contractorPartyId: id,
+      day: z.iso.date(),
+      slot: z.enum(HOME_VISIT_SLOTS),
+      bookingNo: z.number().int().positive(),
+    }),
+  },
+  'home_visit.unbooked': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({ bookingNo: z.number().int().positive() }),
+  },
+  /** A tenant's written notice of the booked day was taken by the provider. */
+  'home_visit.tenant_told': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({ tenancyId: id, bookingNo: z.number().int().positive() }),
+  },
+  'home_visit.landlord_told': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({ bookingNo: z.number().int().positive() }),
+  },
+  /** The handyman said on a home visit that he is running late: as `job.running_late`. */
+  'home_visit.running_late': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({
+      day: z.iso.date(),
+      minutes: z.number().int().min(1),
+      round: z.number().int().min(1),
+      later: z.number().int().min(0),
+    }),
+  },
+  'home_visit.started': { subject: 'home_visits', version: 1, payload: none },
+  'home_visit.finished': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({ payPence: z.number().int().positive().optional() }),
+  },
+  /** A new link to the visit's report; the one before it no longer opens. */
+  'home_visit.report_link_issued': { subject: 'home_visits', version: 1, payload: none },
+  'home_visit.report_link_revoked': { subject: 'home_visits', version: 1, payload: none },
+  'home_visit.report_sent': { subject: 'home_visits', version: 1, payload: none },
+  'home_visit_check.added': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, kind: z.enum(HOME_CHECK_KINDS) }),
+  },
+  'home_visit_check.saved': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, state: z.enum(HOME_CHECK_STATES) }),
+  },
+  /** Something that needs more than the visit includes became a repair job to be priced. */
+  'home_visit_check.repair_opened': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, jobId: id }),
+  },
   'objective.created': { subject: 'objectives', version: 1, payload: none },
   'job.created': {
     subject: 'jobs',
@@ -356,6 +480,99 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ objectiveId: id, stage: z.enum(JOB_STAGES) }),
   },
   'job.customer_timeframe_recorded': { subject: 'jobs', version: 1, payload: none },
+  'landlord_plan.started': {
+    subject: 'landlord_plans',
+    version: 1,
+    payload: z.strictObject({ landlordId: id, agreementVersion: z.number().int().positive() }),
+  },
+  /** The first payment arrived: the plan runs from this day. */
+  'landlord_plan.joined': {
+    subject: 'landlord_plans',
+    version: 1,
+    payload: z.strictObject({ landlordId: id, joinedOn: z.iso.date() }),
+  },
+  'landlord_plan.card_page_opened': { subject: 'landlord_plans', version: 1, payload: none },
+  'landlord_plan.card_page_expired': { subject: 'landlord_plans', version: 1, payload: none },
+  'landlord_plan.card_saved': { subject: 'landlord_plans', version: 1, payload: none },
+  'landlord_plan.card_forgotten': { subject: 'landlord_plans', version: 1, payload: none },
+  'landlord_plan.limits_set': {
+    subject: 'landlord_plans',
+    version: 1,
+    payload: z.strictObject({
+      spendingLimitPence: z.number().int().nonnegative(),
+      emergencyLimitPence: z.number().int().nonnegative(),
+    }),
+  },
+  /** The landlord asked to leave, from this day; null takes the request back. */
+  'landlord_plan.leaving': {
+    subject: 'landlord_plans',
+    version: 1,
+    payload: z.strictObject({ endsOn: z.iso.date().nullable() }),
+  },
+  'landlord_plan.ended': {
+    subject: 'landlord_plans',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(LANDLORD_PLAN_END_REASONS) }),
+  },
+  'landlord_plan_home.added': {
+    subject: 'landlord_plan_homes',
+    version: 1,
+    payload: z.strictObject({ planId: id, propertyId: id }),
+  },
+  'landlord_plan_home.removed': {
+    subject: 'landlord_plan_homes',
+    version: 1,
+    payload: z.strictObject({ planId: id, propertyId: id }),
+  },
+  'landlord_charge.raised': {
+    subject: 'landlord_charges',
+    version: 1,
+    payload: z.strictObject({
+      planId: id,
+      periodStart: z.iso.date(),
+      pence: z.number().int().positive(),
+      homes: z.number().int().positive(),
+    }),
+  },
+  'landlord_charge.try_started': { subject: 'landlord_charges', version: 1, payload: none },
+  'landlord_charge.try_unfinished': { subject: 'landlord_charges', version: 1, payload: none },
+  'landlord_charge.declined': {
+    subject: 'landlord_charges',
+    version: 1,
+    payload: z.strictObject({
+      declines: z.number().int().positive(),
+      reason: z.enum(CARD_DECLINE_REASONS),
+      /** True once no try is left and it is a person's. */
+      gaveUp: z.boolean(),
+    }),
+  },
+  /** A new card was saved: the saved card is tried again today. */
+  'landlord_charge.retry_asked': { subject: 'landlord_charges', version: 1, payload: none },
+  'landlord_charge.paid': {
+    subject: 'landlord_charges',
+    version: 1,
+    payload: z.strictObject({ pence: z.number().int().positive() }),
+  },
+  'landlord_charge.voided': { subject: 'landlord_charges', version: 1, payload: none },
+  'landlord_charge.refunded': {
+    subject: 'landlord_charges',
+    version: 1,
+    payload: z.strictObject({ pence: z.number().int().positive() }),
+  },
+  /** A tenant's repair became the landlord's to pay for: the landlord is now the job's customer. */
+  'job.handed_to_landlord': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
+  },
+  /** A tenant's repair booked without asking, within the limit on its landlord's plan. */
+  'job.booked_within_limit': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ planId: id, checkoutId: id }),
+  },
+  /** The days the tenant said they are in; the days themselves stay on the job. */
+  'job.tenant_days_recorded': { subject: 'jobs', version: 1, payload: none },
   /**
    * The job moved to a stage the state machine allows (`transition` in @handy-os/domain, the write in
    * @handy-os/desk). `evidence` names the row or event that justified the move, ids only. Version 2
@@ -428,6 +645,12 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ reason: z.enum(ESCALATION_REASONS) }),
   },
   'task.created': { subject: 'tasks', version: 1, payload: z.strictObject({ jobId: id }) },
+  /** The customer accepted that this work will not be done as agreed: it is changed or taken off. */
+  'task.cancelled': {
+    subject: 'tasks',
+    version: 1,
+    payload: z.strictObject({ jobId: id, extraWorkId: id }),
+  },
   /** A booked job passed to another handyman, and this task of it with the job. */
   'task.assignee_changed': {
     subject: 'tasks',
@@ -523,19 +746,22 @@ export const EVENT_REGISTRY = {
       materialsMarkupBps: z.number().int().min(0).max(10_000),
     }),
   },
+  /** `isActive` is the daytime. Version 2 added the evening switch; a version 1 event had none. */
   'availability.pattern_set': {
     subject: 'availability_patterns',
-    version: 1,
+    version: 2,
     payload: z.strictObject({
       partyId: id,
       dayOfWeek: z.number().int().min(0).max(6),
       isActive: z.boolean(),
+      evening: z.boolean().optional(),
     }),
   },
+  /** `isAvailable` is the daytime. Version 2 added the evening switch; a version 1 event had none. */
   'availability.exception_set': {
     subject: 'availability_exceptions',
-    version: 1,
-    payload: z.strictObject({ partyId: id, day, isAvailable: z.boolean() }),
+    version: 2,
+    payload: z.strictObject({ partyId: id, day, isAvailable: z.boolean(), evening: z.boolean().optional() }),
   },
   'availability.exception_cleared': {
     subject: 'availability_exceptions',
@@ -880,6 +1106,24 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id, urgent: z.boolean(), status: z.enum(JOB_CLAIM_STATUSES) }),
   },
+  /** An earlier time offered to a flexible customer, and what became of it. */
+  'gap_offer.asked': {
+    subject: 'gap_offers',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      claimId: id,
+      contractorPartyId: id,
+      day: z.iso.date(),
+      slot: z.enum(DIARY_SLOTS),
+      expiresAt: z.iso.datetime(),
+    }),
+  },
+  'gap_offer.closed': {
+    subject: 'gap_offers',
+    version: 1,
+    payload: z.strictObject({ jobId: id, status: z.enum(GAP_OFFER_STATUSES).exclude(['pending']) }),
+  },
   'job_claim.changed': {
     subject: 'job_claims',
     version: 1,
@@ -1199,6 +1443,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ documentId: id.optional() }),
   },
+  /** A call turn got its summary. The words stay on the turn; the cost of writing them is here. */
+  'turn.call_summarised': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ model: z.string().min(1).max(80), costPence: z.number().min(0).nullable() }),
+  },
   /** A customer's voice notes on the turn, transcribed at intake: their words are now the turn's (ruling 206). */
   'turn.voice_note_transcribed': {
     subject: 'turns',
@@ -1287,7 +1537,8 @@ export const EVENT_REGISTRY = {
     subject: 'payouts',
     version: 1,
     payload: z.strictObject({
-      jobId: id,
+      jobId: id.optional(),
+      homeVisitId: id.optional(),
       contractorPartyId: id,
       labourPence: Pence,
       materialsPence: Pence,
@@ -1610,6 +1861,11 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteId: id, versionNo }),
   },
+  /** A price already promised is honoured though it is under the contribution floor. Once a version. */
+  'quote.below_floor_honoured': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },
+  /** The customer's price page had no day to offer, and later had one again. */
+  'quote.no_dates_found': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },
+  'quote.dates_found': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },
   'quote.version_held': {
     subject: 'quote_versions',
     version: 1,
@@ -1620,9 +1876,11 @@ export const EVENT_REGISTRY = {
         totalPence: pence,
         breaches: z.array(z.enum(ENVELOPE_BREACH_KINDS)),
         economicsFailed: z.literal(true).optional(),
+        /** Handy's price for extra work a handyman described, waiting for his send or the operator. */
+        foundWork: z.literal(true).optional(),
       })
-      .refine((value) => value.breaches.length > 0 || value.economicsFailed === true, {
-        message: 'A held quote records a time-envelope breach or a final contribution failure',
+      .refine((value) => value.breaches.length > 0 || value.economicsFailed === true || value.foundWork, {
+        message: 'A held quote records a time-envelope breach, a final contribution failure or found work',
       }),
   },
   'quote.version_declined': {
@@ -1804,6 +2062,8 @@ export const EVENT_REGISTRY = {
       /** The job it is about; absent before there is one, when it is about a conversation instead. */
       jobId: id.optional(),
       conversationId: id.optional(),
+      /** A visit is not a job: a card about its payout names the visit. */
+      homeVisitId: id.optional(),
       kind: z.enum(EXCEPTION_KINDS),
       escalations: z.array(z.enum(ESCALATIONS)).min(1).optional(),
       reason: z.string().regex(/^[a-z][a-z0-9_]*$/),
@@ -1867,6 +2127,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteVersionId: id, lockedUntil: z.iso.datetime() }),
   },
+  /** One of the two reminders a landlord gets for a tenant's repair price they have not answered. */
+  'quote.landlord_reminded': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ jobId: id, quoteVersionId: id, step: z.enum(LANDLORD_REMINDER_STEPS) }),
+  },
   /**
    * A follow-up to a quote link went (`turnId` is the subject): which one, and which words, so the
    * replies and bookings after each can be read. Never the words themselves.
@@ -1882,6 +2148,21 @@ export const EVENT_REGISTRY = {
       line: z.enum(QUOTE_FOLLOW_UP_LINES),
       channel: z.enum(CHANNELS),
     }),
+  },
+  /**
+   * Ben is to ring this customer: they opened a quote over the ring line and hesitated (packages/quoting
+   * `raiseRingItems`). One per quote version. It holds nothing: the desk carries on with the customer.
+   */
+  'quote.ring_due': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ jobId: id, quoteVersionId: id }),
+  },
+  /** The ring item is done with: Ben rang, said there is no need, or the day it fell due ended unrung. */
+  'quote.ring_closed': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ jobId: id, quoteVersionId: id, outcome: z.enum(QUOTE_RING_OUTCOMES) }),
   },
   'booking.held': {
     subject: 'bookings',
@@ -1957,7 +2238,53 @@ export const EVENT_REGISTRY = {
       feePence: z.literal(0),
     }),
   },
-  /** Extra work found on site. `standing` is proposed for the customer, or held for the operator. */
+  /** The handyman described extra work on site: Handy is asked to price it. */
+  'extra.work_found': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  /** Handy priced the work described: the handyman's to send, or held for the operator. */
+  'extra.work_priced': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      quoteVersionId: id,
+      standing: z.enum(['checking', 'held']),
+    }),
+  },
+  /** Handy read the handyman's video: what is said on it and shown is kept with the find. */
+  'extra.video_read': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  /** Handy asked the handyman about the work before pricing it. */
+  'extra.work_questions_asked': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id, questions: z.number().int().min(1) }),
+  },
+  /** He answered, and it is priced with his answers. */
+  'extra.work_questions_answered': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  /** The handyman said Handy's reading was not right, and gave it again: it is priced again. */
+  'extra.work_corrected': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id, round: z.number().int().min(1) }),
+  },
+  /** The operator was asked to price it. */
+  'extra.work_sent_to_operator': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id, reason: z.enum(FOUND_WORK_BEN_REASONS) }),
+  },
+  /** Extra work offered to the customer. `standing` is proposed for them, or held for the operator. */
   'extra.work_proposed': {
     subject: 'extra_work',
     version: 1,
@@ -1972,7 +2299,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       quoteVersionId: id,
-      taskId: id,
+      /** Absent when it only takes agreed work off. */
+      taskId: id.optional(),
       /** Set when only the extra work was given a later visit. */
       visit: z.strictObject({ day, slot: z.enum(DIARY_SLOTS), minutes: z.number().int().min(1) }).optional(),
     }),
@@ -1986,13 +2314,15 @@ export const EVENT_REGISTRY = {
   'extra.work_declined': {
     subject: 'extra_work',
     version: 1,
-    payload: z.strictObject({ quoteVersionId: id }),
+    /** Absent when the operator declined it before it was priced. */
+    payload: z.strictObject({ quoteVersionId: id.optional() }),
   },
   /** Closed without the customer's answer: its quote version was replaced, or the job was finished. */
   'extra.work_withdrawn': {
     subject: 'extra_work',
     version: 1,
-    payload: z.strictObject({ quoteVersionId: id }),
+    /** Absent when it was closed before it was priced. */
+    payload: z.strictObject({ quoteVersionId: id.optional() }),
   },
   'checkout.opened': {
     subject: 'checkouts',
@@ -2073,6 +2403,11 @@ export const EVENT_REGISTRY = {
   /** A quote version's prose went under erasure; every amount, line and status stays. */
   'quote.version_redacted': { subject: 'quote_versions', version: 1, payload: redaction },
   'property.redacted': { subject: 'properties', version: 1, payload: redaction },
+  /** The name a tenant was added under was removed under erasure. */
+  'tenancy.redacted': { subject: 'tenancies', version: 1, payload: redaction },
+  'landlord_note.redacted': { subject: 'landlord_notes', version: 1, payload: redaction },
+  /** The handyman's words about a room or check were removed under erasure. */
+  'home_visit_check.redacted': { subject: 'home_visit_checks', version: 1, payload: redaction },
   'turn.redacted': { subject: 'turns', version: 1, payload: redaction },
   /** A kept message's sender, words and attachments were removed: it was taken in, aged out or erased. */
   'inbound_receipt.redacted': { subject: 'inbound_receipts', version: 1, payload: redaction },

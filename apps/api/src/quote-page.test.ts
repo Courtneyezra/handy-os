@@ -70,10 +70,10 @@ import {
   proposeExtraWork,
   reportProgress,
   setContractorProfile,
+  dayOnOffer,
 } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
-  previewQuoteEdit,
   newQuoteLinkToken,
   reissueQuote,
   reviewQuoteScope,
@@ -103,6 +103,7 @@ import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import {
   offerFlexDays,
+  givePostcodeOnly,
   seedFixtureCustomer,
   seedFixtureHandyman,
   seedQuoteFixture,
@@ -163,7 +164,7 @@ const minutesOn = (minutes: number, from: Date = NOW) => new Date(from.getTime()
 const hoursOn = (hours: number) => minutesOn(hours * 60);
 
 /** A fresh handyman with a clear diary, and a quoted job of his with its link. */
-async function quoted(options: { approve?: boolean } = {}): Promise<QuoteFixture & { handyman: string }> {
+async function quoted(options: { heldForBen?: boolean } = {}): Promise<QuoteFixture & { handyman: string }> {
   const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
   return { handyman, ...(await seedQuoteFixture(t.db, seeded.first, { handyman, ...options })) };
 }
@@ -1154,8 +1155,8 @@ describe('the quote behind a link', () => {
     ];
     const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
     const choice = { explanation: 'The tap, the shelves and the door', now: NOW, steps };
-    // A draft he has not approved shows the customer nothing, its steps included.
-    const draft = await seedQuoteFixture(t.db, seeded.first, { handyman, choice, approve: false });
+    // A draft nobody has approved shows the customer nothing, its steps included.
+    const draft = await seedQuoteFixture(t.db, seeded.first, { handyman, choice, heldForBen: true });
     expect((await page(draft.token)).quote).toBeNull();
     const { token } = await seedQuoteFixture(t.db, seeded.first, { handyman, choice });
     const lines = (await page(token)).quote!.lines;
@@ -1167,7 +1168,7 @@ describe('the quote behind a link', () => {
   });
 
   it('says so when there is no approved quote to show', async () => {
-    const { token } = await quoted({ approve: false });
+    const { token } = await quoted({ heldForBen: true });
     expect(await page(token, 'open')).toMatchObject({
       state: 'unavailable',
       quote: null,
@@ -1261,36 +1262,10 @@ describe('the price lock', () => {
     expect((await page(token)).quote?.totalPence).toBe(21_500);
   });
 
-  it('refuses payment without a full service address before asking the provider or keeping a slot', async () => {
+  // Intent: payment needs a full postcode, and without one nothing is asked of the provider.
+  it('refuses payment without a full postcode before asking the provider or keeping a slot', async () => {
     const { token, jobId } = await quoted();
-    await withBusiness(t.db, seeded.first, async (scope) => {
-      const propertyId = randomUUID();
-      await scope.tx.insert(schema.properties).values({
-        id: propertyId,
-        businessId: scope.businessId,
-        dedupeKey: `test:postcode-only:${jobId}`,
-        postcode: 'NG1 1AA',
-      });
-      await appendEvent(scope, {
-        type: 'property.created',
-        actor: TEST,
-        subjectId: propertyId,
-        payload: {},
-        idempotencyKey: `test:property:${propertyId}`,
-      });
-      await scope.tx
-        .update(schema.jobs)
-        .set({ propertyId })
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-      await appendEvent(scope, {
-        type: 'job.enquiry_projected',
-        actor: TEST,
-        subjectId: jobId,
-        payload: { scopeVersion: 1 },
-        idempotencyKey: `test:postcode-only:${jobId}`,
-        jobId,
-      });
-    });
+    await givePostcodeOnly(t.db, seeded.first, jobId, 'NG1');
     const refused = await post(path('checkout', token), DEPOSIT);
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'service_address_required' }]);
     expect(
@@ -1307,44 +1282,13 @@ describe('the price lock', () => {
     ).toEqual([]);
   });
 
-  /** The job's property holds only its postcode, as an enquiry that never gave the door leaves it. */
-  async function postcodeOnly(jobId: string, postcode = 'NG1 1AA') {
-    await withBusiness(t.db, seeded.first, async (scope) => {
-      const propertyId = randomUUID();
-      await scope.tx.insert(schema.properties).values({
-        id: propertyId,
-        businessId: scope.businessId,
-        dedupeKey: `enquiry:${jobId}:test`,
-        postcode,
-      });
-      await appendEvent(scope, {
-        type: 'property.created',
-        actor: TEST,
-        subjectId: propertyId,
-        payload: {},
-        idempotencyKey: `test:property:${propertyId}`,
-      });
-      await scope.tx
-        .update(schema.jobs)
-        .set({ propertyId })
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-      await appendEvent(scope, {
-        type: 'job.enquiry_projected',
-        actor: TEST,
-        subjectId: jobId,
-        payload: { scopeVersion: 1 },
-        idempotencyKey: `test:postcode-only:${jobId}`,
-        jobId,
-      });
-    });
-  }
   const ADDRESS = { line1: '7 Fiction Row', line2: 'Flat 2', town: 'Nottingham', postcode: 'ng1 1aa' };
 
   it('takes the service address on the page, records it on the property with its event, then lets them pay', async () => {
     const { token, jobId } = await quoted();
-    await postcodeOnly(jobId);
-    // The page says the address is needed and offers the postcode it holds, never a street.
-    expect((await page(token, 'open')).serviceAddress).toEqual({ needed: true, postcode: 'NG1 1AA' });
+    await givePostcodeOnly(t.db, seeded.first, jobId, 'NG1');
+    // With no full postcode held, the page says the address is needed before paying.
+    expect((await page(token, 'open')).serviceAddress).toEqual({ needed: true, postcode: null });
 
     const saved = await post(path('serviceAddress', token), ADDRESS);
     expect(saved.status).toBe(200);
@@ -1366,12 +1310,11 @@ describe('the price lock', () => {
        and type in ('property.address_recorded', 'property.created', 'job.enquiry_projected') and actor like 'party:%'`,
       [seeded.first.businessId, jobId],
     );
+    // The fuller postcode is another property, so the job moves to it: events with no address in them.
+    const party = `party:${seeded.first.parties.customer}`;
     expect(recorded).toEqual([
-      {
-        type: 'property.address_recorded',
-        payload: {},
-        actor: `party:${seeded.first.parties.customer}`,
-      },
+      { type: 'property.created', payload: {}, actor: party },
+      { type: 'job.enquiry_projected', payload: { scopeVersion: 1 }, actor: party },
     ]);
 
     // The same address again is the same address: nothing new is recorded.
@@ -1383,7 +1326,7 @@ describe('the price lock', () => {
          and (type like 'property.%' or type = 'job.enquiry_projected')`,
         [seeded.first.businessId, jobId],
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
 
     const started = await checkout(token, DEPOSIT);
     expect(started.payUrl).toBeTruthy();
@@ -1391,7 +1334,7 @@ describe('the price lock', () => {
 
   it('refuses an address that is not a full postcode, outside the quote, or on a closed quote', async () => {
     const { token, jobId } = await quoted();
-    await postcodeOnly(jobId);
+    await givePostcodeOnly(t.db, seeded.first, jobId, 'NG1 1AA');
     await page(token, 'open');
     for (const body of [
       { ...ADDRESS, postcode: 'NG1' },
@@ -1417,9 +1360,9 @@ describe('the price lock', () => {
       ),
     ).toHaveLength(1);
 
-    // A lapsed price, and a quote already paid for, take no address.
+    // A lapsed price takes no address, and a paid job keeps the one it has.
     const lapsed = await quoted();
-    await postcodeOnly(lapsed.jobId);
+    await givePostcodeOnly(t.db, seeded.first, lapsed.jobId, 'NG1 1AA');
     await page(lapsed.token, 'open');
     now = hoursOn(49);
     const expired = await post(path('serviceAddress', lapsed.token), ADDRESS);
@@ -1431,7 +1374,7 @@ describe('the price lock', () => {
     payments.settlePayment(referenceOf(started.payUrl), minutesOn(1));
     expect((await webhook(referenceOf(started.payUrl))).status).toBe(200);
     const closed = await post(path('serviceAddress', paid.token), ADDRESS);
-    expect([closed.status, await closed.json()]).toEqual([409, { error: 'already_accepted' }]);
+    expect([closed.status, await closed.json()]).toEqual([409, { error: 'address_on_record' }]);
     expect((await post(path('serviceAddress', 'nonsense-token'), ADDRESS)).status).toBe(404);
   });
 
@@ -1456,7 +1399,7 @@ describe('the price lock', () => {
 
 describe('book and pay in one step', () => {
   it('holds the date and starts one payment for the deposit', async () => {
-    const { token, jobId, handyman } = await quoted();
+    const { handyman, token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);
     expect(started).toEqual({
       payUrl: expect.stringMatching(/^https:\/\/pay\.example\.invalid\/fake_pay_\d+$/) as string,
@@ -2221,6 +2164,107 @@ describe('the payment provider’s webhook', () => {
     expect(await exceptionsOf(other.jobId)).toEqual([]);
   });
 
+  // The approved plan for quotes to send themselves (December 2026): where no day is free, the sweep
+  // tells the customer and re-reads the diaries, so a paid customer's page records it too.
+  it('records that a paid customer with no day has none free, for the sweep to tell them', async () => {
+    const { token, jobId, handyman, versionId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    now = minutesOn(21);
+    const other = await seedQuoteFixture(t.db, seeded.first, { handyman });
+    const quick = referenceOf((await checkout(other.token, DEPOSIT)).payUrl);
+    payments.settlePayment(quick, minutesOn(22));
+    now = minutesOn(23);
+    await webhook(quick);
+    payments.settlePayment(reference, minutesOn(19.5));
+    now = minutesOn(25);
+    await webhook(reference);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const dayOfWeek of [0, 1, 2, 3, 4, 5, 6])
+        await setStandingDay(
+          scope,
+          {
+            partyId: handyman,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: false,
+            by: systemActor('test'),
+          },
+          now,
+        );
+    });
+
+    expect((await page(token)).dates).toEqual([]);
+    expect(
+      await t.admin(`select type from events where subject_id = $1 and type = 'quote.no_dates_found'`, [
+        versionId,
+      ]),
+    ).toHaveLength(1);
+    expect(await withBusiness(t.db, seeded.first, (scope) => dayOnOffer(scope, jobId, versionId, now))).toBe(
+      false,
+    );
+  });
+
+  // The approved card plan's chat change: a paid customer with no day picks one from their quote page.
+  it('lets a paid customer with no day book another, at the price already paid', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    now = minutesOn(21);
+    const other = await seedQuoteFixture(t.db, seeded.first, { handyman });
+    const quick = referenceOf((await checkout(other.token, DEPOSIT)).payUrl);
+    payments.settlePayment(quick, minutesOn(22));
+    now = minutesOn(23);
+    await webhook(quick);
+    payments.settlePayment(reference, minutesOn(19.5));
+    now = minutesOn(25);
+    await webhook(reference);
+
+    const offered = await page(token);
+    expect(offered.pickDay).toBe(true);
+    expect(offered.dates.find((date) => date.day === WED)?.slots ?? []).not.toContain('am');
+    expect(offered.dates.find((date) => date.day === THU)?.slots).toContain('pm');
+
+    const taken = await post(path('pickDay', token), { day: WED, slot: 'am' });
+    expect([taken.status, await taken.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'paid_without_date' }]);
+
+    const picked = await post(path('pickDay', token), { day: THU, slot: 'pm' });
+    expect(picked.status).toBe(200);
+    const view = QuotePageView.parse(await picked.json());
+    expect(view).toMatchObject({
+      state: 'accepted',
+      booking: { days: [THU], slot: 'pm', paidPence: 6_900, balancePence: 13_500 },
+    });
+    expect(view.pickDay).toBeUndefined();
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
+    expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'scheduled' });
+    expect(await exceptionsOf(jobId)).toEqual([]);
+    expect(
+      await one(
+        `select count(*)::int as n from queue.jobs where type = 'handyman.notify' and payload->>'jobId' = $1 and payload->>'kind' = 'booked'`,
+        [jobId],
+      ),
+    ).toEqual({ n: 1 });
+
+    // The same press again answers the booking as it stands; another day is not this route's to move.
+    expect((await post(path('pickDay', token), { day: THU, slot: 'pm' })).status).toBe(200);
+    const moved = await post(path('pickDay', token), { day: THU, slot: 'am' });
+    expect([moved.status, await moved.json()]).toEqual([409, { error: 'no_day_needed' }]);
+    expect(
+      await one(`select count(*)::int as n from bookings where job_id = $1 and status = 'confirmed'`, [
+        jobId,
+      ]),
+    ).toEqual({ n: 1 });
+  });
+
+  it('books no day for a quote that has not been paid for', async () => {
+    const { token, jobId } = await quoted();
+    expect((await page(token, 'open')).pickDay).toBeUndefined();
+    const refused = await post(path('pickDay', token), { day: THU, slot: 'pm' });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'no_day_needed' }]);
+    expect(await one(`select count(*)::int as n from bookings where job_id = $1`, [jobId])).toEqual({ n: 0 });
+  });
+
   it('books a late payment all the same when nobody took the day', async () => {
     const { token, jobId } = await quoted();
     const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
@@ -2281,13 +2325,17 @@ describe('the payment provider’s webhook', () => {
     expect(await page(token)).toMatchObject({ state: 'expired', booking: null });
   });
 
-  it('books nothing for a payment on a quote the handyman changed meanwhile: the money is held for the desk', async () => {
-    const { token, jobId, versionId, handyman } = await quoted();
+  it('books nothing for a payment on a quote Ben changed meanwhile: the money is held for the desk', async () => {
+    const { token, jobId, versionId } = await quoted();
     const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
     await approveOrEditQuote(
       t.db,
       seeded.first,
-      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] } },
+      {
+        versionId,
+        byPartyId: seeded.first.parties.operator,
+        edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
+      },
       minutesOn(2),
     );
     // The old price cannot be paid any more: closed, and withdrawn at the provider by the queue.
@@ -2316,14 +2364,18 @@ describe('the payment provider’s webhook', () => {
   });
 
   it('books a payment made before the handyman changed the quote at the price paid, and raises the difference', async () => {
-    const { token, jobId, versionId, handyman } = await quoted();
+    const { token, jobId, versionId } = await quoted();
     const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
     payments.settlePayment(reference, minutesOn(1));
     // The edit is approved before the provider's news of the payment arrives.
     const edited = await approveOrEditQuote(
       t.db,
       seeded.first,
-      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] } },
+      {
+        versionId,
+        byPartyId: seeded.first.parties.operator,
+        edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
+      },
       minutesOn(2),
     );
     expect(edited.status).toBe('approved');
@@ -2348,7 +2400,7 @@ describe('the payment provider’s webhook', () => {
   });
 
   it('raises the difference when the handyman changes a quote already paid for, without the customer', async () => {
-    const { token, jobId, versionId, handyman } = await quoted();
+    const { token, jobId, versionId } = await quoted();
     const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
     payments.settlePayment(reference, minutesOn(1));
     now = minutesOn(2);
@@ -2359,7 +2411,11 @@ describe('the payment provider’s webhook', () => {
     const edited = await approveOrEditQuote(
       t.db,
       seeded.first,
-      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] } },
+      {
+        versionId,
+        byPartyId: seeded.first.parties.operator,
+        edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
+      },
       minutesOn(3),
     );
     expect(edited.status).toBe('approved');
@@ -2553,6 +2609,44 @@ describe('the quote link and its preview', () => {
     // The header chunk: width, then height.
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([PREVIEW_WIDTH, PREVIEW_HEIGHT]);
     expect(png.length).toBeGreaterThan(5_000);
+  });
+
+  it('draws the business hero photo behind the quote, and the plain navy picture while it has none', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token } = await quoted();
+    const render = async () =>
+      Buffer.from(await (await get(`${quoteLinkPath(token)}/preview.png`)).arrayBuffer());
+    const plain = await render();
+    const by = systemActor('test');
+    const bytes = await samplePhoto(2400, 1600);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const asked = await prepareWorkExample(
+        scope,
+        { contentType: 'image/jpeg', byteLength: bytes.byteLength, sha256, by },
+        photos,
+      );
+      await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/jpeg');
+      await confirmWorkExample(scope, { documentId: asked.documentId, caption: 'A new fence', by }, photos);
+      await setHeroImage(scope, { documentId: asked.documentId, by }, photos);
+    });
+    const withHero = await render();
+    expect([withHero.readUInt32BE(16), withHero.readUInt32BE(20)]).toEqual([PREVIEW_WIDTH, PREVIEW_HEIGHT]);
+    // A photo's pixels cost far more to encode than flat navy.
+    expect(withHero.length).toBeGreaterThan(plain.length * 3);
+    await withBusiness(t.db, seeded.first, (scope) => setHeroImage(scope, { documentId: null, by }, photos));
+    expect((await render()).equals(plain)).toBe(true);
   });
 
   it('follows the price: a reissued quote is a new picture address', async () => {
@@ -2900,7 +2994,7 @@ describe('extra work found on site, answered on the quote page', () => {
     );
     const edited = await approveOrEditQuote(t.db, seeded.first, {
       versionId: current!.id,
-      byPartyId: handyman,
+      byPartyId: seeded.first.parties.operator,
       edit: { lines: [{ lineKey: 'line_1', minutes: current!.minutes + 15 }] },
     });
     expect(edited.status).toBe('approved');
@@ -3480,20 +3574,17 @@ describe('the welcome gift', () => {
     });
   });
 
-  it.each([75, 105])('previews gift eligibility for an edit to %i minutes', async (minutes) => {
-    const { versionId, handyman, token } = await newcomer();
+  it.each([75, 105])('decides gift eligibility again after an edit to %i minutes', async (minutes) => {
+    const { versionId, token } = await newcomer();
     const original = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)))!;
     const minQuotePence = original.totalPence + (minutes > 90 ? 1 : 0);
     await giftSetting({ minQuotePence });
     try {
       expect(Boolean((await page(token)).welcomeGift)).toBe(minutes < 90);
-      const input = { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes }] } };
-      const preview = await previewQuoteEdit(t.db, seeded.first, input);
-      expect(preview.welcomeGift).toBe(minutes > 90);
-      expect(preview).not.toHaveProperty('totalPence');
-      expect(preview).not.toHaveProperty('options');
+      const byPartyId = seeded.first.parties.operator;
+      const input = { versionId, byPartyId, edit: { lines: [{ lineKey: 'line_2', minutes }] } };
       await approveOrEditQuote(t.db, seeded.first, input, now);
-      expect(Boolean((await page(token)).welcomeGift)).toBe(preview.welcomeGift);
+      expect(Boolean((await page(token)).welcomeGift)).toBe(minutes > 90);
     } finally {
       await giftSetting({});
     }
@@ -3635,12 +3726,17 @@ describe('the welcome gift', () => {
       expect(retried).toEqual(started);
       const stored = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)))!;
       expect(stored.pricing).toMatchObject({ checkoutEconomics: { passed: false, grandfathered: true } });
-      expect(await exceptionsOf(jobId)).toContainEqual(
-        expect.objectContaining({
-          reason: 'quote_economics',
-          economics: expect.objectContaining({ grandfathered: true }),
-        }),
+      // The approved plan for quotes to send themselves (December 2026): an honoured old price below
+      // the floor is a line in the founder's week, never a card.
+      expect(await exceptionsOf(jobId)).not.toContainEqual(
+        expect.objectContaining({ reason: 'quote_economics' }),
       );
+      expect(
+        await t.admin(
+          `select subject_id from events where job_id = $1 and type = 'quote.below_floor_honoured'`,
+          [jobId],
+        ),
+      ).toEqual([{ subject_id: versionId }]);
       expect(await t.admin('select id from checkouts where job_id = $1', [jobId])).toHaveLength(1);
       const changed = await post(path('price', token), {});
       expect(await changed.json()).toEqual({ needsConfirmation: true });
@@ -3747,7 +3843,7 @@ describe('the welcome gift', () => {
         });
         const revision = await approveOrEditQuote(t.db, seeded.first, {
           versionId,
-          byPartyId: handyman,
+          byPartyId: seeded.first.parties.operator,
           edit: { lines: [{ lineKey: stored.lines[0]!.lineKey, minutes: stored.lines[0]!.minutes + 15 }] },
         });
         const revised = (await withBusiness(t.db, seeded.first, (scope) =>
@@ -3915,13 +4011,20 @@ describe('a handyman whose diary is only typed days', () => {
     expect(await openCards(fixture.jobId)).toEqual([]);
   });
 
-  it('goes to Ben when no tier has a day, though his diary has days further off', async () => {
+  // The approved plan for quotes to send themselves (December 2026): running out of days is no
+  // card; it is recorded, for the founder's week.
+  it('records that no tier has a day, with no card, though his diary has days further off', async () => {
     now = SENT;
     const fixture = await callum(['2026-12-10', '2026-12-11']);
     const view = await page(fixture.token, 'open');
     expect(view.dates.map((d) => d.day)).toEqual(['2026-12-10', '2026-12-11']);
     expect(view.quote!.dateTiers.flatMap((tier) => tier.days)).toEqual([]);
-    expect(await openCards(fixture.jobId)).toEqual([{ reason: 'no_bookable_dates' }]);
+    expect(await openCards(fixture.jobId)).toEqual([]);
+    expect(
+      await t.admin(`select subject_id from events where job_id = $1 and type = 'quote.no_dates_found'`, [
+        fixture.jobId,
+      ]),
+    ).toEqual([{ subject_id: fixture.versionId }]);
   });
 });
 

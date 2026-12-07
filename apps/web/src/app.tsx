@@ -10,9 +10,11 @@ import { joinTokenOf, routeOpenTo, type ApiRouteKey, type MeView } from '@handy-
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'wouter';
+import { MyHomesApp } from './landlord/mine/MyHomesApp';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { trackPage } from './analytics/analytics';
 import { createApiClient } from './api/client';
+import { useDeskLive } from './api/live';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
 import { DeskFeed } from './screens/DeskFeed';
 import { DeskErasure } from './screens/DeskErasure';
@@ -21,6 +23,8 @@ import { DeskCisReturn } from './screens/DeskCisReturn';
 import { DeskException } from './screens/DeskException';
 import { DeskAvailability, HandymanDays } from './screens/DeskAvailability';
 import { DeskHandymen } from './screens/DeskHandymen';
+import { DeskLandlord } from './screens/DeskLandlord';
+import { DeskLandlords } from './screens/DeskLandlords';
 import { DeskQuotePage } from './screens/DeskQuotePage';
 import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
@@ -36,17 +40,17 @@ import { OpsLadder } from './screens/OpsLadder';
 import { OpsMetrics } from './screens/OpsMetrics';
 import { OpsReview } from './screens/OpsReview';
 import { Gallery } from './screens/Gallery';
-import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
 import { DeskPayouts } from './screens/DeskPayouts';
+import { DeskVisitPay } from './screens/DeskVisitPay';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanFeed } from './screens/HandymanFeed';
 import { HandymanMessages } from './screens/HandymanMessages';
 import { HandymanStatements } from './screens/HandymanStatements';
 import { HandymanMe } from './screens/HandymanMe';
 import { HandymanWork } from './screens/HandymanWork';
+import { HomeVisit } from './screens/HomeVisit';
 import { JobMessages } from './screens/JobMessages';
-import { QuoteApproval } from './screens/QuoteApproval';
 import { SuggestedDay } from './screens/SuggestedDay';
 import { JobPage } from './screens/JobPage';
 import { useSessionSeam, type SignedIn } from './session/session';
@@ -164,13 +168,22 @@ function SignedInApp({ session, api }: { session: SignedIn; api: AppProps['api']
   return (
     <QueryClientProvider client={queries}>
       <ApiProvider value={client}>
-        <Home onSignOut={() => void session.signOut()} />
+        <Home
+          onSignOut={() => void session.signOut()}
+          live={{ baseUrl: api?.baseUrl ?? '', businessId: session.businessId }}
+        />
       </ApiProvider>
     </QueryClientProvider>
   );
 }
 
-function Home({ onSignOut }: { onSignOut: () => void }) {
+function Home({
+  onSignOut,
+  live,
+}: {
+  onSignOut: () => void;
+  live: { baseUrl: string; businessId: string | null };
+}) {
   const me = useRoute('me');
   const signOut = (
     <Button variant="ghost" onClick={onSignOut}>
@@ -201,9 +214,18 @@ function Home({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <AppShell me={me.data} onSignOut={onSignOut}>
+      {live.businessId && routeOpenTo('deskHome', me.data.capabilities) ? (
+        <DeskLive baseUrl={live.baseUrl} businessId={live.businessId} />
+      ) : null}
       <Screens me={me.data} onSignOut={onSignOut} />
     </AppShell>
   );
+}
+
+/** Keeps the desk's live stream open while the desk is. It draws nothing. */
+function DeskLive({ baseUrl, businessId }: { baseUrl: string; businessId: string }) {
+  useDeskLive(baseUrl, businessId);
+  return null;
 }
 
 /** A screen, for whoever may ask the route it reads. For anyone else the address is not a screen. */
@@ -241,6 +263,11 @@ function ScreenRoutes({
             Your login works, but it has not been given anything to do.
           </Empty>
         )}
+      </Route>
+      <Route path={/^\/my-homes(\/homes|\/visits|\/plan|\/repairs\/[^/]+)?$/}>
+        <Gate me={me} route="myLandlord">
+          <MyHomesApp onSignOut={onSignOut} />
+        </Gate>
       </Route>
       <Route path="/feed">
         <Gate me={me} route="feedClaim">
@@ -281,13 +308,14 @@ function ScreenRoutes({
           <HandymanStatements />
         </Gate>
       </Route>
-      <Route path="/jobs/:jobId/quote">
-        {({ jobId }) => (
-          <Gate me={me} route="handymanQuote">
-            <QuoteApproval jobId={jobId} />
+      <Route path="/visits/:visitId">
+        {({ visitId }) => (
+          <Gate me={me} route="handymanVisit">
+            <HomeVisit visitId={visitId} />
           </Gate>
         )}
       </Route>
+      <Route path="/jobs/:jobId/quote">{({ jobId }) => <Redirect to={`/jobs/${jobId}`} replace />}</Route>
       <Route path="/jobs/:jobId/messages">
         {({ jobId }) => (
           <Gate me={me} route="handymanThread">
@@ -363,6 +391,18 @@ function ScreenRoutes({
           <DeskHandymen />
         </Gate>
       </Route>
+      <Route path="/desk/landlords/:landlordId">
+        {({ landlordId }) => (
+          <Gate me={me} route="deskLandlord">
+            <DeskLandlord landlordId={landlordId} canManage={routeOpenTo('deskAddHome', me.capabilities)} />
+          </Gate>
+        )}
+      </Route>
+      <Route path="/desk/landlords">
+        <Gate me={me} route="deskLandlords">
+          <DeskLandlords canManage={routeOpenTo('deskAddLandlord', me.capabilities)} />
+        </Gate>
+      </Route>
       <Route path="/desk/quote-page">
         <Gate me={me} route="deskQuoteShowcase">
           <DeskQuotePage />
@@ -385,10 +425,10 @@ function ScreenRoutes({
           </Gate>
         )}
       </Route>
-      <Route path="/desk/jobs/:jobId/manual-quote">
-        {({ jobId }) => (
-          <Gate me={me} route="deskManualQuote">
-            <DeskManualQuote jobId={jobId} />
+      <Route path="/desk/visits/:visitId">
+        {({ visitId }) => (
+          <Gate me={me} route="deskVisitMoney">
+            <DeskVisitPay visitId={visitId} />
           </Gate>
         )}
       </Route>
@@ -446,16 +486,14 @@ function ScreenRoutes({
           <OpsConfig />
         </Gate>
       </Route>
-      {/* The old Today, Needs you and Team pages are the one overview now. */}
+      {/* The old Today and Needs you pages are the one overview now. */}
       <Route path="/desk/activity">
         <Gate me={me} route="deskHome">
           <DeskActivity />
         </Gate>
       </Route>
-      <Route path="/desk/team">
-        <Redirect to="/desk" replace />
-      </Route>
-      <Route path="/desk">
+      {/* One element for all these addresses: React then keeps the desk, and the card open on it. */}
+      <Route path={/^\/desk(\/pipeline|\/team(\/[^/]+)?|\/new-quote|\/jobs\/[^/]+\/manual-quote)?$/}>
         <Gate me={me} route="deskHome">
           <DeskOverview />
         </Gate>

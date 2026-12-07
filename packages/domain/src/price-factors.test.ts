@@ -387,3 +387,30 @@ describe('the price factors', () => {
     );
   });
 });
+
+/** The captain's answer on hand-made quotes: Ben types a job's price over Handy's, and it holds. */
+describe('a typed line price', () => {
+  const config = on({ time_block: { enabled: true }, whole_pounds: { enabled: true } });
+  const typedTap: FactorLineInput = { ...TAP, typedPricePence: 20_050 };
+  const longShelf: FactorLineInput = { ...SHELF, minutes: 180 };
+
+  it('is what the line costs, parts included, while its time still makes the visit long', () => {
+    const price = priceWithFactors([typedTap, longShelf], CARD, config, inputs());
+    // The parts are £64 at cost and 15% on top; labour is the rest of the typed £200.50.
+    expect(price.lines[0]).toMatchObject({ materialsPence: 7360, labourPence: 12_690, totalPence: 20_050 });
+    // 270 minutes reach the 5% block, taken off the shelf's £135 alone and rounded to £7.
+    expect(price.discountPence).toBe(700);
+    expect(price.lines[1]!.totalPence).toBe(12_800);
+    expect(price.totalPence).toBe(32_850);
+    expect(price.entries.reduce((sum, entry) => sum + entry.effectPence, 0)).toBe(32_850);
+    expect(price.entries.map((entry) => entry.perLinePence.length)).toEqual(price.entries.map(() => 2));
+  });
+
+  it('holds when the other job is taken off, and counts towards the minimum charge', () => {
+    const basis = priceFactorBasis([typedTap, SHELF], CARD, config, inputs());
+    // Half an hour of shelving is £22.50: the typed job already covers the £60 minimum charge.
+    expect(replayPriceFactors(basis).lines.map((line) => line.totalPence)).toEqual([20_050, 2300]);
+    expect(replayPriceFactors({ ...basis, lines: [typedTap] }).totalPence).toBe(20_050);
+    expect(replayPriceFactors({ ...basis, lines: [SHELF] }).totalPence).toBe(6000);
+  });
+});

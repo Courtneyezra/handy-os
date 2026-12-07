@@ -13,13 +13,13 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: `asks_question`; `no_postcode_ask`; `no_escalation`; `no_call_offer`.
 
 **Customer:** Wall one, want you to supply it. Tap just drips from the spout. Banister is loose at the bottom post.
-> Cheers, that's clear.
+> That's clear.
 > Fancy a quick call?
 
 Checks: several jobs, so a call is offered once they are described (ruling 270): `call_offered`; `no_photo_ask`; `no_postcode_ask`; `no_escalation`.
 
 **Customer:** No thanks, happy to text
-> No worries.
+> That's fine.
 > If you can send a quick video of the fan and the banister, talking us through them, that helps us price them.
 
 Checks: a no to the call goes on to a video ask, once (rulings 270, 3, 265, 282), with no separate "we won't call" text (ruling 278): `asks_video`; `no_postcode_ask`; `no_call_offer`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
@@ -30,12 +30,12 @@ Checks: a no to the call goes on to a video ask, once (rulings 270, 3, 265, 282)
 Checks: `asks_postcode`; `no_photo_ask`; `no_call_offer`.
 
 **Customer:** Fan is NG7 1AB, tap at NG7 2CD, banister at NG7 3EF.
-> Thanks. We'll get your prices over shortly. They'll come as links where you can pick days that suit.
+> That's the lot. We'll get your prices over shortly. They'll come as links where you can pick days that suit.
 
 Checks: `quote_drafted`; `no_escalation`; `no_postcode_ask`; `no_call_offer`; `no_photo_ask`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** It's a mixer tap
-> Thanks. We'll get your prices over shortly. They'll come as links where you can pick days that suit.
+> All noted. We'll get your prices over shortly. They'll come as links where you can pick days that suit.
 
 Checks: quote drafted; nothing for Ben; no postcode ask; no call offer; no photo ask.
 
@@ -45,7 +45,7 @@ Checks: quote drafted; nothing for Ben; no postcode ask; no call offer; no photo
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

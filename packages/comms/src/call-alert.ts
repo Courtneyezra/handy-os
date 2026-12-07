@@ -10,12 +10,13 @@
  *   office_busy      a caller rang while the office was on another call and was told we will ring back
  *
  * The alert says who is calling (their name, or "New caller"), the job in one line, where the job
- * has got to, their last message, and a link that opens them on the desk (`app.public_origin`): the
+ * has got to, the chat so far (their last message for the kinds where no call is starting at the
+ * office), and a link that opens them on the desk (`app.public_origin`): the
  * job's page when they have a job, else their newest open card, else the desk.
  *
  * It is a queue job (`call.alert`), put on the queue in the transaction that changed the call, so it
  * never delays the instructions the phone network is waiting for, and one bridge and kind is sent
- * once. Who is told is the setting `call.alert_pushover_keys`; the provider's token is the host's
+ * once. A ringing alert also raises Ben's `call_thread` card: the same chat on the desk (HAO-503 H6). Who is told is the setting `call.alert_pushover_keys`; the provider's token is the host's
  * (`PUSHOVER_APP_TOKEN`). With no provider or nobody to tell it does nothing.
  *
  * This is the one door a push leaves through: the lint refuses `sendPush` anywhere else. It is not
@@ -42,8 +43,10 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
+import { raiseException } from '@handy-os/desk';
 import { addressesOfParty } from '@handy-os/identity';
 import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { chatSoFar } from './call-thread';
 import { loadCallSettings } from './call-settings';
 import { originOf } from './handyman-notice';
 import type { PushMessage, PushProvider } from './providers/pushover';
@@ -55,6 +58,23 @@ const ALERT = systemActor('call_alert');
 
 /** The longest quote of the customer's last message an alert carries. */
 const LAST_MESSAGE_MAX = 240;
+
+/** The longest one message of the chat is quoted in a ringing alert, and all of them together (Pushover's body is 1,024). */
+const THREAD_LINE_MAX = 160;
+const THREAD_TOTAL_MAX = 640;
+
+/** The chat as short lines, the newest kept first when it does not all fit, shown oldest first. */
+function threadLines(thread: Array<{ from: 'customer' | 'us'; text: string }>): string[] {
+  const lines: string[] = [];
+  let used = 0;
+  for (const message of [...thread].reverse()) {
+    const line = `${message.from === 'customer' ? 'Customer' : 'We'}: ${oneLine(message.text, THREAD_LINE_MAX)}`;
+    if (used + line.length > THREAD_TOTAL_MAX && lines.length) break;
+    lines.push(line);
+    used += line.length;
+  }
+  return lines.reverse();
+}
 
 /** Where a job has got to, as the office would say it. */
 const STAGE_WORDS: Record<JobStage, string> = {
@@ -96,6 +116,35 @@ export async function queueCallAlert(
     { type: 'call.alert', payload: { bridgeId, kind }, dedupeKey: alertKey(bridgeId, kind) },
     now,
   );
+  if (kind === 'office_ringing') await raiseCallThreadCard(scope, bridgeId, now);
+}
+
+/**
+ * Ben's card for a call that is starting: the chat so far, on his desk beside the push. A call with
+ * no chat before it has nothing to show, so no card. One call is one card (its key names the bridge).
+ */
+async function raiseCallThreadCard(scope: BusinessScope, bridgeId: string, now: Date): Promise<void> {
+  const [bridge] = await scope.tx
+    .select({
+      conversationId: bridgeCalls.conversationId,
+      jobId: bridgeCalls.jobId,
+      occurredAt: bridgeCalls.occurredAt,
+    })
+    .from(bridgeCalls)
+    .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, bridgeId)));
+  if (!bridge?.conversationId) return;
+  if (!(await chatSoFar(scope, bridge.conversationId, bridge.occurredAt, 1)).length) return;
+  await raiseException(scope, {
+    kind: 'held',
+    reason: 'call_thread',
+    context: {},
+    key: `call_thread:${bridgeId}`,
+    jobId: bridge.jobId,
+    conversationId: bridge.conversationId,
+    urgency: 90,
+    by: ALERT,
+    at: now,
+  });
 }
 
 /** Where a job is, coarsely: the town and the outward half of the postcode. Never the door. */
@@ -184,6 +233,11 @@ export async function callAlertWords(
         .orderBy(desc(turns.occurredAt), desc(turns.id))
         .limit(1)
     : [];
+  // A call starting is the moment Ben most needs the chat before it; the others keep the last line.
+  const thread =
+    kind === 'office_ringing' && bridge.conversationId
+      ? await chatSoFar(scope, bridge.conversationId, bridge.occurredAt)
+      : [];
   const [card] =
     !jobId && bridge.conversationId
       ? await scope.tx
@@ -221,7 +275,11 @@ export async function callAlertWords(
         )
       : 'No job on record',
     ...(job ? [STAGE_WORDS[job.stage]] : []),
-    ...(last?.body.trim() ? [`Last message: "${oneLine(last.body, LAST_MESSAGE_MAX)}"`] : []),
+    ...(thread.length
+      ? ['Chat so far:', ...threadLines(thread)]
+      : last?.body.trim()
+        ? [`Last message: "${oneLine(last.body, LAST_MESSAGE_MAX)}"`]
+        : []),
     ...(kind === 'office_busy' ? ['They were told we will ring back.'] : []),
     ...(kind === 'handyman_missed' ? ['The call did not come to the office.'] : []),
   ];

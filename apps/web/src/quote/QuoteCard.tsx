@@ -55,7 +55,7 @@ import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
 import { keepOption, leftOut, visitLines } from './eitherOr';
 import { WindowNote } from './WindowNote';
-import { bookingLabel, clockLabel, pounds, SLOT_LABELS } from './format';
+import { bookingLabel, clockLabel, coverLabel, pounds, SLOT_LABELS } from './format';
 import { optionPriceWords } from './ServiceOptions';
 import { Protection } from './Protection';
 
@@ -74,6 +74,7 @@ export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = 
     'That postcode is outside the area your quote was priced for. Please check it, or message us so we can look again.',
   address_on_record: 'We already have an address for this job. Message us if it has changed.',
   slot_unavailable: 'That time was just taken. Please pick another date or time.',
+  no_day_left: 'No handyman is free on the days you left. Keep another day and try again.',
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
   tier_unavailable: 'Those dates are no longer on offer. Please pick again.',
   scope_requote_needed:
@@ -83,6 +84,8 @@ export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = 
   early_start_required:
     'Priority starts within your cancellation period. Please tick the box to ask us to start.',
   option_unavailable: 'One of the extras you added is no longer on offer. Please check your choice again.',
+  not_booked: 'It is too late to add extras to this visit. Message us and we will see what we can do.',
+  no_room: 'This visit has no room for those extras. Message us and we will fit them in if we can.',
 };
 const NO_ADDRESS_STEP = 'Please message us with the full service address before booking and paying.';
 export const GIFT_GONE = 'Your welcome gift is no longer on offer. Your quote is unchanged.';
@@ -837,16 +840,17 @@ export function AgreedPrice({ view, quote }: { view: QuotePageView; quote: Quote
 /** The old card's included-as-standard strip, homeowner set: what makes a cheaper quote not like for like. */
 export const CHIPS = [
   { icon: <Tag aria-hidden="true" />, label: 'Fixed price' },
-  { icon: <RotateCcw aria-hidden="true" />, label: 'Fix-it-free' },
+  { icon: <RotateCcw aria-hidden="true" />, label: 'Handy Guarantee' },
   { icon: <CalendarCheck aria-hidden="true" />, label: 'On schedule' },
 ];
 
 /**
  * The old card's cover pill under the price ("£2M public liability · underwritten by AXA"), with
- * what the business has set: its insured line, and its insurer when it has entered current proof.
+ * what the business has set: what it covers (`coverLabel`), and its insurer when it has entered
+ * current proof.
  */
 export function CoverBadge({ trust }: { trust: QuotePageView['trust'] }) {
-  const label = trust?.insured ?? (trust?.insurance ? 'Insured' : null);
+  const label = coverLabel(trust);
   if (!label) return null;
   return (
     <div className="mt-2 flex justify-center">
@@ -1095,8 +1099,14 @@ export function Lines({
   totalPence,
   afterTotal = null,
   keptPrices = null,
+  label = 'The jobs on your quote',
+  tags,
 }: {
   quote: Quote;
+  /** The list's name, where it is not the quote's own jobs. */
+  label?: string;
+  /** A word over a job, by its key. */
+  tags?: ReadonlyMap<string, string>;
   /** The API's price for each job kept, for this choice, where it differs from the quote's own. */
   keptPrices?: ReadonlyMap<string, number> | null;
   /** What sits straight under the total: the Express page puts the card marks there. */
@@ -1136,7 +1146,7 @@ export function Lines({
   }
   return (
     <div className="mt-3 pt-3 border-t text-left border-white/10">
-      <ul className="space-y-1.5" aria-label="The jobs on your quote">
+      <ul className="space-y-1.5" aria-label={label}>
         {rows.map((row) => {
           const [line] = row as [QuotePageLine, ...QuotePageLine[]];
           if (line.eitherOr)
@@ -1170,6 +1180,7 @@ export function Lines({
                 line={priced(line)}
                 collapsible={quote.lines.length >= FOLD_FROM}
                 crossed={crossed}
+                tag={tags?.get(line.key)}
                 onCross={
                   crossable && isJob(line) && line.answer === null && !(keptJobs === 1 && !crossed)
                     ? () => onCross(line.key)
@@ -1229,6 +1240,11 @@ export function Lines({
         </p>
       </section>
       {options}
+      {quote.included && (
+        <p className="mt-2 text-[12px] font-medium text-slate-300">
+          Arranging access and a photo report are included.
+        </p>
+      )}
       <div className="mt-2 pt-2 border-t flex justify-between items-center font-bold border-white/10">
         <span className="text-white">{saved > 0 ? 'This visit' : 'Total'}</span>
         <span className="text-[#7DB00E] text-lg tabular-nums">
@@ -1257,8 +1273,10 @@ function LineRow({
   crossed,
   onCross,
   choice,
+  tag,
 }: {
   line: QuotePageLine;
+  tag?: string | undefined;
   collapsible: boolean;
   crossed: boolean;
   onCross: (() => void) | undefined;
@@ -1322,6 +1340,11 @@ function LineRow({
           {isGift && (
             <span className="block text-[10px] font-extrabold uppercase tracking-widest text-[#a3d65f]">
               Your welcome gift
+            </span>
+          )}
+          {tag && (
+            <span className="block text-[10px] font-extrabold uppercase tracking-widest text-[#FFE500]">
+              {tag}
             </span>
           )}
           <span

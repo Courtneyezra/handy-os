@@ -3,11 +3,12 @@
  * The phone's bytes never go on the JSON command. A file already confirmed comes back as stored,
  * with nothing to PUT.
  */
-import type { HandymanPictureSlot, TeamPhotoUploadRequest } from '@handy-os/contracts';
+import type { HandymanPictureSlot, HomePaperKind, TeamPhotoUploadRequest } from '@handy-os/contracts';
 import type { ApiClient } from '../api/client';
 import { sha256Hex } from './photo';
 
-export type UploadKind = 'before' | 'after' | 'receipt' | 'signature' | 'price_photo';
+export type UploadKind =
+  'before' | 'after' | 'receipt' | 'signature' | 'price_photo' | 'extra_work_photo' | 'extra_work_video';
 
 export async function uploadJobFile(
   client: ApiClient,
@@ -30,6 +31,22 @@ export async function uploadJobFile(
   if (!('uploadUrl' in granted)) return granted;
   await client.put(granted.uploadUrl, file, granted.headers);
   return client.post('jobFileStored', { jobId, documentId: granted.documentId }, {});
+}
+
+/** File one of a home's certificates as Ben: the same three steps, then the date it runs out. */
+export async function uploadHomePaper(
+  client: ApiClient,
+  home: { landlordId: string; propertyId: string },
+  file: File,
+  paper: { kind: HomePaperKind; dueOn: string },
+) {
+  const granted = await client.post('deskPreparePaper', home, {
+    contentType: file.type.toLowerCase(),
+    byteLength: file.size,
+    sha256: await sha256Hex(file),
+  });
+  await client.put(granted.url, file, granted.headers);
+  return client.post('deskAddPaper', home, { ...paper, documentId: granted.documentId });
 }
 
 /**
@@ -103,4 +120,16 @@ export async function uploadTeamMember(client: ApiClient, file: File, firstName:
   );
   await client.put(granted.uploadUrl, file, granted.headers);
   return client.post('deskTeamMemberStored', { documentId: granted.documentId }, { firstName, role });
+}
+
+/** Upload one photo of a home visit: the same three steps, on the visit's routes. */
+export async function uploadVisitPhoto(client: ApiClient, visitId: string, file: File) {
+  const granted = await client.post(
+    'handymanVisitPhoto',
+    { visitId },
+    { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
+  );
+  if (!('uploadUrl' in granted)) return granted;
+  await client.put(granted.uploadUrl, file, granted.headers);
+  return client.post('handymanVisitPhotoStored', { visitId, documentId: granted.documentId }, {});
 }

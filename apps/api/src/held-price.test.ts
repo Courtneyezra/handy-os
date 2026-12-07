@@ -1,7 +1,8 @@
 /**
- * Ben's held price on the desk's routes ("Ben checks Handy's price first, then the link goes out";
- * the founder's rulings 159 and 251): his queue shows what waits and why, he changes it and sends
- * the one he saw, and the job list badges it. A stand-in login provider, an embedded Postgres, no
+ * A price held from before, on the desk's routes ("Ben checks Handy's price first, then the link goes
+ * out"; the founder's rulings 159 and 251). Nothing new is held, and the unsent-quote sweep passes
+ * one still waiting; until it does, his queue shows what waits and why, he changes it and sends the
+ * one he saw, and the job list badges it. A stand-in login provider, an embedded Postgres, no
  * model call. Invented people only.
  */
 import { randomUUID } from 'node:crypto';
@@ -27,6 +28,7 @@ import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { feedPicksOf, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { draftAgentQuote, loadQuoteVersion } from '@handy-os/quoting';
+import { holdAsBefore } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
 
@@ -97,7 +99,7 @@ const call = (
 };
 
 /**
- * A job nobody holds whose price waits for Ben: by default two lines past the check line. `option`
+ * A job nobody holds whose price waits for Ben, as it needs a survey: by default two lines of 220 minutes. `option`
  * offers a replacement door instead of one of them.
  */
 async function heldPrice({
@@ -143,7 +145,11 @@ async function heldPrice({
     attemptKey: `test:${jobId}:${randomUUID()}`,
     scopeConfident: true,
     scopeNote: 'Two doors to rehang.',
+    // A survey is what holds a price: its size alone does not.
+    surveyNeeded: true,
+    awaitingAnswers: true,
   });
+  await holdAsBefore(t.db, business, versionId, NOW);
   return { jobId, versionId, key: exceptionKey.quoteReview(jobId) };
 }
 
@@ -169,7 +175,7 @@ const cardOf = async (key: string) => {
 const versionOf = async (versionId: string) =>
   (await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, versionId)))!;
 
-it('shows what waits and why, and badges the job as big', async () => {
+it('shows what waits and why, and badges the job as complex', async () => {
   const { jobId, versionId, key } = await heldPrice();
   const version = await versionOf(versionId);
   const card = await cardOf(key);
@@ -178,7 +184,7 @@ it('shows what waits and why, and badges the job as big', async () => {
     reason: 'quote_review',
     review: {
       versionId,
-      reasons: ['over_money_line'],
+      reasons: ['survey_needed'],
       lines: [
         { lineKey: 'line-1', description: 'Rehang internal door 1', minutes: 220 },
         { lineKey: 'line-2', description: 'Rehang internal door 2', minutes: 220 },
@@ -189,7 +195,7 @@ it('shows what waits and why, and badges the job as big', async () => {
   expect(card).toMatchObject({ review: { totalPence: version.totalPence } });
   expect(card).not.toHaveProperty('review.dearestTotalPence');
   const { jobs } = DeskJobsView.parse(await (await call('deskJobs')).json());
-  expect(jobs.find((job) => job.jobId === jobId)?.keepAnEye).toEqual(['big']);
+  expect(jobs.find((job) => job.jobId === jobId)?.keepAnEye).toEqual(['complex']);
 });
 
 // Either-or quote lines: his pass sends both options, so the card names the one the total leaves out.
@@ -223,7 +229,7 @@ it('gives what keeping the dearer option costs beside a price that waits for tha
   // Carpentry is £72 an hour on the price card: £108 for the counted 90 minutes. The 440 come to £528,
   // less 5% off labour for four hours or more (£26 in whole pounds).
   expect(await cardOf(key)).toMatchObject({
-    review: { reasons: ['over_money_line'], totalPence: 10_800, dearestTotalPence: 50_200 },
+    review: { reasons: ['survey_needed'], totalPence: 10_800, dearestTotalPence: 50_200 },
   });
 });
 

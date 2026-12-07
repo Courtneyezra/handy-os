@@ -20,7 +20,16 @@ const REFUSED: Record<string, string> = {
   not_found: 'There is no case on this job to mark.',
 };
 
-export function MarkScoped({ jobId, stage }: { jobId: string; stage: JobStage }) {
+export function MarkScoped({
+  jobId,
+  stage,
+  label = 'Mark scoped',
+}: {
+  jobId: string;
+  stage: JobStage;
+  /** The desk card names the step by what it leads to. */
+  label?: string;
+}) {
   const current = useRoute('deskJobThread', { jobId }, { refetchInterval: LIVE_REFRESH_MS });
   const mark = usePost('deskMarkScoped', { jobId }, [
     'deskExceptions',
@@ -76,7 +85,7 @@ export function MarkScoped({ jobId, stage }: { jobId: string; stage: JobStage })
       ) : (
         <div>
           <Button variant="ghost" block={false} size="sm" onClick={() => setConfirming(true)}>
-            Mark scoped
+            {label}
           </Button>
         </div>
       )}

@@ -231,10 +231,10 @@ export interface Checkpoint {
   feedRealTime?: boolean;
   /**
    * What the beat's handyman can do with the job on its post (customer picks, 21 Nov 2026): claim it at
-   * Handy's price (a paid job up for grabs), hand back one a payment has just booked to him, or nothing
-   * (nobody has booked it, it is not for him, or it is taken).
+   * Handy's price (a paid job up for grabs), pick the day of one with none yet, hand back one a payment
+   * has just booked to him, or nothing (nobody has booked it, it is not for him, or it is taken).
    */
-  feedAction?: 'claim' | 'hand_back' | 'none';
+  feedAction?: 'claim' | 'pick' | 'hand_back' | 'none';
   /**
    * What the customer's price page offers after the beat: Handy's price, bookable at once as the first
    * available handyman (`instant`), or Handy's guide range with no bookable price, named offers only (`guide`).
@@ -299,7 +299,7 @@ export type Beat =
   | (BeatBase & { do: 'ben_release_thread' })
   /** Ben marks the case scoped: the gate passes on the brief as it stands and the quote follows (PRD.md requirement 12). */
   | (BeatBase & { do: 'ben_mark_scoped' })
-  | (BeatBase & { do: 'ben_manual_quote'; lines: ManualInputs['lines'] })
+  | (BeatBase & { do: 'ben_manual_quote'; jobs: ManualInputs['jobs'] })
   /** Ben prices the quote and sends it. `edit` changes a line's price first (the line whose label matches); `message` is his own words. */
   | (BeatBase & {
       do: 'ben_send_quote';
@@ -321,6 +321,8 @@ export type Beat =
    * `pay: false` the place is held and the payment started, and not yet paid (WP7). `with` taps the
    * named offer of the handyman it names (his price and his date, so no `daysAhead`); without it, a
    * price page that offers Handy's price books it as the first available handyman (customer picks).
+   * `flexible` books it with Let us pick instead, no day: `notDays` are the days she crosses out, each
+   * so many days ahead.
    */
   | (BeatBase & {
       do: 'book';
@@ -330,6 +332,8 @@ export type Beat =
       declineLines?: string[];
       pay?: boolean;
       with?: string;
+      flexible?: boolean;
+      notDays?: number[];
     })
   /** The customer finishes the payment the last `book` beat started: the deposit lands (WP7). */
   | (BeatBase & { do: 'pay_deposit' })
@@ -395,7 +399,10 @@ export type Beat =
     })
   /** Ben takes the post down. */
   | (BeatBase & { do: 'ben_feed_take_down'; post?: FeedPostChoice })
-  /** A handyman claims the paid job on the job's post, at Handy's price and on its date (customer picks). */
+  /**
+   * A handyman claims the paid job on the job's post, at Handy's price and on its date (customer picks);
+   * one with no day yet, on the best day his Feed offers him.
+   */
   | (BeatBase & { do: 'handyman_claim'; handyman: string })
   /**
    * A handyman puts himself forward for the job on its post: his price as `percent` above (or, negative,
@@ -471,6 +478,13 @@ export const JOURNEY_FIXTURES = [
   'picks-unclear',
   /** Customer picks: a paid instant booking two days out that Dev holds, his time to hand it back over, and the same cast. */
   'picks-claimed',
+  /** Customer picks: the same cast, and a job of three lines drafted by the quote agent, so its price carries the date options, Let us pick among them. */
+  'picks-flexible',
+  /**
+   * A landlord on Handy's record with their home and its one tenant, and a vetted handyman who fits
+   * doors: a repair the tenant reports, whose price goes to the landlord (ruling 26).
+   */
+  'tenant-repair',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -831,7 +845,7 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: do must be one of ${BEAT_KINDS.join(', ')}`);
         return;
       }
-      if (b.do === 'ben_manual_quote' && !ManualQuoteRequest.safeParse({ lines: b.lines }).success)
+      if (b.do === 'ben_manual_quote' && !ManualQuoteRequest.safeParse({ jobs: b.jobs }).success)
         problems.push(`${bat}: manual quote must carry work inputs`);
       if (b.do === 'customer') {
         const hasText = typeof b.text === 'string' && !!b.text.trim();
@@ -915,6 +929,17 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           problems.push(`${bat}: book declineLines must be regexes for line labels`);
         if (b.pay !== undefined && typeof b.pay !== 'boolean')
           problems.push(`${bat}: book pay must be true or false`);
+        if (b.flexible !== undefined && typeof b.flexible !== 'boolean')
+          problems.push(`${bat}: book flexible must be true or false`);
+        if (b.flexible && (b.daysAhead !== undefined || b.tier !== undefined || b.with !== undefined))
+          problems.push(`${bat}: a flexible booking has no day, so it takes no daysAhead, tier or with`);
+        if (
+          b.notDays !== undefined &&
+          (!b.flexible ||
+            !Array.isArray(b.notDays) ||
+            b.notDays.some((n: unknown) => !Number.isInteger(n) || (n as number) < 1))
+        )
+          problems.push(`${bat}: book notDays are whole days ahead, on a flexible booking`);
         if (b.with !== undefined) {
           if (typeof b.with !== 'string' || !b.with.trim())
             problems.push(`${bat}: book with names the handyman whose offer they tap, by his first name`);
@@ -1123,8 +1148,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: payoutRun must be reconciled, unreconciled or none`);
           if (c.deductionStatement !== undefined && !['issued', 'none'].includes(c.deductionStatement))
             problems.push(`${cat}: deductionStatement must be issued or none`);
-          if (c.feedAction !== undefined && !['claim', 'hand_back', 'none'].includes(c.feedAction))
-            problems.push(`${cat}: feedAction must be claim, hand_back or none`);
+          if (c.feedAction !== undefined && !['claim', 'pick', 'hand_back', 'none'].includes(c.feedAction))
+            problems.push(`${cat}: feedAction must be claim, pick, hand_back or none`);
           if (c.priceShown !== undefined && !['instant', 'guide'].includes(c.priceShown))
             problems.push(`${cat}: priceShown must be instant or guide`);
           if (c.outcomeTold !== undefined && !(OFFER_OUTCOMES as readonly string[]).includes(c.outcomeTold))

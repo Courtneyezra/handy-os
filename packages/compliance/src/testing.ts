@@ -80,6 +80,7 @@ export async function seedCustomerHistory(
     `Hi, it's ${input.name}. Leaking tap at ${input.street}, ${input.postcode}. ${question} Call me on ${input.phone} or ${input.email}.`;
   const reply = input.reply ?? `Thanks ${firstName}, could you send a photo of the tap?`;
   const transcript = input.transcript ?? `${firstName} here, the tap at ${input.street} drips all night.`;
+  const callSummary = `${firstName} rang about the dripping tap at ${input.street}.`;
   const whisper = `Call for ${input.name}, ${input.postcode}.`;
   const note = `Spoke to ${firstName}, sorted.`;
   const rationale = `${firstName} described the tap at ${input.street}; one question remains.`;
@@ -217,6 +218,7 @@ export async function seedCustomerHistory(
         partyIdentifierId: ids.phoneId,
         status: turn.direction === 'inbound' ? 'received' : 'sent',
         body: turn.body,
+        callSummary: turn.id === ids.callTurnId ? callSummary : null,
         media: turn.id === ids.inboundId ? [documents.photo.id] : [],
         routerQuestions: turn.id === ids.inboundId && said.includes(question) ? [question] : [],
         approver: turn.direction === 'outbound' ? SEEDER : null,
@@ -390,6 +392,7 @@ export async function seedCustomerHistory(
       said,
       question,
       transcript,
+      callSummary,
       whisper,
       note,
       rationale,

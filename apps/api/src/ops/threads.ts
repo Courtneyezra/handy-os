@@ -13,14 +13,13 @@
 import {
   isUuid,
   partyActor,
-  PROPOSED_TEMPLATES,
   type Actor,
   type MarkContextBody,
   type SetPictureBody,
   type StopLiftReason,
   type ThreadView,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, schema, type BusinessScope } from '@handy-os/db';
 import {
   readJobEvents,
   allContactStops,
@@ -40,6 +39,7 @@ import {
 } from '@handy-os/desk';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { OpsRefusal, opsRead, opsWrite, type OpsContext } from './serve';
+import { askForCallSummary, threadMessages } from './thread-messages';
 
 const { conversations, jobs, parties, caseFiles } = schema;
 
@@ -80,7 +80,7 @@ async function conversationOfJob(scope: BusinessScope, jobId: string): Promise<s
     .from(jobs)
     .innerJoin(
       conversations,
-      and(eq(conversations.businessId, jobs.businessId), eq(conversations.partyId, jobs.customerPartyId)),
+      and(eq(conversations.businessId, jobs.businessId), eq(conversations.partyId, jobContactPartyId)),
     )
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .orderBy(desc(conversations.createdAt), desc(conversations.id))
@@ -100,45 +100,9 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
         and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.conversationId, state.conversationId)),
       )
       .orderBy(caseFiles.openedAt, caseFiles.id);
-    const stored = await Promise.all(files.map((file) => loadCaseFile(scope, file.id)));
-    const channelTurns = await scope.tx
-      .select({
-        id: schema.turns.id,
-        at: schema.turns.occurredAt,
-        direction: schema.turns.direction,
-        body: schema.turns.body,
-        templateId: schema.turns.templateId,
-      })
-      .from(schema.turns)
-      .where(
-        and(
-          eq(schema.turns.businessId, scope.businessId),
-          eq(schema.turns.conversationId, state.conversationId),
-        ),
-      );
-    const buttons = new Map(
-      channelTurns.flatMap((turn) => {
-        const label = turn.templateId ? PROPOSED_TEMPLATES[turn.templateId]?.buttons?.[0]?.text : undefined;
-        return label ? [[turn.id, label] as const] : [];
-      }),
-    );
-    const messages = [
-      ...new Map(
-        [
-          ...channelTurns.map((turn) => ({ ...turn, at: turn.at.toISOString() })),
-          ...stored.flatMap((file) => file?.file.turns ?? []),
-        ].map((turn) => [
-          turn.id,
-          {
-            id: turn.id,
-            at: turn.at,
-            direction: turn.direction,
-            body: turn.body,
-            ...(buttons.has(turn.id) ? { button: buttons.get(turn.id)! } : {}),
-          },
-        ]),
-      ).values(),
-    ].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+    const stored = [];
+    for (const file of files) stored.push(await loadCaseFile(scope, file.id));
+    const messages = await threadMessages(scope, state.conversationId, stored);
     const whyCases = [];
     for (const file of stored) {
       if (!file) continue;
@@ -231,6 +195,12 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
       if (!result) throw new OpsRefusal(404, 'not_found');
       return { ...(await viewOf(scope, result.state)), changed: result.changed };
     });
+  opsWrite(ctx, 'deskSummariseCall', async ({ scope, params, now }) => {
+    if (!isUuid(params.conversationId) || !isUuid(params.turnId)) throw new OpsRefusal(404, 'not_found');
+    const asked = await askForCallSummary(scope, params.conversationId!, params.turnId!, now);
+    if (!asked) throw new OpsRefusal(404, 'not_found');
+    return asked;
+  });
   opsWrite(ctx, 'deskLiftStop', async ({ scope, params, principal, now, body }) => {
     if (!isUuid(params.partyId)) throw new OpsRefusal(404, 'not_found');
     const { identifierIds, reason } = body as { identifierIds: string[]; reason: StopLiftReason };

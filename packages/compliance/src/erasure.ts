@@ -17,6 +17,8 @@
  * Where the job's own records hold free text, the line is drawn by whose words they are and what
  * the kept record needs:
  *
+ *   goes   the days a tenant said they were in, on the repairs they reported, which are theirs as
+ *          much as their landlord's: everything below applies to those jobs too.
  *   goes   the job's title and the words of its scope (summary, and each line's title, detail,
  *          assumptions and exclusions): the customer's description of their home and the work,
  *          taken down before anything was sold. The lines keep their ids and categories.
@@ -26,12 +28,20 @@
  *          access notes (how to get into their home, as the property's own access notes go).
  *   goes   their jobs' posts in the handymen's Feed: taken down, with the title, lines and media
  *          they held. The handymen's own guesses and comments on them stay, naming no customer.
+ *   goes   a home visit's notes, added room names and photos, for the landlord and for whoever rented
+ *          the home when it was made; the landlord's booked visits leave the diary and their report
+ *          links stop.
+ *   goes   an erased landlord's saved card, with their plan: it ends at once, nothing more is taken
+ *          and a month still owed is dropped. What they paid stays with the ledger.
  *   stays  a quote's lines as they were sold (description, time, price, the customer's answer) and
  *          every amount on the version: this is what was sold and for how much, the same record the
  *          invoice carries, kept six years.
  *   stays  a completion's verdict, sign-offs, snags and extras: the handyman's record of the work
  *          done and left to do, which is what the business answers a workmanship claim from inside
  *          the limitation period. With the name, numbers and address gone it names nobody.
+ *   stays  a handyman's words, video and photos of extra or changed work he found, what was heard on
+ *          the video, Handy's questions with his answers, and what the customer was shown when they
+ *          answered: the record of why the work was priced and what was agreed.
  *
  * What is refused. A party who is a handyman or a member of staff (their records carry tax and pay
  * obligations: by hand, with the adviser), and a customer with work in hand (accepted, booked, in
@@ -55,8 +65,14 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or } from 'drizzle-orm';
+import { endTenancy, revokeLandlordLink } from '@handy-os/identity';
+import { endPlansForErasure } from '@handy-os/money';
+import { revokeVisitReportLink, unbookHomeVisit } from '@handy-os/scheduling';
+import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import {
+  redactHomeVisitCheck,
+  redactLandlordNote,
+  redactTenancy,
   eraseIdentifier,
   erasePartyName,
   markDocumentErased,
@@ -100,6 +116,11 @@ const {
   quotes,
   roleAssignments,
   turns,
+  landlords,
+  landlordNotes,
+  tenancies,
+  homeVisits,
+  homeVisitChecks,
 } = schema;
 
 /** Where a file is deleted from. The object store (@handy-os/money) is one. */
@@ -243,6 +264,10 @@ async function openRequest(
   return { requestId, partyIds };
 }
 
+/** The jobs they pay for, and the repairs they reported as a tenant, whose words are theirs too. */
+const jobsOf = (partyIds: string[]) =>
+  or(inArray(schema.jobs.customerPartyId, partyIds), inArray(schema.jobs.tenantPartyId, partyIds));
+
 async function eligibility(
   scope: BusinessScope,
   partyIds: string[],
@@ -251,7 +276,7 @@ async function eligibility(
   const work = await tx
     .select({ id: jobs.id, stage: jobs.stage })
     .from(jobs)
-    .where(and(eq(jobs.businessId, businessId), inArray(jobs.customerPartyId, partyIds)))
+    .where(and(eq(jobs.businessId, businessId), jobsOf(partyIds)))
     .orderBy(jobs.id)
     .for('update');
   const people = await tx
@@ -298,6 +323,54 @@ async function eligibility(
   if (work.some((job) => WORK_IN_HAND.some((stage) => stage === job.stage)))
     return { outcome: 'refused', reason: 'work_in_hand' };
   return null;
+}
+
+/**
+ * The visits an erasure reaches: those to their homes as a landlord, and those made to a home while
+ * they rented it.
+ */
+async function visitsReached(scope: BusinessScope, partyIds: string[]) {
+  const { tx, businessId } = scope;
+  const theirs = await tx
+    .select({ id: homeVisits.id, status: homeVisits.status, startedAt: homeVisits.startedAt })
+    .from(homeVisits)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, homeVisits.businessId), eq(landlords.id, homeVisits.landlordId)),
+    )
+    .where(and(eq(homeVisits.businessId, businessId), inArray(landlords.partyId, partyIds)));
+  const rented = await tx
+    .selectDistinct({ id: homeVisits.id })
+    .from(homeVisits)
+    .innerJoin(
+      tenancies,
+      and(eq(tenancies.businessId, homeVisits.businessId), eq(tenancies.propertyId, homeVisits.propertyId)),
+    )
+    .where(
+      and(
+        eq(homeVisits.businessId, businessId),
+        inArray(tenancies.tenantPartyId, partyIds),
+        sql`${homeVisits.startedAt} >= ${tenancies.startedAt} and (${tenancies.endedAt} is null or ${homeVisits.startedAt} <= ${tenancies.endedAt})`,
+      ),
+    );
+  return { theirs, ids: [...new Set([...theirs, ...rented].map((visit) => visit.id))] };
+}
+
+/** The photos taken on those visits. */
+async function visitPhotos(scope: BusinessScope, partyIds: string[]): Promise<string[]> {
+  const { ids } = await visitsReached(scope, partyIds);
+  if (!ids.length) return [];
+  const checks = await scope.tx
+    .select({
+      photo: homeVisitChecks.photoId,
+      before: homeVisitChecks.beforeId,
+      after: homeVisitChecks.afterId,
+    })
+    .from(homeVisitChecks)
+    .where(and(eq(homeVisitChecks.businessId, scope.businessId), inArray(homeVisitChecks.visitId, ids)));
+  return checks
+    .flatMap((check) => [check.photo, check.before, check.after])
+    .filter((id): id is string => id !== null);
 }
 
 /** Their stored files still to delete: what they sent, and the recordings and transcripts of their calls. */
@@ -349,6 +422,7 @@ async function filesOf(
     ...recordings.map((row) => row.id),
     ...bridged.flatMap((row) => [row.recording, row.transcript]),
   ].filter((id): id is string => id !== null);
+  const alsoTheirs = [...callDocuments, ...(await visitPhotos(scope, partyIds))];
   return tx
     .select({ id: documents.id, storageKey: documents.storageKey })
     .from(documents)
@@ -357,8 +431,8 @@ async function filesOf(
         eq(documents.businessId, businessId),
         isNull(documents.erasedAt),
         notInArray(documents.kind, [...KEPT_DOCUMENT_KINDS]),
-        callDocuments.length
-          ? or(inArray(documents.partyId, partyIds), inArray(documents.id, callDocuments))
+        alsoTheirs.length
+          ? or(inArray(documents.partyId, partyIds), inArray(documents.id, alsoTheirs))
           : inArray(documents.partyId, partyIds),
       ),
     );
@@ -396,7 +470,7 @@ async function completeRequest(
   const jobRows = await tx
     .select({ id: jobs.id, propertyId: jobs.propertyId, objectiveId: jobs.objectiveId })
     .from(jobs)
-    .where(and(eq(jobs.businessId, businessId), inArray(jobs.customerPartyId, partyIds)));
+    .where(and(eq(jobs.businessId, businessId), jobsOf(partyIds)));
   const theirJobs = ids(jobRows);
   await count('jobs', theirJobs, (id) => redactJob(scope, id, how));
 
@@ -430,7 +504,15 @@ async function completeRequest(
   const posts = await tx
     .select({ id: feedPosts.id })
     .from(feedPosts)
-    .where(and(eq(feedPosts.businessId, businessId), inArray(feedPosts.customerPartyId, partyIds)));
+    .where(
+      and(
+        eq(feedPosts.businessId, businessId),
+        or(
+          inArray(feedPosts.customerPartyId, partyIds),
+          theirJobs.length ? inArray(feedPosts.jobId, theirJobs) : undefined,
+        ),
+      ),
+    );
   await count('feed_posts', ids(posts), (id) => redactFeedPost(scope, id, how));
   const servicePropertyIds = jobRows.flatMap((job) => (job.propertyId ? [job.propertyId] : []));
 
@@ -589,6 +671,63 @@ async function completeRequest(
         .where(and(eq(exceptions.businessId, businessId), isNotNull(exceptions.resolutionNote), cardsOf))
     : [];
   await count('exceptions', ids(cards), (id) => redactExceptionNote(scope, id, how));
+
+  // Their tenancies end and lose the name; an erased landlord's link stops opening, their notes
+  // lose their words, and whoever rented from them no longer does.
+  const theirLandlords = ids(
+    await tx
+      .select({ id: landlords.id })
+      .from(landlords)
+      .where(and(eq(landlords.businessId, businessId), inArray(landlords.partyId, partyIds))),
+  );
+  for (const landlordId of theirLandlords) {
+    await revokeLandlordLink(scope, { landlordId, by: ask.by });
+    await endPlansForErasure(scope, { landlordId, by: ask.by, now: ask.now });
+  }
+  const theirTenancies = await tx
+    .select({ id: tenancies.id, tenantPartyId: tenancies.tenantPartyId })
+    .from(tenancies)
+    .where(
+      and(
+        eq(tenancies.businessId, businessId),
+        or(
+          inArray(tenancies.tenantPartyId, partyIds),
+          theirLandlords.length ? inArray(tenancies.landlordId, theirLandlords) : undefined,
+        ),
+      ),
+    );
+  for (const tenancy of theirTenancies)
+    await endTenancy(scope, { tenancyId: tenancy.id, by: ask.by, at: ask.now });
+  await count(
+    'tenancies',
+    ids(theirTenancies.filter((tenancy) => partyIds.includes(tenancy.tenantPartyId))),
+    (id) => redactTenancy(scope, id, how),
+  );
+  const notes = theirLandlords.length
+    ? await tx
+        .select({ id: landlordNotes.id })
+        .from(landlordNotes)
+        .where(
+          and(eq(landlordNotes.businessId, businessId), inArray(landlordNotes.landlordId, theirLandlords)),
+        )
+    : [];
+  await count('landlord_notes', ids(notes), (id) => redactLandlordNote(scope, id, how));
+
+  // An erased landlord's visits leave the diary and their reports stop opening. What was written on
+  // a visit goes with the landlord, or with whoever rented the home when it was made.
+  const reached = await visitsReached(scope, partyIds);
+  for (const visit of reached.theirs) {
+    if (visit.status === 'booked' && !visit.startedAt)
+      await unbookHomeVisit(scope, { visitId: visit.id, by: ask.by }, ask.now);
+    await revokeVisitReportLink(scope, { visitId: visit.id, by: ask.by });
+  }
+  const written = reached.ids.length
+    ? await tx
+        .select({ id: homeVisitChecks.id })
+        .from(homeVisitChecks)
+        .where(and(eq(homeVisitChecks.businessId, businessId), inArray(homeVisitChecks.visitId, reached.ids)))
+    : [];
+  await count('home_visit_checks', ids(written), (id) => redactHomeVisitCheck(scope, id, how));
 
   await count('party_identifiers', identifierIds, (id) => eraseIdentifier(scope, id, how));
   await count('parties', partyIds, (id) => erasePartyName(scope, id, how));

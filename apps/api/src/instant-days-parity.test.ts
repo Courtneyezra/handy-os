@@ -4,11 +4,11 @@
  * read through the one resolver. On 25 Nov 2026 a customer was shown a week of days the diary did not
  * have, chose how to pay, and could book none of them (no checkout was ever opened).
  *
- * The desk says when the page's job can start from `instantPageStart`, and the page promises seven
- * days only while its first day is inside them (30 Nov 2026): so the day the desk names is the first
- * the page offers, or none when the page has none. The quote message that takes her the link reads the
- * same first day, so it promises the seven days, names that day, or says there are no dates online, as
- * the page does. On an either-or quote the days, and the parts of them, follow the way she picks.
+ * The desk says when the page's job can start from `instantPageStart` (30 Nov 2026): so the day the
+ * desk names is the first the page offers, or none when the page has none. The quote message that takes
+ * her the link reads the same first day, so it names that day, or says there are no dates online, as the
+ * page does, and never says the job is done within a span of days. On an either-or quote the days, and
+ * the parts of them, follow the way she picks.
  * Invented people, Ofcom drama-range numbers and fixture data only.
  */
 import { randomUUID } from 'node:crypto';
@@ -283,16 +283,16 @@ const calendarOf = (page: QuotePageView): string[] => {
 };
 
 describe('what the desk and the quote message say of the page’s first day', () => {
-  it('is the page’s first day, inside the seven days the page then promises', async () => {
+  it('is the page’s first day, which the message names even when it is tomorrow', async () => {
     await handyman('Ola Weekday', ['tiling'], [1, 2, 3, 4, 5]);
     const token = await instantQuote('Tiling job', 'tiling');
     const page = await pageOf(token);
     expect(calendarOf(page)[0]).toBe('2026-10-08');
-    expect(await deskStart(token)).toEqual({ day: '2026-10-08', withinWindow: true });
-    expect(await messageWhen(token)).toBe('done within 7 days');
+    expect(await deskStart(token)).toEqual({ day: '2026-10-08' });
+    expect(await messageWhen(token)).toBe('earliest start Thu 8 Oct');
   });
 
-  it('is the page’s first day past the week, where the page names that day instead', async () => {
+  it('is the page’s first day when that is past a week', async () => {
     // Kofi keeps no standing week and works one day, twelve days out: the page's only day.
     const partyId = await handyman('Kofi Later', ['roofing'], []);
     await withBusiness(t.db, seeded.first, (scope) =>
@@ -304,7 +304,7 @@ describe('what the desk and the quote message say of the page’s first day', ()
     );
     const token = await instantQuote('Roofing job', 'roofing');
     expect(calendarOf(await pageOf(token))).toEqual(['2026-10-19']);
-    expect(await deskStart(token)).toEqual({ day: '2026-10-19', withinWindow: false });
+    expect(await deskStart(token)).toEqual({ day: '2026-10-19' });
     expect(await messageWhen(token)).toBe('earliest start Mon 19 Oct');
   });
 
@@ -325,7 +325,7 @@ describe('what the desk and the quote message say of the page’s first day', ()
     const page = await pageOf(token);
     expect(page.dates[0]?.day).toBe('2026-10-08');
     expect(calendarOf(page)[0]).toBe('2026-10-12');
-    expect(await deskStart(token)).toEqual({ day: '2026-10-12', withinWindow: true });
+    expect(await deskStart(token)).toEqual({ day: '2026-10-12' });
   });
 });
 

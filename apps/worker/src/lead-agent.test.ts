@@ -1,4 +1,4 @@
-import { addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
+import { addTestHandyman, addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 /**
  * The lead agent as the worker runs it, end to end over the embedded database: a lead arrives
  * through the channel layer, the worker's desk hands the turn to the lead agent, its state config is
@@ -10,7 +10,7 @@ import { addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
  * here is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   leadCaseOf,
   loadStateConfigFile,
@@ -21,17 +21,25 @@ import {
 } from '@handy-os/agents';
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
-import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
+import { recordOptOut } from '@handy-os/identity';
+import {
+  conversationOf,
+  receiveEmail,
+  receiveMessage,
+  readHandymanThread,
+  leadOwnsQuote,
+} from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
   areaSummaryWords,
+  autonomySettingKey,
   DEFAULT_SERVICE_AREAS,
   GATE_TAXONOMY,
   KNOWLEDGE_BASE_SEED,
   partyActor,
   systemActor,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   approveOrEditQuote,
@@ -60,7 +68,6 @@ import {
   createCaseFile,
   openCaseFilesOf,
   openEnquiryJob,
-  raiseUnassigned,
   loadStateConfig,
   readDecisionLog,
   releaseThread,
@@ -109,10 +116,15 @@ const leadCalls = (client: FakeModelClient) => client.calls.filter((c) => c.role
  * A scripted lead agent: each turn records the postcode and asks one question, then closes. The
  * brief's extraction pass is answered when `extraction` is given; otherwise it fails and is skipped.
  */
-function scriptedLead(questions: string[], extraction?: unknown) {
+function scriptedLead(questions: string[], extraction?: unknown, turnKind?: string) {
   let turn = 0;
   return new FakeModelClient({
-    router: readsEveryTurn,
+    router: turnKind
+      ? (call: { system: string }) =>
+          call.system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : routerReading({ turnKind })
+      : readsEveryTurn,
     // The pass runs beside the loop, so on a first turn it chooses the category itself.
     ...(extraction
       ? {
@@ -148,6 +160,7 @@ const worker = (client: FakeModelClient): DeskWorkerDeps => ({
 });
 
 async function writesIn(from: string, body: string) {
+  const sid = `SM${randomUUID().replaceAll('-', '')}`;
   const arrived = await receiveMessage(
     t.db,
     business,
@@ -156,12 +169,12 @@ async function writesIn(from: string, body: string) {
       from: `whatsapp:${from}`,
       to: `whatsapp:${business.businessPhone}`,
       body,
-      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      providerMessageId: sid,
     },
     { now },
   );
   if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
-  return arrived;
+  return { ...arrived, sid };
 }
 
 /** A gate's pass as the domain writes one (`gate`, @handy-os/domain), for a log written directly. */
@@ -255,6 +268,69 @@ describe('the lead agent in the worker', () => {
     const caseFileId = await openCaseOf(phone);
     const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
     expect(stored!.file.parties.map((party) => party.companyName)).toEqual(['Example Joinery Ltd']);
+  });
+
+  // The journey map's S5: a customer who texts asked to email photos and was told we cannot give out
+  // an email address. The desk gives their own desk address, and what they email there is on their case.
+  it('gives a texting customer their own desk address, and the photo they email there lands on their case', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      router: readsEveryTurn,
+      lead: ({ user, messages }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final;
+        const desk = /desk email: ([^;\s]+)/.exec(user)?.[1];
+        return {
+          tools: [
+            {
+              name: 'send_message',
+              input: { text: `Yes, email them to ${desk} and we'll have a look.`, template: null },
+            },
+          ],
+        };
+      },
+    });
+    const texted = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'sms',
+        from: phone,
+        to: business.businessPhone,
+        body: "My garden gate has dropped. I can't send photos by text, can I email them?",
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now },
+    );
+    if (texted.outcome !== 'recorded') throw new Error(texted.outcome);
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const [mailbox, domain] = business.businessEmail.split('@');
+    const reply = wiresTo(phone).at(-1)?.body ?? '';
+    const desk = new RegExp(`${mailbox}\\+[0-9a-hjkmnp-tv-z]{8}@${domain}`).exec(reply)?.[0];
+    expect(reply).toBe(`Yes, email them to ${desk} and we'll have a look.`);
+
+    const id = randomUUID();
+    providers.email.inbox.set(id, {
+      id,
+      from: `gate.owner.${serial++}@example.invalid`,
+      to: [desk!],
+      subject: 'Gate photos',
+      text: 'Here you go',
+      html: null,
+      headers: {},
+      messageId: `<${id}@mail.example.invalid>`,
+      attachments: [
+        { id: 'p1', filename: 'gate.jpg', contentType: 'image/jpeg', size: 300_000, inline: false },
+      ],
+    });
+    expect(
+      await receiveEmail(t.db, business, { emailId: id }, { email: providers.email, now }),
+    ).toMatchObject({
+      outcome: 'recorded',
+      partyId: texted.partyId,
+      conversationId: texted.conversationId,
+      documents: 1,
+    });
   });
 
   it('shows the agent every approved knowledge-base entry and never a draft', async () => {
@@ -490,9 +566,9 @@ describe('the lead agent in the worker', () => {
     expect(ctx.effects).toEqual([{ kind: 'transition', to: 'ready', autonomy: 'auto' }]);
   });
 
-  // Golden 121's branch: "Allestree, DE22 2AA" up front, inside the area but not in the postcode
-  // directory. Ben's card (nobody to offer) comes when the postcode lands, not only at quoting.
-  it('raises the directory-gap card once when an in-area postcode the directory does not place lands', async () => {
+  // Golden 121's branch: "Allestree, DE22 2AA" up front, inside the area. Under the approved plan
+  // for quotes to send themselves (December 2026) a job nobody can be offered raises no card.
+  it('raises no card as an in-area postcode lands', async () => {
     await withBusiness(t.db, areaBusiness, (scope) =>
       setServiceAreas(
         scope,
@@ -516,13 +592,10 @@ describe('the lead agent in the worker', () => {
       stored.file.parties[0]!,
       { now: now(), jobId },
     );
-    const placed = { latitude: TEST_CENTRE.latitude, longitude: TEST_CENTRE.longitude };
     const ctx: LeadToolContext = {
       leadCase: c,
       config: stateConfigMap().get('chat_scoping')!,
-      ports: leadAgentFor(t.db, areaBusiness, now, undefined, undefined, undefined, (postcode) =>
-        postcode.startsWith('NG1 ') ? placed : null,
-      ).ports(stored.file, c),
+      ports: leadAgentFor(t.db, areaBusiness, now).ports(stored.file, c),
       state: { reply: null, slots: [], quotePence: [], quoteLink: null },
       effects: [],
       now: now(),
@@ -539,25 +612,14 @@ describe('the lead agent in the worker', () => {
         ctx.config.tools,
         ctx,
       );
-    // Placed, or outside the area: no card.
-    await record('ng1 1aa');
-    expect(await cards()).toEqual([]);
-    await record('NG1 1AA');
-    await record('LE2 1AB');
-    expect(await cards()).toEqual([]);
     await record('DE22 2AA');
-    expect(await cards()).toEqual([{ kind: 'unassigned', reason: 'nobody_to_offer' }]);
-    // Once a job: the same postcode again, and the offer chain's card at quoting, are the same card.
-    await record('DE22 2AA');
-    await withBusiness(t.db, areaBusiness, (scope) =>
-      raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: systemActor('test') }),
-    );
-    expect(await cards()).toHaveLength(1);
+    expect(await cards()).toEqual([]);
   });
 
-  // The fix asked for on 30 Nov 2026: with nobody eligible the job has Ben's `nobody_to_offer` card,
-  // so the reply says the desk will come back to her and promises no price.
-  it('raises the card as a postcode lands on a job no handyman is eligible for, directory or not', async () => {
+  // The fix asked for on 30 Nov 2026: with nobody eligible the reply says the desk will come back to
+  // her and promises no price. The approved plan for quotes to send themselves (December 2026) raises
+  // no card for it.
+  it('covers a job only while a handyman is eligible for it, raising no card', async () => {
     const vet = (approved: boolean, at: Date) =>
       withBusiness(t.db, areaBusiness, (scope) =>
         vetHandyman(
@@ -615,6 +677,12 @@ describe('the lead agent in the worker', () => {
     try {
       await record();
       expect(await ports.coverage!()).toBe(false);
+      expect(
+        await t.admin('select reason from exceptions where business_id = $1 and public_key = $2', [
+          areaBusiness.businessId,
+          `unassigned:${jobId}`,
+        ]),
+      ).toEqual([]);
     } finally {
       await vet(true, now());
     }
@@ -667,6 +735,120 @@ describe('the lead agent in the worker', () => {
     expect((await runLeadTool('read_case_notes', {}, ctx.config.tools, ctx)).refused).toMatch(
       /identity is not proven/,
     );
+  });
+
+  // HAO-525 part 3: the customer sees "typing" while the desk writes, against their newest message.
+  describe('the typing indicator', () => {
+    const typingTo = (phone: string) => providers.messaging.typing.filter((shown) => shown.to === phone);
+
+    it('names the newest message of a burst, and stops showing while a person holds the thread', async () => {
+      const phone = mobile();
+      const client = scriptedLead([
+        'Thanks. Is it a mixer tap with one lever?',
+        'Can you get under the sink?',
+      ]);
+      await writesIn(phone, 'My kitchen tap drips.');
+      const newest = await writesIn(phone, 'It is NG9 2AB');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toEqual([{ to: phone, messageId: newest.sid }]);
+
+      const ben = partyActor(business.parties.operator);
+      await withBusiness(t.db, business, (scope) =>
+        takeThread(scope, {
+          conversationId: newest.conversationId,
+          by: ben,
+          idempotencyKey: `take-typing:${phone}`,
+        }),
+      );
+      await writesIn(phone, 'Single lever mixer');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toHaveLength(1);
+    });
+
+    it('shows nothing to a customer who has opted out', async () => {
+      const phone = mobile();
+      const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?']);
+      const first = await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toHaveLength(1);
+
+      const [identifier] = await t.admin<{ id: string }>(
+        `select id from party_identifiers where party_id = $1 and kind = 'phone_e164'`,
+        [first.partyId],
+      );
+      await withBusiness(t.db, business, (scope) =>
+        recordOptOut(scope, {
+          partyId: first.partyId,
+          identifierId: identifier!.id,
+          scope: 'all',
+          by: partyActor(first.partyId),
+        }),
+      );
+      await writesIn(phone, 'Single lever mixer');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toHaveLength(1);
+    });
+
+    it('shows nothing on a message the router reads as asking nothing', async () => {
+      const phone = mobile();
+      await writesIn(phone, 'I will send photos tonight');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(scriptedLead(['Thanks.'], undefined, 'promise_of_more')));
+      expect(typingTo(phone)).toEqual([]);
+    });
+
+    it('shows nothing while the ladder holds every reply for Ben', async () => {
+      const phone = mobile();
+      const key = autonomySettingKey('send_message', null);
+      const setLevel = (value: 'approve' | 'auto') =>
+        withBusiness(t.db, business, (scope) => writeSetting(scope, { key, value, by: systemActor('test') }));
+      await setLevel('approve');
+      try {
+        await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+        later(QUIET_MS);
+        await workDeskQueue(t.db, business, worker(scriptedLead(['Thanks.'])));
+      } finally {
+        await setLevel('auto');
+      }
+      expect(typingTo(phone)).toEqual([]);
+    });
+
+    it('reports a failed typing call and still sends the reply', async () => {
+      const phone = mobile();
+      const failed: string[] = [];
+      const showTyping = providers.messaging.showTyping;
+      providers.messaging.showTyping = async () => {
+        throw new Error('Twilio typing indicator answered HTTP 403');
+      };
+      try {
+        await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+        later(QUIET_MS);
+        await workDeskQueue(t.db, business, {
+          ...worker(scriptedLead(['Thanks. Is it a mixer tap with one lever?'])),
+          typingFailed: (line) => void failed.push(line),
+        });
+      } finally {
+        providers.messaging.showTyping = showTyping;
+      }
+      expect(failed).toEqual(['typing indicator failed: Twilio typing indicator answered HTTP 403']);
+      expect(wiresTo(phone).map((m) => m.body)).toEqual(['Thanks. Is it a mixer tap with one lever?']);
+    });
+
+    it('is off when the worker switches it off', async () => {
+      const phone = mobile();
+      await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, {
+        ...worker(scriptedLead(['Thanks. Is it a mixer tap with one lever?'])),
+        typingIndicator: false,
+      });
+      expect(wiresTo(phone)).toHaveLength(1);
+      expect(typingTo(phone)).toEqual([]);
+    });
   });
 
   it('is muted while a person holds the thread, and answers again once released', async () => {
@@ -991,6 +1173,44 @@ describe('a nudge falling due', () => {
     expect(await due(input)).toBe('sent');
     expect(wiresTo(phone)).toHaveLength(2);
   }, 120_000);
+  // A review of the follow-ups: the desk answers every day, so its reminders count and go at weekends too.
+  it('sends a working-hours nudge on a Saturday morning', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      router: readsEveryTurn,
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
+    });
+    // The tests after this one read the clock as they found it: a Saturday changes what a call offer says.
+    const was = clock;
+    onTestFinished(() => {
+      clock = was;
+    });
+    // Friday 23 October 2026, 4:52 PM in the UK.
+    clock = Date.parse('2026-10-23T15:52:00Z');
+    const deps = worker(client);
+    await writesIn(phone, 'My tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    const caseFileId = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    const from = stored!.file.turns.findLast((t) => t.direction === 'outbound')!;
+    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+    // Saturday, 8:52 AM in the UK.
+    clock = Date.parse('2026-10-24T07:52:00Z');
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: from.id,
+        nudge: 1,
+        workingHoursOnly: true,
+      }),
+    ).toBe('sent');
+    expect(wiresTo(phone)).toHaveLength(2);
+  }, 120_000);
   it('does not send when the customer replies while the nudge model is running', async () => {
     const phone = mobile();
     const client = new FakeModelClient({
@@ -1189,7 +1409,7 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
     expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
     const approved = await approveOrEditQuote(isolated.db, seeded, {
       versionId: seeded.quoteVersionId,
-      byPartyId: seeded.parties.contractor,
+      byPartyId: seeded.parties.operator,
     });
     expect(approved.status).toBe('approved');
     expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
@@ -1311,7 +1531,7 @@ it('reads the live refreshed quote and sends its spent refresh to Ben after expi
     const ports = leadAgentFor(isolated.db, seeded, () => visibleAt).ports(held.file, c);
     const approved = await approveOrEditQuote(isolated.db, seeded, {
       versionId: seeded.quoteVersionId,
-      byPartyId: seeded.parties.contractor,
+      byPartyId: seeded.parties.operator,
     });
     if (approved.status !== 'approved') throw new Error('quote was not approved');
     expect(
@@ -1460,11 +1680,13 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
   });
 });
 
-it('coverage is false only while the job waits for Ben to place it: picks sends the price otherwise', async () => {
-  // Nobody has the skill, so no handyman is eligible: Handy's own price still goes (customer picks).
+// The approved plan for quotes to send themselves (December 2026): a job nobody fits is promised no
+// price until somebody does.
+it('coverage is false while no handyman fits the job, and true once one does', async () => {
+  const skill = `coverage-${randomUUID()}`;
   const jobId = await addTestJob(t.db, business, {
     customerPartyId: business.parties.customer,
-    skills: [`coverage-${randomUUID()}`],
+    skills: [skill],
     location: TEST_CENTRE,
   });
   const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
@@ -1488,9 +1710,14 @@ it('coverage is false only while the job waits for Ben to place it: picks sends 
     humanHoldsThread: false,
   };
   const coverage = leadAgentFor(t.db, business, now).ports(stored.file, c).coverage!;
-  expect(await coverage()).toBe(true);
-  await withBusiness(t.db, business, (scope) =>
-    raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: systemActor('test') }),
-  );
   expect(await coverage()).toBe(false);
+  const handyman = await addTestHandyman(t.db, business, { skills: [skill], base: TEST_CENTRE, now: now() });
+  await withBusiness(t.db, business, (scope) =>
+    vetHandyman(
+      scope,
+      { partyId: handyman, approved: true, insuredUntil: '2027-10-01', by: systemActor('test') },
+      now(),
+    ),
+  );
+  expect(await coverage()).toBe(true);
 });

@@ -45,6 +45,19 @@ async function writeResponse(res: ServerResponse, response: Response): Promise<v
     headers[key] = value;
   });
   res.writeHead(response.status, headers);
+  // A stream has no end to wait for: each chunk goes out as it comes, and the reader stops when the
+  // browser goes away.
+  if (headers['content-type']?.startsWith('text/event-stream') && response.body) {
+    const reader = response.body.getReader();
+    res.on('close', () => void reader.cancel().catch(() => undefined));
+    for (;;) {
+      const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+      if (done) break;
+      res.write(value);
+    }
+    res.end();
+    return;
+  }
   res.end(Buffer.from(await response.arrayBuffer()));
 }
 

@@ -4,6 +4,7 @@
 # until a person takes the call, so turn 1 is the holding line; the call event is played as Ben's leg connecting and
 # ending, with its transcript; Ben's leg gets one attempt, so "Ben misses twice" became "Ben does not answer", where
 # the next free callback is booked and named; a time the customer asks for is booked and named on its day.
+# 5 Dec 2026: the captain unticked callbacks, so no time is booked and a call nobody took carries on in the chat.
 id: 129-call-request-in-hours
 title: Customer asks for a call, in working hours
 rulings: [250, 252, 270, 154, 255, captain-23oct, PRD-R6, PRD-R7]
@@ -34,13 +35,13 @@ branches:
   turns:
   - event: Ben does not answer the call-now leg
     expect:
-      sample: ["Sorry, we couldn't get to the phone just then. We've booked you in for a call at Friday 23 October, 11:00am. Reply here if another time suits better."]
-      checks: [one_reply, 'says_any:"booked you in for a call at"', 'says_any:"Reply here if another time suits better"', no_call_placed, 'no_phrase:"within the hour"']
+      sample: ["Sorry, we couldn't get to the phone just then. We can carry on here: tell us what needs doing, or send a few photos."]
+      checks: [one_reply, 'says_any:"carry on here"', 'no_phrase:"booked you in"', no_call_placed, 'no_phrase:"within the hour"']
 - name: now doesn't suit
   from_turn: 0
   turns:
   - customer: [Could you ring me at 3 instead?]
     media: []
     expect:
-      sample: ["OK, we'll ring you on Friday 23 October about 3pm."]
-      checks: ['says_any:"3"', 'max_bubbles:1', no_escalation]
+      sample: ["We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos."]
+      checks: ['says_any:"book times for calls"', 'max_bubbles:1', no_escalation, no_call_placed]

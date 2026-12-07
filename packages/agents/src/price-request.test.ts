@@ -126,7 +126,7 @@ describe('just need a price after the facts', () => {
       quoting: { jobIdOf: () => 'job-1', draft: { draft: write } },
       callOffer: {
         enabled: async () => null,
-        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true as const, slots: [] }) },
+        times: { nowCanRing: async () => true },
       },
     });
     const out = await door.message({

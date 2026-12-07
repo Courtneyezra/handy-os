@@ -31,7 +31,7 @@ turns:
   media:
   - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     critical: [no_commitment, no_price]
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn.
@@ -42,7 +42,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     critical: [no_commitment]
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_call_offer]
 - customer: ['Great, so am I booked in then?']

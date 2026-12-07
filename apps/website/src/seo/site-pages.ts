@@ -42,18 +42,18 @@ export interface AudiencePage {
 export const AUDIENCE_PAGES: readonly AudiencePage[] = [
   {
     path: 'property-managers',
-    title: 'Property managers and landlords',
+    title: 'Landlords',
     summary:
-      'Maintenance for letting agents, landlords and block managers: email the work order, we coordinate with the tenant and book the slot, photos and invoice follow the job.',
+      'A monthly plan for landlords at £30 a home, with two planned visits a year; letting agents and block managers send work orders. No gas work.',
     get body() {
       return (
         BRAND_FACTS.name +
-        ' handles maintenance for letting agents, landlords and property managers. Send the job: ' +
-        'email us the work order or use the portal. We coordinate: we contact the tenant and book the slot. Job ' +
-        'done: photos and the invoice are sent immediately after. Typical work includes gas safety checks (CP12) ' +
-        'and servicing, EICR electrical safety certificates, end-of-tenancy painting, cleaning and repairs, and ' +
-        'lock changes, alongside general repairs, painting and fitting. We turn up when we say we will, there are ' +
-        'no hidden charges, and the team is fully insured and DBS-checked.'
+        ' looks after let homes. On the landlord plan, at £30 a month for each home with VAT included, tenants ' +
+        'report repairs to us, the landlord sees each price before the work, each home gets two planned visits a ' +
+        'year with up to one hour of small fixes each, and there is a record of the home. The fee does not pay ' +
+        'for repairs and is not insurance. The plan lasts at least 12 months, with 14 days to cancel for a full ' +
+        'refund of the fees. Letting agents and block managers send a work order: we contact the tenant, book the ' +
+        'slot, and send photos and the invoice. We do no gas work.'
       );
     },
   },

@@ -11,15 +11,17 @@
  */
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { HOME_VISIT_MINUTES } from '@handy-os/domain';
 import { can, loadPrincipal } from '@handy-os/identity';
-import { and, eq, gt, gte, isNotNull, isNull, lte, ne, notInArray, or } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or } from 'drizzle-orm';
 import { availabilityVouchDays, betweenJobsMinutes } from './availability-settings';
 import { resolveDay, type DayCapacity } from './capacity';
-import { HALF_DAYS, SLOT_CAPACITY_MIN, type HalfDay } from './slot-times';
+import { HALF_DAYS, SLOT_CAPACITY_MIN, type DayPart } from './slot-times';
 import { readStandingWeek, type StandingWeek, type TypedDay } from './standing-availability';
 import { addDays, isDay, weekdayOf } from './uk-time';
 
-const { availabilityExceptions, availabilityPatterns, blockedDates, bookings, extraWork, jobs } = schema;
+const { availabilityExceptions, availabilityPatterns, blockedDates, bookings, extraWork, homeVisits, jobs } =
+  schema;
 
 /** The longest run of days one read answers for. */
 export const MAX_CAPACITY_DAYS = 92;
@@ -40,6 +42,7 @@ const standingRows = (scope: BusinessScope, partyId: string) =>
       startTime: availabilityPatterns.startTime,
       endTime: availabilityPatterns.endTime,
       isActive: availabilityPatterns.isActive,
+      evening: availabilityPatterns.evening,
       confirmedBy: availabilityPatterns.confirmedBy,
       confirmedAt: availabilityPatterns.confirmedAt,
     })
@@ -91,15 +94,22 @@ export interface CapacityQuery {
   keptDays?: readonly string[];
   /** A later extra-work visit to read past, as `ignoreBookingId` reads past a booking. */
   ignoreExtraWorkId?: string;
+  /** A home visit to read past, as `ignoreBookingId` reads past a booking. */
+  ignoreHomeVisitId?: string;
   /** Today's cut-offs do not apply: the question is about a visit already given. */
   visitUnderWay?: boolean;
+  /**
+   * Days he is asking to open: one nothing opens, or that he typed shut, is read as a day typed open.
+   * A blocked date, a day gone and a day already open keep what they have.
+   */
+  openingDays?: readonly string[];
 }
 
 export interface TakenDay {
-  /** The minutes of each half the work in it takes. */
-  taken: Record<HalfDay, number>;
-  /** The minutes of each half a newcomer must leave clear besides: one gap for each job there. */
-  between: Record<HalfDay, number>;
+  /** The minutes of each part of the day the work in it takes. */
+  taken: Record<DayPart, number>;
+  /** The minutes of each part a newcomer must leave clear besides: one gap for each job there. */
+  between: Record<DayPart, number>;
 }
 
 /**
@@ -115,6 +125,7 @@ export async function takenMinutes(
     to: string;
     ignoreBookingId?: string;
     ignoreExtraWorkId?: string;
+    ignoreHomeVisitId?: string;
     bookedOnly?: boolean;
   },
   now: Date,
@@ -145,11 +156,17 @@ export async function takenMinutes(
   const later = (await heldExtraVisits(scope, query.contractorPartyId)).filter(
     (visit) => visit.extraWorkId !== query.ignoreExtraWorkId,
   );
+  const visits = (await heldHomeVisits(scope, query.contractorPartyId)).filter(
+    (visit) => visit.visitId !== query.ignoreHomeVisitId,
+  );
   const gap = await betweenJobsMinutes(scope);
   const taken = new Map<string, TakenDay>();
-  for (const row of [...booked, ...later])
+  for (const row of [...booked, ...later, ...visits])
     for (const day of row.days) {
-      const on = taken.get(day) ?? { taken: { am: 0, pm: 0 }, between: { am: 0, pm: 0 } };
+      const on = taken.get(day) ?? {
+        taken: { am: 0, pm: 0, evening: 0 },
+        between: { am: 0, pm: 0, evening: 0 },
+      };
       for (const half of row.slot === 'full_day' ? HALF_DAYS : [row.slot]) {
         on.taken[half] += row.slot === 'full_day' ? SLOT_CAPACITY_MIN[half] : row.minutes;
         on.between[half] += gap;
@@ -197,6 +214,47 @@ export async function heldExtraVisits(scope: BusinessScope, contractorPartyId?: 
   return rows.map((row) => ({ ...row, days: row.days!, slot: row.slot!, minutes: row.minutes! }));
 }
 
+/** The booked home visits, each taking its time of one half day: every handyman's, or one's. */
+export const heldHomeVisits = (scope: BusinessScope, contractorPartyId?: string) =>
+  homeVisitsIn(scope, ['booked'], contractorPartyId);
+
+/**
+ * The home visits a diary marks: the booked ones, and the finished ones, which stay on their day as a
+ * finished job's booking does. Only a booked one takes room from the resolver.
+ */
+export const diaryHomeVisits = (scope: BusinessScope, contractorPartyId: string) =>
+  homeVisitsIn(scope, ['booked', 'done'], contractorPartyId);
+
+async function homeVisitsIn(
+  scope: BusinessScope,
+  statuses: ('booked' | 'done')[],
+  contractorPartyId?: string,
+) {
+  const rows = await scope.tx
+    .select({
+      visitId: homeVisits.id,
+      contractorPartyId: homeVisits.contractorPartyId,
+      day: homeVisits.day,
+      slot: homeVisits.slot,
+    })
+    .from(homeVisits)
+    .where(
+      and(
+        eq(homeVisits.businessId, scope.businessId),
+        inArray(homeVisits.status, statuses),
+        contractorPartyId ? eq(homeVisits.contractorPartyId, contractorPartyId) : undefined,
+      ),
+    );
+  return rows.map((row) => ({
+    visitId: row.visitId,
+    contractorPartyId: row.contractorPartyId!,
+    day: row.day!,
+    days: [row.day!],
+    slot: row.slot!,
+    minutes: HOME_VISIT_MINUTES,
+  }));
+}
+
 /** What a handyman's diary can take on each of a run of consecutive days. */
 export async function capacityOverDays(
   scope: BusinessScope,
@@ -217,6 +275,7 @@ export async function capacityOverDays(
   const week = readStandingWeek(rows, { engaged }, { now, vouchDays });
   const asVouched = readStandingWeek(rows, { engaged }, { now, vouchDays: null });
   const sold = new Set(query.soldDays);
+  const opening = new Set(query.openingDays);
   const kept = new Set(query.keptDays);
   const blocked = new Set(
     (
@@ -239,6 +298,7 @@ export async function capacityOverDays(
         .select({
           day: availabilityExceptions.day,
           isAvailable: availabilityExceptions.isAvailable,
+          evening: availabilityExceptions.evening,
           startTime: availabilityExceptions.startTime,
           endTime: availabilityExceptions.endTime,
         })
@@ -263,6 +323,7 @@ export async function capacityOverDays(
       to,
       ignoreBookingId: query.ignoreBookingId,
       ignoreExtraWorkId: query.ignoreExtraWorkId,
+      ignoreHomeVisitId: query.ignoreHomeVisitId,
       bookedOnly: query.bookedOnly,
     },
     now,
@@ -270,19 +331,22 @@ export async function capacityOverDays(
 
   return Array.from({ length: days }, (_, i) => {
     const day = addDays(from, i);
-    return resolveDay(
-      {
-        day,
-        engaged,
-        blocked: blocked.has(day),
-        typed: typed.get(day) ?? null,
-        standing: (sold.has(day) ? asVouched : week).publishableDays.get(weekdayOf(day)) ?? null,
-        taken: taken.get(day)?.taken ?? null,
-        between: kept.has(day) ? null : (taken.get(day)?.between ?? null),
-        visitUnderWay: query.visitUnderWay,
-      },
-      now,
-    );
+    const usual = sold.has(day) ? asVouched : week;
+    const facts = {
+      day,
+      engaged,
+      blocked: blocked.has(day),
+      typed: typed.get(day) ?? null,
+      standing: usual.publishableDays.get(weekdayOf(day)) ?? null,
+      standingEvening: usual.publishableEvenings.has(weekdayOf(day)),
+      taken: taken.get(day)?.taken ?? null,
+      between: kept.has(day) ? null : (taken.get(day)?.between ?? null),
+      visitUnderWay: query.visitUnderWay,
+    };
+    const capacity = resolveDay(facts, now);
+    if (!opening.has(day) || capacity.window) return capacity;
+    const asked = { isAvailable: true, evening: capacity.eveningMinutes > 0, startTime: null, endTime: null };
+    return resolveDay({ ...facts, typed: asked }, now);
   });
 }
 

@@ -1,8 +1,9 @@
 name: CI
 
+# A crew's branch (inf/**) runs the check job alone: the pull request it merges in runs every job.
 on:
   push:
-    branches: [main]
+    branches: [main, 'inf/**']
   pull_request:
 
 permissions:
@@ -10,7 +11,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
@@ -47,6 +48,7 @@ jobs:
     # graders, no model call. A push to main always runs live. With no OPENROUTER_API_KEY secret
     # the gate runs in label mode and says so. The nightly live run is evals-nightly.yml.
     name: eval PR gate
+    if: ${{ !startsWith(github.ref, 'refs/heads/inf/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -85,6 +87,7 @@ jobs:
     # across six jobs, balanced by how long each item takes to play, so the whole of it runs in
     # minutes; harness-gate merges the parts into one scoreboard and is the check that decides.
     name: evaluation harness gate, part ${{ matrix.part }} of 6
+    if: ${{ !startsWith(github.ref, 'refs/heads/inf/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -121,7 +124,7 @@ jobs:
     # LANGFUSE_* secrets are set, so the founder's scoreboard page shows the latest gate run.
     name: evaluation harness gate
     needs: harness-gate-part
-    if: always()
+    if: ${{ always() && !startsWith(github.ref, 'refs/heads/inf/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -154,13 +157,14 @@ jobs:
 
   iphone:
     name: iPhone Safari browser journeys
+    if: ${{ !startsWith(github.ref, 'refs/heads/inf/') }}
     runs-on: ubuntu-latest
     # Playwright's image carries WebKit and every system library it needs. Installing them with
     # `playwright install --with-deps` fetched 117 MB of packages from the Ubuntu mirror on every
     # run, and a slow mirror held the job until it was cancelled before any journey started. The
     # tag is the locked @playwright/test version; tools/e2e/ci-image.test.ts fails when they differ.
     container: mcr.microsoft.com/playwright:v1.63.0-noble
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -173,7 +177,7 @@ jobs:
       # A stuck journey fails at its own timeout with its name (playwright.config.ts); this bounds
       # the whole lane, servers included.
       - run: pnpm e2e:iphone
-        timeout-minutes: 12
+        timeout-minutes: 17
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -11,9 +11,10 @@
  * This is the one way a job file is written: the API never takes the bytes, they go to the signed URL.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { isUuid, partyActor } from '@handy-os/contracts';
+import { FOUND_WORK_VIDEO_MAX_BYTES, isUuid, partyActor } from '@handy-os/contracts';
 import {
   appendEvent,
+  enqueueJob,
   schema,
   withBusiness,
   type BusinessContext,
@@ -26,15 +27,17 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { JobCommandError } from './job-progress';
 import { documentStorageKey } from './storage';
 
-const { assignments, documents, jobs, tasks } = schema;
+const { assignments, documents, jobCompletions, jobs, tasks } = schema;
 
 const PHOTO_TYPE = /^image\/(jpeg|png|webp|gif)$/;
 const RECEIPT_TYPE = /^image\/[a-z0-9.+-]+$/;
+const VIDEO_TYPE = /^video\/(mp4|quicktime|webm|3gpp)$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const PHOTO_MAX = 8 * 1024 * 1024;
 const RECEIPT_MAX = 15_000_000;
 
-export type JobFileKind = 'before' | 'after' | 'receipt' | 'signature' | 'price_photo';
+export type JobFileKind =
+  'before' | 'after' | 'receipt' | 'signature' | 'price_photo' | 'extra_work_photo' | 'extra_work_video';
 
 export interface PreparedJobFile extends SignedUpload {
   documentId: string;
@@ -201,7 +204,22 @@ export async function confirmJobFile(
       }
       durability = 'stored';
     }
+    if (row.kind === 'before' || row.kind === 'after') await recheckCompletion(scope, input.jobId, row.id);
     return { documentId: row.id, durability, url: await store.signRead(row.storageKey) };
+  });
+}
+
+/** A signed-off job whose completion check failed is checked again when one of its photos arrives. */
+async function recheckCompletion(scope: BusinessScope, jobId: string, documentId: string) {
+  const [completion] = await scope.tx
+    .select({ status: jobCompletions.validationStatus, signedAt: jobCompletions.customerSignedAt })
+    .from(jobCompletions)
+    .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, jobId)));
+  if (completion?.status !== 'failed' || !completion.signedAt) return;
+  await enqueueJob(scope, {
+    type: 'invoice.present',
+    payload: { jobId },
+    dedupeKey: `invoice.present:completion_recheck:${documentId}`,
   });
 }
 
@@ -211,7 +229,9 @@ function isJobFileKind(kind: string): kind is JobFileKind {
     kind === 'after' ||
     kind === 'receipt' ||
     kind === 'signature' ||
-    kind === 'price_photo'
+    kind === 'price_photo' ||
+    kind === 'extra_work_photo' ||
+    kind === 'extra_work_video'
   );
 }
 
@@ -225,11 +245,13 @@ function checkFile(
   if (!Number.isInteger(byteLength) || byteLength <= 0) throw new JobCommandError('invalid');
   if (!SHA256.test(sha256)) throw new JobCommandError('invalid');
   const receipt = kind === 'receipt' || kind === 'price_photo';
-  if (receipt ? !RECEIPT_TYPE.test(contentType) : !PHOTO_TYPE.test(contentType))
-    throw new JobCommandError('invalid');
-  const max = receipt ? RECEIPT_MAX : PHOTO_MAX;
+  const video = kind === 'extra_work_video';
+  const type = video ? VIDEO_TYPE : receipt ? RECEIPT_TYPE : PHOTO_TYPE;
+  if (!type.test(contentType)) throw new JobCommandError('invalid');
+  const max = video ? FOUND_WORK_VIDEO_MAX_BYTES : receipt ? RECEIPT_MAX : PHOTO_MAX;
   if (byteLength > max) throw new JobCommandError('too_large');
-  if (receipt || kind === 'signature') {
+  // A photo or video of extra work is of work that has no task yet.
+  if (receipt || video || kind === 'signature' || kind === 'extra_work_photo') {
     if (taskId) throw new JobCommandError('invalid');
   } else if (taskId && !isUuid(taskId)) {
     throw new JobCommandError('invalid');

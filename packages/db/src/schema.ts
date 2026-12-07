@@ -34,6 +34,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import {
   type CustomerTimeframe,
+  type TenantDay,
   type HandymanSceneSlot,
   type ImageVariants,
   ACTOR_PATTERN,
@@ -75,9 +76,11 @@ import {
   INSTANT_JUDGED_REASONS,
   ESTIMATE_CONFIDENCES,
   EXTRA_WORK_STATUSES,
+  FOUND_WORK_BEN_REASONS,
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
   JOB_CATEGORIES,
+  GAP_OFFER_STATUSES,
   JOB_CLAIM_STATUSES,
   PICKS_ALERT_KINDS,
   JOB_COMPLEXITIES,
@@ -87,6 +90,12 @@ import {
   LEAD_STATES,
   LEDGER_ACCOUNTS,
   LEDGER_ENTRY_KINDS,
+  HOME_CHECK_KINDS,
+  HOME_PAPER_KINDS,
+  HOME_CHECK_STATES,
+  HOME_VISIT_SLOTS,
+  HOME_VISIT_STATUSES,
+  LANDLORD_KINDS,
   LOGIN_PROVIDERS,
   MASKED_SESSION_CLOSE_REASONS,
   MASKED_SESSION_STATES,
@@ -138,6 +147,9 @@ import {
   type PricedLine,
   type WelcomeGiftGrant,
   type SendLine,
+  LANDLORD_CHARGE_STATUSES,
+  LANDLORD_PLAN_END_REASONS,
+  LANDLORD_PLAN_STATUSES,
 } from '@handy-os/contracts';
 
 // ---------------------------------------------------------------- column and constraint helpers
@@ -437,6 +449,228 @@ export const properties = pgTable(
   ],
 );
 
+// ---------------------------------------------------------------- landlords and their tenants
+
+/**
+ * A landlord or property manager Ben keeps. Their homes are the properties that name them: as
+ * manager, or as owner where nobody manages it for them.
+ */
+export const landlords = pgTable(
+  'landlords',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    kind: text('kind', { enum: LANDLORD_KINDS }).notNull(),
+    /** The sha256 of the live link to their own form, hex. Never the token itself. */
+    linkTokenHash: text('link_token_hash'),
+    linkExpiresAt: at('link_expires_at'),
+    addedBy: text('added_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('landlords_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('landlords_party_key').on(t.businessId, t.partyId),
+    unique('landlords_link_token_key').on(t.businessId, t.linkTokenHash),
+    oneOf('landlords_kind_check', t.kind, LANDLORD_KINDS),
+    isActor('landlords_added_by_check', t.addedBy),
+    check('landlords_link_check', sql`(${t.linkTokenHash} is null) = (${t.linkExpiresAt} is null)`),
+  ],
+);
+
+export const landlordNotes = pgTable(
+  'landlord_notes',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    body: text('body').notNull(),
+    /** Whether Ben spoke to them: what "who to ring next" counts from. */
+    spoke: boolean('spoke').notNull(),
+    notedBy: text('noted_by').notNull(),
+    notedAt: at('noted_at').notNull().defaultNow(),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('landlord_notes_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    isActor('landlord_notes_noted_by_check', t.notedBy),
+  ],
+);
+
+/** One person living in one of a landlord's homes. Moving out ends the row; it is never removed. */
+export const tenancies = pgTable(
+  'tenancies',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    tenantPartyId: uuid('tenant_party_id').notNull(),
+    /**
+     * The name they were added under. A number somebody already holds keeps that person's own name,
+     * so this is what the landlord and Ben see for this home.
+     */
+    givenName: text('given_name').notNull(),
+    startedAt: at('started_at').notNull().defaultNow(),
+    addedBy: text('added_by').notNull(),
+    endedAt: at('ended_at'),
+    endedBy: text('ended_by'),
+    welcomedAt: at('welcomed_at'),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('tenancies_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('tenancies_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within('tenancies_tenant_fk', [t.businessId, t.tenantPartyId], [parties.businessId, parties.id]),
+    uniqueIndex('tenancies_live_key')
+      .on(t.businessId, t.propertyId, t.tenantPartyId)
+      .where(sql`${t.endedAt} is null`),
+    index('tenancies_tenant_idx').on(t.businessId, t.tenantPartyId),
+    isActor('tenancies_added_by_check', t.addedBy),
+    isActor('tenancies_ended_by_check', t.endedBy),
+    check('tenancies_ended_check', sql`(${t.endedAt} is null) = (${t.endedBy} is null)`),
+  ],
+);
+
+/**
+ * One of the two visits a year a landlord's home gets. It is not a job: nothing is quoted or paid
+ * for it. While `booked` it takes its half day in the handyman's diary through the one resolver.
+ */
+export const homeVisits = pgTable(
+  'home_visits',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    status: text('status', { enum: HOME_VISIT_STATUSES }).notNull(),
+    /** The day it is wanted by: the day the home joined, or six months after the visit before. */
+    dueOn: date('due_on').notNull(),
+    day: date('day'),
+    slot: text('slot', { enum: HOME_VISIT_SLOTS }),
+    contractorPartyId: uuid('contractor_party_id'),
+    bookedBy: text('booked_by'),
+    bookedAt: at('booked_at'),
+    /** Counts the days it has been given, so each one is told of once. Zero: never booked. */
+    bookingNo: integer('booking_no').notNull().default(0),
+    /** The tenancies sent written notice of the day it is booked on now, and when each left. */
+    notices: jsonb('notices').$type<{ tenancyId: string; sentAt: string }[]>().notNull().default([]),
+    landlordToldAt: at('landlord_told_at'),
+    startedAt: at('started_at'),
+    finishedAt: at('finished_at'),
+    finishedBy: uuid('finished_by'),
+    /** What finishing it earns the handyman, before any deduction, as it stood when he finished. */
+    payPence: integer('pay_pence'),
+    /** The sha256 of the live link to its report, hex. Never the token itself. */
+    reportTokenHash: text('report_token_hash'),
+    reportExpiresAt: at('report_expires_at'),
+    reportSentAt: at('report_sent_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_visits_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('home_visits_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within(
+      'home_visits_contractor_fk',
+      [t.businessId, t.contractorPartyId],
+      [parties.businessId, parties.id],
+    ),
+    within('home_visits_finished_by_fk', [t.businessId, t.finishedBy], [parties.businessId, parties.id]),
+    uniqueIndex('home_visits_open_key')
+      .on(t.businessId, t.propertyId)
+      .where(sql`${t.status} <> 'done'`),
+    unique('home_visits_report_token_key').on(t.businessId, t.reportTokenHash),
+    index('home_visits_diary_idx').on(t.businessId, t.contractorPartyId, t.day),
+    oneOf('home_visits_status_check', t.status, HOME_VISIT_STATUSES),
+    oneOf('home_visits_slot_check', t.slot, HOME_VISIT_SLOTS),
+    isActor('home_visits_booked_by_check', t.bookedBy),
+    check(
+      'home_visits_booking_check',
+      sql`(${t.status} = 'planned') = (${t.day} is null) and (${t.day} is null) = (${t.slot} is null) and (${t.day} is null) = (${t.contractorPartyId} is null) and (${t.day} is null) = (${t.bookedBy} is null) and (${t.day} is null) = (${t.bookedAt} is null) and (${t.day} is null or ${t.bookingNo} > 0)`,
+    ),
+    check(
+      'home_visits_finished_check',
+      sql`(${t.status} = 'done') = (${t.finishedAt} is not null) and (${t.finishedAt} is null) = (${t.finishedBy} is null) and (${t.finishedAt} is null or ${t.startedAt} is not null)`,
+    ),
+    check(
+      'home_visits_pay_check',
+      sql`${t.payPence} is null or (${t.status} = 'done' and ${t.payPence} > 0)`,
+    ),
+    check('home_visits_report_check', sql`(${t.reportTokenHash} is null) = (${t.reportExpiresAt} is null)`),
+  ],
+);
+
+/** One line of a visit's checklist: a room, an alarm or damp, and what the handyman found and did. */
+export const homeVisitChecks = pgTable(
+  'home_visit_checks',
+  {
+    id: id(),
+    businessId: businessId(),
+    visitId: uuid('visit_id').notNull(),
+    position: integer('position').notNull(),
+    kind: text('kind', { enum: HOME_CHECK_KINDS }).notNull(),
+    name: text('name').notNull(),
+    state: text('state', { enum: HOME_CHECK_STATES }),
+    note: text('note').notNull().default(''),
+    photoId: uuid('photo_id'),
+    beforeId: uuid('before_id'),
+    afterId: uuid('after_id'),
+    fixMinutes: integer('fix_minutes').notNull().default(0),
+    /** The repair opened from it, for something that needs more than the visit includes. */
+    repairJobId: uuid('repair_job_id'),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_visit_checks_visit_fk', [t.businessId, t.visitId], [homeVisits.businessId, homeVisits.id]),
+    within('home_visit_checks_photo_fk', [t.businessId, t.photoId], [documents.businessId, documents.id]),
+    within('home_visit_checks_before_fk', [t.businessId, t.beforeId], [documents.businessId, documents.id]),
+    within('home_visit_checks_after_fk', [t.businessId, t.afterId], [documents.businessId, documents.id]),
+    within('home_visit_checks_repair_fk', [t.businessId, t.repairJobId], [jobs.businessId, jobs.id]),
+    unique('home_visit_checks_position_key').on(t.businessId, t.visitId, t.position),
+    oneOf('home_visit_checks_kind_check', t.kind, HOME_CHECK_KINDS),
+    oneOf('home_visit_checks_state_check', t.state, HOME_CHECK_STATES),
+    check(
+      'home_visit_checks_minutes_check',
+      sql`${t.fixMinutes} >= 0 and (${t.fixMinutes} = 0 or ${t.state} = 'fixed')`,
+    ),
+  ],
+);
+
+/**
+ * A safety or energy paper Handy keeps for a let home. Adding a newer one of a kind supersedes the
+ * one before it, which stays: papers are kept records.
+ */
+export const homePapers = pgTable(
+  'home_papers',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    kind: text('kind', { enum: HOME_PAPER_KINDS }).notNull(),
+    /** When it runs out. */
+    dueOn: date('due_on').notNull(),
+    documentId: uuid('document_id').notNull(),
+    addedBy: text('added_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_papers_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('home_papers_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within('home_papers_document_fk', [t.businessId, t.documentId], [documents.businessId, documents.id]),
+    unique('home_papers_filed_key').on(t.businessId, t.propertyId, t.kind, t.documentId, t.dueOn),
+    index('home_papers_home_idx').on(t.businessId, t.propertyId),
+    oneOf('home_papers_kind_check', t.kind, HOME_PAPER_KINDS),
+    isActor('home_papers_added_by_check', t.addedBy),
+  ],
+);
+
 export const objectives = pgTable(
   'objectives',
   {
@@ -477,6 +711,13 @@ export const jobs = pgTable(
     scope: jsonb('scope').notNull().default({}),
     scopeVersion: integer('scope_version').notNull().default(1),
     customerTimeframe: jsonb('customer_timeframe').$type<CustomerTimeframe>(),
+    /**
+     * Set on a tenant's repair once it is the landlord's to pay for: the tenant, whom Handy talks to
+     * about the visit, while `customerPartyId` is the landlord (contracts' `tenant-repair.ts`).
+     */
+    tenantPartyId: uuid('tenant_party_id'),
+    /** When the tenant said they are in: the only days such a repair is offered. */
+    tenantDays: jsonb('tenant_days').$type<TenantDay[]>(),
     stage: text('stage', { enum: JOB_STAGES }).notNull().default('enquiry'),
     /** The handyman's last tap: on my way, arrived, complete. Null until he sets off. */
     progressStep: text('progress_step', { enum: PROGRESS_STEPS }),
@@ -496,6 +737,8 @@ export const jobs = pgTable(
     within('jobs_objective_fk', [t.businessId, t.objectiveId], [objectives.businessId, objectives.id]),
     within('jobs_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
     within('jobs_customer_party_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
+    within('jobs_tenant_party_fk', [t.businessId, t.tenantPartyId], [parties.businessId, parties.id]),
+    index('jobs_tenant_idx').on(t.businessId, t.tenantPartyId),
     index('jobs_property_idx').on(t.businessId, t.propertyId),
     index('jobs_customer_idx').on(t.businessId, t.customerPartyId),
     oneOf('jobs_stage_check', t.stage, JOB_STAGES),
@@ -791,6 +1034,8 @@ export const availabilityPatterns = pgTable(
     startTime: text('start_time').notNull(),
     endTime: text('end_time').notNull(),
     isActive: boolean('is_active').notNull(),
+    /** The weekday's evening, switched on apart from its daytime (`is_active`): either, or both. */
+    evening: boolean('evening').notNull().default(false),
     /** Null only on a row nobody has vouched for (an import): it is not offered until someone does. */
     confirmedBy: text('confirmed_by'),
     confirmedAt: at('confirmed_at'),
@@ -813,8 +1058,8 @@ export const availabilityPatterns = pgTable(
 );
 
 /**
- * One day a handyman typed in by hand: a holiday (`is_available` false) or a one-off day he can
- * work. It always wins over the standing week, including when it says no.
+ * One day a handyman typed in by hand: a day off, a one-off day he can work, or its evening alone.
+ * It always wins over the standing week, including when it says no.
  */
 export const availabilityExceptions = pgTable(
   'availability_exceptions',
@@ -825,7 +1070,9 @@ export const availabilityExceptions = pgTable(
     /** The calendar day in the business's time zone. */
     day: date('day').notNull(),
     isAvailable: boolean('is_available').notNull(),
-    /** The hours he can work that day; null when the day is a no. */
+    /** That date's evening, apart from its daytime (`is_available`). */
+    evening: boolean('evening').notNull().default(false),
+    /** The hours he can work that day; null when the daytime is a no. */
     startTime: text('start_time'),
     endTime: text('end_time'),
     setBy: text('set_by').notNull(),
@@ -925,6 +1172,8 @@ export const turns = pgTable(
     /** An email's subject line. */
     subject: text('subject'),
     body: text('body').notNull(),
+    /** A call turn's one or two sentence summary of `body`. Cleared with it. */
+    callSummary: text('call_summary'),
     recoveryDiagnostic: text('recovery_diagnostic'),
     /**
      * The questions the case router read in an inbound burst, in the customer's words, kept on the
@@ -1699,20 +1948,21 @@ export const quoteVersions = pgTable(
     check('quote_versions_number_check', sql`${t.versionNo} >= 1`),
     check('quote_versions_approved_check', sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
     check('quote_versions_declined_check', sql`(${t.declinedAt} is null) = (${t.declinedBy} is null)`),
-    // Only the SKU auto-send actor and customer picks' system approval may bypass a person, each
-    // with its recorded authorization.
+    // Only the SKU auto-send actor, customer picks' system approval and the system's approval of extra
+    // work may bypass a person, each with its recorded authorization.
     check(
       'quote_versions_approver_check',
-      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true') or (${t.approvedBy} = 'agent:picks' and coalesce(${t.pricing}->>'picksSend', 'false') = 'true')`,
+      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true') or (${t.approvedBy} = 'agent:picks' and coalesce(${t.pricing}->>'picksSend', 'false') = 'true') or (${t.approvedBy} = 'agent:extra-work' and coalesce(${t.pricing}->>'extraWork', 'false') = 'true')`,
     ),
     check(
       'quote_versions_status_approver_check',
       sql`(${t.status} <> 'approved' or ${t.approvedBy} is not null) and (${t.status} <> 'declined' or ${t.declinedBy} is not null) and (${t.status} not in ('draft', 'held', 'revision') or ${t.approvedBy} is null)`,
     ),
-    // A held quote records either a time-envelope breach or a failed final contribution check.
+    // A held quote records a time-envelope breach or a failed final contribution check, or is Handy's
+    // price for extra work a handyman described, which waits for his send or the operator.
     check(
       'quote_versions_held_check',
-      sql`${t.status} <> 'held' or (${t.envelopeCheck} = 'outside' and jsonb_array_length(${t.envelopeBreaches}) > 0) or coalesce((${t.pricing}->'economics' is not null and ${t.pricing}->'marginCheckPassed' = 'false'::jsonb), false)`,
+      sql`${t.status} <> 'held' or (${t.envelopeCheck} = 'outside' and jsonb_array_length(${t.envelopeBreaches}) > 0) or coalesce((${t.pricing}->'economics' is not null and ${t.pricing}->'marginCheckPassed' = 'false'::jsonb), false) or coalesce(${t.pricing}->>'foundWork' = 'true', false)`,
     ),
     // An offer has somebody behind it: the handyman inside his time steps, or the operator outside them.
     check('quote_versions_offered_check', sql`${t.status} <> 'offered' or ${t.approvedBy} is not null`),
@@ -2176,9 +2426,11 @@ export const jobCompletions = pgTable(
 );
 
 /**
- * Extra work the handyman found on site. The price is a quote version (`offered` while it waits for
- * the customer, `held` when it is outside his time steps). Accepting it is what replaces the quote
- * that stands, and only then is the task created.
+ * Extra work the handyman found on site, or agreed work he found must change or come off. He films
+ * it, and it has no quote version until it is priced. The price is a quote version (`held` while it waits for him to send it or for the operator,
+ * `offered` while it waits for the customer). Accepting it is what replaces the quote that stands, and
+ * only then are its tasks created and those of work taken off cancelled. Extra materials raised from
+ * a receipt carry no description.
  */
 export const extraWork = pgTable(
   'extra_work',
@@ -2186,12 +2438,42 @@ export const extraWork = pgTable(
     id: id(),
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
-    quoteVersionId: uuid('quote_version_id').notNull(),
+    quoteVersionId: uuid('quote_version_id'),
     status: text('status', { enum: EXTRA_WORK_STATUSES }).notNull(),
-    /** The line key of the extra on that quote version. */
-    lineKey: text('line_key').notNull(),
-    /** The minutes the handyman stepped for the extra. */
-    minutes: integer('minutes').notNull(),
+    /** The line key of the find's first new line on that quote version, else of the first it takes off. */
+    lineKey: text('line_key'),
+    /** The minutes the extra's own lines were priced at; 0 before it is priced. */
+    minutes: integer('minutes').notNull().default(0),
+    /** What the handyman typed about it; empty when he sent only his video. */
+    description: text('description'),
+    /** The document of his video of it. */
+    videoId: uuid('video_id'),
+    /** What Handy heard said and saw on that video: the record of what was priced from. */
+    videoWords: text('video_words'),
+    /** What Handy asked him about the work, and what he answered. */
+    questions: jsonb('questions')
+      .$type<{ question: string; answer: string | null }[]>()
+      .notNull()
+      .default([]),
+    /** The priced lines that redo agreed ones: new line key to the key it replaces. */
+    replacedLines: jsonb('replaced_lines').$type<Record<string, string>>().notNull().default({}),
+    /** The documents of the photos he sent with it. */
+    photoIds: jsonb('photo_ids').$type<string[]>().notNull().default([]),
+    /**
+     * What the customer was shown when they answered, kept for their record: the version it changed
+     * has been replaced by then, so it cannot be worked out again. Null until they answer.
+     */
+    answer: jsonb('answer').$type<{
+      at: string;
+      title: string;
+      pricePence: number;
+      changes: { change: 'added' | 'changed' | 'removed'; title: string; was?: string; pricePence: number }[];
+    }>(),
+    foundBy: uuid('found_by'),
+    /** How many times he has said Handy's reading was not right. */
+    corrections: integer('corrections').notNull().default(0),
+    /** Why the operator was asked to price it. Null while he has not been. */
+    benReason: text('ben_reason', { enum: FOUND_WORK_BEN_REASONS }),
     /** The booking's minutes when this was proposed. */
     bookedMinutes: integer('booked_minutes').notNull(),
     taskId: uuid('task_id'),
@@ -2221,15 +2503,27 @@ export const extraWork = pgTable(
     ),
     within('extra_work_task_fk', [t.businessId, t.taskId], [tasks.businessId, tasks.id]),
     within('extra_work_accepted_by_fk', [t.businessId, t.acceptedBy], [parties.businessId, parties.id]),
+    within('extra_work_found_by_fk', [t.businessId, t.foundBy], [parties.businessId, parties.id]),
     uniqueIndex('extra_work_open_key')
       .on(t.businessId, t.jobId)
-      .where(sql`${t.status} in ('proposed', 'held')`),
+      .where(sql`${t.status} in ('pricing', 'asking', 'checking', 'proposed', 'held')`),
     oneOf('extra_work_status_check', t.status, EXTRA_WORK_STATUSES),
+    oneOf('extra_work_ben_reason_check', t.benReason, FOUND_WORK_BEN_REASONS),
+    // Only work somebody described may be without a price, and only before it reaches the customer.
+    check(
+      'extra_work_priced_check',
+      sql`(${t.quoteVersionId} is null) = (${t.lineKey} is null) and (${t.quoteVersionId} is not null or (${t.description} is not null and ${t.status} in ('pricing', 'asking', 'held', 'declined', 'withdrawn')))`,
+    ),
+    check(
+      'extra_work_found_check',
+      sql`(${t.description} is null) = (${t.foundBy} is null) and (${t.description} is not null or ${t.status} not in ('pricing', 'asking', 'checking')) and (${t.description} is not null or ${t.videoId} is null) and ${t.corrections} between 0 and 1`,
+    ),
     // No minutes at all only on extra work that is materials alone: a receipt above what the quote allowed.
     check('extra_work_minutes_check', sql`${t.minutes} >= 0 and ${t.bookedMinutes} > 0`),
     check(
       'extra_work_accepted_check',
-      sql`(${t.status} = 'accepted') = (${t.acceptedBy} is not null and ${t.taskId} is not null)`,
+      // Work that only comes off makes no task.
+      sql`(${t.status} = 'accepted') = (${t.acceptedBy} is not null) and (${t.taskId} is null or ${t.status} = 'accepted')`,
     ),
   ],
 );
@@ -2744,6 +3038,144 @@ export const ledgerPostings = pgTable(
   ],
 );
 
+/**
+ * A landlord's monthly plan (contracts' `landlord-plan.ts`). A landlord has one that has not ended.
+ * The card is held by the payment provider: only its references, brand and last four digits are here.
+ */
+export const landlordPlans = pgTable(
+  'landlord_plans',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    status: text('status', { enum: LANDLORD_PLAN_STATUSES }).notNull().default('joining'),
+    agreementVersion: integer('agreement_version').notNull(),
+    agreedAt: at('agreed_at').notNull(),
+    agreedBy: text('agreed_by').notNull(),
+    /** The UK day the first payment arrived, which every later period is counted from. */
+    joinedOn: date('joined_on'),
+    cardCustomer: text('card_customer'),
+    cardMethod: text('card_method'),
+    cardBrand: text('card_brand'),
+    cardLast4: text('card_last4'),
+    /** The provider's card page waiting to be completed, if one is. */
+    cardPage: text('card_page'),
+    cardPageExpiresAt: at('card_page_expires_at'),
+    spendingLimitPence: integer('spending_limit_pence').notNull(),
+    emergencyLimitPence: integer('emergency_limit_pence').notNull(),
+    /** The first day the plan no longer covers: set when the landlord asks to leave. */
+    endsOn: date('ends_on'),
+    endReason: text('end_reason', { enum: LANDLORD_PLAN_END_REASONS }),
+    endedAt: at('ended_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('landlord_plans_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    uniqueIndex('landlord_plans_live_key')
+      .on(t.businessId, t.landlordId)
+      .where(sql`${t.status} <> 'ended'`),
+    index('landlord_plans_landlord_idx').on(t.businessId, t.landlordId),
+    oneOf('landlord_plans_status_check', t.status, LANDLORD_PLAN_STATUSES),
+    oneOf('landlord_plans_end_reason_check', t.endReason, LANDLORD_PLAN_END_REASONS),
+    isActor('landlord_plans_agreed_by_check', t.agreedBy),
+    check(
+      'landlord_plans_state_check',
+      sql`(${t.status} <> 'active' or ${t.joinedOn} is not null) and (${t.status} <> 'joining' or ${t.joinedOn} is null) and (${t.status} = 'ended') = (${t.endedAt} is not null) and (${t.endedAt} is null) = (${t.endReason} is null)`,
+    ),
+    check('landlord_plans_limits_check', sql`${t.spendingLimitPence} >= 0 and ${t.emergencyLimitPence} >= 0`),
+  ],
+);
+
+/** One home on a plan. Taking it off ends the row; putting it back is a new one. */
+export const landlordPlanHomes = pgTable(
+  'landlord_plan_homes',
+  {
+    id: id(),
+    businessId: businessId(),
+    planId: uuid('plan_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    addedAt: at('added_at').notNull(),
+    removedAt: at('removed_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'landlord_plan_homes_plan_fk',
+      [t.businessId, t.planId],
+      [landlordPlans.businessId, landlordPlans.id],
+    ),
+    within(
+      'landlord_plan_homes_property_fk',
+      [t.businessId, t.propertyId],
+      [properties.businessId, properties.id],
+    ),
+    uniqueIndex('landlord_plan_homes_live_key')
+      .on(t.businessId, t.planId, t.propertyId)
+      .where(sql`${t.removedAt} is null`),
+  ],
+);
+
+/**
+ * One month of a plan and the homes it charges for. A plan has one row for a month, which is what
+ * keeps a home from being charged for it twice.
+ */
+export const landlordCharges = pgTable(
+  'landlord_charges',
+  {
+    id: id(),
+    businessId: businessId(),
+    planId: uuid('plan_id').notNull(),
+    /** Months after joining: 0 is the one paid on joining. */
+    periodNumber: integer('period_number').notNull(),
+    periodStart: date('period_start').notNull(),
+    pence: pence('pence'),
+    homes: uuid('homes').array().notNull(),
+    status: text('status', { enum: LANDLORD_CHARGE_STATUSES }).notNull().default('due'),
+    /** Tries of the saved card that were declined. */
+    declines: integer('declines').notNull().default(0),
+    firstDeclinedOn: date('first_declined_on'),
+    /** The day the saved card is next tried, while the charge is due. */
+    tryOn: date('try_on'),
+    /** Set while a try is at the provider: a second worker leaves it alone, a crashed one is retaken. */
+    tryingSince: at('trying_since'),
+    provider: text('provider'),
+    providerReference: text('provider_reference'),
+    paidAt: at('paid_at'),
+    ledgerEntryId: uuid('ledger_entry_id'),
+    refundReference: text('refund_reference'),
+    refundedAt: at('refunded_at'),
+    refundEntryId: uuid('refund_entry_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'landlord_charges_plan_fk',
+      [t.businessId, t.planId],
+      [landlordPlans.businessId, landlordPlans.id],
+    ),
+    within(
+      'landlord_charges_entry_fk',
+      [t.businessId, t.ledgerEntryId],
+      [ledgerEntries.businessId, ledgerEntries.id],
+    ),
+    within(
+      'landlord_charges_refund_entry_fk',
+      [t.businessId, t.refundEntryId],
+      [ledgerEntries.businessId, ledgerEntries.id],
+    ),
+    unique('landlord_charges_period_key').on(t.businessId, t.planId, t.periodNumber),
+    unique('landlord_charges_payment_key').on(t.businessId, t.provider, t.providerReference),
+    oneOf('landlord_charges_status_check', t.status, LANDLORD_CHARGE_STATUSES),
+    check('landlord_charges_pence_check', sql`${t.pence} > 0`),
+    check(
+      'landlord_charges_paid_check',
+      sql`(${t.status} in ('paid', 'refunded')) = (${t.paidAt} is not null) and (${t.paidAt} is null) = (${t.ledgerEntryId} is null) and (${t.paidAt} is null) = (${t.providerReference} is null) and (${t.status} = 'refunded') = (${t.refundedAt} is not null)`,
+    ),
+  ],
+);
+
 /** What the customer owes for a job: the quote they accepted, extended when they accept extra work. */
 export const invoices = pgTable(
   'invoices',
@@ -3056,6 +3488,15 @@ export const jobClaims = pgTable(
      * booking that is not Priority with no day picked.
      */
     priorityThrough: date('priority_through'),
+    /**
+     * A flexible booking she picked no day for: the last day it is to be done by, with `day` the one
+     * held for it until a handyman picks. Null on a booked day, a repost after a drop included.
+     */
+    flexThrough: date('flex_through'),
+    /** The days she crossed out of a flexible booking: none of them is held or picked. */
+    excludedDays: jsonb('excluded_days').$type<string[]>(),
+    /** When a handyman picked a flexible job's day. */
+    pickedAt: at('picked_at'),
     urgent: boolean('urgent').notNull().default(false),
     /** When it was paid for, or reposted to claim. Null while the customer is paying. */
     openedAt: at('opened_at'),
@@ -3099,6 +3540,50 @@ export const jobClaims = pgTable(
       'job_claims_dropped_check',
       sql`(${t.status} = 'dropped') = (${t.droppedAt} is not null) and (${t.barsUntil} is null or ${t.droppedAt} is not null)`,
     ),
+  ],
+);
+
+/**
+ * A free time of a handyman's that starts soon, offered to a flexible booking's customer: asked, and
+ * what became of it. The time is held in his diary while they decide (`hold_booking_id`), and
+ * nothing of their booking changes unless they take it. A job is asked about once a UK day.
+ */
+export const gapOffers = pgTable(
+  'gap_offers',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    claimId: uuid('claim_id').notNull(),
+    contractorPartyId: uuid('contractor_party_id').notNull(),
+    holdBookingId: uuid('hold_booking_id').notNull(),
+    day: date('day').notNull(),
+    slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
+    /** The UK day they were asked on. */
+    askedDay: date('asked_day').notNull(),
+    askedAt: at('asked_at').notNull(),
+    /** The last moment a yes counts. */
+    expiresAt: at('expires_at').notNull(),
+    status: text('status', { enum: GAP_OFFER_STATUSES }).notNull(),
+    closedAt: at('closed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('gap_offers_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('gap_offers_claim_fk', [t.businessId, t.claimId], [jobClaims.businessId, jobClaims.id]),
+    within('gap_offers_contractor_fk', [t.businessId, t.contractorPartyId], [parties.businessId, parties.id]),
+    within('gap_offers_hold_fk', [t.businessId, t.holdBookingId], [bookings.businessId, bookings.id]),
+    // An ask that never reached them does not use up the day.
+    uniqueIndex('gap_offers_once_a_day_key')
+      .on(t.businessId, t.jobId, t.askedDay)
+      .where(sql`${t.status} <> 'unsent'`),
+    uniqueIndex('gap_offers_pending_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.status} = 'pending'`),
+    oneOf('gap_offers_status_check', t.status, GAP_OFFER_STATUSES),
+    oneOf('gap_offers_slot_check', t.slot, DIARY_SLOTS),
+    check('gap_offers_closed_check', sql`(${t.status} = 'pending') = (${t.closedAt} is null)`),
   ],
 );
 
@@ -3270,7 +3755,9 @@ export const payouts = pgTable(
   {
     id: id(),
     businessId: businessId(),
-    jobId: uuid('job_id').notNull(),
+    /** What is paid for: a job, or a home visit, which is not a job. Exactly one of the two. */
+    jobId: uuid('job_id'),
+    homeVisitId: uuid('home_visit_id'),
     contractorPartyId: uuid('contractor_party_id').notNull(),
     /** The number on his statement or self-billed invoice: one unbroken sequence per business. */
     statementNumber: integer('statement_number').notNull(),
@@ -3314,6 +3801,8 @@ export const payouts = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('payouts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('payouts_home_visit_fk', [t.businessId, t.homeVisitId], [homeVisits.businessId, homeVisits.id]),
+    check('payouts_about_check', sql`(${t.jobId} is null) <> (${t.homeVisitId} is null)`),
     within('payouts_run_fk', [t.businessId, t.runId], [payoutRuns.businessId, payoutRuns.id]),
     within(
       'payouts_contractor_party_fk',
@@ -3333,6 +3822,8 @@ export const payouts = pgTable(
     unique('payouts_statement_number_key').on(t.businessId, t.statementNumber),
     // One payout per handyman per job, after sign-off.
     unique('payouts_job_contractor_key').on(t.businessId, t.jobId, t.contractorPartyId),
+    // A visit has one handyman, the one who finished it, and is paid for once.
+    unique('payouts_home_visit_key').on(t.businessId, t.homeVisitId),
     index('payouts_contractor_idx').on(t.businessId, t.contractorPartyId, t.paidOn),
     oneOf('payouts_cis_status_check', t.cisStatus, CIS_STATUSES),
     oneOf('payouts_status_check', t.status, PAYOUT_STATUSES),
@@ -3503,6 +3994,8 @@ export const exceptions = pgTable(
     jobId: uuid('job_id'),
     /** The customer's conversation, for a card raised before there is a job (an enquiry's failed message or call). */
     conversationId: uuid('conversation_id'),
+    /** The home visit it is about, for a visit's payout: a visit is not a job. */
+    homeVisitId: uuid('home_visit_id'),
     kind: text('kind', { enum: EXCEPTION_KINDS }).notNull(),
     /** A word (`offers_ran_out`), never a sentence someone wrote. */
     reason: text('reason').notNull(),
@@ -3524,12 +4017,16 @@ export const exceptions = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('exceptions_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('exceptions_home_visit_fk', [t.businessId, t.homeVisitId], [homeVisits.businessId, homeVisits.id]),
     within(
       'exceptions_conversation_fk',
       [t.businessId, t.conversationId],
       [conversations.businessId, conversations.id],
     ),
-    check('exceptions_about_check', sql`${t.jobId} is not null or ${t.conversationId} is not null`),
+    check(
+      'exceptions_about_check',
+      sql`${t.jobId} is not null or ${t.conversationId} is not null or ${t.homeVisitId} is not null`,
+    ),
     // One open exception per public key. A resolved one leaves the key free to be raised again.
     uniqueIndex('exceptions_open_key')
       .on(t.businessId, t.publicKey)

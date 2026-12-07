@@ -13,7 +13,7 @@ import {
 import { queueSchema, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { customerWroteAfter, quoteFollowUpsSent, quotePageStepsOf, quoteReachOf } from './follow-up-record';
-import { secondFollowUpDue } from './follow-up-times';
+import { nextMorningFollowUpDue } from './follow-up-times';
 import { BEFORE_BOOKING } from './quote-links';
 
 const { events, jobs, quotes, quoteVersions, turns } = schema;
@@ -31,14 +31,30 @@ export interface UnbookedQuote {
   stop: QuoteStop | null;
 }
 
+/** The first send of a version's link that reached the customer. */
+function firstArrival(versionId: string, tries: Awaited<ReturnType<typeof sendTurnsByKey>>) {
+  const [first] = quoteLinkSendKeys(versionId)
+    .flatMap((key) => tries.get(key) ?? [])
+    .filter((send) => send.status === 'sent' || send.status === 'delivered')
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  return first;
+}
+
+/** When a version's link first reached the customer, or null while it has not. */
+export async function quoteFirstSentAt(scope: BusinessScope, versionId: string): Promise<Date | null> {
+  const tries = await sendTurnsByKey(scope, quoteLinkSendKeys(versionId));
+  return firstArrival(versionId, tries)?.at ?? null;
+}
+
 /**
  * The approved quotes, on jobs still open and not booked, whose link first reached the customer from
  * `from` up to, not including, `until`. Newest first.
  */
 export async function unbookedQuotesSent(
   scope: BusinessScope,
-  { from, until }: { from: Date; until: Date },
+  { from, until, only }: { from: Date; until: Date; only?: readonly string[] },
 ): Promise<UnbookedQuote[]> {
+  if (only && !only.length) return [];
   const standing = await scope.tx
     .select({ versionId: quoteVersions.id, jobId: jobs.id, customerPartyId: jobs.customerPartyId })
     .from(quoteVersions)
@@ -53,6 +69,7 @@ export async function unbookedQuotesSent(
         eq(quoteVersions.status, 'approved'),
         isNull(jobs.closedAt),
         inArray(jobs.stage, [...BEFORE_BOOKING]),
+        ...(only ? [inArray(quoteVersions.id, [...only])] : []),
       ),
     );
   const tries = await sendTurnsByKey(
@@ -61,10 +78,7 @@ export async function unbookedQuotesSent(
   );
   const out: UnbookedQuote[] = [];
   for (const quote of standing) {
-    const [first] = quoteLinkSendKeys(quote.versionId)
-      .flatMap((key) => tries.get(key) ?? [])
-      .filter((send) => send.status === 'sent' || send.status === 'delivered')
-      .sort((a, b) => a.at.getTime() - b.at.getTime());
+    const first = firstArrival(quote.versionId, tries);
     if (!first || first.at < from || first.at >= until) continue;
     const page = await quotePageStepsOf(scope, quote.versionId);
     // The payment can be on the record before the job moves on to accepted.
@@ -98,8 +112,8 @@ async function turnOnRecord(scope: BusinessScope, turnId: string) {
 
 /**
  * When follow-up 2 is due while it has not gone, and the message it is timed from: the latest the
- * queue holds one for, at the latest time the queue has moved it to. A link with none queued (a
- * text) is timed from the link itself, as the queue would have.
+ * queue holds one for, at the latest time the queue has moved it to. A link with none queued is
+ * timed from the link itself: 9 AM the next day.
  */
 async function secondFollowUpPlan(scope: BusinessScope, quote: UnbookedQuote) {
   const queued = await scope.tx
@@ -122,7 +136,7 @@ async function secondFollowUpPlan(scope: BusinessScope, quote: UnbookedQuote) {
   }
   if (plan) return plan;
   const link = await turnOnRecord(scope, quote.linkTurnId);
-  return link && { ...link, due: secondFollowUpDue(link.at, null, null)!.getTime() };
+  return link && { ...link, due: nextMorningFollowUpDue(link.at, null).getTime() };
 }
 
 /**

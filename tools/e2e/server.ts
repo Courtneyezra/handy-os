@@ -1,17 +1,19 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
 import { seedLadderPromotion } from './ops-fixtures';
+import { deskQuoteModel, seedDeskQuoteJob } from './desk-quote-fixtures';
 import { mock } from 'node:test';
-import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures';
+import { seedOfferQuote } from './quote-review-fixtures';
 import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
 import { seedFeedFixtures } from './feed-fixtures';
 import { PICKS_LOGINS, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
+import { seedLandlordFixtures } from './landlord-fixtures';
 import { addCustomerMedia, seedCustomerPicksFixtures } from './customer-picks-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
-import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
+import { createApp, createNoticeHub, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import {
   offerFlexDays,
   seedDashboardFixtures,
@@ -22,8 +24,8 @@ import {
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
-import { appendEvent, queueSchema, schema, withBusiness } from '@handy-os/db';
-import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
+import { appendEvent, EVENT_CHANNEL, parseNotice, queueSchema, schema, withBusiness } from '@handy-os/db';
+import { createTestDatabase, listenOn, seedTestBusinesses } from '@handy-os/db/testing';
 import { and, eq, inArray } from 'drizzle-orm';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
@@ -41,6 +43,7 @@ import {
   prepareProfilePhoto,
   prepareWorkExample,
   prepareTeamPhoto,
+  recordFoundPrice,
   confirmTeamMember,
   setQuoteVideos,
   setBusinessReviews,
@@ -74,8 +77,9 @@ const chooser = await seedFixtureHandyman(database.db, business, 'Alex Example',
 const choice = await seedQuoteFixture(database.db, business, {
   handyman: chooser,
   choice: {
+    // As long as the quote agent may write one (600 characters), so the hero has to cut it short.
     explanation:
-      'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.',
+      'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.\n\nFor the tap we turn the water off under the sink, change the worn cartridge and check for drips. The shelves go up level, fixed with plugs that suit your wall, once we have checked for pipes and cables.\n\nThe back door is eased where it catches, then opened and closed until it shuts cleanly. We lay a dust sheet where we work and clear away afterwards. If we find anything else, we tell you first, and nothing extra starts without your yes.',
     now: now(),
     // The tap line's "What we'll do", as the quote agent drafts it. The engine-drafted quotes have none.
     steps: [
@@ -113,12 +117,6 @@ const welcome = await seedQuoteFixture(database.db, business, {
 // The customer's price page under customer picks, seeded through the real code
 // (customer-picks-fixtures.ts). The Feed's picks fixtures are picks-fixtures.ts.
 const customerPage = await seedCustomerPicksFixtures(database.db, business, now);
-const draft = await seedQuoteFixture(database.db, business, {
-  handyman: business.parties.contractor,
-  approve: false,
-  assumptions: ['The isolation valve works.', 'The tap takes a standard ceramic cartridge.'],
-  notIncluded: ['Making good the tiles.'],
-});
 // PRD 11 and 12: enquiries held at the scoping gate, for Ben to take over and to mark scoped.
 const scoping = {
   takeover: await seedScopingCase(database.db, business, {
@@ -132,6 +130,7 @@ const scoping = {
 };
 // The desk's money and compliance screens: a customer free to erase, and a weekly run that paid
 // the seeded handyman's approved payout.
+await seedDeskQuoteJob(database.db, business, now());
 const erasable = await seedErasableCustomer(database.db, business);
 await seedWeeklyRun(database.db, business);
 const refundHandyman = await seedFixtureHandyman(database.db, business, 'Refund Example', now());
@@ -140,7 +139,7 @@ const refundQuote = await seedQuoteFixture(database.db, business, {
   title: 'Repair the synthetic cupboard',
 });
 // A quote whose job holds only its postcode, as an enquiry that never gave the door leaves it:
-// the customer gives the full address on the page before paying.
+// the customer pays, then gives the full address on the booked page.
 const addressHandyman = await seedFixtureHandyman(database.db, business, 'Door Example', now());
 const addressQuote = await seedQuoteFixture(database.db, business, {
   handyman: addressHandyman,
@@ -180,7 +179,9 @@ await seedLadderPromotion(database.db, business);
 const journey = await seedHandymanJourney(database.db, business, now());
 // Customer picks on the Feed: an invented handyman, eligible for the picks jobs seeded after the app.
 const picksHandymen = await seedPicksHandymen(database.db, business, now());
+const landlord = await seedLandlordFixtures(database.db, business, now());
 const people = {
+  landlord: landlord.partyId,
   [PICKS_LOGINS.me]: picksHandymen.me,
   [PICKS_LOGINS.rival]: picksHandymen.rival,
   journey: journey.partyId,
@@ -403,10 +404,6 @@ await withBusiness(database.db, business, async (scope) => {
     by,
   );
 });
-await seedQuoteReviewFixtures(database.db, business, {
-  draftJobId: draft.jobId,
-  photos,
-});
 // The handyman journey's job has a customer video: a drawn test pattern with a tone, never a person.
 await withBusiness(database.db, business, async (scope) => {
   const id = randomUUID();
@@ -469,7 +466,15 @@ if (process.env.HANDY_E2E_OFFER_PARITY === '1') {
     }
   });
 }
+// The desk's live stream, fed as production feeds it: from the database's own notices.
+const liveHub = createNoticeHub();
+let liveDown = false;
+await listenOn(database, EVENT_CHANNEL, (payload) => {
+  const notice = parseNotice(payload);
+  if (notice) liveHub.publish(notice);
+});
 const app = createApp({
+  live: liveHub,
   auth: { db: database.db, provider, clerkWebhookSigningSecret: null, now },
   providers,
   notices: { providers, now },
@@ -483,6 +488,7 @@ const app = createApp({
     now,
   },
   photos,
+  quoteAgent: { client: deskQuoteModel(), vroom: null },
   privacyNotice: { businessId: business.businessId },
   quotePage: {
     payments,
@@ -491,6 +497,14 @@ const app = createApp({
     paymentWebhookSecretFor: () => secret,
     publicBaseUrl: origin,
     webBaseUrl: origin,
+    // Stands in for Google: two invented addresses for anything typed, and the first one's parts.
+    addressLookup: {
+      suggest: async () => [
+        { id: 'e2e-fiction-row-7', main: '7 Fiction Row', secondary: 'Nottingham' },
+        { id: 'e2e-fiction-row-9', main: '9 Fiction Row', secondary: 'Nottingham' },
+      ],
+      address: async () => ({ line1: '7 Fiction Row', line2: '', town: 'Nottingham', postcode: 'NG1 1AA' }),
+    },
   },
 });
 // Jobs nobody holds, posted to the Feed as the worker does, and the customer's
@@ -515,16 +529,42 @@ const server = serve({
     const url = new URL(request.url);
     const door = await onboarding(request, url);
     if (door) return door;
+    // Takes the live stream away and ends the open ones, or gives it back: what a dropped stream looks like.
+    if (url.pathname === '/__e2e/live/drop' && request.method === 'POST') {
+      liveDown = true;
+      liveHub.endAll();
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === '/__e2e/live/restore' && request.method === 'POST') {
+      liveDown = false;
+      return Response.json({ ok: true });
+    }
+    if (liveDown && url.pathname === '/v1/desk/live')
+      return Response.json({ error: 'down' }, { status: 503 });
+    // Records one change in the business, as any command would, for a spec to watch arrive live.
+    if (url.pathname === '/__e2e/live/poke' && request.method === 'POST') {
+      await withBusiness(database.db, business, async (scope) => {
+        const [party] = await scope.tx.select({ id: schema.parties.id }).from(schema.parties).limit(1);
+        await appendEvent(scope, {
+          type: 'party.name_confirmed',
+          actor: systemActor('live-e2e'),
+          subjectId: party!.id,
+          payload: {},
+          idempotencyKey: `live-e2e:${crypto.randomUUID()}`,
+        });
+      });
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/__e2e/fixture')
       return Response.json({
         businessId: business.businessId,
+        landlord,
         refundQuote,
         addressQuote,
         inboxJobId: business.jobId,
         availabilityQuote,
         quote,
         productionQuote,
-        draft,
         dashboard,
         choice,
         scoping,
@@ -545,6 +585,10 @@ const server = serve({
           noDays: { token: customerPage.tokens.noDays },
           // Handy's price on a quote with date tiers: Pick a Day carries its day to the booking.
           tiered: { token: customerPage.tokens.tiered },
+          // The same quote wanted urgently: only Priority has a day inside her window.
+          tieredUrgent: { token: customerPage.tokens.tieredUrgent },
+          // The tiered quote again, booked today at Priority's price.
+          tieredToday: { token: customerPage.tokens.tieredToday },
         },
       });
     // The journey's quote link as the customer was sent it, and what is queued for his job.
@@ -655,6 +699,53 @@ const server = serve({
         if (done) refreshed++;
       }
       return Response.json({ refreshed, tried });
+    }
+    // Test-only door for the unhosted worker: for the extra work waiting on Handy it asks one fixed
+    // question the first time, then prices one fixed drafted line, standing in for the video reading
+    // and the quote agent. The real price writer prices it.
+    if (url.pathname === '/__e2e/extra/price' && request.method === 'POST') {
+      const waiting = await withBusiness(database.db, business, (scope) =>
+        scope.tx
+          .select({
+            id: schema.extraWork.id,
+            corrections: schema.extraWork.corrections,
+            questions: schema.extraWork.questions,
+          })
+          .from(schema.extraWork)
+          .where(
+            and(
+              eq(schema.extraWork.businessId, scope.businessId),
+              eq(schema.extraWork.jobId, quote.jobId),
+              eq(schema.extraWork.status, 'pricing'),
+            ),
+          ),
+      );
+      const standings = [];
+      for (const find of waiting)
+        standings.push(
+          await recordFoundPrice(
+            database.db,
+            business,
+            {
+              extraWorkId: find.id,
+              round: find.corrections + (find.questions.some((q) => q.answer !== null) ? 2 : 0),
+              questions: ['Which wall is the shelf to go on?'],
+              lines: [
+                {
+                  lineKey: 'shelf',
+                  description: 'Fit an extra shelf',
+                  category: 'general_fixing',
+                  minutes: 30,
+                  materials: [],
+                  confidence: 0.85,
+                  assumptions: [],
+                },
+              ],
+            },
+            now(),
+          ),
+        );
+      return Response.json({ standings });
     }
     // Test-only door for the currently unhosted balance worker. Calls the real money service.
     if (url.pathname === '/__e2e/present-balance' && request.method === 'POST') {

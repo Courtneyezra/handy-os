@@ -9,20 +9,26 @@ import {
   DateChangeHold,
   ApiError,
   QUOTE_PAGE_ROUTES,
+  QuoteAddressPicked,
+  QuoteAddressSuggestions,
   QuoteCheckoutStarted,
   QuoteNeedsConfirmation,
   QuoteChoicePrice,
   QuotePicksView,
+  type QuoteEarlierAnswer,
   QuoteMessageUsSent,
   QuotePageView,
   QuoteWalletCheckoutStarted,
   type CustomerCompletionRequest,
+  type QuoteAddressPickRequest,
+  type QuoteAddressSearchRequest,
   type QuoteBookInstantRequest,
   type QuotePageInteraction,
   type QuoteChoicePriceRequest,
   type QuoteCheckoutRequest,
   type QuoteConcernRequest,
   type QuoteExtraWorkAnswer,
+  type QuoteExtrasRequest,
   type QuoteServiceAddressRequest,
   type QuoteWidenWindowRequest,
 } from '@handy-os/contracts';
@@ -58,6 +64,8 @@ export interface QuoteClient {
   /** Say a paid job is not right. Opens one complaint for the office. */
   concern(request: QuoteConcernRequest): Promise<QuotePageView>;
   confirmCompletion?(request: CustomerCompletionRequest): Promise<QuotePageView>;
+  /** Book a day for a paid job that has none. */
+  pickDay?(request: { day: string; slot: 'am' | 'pm' | 'full_day' }): Promise<QuotePageView>;
   holdDateChange?(request: { day: string; slot: 'am' | 'pm' | 'full_day' }): Promise<DateChangeHold>;
   confirmDateChange?(request: { changeId: string; acceptedFeePence: number }): Promise<QuotePageView>;
   /** What the lines kept come to at a date tier. Holds nothing. */
@@ -68,9 +76,15 @@ export interface QuoteClient {
   checkoutWallet?(request: QuoteCheckoutRequest): Promise<QuoteWalletCheckoutStarted>;
   /** Report something the customer did on the page. Never awaited by the page, and never its problem. */
   interaction?(interaction: QuotePageInteraction): Promise<void>;
-  /** Give the job's full service address before paying. Answers the page as it then stands. */
+  /** Give the job's full service address, after paying or where no full postcode is held. Answers the page as it then stands. */
   serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
-  /** Look for dates in the next window out. Answers the page as it then stands. */
+  /** Add extras to a booked job, until the day before the visit. Answers the page as it then stands. */
+  addExtras?(request: QuoteExtrasRequest): Promise<QuotePageView>;
+  /** Addresses near the job matching what is being typed. Records nothing. */
+  addressSearch?(request: QuoteAddressSearchRequest): Promise<QuoteAddressSuggestions>;
+  /** One suggested address in the form's parts. Records nothing. */
+  addressPick?(request: QuoteAddressPickRequest): Promise<QuoteAddressPicked>;
+  /** Look for dates in a wider window. Answers the page as it then stands. */
   widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;
   /** The customer-picks model: Handy's price or guide, and what is booked. Starts nothing. */
   picks?(declined?: readonly string[]): Promise<QuotePicksView>;
@@ -78,6 +92,8 @@ export interface QuoteClient {
   bookInstant?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
   /** The same, paid in the device wallet. */
   bookInstantWallet?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteWalletCheckoutStarted>;
+  /** Yes or no to an earlier time asked about. Answers the picks view as it then stands. */
+  answerEarlier?(request: QuoteEarlierAnswer): Promise<QuotePicksView>;
 }
 
 export interface QuoteClientOptions {
@@ -160,6 +176,7 @@ export function createQuoteClient({
   return {
     confirmCompletion: (body) =>
       ask('completion', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    pickDay: (body) => ask('pickDay', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     holdDateChange: (body) =>
       ask('holdDateChange', DateChangeHold, { method: 'POST', body: JSON.stringify(body) }),
     confirmDateChange: (body) =>
@@ -183,6 +200,11 @@ export function createQuoteClient({
       }),
     serviceAddress: (body) =>
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    addExtras: (body) => ask('extras', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    addressSearch: (body) =>
+      ask('addressSearch', QuoteAddressSuggestions, { method: 'POST', body: JSON.stringify(body) }),
+    addressPick: (body) =>
+      ask('addressPick', QuoteAddressPicked, { method: 'POST', body: JSON.stringify(body) }),
     widenWindow: (body) => ask('widenWindow', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     // With jobs crossed off, every price is what booking it with those jobs dropped would charge.
     picks: (declined = []) =>
@@ -192,6 +214,7 @@ export function createQuoteClient({
         {},
         declined.length ? `?declined=${encodeURIComponent(declined.join(','))}` : '',
       ),
+    answerEarlier: (body) => ask('earlier', QuotePicksView, { method: 'POST', body: JSON.stringify(body) }),
     bookInstant: (body) =>
       ask('bookInstant', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
     bookInstantWallet: (body) =>

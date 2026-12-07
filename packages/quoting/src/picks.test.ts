@@ -21,7 +21,6 @@ import { listOpenExceptions, QUOTE_FROZEN, raiseConversationHolds, transitionJob
 import {
   approveForPicks,
   repriceableVersion,
-  revisableVersion,
   sameCharge,
   draftAgentQuote,
   PICKS_APPROVER,
@@ -426,7 +425,8 @@ describe('Handy’s price goes out with nobody approving it', () => {
     }
   });
 
-  it('holds it on Ben’s card while no vetted handyman does all the job’s trades', async () => {
+  // The approved plan for quotes to send themselves (December 2026): a job nobody fits raises no card.
+  it('holds the draft, with no card, while no vetted handyman does all the job’s trades', async () => {
     const business = seeded.second;
     const jobId = await newJob(business);
     const input = draftInput(jobId);
@@ -441,11 +441,7 @@ describe('Handy’s price goes out with nobody approving it', () => {
     expect((await queued(business, drafted.versionId)).map((job) => job.type)).not.toContain(
       'quote.send_link',
     );
-    expect(
-      (await at(business)(listOpenExceptions))
-        .filter((card) => card.jobId === jobId)
-        .map((card) => [card.kind, card.reason]),
-    ).toEqual([['unassigned', 'nobody_to_offer']]);
+    expect((await at(business)(listOpenExceptions)).filter((card) => card.jobId === jobId)).toEqual([]);
   });
 
   it('is refused by the database without its recorded authorization', async () => {
@@ -611,8 +607,6 @@ describe('a re-price after the customer changed the work (the founder, 24 Nov 20
     expect(await at(business())((scope) => repriceableVersion(scope, jobId))).toMatchObject({
       versionId: first.versionId,
     });
-    // Handy's own price is re-priced, never revised for a handyman (the captain, 30 Nov 2026).
-    expect(await at(business())((scope) => revisableVersion(scope, jobId))).toBeNull();
     const lock = await at(business())((scope) => recordQuoteOpened(scope, standing));
     expect(lock.state).toBe('live');
     const eventsBefore = await t.admin<{ n: number }>(

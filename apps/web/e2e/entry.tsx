@@ -16,10 +16,15 @@ import { App } from '../src/app';
 import { quoteTokenOf } from '../src/quote/token';
 import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
 import { isPrivacyPath } from '../src/privacy/path';
+import { landlordTokenOf, visitReportTokenOf } from '@handy-os/contracts';
+import { VisitReportApp } from '../src/visits/VisitReportApp';
+import { LandlordApp } from '../src/landlord/LandlordApp';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
 const person = localStorage.getItem('iphone-person') ?? 'handyman';
+// The live stream is an EventSource, which can send no header: it signs in by the session cookie, as in production.
+document.cookie = `__session=${person}; path=/`;
 const token = quoteTokenOf(location.pathname);
 // As in the production entry, the quote page loads only on a quote link.
 const QuoteApp = token ? (await import('../src/quote/QuoteApp')).QuoteApp : null;
@@ -28,6 +33,8 @@ const enquiry = enquiryBusinessIdOf(location.pathname);
 const PrivacyApp = isPrivacyPath(location.pathname)
   ? (await import('../src/privacy/PrivacyApp')).PrivacyApp
   : null;
+const landlord = landlordTokenOf(location.pathname);
+const report = visitReportTokenOf(location.pathname);
 // The app's clock stands at the fixture server's morning. A spec moves it on, with the screen left
 // open, by writing the time it wants here.
 const clock = () => new Date(localStorage.getItem('iphone-now') ?? '2026-10-07T10:00:00Z');
@@ -39,6 +46,10 @@ createRoot(document.getElementById('root')!).render(
       <EnquireApp businessId={enquiry} />
     ) : PrivacyApp ? (
       <PrivacyApp />
+    ) : landlord ? (
+      <LandlordApp token={landlord} />
+    ) : report ? (
+      <VisitReportApp token={report} />
     ) : (
       <>
         <RoleSwitcher person={person} />

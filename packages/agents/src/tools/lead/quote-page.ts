@@ -4,7 +4,7 @@
  * page, "pick any free day"), and could not say what the page does show (its 12-month guarantee, the
  * pay-in-full saving). Each sentence here is written in
  * code from the page's own facts and, where the page has words, in the page's words
- * (apps/web/src/quote/Protection.tsx, express/ExpressPage.tsx, express/ExpressBar.tsx), so page and desk say the same thing. The reply guard lets each through
+ * (apps/web/src/quote/Protection.tsx, express/ExpressPage.tsx, express/Choosing.tsx), so page and desk say the same thing. The reply guard lets each through
  * verbatim, figures and all, as it does the payment sentence; the model never words them itself.
  *
  * What the Fixed-price guarantee line is for is not among them: ruling 140, which the founder held on
@@ -12,11 +12,12 @@
  *
  * Pure: the page's facts in, the sentences out.
  */
+import { FLEXIBLE_DAY_NOTICE_HOURS } from '@handy-os/contracts';
 import type { QuotePageFacts } from './types';
 
 /** The sentences a reply may say of the page, by what each is about. */
 export interface QuotePageSentences {
-  /** How the day is settled on this page: the instant window or first day, the page's own dates and options, or the guide. */
+  /** How the day is settled on this page: the instant price's first day, the page's own dates and options, or the guide. */
   dates: string;
   /** The page's guarantee, in its own words. */
   guarantee: string;
@@ -26,6 +27,10 @@ export interface QuotePageSentences {
   payInFull?: string;
   /** Priority on Handy's price, only while the page offers it: the room ruling 284 asks for. */
   priority?: string;
+  /** Today on Handy's price, at Priority's price, only while the page offers a part of it. */
+  today?: string;
+  /** Let us pick on Handy's price, only while the page offers it. */
+  flexible?: string;
 }
 
 /** A day as the page writes it: "Wed 14 Oct" (apps/web's express/choice.ts). */
@@ -37,12 +42,10 @@ const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
 });
 
 const datesOf = (page: QuotePageFacts): string => {
-  // The instant page offers its days to pick; the seven days are named only while its first day is
-  // inside them. express/choice.ts words a page with no day: "We have no dates to show online just
+  // The instant page offers its days to pick, so it is the first of them that is named.
+  // express/choice.ts words a page with no day: "We have no dates to show online just
   // now. Message us and we will find you one."
   if (page.kind === 'instant') {
-    if (page.windowDays && page.firstDay)
-      return `Book it on your link and pick your day there: it can be done within ${page.windowDays} days.`;
     if (page.firstDay)
       return `Book it on your link and pick your day there: the earliest start is ${DAY_WORDS.format(new Date(`${page.firstDay}T12:00:00Z`))}.`;
     return 'Your link has no dates to show online just now, so we will find you one here.';
@@ -56,6 +59,14 @@ const datesOf = (page: QuotePageFacts): string => {
   if (!cheaper.length) return 'On your link you pick your day from the dates showing.';
   return `On your link you pick your day, and ${cheaper.join(' and ')} ${cheaper.length > 1 ? 'come' : 'comes'} in cheaper.`;
 };
+
+/** The parts of today as the page names them (apps/web's format.ts `SLOT_LABELS`). */
+const todayParts = (slots: readonly ('am' | 'pm' | 'full_day')[]): string =>
+  slots.includes('am') && slots.includes('pm')
+    ? 'morning or afternoon'
+    : slots.includes('pm')
+      ? 'afternoon'
+      : 'morning';
 
 /** The page's sentences. */
 export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
@@ -74,11 +85,23 @@ export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
     ...(page.payInFullPercent && page.kind !== 'guide'
       ? { payInFull: `Paying in full on your link takes ${page.payInFullPercent}% off.` }
       : {}),
-    // ExpressBar.tsx: "Priority · within 48 hours". Not beside "no dates to show online".
+    // Choosing.tsx: "Priority · within 48 hours". Not beside "no dates to show online".
     ...(page.kind === 'instant' && page.firstDay && page.dateOptions.includes('priority')
       ? {
           priority:
             'Your link also has Priority: done within 48 hours with no day to pick, at the higher price shown there.',
+        }
+      : {}),
+    // ExpressBar.tsx: "Today · afternoon", at Priority's price. Not beside "no dates to show online".
+    ...(page.kind === 'instant' && page.firstDay && page.today?.length
+      ? {
+          today: `Your link can also book today, in the ${todayParts(page.today)}, at the Priority price shown there, while that time is free.`,
+        }
+      : {}),
+    // ExpressBar.tsx: "Let us pick", "We tell you the day at least 48 hours before."
+    ...(page.kind === 'instant' && page.firstDay && page.dateOptions.includes('relax')
+      ? {
+          flexible: `Your link also has Let us pick, at the lower price shown there: you cross out any days that do not suit, we tell you the last day it will be done by, and the day itself at least ${FLEXIBLE_DAY_NOTICE_HOURS} hours before.`,
         }
       : {}),
   };

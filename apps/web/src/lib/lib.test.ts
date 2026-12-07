@@ -19,11 +19,12 @@ describe('labels', () => {
     ]);
   });
 
+  // The ask: a desk card under a minute old reads "just now".
   it('say how long between two moments, coarsely and never backwards', () => {
     const from = new Date('2026-10-06T10:00:00Z');
     const after = (minutes: number) => spanLabel(from, new Date(from.getTime() + minutes * 60_000));
     expect([0, 1, 59, 60, 179, 1439, 1440, 4320].map(after)).toEqual([
-      'now',
+      'just now',
       '1 min',
       '59 min',
       '1h',
@@ -32,7 +33,7 @@ describe('labels', () => {
       '1 day',
       '3 days',
     ]);
-    expect(after(-30)).toBe('now');
+    expect(after(-30)).toBe('just now');
   });
 
   it('give the time on Nottingham’s clock, with the day when it is not today', () => {
@@ -67,7 +68,8 @@ describe('the navigation', () => {
       operator: ['Desk', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard'],
       contractor: ['Feed', 'Work', 'Today', 'Messages', 'Me'],
       customer: [],
-      landlord: [],
+      // Change 3 of the approved landlord plan: a signed-in landlord has their own page.
+      landlord: ['Your homes'],
       tenant: [],
     });
     expect(navFor([])).toEqual([]);

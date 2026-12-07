@@ -1,8 +1,10 @@
 /** Confirmed enquiry facts become the job's service property and work, before pricing queues offers. */
-import { createHash } from 'node:crypto';
+import { ENDED_JOB_STAGES } from '@handy-os/comms';
 import { PostalAddress, type Actor } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { contactOfJob, appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { canonicalHash, liveTenanciesOf, lockProperties, serviceDedupeKey } from '@handy-os/identity';
+import { and, desc, eq } from 'drizzle-orm';
+import { UNTITLED_ENQUIRY } from './database-store';
 import { formContextProven, isReady, type CaseFile } from './case-file';
 import { fullPostcodeIn } from './lexicon';
 
@@ -24,20 +26,17 @@ export interface EnquiryWork {
   assumptions?: readonly string[];
   notIncluded?: readonly string[];
 }
-const canonical = (value: unknown): unknown =>
-  Array.isArray(value)
-    ? value.map(canonical)
-    : value && typeof value === 'object'
-      ? Object.fromEntries(
-          Object.entries(value)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([key, item]) => [key, canonical(item)]),
-        )
-      : value;
-const hash = (value: unknown) =>
-  createHash('sha256')
-    .update(JSON.stringify(canonical(value)))
-    .digest('hex');
+/**
+ * Whether two writings of an address in one postcode name one door, by their numbers: a tenant who
+ * types "Rd" for the "Road" their landlord typed still means their own home.
+ */
+function sameDoor(a: Record<string, string>, b: Record<string, string>): boolean {
+  const numbers = (address: Record<string, string>) =>
+    (`${address.line1 ?? ''} ${address.line2 ?? ''}`.toLowerCase().match(/\d+[a-z]?\b/g) ?? [])
+      .sort()
+      .join(' ');
+  return numbers(a) !== '' && numbers(a) === numbers(b);
+}
 
 /**
  * The latest event on a row. Every change to the row has one, so it names the state a projection
@@ -70,10 +69,10 @@ async function lastEventOn(
  * postcode is known): the one place a service property is created or completed, with its events.
  * `retry` names what asked, so the same request retried records nothing new.
  */
-async function placeServiceProperty(
+export async function placeServiceProperty(
   scope: BusinessScope,
   input: {
-    job: { id: string; propertyId: string | null };
+    job: { id: string; propertyId: string | null; customerPartyId: string; tenantPartyId: string | null };
     postcode: string;
     address: Record<string, string>;
     location: EnquiryLocation | null;
@@ -83,11 +82,8 @@ async function placeServiceProperty(
 ): Promise<string> {
   const { postcode } = input;
   let { address } = input;
-  // Serialize property creation and completion within this business, including two enquiries
-  // completing provisional records at once. The same transaction lock backs diary writes.
-  await scope.tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`enquiry-property:${scope.businessId}`}, 0))`,
-  );
+  // Two enquiries can be completing provisional records at once.
+  await lockProperties(scope);
   const [previous] = input.job.propertyId
     ? await scope.tx
         .select()
@@ -101,17 +97,16 @@ async function placeServiceProperty(
     : [];
   // Full addresses share a property. A postcode alone is provisional for this enquiry, never
   // permission to attach somebody else's door. A different door cannot rewrite an earlier visit.
-  if (previous?.postcode === postcode && !Object.keys(address).length)
+  if (
+    previous?.postcode === postcode &&
+    (!Object.keys(address).length ||
+      (sameDoor(previous.address as Record<string, string>, address) &&
+        (await liveTenanciesOf(scope, contactOfJob(input.job))).some((t) => t.propertyId === previous.id)))
+  )
     address = previous.address as Record<string, string>;
-  const addressKey = Object.fromEntries(
-    Object.entries(address).map(([key, value]) => [
-      key,
-      typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, ' ') : value,
-    ]),
-  );
   const dedupeKey = Object.keys(address).length
-    ? `service:${hash([postcode, addressKey])}`
-    : `enquiry:${input.job.id}:${hash(postcode)}`;
+    ? serviceDedupeKey(postcode, address)
+    : `enquiry:${input.job.id}:${canonicalHash(postcode)}`;
   const [existing] = await scope.tx
     .select()
     .from(schema.properties)
@@ -121,7 +116,8 @@ async function placeServiceProperty(
     .for('update');
   const sameAddress =
     previous?.postcode === postcode &&
-    (!Object.keys(previous.address as object).length || hash(previous.address) === hash(address));
+    (!Object.keys(previous.address as object).length ||
+      canonicalHash(previous.address) === canonicalHash(address));
   const property = existing ?? (sameAddress ? previous : undefined);
   let propertyId = property?.id;
   const placed =
@@ -178,13 +174,13 @@ async function placeServiceProperty(
       });
     }
   } else if (
-    hash([
+    canonicalHash([
       property.address,
       property.latitude,
       property.longitude,
       property.locationSource,
       property.dedupeKey,
-    ]) !== hash([address, latitude, longitude, locationSource, dedupeKey])
+    ]) !== canonicalHash([address, latitude, longitude, locationSource, dedupeKey])
   ) {
     await scope.tx
       .update(schema.properties)
@@ -195,11 +191,28 @@ async function placeServiceProperty(
       actor: input.by,
       subjectId: property.id,
       payload: {},
-      idempotencyKey: `property.address_recorded:${property.id}:${hash([...input.retry, address, latitude, longitude, locationSource, dedupeKey, await lastEventOn(scope, 'properties', property.id)])}`,
+      idempotencyKey: `property.address_recorded:${property.id}:${canonicalHash([...input.retry, address, latitude, longitude, locationSource, dedupeKey, await lastEventOn(scope, 'properties', property.id)])}`,
       jobId: input.job.id,
     });
   }
   return propertyId!;
+}
+
+/** The job's title, summary and scope lines as a reading of its work writes them. */
+export function projectedWork(work: readonly EnquiryWork[]) {
+  return {
+    title: work.map((line) => line.title).join('; '),
+    summary: work.map((line) => [line.title, line.detail].filter(Boolean).join(': ')).join('\n'),
+    lines: work.map((line) => ({
+      lineId: line.lineId,
+      category: line.category ?? null,
+      title: line.title,
+      detail: line.detail ?? null,
+      assumptions: line.assumptions ?? [],
+      notIncluded: line.notIncluded ?? [],
+      ...(line.quantity ? { quantity: line.quantity } : {}),
+    })),
+  };
 }
 
 /** No guessed coordinates, no address inferred from a postcode, and no personal words in events. */
@@ -262,9 +275,10 @@ export async function projectEnquiry(
     Array.isArray(reviewedSources) &&
     reviewedSources.includes(input.file.scopeReviewTurnId);
   const work = input.file.job.quoteRef && !reviewed && !input.amend ? undefined : input.lines;
-  const title = work?.length
-    ? work.map((line) => line.title).join('; ')
-    : objective!.title === 'New enquiry'
+  const projected = work?.length ? projectedWork(work) : null;
+  const title = projected
+    ? projected.title
+    : objective!.title === UNTITLED_ENQUIRY
       ? input.file.job.type!
       : objective!.title;
   if (objective!.title !== title || objective!.propertyId !== propertyId) {
@@ -279,39 +293,27 @@ export async function projectEnquiry(
       actor: input.by,
       subjectId: job.objectiveId,
       payload: {},
-      idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${hash([input.file.facts.length, input.file.turns.length, title, propertyId, await lastEventOn(scope, 'objectives', job.objectiveId)])}`,
+      idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${canonicalHash([input.file.facts.length, input.file.turns.length, title, propertyId, await lastEventOn(scope, 'objectives', job.objectiveId)])}`,
       jobId: job.id,
     });
   }
-  const projectedScope = work?.length
-    ? {
-        ...(job.scope as Record<string, unknown>),
-        summary: work.map((line) => [line.title, line.detail].filter(Boolean).join(': ')).join('\n'),
-        lines: work.map((line) => ({
-          lineId: line.lineId,
-          category: line.category ?? null,
-          title: line.title,
-          detail: line.detail ?? null,
-          assumptions: line.assumptions ?? [],
-          notIncluded: line.notIncluded ?? [],
-          ...(line.quantity ? { quantity: line.quantity } : {}),
-        })),
-      }
+  const projectedScope = projected
+    ? { ...(job.scope as Record<string, unknown>), summary: projected.summary, lines: projected.lines }
     : job.scope;
-  if (job.propertyId !== propertyId || hash(job.scope) !== hash(projectedScope)) {
+  if (job.propertyId !== propertyId || canonicalHash(job.scope) !== canonicalHash(projectedScope)) {
     await scope.tx.update(schema.jobs).set({ propertyId, scope: projectedScope }).where(mine);
     await appendEvent(scope, {
       type: 'job.enquiry_projected',
       actor: input.by,
       subjectId: job.id,
       payload: { scopeVersion: job.scopeVersion },
-      idempotencyKey: `job.enquiry_projected:${job.id}:${hash([input.file.facts.length, input.file.turns.length, propertyId, projectedScope, await lastEventOn(scope, 'jobs', job.id)])}`,
+      idempotencyKey: `job.enquiry_projected:${job.id}:${canonicalHash([input.file.facts.length, input.file.turns.length, propertyId, projectedScope, await lastEventOn(scope, 'jobs', job.id)])}`,
       jobId: job.id,
     });
   }
 }
 
-/** A full service address must be on record before billing or setting off for a visit. */
+/** A full service address must be on record before setting off for the visit or the final invoice. */
 export async function serviceAddressOf(scope: BusinessScope, jobId: string) {
   const [property] = await scope.tx
     .select({ address: schema.properties.address, postcode: schema.properties.postcode })
@@ -337,13 +339,10 @@ export async function serviceAddressOf(scope: BusinessScope, jobId: string) {
 }
 
 /**
- * Whether the job still needs its full service address before it is booked, and the full postcode
- * already held for it (to fill in for the customer). Never the street address itself.
+ * The full postcode held for the job's property, or null. It is all that paying and the deposit
+ * invoice need: the street address is asked for once the customer has paid.
  */
-export async function serviceAddressNeed(
-  scope: BusinessScope,
-  jobId: string,
-): Promise<{ needed: boolean; postcode: string | null }> {
+export async function jobPostcodeOf(scope: BusinessScope, jobId: string): Promise<string | null> {
   const [row] = await scope.tx
     .select({ postcode: schema.properties.postcode })
     .from(schema.jobs)
@@ -355,13 +354,52 @@ export async function serviceAddressNeed(
       ),
     )
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-  const postcode = fullPostcodeIn(row?.postcode ?? null);
-  return { needed: !(await serviceAddressOf(scope, jobId)), postcode };
+  return fullPostcodeIn(row?.postcode ?? null);
+}
+
+/**
+ * Whether a paid job still needs its full service address, and the full postcode already held for it
+ * (to fill in for the customer). Never the street address itself.
+ */
+export async function serviceAddressNeed(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ needed: boolean; postcode: string | null }> {
+  return { needed: !(await serviceAddressOf(scope, jobId)), postcode: await jobPostcodeOf(scope, jobId) };
+}
+
+/**
+ * Where to look for the address of a job that has none on record: the point its property is held at,
+ * rounded to about a kilometre so no door is sent anywhere. Null once the address is on record.
+ */
+export async function addressSearchAreaOf(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ near: { latitude: number; longitude: number } | null } | null> {
+  if (await serviceAddressOf(scope, jobId)) return null;
+  const [property] = await scope.tx
+    .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
+    .from(schema.jobs)
+    .innerJoin(
+      schema.properties,
+      and(
+        eq(schema.properties.businessId, schema.jobs.businessId),
+        eq(schema.properties.id, schema.jobs.propertyId),
+      ),
+    )
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  const rounded = (value: number) => Math.round(value * 100) / 100;
+  return {
+    near:
+      property?.latitude != null && property.longitude != null
+        ? { latitude: rounded(property.latitude), longitude: rounded(property.longitude) }
+        : null,
+  };
 }
 
 /** Why a service address given for a job was not recorded. */
 export type ServiceAddressRefusal =
-  /** The job is not one an address can be given for now: not found, or past being booked. */
+  /** The job is not one an address can be given for now: not found, unpaid and past being booked, or ended. */
   | 'not_open'
   /** The postcode is not a full UK postcode. */
   | 'postcode_invalid'
@@ -372,20 +410,27 @@ export type ServiceAddressRefusal =
 
 const outwardOf = (postcode: string) => postcode.split(' ')[0]!;
 
+/** Whether a job at this stage can take an address from its quote page. A `paid` job takes one until it ends. */
+export function takesServiceAddress(stage: string, paid: boolean): boolean {
+  return paid
+    ? !(ENDED_JOB_STAGES as readonly string[]).includes(stage)
+    : ['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(stage);
+}
+
 /**
- * The customer gives the job's full service address themselves (the quote page's payment step). It
- * is recorded on the job's property through the same path as the enquiry projection, never
- * anywhere else: no event carries it. A postcode outside the area the job was priced and matched
- * on is refused, never re-priced here. The same address given again records nothing new.
+ * The customer gives the job's full service address themselves on their quote page: after paying, or
+ * before it for a job with no full postcode. It is recorded on the job's property through the same
+ * path as the enquiry projection, never anywhere else: no event carries it. A postcode outside the
+ * area the job was priced and matched on is refused, never re-priced here. The same address given
+ * again records nothing new.
  */
 export async function recordServiceAddress(
   scope: BusinessScope,
-  input: { jobId: string; address: PostalAddress; by: Actor },
+  input: { jobId: string; address: PostalAddress; by: Actor; paid?: boolean },
 ): Promise<{ recorded: true } | { refused: ServiceAddressRefusal }> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
   const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
-  if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage))
-    return { refused: 'not_open' };
+  if (!job || !takesServiceAddress(job.stage, input.paid ?? false)) return { refused: 'not_open' };
   const given = input.address.postcode.trim().toUpperCase();
   const postcode = fullPostcodeIn(given);
   if (!postcode || postcode.replace(' ', '') !== given.replace(/\s+/g, ''))
@@ -398,7 +443,11 @@ export async function recordServiceAddress(
   if (!address.line1 || !address.town) return { refused: 'not_open' };
   const [held] = job.propertyId
     ? await scope.tx
-        .select({ postcode: schema.properties.postcode })
+        .select({
+          postcode: schema.properties.postcode,
+          latitude: schema.properties.latitude,
+          longitude: schema.properties.longitude,
+        })
         .from(schema.properties)
         .where(
           and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, job.propertyId)),
@@ -410,7 +459,7 @@ export async function recordServiceAddress(
   const onRecord = await serviceAddressOf(scope, job.id);
   if (onRecord) {
     const same = (a: PostalAddress) =>
-      hash([
+      canonicalHash([
         a.postcode,
         ...[a.line1, a.line2 ?? '', a.town].map((part) => part.trim().toLowerCase().replace(/\s+/g, ' ')),
       ]);
@@ -422,7 +471,12 @@ export async function recordServiceAddress(
     job,
     postcode,
     address,
-    location: null,
+    // A paid job is already matched to handymen by distance: a different door in the same area must
+    // not leave it unplaced. The point held is only an approximation for the new postcode.
+    location:
+      input.paid && held?.latitude != null && held.longitude != null
+        ? { latitude: held.latitude, longitude: held.longitude, source: 'district' }
+        : null,
     by: input.by,
     retry: ['service-address', postcode],
   });
@@ -433,7 +487,7 @@ export async function recordServiceAddress(
       actor: input.by,
       subjectId: job.id,
       payload: { scopeVersion: job.scopeVersion },
-      idempotencyKey: `job.enquiry_projected:${job.id}:${hash(['service-address', propertyId, await lastEventOn(scope, 'jobs', job.id)])}`,
+      idempotencyKey: `job.enquiry_projected:${job.id}:${canonicalHash(['service-address', propertyId, await lastEventOn(scope, 'jobs', job.id)])}`,
       jobId: job.id,
     });
     const objective = and(
@@ -451,7 +505,7 @@ export async function recordServiceAddress(
         actor: input.by,
         subjectId: job.objectiveId,
         payload: {},
-        idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${hash(['service-address', propertyId, await lastEventOn(scope, 'objectives', job.objectiveId)])}`,
+        idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${canonicalHash(['service-address', propertyId, await lastEventOn(scope, 'objectives', job.objectiveId)])}`,
         jobId: job.id,
       });
     }

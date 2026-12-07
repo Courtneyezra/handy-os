@@ -267,3 +267,20 @@ it('clears the claim after a definite refusal so the held reply can be declined'
     ),
   ).toBe(true);
 }, 30_000);
+
+// HAO-373: approving again after a refusal is a fresh try, but a send that may have gone is never
+// tried again.
+it('does not try again after a send the provider may have taken', async () => {
+  const { row, at, by } = await fixture();
+  const providers = createFakeProviders(randomUUID());
+  let tries = 0;
+  providers.messaging.sendWhatsApp = async () => {
+    tries += 1;
+    throw new Error('connection reset while sending');
+  };
+  const approve = () =>
+    sendProposedReply(t.db, business, { row, by, at, note: 'Send it' }, { providers, now: () => at });
+  expect(await approve()).toMatchObject({ outcome: 'not_sent', why: 'unconfirmed' });
+  expect(await approve()).toMatchObject({ outcome: 'not_sent', why: 'unconfirmed' });
+  expect(tries).toBe(1);
+}, 30_000);

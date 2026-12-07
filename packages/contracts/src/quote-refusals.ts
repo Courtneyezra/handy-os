@@ -46,7 +46,7 @@ export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
  *   address_on_record a different full address is already on record: the customer messages us
  *   quote_expired     the price is no longer held: refresh the quote first
  *   quote_changed     there is no quote to book on this link just now
- *   already_accepted  it is already paid for
+ *   already_accepted  it is paid for and the job has ended
  */
 export const QUOTE_SERVICE_ADDRESS_REFUSALS = [
   'invalid',
@@ -57,3 +57,31 @@ export const QUOTE_SERVICE_ADDRESS_REFUSALS = [
   'already_accepted',
 ] as const;
 export type QuoteServiceAddressRefusal = (typeof QUOTE_SERVICE_ADDRESS_REFUSALS)[number];
+
+/**
+ * Why the quote page did not add extras to a booked job.
+ *
+ *   invalid            not a list of extras the route takes
+ *   not_booked         the job is not paid and booked, or the visit has started or is tomorrow or sooner
+ *   option_unavailable one of them is not on offer: not offered, or already part of the job
+ *   no_room            the visit cannot take the time they add; the customer messages us
+ */
+export const QUOTE_EXTRAS_REFUSALS = ['invalid', 'not_booked', 'option_unavailable', 'no_room'] as const;
+export type QuoteExtrasRefusal = (typeof QUOTE_EXTRAS_REFUSALS)[number];
+
+/**
+ * Why the quote page's address search did not answer. The page shows the typed form for every one.
+ *
+ *   invalid             not a search or a pick the route takes
+ *   search_unavailable  no search is configured, the address provider failed, or what it holds for the
+ *                       pick is not an address
+ *   search_limit        this link has searched as often as one address could need for now
+ *   not_needed          the job is not asking for an address: one is on record, or it can take none now
+ */
+export const QUOTE_ADDRESS_SEARCH_REFUSALS = [
+  'invalid',
+  'search_unavailable',
+  'search_limit',
+  'not_needed',
+] as const;
+export type QuoteAddressSearchRefusal = (typeof QUOTE_ADDRESS_SEARCH_REFUSALS)[number];

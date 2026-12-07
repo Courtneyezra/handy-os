@@ -1,19 +1,21 @@
-import type { JobPayView } from '@handy-os/contracts';
+import type { DeskVisitMoneyView, JobPayView, ManualPayoutRequest } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, Card } from '@handy-os/ui';
-import { useState } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { LIVE_REFRESH_MS, usePost, useRoute } from '../api/hooks';
 import { Muted, Section } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
 import { ReversePayout } from './PayoutReversal';
 
-export function PayAmounts({ pay }: { pay: JobPayView }) {
+/** `label` replaces the job's words for the pay figure, for work with no materials to include. */
+export function PayAmounts({ pay, label }: { pay: JobPayView; label?: string }) {
   return (
     <div className="hs-stack">
       {pay.approvedPayPence !== null && (
         <p>
-          Your approved pay {formatPence(pay.approvedPayPence)}, including materials{' '}
-          {formatPence(pay.materialsPence)}.
+          {label
+            ? `${label} ${formatPence(pay.approvedPayPence)}.`
+            : `Your approved pay ${formatPence(pay.approvedPayPence)}, including materials ${formatPence(pay.materialsPence)}.`}
         </p>
       )}
       <p>
@@ -51,22 +53,68 @@ export const BLOCKER_WORDS: Record<string, string> = {
   receipt_not_checked: 'Receipt waiting for Ben to check',
 };
 
-/** Ben checks the bank himself; recording a transfer sends no money. */
+const CHANGED_BY_JOB_PAY = [
+  'deskJobMoney',
+  'deskPayouts',
+  'deskJobs',
+  'jobSheet',
+  'handymanWork',
+  'jobPay',
+] as const;
+
 export function DeskJobMoney({ jobId }: { jobId: string }) {
   const view = useRoute('deskJobMoney', { jobId }, { refetchInterval: LIVE_REFRESH_MS });
+  const sign = usePost('signOffJob', { jobId }, CHANGED_BY_JOB_PAY);
+  const record = usePost('recordManualPayout', { jobId }, CHANGED_BY_JOB_PAY);
+  if (view.isPending) return <Loading label="Loading job money" />;
+  if (view.isError) return <Failed what="job money" onRetry={() => void view.refetch()} />;
+  const money = view.data;
+  return (
+    <DeskPayment
+      money={money}
+      busy={sign.isPending || record.isPending}
+      approve={() => sign.mutateAsync({})}
+      record={(transfer) => record.mutateAsync(transfer)}
+      changes={CHANGED_BY_JOB_PAY}
+      waiting="Payout approval is waiting on completion, payment, receipts or paperwork. Check the records and try again."
+      unpaidByCustomer={!money.customerPaid}
+    >
+      <p>{money.customerPaid ? 'Customer paid in full.' : 'Customer balance outstanding.'}</p>
+    </DeskPayment>
+  );
+}
+
+/**
+ * One payout as Ben approves it, pays it and records the transfer, for a job or a home visit.
+ * He checks the bank himself; recording a transfer sends no money.
+ */
+export function DeskPayment({
+  money,
+  busy,
+  approve,
+  record,
+  changes,
+  waiting,
+  unpaidByCustomer = false,
+  children,
+}: {
+  money: DeskVisitMoneyView;
+  busy: boolean;
+  approve: () => Promise<unknown>;
+  record: (transfer: ManualPayoutRequest) => Promise<unknown>;
+  changes: ComponentProps<typeof ReversePayout>['changes'];
+  /** What to say when approval is refused. */
+  waiting: string;
+  /** A job's transfer is recorded only once its customer has paid; a visit has no customer to wait for. */
+  unpaidByCustomer?: boolean;
+  children?: ReactNode;
+}) {
   const me = useRoute('me');
   const canDecide = me.data?.capabilities.includes('approvals.decide') ?? false;
-  const changed = ['deskJobMoney', 'deskPayouts', 'deskJobs', 'jobSheet', 'handymanWork', 'jobPay'] as const;
-  const sign = usePost('signOffJob', { jobId }, changed);
-  const record = usePost('recordManualPayout', { jobId }, changed);
   const [reference, setReference] = useState('');
   const [paidOn, setPaidOn] = useState('');
   const [verified, setVerified] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
-  if (view.isPending) return <Loading label="Loading job money" />;
-  if (view.isError) return <Failed what="job money" onRetry={() => void view.refetch()} />;
-  const money = view.data;
-  const busy = sign.isPending || record.isPending;
   return (
     <Section title="Handyman payment">
       <Card>
@@ -79,7 +127,7 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
           <Muted>Materials {formatPence(money.materialsPence)}</Muted>
           {!!money.taxDeductionPence && <Muted>Tax withheld {formatPence(money.taxDeductionPence)}</Muted>}
           {!!money.vatPence && <Muted>VAT added {formatPence(money.vatPence)}</Muted>}
-          <p>{money.customerPaid ? 'Customer paid in full.' : 'Customer balance outstanding.'}</p>
+          {children}
           {money.blockers.map((word) => (
             <Muted key={word}>{BLOCKER_WORDS[word] ?? word}</Muted>
           ))}
@@ -89,14 +137,9 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
               disabled={busy || money.blockers.length > 0}
               onClick={() => {
                 setSaid(null);
-                void sign
-                  .mutateAsync({})
+                void approve()
                   .then(() => setSaid('Payout approved. The handyman is owed his pay.'))
-                  .catch(() =>
-                    setSaid(
-                      'Payout approval is waiting on completion, payment, receipts or paperwork. Check the records and try again.',
-                    ),
-                  );
+                  .catch(() => setSaid(waiting));
               }}
             >
               Approve handyman payout
@@ -108,8 +151,8 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
               onSubmit={(event) => {
                 event.preventDefault();
                 setSaid(null);
-                void record
-                  .mutateAsync({ reference, paidOn, amountPence: money.owedPence, verified })
+                // The form's button stays shut until the box is ticked.
+                void record({ reference, paidOn, amountPence: money.owedPence, verified: true })
                   .then(() => setSaid('Bank transfer recorded.'))
                   .catch(() =>
                     setSaid('That transfer could not be recorded. Check the amount, reference and date.'),
@@ -153,7 +196,7 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
                 disabled={
                   busy ||
                   money.blockers.length > 0 ||
-                  !money.customerPaid ||
+                  unpaidByCustomer ||
                   !verified ||
                   !reference.trim() ||
                   !paidOn
@@ -170,7 +213,7 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
             </p>
           )}
           {money.status === 'paid' && money.payoutId && canDecide && (
-            <ReversePayout payoutId={money.payoutId} netPence={money.paidPence} changes={changed} />
+            <ReversePayout payoutId={money.payoutId} netPence={money.paidPence} changes={changes} />
           )}
           {money.status === 'reversed' && <p>This payout was reversed. Nothing is owed or paid on it.</p>}
           {said && <p role="status">{said}</p>}

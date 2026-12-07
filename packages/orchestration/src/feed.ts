@@ -1,6 +1,6 @@
 /**
- * The handyman Feed: where a handyman sees a job a payment has just booked to him and the jobs up
- * for grabs, and where each job's post, with the times, reactions and comments kept on it, is held.
+ * The handyman Feed: where a handyman sees a job a payment has just booked to him, the jobs up for
+ * grabs and his flexible jobs he could do sooner, and where each job's post, with the times, reactions and comments kept on it, is held.
  *
  * A job posts itself as soon as it has a quote (`feed.post_job`, queued by the price writer with
  * the job's first quote version and run by the worker; a quote carried over from the old app waits
@@ -44,14 +44,16 @@ import {
   type FeedPostView,
   type FeedReaction,
   type FeedView,
+  type ServiceOption,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
-import { partsAsTimed } from '@handy-os/quoting';
+import { partsAsTimed, serviceOptionOfLine } from '@handy-os/quoting';
 import type { ObjectStore } from '@handy-os/money';
-import { and, asc, count, desc, eq, inArray, isNull, lt, notInArray, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
 import { jobPostWords, type JobPostWords } from './feed-job';
 import { shownPost, titleOf, worded, type ShownPart } from './feed-kept';
+import { jobsWithGap } from './gap-offers';
 import { feedPicksOf, holdsOrMayTake, jobsToHandBack } from './picks';
 import { profilePhotoUrls } from './profile-photo';
 import { signDocumentRead } from './storage';
@@ -176,6 +178,7 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
         .select({
           title: quoteLines.description,
           lineKey: quoteLines.lineKey,
+          priceBasis: quoteLines.priceBasis,
           status: quoteLines.status,
           minutes: quoteLines.minutes,
           aiMinutes: quoteLines.aiMinutes,
@@ -186,13 +189,20 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
         .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
         .orderBy(asc(quoteLines.position), asc(quoteLines.id))
     : [];
-  const titled = lines.filter((line) => line.title.trim());
+  // A service option the customer added is its own line on the post (`extrasOf`), never a part to time.
+  const titled = lines.filter((line) => line.title.trim() && !serviceOptionOfLine(line));
   const sold = titled.filter((line) => !line.spare && line.status !== 'declined');
   const booked = await scope.tx
     .select({ title: tasks.title, minutes: tasks.estimatedMinutes })
     .from(tasks)
-    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId)))
+    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')))
     .orderBy(asc(tasks.createdAt), asc(tasks.id));
+  // Booking made a task of every quote line, the service options too: those are the post's extras line.
+  const optionTitles = lines.filter((line) => serviceOptionOfLine(line)).map((line) => line.title);
+  for (const title of optionTitles) {
+    const at = booked.findIndex((task) => task.title === title);
+    if (at >= 0) booked.splice(at, 1);
+  }
   if (booked.length)
     return booked.map((task, index) =>
       // A task carries no estimate of its own until it is verified: its quote line's stands in.
@@ -305,7 +315,8 @@ export async function reviseJobPost(
     actor: input.by,
     subjectId: post.id,
     payload: { parts: parts.length },
-    idempotencyKey: `feed_post.revised:${post.id}:${createHash('sha256')
+    // The version is in the key: a post brought back to earlier work is a new change.
+    idempotencyKey: `feed_post.revised:${post.id}:${input.versionId}:${createHash('sha256')
       .update(JSON.stringify([title, parts]))
       .digest('hex')
       .slice(0, 16)}`,
@@ -332,6 +343,7 @@ export async function postJobToFeed(
   const [job] = await scope.tx
     .select({
       customerPartyId: jobs.customerPartyId,
+      contactPartyId: jobContactPartyId,
       progressStep: jobs.progressStep,
       title: objectives.title,
       postcode: properties.postcode,
@@ -375,7 +387,8 @@ export async function postJobToFeed(
       and(
         eq(documents.businessId, scope.businessId),
         eq(documents.jobId, jobId),
-        eq(documents.partyId, job.customerPartyId),
+        // The photos are of the home, from whoever lives with the fault: a tenant on a tenant's repair.
+        eq(documents.partyId, job.contactPartyId),
         inArray(documents.kind, [...CUSTOMER_MEDIA]),
         isNull(documents.erasedAt),
       ),
@@ -925,6 +938,41 @@ export async function feedPostView(
   return viewOf(scope, await postRow(scope, postId), reader, files);
 }
 
+/**
+ * The service options the customer added to the job's newest quote version, read as it stands now:
+ * they raise the pay a handyman sees, so he is told what they are. Not parts: none is timed.
+ */
+async function extrasOf(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ option: ServiceOption; label: string }[]> {
+  const [version] = await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)))
+    .orderBy(desc(quoteVersions.versionNo))
+    .limit(1);
+  if (!version) return [];
+  const lines = await scope.tx
+    .select({
+      label: quoteLines.description,
+      lineKey: quoteLines.lineKey,
+      priceBasis: quoteLines.priceBasis,
+      status: quoteLines.status,
+    })
+    .from(quoteLines)
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
+    .orderBy(asc(quoteLines.position), asc(quoteLines.id));
+  return lines.flatMap((line) => {
+    const option = line.status === 'declined' ? null : serviceOptionOfLine(line);
+    return option ? [{ option, label: line.label }] : [];
+  });
+}
+
 async function viewOf(
   scope: BusinessScope,
   post: PostRow,
@@ -1012,6 +1060,7 @@ async function viewOf(
             .map((g) => ({ ...people.person(g.partyId), minutes: g.minutes }))
         : [],
     })),
+    ...(post.kind === 'job' && post.jobId ? { extras: await extrasOf(scope, post.jobId) } : {}),
     timedBy: complete.length,
     yours,
     guessed,
@@ -1093,8 +1142,8 @@ function parseCursor(cursor: string | undefined): { at: Date; id: string } | nul
 
 /**
  * The Feed, newest first, a page at a time. Taken-down posts are in no one's Feed. A job a payment has
- * just booked to the handyman reading leads his first page however old its post is: he has only until
- * his hand-back time ends to see it.
+ * just booked to the handyman reading, or one of theirs with an earlier time to offer, leads their
+ * first page however old its post is: both are gone soon.
  */
 export async function readFeed(
   scope: BusinessScope,
@@ -1104,7 +1153,16 @@ export async function readFeed(
 ): Promise<FeedView> {
   const limit = Math.min(Math.max(page.limit ?? PAGE, 1), PAGE_MAX);
   const before = parseCursor(page.before);
-  const booked = reader.plays ? await jobsToHandBack(scope, reader.partyId, new Date()) : [];
+  const now = new Date();
+  // A job booked to them with an earlier time to offer leads too: the gap is gone within two days.
+  const booked = reader.plays
+    ? [
+        ...new Set([
+          ...(await jobsToHandBack(scope, reader.partyId, now)),
+          ...(await jobsWithGap(scope, reader.partyId, now)),
+        ]),
+      ]
+    : [];
   const leading =
     booked.length > 0 && !before
       ? await scope.tx
@@ -1148,8 +1206,8 @@ export async function readFeed(
 /**
  * How many live job posts are his to act on now: the count the Feed keeps pinned at its top. The same
  * rule the card uses to show itself (`jobToAct` in the web app): a job a payment has just booked to
- * him, while he may still hand it back, or a paid job with its day that he may claim and has not said
- * "Not for me" to. Only jobs still open are read.
+ * him, while he may still hand it back, a paid job he may claim or pick a day for and has not said
+ * "Not for me" to, or a flexible job of his with an earlier time to offer. Only jobs still open are read.
  */
 async function jobsToAct(scope: BusinessScope, reader: FeedReader): Promise<number> {
   const open = await scope.tx
@@ -1171,8 +1229,9 @@ async function jobsToAct(scope: BusinessScope, reader: FeedReader): Promise<numb
     if (!post.parts.length) continue;
     const picks = await feedPicksOf(scope, post, reader, now);
     if (!picks) continue;
-    if (picks.action === 'hand_back' || (picks.action === 'claim' && !!picks.day && !passed.has(post.id)))
-      total += 1;
+    const upForGrabs =
+      (picks.action === 'claim' && !!picks.day) || (picks.action === 'pick' && !!picks.flexible?.days.length);
+    if (picks.action === 'hand_back' || (upForGrabs && !passed.has(post.id)) || picks.gap) total += 1;
   }
   return total;
 }

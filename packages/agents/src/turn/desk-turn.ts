@@ -27,6 +27,8 @@ import {
   greetingFirstName,
   launchAutonomy,
   QUOTE_WAIT_REVIEW_LINE,
+  TENANT_DAYS_ASK_LINE,
+  TENANT_DAYS_NOTE,
   type Escalation,
   type LeadState,
   type StateConfigEntry,
@@ -51,7 +53,6 @@ import {
   render,
   sentencesOf,
   stressMatch,
-  nextCallMorning,
   readCaseContext,
   recordOffer,
   recordSaidContext,
@@ -94,6 +95,7 @@ import type {
 } from '../tools/lead/types';
 import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
 import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
+import { repairPriceReply } from './next-step';
 import { confirmSameAddress } from '../scoping-tools';
 
 /** What the desk is handed to run the lead agent. Absent, the desk runs its own pipeline. */
@@ -243,12 +245,13 @@ export interface DeskHooks {
   /**
    * The customer changed the work on this turn and the desk re-priced the quote before the reply:
    * the price stands (`unchanged`), there is a new one, sent as this turn's reply (`updated`), or the
-   * new draft still waits to be approved (`repricing`). `revising`: a revision with the change waits
-   * for her handyman to approve, and her link stays open as it was. `confirm`: she asked about a
+   * new draft still waits to be approved (`repricing`). `confirm`: she asked about a
    * change and the desk re-prices only on her yes, so the reply asks her once. The case carries it,
    * so the reply says what is true.
    */
-  repriced?: 'unchanged' | 'updated' | 'repricing' | 'revising' | 'confirm';
+  repriced?: 'unchanged' | 'updated' | 'repricing' | 'confirm';
+  /** With `confirm`: the change added work, which her sent quote has no line for, so the reply neither sends her link unasked nor says the price stands. */
+  updatePending?: boolean;
   /**
    * The draft owed to this turn is being run again by rule (`case.draft_retry`): the turn was read
    * and answered or covered by the holding line already, so the lead is asked nothing and only the
@@ -492,14 +495,14 @@ export function withoutQuoteTiming(text: string): string {
  * later one is dropped. What else the reply says about the quote (how it arrives, what it covers)
  * stays, and the reply has no more bubbles than it had. A reply that never said when ends on the line.
  */
-export function withQuoteWait(text: string, line: string): string {
+export function withQuoteWait(text: string, line: string, promise = RE_QUOTE_PROMISE): string {
   let said = false;
   const bubbles = text
     .split(/\n\s*\n/)
     .map((bubble) =>
       sentencesOf(bubble)
         .flatMap((sentence) => {
-          if (!RE_QUOTE_PROMISE.test(sentence)) return [sentence];
+          if (!promise.test(sentence)) return [sentence];
           if (said) return [];
           said = true;
           return [line];
@@ -512,6 +515,75 @@ export function withQuoteWait(text: string, line: string): string {
   if (bubbles.length < BUBBLE_CEILING) return [...bubbles, line].join('\n\n');
   return [...bubbles.slice(0, -1), `${bubbles.at(-1)} ${line}`].join('\n\n');
 }
+
+export { TENANT_DAYS_ASK_LINE };
+export const TENANT_PRICE_SENDING_LINE =
+  "We're sending the price to your landlord and will tell you when it's booked.";
+export const TENANT_PRICE_SENT_LINE = "The price is with your landlord and we'll tell you when it's booked.";
+export const TENANT_PHOTO_ASK_LINE = 'A photo of it would help too, if you can send one.';
+
+const RE_PRICE_SENDING =
+  /\b(?:we['’](?:re|ll)|we (?:are|will))\s+(?:now\s+)?(?:be\s+)?send(?:ing)?\s+(?:the |your |a )?(?:price|quote)\b/i;
+
+interface TenantStands {
+  priceSent: boolean;
+  daysKnown: boolean;
+  /** Nobody can be offered the job yet, so the price is not on its way to anybody. */
+  nobodyFree: boolean;
+  readied: boolean;
+  photoWanted: boolean;
+}
+
+/**
+ * A tenant is never sent a price, so words that promise them one say where their repair stands
+ * instead. Without their days nothing goes to the landlord, so saying it is going is untrue too.
+ *
+ * The turn that readies the job asks for the days whatever the reply says: the send tool refuses a
+ * question on that turn, and without the days the landlord never gets the price. A photo still
+ * missing is asked for there too, in words that are no second question.
+ *
+ * A reply the channel cannot carry is held whole, so what was added must fit: the photo line is
+ * given up first, then the reply's own trailing sentences.
+ */
+function tenantRepairWords(text: string, stands: TenantStands, fits: (said: string) => boolean): string {
+  const daysDue = !stands.priceSent && !stands.daysKnown;
+  const held = !stands.priceSent && stands.daysKnown && stands.nobodyFree;
+  const line = stands.priceSent
+    ? TENANT_PRICE_SENT_LINE
+    : daysDue
+      ? TENANT_DAYS_ASK_LINE
+      : held
+        ? QUOTE_WAIT_NO_HANDYMAN_LINE
+        : TENANT_PRICE_SENDING_LINE;
+  const untrue =
+    daysDue || held
+      ? new RegExp(`${RE_QUOTE_PROMISE.source}|${RE_PRICE_SENDING.source}`, 'i')
+      : RE_QUOTE_PROMISE;
+  if (!untrue.test(text) && !(daysDue && stands.readied)) return text;
+  const said = withQuoteWait(text, line, untrue);
+  if (daysDue && stands.readied && stands.photoWanted && !RE_MEDIA_ASK.test(said)) {
+    const withPhoto = withQuoteWait(said, TENANT_PHOTO_ASK_LINE, RE_NOTHING);
+    if (fits(withPhoto)) return withPhoto;
+  }
+  if (fits(said)) return said;
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((paragraph) => sentencesOf(paragraph).filter((sentence) => !untrue.test(sentence)));
+  for (;;) {
+    const rest = paragraphs
+      .map((sentences) => sentences.join(' '))
+      .filter(Boolean)
+      .join('\n\n');
+    const shorter = rest ? withQuoteWait(rest, line, RE_NOTHING) : line;
+    if (!rest || fits(shorter)) return shorter;
+    paragraphs.findLast((sentences) => sentences.length)?.pop();
+  }
+}
+
+const RE_NOTHING = /(?!)/;
+
+const hasTenantDays = (notes: Readonly<Record<string, unknown>> | undefined): boolean =>
+  Object.keys(notes ?? {}).some((key) => key.split('__')[0] === TENANT_DAYS_NOTE);
 
 const briefWords = (leadCase: LeadCase, key: string): string | null => {
   const value = leadCase.brief.fields[key]?.value;
@@ -793,10 +865,7 @@ function recordReplyWent(
     recordOffer(file, {
       at: hooks.now,
       turnId: sent.turnId,
-      nowOffered: offer.when === 'now',
-      slots: [],
-      // The morning the invitation named: a yes books its first free slot.
-      ...(offer.when === 'next_working_morning' ? { morningOf: nextCallMorning(hooks.now).day } : {}),
+      nowOffered: true,
     });
     party.callOffered = true;
   }
@@ -1011,10 +1080,15 @@ async function leadTurn(
               ? // A re-priced draft held for a person's check is not on its way by itself.
                 { link: enriched.quote.link === 'frozen' ? ('frozen' as const) : ('repricing' as const) }
               : hooks.repriced === 'confirm'
-                ? { change: 'confirm' as const }
-                : hooks.repriced === 'revising'
-                  ? { revising: true }
-                  : { link: 'open' as const, change: hooks.repriced }),
+                ? {
+                    change: 'confirm' as const,
+                    ...(hooks.updatePending ? { updatePending: true } : {}),
+                  }
+                : {
+                    // A tenant's repair has no link of theirs to open.
+                    ...(enriched.tenantRepair ? {} : { link: 'open' as const }),
+                    change: hooks.repriced,
+                  }),
           },
         }
       : enriched;
@@ -1077,7 +1151,18 @@ async function leadTurn(
       note: 'released question: reopening template sent',
     };
   }
-  const config = hooks.redraft ? null : await lead.config(leadCase.state);
+  // A landlord with a repair price waiting reads it back in any state.
+  const configFor = async (c: LeadCase) => {
+    const entry = await lead.config(c.state);
+    return entry && c.landlordRepairs && !c.quote
+      ? {
+          ...entry,
+          tools: [...new Set([...entry.tools, 'read_quote' as const])],
+          nudges: repairPriceReply(c) ? [] : entry.nudges,
+        }
+      : entry;
+  };
+  const config = hooks.redraft ? null : await configFor(leadCase);
   if (!config && !hooks.redraft) {
     await lead.recordDecisions(
       file,
@@ -1133,6 +1218,18 @@ async function leadTurn(
       (afterCall && (byText || turn.channel === 'sms' || !leadCase.window.open))
     )
       return postCallReminder(file, party, leadCase, lead, hooks, hooks.nudge, config.version, byText);
+  }
+  // Past WhatsApp's 24 hours only an approved template may go (ruling 34), and none of them reminds
+  // a customer of our question truthfully: they say an answer is ready, that we are looking at their
+  // message, or that their enquiry came in. So the reminder is not sent and no model is asked for one.
+  if (config && hooks.nudge && !leadCase.window.open) {
+    const rationale = "WhatsApp's 24 hours have passed and no approved template reminds them of the question";
+    await lead.recordDecisions(
+      file,
+      { turnId: null, runId: hooks.runId, jobId: hooks.jobId, configVersion: config.version },
+      [{ action: 'turn.nudge_ineligible', tool: null, arguments: {}, autonomy: 'auto', rationale, step: 1 }],
+    );
+    return { result: null, sent: null, held: false, note: rationale };
   }
   const turnRef = {
     turnId: loggedTurnId,
@@ -1210,10 +1307,11 @@ async function leadTurn(
 
   /**
    * The quoter's high-impact questions put their fields back on the gate (WP4): the case steps back
-   * to scoping with only those open. `reopened` when it did; `held` when the draft waits for Ben
-   * instead. A draft whose questions reopen nothing closes the reopen it followed, and so does one
+   * to scoping with only those open. `reopened` when it did; `held` when the gate could not be
+   * reopened. A draft whose questions reopen nothing closes the reopen it followed, and so does one
    * after the case has had its reopen (`quoterReopensSpent`): its questions are the quote's
-   * assumptions and it goes to the handyman.
+   * assumptions, and a draft written to wait for them is taken to AI approval by the unsent-quote
+   * sweep.
    */
   const reopen = (drafted: ReadyDraft, c: LeadCase): { reopened: boolean; held: boolean } => {
     const questions = drafted.openQuestions.map((q, i) => ({
@@ -1227,10 +1325,8 @@ async function leadTurn(
     });
     // The one question after the postcode was asked already (ruling 268): the quoter's are assumptions.
     if (!reopened.length || quoterReopensSpent(file) || questionAfterPostcode(c)) {
-      if (drafted.awaitingAnswers)
-        hooks.hold('lead_turn_failed', 'the draft waits on questions the gate does not reopen', true);
       if (file.gateReopen) closeCaseGateReopen(file);
-      return { reopened: false, held: !!drafted.awaitingAnswers };
+      return { reopened: false, held: false };
     }
     // One question after the postcode, and only one (ruling 268): the quoter's first; the rest are assumptions.
     const put = reopenCaseGate(
@@ -1351,9 +1447,9 @@ async function leadTurn(
           return null;
         });
         wait = words ? { ...words, versionId: drafted.versionId } : null;
-        // Nothing is held for it (the founder's instruction of 23 Nov 2026): the job is already on
-        // Ben's desk as its own `unassigned` card, the one signal, and the conversation goes on.
-        // The reply promises no time (the host's `no_handyman` line).
+        // Nothing is held for it (the founder's instruction of 23 Nov 2026): the unsent-quote sweep
+        // sends the quote once a handyman fits, and the conversation goes on. The reply promises no
+        // time (the host's `no_handyman` line).
         if (uncovered) return { held, reopened: false, undrafted: true };
       }
       return { held: reopened.held || held, reopened: reopened.reopened, undrafted: reopened.held };
@@ -1385,29 +1481,6 @@ async function leadTurn(
   let held = first.held;
   let undrafted = first.undrafted;
   let unstarted = first.unstarted;
-  // A sent quote whose diary has no day to give is Ben's to fill (golden conversation 143), whether or
-  // not the agent escalated it: an item beside the reply, once a conversation. Before the quote the
-  // day is chosen when it is accepted, so nothing is his.
-  // read_quote says when the picker on the quote's link has no day (golden 143 read only the quote).
-  const pickerEmpty = result.toolCalls.some(
-    (call) =>
-      call.name === 'read_quote' &&
-      !call.refused &&
-      (call.result as { picker?: unknown } | null)?.picker === 'no_days',
-  );
-  const noDays = leadCase.state === 'quoted' && pickerEmpty;
-  if (
-    noDays &&
-    !result.effects.some(
-      (e) =>
-        (e.kind === 'escalate' && e.target === 'ben') ||
-        (e.kind === 'flag_human' && e.reason !== 'new_job' && e.reason !== 'fact_not_approved'),
-    ) &&
-    !file.held.some((item) => item.reason.includes('to ben, no_dates:'))
-  ) {
-    hooks.hold('lead_escalation', 'to ben, no_dates: the diary has no day to offer this job');
-    held = true;
-  }
   // Stress or anger in the customer's own words is Ben's to see (ruling 238), on an item beside the
   // reply, whether or not the agent escalated it (the live golden 153: "I'm panicking" was scoped
   // and never reached him). Once a conversation: an item already open for it stands.
@@ -1444,7 +1517,7 @@ async function leadTurn(
       callFirst: hooks.callFirst,
     });
     const reopened = lead.enrich ? await lead.enrich(file, read) : read;
-    const entry = await lead.config(reopened.state);
+    const entry = await configFor(reopened);
     if (!entry) {
       hooks.hold(
         'lead_turn_failed',
@@ -1502,8 +1575,19 @@ async function leadTurn(
   // tries again. With nothing of the lead's riding in it, a question the customer asked beside the
   // price goes to Ben on a card that holds nothing (`unansweredNote`).
   const readied = !!hooks.redraft || result.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
+  // An approved quote that could not go when it was readied goes with any later reply of the desk's.
+  // A reply waiting for Ben carries nothing, and nor does one while a change to the work is being
+  // confirmed or re-priced.
+  const later =
+    !readied &&
+    trigger !== 'nudge' &&
+    !!result.reply &&
+    result.replyAutonomy !== 'approve' &&
+    !isClosed(file.stage) &&
+    hooks.repriced !== 'confirm' &&
+    hooks.repriced !== 'repricing';
   const deliver =
-    (readied && !undrafted && !uncovered) || hooks.repriced === 'updated'
+    ((readied || later) && !undrafted && !uncovered) || hooks.repriced === 'updated'
       ? lead.ports(file, leadCase).deliverQuote
       : undefined;
   if (deliver) {
@@ -1516,23 +1600,37 @@ async function leadTurn(
       hooks.log(`lead agent: the quote was not sent as the reply (${messageOf(error)})`);
       return null;
     });
-    if (delivery?.outcome === 'sent') {
+    if (delivery?.outcome === 'sent' && (delivery.sent || readied || hooks.repriced === 'updated')) {
       const unanswered =
         trigger === 'inbound' && !staged && delivery.sent
           ? unansweredNote('The quote went in its approved words, so', hooks.questions)
           : null;
       if (unanswered) flags.push(unanswered);
       const quoted = await quoteWentAsReply(file, turn, party, lead, hooks, trigger, result, held, delivery);
-      // Only the composed WhatsApp message carries the answer: the text and the email are fixed words.
-      const fixed = delivery.sent?.channel === 'sms' || delivery.sent?.channel === 'email';
-      return staged && fixed
+      // Only a composed WhatsApp message carries the answer: the text, the email and the fallback are
+      // fixed words.
+      return staged && delivery.sent?.answered === false
         ? answerBesideQuote(file, turn, party, lead, leadCase, hooks, key, staged, result, quoted)
         : quoted;
     }
   }
+  // The draft is what hands a repair to the landlord, so it is read once the draft has run; a repair
+  // nobody can be offered yet is handed over all the same.
+  const drafted = !unstarted && (!undrafted || uncovered);
+  const tenant =
+    leadCase.tenantRepair ??
+    (readied && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
+      ? { priceSentToLandlord: false }
+      : undefined);
+  const daysKnown =
+    hasTenantDays(leadCase.brief.notes) ||
+    !!result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes));
+  const daysOwed = !!tenant && drafted && !tenant.priceSentToLandlord && !daysKnown;
+  // Read on later turns too: the price stays held for as long as Ben's card is open.
+  const nobodyFree = uncovered || (!!tenant && (await lead.ports(file, leadCase).coverage?.()) === false);
   // A draft run again has no reply of its own: the host's wait line goes when the quote could not,
-  // so its clocks still start.
-  if (hooks.redraft && !result.reply && wait && !uncovered && !undrafted)
+  // so its clocks still start, and a tenant who still owes their days is asked for them.
+  if (hooks.redraft && !result.reply && ((wait && !uncovered && !undrafted) || daysOwed))
     result = { ...result, reply: { text: '', template: null }, replyAutonomy: 'auto' };
   if (!result.reply) {
     const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
@@ -1576,14 +1674,33 @@ async function leadTurn(
   const checking = wait?.promise === 'review' || !!leadCase.quote?.checking;
   // The turn that made the held price keeps nothing about the quote but the line; a later turn may
   // still answer about it, with no time in it.
-  const staged =
+  const timed =
     wait?.promise === 'review'
       ? withoutQuotePromise(result.reply.text)
       : checking
         ? withoutQuoteTiming(result.reply.text)
         : result.reply.text;
+  const forTenant = drafted && !unbacked && !(checking && daysKnown) ? tenant : undefined;
+  const staged = !forTenant
+    ? timed
+    : tenantRepairWords(
+        timed,
+        {
+          priceSent: forTenant.priceSentToLandlord,
+          daysKnown,
+          nobodyFree,
+          readied,
+          photoWanted: !leadCase.thread.some((m) =>
+            m.from === 'customer' ? m.media.length > 0 : RE_MEDIA_ASK.test(m.text),
+          ),
+        },
+        (said) => render(channel, said, { name: party.name }).ok,
+      );
+  // The tenant's own lines name the price going to their landlord, which is no promise to strip.
   const corrected =
-    undrafted || unbacked ? withoutQuotePromise(staged) : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
+    (undrafted && !forTenant) || unbacked
+      ? withoutQuotePromise(staged)
+      : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
   // A held price keeps its line when nobody can be offered the job either.
   let withWait =
     wait &&
@@ -1605,12 +1722,14 @@ async function leadTurn(
       withWait = [...rest, wait.line].join('\n\n');
     }
   }
-  // A promise nobody can be offered to keep is put off in the business's voice (ruling 269).
+  // A customer whose job nobody can be offered is told so, and any promise of the price is put off
+  // in the business's voice (ruling 269). A tenant's own lines have already done both, and were
+  // fitted to the channel as the last words.
   const text =
     waited?.promise === 'review' && withWait !== null
       ? withWait
-      : uncovered && RE_QUOTE_PROMISE.test(result.reply.text)
-        ? [corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE].filter(Boolean).join('\n\n')
+      : uncovered && !forTenant
+        ? withQuoteWait(corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE)
         : waited && withWait !== null
           ? withWait
           : corrected;
@@ -1682,8 +1801,8 @@ async function leadTurn(
     hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
     return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
   }
-  // The wait message has gone: its clocks start from it (the one update, then Ben's alert). A job
-  // nobody was promised a time for (`no_handyman`, `review`) is already Ben's, so nothing is timed.
+  // The wait message has gone: its clocks start from it (the one update, then Ben's alert). Where it
+  // promised no time (`no_handyman`, `review`), there is nothing to time.
   if (
     waited &&
     waited.promise !== 'no_handyman' &&
@@ -1726,7 +1845,7 @@ async function leadTurn(
     jobId: hooks.jobId,
     callFirst: hooks.callFirst,
   });
-  const nextConfig = await lead.config((lead.enrich ? await lead.enrich(file, current) : current).state);
+  const nextConfig = await configFor(lead.enrich ? await lead.enrich(file, current) : current);
   if ((trigger === 'inbound' || hooks.redraft) && nextConfig?.nudges.length)
     await lead.nudges
       ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: nextConfig.nudges })

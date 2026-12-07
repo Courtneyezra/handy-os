@@ -11,6 +11,7 @@ import {
   partyActor,
   QUOTE_READY_TEMPLATE,
   systemActor,
+  type Actor,
   type ApiRouteKey,
 } from '@handy-os/contracts';
 import { ensureConversation, receiveMessage, receiveEmail, holdForWhichJob } from '@handy-os/comms';
@@ -319,7 +320,14 @@ it.each(['sms', 'email'] as const)(
     );
     expect(thread.jobId).toBeNull();
     expect(thread.messages.filter((turn) => turn.id === received.turnId)).toEqual([
-      { id: received.turnId, at: NOW.toISOString(), direction: 'inbound', body },
+      {
+        id: received.turnId,
+        at: NOW.toISOString(),
+        direction: 'inbound',
+        body,
+        // The email carries its sender's name; the text is from a number nobody has named.
+        writer: { kind: 'customer', name: channel === 'email' ? 'New' : null },
+      },
     ]);
     expect((await ask('deskTakeThread', { conversationId: received.conversationId })).status).toBe(200);
   },
@@ -361,7 +369,7 @@ it("shows the quote link's button on the turn that sent it as a template", async
   };
   const withButton = await sent(
     QUOTE_READY_TEMPLATE,
-    'Hi Imogen, your quote for the shed is ready. It has an instant fixed price you can book now.',
+    'Hi Imogen, your quote for the shed is ready. Everything is on the link, the itemised price and the booking. Any questions, just reply here.',
   );
   const plain = await sent(null, 'Your quote is ready.');
   const thread = API_ROUTES.deskThread.response.parse(
@@ -539,4 +547,114 @@ it('projects stored decision reasons into the why view behind the existing threa
   expect(view.why?.quotes).toEqual([]);
   expect((await ask('deskThread', { conversationId: result.conversationId }, 'handyman')).status).toBe(403);
   expect((await ask('deskThread', { conversationId: seeded.second.conversationId })).status).toBe(404);
+});
+
+/** A turn as the channel layer stores it, for what no inbound door records: replies and a finished call. */
+async function storedTurn(
+  conversationId: string,
+  turn: { at: Date; body: string; callSummary?: string } & (
+    { channel: 'whatsapp'; approver: Actor } | { channel: 'call' }
+  ),
+) {
+  const id = randomUUID();
+  const direction = turn.channel === 'call' ? 'inbound' : 'outbound';
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await scope.tx.insert(schema.turns).values({
+      id,
+      businessId: scope.businessId,
+      conversationId,
+      direction,
+      channel: turn.channel,
+      status: direction === 'inbound' ? 'received' : 'sent',
+      body: turn.body,
+      callSummary: turn.callSummary ?? null,
+      approver: turn.channel === 'whatsapp' ? turn.approver : null,
+      retentionClass: 'conversation',
+      occurredAt: turn.at,
+    });
+    await appendEvent(scope, {
+      type: 'turn.recorded',
+      actor: by,
+      subjectId: id,
+      payload: { conversationId, direction, channel: turn.channel },
+      idempotencyKey: `turn.recorded:${id}`,
+    });
+  });
+  return id;
+}
+
+// Intent (HAO-269 change 6): every message shows its writer, an automatic one as the agent, and a
+// call is one element with its summary and named lines.
+describe('who wrote each message', () => {
+  const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000);
+  const transcript = '[Ben]: When would suit you?\n[Customer]: This week, if you can.';
+  const read = async (conversationId: string) =>
+    API_ROUTES.deskThread.response.parse(await (await ask('deskThread', { conversationId })).json());
+
+  it('names the customer, the agent and the person who replied, and lays a call out', async () => {
+    const first = await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: '+447700900951',
+        to: seeded.first.businessPhone,
+        providerMessageId: `writers-${randomUUID()}`,
+        body: 'My kitchen tap is dripping.',
+      },
+      { now: () => NOW },
+    );
+    if (first.outcome !== 'recorded') throw new Error('turn not recorded');
+    const { conversationId } = first;
+    const ben = await withBusiness(t.db, seeded.first, (scope) =>
+      createParty(scope, { displayName: 'Ben Testwell', createdFrom: 'staff', by }),
+    );
+    const reply = (at: Date, body: string, approver: Actor) =>
+      storedTurn(conversationId, { channel: 'whatsapp', at, body, approver });
+    await reply(minutes(1), 'Is the drip from the spout?', 'agent:desk');
+    await reply(minutes(2), 'I will ring you now.', partyActor(ben));
+    const call = await storedTurn(conversationId, {
+      channel: 'call',
+      at: minutes(3),
+      body: transcript,
+      callSummary: 'A time this week was discussed.',
+    });
+    await reply(minutes(9), 'A reminder about your visit.', systemActor('reminders'));
+
+    const { messages } = await read(conversationId);
+    const customer = messages[0]!.writer.name;
+    expect(messages.map((message) => message.writer)).toEqual([
+      { kind: 'customer', name: customer },
+      { kind: 'agent', name: 'Handy' },
+      { kind: 'human', name: 'Ben' },
+      { kind: 'customer', name: customer },
+      { kind: 'agent', name: 'Handy' },
+    ]);
+    expect(messages.filter((message) => message.call).map((message) => message.id)).toEqual([call]);
+    expect(messages[3]!.call).toEqual({
+      state: 'ended',
+      customer,
+      durationSeconds: null,
+      summary: 'A time this week was discussed.',
+      lines: [
+        { speaker: 'Ben', said: 'When would suit you?' },
+        { speaker: customer ?? 'Customer', said: 'This week, if you can.' },
+      ],
+    });
+  });
+
+  it('asks for a missing summary once, for the desk only and only for a call of that thread', async () => {
+    const conversationId = enquiryConversation;
+    const turnId = await storedTurn(conversationId, { channel: 'call', at: NOW, body: transcript });
+    const params = { conversationId, turnId };
+    expect((await ask('deskSummariseCall', params, 'handyman')).status).toBe(403);
+    expect(
+      (await ask('deskSummariseCall', { ...params, conversationId: seeded.first.conversationId })).status,
+    ).toBe(404);
+    expect(await (await ask('deskSummariseCall', params)).json()).toEqual({ queued: true });
+    expect(await (await ask('deskSummariseCall', params)).json()).toEqual({ queued: false });
+    expect(
+      await t.admin(`select payload from queue.jobs where payload->>'turnId' = $1`, [turnId]),
+    ).toHaveLength(1);
+  });
 });

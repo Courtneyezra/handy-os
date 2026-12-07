@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { systemActor, type Actor, type PaymentOption, type PricedLine } from '@handy-os/contracts';
 import {
+  appendEvent,
   schema,
   writeSetting,
   withBusiness,
@@ -159,7 +160,14 @@ export class QuoteEconomicsError extends Error {
     this.name = 'QuoteEconomicsError';
   }
 }
+/**
+ * A refused price is Ben's to change, on a `quote_economics` card. One already promised is honoured
+ * whatever the card said, so it asks nothing of him: it is a line in the founder's week.
+ */
 export async function raiseQuoteEconomics(scope: BusinessScope, error: QuoteEconomicsError) {
+  const honoured = error.grandfathered || error.basis?.grandfathered === true;
+  if (honoured && error.reason === 'contribution_floor' && error.versionId)
+    return recordHonouredBelowFloor(scope, error.jobId, error.versionId);
   await raiseException(scope, {
     kind: 'held',
     reason: 'quote_economics',
@@ -169,7 +177,7 @@ export async function raiseQuoteEconomics(scope: BusinessScope, error: QuoteEcon
       failures: [error.reason],
       economics: {
         ...(error.versionId ? { versionId: error.versionId } : {}),
-        grandfathered: error.grandfathered || error.basis?.grandfathered === true,
+        grandfathered: honoured,
         ...(error.basis
           ? {
               accountingAssumptionVersion: error.basis.accountingAssumptionVersion,
@@ -181,6 +189,24 @@ export async function raiseQuoteEconomics(scope: BusinessScope, error: QuoteEcon
       },
     },
     by: systemActor('quote-economics'),
+  });
+}
+export async function recordHonouredBelowFloor(scope: BusinessScope, jobId: string, versionId: string) {
+  const idempotencyKey = `quote.below_floor_honoured:${versionId}`;
+  const [recorded] = await scope.tx
+    .select({ seq: schema.events.seq })
+    .from(schema.events)
+    .where(
+      and(eq(schema.events.businessId, scope.businessId), eq(schema.events.idempotencyKey, idempotencyKey)),
+    );
+  if (recorded) return;
+  await appendEvent(scope, {
+    type: 'quote.below_floor_honoured',
+    actor: systemActor('quote-economics'),
+    subjectId: versionId,
+    jobId,
+    payload: {},
+    idempotencyKey,
   });
 }
 export async function clearQuoteEconomics(

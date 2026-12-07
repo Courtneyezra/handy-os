@@ -7,6 +7,7 @@ import {
   INBOUND_HOLDING_COPY,
   inboundHoldingBody,
   partyActor,
+  QUOTE_READY_SMS_BODY,
   systemActor,
 } from '@handy-os/contracts';
 import {
@@ -15,13 +16,14 @@ import {
   type TestDatabase,
   type SeededBusiness,
 } from '@handy-os/db/testing';
+import { DEFAULT_CUSTOMER_MISSED_TEXT } from './call-settings';
 import { receiveMessage } from './inbound';
 import { sendMessage, deliveryReported } from './gate';
 import { withBusiness } from '@handy-os/db';
 import { addIdentifier } from '@handy-os/identity';
 import { listOpenExceptions, RE_COMES_BACK } from '@handy-os/desk';
 import { createFakeProviders } from './providers/fakes';
-import { refusedMobile } from './sms-policy';
+import { quoteFollowUpSms, quoteLinkSms, refusedMobile } from './sms-policy';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -105,6 +107,30 @@ it.each(['immediate', 'callback'] as const)(
     );
   },
 );
+
+// Intent: the review's settled finding on Ben's held-thread quote: his free messages stay barred from text.
+it('lets a person text the quote link’s approved words only with its quote version, and no others', () => {
+  const approved = QUOTE_READY_SMS_BODY.replace(/\{\{\d\}\}/g, 'x');
+  expect(quoteLinkSms(approved, 'desk.human_reply', 'version')).toBe(true);
+  expect(quoteLinkSms(approved, 'desk.human_reply')).toBe(false);
+  expect(quoteLinkSms('Your quote is ready, ring me.', 'desk.human_reply', 'version')).toBe(false);
+  expect(quoteLinkSms(approved, 'contractor.message', 'version')).toBe(false);
+});
+
+// The captain, 6 Dec 2026, asked for follow-ups on every channel: a quote that went by text is
+// followed up by text, in its approved words.
+it('lets the quote follow-ups go by text in their approved words alone, without the pointing hand', () => {
+  const link = 'https://quotes.example.invalid/q/abc123';
+  const first = `Hi Alex, just checking your quote came through OK. It's all on the link, and you can book it there.\n\nSee your quote: ${link}`;
+  const second = `Morning Alex, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}`;
+  expect(quoteFollowUpSms(first, 'system.quote_followup')).toBe(true);
+  expect(quoteFollowUpSms(second, 'system.quote_followup')).toBe(true);
+  expect(quoteFollowUpSms(second.replace('See your', '👉 See your'), 'system.quote_followup')).toBe(false);
+  expect(
+    quoteFollowUpSms(second.replace('whenever', 'until Friday, whenever'), 'system.quote_followup'),
+  ).toBe(false);
+  expect(quoteFollowUpSms(second, 'desk.human_reply')).toBe(false);
+});
 
 it('words the WhatsApp pointer without a promise to come back (the 18 Sep 2026 ruling)', () => {
   expect(inboundHoldingBody('+447700900123')).toBe(
@@ -224,7 +250,7 @@ it.each([
     'system.invoice',
     'Your invoice INV-1 is ready. £25.00 has been paid and £100.00 is due by 20 October 2026. The VAT inside the balance is £16.67.',
   ],
-  ['system.call_bridge', 'Sorry we missed you, when suits for a call? Or you can send photos here.'],
+  ['system.call_bridge', DEFAULT_CUSTOMER_MISSED_TEXT],
   [
     'system.call_bridge',
     "Sorry, Test couldn't take your call just now. They've been told you rang and will ring you back.",
@@ -322,15 +348,15 @@ async function sendAs(
 const wiresTo = (phone: string) => providers.messaging.sent.filter((m) => m.to === phone);
 
 const QUOTE_LINK = 'https://quotes.example.invalid/q/test-token';
-/** `quote_ready_link` and `quote_ready_picks_v2` as texts, typed from their copy with the slots filled. */
+/** `quote_ready_link` and `quote_ready_picks_v3` as texts, typed from their copy with the slots filled. */
 const QUOTE_TEXTS = [
   `Hi Test, your quote is ready. Everything is on the link, the itemised price and the booking: ${QUOTE_LINK}. Any questions, just reply here.`,
-  `Hi Test, your quote for dripping tap is ready. It has an instant fixed price you can book now. See your quote: ${QUOTE_LINK}`,
+  `Hi Test, your quote for dripping tap is ready. Everything is on the link, the itemised price and the booking. Any questions, just reply here. See your quote: ${QUOTE_LINK}`,
 ];
 /** Words of the sender's own, and the instant price's copy without the link a text has no button for. */
 const NOT_QUOTE_TEXTS = [
   `Hi Test, I have priced your dripping tap and it is all here: ${QUOTE_LINK}`,
-  'Hi Test, your quote for dripping tap is ready. It has an instant fixed price you can book now.',
+  'Hi Test, your quote for dripping tap is ready. Everything is on the link, the itemised price and the booking. Any questions, just reply here.',
 ];
 
 /**

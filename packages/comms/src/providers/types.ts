@@ -71,6 +71,14 @@ export interface MessagingProvider {
    * the gate waits on a timer; a fake answers at once and keeps what it was asked to wait.
    */
   pace?(ms: number): Promise<void>;
+  /**
+   * Shows the customer "typing" on WhatsApp against their message, which also marks it read. Twilio
+   * keeps it up to 25 seconds or until a reply is delivered; calling again extends it. A provider
+   * without the feature leaves it out. Two callers: `showTyping` in the comms package, which checks
+   * the gate's conditions first and never throws, and the gate itself between the bubbles of a
+   * reply it has already authorized.
+   */
+  showTyping?(request: { to: string; messageId: string }): Promise<void>;
 }
 
 export interface EmailMessage {
@@ -102,6 +110,12 @@ export interface ReceivedEmail {
   id: string;
   from: string;
   to: readonly string[];
+  cc?: readonly string[];
+  /**
+   * The addresses the mail was delivered for, from its `Received` headers: where a blind copy or a
+   * forward names the business's mailbox though To and Cc do not.
+   */
+  receivedFor?: readonly string[];
   subject: string | null;
   text: string | null;
   html: string | null;

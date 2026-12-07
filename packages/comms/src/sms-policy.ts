@@ -1,16 +1,38 @@
 import { unresolvedJobHolds } from './live-jobs';
 import {
   APPROVED_TEMPLATES,
+  BEN_MISSED_YOU_TEMPLATE,
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_REMINDER_TEMPLATE,
   HANDYMAN_INVITATION_TEMPLATE,
+  HOME_VISIT_BOOKED_WORDS,
+  HOME_VISIT_LATE_NO_FIT_WORDS,
+  HOME_VISIT_LATE_WORDS,
+  HOME_VISIT_NOTICE_WORDS,
+  HOME_VISIT_OFF_WORDS,
+  HOME_VISIT_REPORT_WORDS,
+  LANDLORD_BOOKED_WORDS,
+  LANDLORD_EMERGENCY_WORDS,
+  LANDLORD_FINISHED_WORDS,
+  LANDLORD_INVITATION_WORDS,
+  LANDLORD_LINK_WORDS,
+  LANDLORD_PLAN_WORDS,
+  LANDLORD_REMINDER_WORDS,
+  LANDLORD_VISIT_WORDS,
+  TENANT_BOOKED_WORDS,
+  TENANT_WELCOME_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
   QUOTE_READY_SMS_BODY,
   VIDEO_REQUEST_JOB_TEMPLATE,
   VISIT_RUNNING_LATE_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
+  QUOTE_DAY_OPEN_WORDS,
+  QUOTE_NO_DAY_NOTICE_WORDS,
+  QUOTE_NO_HANDYMAN_NOTICE_WORDS,
   STOP_LINES,
+  QUOTE_FOLLOW_UP_LINES,
+  TENANT_DAYS_ASK_LINE,
   inboundHoldingBody,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -20,10 +42,12 @@ import {
   SAFETY_LINES,
   emergencyDelivery,
   whichJobLine,
-  bookedLineText,
+  CALL_IN_CHAT_LINE,
+  CALL_UNCONNECTED_LINE,
   CALL_HOLDING_LINE,
   EMERGENCY_HOLDING_LINE,
   EMERGENCY_UNBRIDGED_LINE,
+  quoteFollowUpWords,
 } from '@handy-os/desk';
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -81,11 +105,11 @@ export const APPROVED_SMS_TEMPLATES = {
   finished: fixedSms('system.notification', /^.+ has finished the work\.$/),
   extra_work_link: fixedSms(
     'system.notification',
-    /^.+ has found extra work: .+, £[\d,.]+(?:, and the other work has been updated)?; new job total £[\d,.]+\. It waits for you to accept it before he starts\.(?: It does not fit the visit already booked, so only the extra work would be done on [^\n]+\.| There is no free day for it in the next four weeks yet\.)? Accept or decline it here: https?:\/\/\S+$/,
+    /^.+ (?:has found extra work: .+, £[\d,.]+|suggests a change to the agreed work: .+; the price (?:stays the same|goes (?:up|down) by £[\d,.]+))(?:, and the other work has been updated)?; new job total £[\d,.]+\. It waits for you to accept it before he starts\.(?: It does not fit the visit already booked, so only the extra work would be done on [^\n]+\.| There is no free day for it in the next four weeks yet\.)? Accept or decline it here: https?:\/\/\S+$/,
   ),
   extra_work_approved: fixedSms(
     'system.notification',
-    /^.+ will do the extra work \(.+\)(?: on a later visit, [^\n]+\. The visit already booked stays as it is)?\.$/,
+    /^(?:.+ will do the (?:extra|changed) work \(.+\)(?: on a later visit, [^\n]+\. The visit already booked stays as it is)?|Your change to the agreed work is made: .+)\.$/,
   ),
   extra_visit_reminder: fixedSms(
     'system.notification',
@@ -104,6 +128,50 @@ export const APPROVED_SMS_TEMPLATES = {
     'system.notification',
     /^.+ is running about .+ late today and may not be able to fit your visit in\. Handy will be in touch about it\.$/,
   ),
+  /** An earlier time a handyman has free, asked of a flexible booking's customer. */
+  earlier_time_ask: fixedSms(
+    'system.notification',
+    /^.+ is free earlier and can do your job on [^\n]+, arriving [^\n]+\. To take that time, say yes here by [\d.]+[ap]m today: https?:\/\/\S+\n\nIf you do not, nothing changes\. Your price stays the same\.$/,
+  ),
+  /** A tenant's repair: its booking, the question once it is done, and what its landlord is told. */
+  tenant_booked: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(TENANT_BOOKED_WORDS, body),
+  },
+  tenant_finished: fixedSms(
+    'system.notification',
+    /^.+ has finished\. Is everything working properly now\?$/,
+  ),
+  landlord_visit: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_VISIT_WORDS, body),
+  },
+  landlord_emergency: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_EMERGENCY_WORDS, body),
+  },
+  landlord_finished: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_FINISHED_WORDS, body),
+  },
+  /** The landlord plan: money taken or not, and leaving, must reach a landlord who is not on WhatsApp. */
+  landlord_plan: {
+    sender: 'system.notification',
+    matches: (body: string) => Object.values(LANDLORD_PLAN_WORDS).some((words) => renderedFrom(words, body)),
+  },
+  landlord_booked: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_BOOKED_WORDS, body),
+  },
+  landlord_price_reminder: {
+    sender: 'system.quote_followup',
+    matches: (body: string) => renderedFrom(LANDLORD_REMINDER_WORDS, body),
+  },
+  /** A quote link's follow-ups, in their text layout, to a customer whose link went by text. */
+  quote_follow_up: {
+    sender: 'system.quote_followup',
+    matches: (body: string) => quoteFollowUpText(body),
+  },
   /**
    * The customer's quote link as a text: the quote-ready templates' own words, each with the link in
    * them. The gate also asks a reason to text (a refused number, or one that has texted us).
@@ -117,7 +185,7 @@ export const APPROVED_SMS_TEMPLATES = {
   },
   extra_work_declined: fixedSms(
     'system.notification',
-    /^The extra work was not added\. Your booking with .+ still stands\.$/,
+    /^(?:The extra work was not added|The change to the agreed work was not made)\. Your booking with .+ still stands\.$/,
   ),
   balance_invoice: fixedSms(
     'system.invoice',
@@ -152,9 +220,34 @@ export const APPROVED_SMS_TEMPLATES = {
     sender: 'system.handyman_invitation',
     matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[HANDYMAN_INVITATION_TEMPLATE]!.body, body),
   },
+  landlord_invitation: {
+    sender: 'system.landlord_invitation',
+    matches: (body: string) => renderedFrom(LANDLORD_INVITATION_WORDS, body),
+  },
+  /** A tenant's welcome, in the words its WhatsApp template carries, when WhatsApp refuses the number. */
+  tenant_welcome: {
+    sender: 'system.tenant_welcome',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[TENANT_WELCOME_TEMPLATE]!.body, body),
+  },
+  landlord_link: {
+    sender: 'system.landlord_link',
+    matches: (body: string) => renderedFrom(LANDLORD_LINK_WORDS, body),
+  },
+  home_visit: {
+    sender: 'system.home_visit',
+    matches: (body: string) =>
+      [
+        HOME_VISIT_NOTICE_WORDS,
+        HOME_VISIT_OFF_WORDS,
+        HOME_VISIT_BOOKED_WORDS,
+        HOME_VISIT_REPORT_WORDS,
+        HOME_VISIT_LATE_WORDS,
+        HOME_VISIT_LATE_NO_FIT_WORDS,
+      ].some((words) => renderedFrom(words, body)),
+  },
   ben_missed_you: {
     sender: 'system.call_bridge',
-    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.ben_missed_you_v2!.body, body),
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[BEN_MISSED_YOU_TEMPLATE]!.body, body),
   },
   /**
    * The approved follow-up after an answered call, as the SMS it falls back to when a UK mobile is
@@ -230,7 +323,7 @@ export async function emergencyFollowupSms(
       and(
         eq(schema.exceptions.businessId, scope.businessId),
         eq(schema.exceptions.conversationId, conversationId),
-        inArray(schema.exceptions.reason, ['urgent', 'safety', 'callback_booked']),
+        inArray(schema.exceptions.reason, ['urgent', 'safety']),
       ),
     );
   const normalize = (text: string) =>
@@ -245,11 +338,9 @@ export async function emergencyFollowupSms(
     for (const id of new Set(
       emergencies.map((card) => card.conversationId).filter((id): id is string => !!id),
     )) {
-      const holds = (
-        await Promise.all(
-          (['form', 'sms', 'whatsapp'] as const).map((channel) => unresolvedJobHolds(scope, id, channel)),
-        )
-      ).flat();
+      const holds = [];
+      for (const channel of ['form', 'sms', 'whatsapp'] as const)
+        holds.push(...(await unresolvedJobHolds(scope, id, channel)));
       for (const hold of holds) {
         const rows = await scope.tx
           .select({ id: schema.jobs.id, title: schema.objectives.title })
@@ -272,37 +363,13 @@ export async function emergencyFollowupSms(
     }
   }
 
-  if (
-    [CALL_HOLDING_LINE, EMERGENCY_HOLDING_LINE, EMERGENCY_UNBRIDGED_LINE].some(
-      (line) => normalize(line) === said,
-    )
-  )
-    return true;
-  return cards.some((card) => {
-    if (
-      card.reason !== 'callback_booked' ||
-      !emergencies.some((emergency) => emergency.conversationId === card.conversationId)
-    )
-      return false;
-    const callback = (card.context as { callback: { startsAt: string; endsAt: string } }).callback;
-    const start = new Date(callback.startsAt);
-    const day = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/London',
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-    }).format(start);
-    const time = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/London',
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-    })
-      .format(start)
-      .replace(/\s/g, '')
-      .toLowerCase();
-    return normalize(bookedLineText({ ...callback, label: `${day}, ${time}` })) === said;
-  });
+  return [
+    CALL_HOLDING_LINE,
+    EMERGENCY_HOLDING_LINE,
+    EMERGENCY_UNBRIDGED_LINE,
+    CALL_IN_CHAT_LINE,
+    CALL_UNCONNECTED_LINE,
+  ].some((line) => normalize(line) === said);
 }
 
 /**
@@ -317,11 +384,61 @@ function callReminderSms(body: string, sender?: SenderKey): boolean {
   );
 }
 
+/**
+ * Whether the body is a quote link's follow-up as a text: any line, opening "Morning" or "Hi", with the
+ * name and the link filled. Built when called, never at load: @handy-os/desk, which owns the words,
+ * imports this package, so either can load first.
+ */
+function quoteFollowUpText(body: string): boolean {
+  return QUOTE_FOLLOW_UP_LINES.some(
+    (line) =>
+      line !== 'day_three' &&
+      [true, false].some((morning) =>
+        renderedFrom(
+          quoteFollowUpWords(line, { firstName: '{{1}}', link: '{{2}}', morning, byText: true }),
+          body,
+        ),
+      ),
+  );
+}
+
+/** A customer's quote follow-up as a text: like the link it follows, it needs a reason to text. */
+export function quoteFollowUpSms(body: string, sender?: string): boolean {
+  return sender === 'system.quote_followup' && quoteFollowUpText(body);
+}
+
+/**
+ * The quote link's approved text: the system's, or the operator's own where he sends the quote in a
+ * conversation he holds. His is told by the quote version it carries; no other words of a person's
+ * go by it. The gate asks the same reason to text of both.
+ */
+export function quoteLinkSms(body: string, sender?: string, quoteVersionId?: string): boolean {
+  const own = sender === 'desk.human_reply' && !!quoteVersionId;
+  return (sender === 'system.quote' || own) && APPROVED_SMS_TEMPLATES.quote_ready.matches(body);
+}
+
+/**
+ * The lines a customer waiting for a handyman or a day, or a tenant whose days a price waits on, is
+ * texted: fixed copy, from that sender only.
+ */
+function quoteNoticeSms(body: string, sender?: SenderKey): boolean {
+  return (
+    sender === 'system.quote_wait' &&
+    [
+      QUOTE_DAY_OPEN_WORDS,
+      QUOTE_NO_DAY_NOTICE_WORDS,
+      QUOTE_NO_HANDYMAN_NOTICE_WORDS,
+      TENANT_DAYS_ASK_LINE,
+    ].some((words) => renderedFrom(words, body))
+  );
+}
+
 export async function approvedSms(
   scope: BusinessScope,
   body: string,
   sender?: SenderKey,
   conversationId?: string,
+  quoteVersionId?: string,
 ): Promise<boolean> {
   const own = await senderIdentityFor(scope, 'whatsapp');
   return (
@@ -329,6 +446,8 @@ export async function approvedSms(
     (await emergencySms(scope, body, sender)) ||
     (await emergencyFollowupSms(scope, body, sender, conversationId)) ||
     callReminderSms(body, sender) ||
+    quoteLinkSms(body, sender, quoteVersionId) ||
+    quoteNoticeSms(body, sender) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) => template.sender === sender && template.matches(body),
     )
@@ -340,7 +459,10 @@ export async function approvedSms(
  * them: they go by SMS only from the job's masked pool number (the gate's `masked`).
  */
 export function systemSms(sender: SenderKey): boolean {
-  return Object.values(APPROVED_SMS_TEMPLATES).some((template) => template.sender === sender);
+  return (
+    sender === 'system.quote_wait' ||
+    Object.values(APPROVED_SMS_TEMPLATES).some((template) => template.sender === sender)
+  );
 }
 
 /**

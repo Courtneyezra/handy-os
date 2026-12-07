@@ -529,7 +529,8 @@ export interface TimelineProps {
   items: {
     time: string;
     title: string;
-    pay: string;
+    /** Absent on a stop nothing records pay for. */
+    pay?: string;
     meta?: string;
     chip?: { tone: ChipProps['tone']; text: string };
     open?: boolean;
@@ -562,7 +563,7 @@ function TimelineRow({
       <Card tone={item.open ? 'decision' : 'plain'}>
         <div className="hs-row hs-sp">
           <b>{item.title}</b>
-          <b>{item.pay}</b>
+          {item.pay ? <b>{item.pay}</b> : null}
         </div>
         {item.meta ? <div className="hs-tiny hs-mut">{item.meta}</div> : null}
         {item.chip ? (
@@ -610,11 +611,12 @@ export interface MessageProps {
   meta?: ReactNode;
   footer?: ReactNode;
   children?: ReactNode;
+  className?: string;
 }
 
-export function Message({ from = 'them', meta, footer, children }: MessageProps): ReactElement {
+export function Message({ from = 'them', meta, footer, children, className }: MessageProps): ReactElement {
   return (
-    <div className={cx('hs-msg', `hs-msg-${from}`)}>
+    <div className={cx('hs-msg', `hs-msg-${from}`, className)}>
       {children}
       {meta ? <small>{meta}</small> : null}
       {footer}

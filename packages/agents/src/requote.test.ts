@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CaseFile, Turn } from '@handy-os/desk';
-import { confirmsRequote, requoteConfirmedBy } from './requote';
+import { askedToUpdate, confirmsRequote, requoteConfirmedBy } from './requote';
 import { quoteGoneRefusal } from './tools/lead/tools';
 
 const turn = (id: string, direction: 'inbound' | 'outbound', body: string) =>
@@ -41,6 +41,67 @@ describe('confirm before re-pricing (the founder, 26 Nov 2026)', () => {
   });
 });
 
+describe('her answer to a pending change (6 Dec 2026, HAO-527)', () => {
+  const askedTurns = (ask: string) => [
+    turn('t1', 'inbound', 'Could you also put a mirror up in the bathroom?'),
+    turn('t2', 'outbound', ask),
+  ];
+  const pending = (turns: Turn[]) =>
+    ({
+      turns,
+      requoteAskedTurnId: 't1',
+      requoteChange: { added: ['put up a bathroom mirror'] },
+    }) as unknown as CaseFile;
+  const answer = (body: string) => turn('t3', 'inbound', body);
+
+  // The recorded pending change is the ask for added work: the desk's wording is never matched (HAO-536).
+  it("takes a yes to added work whatever the desk's words were", () => {
+    const yes = answer('Yes please');
+    for (const ask of [
+      'Do you want the mirror added to your quote?',
+      'We can add the mirror to the quote once you send a photo.',
+    ]) {
+      const file = pending([...askedTurns(ask), yes]);
+      expect(askedToUpdate(file, yes)).toBe(true);
+      expect(confirmsRequote(file, yes, 'yes')).toBe(true);
+    }
+  });
+
+  // A change that adds nothing is asked only by the desk's own words, so the pattern decides here.
+  it('reads "Shall we add the mirror to your quote?" as the desk asking where the change adds nothing', () => {
+    const none = (ask: string) =>
+      ({ ...pending(askedTurns(ask)), requoteChange: { added: [] } }) as unknown as CaseFile;
+    expect(askedToUpdate(none('Shall we add the mirror to your quote?'), answer('x'))).toBe(true);
+    expect(askedToUpdate(none('Shall we update your quote to include the mirror?'), answer('x'))).toBe(true);
+    expect(askedToUpdate(none('We can add the mirror once you send a photo.'), answer('x'))).toBe(false);
+  });
+
+  it('takes the router reading of her answer, which no word pattern reads', () => {
+    const yes = answer('That would be great thanks');
+    const file = pending([...askedTurns('Shall we add the mirror to your quote?'), yes]);
+    expect(confirmsRequote(file, yes)).toBe(false);
+    expect(confirmsRequote(file, yes, 'yes')).toBe(true);
+  });
+
+  it('lets the change go on a no that the word patterns would read as a yes', () => {
+    const maybe = answer("Perfect, I'll think about it");
+    const file = pending([...askedTurns('Shall we update your quote?'), maybe]);
+    expect(confirmsRequote(file, maybe)).toBe(true);
+    expect(confirmsRequote(file, maybe, 'no')).toBe(false);
+  });
+
+  it('never re-prices on the router yes when the desk did not ask', () => {
+    const thanks = answer('Great, thanks');
+    // A change that adds no work was told as standing unless the desk's words asked.
+    const file = {
+      ...pending([...askedTurns('Your quote stands as it is, you supply the panel either way.'), thanks]),
+      requoteChange: { added: [] },
+    } as unknown as CaseFile;
+    expect(confirmsRequote(file, thanks, 'yes')).toBe(false);
+    expect(askedToUpdate(file, thanks)).toBe(false);
+  });
+});
+
 describe('quoteGoneRefusal', () => {
   it('refuses "on its way" or "within the hour" once her quote has gone', () => {
     const sent = { ref: 'q', status: 'sent' as const };
@@ -53,6 +114,19 @@ describe('quoteGoneRefusal', () => {
     expect(quoteGoneRefusal(sent, 'The floor on its own is £140.00.')).toBeNull();
     // Before any quote has gone, the promise is the scoping turn's own to make.
     expect(quoteGoneRefusal({ ref: 'q', status: 'draft' }, "We'll get your price over shortly.")).toBeNull();
+  });
+
+  it('refuses saying the price stands while work she added waits for her yes, and says why', () => {
+    const waiting = {
+      ref: 'q',
+      status: 'sent' as const,
+      change: 'confirm' as const,
+      updatePending: true,
+    };
+    expect(
+      quoteGoneRefusal(waiting, "We've noted the mirror, and your price stays exactly as quoted."),
+    ).toMatch(/never say their price or quote stands/);
+    expect(quoteGoneRefusal(waiting, 'Shall we update your quote to include the mirror?')).toBeNull();
   });
 
   it('refuses saying a change was re-priced before she has said yes', () => {

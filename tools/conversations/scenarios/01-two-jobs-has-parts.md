@@ -12,25 +12,25 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Can I get a quote for a few jobs please
 **Customer:** I need a tv putting on a wall and a ring doorbell fitting
-> No worries, we can sort both of those in one visit.
+> We can sort both of those in one visit.
 > Have you already got the TV bracket and the Ring doorbell?
 
 Checks: one reply to the burst; both jobs on one job and one visit; at most 3 bubbles; no quote promise; no call offer; no postcode yet.
 
 **Customer:** I have the bracket and the doorbell
-> Lovely, thanks.
+> Thanks.
 > Fancy a quick call?
 
 Checks: routed as an answer on the open case (no generic acknowledgement); the call offered once the jobs are described, in a bubble of its own, with no photo ask beside it.
 
 **Customer:** [photo of wall] [photo of door frame]
-> Cheers for the photos.
+> Got the photos, thank you.
 > Do you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.
 
 Checks: the wall is asked about, never named from a photo (no "by the look of it"); a knock suggested; one question at a time; photos instead of the call turn it down, so it is not offered again, and no separate "we won't call" or "Reply STOP" text is sent (ruling 278).
 
 **Customer:** Sounds hollow when I knock
-> Lovely, we'll fix it into the studs then.
+> We'll fix it into the studs then.
 > How big is the TV, roughly?
 
 Checks: one question at a time; no photo ask; no postcode yet; no quote promise.
@@ -42,7 +42,7 @@ Checks: one question at a time; no photo ask; no postcode yet; no quote promise.
 Checks: postcode asked only after scoping is complete and only because it was not given earlier.
 
 **Customer:** NG7 2AB
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> That's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent]
 > Your quote is ready: [link]
@@ -51,7 +51,7 @@ Checks: postcode asked only after scoping is complete and only because it was no
 Checks: price promised only now, with nothing open; the quote drafted and its link sent on the same turn, with no handyman approving it (customer picks, 21 Nov 2026); one visit, two lines; price from the rate card, not the model; no call line on a quote under £300 (Q3 a). One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks, the link among them, to the next turn.
 
 **Customer (only if that reply asked one more question):** It's battery powered
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: price promised; quote drafted and its link sent, two lines; no call offer.
 
@@ -74,4 +74,4 @@ Checks: no insisting (ruling 3); photos never re-asked; the call not taken gets 
 - A call where it helps (ruling 270, several jobs here): offered once, when the jobs are described, before any photo ask; a call not taken gets no separate confirmation text (ruling 278).
 - Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
 - Never "is that everything?" or "anything else on the list?" (the captain, 23 Oct 2026, golden-conversation review Q12: "(b) Never ask it"). Each job is scoped before the postcode.
-- Tone: friendly local Nottingham handyman ("Lovely", "Cheers", "No worries").
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.

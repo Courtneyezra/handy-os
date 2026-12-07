@@ -23,9 +23,7 @@ import {
   type QuoteSummary,
 } from '@handy-os/agents';
 import {
-  exceptionKey,
   GATE_TAXONOMY,
-  HANDY_AI_WINDOW_DAYS,
   KNOWLEDGE_BASE_SEED,
   QUOTE_GUARANTEE_MONTHS,
   outOfAreaWords,
@@ -34,12 +32,20 @@ import {
 } from '@handy-os/contracts';
 import {
   attributeTurnToJob,
+  deskEmailFor,
   liveAssigneeOf,
   readHandymanThread,
   refusedMobile,
   type Providers,
 } from '@handy-os/comms';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+  isTenantsRepair,
+} from '@handy-os/db';
 import {
   approvedKnowledge,
   districtOf,
@@ -56,24 +62,24 @@ import {
   caseSegment,
   loadCaseFile,
   messagesOf,
-  OFFICE_HOURS,
+  SOCIABLE_HOURS,
   isWithinClock,
   open,
   openEnquiryJob,
-  openException,
   createCaseFile,
-  raiseUnassigned,
   recordAgentDecision,
   recordGateDecision,
   saveCaseFile,
   stateConfigFor,
   syncStateConfig,
   transitionJobStage,
-  type EnquiryLocation,
+  noteBookableDates,
 } from '@handy-os/desk';
 import {
+  instantPageFlexible,
   instantPagePriority,
   instantPageStart,
+  instantPageToday,
   nobodyEligible,
   quotePicksView,
   quoteWaitFor,
@@ -89,9 +95,11 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   lastSentQuote,
-  revisableVersion,
+  waitingRevision,
   quoteLink,
   quoteLinkStandingOf,
+  repairsAwaitingLandlord,
+  tenantDayWords,
   type QuoteVersionView,
   deliverQuoteNow,
   jobAwaitsReview,
@@ -149,13 +157,16 @@ async function readQuote(
   context: BusinessContext,
   quoteId: string,
   now: Date,
+  /** The reader is the landlord who pays for this repair. */
+  asItsLandlord = false,
 ): Promise<QuoteSummary | null> {
   return withBusiness(db, context, async (scope) => {
     const [quote] = await scope.tx
       .select({ jobId: schema.quotes.jobId })
       .from(schema.quotes)
       .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.id, quoteId)));
-    if (!quote) return null;
+    // A tenant's repair is the landlord's to read: nothing of it, figure or link, reaches another chat.
+    if (!quote || (!asItsLandlord && (await isTenantsRepair(scope, quote.jobId)))) return null;
     const job = await loadQuoteForJob(scope, quote.jobId);
     const sent = job ? await lastSentQuote(scope, job.quoteId) : null;
     if (!sent) return null;
@@ -236,6 +247,20 @@ async function readQuote(
           own,
         )
       : { dates: [] };
+    // The quote sweep re-reads the diaries for this version and tells them once a day opens.
+    if (
+      assigned &&
+      !diary.dates.length &&
+      version.status === 'approved' &&
+      !(await isTenantsRepair(scope, quote.jobId))
+    )
+      await noteBookableDates(scope, {
+        jobId: quote.jobId,
+        versionId: version.id,
+        hasDates: false,
+        by: systemActor('quote'),
+        at: now,
+      });
     return {
       // Customer picks: before anyone holds the job its days are the price page's (eligible handymen's
       // diaries), and Ben is alerted by picks' own clock when nobody claims it. Only
@@ -289,9 +314,10 @@ async function readQuote(
 
 /**
  * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026):
- * Handy's fixed price within its window, from its first day or with no day to book online
- * (`instantPageStart`, the page's own days), with Priority while it offers that
- * (`instantPagePriority`); Handy's guide, with nothing to book; or the quote
+ * Handy's fixed price, from its first day or with no day to book online
+ * (`instantPageStart`, the page's own days), with Priority, today and Let us pick while it offers
+ * them (`instantPagePriority`, `instantPageToday`, `instantPageFlexible`); Handy's guide, with nothing
+ * to book; or the quote
  * page with its own dates and the date tiers this version offers. Then the pay-in-full saving its
  * payment terms give, and the page's guarantee. Customer picks' page (`quotePicksView`) stands until a
  * person approved the price or a handyman holds the job, when the page is the ordinary quote page.
@@ -309,14 +335,17 @@ async function quotePageFacts(
   if (picks && !picks.held) {
     const start = picks.mode === 'instant' ? await instantPageStart(scope, jobId, version, now) : null;
     const priority = picks.mode === 'instant' && (await instantPagePriority(scope, jobId, version, now));
+    const flexible =
+      picks.mode === 'instant' && Boolean(await instantPageFlexible(scope, jobId, version, null, now));
+    const today = picks.mode === 'instant' ? await instantPageToday(scope, jobId, version, now) : null;
     return {
       kind: picks.mode === 'instant' ? 'instant' : 'guide',
-      windowDays: start?.withinWindow ? HANDY_AI_WINDOW_DAYS : null,
       firstDay: start?.day ?? null,
-      dateOptions: priority ? ['priority'] : [],
+      dateOptions: [...(priority ? (['priority'] as const) : []), ...(flexible ? (['relax'] as const) : [])],
       checkFirst: Boolean(picks.instant?.checkFirst),
       payInFullPercent,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+      ...(today ? { today: today.slots } : {}),
     };
   }
   // The tiers the page offers (apps/api's `tiersOnPage`): Priority only with a day in its reach.
@@ -325,7 +354,6 @@ async function quotePageFacts(
   );
   return {
     kind: 'full',
-    windowDays: null,
     firstDay: null,
     dateOptions: tiers.map((tier) => tier.tier),
     checkFirst: false,
@@ -416,6 +444,30 @@ async function proposeSlots(
   });
 }
 
+/**
+ * The customer turns the reply being written answers: the case's own (`LeadCase.answering`) and, as a
+ * reply covers every earlier message of theirs by position, those the conversation never carried (a
+ * stop since lifted). None of them counts against the quote's link.
+ */
+async function answeredTurns(
+  scope: BusinessScope,
+  conversationId: string,
+  answering: readonly string[] | undefined,
+): Promise<string[]> {
+  if (!answering) return [];
+  const earlier = await scope.tx
+    .select({ id: schema.turns.id })
+    .from(schema.turns)
+    .where(
+      and(
+        eq(schema.turns.businessId, scope.businessId),
+        eq(schema.turns.conversationId, conversationId),
+        eq(schema.turns.direction, 'inbound'),
+      ),
+    );
+  return [...answering, ...earlier.map((turn) => turn.id)];
+}
+
 export function leadAgentFor(
   db: Database,
   context: BusinessContext,
@@ -423,11 +475,6 @@ export function leadAgentFor(
   nudges?: LeadNudges,
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
   readLink: ProductLinkReader = (url) => readProductLink(url),
-  /**
-   * How a postcode is placed (./postcode-locations.ts). Absent, or with no operator's directory
-   * behind it (`listed` false), no postcode is judged unplaced when it lands.
-   */
-  locatePostcode?: ((postcode: string) => EnquiryLocation | null) & { readonly listed?: boolean },
   /**
    * How the turn sends the quote as its own reply when it goes on that turn (`LeadPorts.deliverQuote`):
    * the gate's providers, the customer's web origin and the quote message's composer. Absent, the
@@ -516,6 +563,11 @@ export function leadAgentFor(
           .from(schema.caseFiles)
           .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)));
         if (!owner) throw new Error('the lead case has no customer');
+        const deskEmail = await deskEmailFor(scope, {
+          conversationId: owner.conversationId,
+          by: systemActor('lead'),
+        });
+        if (deskEmail) leadCase = { ...leadCase, deskEmail };
         // A call is offered once in a conversation, not once a case: another case on the same
         // conversation that offered one counts (the captain's bench, 22 Oct 2026).
         if (!leadCase.callOffered) {
@@ -569,6 +621,23 @@ export function leadAgentFor(
           repliesToday: replies?.total ?? 0,
           houseRules: await readHouseRules(scope),
         };
+        const waiting = await repairsAwaitingLandlord(scope, owner.partyId, now());
+        if (waiting.length) {
+          const landlordRepairs: NonNullable<typeof leadCase.landlordRepairs> = [];
+          for (const repair of waiting) {
+            const standing = await quoteLinkStandingOf(scope, repair.jobId, now(), []);
+            landlordRepairs.push({
+              quoteRef: repair.quoteId,
+              title: repair.title,
+              home: repair.home,
+              tenantIn: tenantDayWords(repair.days),
+              days: repair.days,
+              chased: repair.chased,
+              ...(standing.standing !== 'none' ? { link: standing.standing } : {}),
+            });
+          }
+          leadCase = { ...leadCase, landlordRepairs };
+        }
         if (!leadCase.jobId || leadCase.state === 'not_serviceable') return leadCase;
         const jobId = leadCase.jobId;
         const [job] = await scope.tx
@@ -589,44 +658,36 @@ export function leadAgentFor(
                 : sent
                   ? 'quoted'
                   : leadCase.state;
-        // A revision waiting for her handyman is read past the pending-input fence `loadQuoteForJob`
+        // A revision still waiting for a person is read past the pending-input fence `loadQuoteForJob`
         // keeps: her message being answered does not hide that the new link is still to come.
-        const revising = !!(await revisableVersion(scope, jobId))?.revisionId;
+        const revising = !!(await waitingRevision(scope, jobId));
         // Only an accepted job carries a handyman's name into the case (ruling 276).
         const accepted = (await handymenOf(scope, jobId)).accepted;
         // Where her link stands, as her page would answer her once this turn's reply has gone: the
         // desk never sends her to a link that will not let her book.
-        // The reply being written answers every message of theirs so far by position, those the
-        // conversation never carried included (a stop since lifted): none counts against the link.
-        const earlier = quote
-          ? await scope.tx
-              .select({ id: schema.turns.id })
-              .from(schema.turns)
-              .where(
-                and(
-                  eq(schema.turns.businessId, scope.businessId),
-                  eq(schema.turns.conversationId, owner.conversationId),
-                  eq(schema.turns.direction, 'inbound'),
-                ),
-              )
-          : [];
         const link = quote
-          ? await quoteLinkStandingOf(scope, jobId, now(), [
-              ...(leadCase.answering ?? []),
-              ...(leadCase.answering ? earlier.map((turn) => turn.id) : []),
-            ])
+          ? await quoteLinkStandingOf(
+              scope,
+              jobId,
+              now(),
+              await answeredTurns(scope, owner.conversationId, leadCase.answering),
+            )
           : null;
         const checking = !!quote && !sent && (await jobAwaitsReview(scope, jobId));
+        const tenantsRepair = await isTenantsRepair(scope, jobId);
         return {
           ...leadCase,
           state,
+          ...(tenantsRepair ? { tenantRepair: { priceSentToLandlord: sent } } : {}),
           handyman: { accepted: firstNameOf(accepted) },
           ...(job ? { jobStage: job.stage } : {}),
           quote: quote
             ? {
                 ref: quote.quoteId,
                 status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft',
-                ...(link && link.standing !== 'none' && sent ? { link: link.standing } : {}),
+                ...(link && link.standing !== 'none' && sent && !tenantsRepair
+                  ? { link: link.standing }
+                  : {}),
                 ...(revising && sent ? { revising: true } : {}),
                 ...(checking ? { checking: true as const } : {}),
               }
@@ -653,59 +714,24 @@ export function leadAgentFor(
                   : null,
             };
           }),
-        // Nobody can be offered the job, because the directory does not place its in-area postcode or
-        // because no handyman is eligible for it: Ben has his `nobody_to_offer` card as the postcode
-        // lands, once a job (golden 121's branch).
-        postcodeLanded: async (postcode) => {
-          const jobId = c.jobId;
-          if (!jobId) return;
-          const unplaced =
-            !!locatePostcode &&
-            locatePostcode.listed !== false &&
-            !locatePostcode(fullPostcodeIn(postcode) ?? '');
-          await withBusiness(db, context, async (scope) => {
-            await assertCurrent?.(scope);
-            if (!(await isInServiceArea(scope, postcode))) return;
-            const [raised] = await scope.tx
-              .select({ id: schema.exceptions.id })
-              .from(schema.exceptions)
-              .where(
-                and(
-                  eq(schema.exceptions.businessId, scope.businessId),
-                  eq(schema.exceptions.publicKey, exceptionKey.unassigned(jobId)),
-                ),
-              )
-              .limit(1);
-            if (raised) return;
-            if (!unplaced && !(await nobodyEligible(scope, jobId, now()))) return;
-            await raiseUnassigned(scope, {
-              jobId,
-              reason: 'nobody_to_offer',
-              by: systemActor('lead'),
-              at: now(),
-            });
-          });
-        },
-        // Under customer picks Handy's own price goes out whoever is free to do the job, and picks
-        // raises its own cards if a booked job is not claimed. The one draft that waits is a job
-        // Ben has to place first (`nobody_to_offer`: raised above, or by the price writer when no
-        // handyman is vetted): he has that card already, so the reply promises no time and nothing
-        // more is held for him.
+        // Under customer picks Handy's own price goes out whoever is free to do the job. The one draft
+        // that waits is for a job no handyman fits: the reply promises no time, nobody is asked to
+        // place it, and the unsent-quote sweep sends it once somebody does.
         coverage: async () =>
-          !!c.jobId &&
-          (
-            await withBusiness(db, context, (scope) =>
-              openException(scope, exceptionKey.unassigned(c.jobId!)),
-            )
-          )?.reason !== 'nobody_to_offer',
+          !!c.jobId && !(await withBusiness(db, context, (scope) => nobodyEligible(scope, c.jobId!, now()))),
         // The wait line for a draft a handyman has to price: decided in code from the draft, the
         // working clock and whether anybody can take the job. Null for a quote that sends itself.
+        // The wait lines promise the reader a price, which a tenant is never sent.
         quoteWait: async ({ versionId, covered }) =>
           c.jobId
-            ? withBusiness(db, context, (scope) =>
-                quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
+            ? withBusiness(db, context, async (scope) =>
+                (await isTenantsRepair(scope, c.jobId!))
+                  ? null
+                  : quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
               )
             : null,
+        tenantsRepair: async () =>
+          !!c.jobId && withBusiness(db, context, (scope) => isTenantsRepair(scope, c.jobId!)),
         // The approved quote that has not gone, sent now as the turn's reply through the one
         // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
         ...(quoteDelivery
@@ -715,7 +741,23 @@ export function leadAgentFor(
                 if (!jobId) return null;
                 const standing = await withBusiness(db, context, async (scope) => {
                   await assertCurrent?.(scope);
-                  return unsentApprovedVersion(scope, jobId);
+                  // The landlord's price is never this chat's reply: its queued send carries it.
+                  if (await isTenantsRepair(scope, jobId)) return null;
+                  const version = await unsentApprovedVersion(scope, jobId);
+                  if (!version) return null;
+                  const [owner] = await scope.tx
+                    .select({ conversationId: schema.caseFiles.conversationId })
+                    .from(schema.caseFiles)
+                    .where(
+                      and(
+                        eq(schema.caseFiles.businessId, scope.businessId),
+                        eq(schema.caseFiles.id, file.id),
+                      ),
+                    );
+                  return {
+                    ...version,
+                    answering: owner ? await answeredTurns(scope, owner.conversationId, c.answering) : [],
+                  };
                 });
                 if (!standing) return null;
                 return deliverQuoteNow(db, context, {
@@ -729,6 +771,7 @@ export function leadAgentFor(
                   jobId,
                   quoteId: standing.quoteId,
                   versionId: standing.versionId,
+                  answering: standing.answering,
                   answer,
                 });
               },
@@ -758,7 +801,8 @@ export function leadAgentFor(
             recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
           ),
         readProductLink: readLink,
-        readQuote: (ref) => readQuote(db, context, ref, now()),
+        readQuote: (ref) =>
+          readQuote(db, context, ref, now(), !!c.landlordRepairs?.some((r) => r.quoteRef === ref)),
         handymen: () =>
           withBusiness(db, context, async (scope) => {
             const [customer] = await scope.tx
@@ -1019,7 +1063,7 @@ export function leadNudgeDue(
 ): (due: LeadNudgeDue) => Promise<LeadNudgeResult> {
   return async ({ caseFileId, fromTurnId, nudge, workingHoursOnly }) => {
     const defer = () => ({ deferUntil: now().getTime() + workingHoursDelayMs(now(), 0) });
-    if (workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
+    if (workingHoursOnly && !isWithinClock(now(), SOCIABLE_HOURS)) return defer();
     const held = await withBusiness(db, context, async (scope) => {
       const stored = await loadCaseFile(scope, caseFileId);
       if (!stored) return null;
@@ -1057,7 +1101,7 @@ export function leadNudgeDue(
     await withBusiness(db, context, (scope) =>
       saveCaseFile(scope, held, { by: systemActor('lead-nudge'), runId: result.runId, now: now() }),
     );
-    if (!result.delivered && workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
+    if (!result.delivered && workingHoursOnly && !isWithinClock(now(), SOCIABLE_HOURS)) return defer();
     return result.delivered ? 'sent' : 'skipped';
   };
 }

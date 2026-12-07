@@ -18,6 +18,10 @@ export interface PicksModel {
     days: NonNullable<QuotePicksView['instant']>['days'];
     /** Handy's price done faster, with no day picked: its price and last day. Null where not offered. */
     priority: NonNullable<QuotePicksView['instant']>['priority'];
+    /** The parts of today still to be had, at Priority's price. Null where not offered. */
+    today: NonNullable<NonNullable<QuotePicksView['instant']>['today']> | null;
+    /** Let us pick: its price, its last day and the days she may cross out. Null where not offered. */
+    flexible: NonNullable<QuotePicksView['instant']>['flexible'];
   } | null;
   guide: { lowPence: number; highPence: number } | null;
   /** Once booked: who and when. No handyman on an instant booking nobody holds. */
@@ -35,6 +39,8 @@ export function modelOf(view: QuotePicksView): PicksModel {
           checkFirst: view.instant.checkFirst,
           days: view.instant.days,
           priority: view.instant.priority,
+          today: view.instant.today ?? null,
+          flexible: view.instant.flexible,
         }
       : null,
     guide: view.guide,

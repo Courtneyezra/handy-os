@@ -12,8 +12,10 @@ keeps typed days and confirms a lapsed standing week through the shared availabi
 permits managing any handyman here; `diary.manage_own` permits only the caller's own diary. A
 change under `diary.manage_own` alone is not written when it would shut the day of a job nobody has
 claimed (paid, or still being paid for), or close its held half with a typed day's hours:
-`diaries.manage` decides that.
-Writes record the caller's vouch through `setStandingDay` or `setTypedDay`. `clearTypedDay`
+`diaries.manage` decides that. The exception is a paid flexible job's held place, which the holder
+may shut with `clashes: 'move'`, or with `'keep'` where other work is shut too and stays: the hold
+moves, or the job is Ben's where nowhere takes it (`rehomeClaimHold` in `@handy-os/orchestration`).
+Writes record the caller's vouch through `setStandingDay`, `setTypedDay` or `setTypedEvening`. `clearTypedDay`
 records who withdrew an override and when, retaining the row; the resolver ignores cleared overrides.
 The API behavior is covered by `apps/api/src/availability.test.ts`.
 
@@ -51,6 +53,12 @@ from that measurement; ordinary availability still includes live holds.
 The pricing use of these measurements belongs to the
 [quoting guide](../quoting/README.md#confirmed-commercial-pricing-off-by-default).
 
+`sameDayHalves` says which halves of today a piece of work booked now can still be done in. He
+must get there first (the caller passes the lead time, the room kept between jobs), and the work and
+what the half already holds must both fit between his arrival and the half's end. Work over half a
+day is never booked today, and a half past its cut-off has no free time to offer. Proved by
+`src/capacity.test.ts` ("booking today").
+
 Bookings record the `dayHalves` start from the resolver's working window when placed. Date changes
 use that recorded start for the late-fee clock and the check that work has already started, even
 if the diary's hours later change.
@@ -82,6 +90,26 @@ An expired hold on an open day must still fit the resolver's effective capacity;
 can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 `apps/api/src/booking-diary.test.ts`.
 
+## Evenings
+
+A day can open its evening, 18:00 to 21:00 (`SLOT_TIMES.evening`, 180 minutes), beside its daytime,
+on its own switch on each standing weekday (`availability_patterns.evening`) and each typed day
+(`availability_exceptions.evening`), off unless somebody switches it on. A weekday written without
+the switch keeps its own. A date typed as a working day without it keeps the evening the date has; a
+date typed off without it shuts the evening too. `setTypedEvening` switches one date's evening and
+types its daytime as it then stands.
+
+The resolver counts the evening only where the winning path, the typed day or else the standing week,
+has it on. A blocked date, a bank holiday the standing week would open, a lapsed week and a retired
+handyman shut it with the day, and today's goes at the afternoon's cut-off. With it on, the day's
+own hours count up to 18:00 (`daytimeHours` in `@handy-os/domain`), so no time is counted twice; that
+can move where a long day is split, and a handyman's own change that would close a held half this way
+is treated like any other that would. It is reported apart as `eveningMinutes`: it is in neither
+`offered` nor the free halves, a full day does not take it, and it is in no demand measurement. No
+booking slot names the evening, so nothing sells it. Proved by `src/capacity.test.ts`,
+`src/resolver.test.ts`, `apps/api/src/availability.test.ts` and
+`apps/api/src/picks-journeys.test.ts`.
+
 ## A confirmed week lapses (`src/standing-availability.ts`, `src/week-nudge.ts`)
 
 A usual weekday is offered only while its confirmation is recent: `availability.vouch_days`, 14
@@ -94,7 +122,8 @@ So a lapse stops new sales and neither reports a sold day shut nor moves it or i
 
 On `availability.nudge_weekday` (0, Sunday) at `availability.nudge_uk_time` (18:00 UK) the worker
 asks each vetted handyman with usual days whether they still stand. A WhatsApp reply of just "Yes"
-within seven days of the question confirms every usual day that is on, in his name at the moment he
+within seven days of the question confirms every usual day with its daytime or evening on, as it
+stands, in his name at the moment he
 sent it, and he is told so. Any other words go on to be read as any message from him is. A lapsed
 week can also be confirmed at any time with **Confirm these days** on the
 [working-days panel](../../apps/web/README.md#working-days-panel), by the handyman or by Ben. The
@@ -110,8 +139,7 @@ and accreditation a job needs (`jobNeeds`: its tasks, or the trades of its newes
 with both options of an either-or pair until the job is booked)
 with the job inside the radius each works from his base. Customer picks in
 `@handy-os/orchestration` matches jobs by it, and the price writer in `@handy-os/quoting` asks it
-before Handy's price goes to a customer, holding the draft on Ben's `nobody_to_offer` card when it is
-empty. Proved by `packages/orchestration/src/picks-vetting.test.ts` and
+before Handy's price goes to a customer, leaving the draft unsent while it is empty. Proved by `packages/orchestration/src/picks-vetting.test.ts` and
 `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits).
 
 ## The customer's dated messages (`src/notices.ts`, `src/reminders.ts`)
@@ -131,9 +159,39 @@ Each booked day of a longer job has its own reminder, and none goes on any day b
 A later visit for extra work has its own too, by SMS: the booking templates would call it the
 booking.
 
+The ask about extra or changed work waiting for the customer goes through `sendJobAsk`: WhatsApp,
+with `extra_work_ask_v1` once their window has shut, and SMS while that cannot go.
+
 Proved by `apps/worker/src/booking-messages.test.ts`; the one message at a claim by
 `apps/api/src/picks-journeys.test.ts`.
 The channel rule and the templates are in the [deployment guide](../../docs/deploy.md#what-is-ready-and-what-is-not).
+
+## Home visits
+
+A visit to a landlord's home is its own record (`home_visits`), not a job: it has no price, quote or
+customer payment. Finishing it earns the handyman a fixed sum
+([the money guide](../money/README.md#the-rules)). What proves each rule below is `apps/api/src/home-visits.test.ts`, and for the clock
+`apps/worker/src/home-visits.test.ts`.
+
+- Every landlord's home has one visit waiting. The first is planned when the home is added; finishing
+  one plans the next six months on. The landlord or Ben picks the first day. A later visit never yet
+  booked is given the first open half day from its due date, once it is within three weeks.
+- A visit takes two hours of a handyman's half day, counted by the one resolver, and goes to a vetted
+  handyman whose radius covers the home, whoever visited it last first. A diary change that would shut
+  its day is refused until the visit is handed back. A lapsed standing week offers no day.
+- The tenant's written notice is a text. A visit starts only on its day, and only if each current
+  tenant's notice left at least 24 hours before the half day begins. A moved or unbooked visit texts
+  whoever was told that it is off.
+- The checklist, what a finished one needs and the hour of fixes are the rules in
+  `packages/domain/src/home-visit.ts`; `@handy-os/orchestration` holds the handyman's steps and the
+  report. The report link lasts a year and only its hash is stored.
+- A line that needs work becomes a job for the landlord, priced by the worker's quote agent from the
+  handyman's note and photo and sent as any quote is. Where the queue gives the pricing up, the
+  repair is still opened and Ben has a `visit_finding_unpriced` card to price it.
+- A booked visit shows on the handyman's Today tab, where its pay counts in the day's total against
+  the aim, and on both calendars, and is counted in Ben's brief.
+  Once finished it stays on the calendars and the Team week, and takes no room from the resolver.
+  [Running late](../orchestration/README.md#extra-work-and-a-handyman-running-late) covers it.
 
 ## Ben's call to a new lead (`src/call-task.ts`)
 
@@ -169,7 +227,7 @@ to a new enquiry does not leave both kinds of callback card open. Proved by
 
 A booked callback (`callback_booked`) is open until the call happens or is missed. A connected call
 with the office closes it (the call bridge, through `clearCallCardsOnConnect` in `@handy-os/desk`);
-a missed one is replaced by the one "Call back now." card (`remindCallback`, and `benMissed` in
-`apps/worker`), closed in the same transaction. Closing it frees its time in the diary, and the same
-time may then be booked again. Proved by `apps/worker/src/call-first.test.ts` and
+a missed one is closed (`remindCallback`, and `benMissed` in `apps/worker`, which raises "Call back
+now." only when the customer could not be told). Closing it frees its time in the diary. The desk
+books no new callbacks; these rules serve the ones booked before it stopped. Proved by `apps/worker/src/call-first.test.ts` and
 `packages/desk/src/call-cards.test.ts`.

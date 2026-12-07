@@ -1,0 +1,89 @@
+/** How the signed-in landlord's page says what the record holds. Only what is recorded is claimed. */
+import type { HomePaperKind, MyCost, MyHome, MyPaper, MyRepair } from '@handy-os/contracts';
+import { dateWords, SLOT_WORDS, visitDayWords } from '../../visits/words';
+import { money } from './money';
+
+export const STATE_CHIP: Readonly<Record<MyRepair['state'], { tone: 'a' | 'g' | 's'; words: string }>> = {
+  needs_yes: { tone: 'a', words: 'Needs your yes' },
+  with_handy: { tone: 's', words: 'Handy is on it' },
+  booked: { tone: 'g', words: 'Booked' },
+  done: { tone: 'g', words: 'Done' },
+};
+
+export const STEP_WORDS: Readonly<Record<MyRepair['step'], string>> = {
+  reported: 'Reported',
+  priced: 'Priced',
+  booked: 'Booked',
+  done: 'Done',
+};
+
+export const PAPER_WORDS: Readonly<Record<HomePaperKind, string>> = {
+  gas_safety: 'Gas safety certificate',
+  electrical: 'Electrical safety report',
+  energy: 'Energy certificate',
+};
+
+const PAPER_SHORT: Readonly<Record<HomePaperKind, string>> = {
+  gas_safety: 'Gas check',
+  electrical: 'Electrical check',
+  energy: 'Energy certificate',
+};
+
+export const firstName = (name: string): string => name.split(' ')[0]!;
+
+const ukDayOfInstant = (iso: string): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(iso));
+export const instantDate = (iso: string): string => dateWords(ukDayOfInstant(iso));
+
+/** The one line about a home's papers, and whether it is a date to act on. */
+export function papersLine(papers: readonly MyPaper[]): { words: string; due: boolean } {
+  const next = papers.find((paper) => paper.due);
+  if (next)
+    return {
+      words: `${PAPER_SHORT[next.kind]} ${next.overdue ? 'was due' : 'due'} ${dateWords(next.dueOn)}`,
+      due: true,
+    };
+  return { words: papers.length ? 'Papers: all in date' : 'No papers kept yet', due: false };
+}
+
+export const openWords = (home: MyHome): string =>
+  home.openRepairs
+    ? `${home.openRepairs} ${home.openRepairs === 1 ? 'repair' : 'repairs'} open`
+    : home.tenants.length
+      ? 'Nothing open'
+      : 'Empty';
+
+export const tenantDaysWords = (days: NonNullable<MyRepair['price']>['days']): string =>
+  days
+    .map(({ day, slot }) => (slot ? `${visitDayWords(day)}, ${SLOT_WORDS[slot]}` : visitDayWords(day)))
+    .join(' or ');
+
+export function bookedWords(repair: MyRepair): { head: string; line: string } {
+  const handyman = repair.booking?.handyman;
+  const told = repair.tenant && !repair.tenant.movedOut ? ` You don't need to do anything.` : '';
+  return {
+    head: repair.booking?.day ? dateWords(repair.booking.day) : 'Day to be set',
+    line: `${handyman ? `${handyman} is doing it.` : 'Handy is arranging who does it.'}${told}`,
+  };
+}
+
+export const paidWords = (repair: MyRepair): string | null =>
+  repair.paidPence > 0 ? `${money(repair.paidPence)} paid` : null;
+
+/** A cell a spreadsheet reads as text: one that starts like a formula would run in it. */
+const cell = (value: string): string =>
+  `"${(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
+
+export const costsCsv = (costs: readonly MyCost[]): string =>
+  [
+    'Date,Home,Repair,Invoice,Amount in pounds',
+    ...costs.map((cost) =>
+      [
+        cost.paidOn,
+        cell(cost.address),
+        cell(cost.repair),
+        cost.invoiceNumber,
+        (cost.amountPence / 100).toFixed(2),
+      ].join(','),
+    ),
+  ].join('\r\n') + '\r\n';

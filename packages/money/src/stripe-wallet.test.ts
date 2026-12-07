@@ -159,7 +159,7 @@ describe('Stripe wallet payments (no network)', () => {
   it('refuses to read an intent it did not create as a wallet payment, or another business’s', async () => {
     const { provider, retrieve } = setup();
     retrieve.mockResolvedValue({ ...intent, metadata: { ...metadata, flow: undefined } });
-    await expect(provider.getPayment('pi_invented')).rejects.toThrow('not a wallet payment');
+    await expect(provider.getPayment('pi_invented')).rejects.toThrow('not a wallet or saved-card payment');
     const sdk = new Stripe('placeholder-for-offline-tests');
     sdk.paymentIntents.retrieve = vi.fn().mockResolvedValue(intent);
     const scoped = createStripePaymentProvider({

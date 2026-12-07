@@ -9,7 +9,8 @@
  * marked unavailable rather than guessed. Reviews and rework are not on record. The refunds are the
  * open ones with the founder: past £250 on the job, or moved there by Ben. Quote sent and the
  * no-media cohort use each job's first successful quote delivery, rather than approval, so failed
- * sends and later versions do not inflate them.
+ * sends and later versions do not inflate them. The jobs waiting for a handyman are read as they
+ * stand now, and the honoured prices over the last seven days: neither is part of a closed week.
  */
 import {
   CHANNELS,
@@ -23,15 +24,19 @@ import {
   type FounderWeek,
   type JobStage,
 } from '@handy-os/contracts';
+import { ENDED_JOB_STAGES } from '@handy-os/comms';
+import { readUnsentQuotes } from '@handy-os/orchestration';
 import { quoteLinkKeyIn } from './quote-link-sql';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readRefundLimit } from '@handy-os/desk';
-import { and, eq, gte, inArray, isNotNull, isNull, lt, sql, aliasedTable } from 'drizzle-orm';
+import { ringWeek } from '@handy-os/quoting';
+import { and, eq, gte, inArray, isNotNull, isNull, lt, notInArray, sql, aliasedTable } from 'drizzle-orm';
 import { loadJobs, type JobRecord } from './jobs';
 import { customerMediaTimes } from './media';
 import { lastClosedMonth, lastClosedWeek, previousMonth, previousWeek, type DateWindow } from './london';
 
-const { events, exceptions, jobs, offers, parties, quoteVersions, quotes, roleAssignments } = schema;
+const { events, exceptions, jobClaims, jobs, offers, parties, quoteVersions, quotes, roleAssignments } =
+  schema;
 
 /** A job whose record shows only these stages was never taken up for scoping. */
 const NOT_SCOPED: ReadonlySet<JobStage> = new Set(['enquiry', 'cancelled', 'not_serviceable']);
@@ -199,6 +204,25 @@ async function checkoutSteps(scope: BusinessScope, jobIds: readonly string[], en
   return { paid, booked };
 }
 
+/** The week's flexible bookings: the jobs paid for as one, and those a handyman picked the day of. */
+async function flexibleBookings(scope: BusinessScope, window: DateWindow) {
+  const inWeek = async (column: typeof jobClaims.openedAt | typeof jobClaims.pickedAt) => {
+    const rows = await scope.tx
+      .selectDistinct({ jobId: jobClaims.jobId })
+      .from(jobClaims)
+      .where(
+        and(
+          eq(jobClaims.businessId, scope.businessId),
+          isNotNull(jobClaims.flexThrough),
+          gte(column, window.start),
+          lt(column, window.end),
+        ),
+      );
+    return rows.map((row) => row.jobId);
+  };
+  return { booked: await inWeek(jobClaims.openedAt), picked: await inWeek(jobClaims.pickedAt) };
+}
+
 async function weekStats(scope: BusinessScope, window: DateWindow): Promise<FounderWeek> {
   const cohort = await scope.tx
     .select({ id: jobs.id, createdAt: jobs.createdAt })
@@ -288,7 +312,11 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
   // A card raised before there is a job still needed Ben; it has no job to point at.
   const raisedJobIds = raised.flatMap((row) => (row.jobId ? [row.jobId] : []));
 
+  const flexible = await flexibleBookings(scope, window);
+
   const records = await loadJobs(scope, [
+    ...flexible.booked,
+    ...flexible.picked,
     ...cohortIds,
     ...offerRows.map((row) => row.jobId),
     ...approved.map((row) => row.jobId),
@@ -401,6 +429,10 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
   return {
     from: window.from,
     to: window.to,
+    flexible: {
+      booked: { count: flexible.booked.length, jobs: refs(flexible.booked, records) },
+      picked: { count: flexible.picked.length, jobs: refs(flexible.picked, records) },
+    },
     enquiries: { count: cohortIds.length, jobs: refs(cohortIds, records) },
     quoteToBooking: {
       rate: rateOf(sentAndBooked.length, sentIds.length),
@@ -412,6 +444,7 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
     enquiryToQuote: { seconds: medianSeconds(quoteSamples), jobs: refs(quoteJobs, records) },
     funnel,
     largestDrop,
+    ring: await ringWeek(scope, window),
     channels: CHANNELS.flatMap((channel) => {
       const ids = byChannel.get(channel);
       return ids ? [{ channel, funnel: funnelOf(ids) }] : [];
@@ -535,43 +568,115 @@ function amountPence(context: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
+const openJob = and(isNull(jobs.closedAt), notInArray(jobs.stage, [...ENDED_JOB_STAGES]));
+
+/**
+ * Open jobs waiting on the handymen: a standing draft nobody fits, and a sent quote whose page last
+ * found no day to offer. Oldest first.
+ */
+async function waitingForHandyman(scope: BusinessScope, now: Date) {
+  const versionsOnOpenJobs = (status: 'draft' | 'approved') =>
+    scope.tx
+      .select({ versionId: quoteVersions.id, jobId: quotes.jobId, createdAt: quoteVersions.createdAt })
+      .from(quoteVersions)
+      .innerJoin(
+        quotes,
+        and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+      )
+      .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.status, status), openJob));
+  const drafts = await versionsOnOpenJobs('draft');
+  const standing = await readUnsentQuotes(
+    scope,
+    drafts.map((row) => row.versionId),
+    now,
+  );
+  const nobody = drafts
+    .filter((row) => standing.get(row.versionId)?.state === 'nobody_fits')
+    .map((row) => ({ jobId: row.jobId, since: row.createdAt, why: 'nobody_fits' as const }));
+  const approved = new Map((await versionsOnOpenJobs('approved')).map((row) => [row.versionId, row.jobId]));
+  const days = approved.size
+    ? await scope.tx
+        .select({ type: events.type, versionId: events.subjectId, at: events.occurredAt })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            inArray(events.type, ['quote.no_dates_found', 'quote.dates_found']),
+            inArray(events.subjectId, [...approved.keys()]),
+          ),
+        )
+        .orderBy(events.seq)
+    : [];
+  const latest = new Map(days.map((row) => [row.versionId, row]));
+  const noDays = [...latest.values()]
+    .filter((row) => row.type === 'quote.no_dates_found')
+    .map((row) => ({ jobId: approved.get(row.versionId)!, since: row.at, why: 'no_days' as const }));
+  return [...nobody, ...noDays].sort((a, b) => a.since.getTime() - b.since.getTime());
+}
+
+const HONOURED_LISTED_MS = 7 * 24 * 60 * 60_000;
+
+async function honouredBelowFloor(scope: BusinessScope, now: Date) {
+  const rows = await scope.tx
+    .select({ jobId: events.jobId, since: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote.below_floor_honoured'),
+        gte(events.occurredAt, new Date(now.getTime() - HONOURED_LISTED_MS)),
+      ),
+    )
+    .orderBy(events.seq);
+  return rows.flatMap((row) => (row.jobId ? [{ jobId: row.jobId, since: row.since }] : []));
+}
+
 /** The last closed week and month, each against the one before, and the open refunds with the founder. */
 export async function founderView(scope: BusinessScope, now: Date): Promise<FounderView> {
   const week = lastClosedWeek(now);
   const month = lastClosedMonth(now);
-  const [weekStatsThis, previousWeekStats, monthThis, monthBefore, openRefunds] = await Promise.all([
-    weekStats(scope, week),
-    weekStats(scope, previousWeek(week)),
-    monthStats(scope, month),
-    monthStats(scope, previousMonth(month)),
-    scope.tx
-      .select({
-        publicKey: exceptions.publicKey,
-        jobId: exceptions.jobId,
-        context: exceptions.context,
-        raisedAt: exceptions.raisedAt,
-      })
-      .from(exceptions)
-      .where(
-        and(
-          eq(exceptions.businessId, scope.businessId),
-          eq(exceptions.kind, 'refund'),
-          eq(exceptions.assignee, 'founder'),
-          isNull(exceptions.resolvedAt),
-        ),
+  const weekStatsThis = await weekStats(scope, week);
+  const previousWeekStats = await weekStats(scope, previousWeek(week));
+  const monthThis = await monthStats(scope, month);
+  const monthBefore = await monthStats(scope, previousMonth(month));
+  const openRefunds = await scope.tx
+    .select({
+      publicKey: exceptions.publicKey,
+      jobId: exceptions.jobId,
+      context: exceptions.context,
+      raisedAt: exceptions.raisedAt,
+    })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.kind, 'refund'),
+        eq(exceptions.assignee, 'founder'),
+        isNull(exceptions.resolvedAt),
       ),
-  ]);
+    );
+  const waiting = await waitingForHandyman(scope, now);
+  const honoured = await honouredBelowFloor(scope, now);
   // A refund card is always raised on a job.
-  const records = await loadJobs(
-    scope,
-    openRefunds.flatMap((row) => (row.jobId ? [row.jobId] : [])),
-  );
+  const records = await loadJobs(scope, [
+    ...openRefunds.flatMap((row) => (row.jobId ? [row.jobId] : [])),
+    ...waiting.map((row) => row.jobId),
+    ...honoured.map((row) => row.jobId),
+  ]);
+  const listed = <T extends { jobId: string; since: Date }>(rows: readonly T[]) =>
+    rows.flatMap(({ jobId, since, ...rest }) => {
+      const title = records.get(jobId)?.card.title;
+      return title ? [{ ...rest, job: { jobId, title }, since: since.toISOString() }] : [];
+    });
   return {
     refundLimitPence: await readRefundLimit(scope),
     week: weekStatsThis,
     previousWeek: previousWeekStats,
     month: monthThis,
     previousMonth: monthBefore,
+    waitingForHandyman: listed(waiting),
+    honouredBelowFloor: listed(honoured),
     founderRefunds: openRefunds.flatMap((row) => {
       const amount = amountPence(row.context);
       const title = row.jobId ? records.get(row.jobId)?.card.title : undefined;

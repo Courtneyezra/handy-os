@@ -1285,7 +1285,6 @@ it('sends no second confirmation when text is preferred in answer to the call of
       at: new Date(now().getTime() - 60_000),
       turnId: null,
       nowOffered: true,
-      slots: [],
     });
     await createCaseFile(scope, {
       file,

@@ -1,10 +1,11 @@
 /**
- * Every open job in the business, with manual quoting, thread takeover and customer erasure.
+ * Every open job in the business, with the quote card, thread takeover and customer erasure.
  */
 import { Link } from 'wouter';
 import { Chip } from '@handy-os/ui';
 import { useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
+import { quotePath } from '../lib/deskQuote';
 import { plural, STAGE_LABELS, timeLabel } from '../lib/format';
 import { CardLink, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
@@ -67,9 +68,9 @@ export function DeskJobs({
                 </div>
               )}
               {canTakeThread && <ThreadControl jobId={job.jobId} compact />}
-              {canBuildQuote && ['enquiry', 'scoping'].includes(job.stage) && (
-                <Link className="hs-tap" href={`/desk/jobs/${job.jobId}/manual-quote`}>
-                  Build a quote
+              {canBuildQuote && ['enquiry', 'scoping', 'quoted'].includes(job.stage) && (
+                <Link className="hs-tap" href={quotePath(job.jobId)}>
+                  {job.stage === 'quoted' ? 'Change quote' : 'Build a quote'}
                 </Link>
               )}
               {canErase && <EraseCustomer partyId={job.customerPartyId} name={job.customerName} />}

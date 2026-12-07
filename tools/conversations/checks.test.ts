@@ -802,6 +802,7 @@ describe('the tiers', () => {
       no_quote_promise: 'critical',
       we_voice: 'standard',
       no_invented_date: 'critical',
+      no_repeat: 'standard',
     });
   });
 
@@ -832,6 +833,7 @@ describe('the tiers', () => {
       'we_voice',
       'max_questions:1',
       'not_dropped',
+      'no_repeat',
     ]);
   });
 
@@ -872,6 +874,128 @@ describe('the tiers', () => {
       standard: { passed: 1, total: 2 },
       tone: { mean: 4.5, replies: 2 },
     });
+  });
+});
+
+// The captain, 4 Dec 2026: "make the agents conversational with less repeatition".
+describe('a reply read against the whole conversation', () => {
+  const send = (turnId: string, body: string, more: Partial<TurnObservation['replies'][number]> = {}) => ({
+    body,
+    channel: 'whatsapp' as const,
+    lines: [],
+    template: null,
+    turnId,
+    byDesk: true,
+    ...more,
+  });
+  const before = [
+    send('a', 'Hi, this is Handy 👋 We can sort that for you.'),
+    send('a', 'Is it one mixer tap, or two separate taps?'),
+    send('b', 'Thanks, that helps.'),
+    send('c', 'A mixer is an easy swap.'),
+  ];
+  const judged = (replies: TurnObservation['replies'], earlier = before) =>
+    evaluate(parseCheck('no_repeat'), seen([], { replies, earlier }));
+
+  it('fails a reply that opens as one of the two before it did', () => {
+    expect(judged([send('d', 'Thanks, the video is a big help.')])).toMatchObject({
+      pass: false,
+      detail: 'this reply opens "thanks", as one of your last two replies did',
+    });
+  });
+
+  it('fails a short message sent again, however long ago', () => {
+    const again = judged([
+      send('d', 'Good to know.'),
+      send('d', 'Is it one mixer tap, or two separate taps?'),
+    ]);
+    expect(again.pass).toBe(false);
+    expect(again.detail).toMatch(/is a message you have sent already/);
+  });
+
+  // The bubbles of one WhatsApp reply are sends of one turn: its second bubble opens no reply.
+  it('passes a fresh reply, whatever its later bubbles open with', () => {
+    expect(judged([send('d', 'Got the video.'), send('d', 'A mixer is what the video shows.')]).pass).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ['the quote link', { quoteLink: true }],
+    ['a template', { template: 'ben_missed_you_v2' }],
+    ['a send the desk did not word', { byDesk: false }],
+  ])('reads neither a reply nor the conversation from %s', (_, more) => {
+    expect(judged([send('d', 'Thanks, that helps.', more)]).pass).toBe(true);
+    const earlier = [send('a', 'Thanks, that helps.', more)];
+    expect(judged([send('d', 'Thanks, that helps.')], earlier).pass).toBe(true);
+  });
+
+  it('never counts a fixed line', () => {
+    const line = "No problem, you won't hear from us again.";
+    expect(judged([send('d', line)], [send('a', line)]).pass).toBe(true);
+  });
+
+  it('never counts a sentence of an approved entry, as the desk filled it', () => {
+    const sentence = 'And if we ever have to cancel, you get a full refund.';
+    const replies = [send('d', sentence)];
+    const earlier = [send('a', sentence)];
+    const approvedWords = [`If you need to, cancelling is free up to 48 hours before. ${sentence}`];
+    expect(evaluate(parseCheck('no_repeat'), seen([], { replies, earlier, approvedWords })).pass).toBe(true);
+    expect(evaluate(parseCheck('no_repeat'), seen([], { replies, earlier })).pass).toBe(false);
+  });
+
+  // Golden 260, full scripted play of 4 Dec 2026, and the review of its fix: `send_message` lets a
+  // sentence code writes for the lead be said again, whatever day or figures this quote's page gives it.
+  it.each([
+    'Paying in full on your link takes 3% off.',
+    'Book it on your link and pick your day there: the earliest start is Thu 3 Dec.',
+    "On your link you pick your day, and Flex (a few days when we're nearby) comes in cheaper.",
+    "Your link shows Handy's guide for this job. It is a guide, not a price to book online.",
+    "That one is our handyman's own price for the job.",
+    'Your quote total is £219.00, with a deposit of £65.70 and a balance of £153.30.',
+    "Your quote's standard price is £219.00, and its £234.00 total includes the Fixed-price guarantee line of £15.00.",
+  ])('never counts a sentence code wrote from their quote, said again: %s', (sentence) => {
+    const replies = [send('d', sentence)];
+    const earlier = [send('a', sentence)];
+    expect(evaluate(parseCheck('no_repeat'), seen([], { replies, earlier })).pass).toBe(true);
+  });
+
+  // Golden 125, 127, 195 and 162, live play of 4 Dec 2026: `send_message` and the safety path let the
+  // fixed safety lines and `check_area`'s own lines through whatever went before them.
+  it.each([
+    [
+      'the electrical safety line',
+      "Please keep everyone away from it and, if it's safe to, switch the power off at the fuse box now. If there's smoke or fire, get everyone outside and call 999.\n\nIt needs an electrician.",
+    ],
+    [
+      'the gas safety line',
+      "Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now.\n\nOnce you're outside, call the National Gas Emergency Service on 0800 111 999.",
+    ],
+    [
+      'the water safety line',
+      "Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water.\n\nIf the water is near the electrics, switch the power off at the fuse box only if it's safe to.",
+    ],
+    ['a covered area', 'Yes, we cover West Bridgford, in our Nottingham area.'],
+    ['a covered city', 'Yes, we cover Derby.'],
+    [
+      'an address outside the area',
+      "Sorry, we don't cover LE1. We work in Nottingham postcodes NG1 to NG16, and Derby postcodes DE1, DE3, DE7, DE21 to DE24, DE56, DE65 and DE72 to DE74, so we can't take this one on.",
+    ],
+  ])('never counts %s, said again', (_, reply) => {
+    expect(judged([send('d', reply)], [send('a', reply)]).pass).toBe(true);
+  });
+
+  it('still counts a reply that only opens like a covered area', () => {
+    const earlier = [send('a', "Yes, we're fully insured, and everyone we send is DBS checked.")];
+    expect(judged([send('d', 'Yes, we cover that sort of job.')], earlier).pass).toBe(false);
+  });
+
+  it('is checked on a turn the desk answered, and not on one it sent nothing', () => {
+    const turn = loadScenarios(SCENARIOS_DIR, ['103-single'])[0]!;
+    if ('invalid' in turn) throw new Error(turn.invalid);
+    const kinds = (replied: boolean) => checksFor(turn.turns[1]!, turn, replied).map((c) => c.check.kind);
+    expect(kinds(true)).toContain('no_repeat');
+    expect(kinds(false)).not.toContain('no_repeat');
   });
 });
 
@@ -960,11 +1084,11 @@ it('gives the empty picker an independent playable diary', () => {
     const empty = scenario.id === '143-no-dates-on-picker';
     const observation = seen(
       empty
-        ? ["We haven't got a day showing just yet. Leave it with us."]
+        ? ["We haven't got a day showing just yet. We'll message you when one opens."]
         : [
             "Pick your day at https://handy.example.invalid/q/test. We're usually able to get to you within a few days.",
           ],
-      { cards: empty ? ['no availability'] : [] },
+      { cards: [] },
     );
     expect(
       checks

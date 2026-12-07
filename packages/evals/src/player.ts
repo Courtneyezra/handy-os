@@ -142,7 +142,7 @@ export interface ObservedFeedPost {
   parts: number;
   realMinutes: number | null;
   /** What he can do with the job on it: claim it, offer for it, or nothing. Absent when the door does not say. */
-  action?: 'claim' | 'hand_back' | 'none';
+  action?: 'claim' | 'pick' | 'hand_back' | 'none';
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */

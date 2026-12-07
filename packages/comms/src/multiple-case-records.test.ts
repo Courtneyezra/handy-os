@@ -96,9 +96,10 @@ it('lands a handyman’s message on its older job’s case', async () => {
   );
   expect(result.outcome).toBe('sent');
   if (result.outcome !== 'sent') throw new Error(result.outcome);
-  const [oldFile, newFile] = await withBusiness(t.db, business, async (scope) =>
-    Promise.all([loadCaseFile(scope, older.file.id), loadCaseFile(scope, newer.file.id)]),
-  );
+  const [oldFile, newFile] = await withBusiness(t.db, business, async (scope) => [
+    await loadCaseFile(scope, older.file.id),
+    await loadCaseFile(scope, newer.file.id),
+  ]);
   expect(oldFile!.file.turns.some((turn) => turn.id === result.turnId)).toBe(true);
   expect(newFile!.file.turns.some((turn) => turn.id === result.turnId)).toBe(false);
 });

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { pathOf } from '../api/client';
 import { runningFineLabel } from '../lib/format';
 import { job, meAs, minutesAgo, sheet, trail, unassigned } from '../test/fixtures';
-import { answer, atFor, DESK_CARD, refusal, renderApp as mount } from '../test/harness';
+import { answer, atFor, DESK_CARD, refusal, renderApp as mount, asPhone } from '../test/harness';
 import { exceptionLabel } from './DeskExceptions';
 
 /**
@@ -327,6 +327,33 @@ describe('the exceptions queue', () => {
       'Priority is due sooner than a standard job. It came to you 10:30.',
     );
     expect(card!).not.toHaveTextContent('no handyman to offer it to');
+  });
+
+  // The ask: a paid job nobody claimed, or its handyman dropped, says so on its own page. The desk
+  // raises `dropped_claim` for its own move to another handyman too, so those words cover both.
+  it.each([
+    ['unclaimed', 'Paid, and no handyman has claimed it.', 'It came to you 10:30 with no handyman on it.'],
+    [
+      'dropped_claim',
+      'Its handyman dropped this paid job, or it was moved off them.',
+      'It went back up for grabs, and came to you 10:30.',
+    ],
+  ] as const)('says why a paid job raised as %s is with him', async (reason, happened, stopped) => {
+    renderApp({
+      answers: { ...ME, ...answer('deskExceptions', { items: [unassigned(9, 30, [], reason)] }) },
+    });
+    const [card] = await findCards();
+    expect(part(card!, 'What happened')).toHaveTextContent(happened);
+    expect(part(card!, 'Why it stopped')).toHaveTextContent(stopped);
+    expect(card!).not.toHaveTextContent('no handyman to offer it to');
+  });
+
+  // The ask: a card under a minute old reads "just now".
+  it('heads a card under a minute old in full as just now', async () => {
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [unassigned(5, 0, [])] }) } });
+    const [card] = await findCards();
+    expect(within(card!).getByText('Just now')).toBeVisible();
+    expect(card!).not.toHaveTextContent('Waiting just now');
   });
 
   it('says there was nobody to offer a job to, when there was not', async () => {
@@ -1159,24 +1186,138 @@ it('shows a lead still waiting for a first human reply on the overview, and not 
     at: '/desk',
   });
   const lane = await screen.findByRole('region', { name: 'Waiting on you' });
-  expect(await within(lane).findByText('Waiting for a first reply')).toBeInTheDocument();
+  expect(await within(lane).findByText('Waiting for a first reply · 6 working minutes')).toBeInTheDocument();
   expect(within(lane).getByText('Overdue')).toBeInTheDocument();
   expect(within(lane).getByText('Test Waiting Lead')).toBeInTheDocument();
-  expect(within(lane).getByText('Waiting 6 working minutes')).toBeInTheDocument();
   expect(within(lane).queryByText('Test Contacted Lead')).toBeNull();
 });
 
-it('shows the current customer explanation and completion failures', async () => {
-  const item: ExceptionItem = {
+/** Plan change 5: a failed completion check's card offers what would get the job invoiced, and no close. */
+describe('a failed completion check', () => {
+  const handymanId = '10000000-0000-4000-8000-000000000021';
+  const check = (
+    failures: string[],
+    completion: Partial<NonNullable<Extract<ExceptionItem, { kind: 'held' }>['completion']>> = {},
+  ): ExceptionItem => ({
     ...held,
+    id: 'completion_validation:job-8',
     reason: 'completion_validation_failed',
-    completionReason: 'The invented shelf is loose.',
-    completionFailures: ['customer_not_happy'],
-  };
-  renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
-  expect(await screen.findByText('The invented shelf is loose.')).toBeVisible();
-  expect(screen.getByText('The customer reported an issue with the completed work.')).toBeVisible();
-  expect(screen.queryByText('Completion photo evidence is missing or unverified.')).not.toBeInTheDocument();
+    customerName: 'Nora Example',
+    completionFailures: failures,
+    completionReason: failures.includes('customer_not_happy') ? 'The invented shelf is loose.' : null,
+    completion: {
+      invoiceDuePence: 14_000,
+      refundablePence: 5_000,
+      doneBy: { name: 'Ravi Example', at: minutesAgo(24 * 60) },
+      handyman: { partyId: handymanId, name: 'Ravi Example', mobile: '+447700900456' },
+      ...completion,
+    },
+  });
+  const show = (item: ExceptionItem, extra: ReturnType<typeof answer> = {}) =>
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }), ...extra } });
+  const posted = (calls: { method: string; body?: unknown }[]) =>
+    calls.filter((call) => call.method === 'POST').map((call) => call.body);
+  const at = (item: ExceptionItem) => ({ exceptionId: item.id });
+
+  it('shows an unhappy customer’s words and the invoice on hold, and asks the handyman', async () => {
+    const item = check(['customer_not_happy']);
+    const answers = {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      ...answer('deskCompletionAction', { outcome: 'asked' }, at(item)),
+    };
+    const { calls } = renderApp({ answers });
+    expect(await screen.findByText('The invented shelf is loose.')).toBeVisible();
+    const [card] = cards();
+    expect(within(card!).getByText('Not happy with the work')).toBeVisible();
+    expect(within(card!).getByText('£140.00, on hold')).toBeVisible();
+    expect(within(card!).getByText('Ravi, yesterday')).toBeVisible();
+    expect(within(card!).getByText('Free for Nora')).toBeVisible();
+    expect(within(card!).queryByRole('button', { name: /close|done/i })).toBeNull();
+    // The card leaves the queue once he has asked, and its own screen still says what was done.
+    Object.assign(answers, answer('deskExceptions', { items: [] }));
+    await userEvent.click(within(card!).getByRole('button', { name: 'Ask Ravi to fix it' }));
+    await waitFor(() => expect(cards()).toHaveLength(0));
+    expect(screen.getByText('Ravi has been told. The invoice waits until Nora confirms.')).toBeVisible();
+    expect(screen.queryByText('That is not on the list')).toBeNull();
+    expect(posted(calls)).toEqual([{ action: 'ask_handyman' }]);
+  });
+
+  it('refunds from under More, up to what has been received', async () => {
+    const item = check(['customer_not_happy']);
+    const { calls } = show(item, answer('deskCompletionAction', { outcome: 'refunded' }, at(item)));
+    await userEvent.click(await screen.findByText('More'));
+    const refund = screen.getByRole('button', { name: 'Refund' });
+    await userEvent.type(screen.getByLabelText('Refund, in pounds (up to £50.00)'), '60');
+    await userEvent.selectOptions(screen.getByLabelText(/why the refund/i), 'quality');
+    expect(refund).toBeDisabled();
+    await userEvent.clear(screen.getByLabelText('Refund, in pounds (up to £50.00)'));
+    await userEvent.type(screen.getByLabelText('Refund, in pounds (up to £50.00)'), '10');
+    await userEvent.click(refund);
+    expect(await screen.findByText('Refunded. The invoice stays the same and waits.')).toBeVisible();
+    expect(posted(calls)).toEqual([{ action: 'refund', amountPence: 1000, reason: 'quality' }]);
+  });
+
+  it('makes Ben choose a handyman when nobody holds the unhappy job', async () => {
+    const item: ExceptionItem = {
+      ...check(['customer_not_happy'], { handyman: null }),
+      handymen: [{ partyId: handymanId, name: 'Ravi Example' }],
+    } as ExceptionItem;
+    const { calls } = show(item, answer('deskCompletionAction', { outcome: 'asked' }, at(item)));
+    const give = await screen.findByRole('button', { name: 'Give it to a handyman' });
+    expect(give).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('Handyman'), handymanId);
+    await userEvent.click(give);
+    expect(
+      await screen.findByText('Ravi has been told. The invoice waits until Nora confirms.'),
+    ).toBeVisible();
+    expect(posted(calls)).toEqual([{ action: 'ask_handyman', contractorPartyId: handymanId }]);
+  });
+
+  it('names missing photos, and answers Check it again on the card', async () => {
+    asPhone();
+    const failures = ['photo_after:task-1'];
+    const item = check(failures);
+    const { calls } = show(item, answer('deskCompletionAction', { outcome: 'checked', failures }, at(item)));
+    expect(await screen.findByText('This job can’t be invoiced yet')).toBeVisible();
+    const [card] = cards();
+    expect(within(card!).getByText('Finish not checked')).toBeVisible();
+    expect(within(card!).getByText('After photos')).toBeVisible();
+    expect(within(card!).getByText('It goes by itself once the photos are in.')).toBeVisible();
+    expect(within(card!).getByRole('link', { name: 'Call Ravi' })).toHaveAttribute(
+      'href',
+      'tel:+447700900456',
+    );
+    await userEvent.click(within(card!).getByRole('button', { name: 'Check it again' }));
+    expect(
+      await screen.findByText('Checked. The after photos are still missing, so the invoice waits.'),
+    ).toBeVisible();
+    expect(posted(calls)).toEqual([{ action: 'check' }]);
+  });
+
+  it('leaves the call to the handyman out at a computer', async () => {
+    show(check(['photo_after:task-1']));
+    expect(await screen.findByRole('button', { name: 'Check it again' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Call Ravi' })).not.toBeInTheDocument();
+  });
+
+  it('names the other card that holds a happy sign-off, and opens it', async () => {
+    show(
+      check(['open_exceptions'], {
+        otherCard: { id: 'held:test_issue:job-8', kind: 'held', reason: 'test_issue' },
+      }),
+    );
+    expect(await screen.findByText('Settle Nora’s other card first')).toBeVisible();
+    const [card] = cards();
+    expect(within(card!).getByText('Held by another card')).toBeVisible();
+    expect(within(card!).getByText('Happy with it')).toBeVisible();
+    expect(within(card!).getByText('Test issue')).toBeVisible();
+    expect(within(card!).getByRole('link', { name: 'Open that card' })).toHaveAttribute(
+      'href',
+      '/desk/item/held%3Atest_issue%3Ajob-8',
+    );
+    expect(within(card!).queryByRole('button', { name: /close|done|check/i })).toBeNull();
+  });
 });
 
 it('shows recovery request, evidence, role owner and missing acknowledgement, then submits an actual disposition', async () => {
@@ -1254,7 +1395,7 @@ it('labels the stall watch’s card as a customer waiting with no reply, and say
       outgoingMessage: null,
       outgoingStatus: null,
       reason: 'No reply was sent and no card raised within 2 minutes. Last known reason: router unattached.',
-      evidence: ['router_unattached'],
+      evidence: [],
       control: 'desk',
       contactStopped: false,
       notification: 'not_recorded',
@@ -1303,6 +1444,41 @@ it('labels a quote hidden by a change held for a person as frozen, with a custom
   ).toBeVisible();
 });
 
+// Intent: the reported defect that cleared desk cards come back. One close settles every change the
+// card stands for, so Ben reads them all on it first.
+it('shows everything a close of the frozen-quote card settles', async () => {
+  const item: ExceptionItem = {
+    ...held,
+    id: 'held:communication:unresolved_hold:held_00000000-0000-4000-8000-000000000921',
+    reason: 'quote_frozen',
+    urgency: 80,
+    recovery: {
+      sourceId: 'held_00000000-0000-4000-8000-000000000921',
+      failureKind: 'unresolved_hold',
+      nextAction: 'inspect_and_answer',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'Could you fit two blinds while you are here',
+      alsoAsked: ['And can the blinds be white, not cream', 'A shelf as well'],
+      originalMessage: 'Could you fit two blinds while you are here',
+      outgoingMessage: null,
+      outgoingStatus: null,
+      reason: null,
+      evidence: [],
+      control: 'desk',
+      contactStopped: false,
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  };
+  renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+  expect(
+    await screen.findByText('Closing this card also settles what else she said about the work:'),
+  ).toBeVisible();
+  expect(screen.getByText('And can the blinds be white, not cream')).toBeVisible();
+  expect(screen.getByText('A shelf as well')).toBeVisible();
+});
+
 describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
   it('shows an escalation with what the router flagged, and offers no answer of its own', async () => {
     const item: ExceptionItem = {
@@ -1337,6 +1513,7 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
                 id: 'turn-1',
                 at: minutesAgo(3),
                 direction: 'inbound',
+                writer: { kind: 'customer', name: 'Test' },
                 body: 'There is a gas smell in the kitchen.',
               },
             ],
@@ -1390,6 +1567,25 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
     expect(await screen.findByText(/deposit payment of £69.00 failed/)).toBeVisible();
     expect(screen.getByText(/The date they chose has been given back/)).toBeVisible();
+  });
+
+  it('shows a failed landlord plan month with its fee and that nothing is booked without asking', async () => {
+    const item: ExceptionItem = {
+      id: 'payment_failed:job-4:plan',
+      kind: 'payment_failed',
+      stage: 'plan',
+      amountPence: 3_000,
+      job: job(4),
+      customerName: 'Test Customer',
+      since: minutesAgo(10),
+      urgency: 75,
+      assignee: 'desk',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    expect(
+      await screen.findByText(/monthly fee of £30.00 on the customer’s landlord plan was tried three times/),
+    ).toBeVisible();
+    expect(screen.getByText('Nothing is booked without asking them until it is paid.')).toBeVisible();
   });
 
   it('reverses the payout an anomaly is about, with a reason off the list', async () => {
@@ -1509,6 +1705,7 @@ it.each(['payment_failed', 'anomaly', 'held'] as const)(
                 id: 'turn-thread-test',
                 at: minutesAgo(3),
                 direction: 'inbound',
+                writer: { kind: 'customer', name: 'Test' },
                 body: 'Please explain the payment for my invented shelf job.',
               },
             ],
@@ -1551,7 +1748,18 @@ it.each(['SMS', 'email'])(
         ...answer('deskExceptions', { items: [item] }),
         ...answer(
           'deskThread',
-          { ...thread, messages: [{ id: 'enquiry-turn', at: minutesAgo(3), direction: 'inbound', body }] },
+          {
+            ...thread,
+            messages: [
+              {
+                id: 'enquiry-turn',
+                at: minutesAgo(3),
+                direction: 'inbound',
+                writer: { kind: 'customer', name: 'Test' },
+                body,
+              },
+            ],
+          },
           { conversationId },
         ),
         ...answer(
@@ -1687,6 +1895,52 @@ it('approves a held reply with no note, and sends Ben’s changed words when he 
       body: { resolution: 'approved', editedBody: 'Thanks. Is it a mixer tap?' },
     }),
   );
+});
+
+// HAO-172: a held reply that goes by text says so before Ben presses, and a refused approval says why.
+it.each([
+  [
+    'text_not_allowed',
+    'Test has not written to us by text, so this reply cannot go by text. Nothing was sent.',
+  ],
+  [undefined, 'That cannot be sent from here. Nothing was sent.'],
+])('holds a texted reply as written and says why approving it failed: %s', async (reason, said) => {
+  const item: ExceptionItem = {
+    ...held,
+    reason: 'communication_unresolved_hold',
+    recovery: {
+      sourceId: 'source-text',
+      failureKind: 'unresolved_hold',
+      nextAction: 'inspect_and_answer',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'My kitchen tap drips',
+      originalMessage: null,
+      outgoingMessage: 'Thanks. Is it a mixer tap with one lever?',
+      outgoingStatus: null,
+      reason: 'Ben approves it before it goes',
+      evidence: [],
+      control: 'desk',
+      contactStopped: false,
+      closureProposed: false,
+      sendProposed: true,
+      sendChannel: 'sms',
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  };
+  renderApp({
+    answers: {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      [pathOf('resolveException', { exceptionId: item.id })]: refusal(502, 'send_failed', reason),
+    },
+  });
+  const words = await screen.findByRole('region', { name: 'Reply to send by text, as written' });
+  expect(words).toHaveTextContent('Thanks. Is it a mixer tap with one lever?');
+  expect(screen.queryByRole('textbox', { name: /Reply to send/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Release reply to customer' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(said);
 });
 
 it.each([
@@ -1890,4 +2144,35 @@ it('posts only what he changed on a held price, and only for the price on screen
     ),
   );
   expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+});
+
+// The intent: a visit's running-late and failed-pricing cards reach Ben saying which home they are for.
+describe('a card about a home visit', () => {
+  it('names the home, since there is no job, and leads Ben to the landlord', async () => {
+    const landlordId = '00000000-0000-4000-8000-000000000c02';
+    const late: ExceptionItem = {
+      id: 'held:hold-late-visit',
+      kind: 'held',
+      job: null,
+      customerName: 'Sam Tenant',
+      since: minutesAgo(5),
+      urgency: 30,
+      assignee: 'desk',
+      reason: 'late_visit',
+      homeVisit: {
+        visitId: '00000000-0000-4000-8000-000000000c01',
+        landlordId,
+        address: '14 Test Road, Beeston, NG9 2AB',
+        day: '2026-10-06',
+      },
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [late] }) } });
+    const [card] = await findCards();
+    expect(
+      within(card!).getByRole('link', { name: 'Home visit: 14 Test Road, Beeston, NG9 2AB' }),
+    ).toHaveAttribute('href', `/desk/landlords/${landlordId}`);
+    expect(card).toHaveTextContent(
+      'The handyman is running late and may not be able to fit this home visit into today.',
+    );
+  });
 });

@@ -7,16 +7,22 @@ import {
   QUOTE_PAGE_BASELINE,
   QuotePageView,
   standardQuotePresentation,
+  type QuoteAddressPicked,
+  type QuoteAddressPickRequest,
+  type QuoteAddressSearchRequest,
+  type QuoteAddressSuggestions,
   type QuoteCheckoutRequest,
   type QuoteChoicePrice,
   type QuoteChoicePriceRequest,
   type QuotePageInteraction,
   type QuotePagePresentation,
   type QuotePageVariation,
+  type QuoteExtrasRequest,
   type QuoteServiceAddressRequest,
+  type QuoteSheetSettings,
 } from '@handy-os/contracts';
 import type { QuoteClient } from '../api';
-import type { WalletHandlers, WalletLoader, WalletStart } from './wallet';
+import type { CardLoader, WalletHandlers, WalletLoader, WalletStart } from './wallet';
 
 export const GIFT_BATH = '11111111-1111-4111-8111-111111111111';
 export const GIFT_PICTURES = '22222222-2222-4222-8222-222222222222';
@@ -200,13 +206,24 @@ export const EXPRESS_VIEW = QuotePageView.parse({
 });
 export type View = QuotePageView;
 
-/** The open quote with fields replaced, a variation set, or its presentation changed. Parsed. */
+/** The ready-to-pay sheet's settings as the approved checkout plan sends them out. */
+export const SHEET: QuoteSheetSettings = {
+  extrasOffered: 'one_then_after',
+  dayPreset: 'soonest_cheaper',
+  priorityRow: true,
+};
+
+/**
+ * The open quote with fields replaced, a variation set, or its presentation changed. Parsed. With no
+ * `sheet`, Book opens the two panels.
+ */
 export function expressView(
   over: Partial<View> = {},
   set: {
     variation?: Partial<QuotePageVariation>;
     presentation?: Partial<QuotePagePresentation>;
     wallet?: { visitDays?: boolean } | null;
+    sheet?: Partial<QuoteSheetSettings>;
   } = {},
 ): View {
   const base = { ...EXPRESS_VIEW, ...over };
@@ -221,6 +238,7 @@ export function expressView(
     express: {
       variation: { ...QUOTE_PAGE_BASELINE, ...set.variation },
       ...(set.wallet === null ? {} : { wallet: { ...EXPRESS_VIEW.express!.wallet!, ...(set.wallet ?? {}) } }),
+      ...(set.sheet ? { sheet: { ...SHEET, ...set.sheet } } : {}),
     },
   });
 }
@@ -305,9 +323,26 @@ export interface FakeApi {
   refuse: string | null;
   /** The service addresses the page gave, in order. */
   addresses: QuoteServiceAddressRequest[];
+  /** The extras the page added to a booked job, in order. */
+  extras: QuoteExtrasRequest[];
   /** Make the next service address refuse with this code. */
   refuseAddress: string | null;
+  /** What the page asked the address search, and which suggestions it picked, in order. */
+  searches: QuoteAddressSearchRequest[];
+  picks: QuoteAddressPickRequest[];
 }
+
+/** What the fake search lists for anything typed, and what picking the first of them fills in. */
+export const ADDRESS_SUGGESTIONS: QuoteAddressSuggestions['suggestions'] = [
+  { id: 'place-fiction-row-7', main: '7 Fiction Row', secondary: 'Nottingham' },
+  { id: 'place-fiction-row-9', main: '9 Fiction Row', secondary: 'Nottingham' },
+];
+export const PICKED_ADDRESS: QuoteAddressPicked = {
+  line1: '7 Fiction Row',
+  line2: '',
+  town: 'Nottingham',
+  postcode: 'NG1 1AA',
+};
 
 /** A client that answers a quote from the fixture and records what the page asked of it. */
 export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
@@ -323,7 +358,10 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
     walletAmount: null,
     refuse: null,
     addresses: [],
+    extras: [],
     refuseAddress: null,
+    searches: [],
+    picks: [],
     client: undefined as never,
   };
   const amountOf = (request: QuoteCheckoutRequest) => {
@@ -379,6 +417,22 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
     acceptExtraWork: async () => api.page,
     declineExtraWork: async () => api.page,
     concern: async () => api.page,
+    addressSearch: async (request) => {
+      api.searches.push(request);
+      return { suggestions: ADDRESS_SUGGESTIONS };
+    },
+    addressPick: async (request) => {
+      api.picks.push(request);
+      return PICKED_ADDRESS;
+    },
+    addExtras: async (request) => {
+      api.extras.push(request);
+      if (api.refuse) await refusing();
+      // On the job: the page no longer offers them.
+      const left = (api.page.extrasToAdd ?? []).filter((offer) => !request.options.includes(offer.option));
+      api.page = { ...api.page, extrasToAdd: left.length ? left : undefined } as View;
+      return api.page;
+    },
     serviceAddress: async (address) => {
       api.addresses.push(address);
       if (api.refuseAddress) {
@@ -429,4 +483,48 @@ export function fakeWallet(kind: 'apple' | 'google' | null | 'broken' = 'apple')
     },
   };
   return wallet;
+}
+
+export interface FakeCard {
+  load: CardLoader;
+  /** What the next check answers: the provider's words for what is unfinished, or null when whole. */
+  unfinished: string | null;
+  /** What the next confirmation answers. */
+  result: { paid: true } | { paid: false; message: string | null };
+  confirmed: { clientSecret: string; returnUrl: string }[];
+  amounts: number[];
+  focused: number;
+}
+
+/** Card fields that are there as soon as they are asked for, or that cannot load (`'broken'`). */
+export function fakeCard(state: 'ready' | 'broken' = 'ready'): FakeCard {
+  const card: FakeCard = {
+    unfinished: null,
+    result: { paid: true },
+    confirmed: [],
+    amounts: [],
+    focused: 0,
+    load: async () => {
+      if (state === 'broken') return null;
+      return {
+        mount: (node, handlers) => {
+          node.textContent = 'card fields';
+          handlers.onReady();
+        },
+        setAmount: (amount) => {
+          card.amounts.push(amount);
+        },
+        check: async () => card.unfinished,
+        focus: () => {
+          card.focused += 1;
+        },
+        confirm: async (clientSecret, returnUrl) => {
+          card.confirmed.push({ clientSecret, returnUrl });
+          return card.result;
+        },
+        destroy: () => undefined,
+      };
+    },
+  };
+  return card;
 }

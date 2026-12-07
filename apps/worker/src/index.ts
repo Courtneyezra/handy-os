@@ -58,4 +58,6 @@ export {
 
 /** Production clocks and postcode configuration shared by the local messaging bench. */
 export { startDeskLoop } from './desk-loop';
-export { postcodeLocations } from './postcode-locations';
+export { postcodeLocations } from '@handy-os/desk';
+export { priceVisitFinding } from './home-visit-findings';
+export { runHomeVisitClock } from './home-visit-clock';

@@ -18,6 +18,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import {
+  RETIRED_CARDS_ACTOR,
   ESCALATION_RANK,
   ESCALATION_URGENCY,
   EXCEPTION_CONTEXT,
@@ -25,6 +26,9 @@ import {
   REFUND_REASONS,
   ESCALATIONS,
   EXCEPTION_URGENCY,
+  HANDYMAN_NOT_ON_WHATSAPP,
+  HANDYMAN_NOTICE_REFUSAL,
+  NOTE_HOLD_REASONS,
   exceptionKey,
   refundAssignee,
   systemActor,
@@ -42,9 +46,25 @@ import {
   type UrgencyLevel,
   type UnassignedReason,
 } from '@handy-os/contracts';
+import { ensureConversation } from '@handy-os/comms';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { closeFile, OPT_OUT_HOLD, releaseItem, SCOPE_CHANGED_HOLD } from './case-file';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lt,
+  ne,
+  not,
+  notExists,
+  sql,
+} from 'drizzle-orm';
+import { closeFile, OPT_OUT_HOLD, releaseItem, SCOPE_CHANGED_HOLD, type CaseFile } from './case-file';
 import { missingFor } from './hold-reasons';
 import { transitionJobStage } from './transition';
 import { loadCaseFile, saveCaseFile } from './database-store';
@@ -58,7 +78,10 @@ import {
 import { BEN } from './guards';
 import { readRefundLimit } from './refund-limit';
 
-const { events, exceptions, ledgerPostings } = schema;
+const { events, exceptions, ledgerPostings, quoteVersions, turns } = schema;
+
+/** The completion check's own card. */
+const COMPLETION_CARD = 'completion_validation_failed';
 
 /** The ledger key a customer refund is posted under (`refundCustomer`, @handy-os/money). */
 export const customerRefundEntryKey = (key: string) => `customer_refund:${key}`;
@@ -92,11 +115,41 @@ export async function refundedOnJob(scope: BusinessScope, jobId: string, before?
   return Number(row?.total ?? 0);
 }
 
+/** Each refund on these jobs, as the ledger holds it. */
+export async function refundsOfJobs(
+  scope: BusinessScope,
+  jobIds: readonly string[],
+): Promise<{ jobId: string; amountPence: number; at: Date }[]> {
+  if (!jobIds.length) return [];
+  const rows = await scope.tx
+    .select({ jobId: ledgerPostings.jobId, amountPence: ledgerPostings.amountPence, at: events.occurredAt })
+    .from(ledgerPostings)
+    .innerJoin(
+      events,
+      and(
+        eq(events.businessId, ledgerPostings.businessId),
+        eq(events.subjectId, ledgerPostings.entryId),
+        eq(events.type, 'ledger.entry_posted'),
+        sql`starts_with(${events.idempotencyKey}, ${`ledger.entry_posted:${customerRefundEntryKey('')}`})`,
+      ),
+    )
+    .where(
+      and(
+        eq(ledgerPostings.businessId, scope.businessId),
+        inArray(ledgerPostings.jobId, [...jobIds]),
+        eq(ledgerPostings.account, 'provider_clearing'),
+        eq(ledgerPostings.direction, 'credit'),
+      ),
+    );
+  return rows.map((row) => ({ jobId: row.jobId!, amountPence: Number(row.amountPence), at: row.at }));
+}
+
 interface OpenExceptionOf<K extends ExceptionKind> {
   id: string;
   /** Null before there is a job: then `conversationId` says what it is about. */
   jobId: string | null;
   conversationId: string | null;
+  homeVisitId: string | null;
   kind: K;
   reason: string;
   urgency: number;
@@ -112,10 +165,11 @@ export type OpenException<K extends ExceptionKind = ExceptionKind> = K extends u
   ? OpenExceptionOf<K>
   : never;
 
-/** What a card is about: its job or, before there is one, the customer's conversation. */
+/** What a card is about: its job, before there is one the customer's conversation, or a home visit. */
 export interface ExceptionAbout {
-  jobId: string | null;
+  jobId?: string | null;
   conversationId?: string | null;
+  homeVisitId?: string | null;
 }
 
 export interface RaiseExceptionInput<K extends ExceptionKind = ExceptionKind> extends ExceptionAbout {
@@ -158,6 +212,7 @@ const toOpen = <K extends ExceptionKind>(row: {
   id: string;
   jobId: string | null;
   conversationId: string | null;
+  homeVisitId: string | null;
   kind: K;
   reason: string;
   urgency: number;
@@ -170,6 +225,7 @@ const toOpen = <K extends ExceptionKind>(row: {
     id: row.id,
     jobId: row.jobId,
     conversationId: row.conversationId,
+    homeVisitId: row.homeVisitId,
     kind: row.kind,
     reason: row.reason,
     urgency: row.urgency,
@@ -192,7 +248,9 @@ export async function raiseException<K extends ExceptionKind>(
   if (!input.key.trim()) throw new TypeError('an exception needs a key');
   const jobId = input.jobId ?? null;
   const conversationId = input.conversationId ?? null;
-  if (!jobId && !conversationId) throw new TypeError('an exception is about a job or a conversation');
+  const homeVisitId = input.homeVisitId ?? null;
+  if (!jobId && !conversationId && !homeVisitId)
+    throw new TypeError('an exception is about a job, a conversation or a home visit');
   const context = EXCEPTION_CONTEXT[input.kind].parse(input.context) as ExceptionContext<K>;
   const urgency = urgencyOf(input.kind, input.urgency);
   const assignee = input.assignee ?? 'desk';
@@ -201,6 +259,10 @@ export async function raiseException<K extends ExceptionKind>(
     if (
       // Why a job is unassigned moves on: held for a handyman's days, then nobody to offer it to.
       (input.kind === 'unassigned' && open.reason !== input.reason) ||
+      // Gas or asbestos read in a find after its card went up is what the operator must see on it.
+      (input.kind === 'found_work' &&
+        (input.reason === 'gas' || input.reason === 'asbestos') &&
+        open.reason !== input.reason) ||
       ((input.kind === 'payout_failed' || input.kind === 'anomaly') &&
         (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))) ||
       (input.kind === 'held' &&
@@ -267,6 +329,7 @@ export async function raiseException<K extends ExceptionKind>(
       businessId: scope.businessId,
       jobId,
       conversationId,
+      homeVisitId,
       kind: input.kind,
       reason: input.reason,
       urgency,
@@ -293,6 +356,7 @@ export async function raiseException<K extends ExceptionKind>(
     payload: {
       ...(jobId ? { jobId } : {}),
       ...(conversationId ? { conversationId } : {}),
+      ...(homeVisitId ? { homeVisitId } : {}),
       kind: input.kind,
       reason: input.reason,
       ...(input.kind === 'escalation'
@@ -310,6 +374,7 @@ export async function raiseException<K extends ExceptionKind>(
     id,
     jobId,
     conversationId,
+    homeVisitId,
     kind: input.kind,
     reason: input.reason,
     urgency,
@@ -441,11 +506,29 @@ export async function resolveException(
         );
         if (!closed.ok) throw new TypeError(closed.reason);
       }
-      const released = releaseItem(stored.file, item.id, item.approver, input.note?.trim() || 'Done', {
-        now: () => at,
-      });
-      if (!released.ok) throw new TypeError(released.reason);
+      // A person's close of the frozen-quote card settles every change it stands for, as it says:
+      // the quote opens again as it stands. Otherwise saving the file would put the next one up.
+      const alongside =
+        open.reason === QUOTE_FROZEN.reason && open.jobId
+          ? await changesFrozenWith(scope, open.jobId, item.id)
+          : [];
+      const words = input.note?.trim() || 'Done';
+      const release = (file: CaseFile, itemId: string) => {
+        const released = releaseItem(file, itemId, item.approver, words, { now: () => at });
+        if (!released.ok) throw new TypeError(released.reason);
+      };
+      release(stored.file, item.id);
+      for (const other of alongside)
+        if (other.caseFileId === link.caseFileId) release(stored.file, other.itemId);
       await saveCaseFile(scope, stored, { by: input.by, now: at });
+      for (const caseFileId of new Set(alongside.map((other) => other.caseFileId))) {
+        if (caseFileId === link.caseFileId) continue;
+        const another = await loadCaseFile(scope, caseFileId);
+        if (!another) continue;
+        for (const other of alongside)
+          if (other.caseFileId === caseFileId) release(another.file, other.itemId);
+        await saveCaseFile(scope, another, { by: input.by, now: at });
+      }
       if (!closure && !item.proposal && input.reply) {
         await enqueueJob(
           scope,
@@ -462,7 +545,24 @@ export async function resolveException(
   }
   // Asked to reply where there is no held question to answer: refused, so the card never reads as answered.
   if (input.reply && !replied) throw new TypeError('this card has no held question to answer');
+  if (open.jobId && open.reason !== COMPLETION_CARD)
+    await recheckCompletionOnceClear(scope, open.jobId, open.id, at);
   return toOpen(open);
+}
+
+/** Queue the completion check again once nothing else holds a job whose check is still on a card. */
+async function recheckCompletionOnceClear(scope: BusinessScope, jobId: string, clearedId: string, at: Date) {
+  if (!(await findOpen(scope, exceptionKey.completionValidation(jobId)))) return;
+  if (await holdingExceptions(scope, jobId)) return;
+  await enqueueJob(
+    scope,
+    {
+      type: 'invoice.present',
+      payload: { jobId },
+      dedupeKey: `invoice.present:completion_recheck:${clearedId}`,
+    },
+    at,
+  );
 }
 
 /**
@@ -616,6 +716,66 @@ export async function listOpenExceptions(scope: BusinessScope): Promise<OpenExce
     .select()
     .from(exceptions)
     .where(and(eq(exceptions.businessId, scope.businessId), isNull(exceptions.resolvedAt)))
+    .orderBy(desc(exceptions.urgency), asc(exceptions.raisedAt), asc(exceptions.id));
+  return rows.map((row) => toOpen(row));
+}
+
+/**
+ * Which open cards of these jobs hold their completion and invoice. A note (`NOTE_HOLD_REASONS`)
+ * does not, nor does a notice the handyman may not have had, unsent or of unknown delivery: neither
+ * asks anything of Ben about the work, and the card stays open for him to see. Nor does the completion
+ * check's own card: counted, it would fail the check for as long as it stood.
+ */
+const holdsCompletion = (scope: BusinessScope, jobIds: readonly string[]) =>
+  and(
+    eq(exceptions.businessId, scope.businessId),
+    inArray(exceptions.jobId, [...jobIds]),
+    isNull(exceptions.resolvedAt),
+    ne(exceptions.reason, COMPLETION_CARD),
+    // `isNoteItem`, over the stored row: a note carrying a message to decide still holds.
+    not(
+      and(
+        eq(exceptions.kind, 'held'),
+        inArray(exceptions.reason, [...NOTE_HOLD_REASONS]),
+        sql`${exceptions.context}->'recovery' is null and ${exceptions.context}->'turnId' is null`,
+      )!,
+    ),
+    not(
+      and(
+        eq(exceptions.kind, 'message_unsent'),
+        sql`starts_with(${exceptions.context}->>'refusal', ${HANDYMAN_NOTICE_REFUSAL})`,
+      )!,
+    ),
+    notExists(
+      scope.tx
+        .select({ id: turns.id })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.businessId, exceptions.businessId),
+            eq(turns.id, sql`(${exceptions.context}->'recovery'->>'turnId')::uuid`),
+            eq(turns.approver, systemActor('handyman_notice')),
+          ),
+        ),
+    ),
+  );
+
+/** How many open cards hold the job's completion and its invoice. */
+export async function holdingExceptions(scope: BusinessScope, jobId: string): Promise<number> {
+  const [open] = await scope.tx
+    .select({ n: count() })
+    .from(exceptions)
+    .where(holdsCompletion(scope, [jobId]));
+  return open?.n ?? 0;
+}
+
+/** The open cards that hold these jobs' completion, most urgent first and then the longest wait. */
+export async function completionHolds(scope: BusinessScope, jobIds: readonly string[]) {
+  if (!jobIds.length) return [];
+  const rows = await scope.tx
+    .select()
+    .from(exceptions)
+    .where(holdsCompletion(scope, jobIds))
     .orderBy(desc(exceptions.urgency), asc(exceptions.raisedAt), asc(exceptions.id));
   return rows.map((row) => toOpen(row));
 }
@@ -879,6 +1039,23 @@ export const raisePaymentFailed = (
     at: input.at,
   });
 
+/** A landlord's monthly fee has run out of tries: it is on their conversation, for Ben to ring. */
+export async function raisePlanPaymentFailed(
+  scope: BusinessScope,
+  input: { landlordPartyId: string; chargeId: string; amountPence: number; by: Actor; at?: Date },
+) {
+  const { conversationId } = await ensureConversation(scope, input.landlordPartyId, input.by);
+  return raiseException(scope, {
+    conversationId,
+    kind: 'payment_failed',
+    reason: 'plan_failed',
+    context: { stage: 'plan', amountPence: input.amountPence, paymentKey: input.chargeId },
+    key: exceptionKey.planPaymentFailed(input.chargeId),
+    by: input.by,
+    at: input.at,
+  });
+}
+
 /** The stage's payment went through after all: its failure card, if one is open, is cleared. */
 export const clearPaymentFailed = (
   scope: BusinessScope,
@@ -995,22 +1172,182 @@ export const raiseLateNoDay = (
   });
 
 /**
- * A customer has a quote to book and the handyman's diary offers no day for it: Ben sorts the diary
- * out or moves the job (`held`, reason `no_bookable_dates`).
+ * A late handyman cannot fit a home visit today (`late_visit`), or a tenant could not be told he is
+ * late (`late_visit_untold`): Ben speaks to them. A visit is no job, so the card hangs off a
+ * tenant's conversation, or the landlord's where nobody lives there.
  */
-export const raiseNoBookableDates = (
+export async function raiseLateVisit(
   scope: BusinessScope,
-  input: { jobId: string; versionId: string; by: Actor; at?: Date },
+  input: { visitId: string; day: string; why: 'no_fit' | 'untold'; by: Actor; at?: Date },
+) {
+  const { homeVisits, landlords, parties, tenancies } = schema;
+  const [visit] = await scope.tx
+    .select({ propertyId: homeVisits.propertyId, landlordId: homeVisits.landlordId })
+    .from(homeVisits)
+    .where(and(eq(homeVisits.businessId, scope.businessId), eq(homeVisits.id, input.visitId)));
+  if (!visit) return null;
+  const [tenant] = await scope.tx
+    .select({ partyId: tenancies.tenantPartyId })
+    .from(tenancies)
+    .where(
+      and(
+        eq(tenancies.businessId, scope.businessId),
+        eq(tenancies.propertyId, visit.propertyId),
+        isNull(tenancies.endedAt),
+        isNull(tenancies.redactedAt),
+      ),
+    )
+    .orderBy(asc(tenancies.startedAt), asc(tenancies.id))
+    .limit(1);
+  const [landlord] = await scope.tx
+    .select({ partyId: landlords.partyId })
+    .from(landlords)
+    .innerJoin(parties, and(eq(parties.businessId, landlords.businessId), eq(parties.id, landlords.partyId)))
+    .where(
+      and(
+        eq(landlords.businessId, scope.businessId),
+        eq(landlords.id, visit.landlordId),
+        isNull(parties.erasedAt),
+      ),
+    );
+  const partyId = tenant?.partyId ?? landlord?.partyId;
+  if (!partyId) return null;
+  const { conversationId } = await ensureConversation(scope, partyId, input.by);
+  return raiseException(scope, {
+    conversationId,
+    jobId: null,
+    kind: 'held',
+    reason: input.why === 'no_fit' ? 'late_visit' : 'late_visit_untold',
+    context: { homeVisitId: input.visitId },
+    key: exceptionKey.lateVisit(input.visitId, input.day, input.why),
+    by: input.by,
+    at: input.at,
+  });
+}
+
+/** Handy gave up pricing a home visit's finding: its repair is a job Ben prices himself. */
+export const raiseFindingUnpriced = (
+  scope: BusinessScope,
+  input: { jobId: string; checkId: string; by: Actor; at?: Date },
 ) =>
   raiseException(scope, {
     jobId: input.jobId,
     kind: 'held',
-    reason: 'no_bookable_dates',
+    reason: 'visit_finding_unpriced',
     context: {},
-    key: exceptionKey.noBookableDates(input.versionId),
+    key: exceptionKey.findingUnpriced(input.checkId),
     by: input.by,
     at: input.at,
   });
+
+/** The key's cards a person closed while there has still been no day to offer since (`clearNoBookableDates`). */
+const closedWithNoDaySince = (scope: BusinessScope, key: string) =>
+  scope.tx
+    .select({ id: exceptions.id, jobId: exceptions.jobId, context: exceptions.context })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.publicKey, key),
+        like(exceptions.resolvedBy, 'party:%'),
+        sql`${exceptions.context}->>'daysReturned' is null`,
+      ),
+    );
+
+/**
+ * A tenant's repair has a quote to book and none of the days the tenant gave can be booked: Ben sorts
+ * the diary out or moves the job (`held`, reason `no_bookable_dates`). The page asks on every read, so
+ * once a person has closed the version's card it is not raised again (null) until days have come back.
+ */
+export async function raiseNoBookableDates(
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string; by: Actor; at?: Date },
+): Promise<OpenException<'held'> | null> {
+  const key = exceptionKey.noBookableDates(input.versionId);
+  if ((await closedWithNoDaySince(scope, key)).length) return null;
+  return raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'no_bookable_dates',
+    context: {},
+    key,
+    by: input.by,
+    at: input.at,
+  });
+}
+
+/**
+ * A tenant's repair has a day to offer: its open card is over, and a card a person closed no longer
+ * stands for the next time the days run out.
+ */
+export async function clearNoBookableDates(
+  scope: BusinessScope,
+  input: { versionId: string; by: Actor; at?: Date },
+): Promise<void> {
+  const key = exceptionKey.noBookableDates(input.versionId);
+  await resolveException(scope, { key, resolution: 'cleared', by: input.by, at: input.at });
+  for (const row of await closedWithNoDaySince(scope, key).for('update')) {
+    await scope.tx
+      .update(exceptions)
+      .set({ context: { ...(row.context as ExceptionContext<'held'>), daysReturned: true } })
+      .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, row.id)));
+    await appendEvent(scope, {
+      type: 'exception.context_changed',
+      actor: input.by,
+      subjectId: row.id,
+      payload: {},
+      idempotencyKey: `exception.context_changed:${row.id}:days_returned`,
+      occurredAt: input.at ?? new Date(),
+      ...(row.jobId ? { jobId: row.jobId } : {}),
+    });
+  }
+}
+
+/**
+ * Whether the price page of any other quote has a day to offer. Running out is nobody's card: the page
+ * says so, the founder's week lists the job, and it ends when a day opens. The events record each
+ * change. A card raised for it before then is closed.
+ */
+export async function noteBookableDates(
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string; hasDates: boolean; by: Actor; at?: Date },
+): Promise<void> {
+  await resolveException(scope, {
+    key: exceptionKey.noBookableDates(input.versionId),
+    resolution: 'cleared',
+    by: RETIRED_CARDS_ACTOR,
+    at: input.at,
+  });
+  // Two readers of one page must not both record the same change.
+  await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, input.versionId)))
+    .for('no key update');
+  const changes = await scope.tx
+    .select({ type: events.type })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, input.versionId),
+        inArray(events.type, ['quote.no_dates_found', 'quote.dates_found']),
+      ),
+    )
+    .orderBy(asc(events.seq));
+  const hadNone = changes.at(-1)?.type === 'quote.no_dates_found';
+  if (hadNone !== input.hasDates) return;
+  const type = input.hasDates ? 'quote.dates_found' : 'quote.no_dates_found';
+  await appendEvent(scope, {
+    type,
+    actor: input.by,
+    subjectId: input.versionId,
+    jobId: input.jobId,
+    payload: {},
+    idempotencyKey: `${type}:${input.versionId}:${changes.length}`,
+    occurredAt: input.at ?? new Date(),
+  });
+}
 
 /**
  * The customer asked about gas or other regulated work: the business's line went (or no true line
@@ -1094,21 +1431,44 @@ export const raiseComplaintWithHandyman = (
     at: input.at,
   });
 
-/**
- * Customer picks, Handy AI always bookable (22 Nov 2026): a job sold at once on a scope the quote
- * agent was unsure of has been paid for. Ben checks it against her photos before a handyman goes, and
- * sends a revised quote if it is bigger (`held`, reason `check_first`). One per job.
- */
-export const raiseCheckFirst = (scope: BusinessScope, input: { jobId: string; by: Actor; at?: Date }) =>
+/** The customer paid and the visit is near, or sold as Priority, with no full address on the job. */
+export const raiseAddressMissing = (scope: BusinessScope, input: { jobId: string; by: Actor; at?: Date }) =>
   raiseException(scope, {
     jobId: input.jobId,
     kind: 'held',
-    reason: 'check_first',
+    reason: 'address_missing',
     context: {},
-    key: exceptionKey.checkFirst(input.jobId),
+    key: exceptionKey.addressMissing(input.jobId),
     by: input.by,
     at: input.at,
   });
+
+/**
+ * The quote page refused an address outside the area the quote was priced for. The price is never
+ * changed there: what to do about it is Ben's.
+ */
+export const raiseAddressOutsideQuote = (
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'address_outside_quote',
+    context: {},
+    key: exceptionKey.addressOutsideQuote(input.jobId),
+    by: input.by,
+    at: input.at,
+  });
+
+/** An address is on record, or the job has ended: neither address card asks anything now. */
+export async function clearAddressCards(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor; at?: Date },
+) {
+  for (const key of [exceptionKey.addressMissing(input.jobId), exceptionKey.addressOutsideQuote(input.jobId)])
+    await resolveException(scope, { key, resolution: 'cleared', by: input.by, at: input.at });
+}
 
 export const raiseBookingChange = (
   scope: BusinessScope,
@@ -1218,6 +1578,22 @@ export const raiseMessageUnsent = (
     reason: 'message_unsent',
     context: { refusal: input.refusal },
     key: exceptionKey.messageUnsent(input.key),
+    by: input.by,
+    at: input.at,
+  });
+
+/** The one card for a handyman whose number is not on WhatsApp, however many notices it stops. */
+export const raiseHandymanNotOnWhatsApp = (
+  scope: BusinessScope,
+  input: { partyId: string; conversationId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: null,
+    conversationId: input.conversationId,
+    kind: 'message_unsent',
+    reason: 'message_unsent',
+    context: { refusal: HANDYMAN_NOT_ON_WHATSAPP, handymanPartyId: input.partyId },
+    key: exceptionKey.handymanNotOnWhatsApp(input.partyId),
     by: input.by,
     at: input.at,
   });
@@ -1361,13 +1737,14 @@ export interface CommunicationRecoveryInput extends ExceptionAbout {
  * "Quote frozen: customer waiting to book" and ranked above ordinary held messages (60) and money
  * to reconcile (70 to 75), below complaints and safety, because she has a price and is trying to
  * pay it (the founder, 24 Nov 2026). One open card a job; it clears when the held item is released,
- * which is also when the quote opens again.
+ * which is also when the quote opens again once no other change is held. A person's close of it
+ * releases every change it stands for (`changesFrozenWith`).
  */
 export const QUOTE_FROZEN = { reason: 'quote_frozen', urgency: 80 } as const;
 
 /** Whether the job's customer has been sent a price she has not yet booked. */
 async function quoteWaitsToBeBooked(scope: BusinessScope, jobId: string): Promise<boolean> {
-  const { jobs, quotes, quoteVersions } = schema;
+  const { jobs, quotes } = schema;
   const [sent] = await scope.tx
     .select({ id: quoteVersions.id })
     .from(quoteVersions)
@@ -1404,6 +1781,53 @@ async function quoteFrozenElsewhere(scope: BusinessScope, jobId: string, itemId:
     )
     .limit(1);
   return !!open;
+}
+
+/**
+ * The other changes the job's frozen-quote card stands for: each change to the quoted work held on the
+ * job that never had a card of its own, because that one was up (`quoteFrozenElsewhere`). A complaint,
+ * an escalation or a proposal waiting for approval is decided on its own card.
+ */
+export async function changesFrozenWith(
+  scope: BusinessScope,
+  jobId: string,
+  itemId: string,
+): Promise<{ caseFileId: string; itemId: string; asked: string }[]> {
+  const files = await scope.tx
+    .select({ id: schema.caseFiles.id })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.jobId, jobId)))
+    .orderBy(asc(schema.caseFiles.id));
+  const found: { caseFileId: string; itemId: string; asked: string }[] = [];
+  for (const { id } of files) {
+    for (const item of (await loadCaseFile(scope, id))?.file.held ?? []) {
+      if (
+        item.id !== itemId &&
+        item.reason.startsWith(SCOPE_CHANGED_HOLD) &&
+        item.exception !== 'complaint' &&
+        item.exception !== 'refund' &&
+        !escalationsInHold(item.reason).length &&
+        !item.proposal &&
+        item.approver.kind === 'human' &&
+        item.approver.id === BEN.id
+      )
+        found.push({ caseFileId: id, itemId: item.id, asked: item.asked });
+    }
+  }
+  if (!found.length) return found;
+  const carded = await scope.tx
+    .select({ itemId: sql<string>`${exceptions.context}->'recovery'->>'itemId'` })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        inArray(
+          sql`${exceptions.context}->'recovery'->>'itemId'`,
+          found.map((one) => one.itemId),
+        ),
+      ),
+    );
+  return found.filter((one) => !carded.some((row) => row.itemId === one.itemId));
 }
 
 /** Returning a prior disposition must not imply that the recovery is still open. */

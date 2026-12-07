@@ -21,13 +21,13 @@ turns:
 - customer: ["I'm at work at the minute, can I sort the details later?"]
   media: []
   expect:
-    sample: ['No worries.', 'If you can send a quick video of the tap when you get a chance, talking us through it, that helps us price it.']
+    sample: ['That''s fine.', 'If you can send a quick video of the tap when you get a chance, talking us through it, that helps us price it.']
     # The video ask is due and comes first; the open question waits (rulings 265, 282).
     checks: [asks_video, no_postcode_ask, 'max_questions:1']
 - customer: ["Can't do a video sorry. It's two separate taps and there's room under the basin"]
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'Is there a working isolation valve under the basin to turn the water off?']
+    sample: ['Thanks.', 'Is there a working isolation valve under the basin to turn the water off?']
     checks: [asks_question, 'says_any:"valve"', no_postcode_ask, no_photo_ask]
 - customer: ['Yes there is one']
   media: []
@@ -37,7 +37,7 @@ turns:
 - customer: ['NG2 4AB']
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_message_only, quote_drafted, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

@@ -20,23 +20,28 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   (`agent:picks`) and its price link is sent (`notifyDraft` in `@handy-os/quoting`). Proved by
   `apps/api/src/picks-journeys.test.ts` (`unclear-job-no-offers`) and `packages/quoting/src/picks.test.ts`.
 - **Nothing to book is Ben's at once.** A price page that goes out as a guide range only raises
-  his `ben_owns` card, or `nobody_to_offer` while no handyman is eligible (`raiseIfNothingToBook`).
-  `unclear-job-no-offers`, `offer-lapses-after-a-day`.
-- **A big or complex price waits for Ben first**
-  ([the check](../quoting/README.md#a-price-checked-before-it-goes)). Until he passes it the Feed
-  shows no price or picks for the job and no card for its guide is raised; the claim clock runs from
-  his release, however long ago the job was posted. Proved by
-  `packages/quoting/src/review.test.ts` and `apps/api/src/held-price.test.ts`.
+  his `ben_owns` card once a handyman is eligible (`raiseIfNothingToBook`); while none is, no card
+  goes up. `unclear-job-no-offers`, `offer-lapses-after-a-day`.
+- **A complex price goes like any other** ([complex prices](../quoting/README.md#big-or-complex-prices)).
+  One still held for a check from when they waited is passed by the system and its card closed, unless
+  a tenant would be sent it.
+  Proved by `packages/quoting/src/review.test.ts` and `apps/api/src/held-price.test.ts`.
 - **Eligible** means vetted (approved by Ben, insured on the day and still working with the business:
   `vettedHandymen` in `@handy-os/scheduling`), every skill and accreditation the job needs, and the
   property inside his radius (`eligibleForJob` in `@handy-os/scheduling`, which `eligibleHandymen`
   reads and the price writer asks too). Proved by the picks journeys and `src/picks-vetting.test.ts`.
 - **Nobody to take it.** With no handyman eligible for the job (nobody vetted, or nobody vetted who
-  covers its trades, accreditations and area), a drafted price waits on Ben's `nobody_to_offer`
-  card, and the customer is told nothing. The same
-  card is raised as a postcode lands on an open job nobody is eligible for (`nobodyEligible`). Proved
-  by `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits), `src/picks-vetting.test.ts`
-  and the worker's `src/lead-agent.test.ts`.
+  covers its trades, accreditations and area), a drafted price stands unsent and no card goes up.
+  The customer is told once that we will come back to them, by the desk's reply or else by the
+  [quote watch](#a-quote-never-sent) (`quote.tell_availability`, on the channel their quote link
+  takes; where that refuses, such as a shut WhatsApp window, by email or else text). The watch asks again each minute and sends the price once somebody fits, and
+  the founder's week lists the job meanwhile. Proved by `apps/api/src/picks-journeys.test.ts`
+  (nobody vetted, nobody fits) and `apps/api/src/unsent-quotes.test.ts`.
+- **An unsure scope is its handyman's to check.** A job sold at once on a scope the quote agent was
+  unsure of raises no card when it is paid: the booked handyman's notice asks them to check the
+  customer's photos before going, or the work before starting where there are none, and to record a
+  bigger job on video, and the job's sheet says the same
+  (`bookedAbout`). Proved by `apps/api/src/picks-journeys.test.ts` ("check first").
 - **A paid job is booked straight to the handyman holding its day** (`instantBookingPaid`): he is
   made its lead through `assignLead`, which passes him the customer's conversation and the job's
   masked number, the day is booked in his diary and its dated confirmation names him. His notice
@@ -63,6 +68,14 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   express request to start inside the cancellation period, which the claim keeps
   (`job_claims.early_start_request`) on every day it holds and on a repost.
   Proved by the picks journeys ("a paid instant job keeps its day").
+- **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
+  open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
+  every eligible handyman's where nobody leads the job, at the price already paid, and clears the card.
+  A tenant's repair keeps to the days the tenant gave, in either diary; an emergency the landlord's plan
+  booked with no tenant day is open to any day, as its first booking was.
+  The day is booked as an ordinary one: it gets a claim without Let us pick or Priority terms, and the
+  claim as sold keeps them, so the founder's week still counts a Let us pick booking.
+  Proved by the picks journeys and the quote page's tests.
 - **Priority is a faster Handy's price** (the founder's ruling): the customer picks no day. Every
   open place in its reach is tried, soonest first (`priorityPlaces`, @handy-os/quoting), and the
   claim keeps the last day promised (`job_claims.priority_through`), here and on a repost. A day
@@ -71,10 +84,46 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   job nobody claims reaches Ben as `unclaimed_priority`. `instantPagePriority` answers whether the
   price page offers it now, which is when the desk may mention it. A job a handyman already leads sells Priority as a day from their diary.
   Proved by the picks journeys ("Priority as a faster Handy’s price").
+- **Today is Priority's** (`picksToday`): Handy's price also sells the parts of today an eligible
+  handyman can still reach, after the room kept between jobs, and finish the work in (`sameDayHalves`,
+  @handy-os/scheduling). It is sold only at Priority's price, only where the quote has a Priority tier
+  (`instantPageToday`, which is when the desk may name it). Paying books the part chosen as any picked
+  day is booked, with no Priority promise on the claim, and a hold today passes over a handyman who can
+  no longer get there in time. Proved by the picks journeys ("today, at Priority’s price").
+- **A flexible booking** (the customer's **Let us pick**: Handy's price less the `relax` tier's
+  saving on labour) is paid with no day. The price page offers it only while the commercial checks
+  allow the saving and some eligible handyman has a place to hold (`instantPageFlexible`); the desk
+  names it only then. It is done by a fortnight after booking, or sooner where the customer's own
+  time frame ends sooner. A place 4 to 14 days out, the one adding the least driving, is held in a
+  diary throughout. Neither the customer nor the Feed shows it, though the holder's own diary lists
+  it as a paid job waiting for a claim; the holder may shut that time, and the place moves. Once
+  paid, the job is up on the Feed as **Pick your day**: each eligible handyman is shown the days they
+  can take, at least 48 hours ahead, none the customer crossed out, days near their other work first,
+  and picking a day they had closed opens it. The pick books it, frees the held place and pays the
+  same as a fixed day (`claimJob`). With nobody picking, `picks.flex_due` books the held day to its
+  holder three days before it, with the usual time to hand it back (`bookUnpickedFlexible`). A barred
+  holder is not booked: Ben has the job as `unclaimed` and it stays up to pick. With no place left,
+  as the payment lands or later, the job is Ben's. A flexible job that is dropped goes back up for
+  the day it had. A job longer than one working day is not offered it. `flexible.ts` reads the days.
+  `flexible-job-picked`; `apps/api/src/picks-journeys.test.ts` ("a flexible booking, Let us pick").
+- **A free time inside 48 hours** can be offered to a flexible booking's customer (`gaps.ts`,
+  `gap-offers.ts`). The Feed shows a handyman the free times of days they have open that start within
+  48 hours, not before an ask would run out: on a flexible job nobody has picked that they may take,
+  or on one booked to them for a later day. They pick one, it is held in their diary, and the customer
+  is asked on WhatsApp, or by SMS, whether they want it. A yes on their quote page within 2 hours
+  books or moves the job there and frees its old place, with no fee and the same price and pay. A no
+  or silence (`picks.gap_lapse`) frees the held time and changes nothing else. Customers are asked
+  only between 8am and 8pm UK time, and once per job per day; an ask that could not be sent does not
+  count. Anything else that moves the claim voids a waiting ask. Proved by
+  `apps/api/src/picks-journeys.test.ts` ("a free time inside 48 hours").
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours he is barred from claiming for a week (`dropClaim`).
   `dropped-claim`.
 - **A paid job shows him his pay**, never the price the customer paid (`feedPicksOf`).
+- **The extras a customer added** (key collection, an arrival window) are read from the job's newest
+  quote version each time the post is shown (`extrasOf`, `extras` on the post), as their own line. They
+  are never parts to time, so a booked job's tasks leave them out (`partsOf`). Proved by
+  `apps/api/src/picks-extras.test.ts`.
 
 ### When the customer changes the work
 
@@ -99,7 +148,7 @@ Proved by `apps/api/src/picks-kept-lines.test.ts`.
 | The eligible are ordered by route fit (how close his best day comes to the day aim, and the driving the job adds), his rating (1 to 5, unrated reads as the middle) and fairness (days since he was last given a job). Fill first: while their 14-day forward diaries are on average under `matching.fill_first_below_percent` (60%) full, the weights are route 0.75, rating 0.25, fairness 0, so the job fills the open day it fits; at or above it they are route 0.6, rating 0.25, fairness 0.15 (PRD 15; hos-day-packer-strategy step 1) | `day.ts` `routedDayMatch`, `@handy-os/domain` `rankForOffer`, `rankingWeights` | `domain/src/offer-rank.test.ts`; `day.test.ts` ("fill first", "fairness", "rating", "fairness never overturns a day the job clearly fits better") |
 | The floor: an active handyman offered no job in `matching.offer_floor_days` (7) is asked first among those who could do it. It reads offers made to him, never how he answered                                                                                                                                                                                                                                                                                                                                                                | `day.ts` `routedDayMatch`                                                      | `day.test.ts` ("the floor")                                                                                                                       |
 | Fairness reads jobs he was given, never how he answered an offer: declining costs nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `matcher.ts` `lastJobOf`                                                       | `offers.test.ts` ("declining costs nothing")                                                                                                      |
-| His day shows his offers and jobs in visit order with the drive between them, and a customer's hold or confirmed booking (PRD 19)                                                                                                                                                                                                                                                                                                                                                                                                             | `day.ts` `suggestedDay`                                                        | `day.test.ts` ("his suggested day")                                                                                                               |
+| His day shows his offers, jobs and booked home visits in visit order with the drive between them, and a customer's hold or confirmed booking (PRD 19); a visit's pay counts in his day's pay against the aim as a job's does                                                                                                                                                                                                                                                                                                                  | `day.ts` `suggestedDay`                                                        | `day.test.ts` ("his suggested day"); `apps/api/src/home-visits.test.ts` ("is on the handyman’s Today tab")                                        |
 
 Forward utilisation counts booked or held minutes against working capacity before bookings are
 deducted, plus accepted work not yet booked, capped at full. The room the diary keeps between jobs
@@ -137,13 +186,52 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 
 ## Extra work and a handyman running late
 
+**Found on site** (`found-work.ts`). The handyman on a booked job he has arrived records a video
+of what he found, with words and photos if he likes, and never gives a time, part or price. It covers new work
+and agreed work that must change or come off. The find is saved and `extra.price` queued in one
+transaction. A job has one find open at a time, so a second tap adds nothing.
+
+| Status     | What it means                                                                                           | What happens next                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `pricing`  | Handy is reading and pricing it. Ben is asked too after `FOUND_WORK_PRICE_WAIT_MS`                      | Handy's questions or price, or Ben's price                                           |
+| `asking`   | Handy asked about what it cannot price without. It asks once                                            | His answers send it back to `pricing`, and Ben's clock starts again                  |
+| `checking` | The handyman reads the changes, their time, parts and what his pay does, never prices                   | He sends it, or says it is not right: once for another price, the second time to Ben |
+| `held`     | Gas work or asbestos, a check every quote gets, the profit check, a second correction or an emptied job | Ben sets lines and what comes off, which goes straight to her, or turns it down      |
+| `proposed` | She has a fixed price to accept                                                                         | Her answer, as for any extra work                                                    |
+
+**Gas work is never priced.** A find goes to `held` as gas work as soon as what he typed, said on
+the video or answered names it (`namesGasWork` in @handy-os/desk, which counts any mention of a
+boiler), when the quote agent reads it as gas work, or when a drafted line names it. What the video
+only shows is not read for it. The whole find goes to Ben, other work in it included. The handyman
+is told it needs a Gas Safe registered engineer, with the safety line when he tells of a gas smell
+or carbon monoxide. Proved by `apps/worker/src/found-work.test.ts`.
+
+**Nor is asbestos.** A find is held as asbestos wherever Handy reads the word (`namesAsbestos` in
+@handy-os/desk): what he typed, said or answered, what the video or a photo shows, or anything in Handy's
+draft, a question it would not ask him included. "Not asbestos" counts too. The handyman is told not to
+disturb it. A find that names both is held as gas work, and he is told of both. Artex is ours, so the word
+alone holds nothing. Proved by the same tests.
+
+A changed line is a new line that replaces an agreed one; a removed line is credited at the price
+agreed for it. Accepting cancels the tasks of the lines that went. The diary never shrinks for a
+smaller job. A price below what she has paid raises the usual `below_paid` card. Her answer is kept
+with what she was shown (`extra_work.answer`), which her page and the video record are drawn from.
+
+Whichever price is sent first stands: a later one is dropped or refused. Sending needs
+`jobs.report_progress`; Ben's price needs `approvals.decide`. Finishing the job withdraws a find
+nobody has answered. Ben's card is the `found_work` exception, messaged to him at once with
+`desk_approver_chase_v1` (the night's quiet hours still hold it). The
+[worker](../../apps/worker/README.md#extra-work-found-on-site) reads and prices it. Proved by
+`src/progress.test.ts`.
+
 **Extra work never moves the visit under way** (`job-progress.ts`; where it goes is scheduling's
 `placeExtraWork`). A morning visit may run on into an afternoon that holds nothing else, and the day
 is then held in full. When the visit cannot hold it, or too little of today is left for it, only the
 extra gets a later day with the same handyman, kept on the accepted extra work. The customer is shown
 that day and part of the day on the text and the page before they answer; an answer to a visit that
 has since changed is refused, and nothing is accepted while there is no free day in the next four
-weeks. The job is sized whole with its materials trip, but never grows by less than the extra work's
+weeks. The same placing is applied with the priced minutes when a price is offered and again when she
+accepts it. The job is sized whole with its materials trip, but never grows by less than the extra work's
 own minutes, and wherever they go they must leave the [room between jobs](../scheduling/README.md).
 Proved by `src/progress.test.ts`.
 
@@ -156,28 +244,38 @@ The same tap again sends nothing more; a different one replaces what has not gon
 reached is not told. Setting off for a visit he had been too late for withdraws the ask. Proved by
 `src/progress.test.ts` and `apps/api/src/job-move.test.ts`.
 
+A home visit booked today is a stop in the same day, and he can say it from the visit's page as from
+a job. Each current tenant is texted the new arrival time, or, where the visit no longer fits, that
+Handy will be in touch, and Ben has a `late_visit` card; the visit itself is never moved. A text that
+cannot go to a tenant who has not opted out is a `late_visit_untold` card. Proved by
+`src/progress.test.ts`, `apps/worker/src/home-visits.test.ts` and `apps/api/src/home-visits.test.ts`.
+
 ## The quote wait
 
 What a customer hears between the desk saying it has everything and their quote, when a handyman
 has to price the job (`quote-wait.ts`). Under customer picks Handy's price goes out within minutes
 with nobody approving it, so that wait is rare.
 
-A [price Ben checks first](../quoting/README.md#a-price-checked-before-it-goes) says
+A price still [held for a check](../quoting/README.md#big-or-complex-prices) from before says
 `quote_wait.review_line` ("Let us have a look at it.") at any hour, promises no time, starts no clock
-and, being held for him, silences an earlier wait's update. Proved by
+and, being held, silences an earlier wait's update. Proved by
 `apps/worker/src/quote-wait.test.ts` ("the wait line, decided in code").
 
-| Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Where                                                             | Proved by                                                                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| The wait line is chosen in code, never by a model: "We'll have your price over within the hour." only in working hours, with somebody to offer the job to, and the promised time (`quote_wait.promise_minutes`, 60) still inside the offer clock                                                                                                                                                                                                                           | `quoteWaitFor`                                                    | `apps/worker/src/quote-wait.test.ts` ("the wait line, decided in code")                                           |
-| Outside working hours, or when the hour would run past close, the line says the price is on its way and promises no time (the founder, 24 Nov 2026: the link still goes at once, so the morning is never promised); when nobody can be offered the job, or the chain is already with Ben, it promises no time                                                                                                                                                              | `quoteWaitFor`                                                    | the same ("never promises the hour outside working hours", "promises no time when nobody can be offered the job") |
-| The line replaces the desk reply's "shortly" on that path only; the instant SKU path keeps its reply                                                                                                                                                                                                                                                                                                                                                                       | `packages/agents/src/turn/desk-turn.ts`                           | `packages/agents/src/turn/desk-turn.test.ts`; `apps/worker/src/sku-auto-send.test.ts`                             |
-| `quote_wait.update_minutes` (45) working minutes after the wait message with no quote sent, the customer gets one fixed update: once for a wait message, and never after the quote has gone, the thread is held for Ben (he has taken the conversation, or the case holds an item for him), the customer has opted out or the job has closed                                                                                                                               | `sendQuoteWaitUpdate`, queue job `quote.wait_update`              | `apps/worker/src/quote-wait.test.ts` ("the one update, 45 minutes after the wait message")                        |
-| `quote_wait.alert_minutes` (90) working minutes after it with still no quote sent, the handyman holding the draft is nudged (`quote_waiting`), and Ben has one card for the job saying since when the customer has waited only two working hours after that nudge (the founder's decision of 18 Nov 2026; at once when nobody holds the draft); none when the chain has already handed him the job or the quote is already his to decide; it clears when the quote is sent | `raiseQuoteWaitAlert`, queue job `quote.wait_alert`               | the same ("Ben's alert, 90 minutes after the wait message")                                                       |
-| Outside the customer's WhatsApp window the update goes only as the proposed template `quote_wait_update_v1`, once it is approved and configured; free text never leaves outside the window                                                                                                                                                                                                                                                                                 | `sendQuoteWaitUpdate`, `@handy-os/contracts` `PROPOSED_TEMPLATES` | the same ("the update outside the 24-hour WhatsApp window")                                                       |
+| Rule                                                                                                                                                                                                                                                                                                                                                               | Where                                                             | Proved by                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| The wait line is chosen in code, never by a model: "We'll have your price over within the hour." only in working hours, with somebody to offer the job to, and the promised time (`quote_wait.promise_minutes`, 60) still inside the offer clock                                                                                                                   | `quoteWaitFor`                                                    | `apps/worker/src/quote-wait.test.ts` ("the wait line, decided in code")                                           |
+| Outside working hours, or when the hour would run past close, the line says the price is on its way and promises no time (the founder, 24 Nov 2026: the link still goes at once, so the morning is never promised); when nobody can be offered the job, or the chain is already with Ben, it promises no time                                                      | `quoteWaitFor`                                                    | the same ("never promises the hour outside working hours", "promises no time when nobody can be offered the job") |
+| The line replaces the desk reply's "shortly" on that path only; the instant SKU path keeps its reply                                                                                                                                                                                                                                                               | `packages/agents/src/turn/desk-turn.ts`                           | `packages/agents/src/turn/desk-turn.test.ts`; `apps/worker/src/sku-auto-send.test.ts`                             |
+| `quote_wait.update_minutes` (45) working minutes after the wait message with no quote sent, the customer gets one fixed update: once for a wait message, and never after the quote has gone, the thread is held for Ben (he has taken the conversation, or the case holds an item for him), the customer has opted out or the job has closed                       | `sendQuoteWaitUpdate`, queue job `quote.wait_update`              | `apps/worker/src/quote-wait.test.ts` ("the one update, 45 minutes after the wait message")                        |
+| `quote_wait.alert_minutes` (90) working minutes after it with still no quote sent, Ben has one card for the job saying since when the customer has waited and why the quote cannot go, only where nothing in the system will move it; none when the job or quote is already his to decide; it closes when the link goes, the version is replaced or the job closes | `raiseQuoteWaitAlert`, queue job `quote.wait_alert`               | the same ("Ben's alert, 90 minutes after the wait message")                                                       |
+| Outside the customer's WhatsApp window the update goes only as the proposed template `quote_wait_update_v1`, once it is approved and configured; free text never leaves outside the window                                                                                                                                                                         | `sendQuoteWaitUpdate`, `@handy-os/contracts` `PROPOSED_TEMPLATES` | the same ("the update outside the 24-hour WhatsApp window")                                                       |
 
 Clocks start only after the desk reply carrying a timed wait line is sent. The no-handyman
-line starts no clocks: the job is already Ben's.
+line starts no clocks: nothing is promised.
+
+A wait follows the version it was told about. While the system has a next step (a queued send, a
+message still to read, the quote watch, a job no handyman fits yet) the alert raises nothing and is
+asked again 30 minutes later.
 
 Both clock consumers take the job lock and check quote-link delivery for the waited version or
 any later version of the same quote before proceeding. A sent or delivered link settles the wait.
@@ -195,32 +293,82 @@ Each line and each timing is a setting read over its default (`QUOTE_WAIT_SETTIN
 
 ## A quote never sent
 
-A draft is sent, or put to somebody, only as it is written, so one left behind then is never looked at
-again. `watchUnsentQuotes` (`src/unsent-quotes.ts`, run each minute by the worker) puts every draft
-that has stood `QUOTE_UNSENT_AFTER_HOURS` (48) on Ben's queue as a `quote_not_sent` card, and closes
-a card whose quote has since been sent, closed or replaced. It sends nothing. A job whose changed
-quote already waits for Ben gets no second card, and neither does a price
-[held for its check](../quoting/README.md#a-price-checked-before-it-goes): holding it closes this
-card, since that one is only sent or changed.
+A draft is priced only as it is written, so one left behind then would never be looked at again.
+`watchUnsentQuotes` (`src/unsent-quotes.ts`, run each minute by the worker) takes every draft that
+has stood ten minutes (`DRAFT_GRACE_MS`) to AI approval (`priceDraft` in `@handy-os/quoting`), asking
+again who fits the job. A draft nobody judged for instant booking is sold as an unsure scope. One
+nobody fits stays standing and the customer is told once
+([nobody to take it](#customer-picks-and-what-proves-each)). One under the contribution floor is its
+economics card's, and a job whose changed quote already waits for Ben is left to that card.
+
+Ben has a `quote_not_sent` card only for a quote nothing will move: a draft that has stood
+`QUOTE_UNSENT_AFTER_HOURS` (48) in any other state, one whose sending failed, and every waiting
+revision, which goes there at once: handymen price no quote, so nothing may wait on one. The watch
+closes a card whose quote has since been sent, closed or replaced.
+
+It also closes, as the system, the open cards these rules no longer raise: a big or complex price
+held for a check (the hold ends and the draft is priced), a paid job to check, a job nobody fits, a
+price page with no free day, a price honoured below the floor (it becomes a line in the founder's
+week), and a hold the desk put on a draft whose questions reopen nothing. A tenant's repair with none
+of their days to book keeps its card, and so does a price a tenant would be sent. Activity lists each as
+closed by the system.
+
+It re-reads the diaries for each sent quote whose page found no day to book (`dayOnOffer`). The
+customer is told there is none, and told once more, with their quote link, when one opens.
 
 The card shows the quote as it stands: its lines, its total and any questions the draft left open.
 Ben's two choices, through the exceptions resolve route:
 
 - **Send** (`approveUnsentQuote`). On a job nobody holds the draft goes out as Handy's price; one
-  nobody judged for instant booking is made bookable in his name. His Send is the check for a big or
-  complex draft that was never held (`passUnheldPrice`). On a job a handyman holds he
+  nobody judged for instant booking is made bookable in his name. His Send records him as the check
+  of a big or complex draft (`passUnheldPrice`). On a job a handyman holds, and for a revision, Ben
   approves it in his own name. The link goes at once and the card closes only when it has gone. A try
-  that fails can be pressed again. Once the gate refuses the version's link, or every keyed try has
-  failed, the card offers only Close.
+  that fails or that the gate refuses can be pressed again: a later press makes a fresh try past the
+  earlier refusals (`sendQuoteLinkAgain` in `@handy-os/quoting`), so the link goes once what refused
+  it, such as an opt-out or a person holding the conversation, has gone. Once every keyed try a press
+  can make (`QUOTE_LINK_PRESSED_SLOTS`) has been refused or has failed, the card offers only Close.
 - **Close** (`closeUnsentQuote`). The version is declined, nothing is sent and the job stays open.
-  Where no approved price is left, the cards waiting for that price close.
+  Where no approved price is left, the cards waiting for that price close. A tenant's repair price
+  that has already gone is the exception: only its card closes.
 
-A quote the handyman sent back, one priced before the work changed, one on a finished or closed job
+A quote a handyman once sent back, one priced before the work changed, one on a finished or closed job
 and one for a customer with no phone number or email address cannot be sent. Nor can one on a job
 nobody holds while no vetted handyman covers its trades, accreditations and area (`eligibleForJob` in
-`@handy-os/scheduling`, the check the price writer makes before Handy's price goes out;
-[nobody to take it](#customer-picks-and-what-proves-each)): Send returns once one does. Proved by
-`apps/api/src/unsent-quotes.test.ts`.
+`@handy-os/scheduling`, the check the price writer makes before Handy's price goes out):
+Send returns once one does. Proved by `apps/api/src/unsent-quotes.test.ts`. A
+[tenant's repair](../quoting/README.md#a-tenants-repair) cannot be sent either while its tenant has not
+said when they are in (the approved price goes once they do) or once they no longer rent the home from
+the landlord who would pay. A price already sent comes back to the card when the landlord tries to pay
+after that: it stays while the home is not theirs, and Close puts it away without declining the quote.
+
+## Cards the system closes
+
+`closeRetiredCards` (`src/retired-cards.ts`, run each minute by the worker) closes open cards
+today's rules would not raise: those of the retired offers to one handyman at a time
+(`RETIRED_OFFER_CARD_REASONS`), and those raised for each undelivered notice to a handyman whose
+number is not on WhatsApp, which
+[his one card](../comms/README.md#a-handyman-whose-number-is-not-on-whatsapp-srchandyman-whatsapp-cardts)
+replaces. Activity lists each as closed by the system. Proved by `src/retired-cards.test.ts` and
+`apps/api/src/retired-cards.test.ts`.
+
+## A draft Ben asks for
+
+`src/quote-agent-inputs.ts` is what the quote agent is given and how its answer is settled: the job,
+its photos' and videos' descriptions, the tools and the checks on the draft. The worker's
+[quote agent lane](../../apps/worker/README.md#the-quote-agent-lane-wp5) and extra work use it, and
+so does `src/desk-quote-draft.ts`, which the API calls while Ben waits, since the worker's queue runs
+one job at a time.
+
+- `draftQuoteForOperator` drafts the whole quote. A job the desk has not scoped is first read by the
+  quoting intake, on a copy of the conversation that is never saved. For the same conversation the
+  agent is told what it is told for Handy's own draft. No date tiers are asked about: the visit is
+  read when Ben previews.
+- `fillQuoteJobsForOperator` makes jobs of words Ben typed or pasted, with the jobs already listed,
+  as extra work found on site is read. Words that name asbestos make no job; gas work is noted.
+- Neither writes anything. What Ben should check goes back as notes beside the jobs. A model that
+  does not answer is `DeskQuoteDraftError`, which the API answers as `no_draft`.
+
+Proved by `apps/worker/src/desk-quote-draft.test.ts` and `apps/api/src/handy-draft.test.ts`.
 
 ## Suggested days (WP5)
 

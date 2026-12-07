@@ -75,6 +75,33 @@ export const ThreadWhy = z.object({
 });
 export type ThreadWhy = z.infer<typeof ThreadWhy>;
 
+/** Who wrote a message. `agent` takes in every automatic message; `human` is a person on Handy's side. */
+export const ThreadWriter = z.object({
+  kind: z.enum(['customer', 'agent', 'human']),
+  /** A first name, or `Handy` for the agent; null where no name is held. */
+  name: z.string().nullable(),
+});
+export type ThreadWriter = z.infer<typeof ThreadWriter>;
+
+/** A call as the desk's chat shows it: one element, whoever rang whom. */
+export const ThreadCall = z.object({
+  state: z.enum(['in_progress', 'missed', 'ended']),
+  /** The customer's first name. */
+  customer: z.string().nullable(),
+  durationSeconds: z.number().int().min(0).nullable(),
+  summary: z.string().nullable(),
+  /** The transcript's turns with each speaker named; null when there is none or it names nobody. */
+  lines: z.array(z.object({ speaker: z.string(), said: z.string() })).nullable(),
+});
+export type ThreadCall = z.infer<typeof ThreadCall>;
+
+/**
+ * Why an outbound message cannot be read as having gone. `part`: a reply sent as several messages,
+ * some of which went.
+ */
+export const ThreadUndelivered = z.enum(['sending', 'unconfirmed', 'part', 'failed']);
+export type ThreadUndelivered = z.infer<typeof ThreadUndelivered>;
+
 export const ConversationThreadView = ThreadView.extend({
   why: ThreadWhy.optional(),
   messages: z.array(
@@ -83,14 +110,79 @@ export const ConversationThreadView = ThreadView.extend({
       at: z.iso.datetime(),
       direction: z.enum(['inbound', 'outbound']),
       body: z.string(),
+      writer: ThreadWriter,
+      /** Set on a call, whose `body` is then its transcript. */
+      call: ThreadCall.optional(),
       /**
        * The label of the URL button the message carried when it went as a template. The quote's
        * link rides only in that button, so the words alone would read as sent without it.
        */
       button: z.string().optional(),
+      /** Left out when the message went, and on one that came in. */
+      undelivered: ThreadUndelivered.optional(),
     }),
   ),
 });
+
+export type ConversationThreadView = z.infer<typeof ConversationThreadView>;
+export type ConversationMessage = ConversationThreadView['messages'][number];
+
+/** Whether Ben's own typed words can go to this customer now, and how. */
+export const DeskWritingView = z.object({
+  channel: z.enum(['whatsapp', 'email']).nullable(),
+  /** Why nothing typed can go, in the words Ben reads; null when it can. */
+  blocked: z.string().nullable(),
+  /**
+   * The approved WhatsApp message with a paid customer's pick-a-day link, offered where nothing
+   * typed can go and their job has no day.
+   */
+  pickDay: z.object({ words: z.string(), button: z.string() }).optional(),
+});
+export type DeskWritingView = z.infer<typeof DeskWritingView>;
+
+export const DeskSendRequest = z.strictObject({
+  words: z.string().trim().min(1).max(4096),
+  /** The same for a press and its retries, so the words go once. */
+  requestId: z.uuid(),
+  /** The job the card or page is about, which the message is recorded on. */
+  jobId: z.uuid().optional(),
+});
+export type DeskSendRequest = z.infer<typeof DeskSendRequest>;
+
+export const DeskSendPickDayRequest = z.strictObject({
+  jobId: z.uuid(),
+  /** The same for a press and its retries, so the message goes once. */
+  requestId: z.uuid(),
+});
+export type DeskSendPickDayRequest = z.infer<typeof DeskSendPickDayRequest>;
+
+export const DeskSendResult = z.discriminatedUnion('outcome', [
+  z.object({ outcome: z.literal('sent'), turnId: z.uuid(), channel: z.enum(['whatsapp', 'email']) }),
+  z.object({ outcome: z.literal('blocked'), explanation: z.string() }),
+  z.object({ outcome: z.literal('failed'), explanation: z.string() }),
+]);
+export type DeskSendResult = z.infer<typeof DeskSendResult>;
+
+/** What a card's button asks or tells the customer: the words Chat opens with, for Ben to send. */
+export const DESK_READY_PURPOSES = [
+  'pick_day',
+  'pay_again',
+  'cannot_do',
+  'price_late',
+  'confirm_work',
+] as const;
+export type DeskReadyPurpose = (typeof DESK_READY_PURPOSES)[number];
+
+export const DeskReadyWords = z.object({
+  /** Null when no words can be made ready: `why` says what is missing. */
+  words: z.string().nullable(),
+  why: z.string().nullable(),
+});
+export type DeskReadyWords = z.infer<typeof DeskReadyWords>;
+
+/** Ben opened a call that has no summary. `queued` is false when one was already asked for this way. */
+export const SummariseCallResult = z.object({ queued: z.boolean() });
+export type SummariseCallResult = z.infer<typeof SummariseCallResult>;
 
 /**
  * Ben marks the job's case scoped (PRD.md section 6, requirement 12): the second way past the gate.
@@ -132,6 +224,44 @@ export const OPS_THREAD_ROUTES = {
     path: '/v1/desk/threads/:conversationId',
     anyOf: ['approvals.decide'],
     response: ConversationThreadView,
+  },
+  /** Ben's box under the chat: whether his own words can go. `?jobId=` names the job in view. */
+  deskWriting: {
+    path: '/v1/desk/threads/:conversationId/writing',
+    query: ['jobId'],
+    anyOf: ['desk.reply'],
+    response: DeskWritingView,
+  },
+  /** Send Ben's own words through the gate (rulings 43, 145). */
+  deskSendMessage: {
+    path: '/v1/desk/threads/:conversationId/messages',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    body: DeskSendRequest,
+    response: DeskSendResult,
+  },
+  /** Send the approved pick-a-day message to a paid customer whom nothing typed can reach. */
+  deskSendPickDay: {
+    path: '/v1/desk/threads/:conversationId/pick-day',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    body: DeskSendPickDayRequest,
+    response: DeskSendResult,
+  },
+  /** The words a card's button puts ready, with the customer's own link. Sends nothing. */
+  deskReadyWords: {
+    path: '/v1/desk/jobs/:jobId/ready-words',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    body: z.strictObject({ purpose: z.enum(DESK_READY_PURPOSES) }),
+    response: DeskReadyWords,
+  },
+  deskSummariseCall: {
+    method: 'POST',
+    path: '/v1/desk/threads/:conversationId/calls/:turnId/summary',
+    anyOf: ['approvals.decide'],
+    body: z.object({}),
+    response: SummariseCallResult,
   },
   /** The thread of the job's customer. */
   deskJobThread: {

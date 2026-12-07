@@ -1,0 +1,248 @@
+/* The Team tab of Ben's screen (`DeskTeam.tsx`), in the desk's own colours. */
+
+/* Spans the shell's grid, with the foot of the screen below it. */
+.hs-bens-desk .hb-team-tab {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.hs-bens-desk .dtm {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 300px minmax(0, 1fr);
+  min-height: 0;
+}
+.hs-bens-desk .dtm-list {
+  overflow-y: auto;
+}
+.hs-bens-desk .dtm-list .hb-panel {
+  flex: none;
+}
+.hs-bens-desk .dtm-main {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 8px 16px 24px;
+}
+.hs-bens-desk .dtm-phone {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 8px 24px;
+}
+.hs-bens-desk .dtm-back {
+  align-self: flex-start;
+}
+
+.hs-bens-desk .dtm-man {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: var(--desk-radius-sm);
+  background: none;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+  text-align: start;
+  cursor: pointer;
+}
+.hs-bens-desk .dtm-man:hover {
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .dtm-man[aria-current='true'] {
+  background: var(--desk-accent-dim);
+}
+.hs-bens-desk .dtm-man .dtm-about {
+  grid-column: 2 / 4;
+}
+.hs-bens-desk .dtm-title {
+  min-width: 0;
+  color: var(--desk-fg-1);
+  overflow-wrap: anywhere;
+}
+.hs-bens-desk .dtm-about {
+  min-width: 0;
+  color: var(--desk-fg-3);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.hs-bens-desk .dtm-man[aria-current='true'] :is(.dtm-about, .hb-mono) {
+  color: var(--desk-fg-2);
+}
+
+.hs-bens-desk .dtm-record {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.hs-bens-desk .dtm-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hs-bens-desk .dtm-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.hs-bens-desk .dtm-head h2 {
+  margin: 0;
+  color: var(--desk-fg-1);
+  font-size: 18px;
+  font-weight: 500;
+}
+.hs-bens-desk .dtm-head p {
+  margin: 2px 0 0;
+  color: var(--desk-fg-3);
+  font-size: 12.5px;
+}
+.hs-bens-desk .dtm-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--desk-accent-dim);
+  color: var(--desk-accent-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.hs-bens-desk .dtm-numbers {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+.hs-bens-desk .dtm-numbers > div {
+  padding: 8px 9px;
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-2);
+}
+.hs-bens-desk .dtm-numbers dt {
+  color: var(--desk-fg-3);
+  font-size: 11px;
+}
+.hs-bens-desk .dtm-numbers dd {
+  margin: 2px 0 0;
+  color: var(--desk-fg-1);
+  font-size: 14px;
+}
+.hs-bens-desk .dtm-tabs {
+  display: flex;
+  align-self: flex-start;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+}
+.hs-bens-desk .dtm-tabs button {
+  min-height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--desk-radius-sm);
+  background: none;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hs-bens-desk .dtm-tabs button[aria-selected='true'] {
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
+}
+
+.hs-bens-desk .dtm-group {
+  margin-block-start: 8px;
+}
+.hs-bens-desk .dtm-group > h3 {
+  margin: 0;
+  padding: 6px 8px 4px;
+}
+.hs-bens-desk .dtm-line {
+  display: grid;
+  /* A fixed last column: each row is its own grid, and a column sized to its own figure would start
+     the words at a different place on every row. */
+  grid-template-columns: 6px minmax(0, 2fr) minmax(0, 3fr) 140px;
+  align-items: center;
+  column-gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--desk-radius-sm);
+  background: none;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+  text-align: start;
+  text-decoration: none;
+}
+.hs-bens-desk :is(button, a).dtm-line {
+  cursor: pointer;
+}
+.hs-bens-desk :is(button, a).dtm-line:hover {
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .dtm-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  white-space: nowrap;
+}
+.hs-bens-desk .dtm-diary > :not(h3) {
+  padding: 4px 8px 0;
+}
+.hs-bens-desk .dtm-change {
+  color: var(--desk-accent-text);
+}
+.hs-bens-desk .dtm-older {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--desk-radius-sm);
+  background: none;
+  color: var(--desk-fg-1);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.hs-bens-desk .dtm-older:hover:enabled {
+  background: var(--desk-bg-3);
+}
+
+@media (max-width: 899.98px) {
+  .hs-bens-desk .dtm-numbers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .hs-bens-desk .dtm-tabs button {
+    min-height: 44px;
+    padding: 0 7px;
+    font-size: 12px;
+  }
+  /* The words drop under the title, and the figure keeps its place beside both. */
+  .hs-bens-desk .dtm-line {
+    grid-template-columns: 6px minmax(0, 1fr) auto;
+    row-gap: 2px;
+    min-height: 44px;
+  }
+  .hs-bens-desk .dtm-line > .dtm-about {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .hs-bens-desk .dtm-line > .dtm-end {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .hs-bens-desk .dtm-older {
+    min-height: 44px;
+  }
+}

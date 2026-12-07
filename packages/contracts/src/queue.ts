@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { LANDLORD_PLAN_NOTICES } from './landlord-plan';
+import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import {
   CALL_ALERT_KINDS,
   PICKS_ALERT_KINDS,
@@ -17,6 +19,9 @@ import {
  * A payload carries ids and state, never contact details or words a person wrote: the handler reads
  * the rows the ids point at, inside the business the job belongs to.
  */
+export const QUOTE_AVAILABILITY_NOTICES = ['no_handyman', 'no_day', 'day_open', 'tenant_days'] as const;
+export type QuoteAvailabilityNotice = (typeof QUOTE_AVAILABILITY_NOTICES)[number];
+
 export interface QueueJobDefinition {
   readonly payload: z.ZodType;
   /**
@@ -31,6 +36,9 @@ export interface QueueJobDefinition {
 export const DEFAULT_QUEUE_MAX_ATTEMPTS = 8;
 
 const id = z.uuid();
+
+/** How long after paying a customer with no full address on their job is sent the message about it. */
+export const SERVICE_ADDRESS_ASK_AFTER_MS = 2 * 60 * 60_000;
 
 /**
  * Days after the balance invoice is presented. 7, 14 and 21 are the three reminders the customer
@@ -58,6 +66,10 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'job_change',
   'date_change',
   'booked',
+  // The earlier time he offered a flexible customer: they took it, they did not, or the ask never went.
+  'gap_booked',
+  'gap_kept',
+  'gap_unsent',
   'customer_message',
   'office_took_call',
   'customer_rang',
@@ -158,6 +170,11 @@ export const QUEUE_REGISTRY = {
   /** Ben missed a call-first bridge: he is rung once more, then the customer picks a time (ruling 250). */
   'call.ben_missed': { payload: z.strictObject({ bridgeId: id }) },
   /**
+   * Two working hours after a call to the business went unanswered and a text could go to the caller:
+   * Ben's "Call back now." card only if they have neither written nor been connected since.
+   */
+  'call.missed_check': { payload: z.strictObject({ bridgeId: id }) },
+  /**
    * A call the office should know about now, told by a push alert to Ben and the founder in place of
    * a whisper (the founder, 23 Nov 2026): the office leg has started ringing, a handyman missed his
    * customer's call, or a caller rang while the office was on another call. Ids and a kind only; the
@@ -165,6 +182,8 @@ export const QUEUE_REGISTRY = {
    */
   'call.alert': { payload: z.strictObject({ bridgeId: id, kind: z.enum(CALL_ALERT_KINDS) }) },
   'call.recording.store': { payload: z.strictObject({ documentId: id }) },
+  /** A call turn's transcript is stored: write its short summary. Dead after three tries, and the call reads without one. */
+  'call.summarise': { payload: z.strictObject({ turnId: id }), maxAttempts: 3 },
   /**
    * The customer was told their price is on its way from a handyman (`turnId` is that wait message):
    * if no quote has gone when this falls due, they get the one fixed update. Never after the quote,
@@ -173,6 +192,14 @@ export const QUEUE_REGISTRY = {
   'quote.wait_update': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
   /** The same wait, later: with still no quote sent, Ben has a card naming the job and how long they have waited. */
   'quote.wait_alert': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
+  /**
+   * The customer is told once for the version: that no handyman fits its standing draft yet, that
+   * its sent quote has no free day, or that a day has opened since. A tenant is asked once for the
+   * days they are in, where their landlord's approved price waits on them.
+   */
+  'quote.tell_availability': {
+    payload: z.strictObject({ jobId: id, versionId: id, about: z.enum(QUOTE_AVAILABILITY_NOTICES) }),
+  },
   /** Regenerate Flex suggestions after the quote's assignee changes. */
   'quote.refresh_flex': { payload: z.strictObject({ versionId: id }) },
   /** Revalidate inherited Flex days against the planner after an edit or reissue. */
@@ -184,6 +211,11 @@ export const QUEUE_REGISTRY = {
   'quote.flex_renew': { payload: z.strictObject({ versionId: id }) },
   /** The handyman answered the draft's open questions: the quote agent redrafts from his answer (WP5). */
   'quote.redraft': { payload: z.strictObject({ jobId: id, versionId: id }) },
+  /**
+   * A person asked for the quote draft of a customer an earlier fault left waiting to be started
+   * again (`restartQuoteDraft`). It costs a model request or two, so it is tried twice at most.
+   */
+  'quote.restart': { payload: z.strictObject({ jobId: id }), maxAttempts: 2 },
   /**
    * A handyman has taken the job, by claiming it, being picked, or Ben placing it with him: tell the customer
    * his first name, once for the assignment (ruling 276).
@@ -209,13 +241,53 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ exceptionId: id, step: z.enum(['approver', 'owner']) }),
   },
   /**
-   * Tell the handyman a quote is ready for him, that a job of his has changed, that a customer
-   * has booked and paid for one, or (`open_days`) that a job is waiting until he opens his working
+   * Handy prices extra work a handyman showed: the video and photos are read, the quote agent drafts
+   * what is added, changed or taken off and the price writer stores it. `round` moves on with each
+   * correction and with his answers to Handy's questions; an older round does nothing.
+   */
+  'extra.price': {
+    payload: z.strictObject({ extraWorkId: id, round: z.number().int().min(0) }),
+    maxAttempts: 3,
+  },
+  /** A finished home visit found something that needs more than it includes: open the repair and price it. */
+  'home_visit.finding': { payload: z.strictObject({ checkId: id }), maxAttempts: 3 },
+  /**
+   * The handyman is running late and a home visit today is reached: each tenant is texted the new
+   * arrival time, or that it may not fit, when Ben has a card too. As `booking.late_notice`, nothing
+   * is sent once he has made a later report that day, or has started the visit.
+   */
+  'home_visit.late_notice': {
+    payload: z.strictObject({
+      visitId: id,
+      handymanPartyId: id,
+      day: z.iso.date(),
+      round: z.number().int().min(1),
+      lateMinutes: z.number().int().min(1),
+      shiftMinutes: z.number().int().min(0),
+      fits: z.boolean(),
+    }),
+  },
+  /** Text the landlord a finished home visit's report. */
+  'home_visit.report': { payload: z.strictObject({ visitId: id }) },
+  /** A tenant who was told of a visit's day is told it is off. */
+  'home_visit.called_off': {
+    payload: z.strictObject({ visitId: id, tenancyId: id, day: z.iso.date(), bookingNo: z.number().int() }),
+  },
+  /** `FOUND_WORK_PRICE_WAIT_MS` after Handy was asked to price it: with no price yet, the operator is. */
+  'extra.chase': {
+    payload: z.strictObject({ extraWorkId: id, round: z.number().int().min(0) }),
+  },
+  /** Message the operator at once about extra work waiting on them: the approver's waiting notice. */
+  'extra.alert': {
+    payload: z.strictObject({ exceptionId: id }),
+  },
+  /**
+   * Tell the handyman that a job of his has changed, that a customer has booked and paid for one, or (`open_days`) that a job is waiting until he opens his working
    * days. The handler reads the rows and sends through the outbound gate; the payload
    * is ids only, never a price or an address.
    *
    * The handyman-first nudges (the founder's decision of 18 Nov 2026) go the same way: his customer is still waiting on his
-   * reply (`message_waiting`) or his quote (`quote_waiting`), a job he accepted still waits for his
+   * reply (`message_waiting`), a job he accepted still waits for his
    * review (`review_waiting`), his completion came back with what is missing (`completion_returned`),
    * a text to his number was put on the newest of two jobs (`message_filed`), his customer was
    * sent the link to choose another day (`day_move_sent`), and extra work they accepted was given a
@@ -223,6 +295,9 @@ export const QUEUE_REGISTRY = {
    *
    * His customer rang and did not reach him, because he did not take the call or was on another
    * (`customer_rang`, the founder, 24 Nov 2026): the call is his to return, and nobody else's.
+   *
+   * `quote_to_approve` and `quote_waiting` are retired: handymen price no quote. They stay in the
+   * vocabulary for work already queued, which is skipped unsent.
    */
   'handyman.notify': {
     payload: z.strictObject({
@@ -230,6 +305,12 @@ export const QUEUE_REGISTRY = {
       contractorPartyId: id,
       kind: z.enum(HANDYMAN_NOTIFY_KINDS),
       subjectId: id,
+      /**
+       * `completion`: a `complaint` Ben passed on from the completion check, so the customer's words
+       * are on the job. `check_photos`: a `booked` job sold on an unsure scope, whose handyman
+       * checks the work, against the customer's photos where there are any.
+       */
+      about: z.enum(['completion', 'check_photos']).optional(),
     }),
   },
   /**
@@ -271,8 +352,11 @@ export const QUEUE_REGISTRY = {
    * An approved quote's link, sent again until it has gone. Queued beside the first try, a little
    * later, so a link that did not go (a provider down, a process that died mid-send) is retried. It
    * does nothing once the link has gone, the version no longer stands, or the gate refused it.
+   * `again` marks the retry of a send a person asked for again, which passes earlier refusals.
    */
-  'quote.send_link': { payload: z.strictObject({ jobId: id, quoteId: id, versionId: id }) },
+  'quote.send_link': {
+    payload: z.strictObject({ jobId: id, quoteId: id, versionId: id, again: z.literal(true).optional() }),
+  },
   /**
    * One follow-up to a customer who has a quote link and has not booked. `anchorTurnId` is the
    * message it is timed from: the quote link, or the desk's latest answer to them since. The handler
@@ -291,11 +375,55 @@ export const QUEUE_REGISTRY = {
     }),
   },
   /**
+   * Remind a landlord who has not answered the price of a repair their tenant reported
+   * (apps/worker `landlord-reminder.ts`). Every check is made as it runs.
+   */
+  'landlord.price_reminder': {
+    payload: z.strictObject({
+      jobId: id,
+      versionId: id,
+      sentAt: z.iso.datetime(),
+      step: z.enum(LANDLORD_REMINDER_STEPS),
+    }),
+  },
+  /**
+   * Tell a landlord their tenant has reported an emergency (apps/worker `landlord-reminder.ts`).
+   * `turnId` is the message that reported it.
+   */
+  'landlord.emergency_notice': { payload: z.strictObject({ turnId: id }) },
+  /** Tell a landlord the repair their tenant reported is finished (orchestration `landlord-notice.ts`). */
+  'landlord.finished_notice': { payload: z.strictObject({ jobId: id }) },
+  /** Tell a landlord something about their plan (orchestration `landlord-notice.ts`). */
+  'landlord_plan.notice': {
+    /** `key` names the occasion, so each is told once. */
+    payload: z.strictObject({ planId: id, notice: z.enum(LANDLORD_PLAN_NOTICES), key: z.string().min(1) }),
+  },
+  /** Book a tenant's repair within its landlord's limit (orchestration `landlord-booking.ts`). */
+  'landlord_plan.auto_book': { payload: z.strictObject({ jobId: id, versionId: id }) },
+  /** Tell a landlord a repair was booked within their limit and its deposit taken. */
+  'landlord_plan.booked_notice': {
+    payload: z.strictObject({ jobId: id, depositPence: z.number().int().positive() }),
+  },
+  /**
    * The customer's "you're booked" message, sent until it has gone. Queued with the booking; after a
    * payment on the quote page it falls due a little later than the first try made there, and does
    * nothing once that has gone.
    */
   'booking.confirm_notice': { payload: z.strictObject({ bookingId: id }) },
+  /**
+   * The one message to a customer who paid with no full address on their job, with their booking
+   * link. Queued by the payment, due `SERVICE_ADDRESS_ASK_AFTER_MS` later and moved into contact
+   * hours. Nothing is sent once the address is saved or the job has ended.
+   */
+  'booking.address_ask': { payload: z.strictObject({ jobId: id, checkoutId: id }) },
+  /**
+   * Watches a paid job that has no full address, from its payment until it has one or ends: Ben has
+   * the card the day before the visit, or at once on Priority. `raised` says the card has gone up, so
+   * a card he closed is not raised again, and one still open is cleared once the address arrives.
+   */
+  'booking.address_check': {
+    payload: z.strictObject({ jobId: id, checkoutId: id, raised: z.literal(true).optional() }),
+  },
   /**
    * The evening's reminders for the visits on `day`, due the day before. It queues a
    * `booking.reminder` for each booking confirmed for that day, and the following day's run.
@@ -332,6 +460,15 @@ export const QUEUE_REGISTRY = {
   'picks.ben_owns': { payload: z.strictObject({ jobId: id }) },
   /** A paid job still unclaimed 30 minutes after it went up: Ben is alerted. */
   'picks.unclaimed': { payload: z.strictObject({ claimId: id }) },
+  /**
+   * A flexible job nobody has picked a day for, a few days before its held day: it is booked to the
+   * handyman whose diary holds it.
+   */
+  'picks.flex_due': { payload: z.strictObject({ claimId: id }) },
+  /** Ask a flexible customer whether they want the earlier time a handyman offered. Sends once. */
+  'picks.gap_ask': { payload: z.strictObject({ offerId: id }) },
+  /** The time to say yes to an earlier time has run out: it is given up and nothing else changes. */
+  'picks.gap_lapse': { payload: z.strictObject({ offerId: id }) },
   /**
    * WhatsApp alerts to handymen about a paid job up to claim (`subjectId` is the claim;
    * @handy-os/orchestration `picks.ts` chooses who, @handy-os/comms `picks-alert.ts` sends). Run

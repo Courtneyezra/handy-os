@@ -4,8 +4,10 @@ import type { HandymanAvailabilityView } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { ukDayOf } from '../quote/format';
 import { meAs } from '../test/fixtures';
 import { answer, renderApp, type Call } from '../test/harness';
+import { weekDays } from './WeekStrip';
 
 const ME = '00000000-0000-4000-8000-000000000900';
 const OWN = `/v1/handymen/${ME}/availability`;
@@ -20,6 +22,7 @@ const diary: HandymanAvailabilityView = {
   week: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
     dayOfWeek,
     isActive: true,
+    evening: false,
     startTime: '08:00',
     endTime: '17:00',
     vouchedBy: 'Test Person',
@@ -30,6 +33,7 @@ const diary: HandymanAvailabilityView = {
     {
       day: '2026-10-07',
       isAvailable: false,
+      evening: false,
       startTime: null,
       endTime: null,
       setBy: 'Test Person',
@@ -61,7 +65,7 @@ const diary: HandymanAvailabilityView = {
 
 const answers = () => ({
   ...answer('me', meAs('contractor')),
-  ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
+  ...answer('handymanWork', { offers: [], quoted: [], booked: [] }),
   ...answer('handymanAvailability', diary, { partyId: ME }),
   ...answer('setHandymanAvailability', { saved: true, clashes: [], diary }, { partyId: ME }),
 });
@@ -73,7 +77,7 @@ describe('Me', () => {
     renderApp({ at: '/me', answers: answers() });
     const panel = await screen.findByRole('region', { name: 'My diary' });
     expect(panel).toHaveTextContent('5 to 18 October');
-    const days = within(panel).getAllByRole('button');
+    const days = within(panel).getAllByRole('button', { name: /day \d+:/ });
     expect(days).toHaveLength(14);
     expect(days[0]).toHaveAccessibleName('Monday 5: all day');
     // Gone days are faded and cannot be changed; today is outlined.
@@ -94,6 +98,31 @@ describe('Me', () => {
     expect(days[4]).toHaveTextContent(/^9$/);
     expect(screen.getByRole('link', { name: 'My working days' })).toHaveAttribute('href', '/days');
     expect(screen.getByRole('link', { name: 'My pay' })).toHaveAttribute('href', '/statements');
+  });
+
+  // The task's goal: a home visit pays him through the same payouts as a job, so his week counts it.
+  it('counts a home visit’s pay in this week’s cards', async () => {
+    const visit = {
+      visitId: '00000000-0000-4000-8000-000000000001',
+      address: '14 Test Road, Beeston, NG9 2AB',
+      // This week's Thursday: the cards read the browser's own week, whatever day the test runs.
+      day: weekDays(ukDayOf(new Date()))[3]!,
+      slot: 'am' as const,
+      finished: false,
+      payPence: 6000,
+      owedPence: 0,
+      paidPence: 0,
+    };
+    renderApp({
+      at: '/me',
+      answers: {
+        ...answers(),
+        ...answer('handymanWork', { offers: [], quoted: [], booked: [], visits: [visit] }),
+      },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'My pay' })).toHaveTextContent('Booked£60.00'),
+    );
   });
 
   // Confirmed days only: a lapsed usual day is closed to customers, and his diary must say why.
@@ -156,7 +185,7 @@ describe('Me', () => {
   });
 
   // The ruling on the diary: a day held for a paid job nobody has claimed is marked as waiting for a
-  // claim and not the holder's own, and only Ben moves it.
+  // claim and not the holder's own, and only Ben moves it unless it is a flexible job's (below).
   it('marks a day held for an unclaimed paid job as waiting for a claim, not his work', async () => {
     const held = { ...diary, bookings: [{ ...diary.bookings[0]!, status: 'to_claim' as const }] };
     const { calls } = renderApp({
@@ -180,6 +209,146 @@ describe('Me', () => {
       expect(posts(calls)).toEqual([
         { days: [{ day: '2026-10-08', isAvailable: true, startTime: '08:00', endTime: '12:00' }] },
       ]),
+    );
+  });
+
+  // The captain's answer at review: a handyman may shut a day held for a flexible job, and Handy
+  // moves the held job.
+  it('closes a half held for a flexible job once he says to move it, and not before', async () => {
+    const hold = { ...diary.bookings[0]!, status: 'to_claim' as const, movable: true as const };
+    const view = { ...diary, bookings: [hold] };
+    const asks = {
+      saved: false,
+      clashes: [
+        {
+          jobId: WORKTOP,
+          title: 'Fit a worktop',
+          day: '2026-10-08',
+          slot: 'am' as const,
+          status: 'to_claim' as const,
+          movable: true as const,
+        },
+      ],
+      diary: view,
+    };
+    const live = {
+      ...answers(),
+      ...answer('handymanAvailability', view, { partyId: ME }),
+      ...answer('setHandymanAvailability', asks, { partyId: ME }),
+    };
+    const { calls } = renderApp({ at: '/me', answers: live });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    const thursday = within(panel).getByRole('button', {
+      name: 'Thursday 8: 1 waiting for a claim, all day',
+    });
+    // The work first, then morning, afternoon and off.
+    for (let taps = 0; taps < 4; taps++) await userEvent.click(thursday);
+    expect(thursday).toHaveAccessibleName('Thursday 8: 1 waiting for a claim, off');
+    const question = await screen.findByRole('group', { name: 'Handy work on those days' });
+    expect(question).toHaveTextContent('Handy is holding that time for a paid job.');
+    expect(question).toHaveTextContent('Thursday 8 October: Fit a worktop');
+    const off = { day: '2026-10-08', isAvailable: false };
+    expect(posts(calls)).toEqual([{ days: [off] }]);
+
+    Object.assign(
+      live,
+      answer('setHandymanAvailability', { saved: true, clashes: [], diary }, { partyId: ME }),
+    );
+    await userEvent.click(within(question).getByRole('button', { name: 'Shut it and move the job' }));
+    await waitFor(() => expect(posts(calls)).toEqual([{ days: [off] }, { days: [off], clashes: 'move' }]));
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Handy work on those days' })).not.toBeInTheDocument(),
+    );
+  });
+});
+
+// The intent: home visits appear in the handyman's calendar labels.
+describe('a home visit in My diary', () => {
+  it('counts on its day, sits on the bar at its time, and opens from the first tap', async () => {
+    const VISIT = '00000000-0000-4000-8000-000000000a03';
+    const visiting: HandymanAvailabilityView = {
+      ...diary,
+      homeVisits: [
+        {
+          visitId: VISIT,
+          landlordId: '00000000-0000-4000-8000-000000000a04',
+          area: 'Beeston NG9',
+          day: '2026-10-09',
+          startTime: '09:00',
+          minutes: 120,
+        },
+      ],
+    };
+    const { calls } = renderApp({
+      at: '/me',
+      answers: { ...answers(), ...answer('handymanAvailability', visiting, { partyId: ME }) },
+    });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    const friday = within(panel).getByRole('button', { name: 'Friday 9: 1 home visit booked, all day' });
+    const bar = friday.querySelector<HTMLElement>('.hs-diary-bar .job')!;
+    expect([bar.style.left, bar.style.right]).toEqual(['10%', '70%']);
+    await userEvent.click(friday);
+    expect(within(panel).getByRole('link', { name: 'Home visit' })).toHaveAttribute(
+      'href',
+      `/visits/${VISIT}`,
+    );
+    expect(panel).toHaveTextContent('Beeston NG9');
+    expect(posts(calls)).toEqual([]);
+  });
+});
+
+// Intent (approved plan for evening work): My diary switches a date's evening on or off, and its day
+// bar reaches 9pm when the evening is on.
+describe('evenings in My diary', () => {
+  const friday = {
+    day: '2026-10-09',
+    isAvailable: true,
+    evening: true,
+    startTime: '08:00',
+    endTime: '17:00',
+    setBy: 'Test Person',
+    setAt: '2026-10-05T09:00:00.000Z',
+  };
+
+  it('switches the evening of each day tapped, and leaves its daytime alone', async () => {
+    const { calls } = renderApp({ at: '/me', answers: answers() });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Evenings 6pm–9pm' }));
+    const day = within(panel).getByRole('button', { name: 'Friday 9: all day' });
+    const saturday = within(panel).getByRole('button', { name: 'Saturday 10: off' });
+    await userEvent.click(day);
+    await userEvent.click(saturday);
+    expect(day).toHaveAccessibleName('Friday 9: all day, evening on');
+    expect(saturday).toHaveAccessibleName('Saturday 10: off, evening on');
+    expect(saturday).not.toHaveClass('off');
+    await waitFor(() =>
+      expect(posts(calls)).toEqual([
+        {
+          days: [
+            { day: '2026-10-09', evening: true },
+            { day: '2026-10-10', evening: true },
+          ],
+        },
+      ]),
+    );
+  });
+
+  it('draws its bars to 9pm once an evening is on, and a day tapped to off loses it', async () => {
+    const view = { ...diary, typedDays: [...diary.typedDays, friday] };
+    const { calls } = renderApp({
+      at: '/me',
+      answers: { ...answers(), ...answer('handymanAvailability', view, { partyId: ME }) },
+    });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    const day = within(panel).getByRole('button', { name: 'Friday 9: all day, evening on' });
+    // 6pm to 9pm of a bar that runs from 8am to 9pm.
+    const evening = day.querySelector<HTMLElement>('.hs-diary-bar .evening')!;
+    expect(Number.parseFloat(evening.style.left)).toBeCloseTo(76.92, 1);
+    expect(evening.style.right).toBe('0%');
+    for (let taps = 0; taps < 3; taps++) await userEvent.click(day);
+    expect(day).toHaveAccessibleName('Friday 9: off');
+    await waitFor(() =>
+      expect(posts(calls)).toEqual([{ days: [{ day: '2026-10-09', isAvailable: false }] }]),
     );
   });
 });

@@ -1,0 +1,520 @@
+/**
+ * A landlord's own signed-in page. The intent is change 3 of the approved landlord plan (landlord
+ * page): the landlord signs in by invitation, sees their repairs, homes and visits, reads the
+ * tenant's repair messages, and downloads costs and papers; its checks are that no other landlord's
+ * home can be reached and a former tenant's phone is hidden. The plan's rules: the tenant is told
+ * the landlord sees their messages, and anything about the landlord's own behaviour goes to Ben only.
+ * The real routes, an embedded Postgres, a stub login and fake providers; everyone here is invented,
+ * on Ofcom's drama numbers.
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import { attributeTurnToJob, receiveMessage, sendTenantWelcomes } from '@handy-os/comms';
+import {
+  createFakeProviders,
+  recordInboundTurn,
+  setTestSetting,
+  type FakeProviders,
+} from '@handy-os/comms/testing';
+import {
+  API_ROUTES,
+  BUSINESS_HEADER,
+  INVITATION_CLAIM_PATH,
+  systemActor,
+  quotePagePath,
+  type ApiResponse,
+} from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  addHome,
+  addLandlord,
+  createStubAuthProvider,
+  endTenancy,
+  handRepairToLandlord,
+  linkLogin,
+  liveTenanciesOf,
+  partyForTypedPhone,
+} from '@handy-os/identity';
+import { memoryObjectStore } from '@handy-os/money';
+import { joinedPlan } from '@handy-os/money/testing';
+import { addTestJob } from '@handy-os/orchestration/testing';
+import { approveOrEditQuote, createQuoteLink, deliverApprovedQuote } from '@handy-os/quoting';
+import { draftTestQuote } from '@handy-os/quoting/testing';
+import { planHomeVisits } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createApp } from './app';
+
+const API = 'https://api.handy.example.invalid';
+const WEB = 'https://app.handy.example.invalid';
+/** Friday 4 December 2026, 10:00 in the UK. */
+const NOW = new Date('2026-12-04T10:00:00Z');
+const BY = systemActor('landlord-page-test');
+const writing = { by: BY, createdFrom: 'staff' as const };
+const PRIYA = '+447700900971';
+const MAYA = '+447700900972';
+const ROBIN = '+447700900973';
+const TOM = '+447700900974';
+const ELM = '14 Test Road, Beeston, NG9 2AB';
+const ASH = '8 Test Close, Beeston, NG9 2AD';
+const ROBINS = '3 Test Street, Beeston, NG9 2AC';
+const LOGINS = ['ben', 'handyman', 'priya', 'stranger'] as const;
+type Login = (typeof LOGINS)[number];
+
+let t: TestDatabase;
+let business: SeededBusiness;
+let providers: FakeProviders;
+let app: ReturnType<typeof createApp>;
+const priya = { landlordId: '', partyId: '', elm: '', ash: '' };
+const robin = { landlordId: '', home: '' };
+let jobId: string;
+let robinsJobId: string;
+let mayaPartyId: string;
+
+const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+
+const appWith = (publicSiteOrigin: string | null) =>
+  createApp({
+    photos: memoryObjectStore(),
+    providers,
+    delivery: { providers, ...(publicSiteOrigin ? { publicSiteOrigin } : {}) },
+    auth: {
+      db: t.db,
+      now: () => new Date(),
+      clerkWebhookSigningSecret: null,
+      provider: createStubAuthProvider(
+        Object.fromEntries(
+          LOGINS.map((login) => [
+            login,
+            { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date('2027-12-31T00:00:00Z') },
+          ]),
+        ),
+      ),
+    },
+  } as Parameters<typeof createApp>[0]);
+
+const call = (as: Login, method: 'GET' | 'POST', path: string, body?: unknown, using = app) =>
+  using.request(`${API}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${as}`,
+      [BUSINESS_HEADER]: business.businessId,
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+const ok = async <T>(response: Response | Promise<Response>): Promise<T> => {
+  const answered = await response;
+  const body = await answered.json();
+  expect(answered.status, JSON.stringify(body)).toBe(200);
+  return body as T;
+};
+
+const path = (route: keyof typeof API_ROUTES, params: Record<string, string> = {}) =>
+  Object.entries(params).reduce<string>(
+    (built, [name, value]) => built.replace(`:${name}`, value),
+    API_ROUTES[route].path,
+  );
+
+const myPage = () => ok<ApiResponse<'myLandlord'>>(call('priya', 'GET', path('myLandlord')));
+const myRepair = (id = jobId) =>
+  ok<ApiResponse<'myRepair'>>(call('priya', 'GET', path('myRepair', { jobId: id })));
+
+/** A repair a tenant reported at a landlord's home, handed to the landlord. */
+async function aTenantRepair(propertyId: string, tenantPartyId: string, tenantPhone: string) {
+  await says(tenantPhone, 'Hello, something here needs fixing.');
+  const id = await addTestJob(t.db, business, {
+    customerPartyId: tenantPartyId,
+    postcode: 'NG9 2AB',
+    skills: ['door_fitting'],
+  });
+  await scoped(async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ propertyId })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, id)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: BY,
+      subjectId: id,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `landlord-page:moved:${id}`,
+      jobId: id,
+    });
+    expect(await handRepairToLandlord(scope, { jobId: id, by: BY })).toBe(true);
+  });
+  return id;
+}
+
+async function says(from: string, body: string) {
+  vi.advanceTimersByTime(60_000);
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    { channel: 'whatsapp', from, to: business.businessPhone, body, providerMessageId: `SM${randomUUID()}` },
+    { now: () => new Date() },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+  return arrived.turnId;
+}
+
+/** A WhatsApp from Maya, put on her repair as the desk puts it. */
+async function mayaSays(body: string) {
+  const turnId = await says(MAYA, body);
+  await scoped((scope) => attributeTurnToJob(scope, { turnId, jobId, by: BY }));
+}
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  providers = createFakeProviders();
+  app = appWith(WEB);
+  await scoped(async (scope) => {
+    for (const [login, partyId] of Object.entries({
+      ben: business.parties.operator,
+      handyman: business.parties.contractor,
+    }))
+      await linkLogin(scope, { partyId, provider: 'clerk', subject: `user_${login}`, by: BY });
+
+    const hers = await addLandlord(scope, {
+      ...writing,
+      name: 'Priya Example',
+      phone: PRIYA,
+      kind: 'landlord',
+    });
+    priya.landlordId = hers.landlordId;
+    priya.partyId = hers.partyId;
+    priya.elm = (
+      await addHome(scope, {
+        ...writing,
+        landlordId: hers.landlordId,
+        address: ELM,
+        tenants: [{ name: 'Maya Example', phone: MAYA }],
+      })
+    ).propertyId;
+    priya.ash = (
+      await addHome(scope, { ...writing, landlordId: hers.landlordId, address: ASH, tenants: [] })
+    ).propertyId;
+    const theirs = await addLandlord(scope, {
+      ...writing,
+      name: 'Robin Example',
+      phone: ROBIN,
+      kind: 'landlord',
+    });
+    robin.landlordId = theirs.landlordId;
+    robin.home = (
+      await addHome(scope, {
+        ...writing,
+        landlordId: theirs.landlordId,
+        address: ROBINS,
+        tenants: [{ name: 'Tom Example', phone: TOM }],
+      })
+    ).propertyId;
+    mayaPartyId = (await partyForTypedPhone(scope, { ...writing, name: 'Maya Example', phone: MAYA }))
+      .partyId;
+  });
+  for (const joining of [
+    { landlordId: priya.landlordId, propertyIds: [priya.elm, priya.ash] },
+    { landlordId: robin.landlordId, propertyIds: [robin.home] },
+  ])
+    await joinedPlan(t.db, business, { ...joining, at: new Date() });
+  await scoped((scope) => planHomeVisits(scope, BY, new Date()));
+  jobId = await aTenantRepair(priya.elm, mayaPartyId, MAYA);
+  const tom = await scoped((scope) =>
+    partyForTypedPhone(scope, { ...writing, name: 'Tom Example', phone: TOM }),
+  );
+  robinsJobId = await aTenantRepair(robin.home, tom.partyId, TOM);
+}, 300_000);
+afterAll(async () => {
+  await t?.close();
+  vi.useRealTimers();
+});
+
+/** A repair paid for: it stays the landlord's when its tenant leaves. */
+const booked = (id: string) =>
+  scoped(async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'scheduled' })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, id)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: BY,
+      subjectId: id,
+      payload: { scopeVersion: 2 },
+      idempotencyKey: `landlord-page:booked:${id}`,
+      jobId: id,
+    });
+  });
+
+describe("a landlord's sign-in", () => {
+  const invite = (using = app) =>
+    call('ben', 'POST', path('deskInviteLandlord', { landlordId: priya.landlordId }), {}, using);
+  const signIn = async () =>
+    (
+      await ok<ApiResponse<'deskLandlord'>>(
+        call('ben', 'GET', path('deskLandlord', { landlordId: priya.landlordId })),
+      )
+    ).signIn.state;
+
+  it('makes no invitation while there is no web address to send', async () => {
+    const answered = await invite(appWith(null));
+    expect(answered.status).toBe(409);
+    expect(await answered.json()).toEqual({ error: 'no_app_address' });
+    expect(await signIn()).toBe('none');
+  });
+
+  it('texts a link that signs the landlord in once, to their own page', async () => {
+    expect(await ok(invite())).toMatchObject({ sent: true });
+    const [text] = providers.messaging.sent.filter((wire) => wire.to.endsWith(PRIYA));
+    expect(text!.body).toContain('Hi Priya, your homes page with Handy Services is ready');
+    const token = new RegExp(`${WEB}/join/(\\S+)`).exec(text!.body!)![1]!;
+    expect(await signIn()).toBe('invited');
+
+    const claimed = await call('priya', 'POST', INVITATION_CLAIM_PATH, { token });
+    expect(claimed.status).toBe(200);
+    const me = await ok<ApiResponse<'me'>>(call('priya', 'GET', path('me')));
+    expect(me.partyId).toBe(priya.partyId);
+    expect(me.capabilities).toContain('approvals.decide_own_properties');
+    expect(await signIn()).toBe('signed_in');
+
+    const again = await invite();
+    expect(again.status).toBe(422);
+    expect(await again.json()).toEqual({ error: 'already_signed_in' });
+  });
+});
+
+describe("a landlord's own page", () => {
+  it("shows their homes and repairs and nobody else's", async () => {
+    const page = await myPage();
+    expect(page.name).toBe('Priya Example');
+    expect(page.homes.map((home) => home.address).sort()).toEqual([ELM, ASH].sort());
+    expect(page.repairs.map((repair) => repair.jobId)).toEqual([jobId]);
+    expect(page.visits.map((visit) => visit.address).sort()).toEqual([ELM, ASH].sort());
+    const said = JSON.stringify(page);
+    for (const theirs of [ROBINS, TOM, 'Tom Example', robinsJobId]) expect(said).not.toContain(theirs);
+
+    expect((await call('priya', 'GET', path('myRepair', { jobId: robinsJobId }))).status).toBe(404);
+  });
+
+  it("cannot book the visit of another landlord's home", async () => {
+    const [visit] = await scoped((scope) =>
+      scope.tx
+        .select({ id: schema.homeVisits.id })
+        .from(schema.homeVisits)
+        .where(
+          and(
+            eq(schema.homeVisits.businessId, scope.businessId),
+            eq(schema.homeVisits.propertyId, robin.home),
+          ),
+        ),
+    );
+    const answered = await call('priya', 'POST', path('myBookVisit'), {
+      visitId: visit!.id,
+      day: '2026-12-15',
+      slot: 'am',
+    });
+    expect(answered.status).toBe(404);
+  });
+
+  it('is not open to the people who run the business or do its work', async () => {
+    for (const as of ['ben', 'handyman'] as const) {
+      expect((await call(as, 'GET', path('myLandlord'))).status).toBe(403);
+      expect((await call(as, 'GET', path('myRepair', { jobId }))).status).toBe(403);
+    }
+    expect((await call('stranger', 'GET', path('myLandlord'))).status).toBe(401);
+  });
+
+  it('adds a home to their own record', async () => {
+    const added = await ok<{ propertyId: string }>(
+      call('priya', 'POST', path('myAddHome'), {
+        address: '9 Test Lane, Beeston, NG9 2AE',
+        ownerName: null,
+        tenants: [],
+      }),
+    );
+    const page = await myPage();
+    expect(page.homes.find((home) => home.propertyId === added.propertyId)).toMatchObject({
+      address: '9 Test Lane, Beeston, NG9 2AE',
+      tenants: [],
+    });
+    // Visits are paid for by the plan's fee: a home that is not on it has none to book.
+    expect(page.visits.find((visit) => visit.propertyId === added.propertyId)?.open ?? null).toBeNull();
+  });
+});
+
+describe("a home's certificates", () => {
+  const pdf = (words: string) => Buffer.from(`%PDF-1.4 ${words}`);
+  async function file(propertyId: string, kind: string, dueOn: string, landlordId = priya.landlordId) {
+    const bytes = pdf(`${kind} ${dueOn}`);
+    const params = { landlordId, propertyId };
+    const asked = await call('ben', 'POST', path('deskPreparePaper', params), {
+      contentType: 'application/pdf',
+      byteLength: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    });
+    if (asked.status !== 200) return asked.status;
+    const granted = (await asked.json()) as ApiResponse<'deskPreparePaper'>;
+    const put = await app.request(granted.url, { method: 'PUT', headers: granted.headers, body: bytes });
+    expect(put.ok).toBe(true);
+    await ok(
+      call('ben', 'POST', path('deskAddPaper', params), { documentId: granted.documentId, kind, dueOn }),
+    );
+    return 200;
+  }
+  const papersAt = async (propertyId: string) =>
+    (await myPage()).homes.find((home) => home.propertyId === propertyId)!.papers;
+
+  it('calls a date due from 60 days before it and overdue after it, taking the latest of each kind', async () => {
+    // 4 December to 2 February is 60 days.
+    await file(priya.elm, 'gas_safety', '2027-02-02');
+    // Last year's, filed afterwards, takes nothing's place.
+    await file(priya.elm, 'gas_safety', '2026-02-01');
+    await file(priya.elm, 'electrical', '2027-02-03');
+    await file(priya.elm, 'energy', '2026-12-03');
+    expect(
+      (await papersAt(priya.elm)).map(({ kind, dueOn, due, overdue }) => ({ kind, dueOn, due, overdue })),
+    ).toEqual([
+      { kind: 'energy', dueOn: '2026-12-03', due: true, overdue: true },
+      { kind: 'gas_safety', dueOn: '2027-02-02', due: true, overdue: false },
+      { kind: 'electrical', dueOn: '2027-02-03', due: false, overdue: false },
+    ]);
+  });
+
+  it('hands the landlord the file that was added', async () => {
+    const gas = (await papersAt(priya.elm)).find((paper) => paper.kind === 'gas_safety')!;
+    const downloaded = await app.request(gas.url!);
+    expect(downloaded.status).toBe(200);
+    expect(await downloaded.text()).toBe('%PDF-1.4 gas_safety 2027-02-02');
+  });
+
+  it("adds none to a home that is not that landlord's", async () => {
+    expect(await file(robin.home, 'gas_safety', '2027-02-02')).toBe(404);
+  });
+});
+
+describe("a tenant's messages about a repair", () => {
+  const words = async () =>
+    (await myRepair()).messages.map((message) => [message.from, message.kind, message.body]);
+
+  it('are not shown until the tenant has been told the landlord sees them', async () => {
+    await mayaSays('The back door sticks.');
+    expect(await myRepair()).toMatchObject({ messagesHeld: 'tenant_not_welcomed', messages: [] });
+  });
+
+  it('start from the welcome, keeping back what may be about the landlord and what was said on a call', async () => {
+    vi.advanceTimersByTime(60_000);
+    await setTestSetting(t.db, business, 'comms.approved_templates', {
+      tenant_welcome_v1: { approved: true, id: `HX${'e'.repeat(32)}` },
+    });
+    await sendTenantWelcomes(t.db, business, { providers, now: () => new Date() });
+    await mayaSays('The hinge is loose now.');
+    await mayaSays('Please do not tell my landlord, he lets himself in without asking.');
+    vi.advanceTimersByTime(60_000);
+    const [from] = await scoped((scope) =>
+      scope.tx
+        .select({ identifierId: schema.partyIdentifiers.id })
+        .from(schema.partyIdentifiers)
+        .where(
+          and(
+            eq(schema.partyIdentifiers.businessId, scope.businessId),
+            eq(schema.partyIdentifiers.value, MAYA),
+          ),
+        ),
+    );
+    await scoped((scope) =>
+      recordInboundTurn(scope, {
+        from: { partyId: mayaPartyId, identifierId: from!.identifierId },
+        channel: 'call',
+        body: 'Words said on the phone.',
+        deliveryId: randomUUID(),
+        at: new Date(),
+        jobId,
+      } as Parameters<typeof recordInboundTurn>[1]),
+    );
+
+    expect((await myRepair()).messagesHeld).toBeNull();
+    expect(await words()).toEqual([
+      ['tenant', 'message', 'The hinge is loose now.'],
+      ['tenant', 'withheld', ''],
+      ['tenant', 'call', ''],
+    ]);
+  });
+
+  it('stop, with their phone number, once the tenant has moved out', async () => {
+    expect((await myPage()).repairs[0]!.tenant).toEqual({
+      name: 'Maya Example',
+      mobile: MAYA,
+      movedOut: false,
+    });
+    await booked(jobId);
+    vi.advanceTimersByTime(60_000);
+    await scoped(async (scope) => {
+      const [tenancy] = await liveTenanciesOf(scope, mayaPartyId);
+      await endTenancy(scope, { tenancyId: tenancy!.tenancyId, by: BY, at: new Date() });
+    });
+    await mayaSays('I have moved to a new place.');
+
+    const page = await myPage();
+    expect(page.repairs[0]!.tenant).toEqual({ name: 'Maya Example', mobile: null, movedOut: true });
+    expect(page.homes.find((home) => home.propertyId === priya.elm)!.tenants).toEqual([]);
+    expect(JSON.stringify([page, await myRepair()])).not.toContain(MAYA);
+    expect(await words()).toHaveLength(3);
+  });
+});
+
+describe("a repair's price on the landlord's page", () => {
+  it('opens the web app’s quote page to approve it', async () => {
+    await says(PRIYA, 'The back gate needs rehanging.');
+    const priced = await addTestJob(t.db, business, {
+      customerPartyId: priya.partyId,
+      postcode: 'NG9 2AD',
+      skills: ['door_fitting'],
+    });
+    await scoped(async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: priya.ash })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, priced)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: priced,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `landlord-page:priced:${priced}`,
+        jobId: priced,
+      });
+    });
+    const drafted = await scoped((scope) =>
+      draftTestQuote(scope, priced, [
+        { title: 'Rehang the back gate', category: 'door_fitting', pricePence: 9000 },
+      ]),
+    );
+    await approveOrEditQuote(t.db, business, {
+      versionId: drafted.versionId,
+      byPartyId: business.parties.operator,
+    });
+    const { token } = await scoped((scope) => createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY }));
+    expect(
+      await deliverApprovedQuote(t.db, business, {
+        providers,
+        publicSiteOrigin: WEB,
+        now: new Date(),
+        quoteId: drafted.quoteId,
+        versionId: drafted.versionId,
+        jobId: priced,
+      }),
+    ).toBe(true);
+
+    const repair = (await myPage()).repairs.find((each) => each.jobId === priced);
+    expect(repair).toMatchObject({ state: 'needs_yes', quotePath: quotePagePath(token) });
+  });
+});

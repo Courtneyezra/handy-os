@@ -135,12 +135,52 @@ export const SENDER_REGISTRY = {
     kind: 'operational',
   },
   /**
+   * A WhatsApp to the owner and Ben that the model account is nearly out of credit (./credit-alarm.ts),
+   * never a text message. Transactional, so no switch silences it: ruling 198 asks for an
+   * unconditional alarm.
+   */
+  'system.credit_alarm': {
+    what: 'a WhatsApp to the owner and Ben that the OpenRouter account is nearly out of credit',
+    actor: { is: 'system', name: 'credit_alarm' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  /**
    * A new handyman's sign-in invitation, sent when Ben adds him or sends it again: a fixed line and
    * the link (`HANDYMAN_INVITATION_TEMPLATE`).
    */
   'system.handyman_invitation': {
     what: "a handyman's link to sign in to the app, sent when Ben invites him",
     actor: { is: 'system', name: 'handyman_invitation' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  /** A landlord's sign-in invitation to their own page, sent when Ben invites them. */
+  'system.landlord_invitation': {
+    what: "a landlord's link to sign in to their homes page, sent when Ben invites them",
+    actor: { is: 'system', name: 'landlord_invitation' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  /** A new tenant's welcome (`TENANT_WELCOME_TEMPLATE`): who Handy is, and that their landlord sees. */
+  'system.tenant_welcome': {
+    what: "a new tenant's welcome message, saying that their landlord sees their repair messages",
+    actor: { is: 'system', name: 'tenant_welcome' },
+    smsWhenWhatsAppFails: true,
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  /** A landlord's link to add their homes and tenants, texted when Ben sends it. */
+  'system.landlord_link': {
+    what: "a landlord's link to add their homes and tenants, sent when Ben sends it",
+    actor: { is: 'system', name: 'landlord_link' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  /** A home visit's written notice to a tenant, its day to the landlord and its report. */
+  'system.home_visit': {
+    what: "the texts about a home visit: the tenant's notice, the landlord's day and the report",
+    actor: { is: 'system', name: 'home_visit' },
     purpose: 'service_reply',
     kind: 'transactional',
   },
@@ -221,7 +261,7 @@ export const SENDER_REGISTRY = {
    * yet: a fixed line about their own enquiry, so a service reply rather than marketing.
    */
   'system.quote_wait': {
-    what: "the one fixed update to a customer still waiting for a handyman's price",
+    what: 'fixed lines to a customer waiting for their price, or for a handyman or day to book',
     actor: { is: 'system', name: 'quote_wait' },
     purpose: 'service_reply',
     kind: 'operational',

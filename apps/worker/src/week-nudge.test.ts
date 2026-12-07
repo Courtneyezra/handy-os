@@ -23,7 +23,7 @@ import { addIdentifier } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { dayCapacity, scheduleWeekNudges, standingWeek } from '@handy-os/scheduling';
+import { dayCapacity, scheduleWeekNudges, setStandingDay, standingWeek } from '@handy-os/scheduling';
 import { handleInboundTurn } from './desk-intake';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
@@ -209,6 +209,45 @@ describe('his Yes', () => {
     now = new Date('2026-10-28T09:00:00Z');
     expect(await offered(his.partyId)).toMatchObject({ offered: false });
     expect(await week(his.partyId)).toMatchObject({ state: 'lapsed' });
+  });
+
+  // Approved plan for evening work: an evening is confirmed with the week it belongs to, and a Yes
+  // switches on nothing that was off.
+  it('names his evenings in the question, and keeps a weekday of evenings only as it was', async () => {
+    now = new Date('2026-10-06T09:00:00Z');
+    const his = await handyman(now);
+    await inside((scope) =>
+      setStandingDay(
+        scope,
+        {
+          partyId: his.partyId,
+          dayOfWeek: 4,
+          startTime: '09:00',
+          endTime: '18:00',
+          isActive: false,
+          evening: true,
+          by: TEST,
+        },
+        new Date(now.getTime() + 1),
+      ),
+    );
+    now = new Date('2026-10-18T10:00:00Z');
+    await writes(his.phone, 'Morning.');
+    await t.admin(`delete from queue.jobs`);
+    await scheduleWeekNudges(t.db, business, now);
+    now = new Date('2026-10-18T17:00:00Z');
+    const [question] = await sentByWorker(his.phone);
+    expect(question!.body).toContain(
+      'Mon to Wed 09:00 to 18:00; Fri 09:00 to 18:00; evenings Thu 18:00 to 21:00.',
+    );
+
+    now = new Date('2026-10-18T17:05:00Z');
+    expect(await (await writes(his.phone, 'Yes')).read()).toEqual({
+      outcome: 'skipped',
+      reason: 'week_confirmed',
+    });
+    now = new Date('2026-10-28T09:00:00Z');
+    expect(await offered(his.partyId)).toMatchObject({ offered: false, eveningMinutes: 180 });
   });
 
   it('vouches for nothing from a handyman who was not asked in the last week', async () => {

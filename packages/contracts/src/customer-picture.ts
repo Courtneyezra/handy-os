@@ -1,5 +1,6 @@
 /** Case-specific context. No demographic labels, free text values or monetary authority. */
 import { z } from 'zod';
+import { SERVICE_OPTIONS } from './vocabulary';
 
 export const PICTURE_VALUES = {
   property: ['own_home', 'landlord', 'managing_agent', 'business_premises'],
@@ -90,8 +91,69 @@ export type CustomerPicture = z.infer<typeof CustomerPicture>;
 export const PRESENTATION_PROOF = ['invoice_records', 'proof_of_work', 'vetting'] as const;
 export type PresentationProof = (typeof PRESENTATION_PROOF)[number];
 
-/** The complete, bounded interface to a reply/copy writer. Never a price or scope input. */
-export const PresentationDirectives = z.strictObject({
+/**
+ * The Handy Guarantee's promises, each a card on the quote page; their words are the page's. A quote
+ * names which it carries and in what order.
+ */
+export const GUARANTEE_PROMISES = [
+  'put_right',
+  'fixed_price',
+  'pay_after',
+  'vetted',
+  'invoice_record',
+  'tidy_up',
+  'refund_if_we_cancel',
+  'out_of_hours_business',
+] as const;
+export const GuaranteePromise = z.enum(GUARANTEE_PROMISES);
+export type GuaranteePromise = z.infer<typeof GuaranteePromise>;
+/**
+ * Service options named, each at most once: the customer's choice on a booking, whose prices and
+ * minutes the checkout charges, and the order they are set out in (`ExtrasOrder`).
+ */
+export const ServiceOptionSet = z
+  .array(z.enum(SERVICE_OPTIONS))
+  .max(SERVICE_OPTIONS.length)
+  .refine((options) => new Set(options).size === options.length, { message: 'each option once' });
+/**
+ * The order the four service options are set out in: presentation only. No price, offer or charge
+ * reads it, and every option stays on offer at its own price whatever the order. A partial order is
+ * read as it stands: an option it does not name goes last.
+ */
+export const ExtrasOrder = ServiceOptionSet;
+export type ExtrasOrder = z.infer<typeof ExtrasOrder>;
+/** The extras as set out for a customer nothing is known about. */
+export const STANDARD_EXTRAS_ORDER: ExtrasOrder = [
+  'photo_report',
+  'tenant_liaison',
+  'arrival_window',
+  'key_collection',
+];
+/**
+ * Which set of worried questions the page puts above the promises. The page is sent this name, so no
+ * name may be one of the picture's own property values.
+ */
+export const GUARANTEE_FEARS = ['home', 'letting', 'agent', 'business', 'neutral'] as const;
+export type GuaranteeFears = (typeof GUARANTEE_FEARS)[number];
+/** The guarantee as set out for a customer nothing is known about. */
+export const STANDARD_GUARANTEE_ORDER: readonly GuaranteePromise[] = [
+  'put_right',
+  'fixed_price',
+  'pay_after',
+  'vetted',
+  'invoice_record',
+  'tidy_up',
+  'refund_if_we_cancel',
+];
+
+/**
+ * The complete, bounded interface to a reply/copy writer. Never a price or scope input.
+ *
+ * A field it does not know is dropped, not refused: a release that adds one is read by pages and
+ * desk tabs opened before it, and its kept receipts by a release rolled back to. A value it does not
+ * know in a field it does is still refused.
+ */
+export const PresentationDirectives = z.object({
   version: z.literal(1),
   pictureVersion: z.number().int().nonnegative(),
   leadWith: z.enum(['standard', 'scope_certainty', 'timing', 'inclusions']),
@@ -101,14 +163,22 @@ export const PresentationDirectives = z.strictObject({
   showProof: z.array(z.enum(PRESENTATION_PROOF)),
   concernAnswers: z.array(z.enum(PICTURE_VALUES.concerns)),
   payerNote: z.enum(['none', 'confirm_approval', 'confirm_payer', 'confirm_both']),
+  // Defaulted: directives kept before the guarantee was set out per customer carry neither.
+  guaranteeOrder: z.array(GuaranteePromise).default(() => [...STANDARD_GUARANTEE_ORDER]),
+  fears: z.enum(GUARANTEE_FEARS).default('neutral'),
+  // Defaulted like the guarantee's: directives kept before the extras were set out carry none.
+  extrasOrder: ExtrasOrder.default(() => [...STANDARD_EXTRAS_ORDER]),
+  // The extras the page after paying lists up front; the rest sit under More extras. Display only.
+  extrasAfterPayment: ExtrasOrder.default(() => [...STANDARD_EXTRAS_ORDER]),
   evidenceIds: z.array(z.string()),
 });
 export type PresentationDirectives = z.infer<typeof PresentationDirectives>;
 
 /**
  * What the customer's quote page is told of a quote version's directives: how to set the quote out,
- * and nothing of why. The evidence ids, the picture's version and the reply channel stay behind, and
- * the shape is strict, so a picture fact, a customer's words or a context reading cannot ride along.
+ * and nothing of why. The evidence ids, the picture's version and the reply channel stay behind. The
+ * API sends a page only as `QuotePageView` reads it, so any other field is dropped before it leaves:
+ * a picture fact, a customer's words or a context reading cannot ride along.
  */
 export const QuotePagePresentation = PresentationDirectives.pick({
   leadWith: true,
@@ -117,6 +187,10 @@ export const QuotePagePresentation = PresentationDirectives.pick({
   showProof: true,
   concernAnswers: true,
   payerNote: true,
+  guaranteeOrder: true,
+  fears: true,
+  extrasOrder: true,
+  extrasAfterPayment: true,
 });
 export type QuotePagePresentation = z.infer<typeof QuotePagePresentation>;
 
@@ -128,6 +202,10 @@ export const standardQuotePresentation = (): QuotePagePresentation => ({
   showProof: [],
   concernAnswers: [],
   payerNote: 'none',
+  guaranteeOrder: [...STANDARD_GUARANTEE_ORDER],
+  fears: 'neutral',
+  extrasOrder: [...STANDARD_EXTRAS_ORDER],
+  extrasAfterPayment: [...STANDARD_EXTRAS_ORDER],
 });
 
 /** The page's part of a version's directives, field by field: nothing else of them is copied. */
@@ -138,6 +216,10 @@ export const quotePagePresentationOf = (directives: PresentationDirectives): Quo
   showProof: [...directives.showProof],
   concernAnswers: [...directives.concernAnswers],
   payerNote: directives.payerNote,
+  guaranteeOrder: [...directives.guaranteeOrder],
+  fears: directives.fears,
+  extrasOrder: [...directives.extrasOrder],
+  extrasAfterPayment: [...directives.extrasAfterPayment],
 });
 
 /** One optional call prompt; choices are closed and unknown is always an option. */

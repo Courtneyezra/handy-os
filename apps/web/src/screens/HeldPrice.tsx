@@ -1,5 +1,5 @@
 /**
- * A big or complex price waiting for Ben before it goes (`quote_review`, ruling 159): why it waits,
+ * A price waiting for Ben before it goes (`quote_review`): why it waits,
  * what it prices, and his changes to its lines. A change writes a new held price and sends nothing;
  * the card's own button sends the price it names.
  */
@@ -18,6 +18,8 @@ export const REVIEW_REASON_WORDS: Readonly<Record<QuoteReviewReason, string>> = 
   survey_needed: 'someone needs to see it first',
   many_jobs: 'five separate jobs or more',
   unmeasured_area: 'floor or tiling work with no measurements',
+  tenant_home: "a tenant's home, where the landlord pays",
+  restarted: 'Handy restarted it for a customer an earlier fault left waiting',
 };
 
 export function HeldPriceFacts({ review }: { review: HeldPriceReview }) {
@@ -29,6 +31,12 @@ export function HeldPriceFacts({ review }: { review: HeldPriceReview }) {
           `, or up to ${poundsLabel(review.dearestTotalPence)} depending on the either-or choice`}
         . Why it is checked: {review.reasons.map((reason) => REVIEW_REASON_WORDS[reason]).join(', ')}.
       </p>
+      {review.awaitingTenantDays && (
+        <p>
+          The tenant has not said when they are in. If you pass this price now, it waits and goes to the
+          landlord once they do.
+        </p>
+      )}
       <ul aria-label="Lines on this price">
         {review.lines.map((line) => (
           <li key={line.lineKey}>

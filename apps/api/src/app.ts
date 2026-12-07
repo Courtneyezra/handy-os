@@ -32,10 +32,9 @@ import {
 } from '@handy-os/comms';
 import {
   API_ROUTES,
+  DESK_LIVE_ROUTE,
   BenCallFacts,
   HandymanMessageRequest,
-  HandymanQuoteDecisionRequest,
-  type TimeChangeReason,
   JobReceiptRequest,
   ManualPayoutRequest,
   CisVerificationRequest,
@@ -62,8 +61,12 @@ import {
   reportFailure,
 } from '@handy-os/contracts';
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
-import { databaseReady, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { databaseReady, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
+import { type EnquiryLocation, startDeskQuote } from '@handy-os/desk';
 import {
+  LandlordNotFoundError,
+  LandlordRefusedError,
   businessOfInvitationToken,
   can,
   claimInvitation,
@@ -96,23 +99,23 @@ import {
   WorkGalleryError,
   requireJobFileLead,
   JobCommandError,
-  instantPageStart,
   proposeExtraWork,
+  configuredVroom,
+  manualQuoteVisit,
+  DeskQuoteDraftError,
+  draftQuoteForOperator,
+  fillQuoteJobsForOperator,
+  type DeskQuoteDraftDeps,
+  reviseJobPost,
+  instantPageStart,
   type ObjectStore,
 } from '@handy-os/orchestration';
 import {
-  approveOrEditQuote,
   previewManualQuote,
-  startManualQuote,
+  sendManualQuote,
   ManualQuoteConflictError,
-  deliverApprovedQuote,
   type QuoteMessageComposer,
   JobNotFoundError,
-  loadPricingSettings,
-  loadQuoteVersion,
-  previewQuoteEdit,
-  sendQuoteBack,
-  flagVisitNeeded,
   QuoteEditRejectedError,
   QuoteEconomicsError,
   QuoteVersionNotFoundError,
@@ -122,15 +125,19 @@ import {
   instantPriceOf,
   NoQuoteToOverrideError,
   overrideInstantPrice,
+  closeRingItem,
 } from '@handy-os/quoting';
 import { Hono } from 'hono';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
+import { mountDeskWriting } from './desk-writing';
 import {
   DeskActionError,
   raiseJobComplaint,
   raiseJobRefund,
+  actOnCompletionCard,
   reassignDeskException,
   changeHeldPrice,
+  priceFoundWorkCard,
   resolveDeskException,
   type ReassignBody,
 } from './actions/exceptions';
@@ -154,12 +161,32 @@ import {
   inviteHandyman,
   setHandymanActive,
 } from './handymen';
+import { mountHomeVisits, mountVisitReport } from './home-visits';
+import { mountLandlordPage } from './landlord-page';
+import { mountLandlordForm } from './landlord-form';
+import { mountLandlordPlan } from './landlord-plan';
+import {
+  deskWriter,
+  moveOut,
+  newHome,
+  newHomeList,
+  newLandlord,
+  newLink,
+  newNote,
+  newTenant,
+  NoLandlordFormAddressError,
+  type LandlordDeps,
+} from './landlords';
+import { deskLandlord, deskLandlords } from './views/landlords';
 import {
   commandFailure,
   postComplete,
   postExtraAccept,
   postExtraDecline,
+  postExtraReplies,
   postExtraWork,
+  postExtraSend,
+  postExtraNotRight,
   postJobFile,
   postJobFileStored,
   postProgress,
@@ -182,7 +209,6 @@ import {
 } from './job-money';
 import { deskBrief } from './views/brief';
 import { deskCustomer, deskJobCustomer } from './views/customer';
-import { handymanStats } from './views/handyman-stats';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
 import {
@@ -203,7 +229,17 @@ import {
 import { deskHandymen } from './views/handymen';
 import { AvailabilityRefused, changeHandymanAvailability, handymanAvailability } from './availability';
 import { mountObjectRoutes } from './object-routes';
+import {
+  deskTeamFeedback,
+  deskTeamJobs,
+  deskTeamList,
+  deskTeamNow,
+  deskTeamPay,
+  deskTeamPickups,
+  deskTeamRecord,
+} from './views/team';
 import { deskHome } from './views/home';
+import { liveStream, type LiveNotices } from './live';
 import { nudgeHandyman } from './actions/nudge';
 import {
   deskErasurePerson,
@@ -216,9 +252,9 @@ import {
 import { jobDates, handymanDay } from './views/day';
 import { handymanInbox } from './views/inbox';
 import { withThreadMedia } from './views/thread-media';
-import { handymanWork, type DraftQuoteSource } from './views/handyman';
+import { handymanWork } from './views/handyman';
 import { me } from './views/me';
-import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from './views/quotes';
+import { quoteForHandyman } from './views/quotes';
 import { jobSheet } from './views/sheet';
 import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
 import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
@@ -234,12 +270,17 @@ import {
 export interface AppOptions {
   auth: Auth;
   /**
+   * Where the desk's live stream hears of changes. Absent, `GET /v1/desk/live` answers 503 and the
+   * desk keeps polling.
+   */
+  live?: LiveNotices;
+  /** How often a quiet live stream sends a comment line, for tests; the route's own interval otherwise. */
+  liveHeartbeatMs?: number;
+  /**
    * Extra cards merged into the exceptions table, for the queue and the 8am brief alike. Empty unless
    * a test adds one. The table is always read; these do not replace it.
    */
   exceptionSources?: readonly ExceptionSource[];
-  /** Which of a handyman's jobs have a draft quote waiting for him. The drafts on record, when not given. */
-  draftQuotes?: DraftQuoteSource;
   /**
    * What places a bridged call. Absent, `placeCall` answers 503: the host has not handed a voice
    * provider in, and nothing is dialled.
@@ -280,6 +321,13 @@ export interface AppOptions {
     now?: () => Date;
     compose?: QuoteMessageComposer;
   };
+  /**
+   * The model Handy drafts with when Ben asks it to draft a quote or fill in a job he types. Absent,
+   * the desk offers neither and the routes answer 503.
+   */
+  quoteAgent?: DeskQuoteDraftDeps;
+  /** For tests: the landlord agreement in force, in place of the one in `@handy-os/contracts`. */
+  landlordAgreement?: { version: number; approvedOn: string | null };
   /** What a refund Ben resolves goes back through. Absent, resolving one as refunded answers 503. */
   payments?: PaymentProvider;
   /**
@@ -303,10 +351,12 @@ export interface AppOptions {
    */
   evalScoreboards?: ScoreboardSource | null;
   /**
-   * Staging's allowlist: a handyman Ben adds may be given only these test addresses. Absent (outside
-   * staging), any.
+   * Staging's allowlist: a handyman Ben adds, or a person he starts a quote for, may be given only
+   * these test addresses. Absent (outside staging), any.
    */
   stagingAllowlist?: StagingAllowlist;
+  /** Places the postcode Ben types for a new quote; absent, at the centre of its district. */
+  locatePostcode?: (postcode: string) => EnquiryLocation | null;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -321,8 +371,8 @@ interface Ask {
 
 type Env = { Variables: { principal: Principal } };
 
-const refuse = (status: 400 | 403 | 404 | 409 | 422 | 500 | 502 | 503, error: string) =>
-  Response.json({ error }, { status });
+const refuse = (status: 400 | 403 | 404 | 409 | 422 | 500 | 502 | 503, error: string, reason?: string) =>
+  Response.json({ error, ...(reason ? { reason } : {}) }, { status });
 
 const PLACE_STATUS: Record<PlaceCallRefusal, 403 | 404 | 409 | 422 | 502 | 503> = {
   forbidden: 403,
@@ -358,6 +408,7 @@ function refusalOf(error: unknown): Response | null {
     return refuse(400, 'rejected');
   if (error instanceof ReceiptNotUploadedError) return refuse(409, 'not_uploaded');
   if (error instanceof ManualQuoteConflictError) return refuse(409, 'stale');
+  if (error instanceof DeskQuoteDraftError) return refuse(502, 'no_draft', error.message);
   if (error instanceof StaleQuoteVersionError || error instanceof StaleQuoteScopeError)
     return refuse(409, 'stale');
   if (error instanceof ReceiptCheckedError) return refuse(409, 'already_checked');
@@ -367,61 +418,12 @@ function refusalOf(error: unknown): Response | null {
   return null;
 }
 
-function editOf(body: unknown): {
-  versionId: string;
-  edit?: unknown;
-  sendToBen?: string[];
-  timeReasons?: Record<string, TimeChangeReason>;
-} {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RouteRefusal(400, 'rejected');
-  const record = { ...(body as Record<string, unknown>) };
-  const { versionId } = record;
-  delete record.versionId;
-  if (typeof versionId !== 'string' || !isUuid(versionId)) throw new RouteRefusal(400, 'rejected');
-  // The lines he sends to Ben are not a change to the quote's inputs: they are held apart from the edit.
-  const sent = HandymanQuoteDecisionRequest.shape.sendToBen.safeParse(record.sendToBen);
-  if (!sent.success) throw new RouteRefusal(400, 'rejected');
-  delete record.sendToBen;
-  // Why a time is far from the usual one is a note on the change, not a change to the inputs.
-  const why = HandymanQuoteDecisionRequest.shape.timeReasons.safeParse(record.timeReasons);
-  if (!why.success) throw new RouteRefusal(400, 'rejected');
-  delete record.timeReasons;
-  const timeReasons = why.data
-    ? Object.fromEntries(why.data.map((item) => [item.lineKey, item.reason]))
-    : undefined;
-  return {
-    versionId,
-    ...(Object.keys(record).length ? { edit: record } : {}),
-    ...(sent.data ? { sendToBen: [...new Set(sent.data)] } : {}),
-    ...(timeReasons ? { timeReasons } : {}),
-  };
-}
-
-async function sendLink(
-  db: Database,
-  principal: Principal,
-  delivery: AppOptions['delivery'],
-  now: Date,
-  link: { status: string; quoteId: string; versionId: string; jobId: string },
-): Promise<boolean> {
-  if (link.status !== 'approved' || !delivery) return false;
-  return deliverApprovedQuote(db, principal, {
-    providers: delivery.providers,
-    publicSiteOrigin: delivery.publicSiteOrigin,
-    now: delivery.now?.() ?? now,
-    quoteId: link.quoteId,
-    versionId: link.versionId,
-    jobId: link.jobId,
-    ...(delivery.compose ? { compose: delivery.compose } : {}),
-    pageStart: instantPageStart,
-  });
-}
-
 export function createApp(options: AppOptions): Hono<Env> {
   const {
     auth,
+    live,
+    liveHeartbeatMs = DESK_LIVE_ROUTE.heartbeatMs,
     exceptionSources = [],
-    draftQuotes = jobsWithDraftQuotes,
     calls,
     quotePage,
     providers,
@@ -433,6 +435,8 @@ export function createApp(options: AppOptions): Hono<Env> {
     privacyNotice,
     evalScoreboards = scoreboardSourceFrom(process.env),
     stagingAllowlist,
+    quoteAgent,
+    locatePostcode,
   } = options;
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -486,6 +490,16 @@ export function createApp(options: AppOptions): Hono<Env> {
   }
 
   if (isMemoryObjectStore(photos)) mountObjectRoutes(app, photos);
+
+  const landlordDeps: LandlordDeps = {
+    ...((delivery?.providers ?? providers) ? { providers: delivery?.providers ?? providers } : {}),
+    ...(delivery?.publicSiteOrigin ? { publicSiteOrigin: delivery.publicSiteOrigin } : {}),
+    ...(stagingAllowlist ? { stagingAllowlist } : {}),
+    ...(auth.now ? { now: auth.now } : {}),
+  };
+  // Apart from the routes too: the link's token is the credential.
+  mountLandlordForm(app, auth.db, landlordDeps);
+  mountVisitReport(app, auth.db, photos, () => auth.now?.() ?? new Date());
 
   // Apart from the routes too: the login claiming an invitation is nobody here until it has. The
   // provider's session says which login; the invitation link's token says which business and which
@@ -542,8 +556,8 @@ export function createApp(options: AppOptions): Hono<Env> {
   };
 
   serve('me', ({ scope, principal }) => me(scope, principal));
-  serve('handymanWork', ({ scope, principal, requestUrl }) =>
-    handymanWork(scope, principal.partyId, draftQuotes, photos, requestUrl),
+  serve('handymanWork', ({ scope, principal, requestUrl, now }) =>
+    handymanWork(scope, principal.partyId, photos, requestUrl, now),
   );
   serve('jobPay', ({ scope, principal, params }) =>
     isUuid(params.jobId) ? jobPay(scope, principal.partyId, params.jobId) : Promise.resolve(null),
@@ -616,6 +630,89 @@ export function createApp(options: AppOptions): Hono<Env> {
         throw error;
       }
     });
+  }
+  mountHomeVisits(app, auth.db, photos, landlordDeps, notices);
+  mountLandlordPage(app, auth.db, photos, landlordDeps);
+  mountLandlordPlan(app, auth.db, {
+    ...landlordDeps,
+    ...(options.landlordAgreement ? { agreement: options.landlordAgreement } : {}),
+    payments: payments ?? quotePage?.payments ?? null,
+    ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
+  });
+  serve('deskLandlords', ({ scope, now }) => deskLandlords(scope, now));
+  serve('deskLandlord', ({ scope, params, now }) =>
+    isUuid(params.landlordId) ? deskLandlord(scope, params.landlordId, now) : Promise.resolve(null),
+  );
+  {
+    // Ben's landlords: add one, their homes and tenants, move a tenant out, notes and the link.
+    type Params = Record<string, string>;
+    const db = auth.db;
+    const commands = {
+      deskAddLandlord: (principal: Principal, _params: Params, body: unknown) =>
+        newLandlord(db, deskWriter(principal), API_ROUTES.deskAddLandlord.body.parse(body), landlordDeps),
+      deskAddHome: (principal: Principal, params: Params, body: unknown) =>
+        newHome(
+          db,
+          deskWriter(principal),
+          params.landlordId!,
+          API_ROUTES.deskAddHome.body.parse(body),
+          landlordDeps,
+        ),
+      deskAddHomeList: (principal: Principal, params: Params, body: unknown) =>
+        newHomeList(
+          db,
+          deskWriter(principal),
+          params.landlordId!,
+          API_ROUTES.deskAddHomeList.body.parse(body),
+          landlordDeps,
+        ),
+      deskAddTenant: (principal: Principal, params: Params, body: unknown) =>
+        newTenant(
+          db,
+          deskWriter(principal),
+          params.landlordId!,
+          params.propertyId!,
+          API_ROUTES.deskAddTenant.body.parse(body),
+          landlordDeps,
+        ),
+      deskMoveOut: (principal: Principal, params: Params) =>
+        moveOut(db, principal, params.tenancyId!, landlordDeps),
+      deskLandlordNote: (principal: Principal, params: Params, body: unknown) =>
+        newNote(
+          db,
+          principal,
+          params.landlordId!,
+          API_ROUTES.deskLandlordNote.body.parse(body),
+          landlordDeps,
+        ),
+      deskLandlordLink: (principal: Principal, params: Params, body: unknown) =>
+        newLink(
+          db,
+          principal,
+          params.landlordId!,
+          API_ROUTES.deskLandlordLink.body.parse(body),
+          landlordDeps,
+        ),
+    } as const;
+    for (const key of Object.keys(commands) as (keyof typeof commands)[]) {
+      const route: ApiRoute = API_ROUTES[key];
+      app.post(route.path, async (c) => {
+        const principal = c.get('principal');
+        if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+        const params: Params = c.req.param();
+        if (!Object.values(params).every(isUuid)) return refuse(404, 'not_found');
+        const parsed = route.body?.safeParse(await c.req.json().catch(() => null));
+        if (parsed && !parsed.success) return refuse(400, 'invalid');
+        try {
+          return c.json(route.response.parse(await commands[key](principal, params, parsed?.data)));
+        } catch (error) {
+          if (error instanceof LandlordRefusedError) return refuse(422, error.refusal);
+          if (error instanceof LandlordNotFoundError) return refuse(404, 'not_found');
+          if (error instanceof NoLandlordFormAddressError) return refuse(409, 'no_app_address');
+          throw error;
+        }
+      });
+    }
   }
   {
     // Ben's handymen: add one, change his details, invite him, stop or restart his work.
@@ -902,11 +999,80 @@ export function createApp(options: AppOptions): Hono<Env> {
       withReceiptPhotos(scope, view, photos, requestUrl),
     ),
   );
+  app.post(API_ROUTES.deskStartQuote.path, async (c) => {
+    const route = API_ROUTES.deskStartQuote;
+    const principal = c.get('principal');
+    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const parsed = route.body.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return refuse(400, 'invalid');
+    const result = await withBusiness(auth.db, principal, (scope) =>
+      startDeskQuote(scope, {
+        request: parsed.data,
+        byPartyId: principal.partyId,
+        ...(locatePostcode ? { locate: locatePostcode } : {}),
+        ...(stagingAllowlist ? { allowedPhones: stagingAllowlist.phones } : {}),
+      }),
+    );
+    return c.json(route.response.parse(result));
+  });
   serve('deskManualQuote', async ({ scope, params }) =>
-    isUuid(params.jobId) ? manualQuoteStart(scope, params.jobId) : null,
+    isUuid(params.jobId) ? manualQuoteStart(scope, params.jobId, !!quoteAgent) : null,
   );
+  {
+    const route = API_ROUTES.deskRestartQuote;
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const jobId = c.req.param('jobId');
+      if (!isUuid(jobId)) return refuse(404, 'not_found');
+      if (!route.body.safeParse(await c.req.json().catch(() => null)).success) return refuse(400, 'invalid');
+      const now = auth.now?.() ?? new Date();
+      const found = await withBusiness(auth.db, principal, async (scope) => {
+        const [job] = await scope.tx
+          .select({ id: schema.jobs.id })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        if (!job) return false;
+        await enqueueJob(
+          scope,
+          { type: 'quote.restart', payload: { jobId }, dedupeKey: `quote.restart:${jobId}` },
+          now,
+        );
+        return true;
+      });
+      if (!found) return refuse(404, 'not_found');
+      return c.json(route.response.parse({ queued: true }));
+    });
+  }
+  for (const key of ['deskManualQuoteDraft', 'deskManualQuoteFill'] as const) {
+    const route = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const jobId = c.req.param('jobId');
+      if (!isUuid(jobId)) return refuse(404, 'not_found');
+      const body: unknown = await c.req.json().catch(() => null);
+      const words =
+        key === 'deskManualQuoteFill' ? API_ROUTES.deskManualQuoteFill.body.safeParse(body) : null;
+      if (!(words ?? route.body.safeParse(body)).success) return refuse(400, 'invalid');
+      if (!quoteAgent) return refuse(503, 'unavailable');
+      const asked = { jobId, byPartyId: principal.partyId };
+      const deps = { ...quoteAgent, now: () => auth.now?.() ?? new Date() };
+      try {
+        const draft = words?.success
+          ? await fillQuoteJobsForOperator(auth.db, principal, { ...asked, ...words.data }, deps)
+          : await draftQuoteForOperator(auth.db, principal, asked, deps);
+        return c.json(route.response.parse(draft));
+      } catch (error) {
+        const refused = refusalOf(error);
+        if (refused) return refused;
+        throw error;
+      }
+    });
+  }
   for (const key of ['deskManualQuotePreview', 'deskManualQuoteSend'] as const) {
     const route = API_ROUTES[key];
+    const sending = key === 'deskManualQuoteSend';
     app.post(route.path, async (c) => {
       const principal = c.get('principal');
       if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
@@ -914,26 +1080,52 @@ export function createApp(options: AppOptions): Hono<Env> {
       if (!isUuid(jobId)) return refuse(404, 'not_found');
       const parsed = route.body.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return refuse(400, 'invalid');
-      const edit = { lines: parsed.data.lines };
+      const { previewKey, save, ...request } = { previewKey: '', ...parsed.data } as typeof parsed.data & {
+        previewKey: string;
+        save?: boolean;
+      };
+      const now = auth.now?.() ?? new Date();
       try {
-        await requireReceiptObjects(auth.db, principal, jobId, edit, photos);
-        const input = {
-          jobId,
-          byPartyId: principal.partyId,
-          edit,
-          emergency: parsed.data.emergency === true,
-        };
-        const result =
-          key === 'deskManualQuotePreview'
-            ? await previewManualQuote(auth.db, principal, input)
-            : await startManualQuote(auth.db, principal, {
-                ...input,
-                previewKey: 'previewKey' in parsed.data ? String(parsed.data.previewKey) : '',
-              });
+        await requireReceiptObjects(auth.db, principal, jobId, { lines: request.jobs }, photos);
+        const visit = await manualQuoteVisit(
+          auth.db,
+          principal,
+          { jobId, minutes: request.jobs.reduce((sum, job) => sum + job.minutes, 0) },
+          { vroom: configuredVroom() },
+          now,
+        );
+        const input = { jobId, byPartyId: principal.partyId, request, visit };
+        if (!sending)
+          return c.json(route.response.parse(await previewManualQuote(auth.db, principal, input)));
+        const result = await sendManualQuote(auth.db, principal, {
+          ...input,
+          previewKey,
+          ...(save ? { save } : {}),
+          publicSiteOrigin: delivery?.publicSiteOrigin,
+          ...(delivery
+            ? {
+                delivery: {
+                  providers: delivery.providers,
+                  now: delivery.now?.() ?? now,
+                  ...(delivery.compose ? { compose: delivery.compose } : {}),
+                  pageStart: instantPageStart,
+                },
+              }
+            : {}),
+        });
+        // Handymen read a job's post, so it follows the work Ben has just quoted.
+        await withBusiness(auth.db, principal, (scope) =>
+          reviseJobPost(scope, {
+            jobId,
+            versionId: result.versionId,
+            by: partyActor(principal.partyId),
+            now,
+          }),
+        );
         return c.json(route.response.parse(result));
       } catch (error) {
         if (error instanceof QuoteEditRejectedError)
-          return c.json({ error: 'rejected', message: error.errors.join(' ') }, 400);
+          return c.json({ error: 'rejected', reason: error.errors.join(' ') }, 400);
         const refused = refusalOf(error);
         if (refused) return refused;
         throw error;
@@ -1008,6 +1200,13 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
   serve('deskJobs', ({ scope, principal }) => deskJobs(scope, principal));
+  app.get(DESK_LIVE_ROUTE.path, (c) => {
+    const principal = c.get('principal');
+    if (!DESK_LIVE_ROUTE.anyOf.some((capability) => can(principal, capability)))
+      return refuse(403, 'forbidden');
+    if (!live) return refuse(503, 'unavailable');
+    return liveStream(live, principal.businessId, liveHeartbeatMs);
+  });
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
@@ -1018,8 +1217,23 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskJobCustomer', ({ scope, params }) =>
     isUuid(params.jobId) ? deskJobCustomer(scope, params.jobId) : Promise.resolve(null),
   );
-  serve('deskHandymanStats', ({ scope, params, now }) =>
-    isUuid(params.partyId) ? handymanStats(scope, params.partyId, now) : Promise.resolve(null),
+  serve('deskTeamList', ({ scope, now }) => deskTeamList(scope, now));
+  serve('deskTeamRecord', ({ scope, params, now }) => deskTeamRecord(scope, params.partyId ?? '', now));
+  serve('deskTeamNow', ({ scope, params, now }) =>
+    deskTeamNow(scope, params.partyId ?? '', now, exceptionSources),
+  );
+  const after = (requestUrl: string) => new URL(requestUrl).searchParams.get('after');
+  serve('deskTeamJobs', ({ scope, params, requestUrl }) =>
+    deskTeamJobs(scope, params.partyId ?? '', after(requestUrl)),
+  );
+  serve('deskTeamPickups', ({ scope, params, requestUrl }) =>
+    deskTeamPickups(scope, params.partyId ?? '', after(requestUrl)),
+  );
+  serve('deskTeamFeedback', ({ scope, params, requestUrl }) =>
+    deskTeamFeedback(scope, params.partyId ?? '', after(requestUrl)),
+  );
+  serve('deskTeamPay', ({ scope, params, now, requestUrl }) =>
+    deskTeamPay(scope, params.partyId ?? '', now, after(requestUrl)),
   );
   serve('deskHandymen', ({ scope, now, requestUrl }) => deskHandymen(scope, now, { photos, requestUrl }));
   serve('handymanAvailability', ({ scope, principal, params, now }) =>
@@ -1040,7 +1254,7 @@ export function createApp(options: AppOptions): Hono<Env> {
         return c.json(route.response.parse(view));
       } catch (error) {
         if (error instanceof AvailabilityRefused)
-          return refuse(error.code === 'not_found' ? 404 : error.code === 'past_day' ? 422 : 400, error.code);
+          return refuse(error.code === 'not_found' ? 404 : error.code === 'invalid' ? 400 : 422, error.code);
         throw error;
       }
     });
@@ -1075,139 +1289,6 @@ export function createApp(options: AppOptions): Hono<Env> {
     return isUuid(jobId) ? quoteForHandyman(scope, principal.partyId, jobId) : null;
   });
 
-  /**
-   * The version and edit a quote decision or preview names, once the version is the one standing
-   * on his job and any receipt photo in it is uploaded. Refuses as the decision always has.
-   */
-  const standingEdit = async (principal: Principal, jobId: string, body: unknown) => {
-    const parsed = editOf(body);
-    const gate = await withBusiness(auth.db, principal, (scope) =>
-      standingForLead(scope, principal.partyId, jobId, parsed.versionId),
-    );
-    if (gate.state === 'missing') throw new RouteRefusal(404, 'not_found');
-    if (gate.state === 'stale')
-      throw new StaleQuoteVersionError(parsed.versionId, gate.status, 'the version that stands');
-    await requireReceiptObjects(auth.db, principal, jobId, parsed.edit, photos);
-    return {
-      versionId: parsed.versionId,
-      byPartyId: principal.partyId,
-      ...(parsed.edit ? { edit: parsed.edit } : {}),
-      ...(parsed.sendToBen ? { sentToOperator: parsed.sendToBen } : {}),
-      ...(parsed.timeReasons ? { timeReasons: parsed.timeReasons } : {}),
-    };
-  };
-
-  const quoteDecision = API_ROUTES.handymanQuoteDecision;
-  app.post(quoteDecision.path, async (c) => {
-    const principal = c.get('principal');
-    if (!quoteDecision.anyOf.some((capability) => can(principal, capability)))
-      return refuse(403, 'forbidden');
-    const { jobId } = c.req.param();
-    if (!isUuid(jobId)) return refuse(404, 'not_found');
-    const now = auth.now?.() ?? new Date();
-    try {
-      const edit = await standingEdit(principal, jobId, await c.req.json().catch(() => null));
-      const decision = await approveOrEditQuote(auth.db, principal, edit);
-      const sent = await sendLink(auth.db, principal, delivery, now, decision);
-      const payPence = await withBusiness(auth.db, principal, async (scope) => {
-        const version = await loadQuoteVersion(scope, decision.versionId);
-        if (!version) throw new QuoteVersionNotFoundError(decision.versionId);
-        const { settings } = await loadPricingSettings(scope);
-        return payOf(version, settings.handymanLabourSharePercent);
-      });
-      return c.json(quoteDecision.response.parse({ status: decision.status, payPence, sent }));
-    } catch (error) {
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
-  });
-
-  /** His pay for an edit before he decides it, priced as the decision prices it. Writes nothing. */
-  const quotePreview = API_ROUTES.handymanQuotePreview;
-  app.post(quotePreview.path, async (c) => {
-    const principal = c.get('principal');
-    if (!quotePreview.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { jobId } = c.req.param();
-    if (!isUuid(jobId)) return refuse(404, 'not_found');
-    try {
-      const edit = await standingEdit(principal, jobId, await c.req.json().catch(() => null));
-      const preview = await previewQuoteEdit(auth.db, principal, edit);
-      return c.json(
-        quotePreview.response.parse({
-          payPence: preview.payPence,
-          needsBen: preview.status === 'held',
-          welcomeGift: preview.welcomeGift,
-        }),
-      );
-    } catch (error) {
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
-  });
-
-  /** He sends the draft back with his note: the quote agent redrafts it, and the redraft comes back to him. */
-  const sendBack = API_ROUTES.handymanQuoteSendBack;
-  app.post(sendBack.path, async (c) => {
-    const principal = c.get('principal');
-    if (!sendBack.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { jobId } = c.req.param();
-    if (!isUuid(jobId)) return refuse(404, 'not_found');
-    const body = sendBack.body.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return refuse(400, 'rejected');
-    try {
-      const gate = await withBusiness(auth.db, principal, (scope) =>
-        standingForLead(scope, principal.partyId, jobId, body.data.versionId),
-      );
-      if (gate.state === 'missing') throw new RouteRefusal(404, 'not_found');
-      if (gate.state === 'stale')
-        throw new StaleQuoteVersionError(body.data.versionId, gate.status, 'the version that stands');
-      await sendQuoteBack(auth.db, principal, {
-        versionId: body.data.versionId,
-        byPartyId: principal.partyId,
-        reason: body.data.reason,
-        ...(body.data.lineKey ? { lineKey: body.data.lineKey } : {}),
-        note: body.data.note,
-      });
-      return c.json(sendBack.response.parse({ status: 'redrafting' }));
-    } catch (error) {
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
-  });
-
-  /** He must see the job before he quotes it: a card goes to Ben, who decides, and the draft waits. */
-  const visit = API_ROUTES.handymanQuoteVisit;
-  app.post(visit.path, async (c) => {
-    const principal = c.get('principal');
-    if (!visit.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { jobId } = c.req.param();
-    if (!isUuid(jobId)) return refuse(404, 'not_found');
-    const body = visit.body.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return refuse(400, 'rejected');
-    try {
-      const gate = await withBusiness(auth.db, principal, (scope) =>
-        standingForLead(scope, principal.partyId, jobId, body.data.versionId),
-      );
-      if (gate.state === 'missing') throw new RouteRefusal(404, 'not_found');
-      if (gate.state === 'stale')
-        throw new StaleQuoteVersionError(body.data.versionId, gate.status, 'the version that stands');
-      await flagVisitNeeded(auth.db, principal, {
-        versionId: body.data.versionId,
-        byPartyId: principal.partyId,
-        why: body.data.why,
-        ...(body.data.lineKey ? { lineKey: body.data.lineKey } : {}),
-      });
-      return c.json(visit.response.parse({ status: 'with_ben' }));
-    } catch (error) {
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
-  });
-
   const message = API_ROUTES.handymanMessage;
   app.post(message.path, async (c) => {
     const principal = c.get('principal');
@@ -1240,6 +1321,8 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskErasurePerson'
       | 'resolveException'
       | 'deskHeldPriceChange'
+      | 'deskFoundWorkPrice'
+      | 'deskCompletionAction'
       | 'reassignException'
       | 'openingBalances'
       | 'deskCallFacts'
@@ -1267,7 +1350,7 @@ export function createApp(options: AppOptions): Hono<Env> {
         const answer = await act({ principal, params: c.req.param(), now, body: parsed.data });
         return c.json(route.response.parse(answer));
       } catch (error) {
-        if (error instanceof DeskActionError) return refuse(error.status, error.code);
+        if (error instanceof DeskActionError) return refuse(error.status, error.code, error.reason);
         throw error;
       }
     });
@@ -1341,6 +1424,27 @@ export function createApp(options: AppOptions): Hono<Env> {
       params.exceptionId ?? '',
       API_ROUTES.deskHeldPriceChange.body.parse(body),
       now,
+    ),
+  );
+
+  servePost('deskFoundWorkPrice', ({ principal, params, body }) =>
+    priceFoundWorkCard(
+      auth.db,
+      principal,
+      params.exceptionId ?? '',
+      API_ROUTES.deskFoundWorkPrice.body.parse(body),
+      notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
+    ),
+  );
+
+  servePost('deskCompletionAction', ({ principal, params, body, now }) =>
+    actOnCompletionCard(
+      auth.db,
+      principal,
+      params.exceptionId ?? '',
+      API_ROUTES.deskCompletionAction.body.parse(body),
+      now,
+      { evidence: photos, payments: payments ?? null },
     ),
   );
 
@@ -1433,6 +1537,25 @@ export function createApp(options: AppOptions): Hono<Env> {
     if (outcome.outcome === 'refused')
       return refuse(outcome.reason === 'not_found' ? 404 : 409, outcome.reason);
     return c.json(erase.response.parse(outcome));
+  });
+
+  const ringResolve = API_ROUTES.deskRingResolve;
+  app.post(ringResolve.path, async (c) => {
+    const principal = c.get('principal');
+    if (!ringResolve.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { versionId } = c.req.param();
+    if (!isUuid(versionId)) return refuse(404, 'not_found');
+    const body = ringResolve.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    const result = await withBusiness(auth.db, principal, (scope) =>
+      closeRingItem(
+        scope,
+        { versionId, outcome: body.data.outcome, by: partyActor(principal.partyId) },
+        auth.now?.() ?? new Date(),
+      ),
+    );
+    if (result === 'not_found') return refuse(404, 'not_found');
+    return c.json(ringResolve.response.parse({ status: 'closed' }));
   });
 
   const leadCall = API_ROUTES.deskLeadCall;
@@ -1536,6 +1659,12 @@ export function createApp(options: AppOptions): Hono<Env> {
       ? (token) => `${quotePage.publicBaseUrl.replace(/\/+$/, '')}${quoteLinkPath(token)}`
       : null,
   };
+  mountDeskWriting(app, {
+    db: auth.db,
+    providers,
+    quoteLinkUrl: commands.quoteLinkUrl ?? null,
+    now: () => auth.now?.() ?? new Date(),
+  });
   // Ben moves a booked job: to another handyman on the same day, or to another day the customer picks.
   const move = API_ROUTES.deskMoveJob;
   app.post(move.path, async (c) => {
@@ -1568,6 +1697,9 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'jobRunningLate'
       | 'jobComplete'
       | 'jobExtraWork'
+      | 'jobExtraWorkReplies'
+      | 'jobExtraWorkSend'
+      | 'jobExtraWorkNotRight'
       | 'jobExtraWorkAccept'
       | 'jobExtraWorkDecline',
     run: (principal: Principal, jobId: string, request: Request) => Promise<unknown>,
@@ -1688,6 +1820,15 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
   command('jobComplete', (principal, jobId, request) => postComplete(commands, principal, jobId, request));
   command('jobExtraWork', (principal, jobId, request) => postExtraWork(commands, principal, jobId, request));
+  command('jobExtraWorkReplies', (principal, jobId, request) =>
+    postExtraReplies(commands, principal, jobId, request),
+  );
+  command('jobExtraWorkSend', (principal, jobId, request) =>
+    postExtraSend(commands, principal, jobId, request),
+  );
+  command('jobExtraWorkNotRight', (principal, jobId, request) =>
+    postExtraNotRight(commands, principal, jobId, request),
+  );
   command('jobExtraWorkAccept', (principal, jobId, request) =>
     postExtraAccept(commands, principal, jobId, request),
   );

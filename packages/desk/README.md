@@ -186,7 +186,9 @@ generic held message: `raiseConversationHolds` raises it as `quote_frozen` ("Quo
 waiting to book" on Ben's desk), urgency 80, above ordinary held messages (60) and money to reconcile
 (70 to 75) and below complaints and safety, one open card a job. It is the same recovery card
 underneath, so Ben reads, answers and closes it as any other, and it clears by itself when the item
-is released, which is when the quote opens again. Most such changes never reach him: the worker
+is released. The quote opens again once no change is held. A person's close of the card also releases
+every other change held on the job that never had a card of its own (`changesFrozenWith`), and the
+card lists them first; a complaint, an escalation or a proposal waiting for approval stays held. Most such changes never reach him: the worker
 re-prices them itself ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)).
 `hasPendingQuoteInput` takes the turns the desk is answering now (`answering`) so the desk can read
 where the link will stand once its reply has gone; a held turn still counts. A message no
@@ -206,8 +208,16 @@ be matched and goes to Ben; the worker's local postcode directory is configured 
 
 A volunteered `service_address` fact supplies line 1, optional line 2, town and postcode. No door
 is inferred from a postcode, and projection adds no pre-quote address or access question.
-`serviceAddressOf` is the shared full-address check for checkout, invoice issuance, balance
-presentation and setting off for a visit.
+A full postcode (`jobPostcodeOf`) is all that checkout and the deposit invoice need.
+`serviceAddressOf` is the shared full-address check for the final invoice and setting off for a visit.
+
+A job paid with only a postcode asks for the address on its booked page. The payment also queues one
+message with the booking link two hours later, held to contact hours (`booking.address_ask`), and a
+watch (`booking.address_check`) that puts a card on Ben's queue (`address_missing`) from 8am the day
+before the visit, or at once on Priority
+([`service-address.ts`](../orchestration/src/service-address.ts)). An address the page refuses for
+being outside the quoted area is `address_outside_quote`, also Ben's; the price is never changed
+there. Saving an address clears both cards.
 
 The shared API job read uses the current quote for projected titles, scope lines, materials
 (including unit costs) and pre-booking duration. Intake detail is matched by `lineId` to the
@@ -217,6 +227,21 @@ quote's `lineKey`, so renamed work retains its detail and removed work disappear
 
 Most of this package was lifted from `handyservices-app`. What came from where, what changed, and
 the classification pass are in [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).
+
+## A quote started from the desk
+
+Ben quotes someone who has not written in, or starts a new job for a past customer, through
+`startDeskQuote` (`src/quote-start.ts`), which requires `approvals.decide`. One number is one person:
+a number already held opens its holder, and where they have a job that can still be quoted the answer
+is those jobs, with nothing new made. Someone new is recorded by name, number and full postcode; a
+past customer keeps their last job's own home unless Ben types another postcode. A tenant's home is
+not carried over, and a team member is refused. The [service area](#business-service-area) is asked
+before anything is written, and staging records no new number outside its allowlist.
+
+The job opens as an untitled enquiry at that postcode and is named after Ben's lines when he prices
+it (`titleUntitledJob`). No conversation or case file is made and nothing is sent. The job is marked
+`startedAtDesk`, so until it has a case file the person's first message or call is read against it
+(`deskStartedJobsOf` in `@handy-os/comms`) and joins it instead of opening another.
 
 ## Thread takeover
 
@@ -374,8 +399,8 @@ replaces; otherwise it goes stale (`apps/api` `routes.test.ts`).
 ## The house rules
 
 `readHouseRules` and `setHouseRule` in `business-policy.ts` read and write the business's house rules
-(`HOUSE_RULE_SETTINGS` in `packages/contracts`: emoji, the call offer, its threshold and the call line
-on big quotes), each read over its default and each write held to the rule's shape, through the one
+(`HOUSE_RULE_SETTINGS` in `packages/contracts`: emoji, the call offer, its threshold, the call line
+on big quotes and the ring line, the quote total from which Ben rings a customer who hesitates; 0 is off), each read over its default and each write held to the rule's shape, through the one
 settings writer. The lead agent reads them every turn, and the quote message reads the call line and
 threshold when it is sent. The founder changes them on the settings page, previewing the rule the
 desk is told before and after. Proved by `business-policy.test.ts`.
@@ -418,7 +443,11 @@ original directives and their evidence rather than selecting from a newer pictur
 The customer's quote page reads its layout choices from that receipt through
 `quotePagePresentation`, which returns only `QuotePagePresentation`'s fields (no evidence ids), the
 nearest receipt along the versions the page's version was made from, and the standard values where
-none was kept ([store tests](src/database-store.test.ts)).
+none was kept ([store tests](src/database-store.test.ts)). A receipt a newer release kept with a
+field this one does not know is read without that field, so a rollback keeps each quote's set-out;
+one holding a value it does not know reads as none. On a tenant's repair that the home's landlord or
+property manager is to pay for, the Handy Guarantee's order and worried questions, and the order of
+the extras, are the ones for them whatever the receipt holds, since the receipt was set out from the tenant's case.
 Ben's context panel shows the evidence and an optional gaps-only call checklist. Its read revision
 includes lazy migration without persisting a read; saving accepts that revision and refuses it after
 a successful write. Initial callers may also send zero for a case with no persisted picture. Chat

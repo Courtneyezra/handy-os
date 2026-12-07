@@ -395,6 +395,7 @@ describe('the V1 journeys', () => {
         'ben-takes-thread-agent-muted',
         'customer-reaches-handyman-on-his-number',
         'stop-and-opt-out',
+        'tenant-repair-landlord-approves',
         'old-stop-new-enquiry',
         'pre-quote-correction-gets-a-reply',
         'scoping-follow-ups-get-replies',
@@ -411,9 +412,12 @@ describe('the V1 journeys', () => {
     expect(loaded.journeys.find((item) => item.id === 'customer-asks-about-a-sent-quote')?.kind).toBe(
       'capability',
     );
-    for (const item of loaded.journeys.filter(
-      (row) => !['ben-manual-quote-to-deposit', 'customer-asks-about-a-sent-quote'].includes(row.id),
-    ))
+    const targets = [
+      'ben-manual-quote-to-deposit',
+      'customer-asks-about-a-sent-quote',
+      'tenant-repair-landlord-approves',
+    ];
+    for (const item of loaded.journeys.filter((row) => !targets.includes(row.id)))
       expect(item.kind).toBe('regression');
   });
 });

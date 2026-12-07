@@ -9,10 +9,10 @@ the telemetry preload (`node --import ./dist/telemetry.js dist/worker.js`).
 
 TECHNICAL-DECISIONS.md decisions 2, 3 and 4, in `src/dbos/`:
 
-| Here                | What it is                                                                                                                                                                                |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `runtime.ts`        | `configureDbos`, `launchDbos`, `shutdownDbos`: the `dbos` schema in the existing Postgres through a pool of the worker's own, `applicationVersion` set explicitly, `enablePatching: true` |
-| `case-lifecycle.ts` | `case.lifecycle`: one workflow per case (`workflowID` per job, `reject` reuse policy), each stage move a step through the one stage writer                                                |
+| Here                | What it is                                                                                                                                                                                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime.ts`        | `configureDbos`, `launchDbos`, `shutdownDbos`: the `dbos` schema in the existing Postgres through a pool of the worker's own, `applicationVersion` set explicitly, `enablePatching: true`, an executor id per process; `handOverDbos` and DBOS's logger for a stopping worker |
+| `case-lifecycle.ts` | `case.lifecycle`: one workflow per case (`workflowID` per job, `reject` reuse policy), each stage move a step through the one stage writer                                                                                                                                    |
 
 Rules and their proofs (`src/dbos/case-lifecycle.test.ts`, on a private real PostgreSQL):
 
@@ -20,6 +20,14 @@ Rules and their proofs (`src/dbos/case-lifecycle.test.ts`, on a private real Pos
   step resumes at that step, and the move the first worker already made is not made again (WP0
   done-when).
 - A second start for the same case is refused.
+
+Each worker process runs DBOS under an executor id of its own. Its launch takes over every pending
+workflow another executor holds: a worker that crashed, or the one stopping during a deploy. A
+worker that stops leaves no workflow behind (`src/dbos/hand-over.test.ts`, with the new worker as a
+second process): once the runtime's pool has ended, `handOverDbos` queues each workflow it still
+holds, so each finishes in the worker running then. DBOS's shutdown notice naming them is therefore
+written as a warning on stdout; every other DBOS warning and error stays on stderr
+([stopping and redeploying](../../docs/deploy.md#stopping-and-redeploying)).
 
 The workflow version is the stable `DBOS_APPLICATION_VERSION` in `runtime.ts`, independent of the
 deploy SHA. Ordinary deploys keep that version and use `enablePatching` for compatible changes;
@@ -41,9 +49,11 @@ customer, the schedule of the case's state runs as one workflow per case and age
 (`lead.nudges:<businessId>:<caseFileId>:<fromTurnId>`, `reject` reuse policy; a second start for
 the same message returns the schedule already started). Each nudge waits in `DBOS.recv` with a
 deadline counted from the message, then from the nudge before, in plain minutes or, when the nudge
-is working hours only, in office hours (`workingHoursDelayMs`, the desk's `OFFICE_HOURS`; bank
-holidays are not known to it). A stop (`cancel`, with `reply`, `closed` or `held`) ends the
-schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` dependency inside a step.
+is working hours only, in sociable hours, 8 AM to 8 PM UK time every day (`workingHoursDelayMs`, the
+desk's `SOCIABLE_HOURS`), so a question asked on a Friday afternoon is reminded on Saturday. Such a
+nudge is sent only inside those hours. Past WhatsApp's 24 hours a nudge sends nothing and calls no
+model: none of the approved templates reminds a customer of a question truthfully. A stop
+(`cancel`, with `reply`, `closed` or `held`) ends the schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` dependency inside a step.
 Production registers it before launching DBOS, with `leadNudgeDue` in `src/lead-agent.ts`
 running the desk turn and checking that the customer is still waiting.
 
@@ -63,15 +73,18 @@ turns also participate in reply cancellation. Proved by
 Proved by `src/dbos/lead-nudges.test.ts`, on a private real PostgreSQL: the nudges run in order,
 each once; a reply stops the rest; a duplicate start runs once; a worker restart during a wait
 resumes it and sends the next nudge exactly once; a stop for an unknown schedule does nothing; and
-the working-hours count across a weekend and the October clock change.
+the sociable-hours count across a weekend and the October clock change.
 
 ## Follow-ups to a quote nobody has booked
 
-The founder, 30 Nov 2026: two follow-ups inside WhatsApp's 24 hours, then a day-3 reminder. They are
-`quote.follow_up` jobs on `queue.jobs`, queued by @handy-os/quoting when a quote link is recorded as
-sent, by any delivery. When the desk answers a question from a customer on the job, at once, once a
-person has answered it or once their approval sends the reply, they are queued again from that answer
-(`LeadDeskDeps.quoteAnswered`). Any other reply, such as to a thanks, queues nothing, so their message
+The founder, 30 Nov 2026: two follow-ups inside WhatsApp's 24 hours, then a day-3 reminder; the
+captain, 6 Dec 2026, asked for them on every channel and found some repetitive and annoying, so
+they go on every channel and never two on one day. They are `quote.follow_up` jobs on
+`queue.jobs`, queued by @handy-os/quoting when a quote link is recorded as sent, by any delivery. When
+the desk answers a question from a customer on the job, at once, once a person has answered it or once
+their approval sends the reply, they are queued again from that answer
+(`LeadDeskDeps.quoteAnswered`); so are they when Ben writes to the customer himself from the desk
+(`apps/api`'s desk writing). Any other reply, such as to a thanks, queues nothing, so their message
 stops them. A turn the desk runs again by itself after the model failed it is judged as the turn
 itself: its reply queues them again only when it answers a question the customer asked. The quoted
 stage has no nudge.
@@ -79,13 +92,17 @@ stage has no nudge.
 | Follow-up | When, in UK time                                                                                                     | Sender and form                                  |
 | --------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | First     | 2 hours after the quote or the answer, or 1 hour after their last step on the quote page if that is later            | `system.quote_followup`, fixed words             |
-| Second    | 9 AM the next day, at least 4 hours after the first; earlier when WhatsApp's window would shut first                 | `system.quote_followup`, fixed words             |
+| Second    | 9 AM the next day, never on the first's day; none when WhatsApp's window would shut before it                        | `system.quote_followup`, fixed words             |
 | Day 3     | 10 AM on the third calendar day, counting the day of the quote or answer as the first; skipped if it misses that day | `system.lead_followup`, `quote_reminder_day3_v1` |
 
 - The first two go between 8 AM and 8 PM on any day. On WhatsApp they go only while the window has at
-  least 30 minutes left, never as a template. A link or answer that went by email, at once or after
-  WhatsApp refused it, is followed up by email, with no day-3 reminder. Nothing goes by SMS, or on
-  WhatsApp to a number WhatsApp has refused.
+  least 30 minutes left, never as a template. A link or answer that went by text or email, at once or
+  after WhatsApp refused it, is followed up the same way, with no day-3 reminder. By text the words
+  leave off the pointing hand, an emoji that would split them over more texts, and the gate lets them
+  go only where the link could (`quoteFollowUpSms` in @handy-os/comms). Nothing goes on WhatsApp to a
+  number WhatsApp has refused.
+- A customer has at most one follow-up a UK day, across all their quotes: one that would be the
+  second that day is dropped, not moved.
 - The first one's words follow the quote page: never opened, opened, or stopped at Book or payment.
   The words are in `quoteFollowUpWords` (@handy-os/desk); they carry no figure, day or name.
 - Day 3 is a marketing template. It sends only once its approved ContentSid is configured in
@@ -147,18 +164,29 @@ journeys
 
 | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Where                                                                                | Proved by                                                                                                                                |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| A routine new lead raises Ben's call task when `call.first_enabled` is on; out of hours it is due the next working morning (ruling 266). Escalated leads already have Ben's card. Task context and deadlines belong to the [scheduling guide](../../packages/scheduling/README.md).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/desk-intake.ts`, `@handy-os/scheduling` `raiseCallTask`                         | `packages/scheduling/src/call-task.test.ts`, the V1 journey `call-first-lead-reaches-chat-scoping`                                       |
-| An inbound call is routed by its transcript before it is put on a job (PRD.md requirement 1). The decision is recorded with its confidence, content picks between open cases, and a call nothing places is held for Ben. A new enquiry opens a new case. Only the first reading moves the bridge.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `src/call-case-routing.ts`, `src/desk-intake.ts`                                     | `src/call-case-routing.test.ts`                                                                                                          |
+| A routine new lead raises Ben's call task when `call.first_enabled` is on; out of hours it is due the next working morning (ruling 266). Escalated leads already have Ben's card, and a landlord writing about a tenant's repair price still being chased, with no other place's postcode, raises no call task: Handy answers from that quote. Task context and deadlines belong to the [scheduling guide](../../packages/scheduling/README.md).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `src/desk-intake.ts`, `@handy-os/scheduling` `raiseCallTask`                         | `packages/scheduling/src/call-task.test.ts`, the V1 journey `call-first-lead-reaches-chat-scoping`                                       |
+| An inbound call is routed by its transcript before it is put on a job (PRD.md requirement 1). The decision is recorded with its confidence, content picks between open cases, and a call nothing places is held for Ben. A new enquiry opens a new case. Only the first reading moves the bridge. What was said on an answered call, escalated or not, is on its case's thread before the next message the desk answers there.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/call-case-routing.ts`, `src/desk-intake.ts`                                     | `src/call-case-routing.test.ts`                                                                                                          |
 | Post-call scoping is vetoed only by the handyman who holds that call's job. The brief's facts are stamped on the injected clock.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `src/post-call.ts`                                                                   | `src/call-case-routing.test.ts`, `src/v1-call-first-lead.test.ts`                                                                        |
 | The brief is seeded from the transcript and the follow-up sent within two minutes of `call.ended`: Ben's own words inside the customer's WhatsApp window, else the approved template.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `src/post-call.ts`                                                                   | the V1 journey `call-first-lead-reaches-chat-scoping` (`src/v1-call-first-lead.test.ts`, recorded Twilio and Deepgram, the door's clock) |
-| An answered inbound call that is not clear still gets the generic request that claims no agreement (rulings 158, 173), unless it is not a fit, the router read it as a complaint, a booked or finished job, a sale, handyman or recruitment work, or a person holds the thread. Only a clear call is handed to scoping. One with no transcript (recording off, or none `TRANSCRIPT_WAIT_MS`, 15 minutes, after it ended) gets the generic request with nothing read from the call, while its case is still being scoped, only one case could be the one they rang about and the caller has not written or rung since; a transcript that lands afterwards is read as any other and sends no second message. Once the generic request has reached the customer, or a person has followed the call up, Ben has no fit card: the desk carries on in the chat (the founder's instruction of 23 Nov 2026). He keeps `call_not_fit` for a call that is not a fit, and `call_fit_uncertain` only where the system has no next step of its own: nothing could be read from the call, the generic request does not suit it, or the request could not be sent. For a generic-request-eligible call without regulated work, evidenced name, postcode and work fill only missing brief facts, unconfirmed, so a customer reply can reuse them before Ben confirms; existing facts stand. | `src/post-call.ts`                                                                   | `src/post-call.test.ts`                                                                                                                  |
+| An answered inbound call that is not clear still gets the generic request that claims no agreement (rulings 158, 173), unless it is not a fit, the router read it as a complaint, a booked or finished job, a sale, handyman or recruitment work, or a person holds the thread. Only a clear call is handed to scoping. One with no transcript (recording off, or none `TRANSCRIPT_WAIT_MS`, 15 minutes, after it ended) gets the generic request with nothing read from the call, while its case is still being scoped, only one case could be the one they rang about and the caller has not written or rung since; a transcript that lands afterwards is read as any other and sends no second message. A call that is merely unclear, an answered call with nothing read from it, or one about a job still being scoped gets the generic request and no fit card; nor does Ben have one once the customer has written since, or a person holds or has followed up the thread. He keeps `call_not_fit` (a line in Activity) for a call that is not a fit, and `call_fit_uncertain` only where the generic request was due and could not be sent. For a generic-request-eligible call without regulated work, evidenced name, postcode and work fill only missing brief facts, unconfirmed, so a customer reply can reuse them before Ben confirms; existing facts stand. | `src/post-call.ts`                                                                   | `src/post-call.test.ts`                                                                                                                  |
 | A voicemail gets no second follow-up when this bridge already sent its missed-call message; send idempotency is per call, so a separate call can get its own follow-up. No follow-up goes to a customer who said stop. A UK mobile not on WhatsApp gets the follow-up's approved words by SMS.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/post-call.ts`, `packages/comms/src/gate.ts`                                     | `src/inbound-call-followup.test.ts`, `src/post-call.test.ts`                                                                             |
+| The follow-up asks for media only on strict criteria (`videoAskFits`; rulings 154 and 282): Ben asked for a video or photos on the call, or the job is still being scoped, nothing the customer sent shows it, they have not turned it down and no media ask has gone. Otherwise the AI writes the follow-up from the whole transcript and the case (`writePostCallFollowup`): inside the customer's WhatsApp window its own words, with no price, link or media ask; outside it the approved template for the kind of call (`post_call_quote_v1` for a quote, `post_call_general_v1` for any other), sent only once Meta has approved it and the business configured it. When the AI finds nothing to say, or the template is not configured, nothing is sent and nobody gets a card.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/post-call.ts`                                                                   | `src/post-call.test.ts`                                                                                                                  |
 | A completed inbound call Ben takes about a live handyman job raises one `call_on_handyman_job` card per bridge, even without recording; words appear only when available. Routing or Ben's selection can move it to the settled job or clear it when no live handyman job applies. Reconciliation preserves Ben's resolution for the same job. A call Ben took is never followed by the router's "Which job is this about?". Only a connected call counts as a person spoken to (ruling 259); ringing, failed and missed calls leave the chat call offer available.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/desk-intake.ts`, `src/call-case-routing.ts`, `packages/comms/src/call-facts.ts` | `src/inbound-call-followup.test.ts`                                                                                                      |
 
 The V1 door plays the [thread takeover contract](../../packages/desk/README.md#thread-takeover)
 through the `ben_take_thread` and `ben_release_thread` beats. The journey
 [ben-takes-thread-agent-muted-releases](../../packages/evals/v1/ben-takes-thread-agent-muted-releases.json)
 is played by `src/v1-journeys.test.ts` (WP9, PRD.md requirement 11).
+
+## Call summaries
+
+`call.summarise` asks the model layer for one or two sentences about a stored call, one small paid
+request per call, and keeps them beside the words on the call's turn (`turns.call_summary`), so
+retention and erasure remove both. The `turn.call_summarised` event records the model and its cost,
+never the words. A provider failure is retried and then lands on the dead-letter list; an answer
+that cannot be used is dropped. Either way the call and its transcript read as before. Calls stored
+without a summary get one only when someone on the desk opens the transcript. Proved by
+`src/call-summary.test.ts`.
 
 ## The quote agent lane (WP5)
 
@@ -169,12 +197,20 @@ is played by `src/v1-journeys.test.ts` (WP9, PRD.md requirement 11).
   business's `quoting.drafter` is `engine` (the quote agent is the default). Then, or when the agent's run fails, the
   engine drafts as before, except that a gate redraft must produce a replacement version: failure
   holds the turn for Ben and preserves the reopen.
-- **Where the tools are answered.** Each tool is answered in its own short transaction: Handy's
+- **Where the tools are answered.** In
+  [orchestration](../../packages/orchestration/README.md#a-draft-ben-asks-for), which Ben's own ask on
+  the desk shares. Each tool is answered in its own short transaction: Handy's
   price card (the `rate_card` tool), the price list, past approved quotes, the draft that stands, and `suggestSlots` with the
   routing sidecar (`HANDY_VROOM_URL`). The model is called outside every transaction, and
   `draftAgentQuote` writes the result.
-- **What a redraft is.** When the handyman answers a draft (`recordQuoteClarification`), the queue's
-  `quote.redraft` job redrafts it as a new version that carries a diff against the old one.
+- **What a redraft is.** The queue's `quote.redraft` job redrafts a draft a handyman once sent back,
+  as a new version that carries a diff against the old one.
+- **A restart.** The queue's `quote.restart` job (the desk's `POST /v1/desk/jobs/:jobId/restart-quote`)
+  starts again the quote draft of a customer an earlier fault left without a quote (`src/restart-quote.ts`).
+  It sends nothing. A draft that is ready is held for Ben's check (`quote_review`, reason `restarted`),
+  and his Send is the only way it goes. Where there is no draft to send, Ben's card holds the approved
+  `missed_enquiry_revival` message, which goes through the one gate only when he approves the card.
+  A job with a quote, an ended job, a customer who opted out and one with a restart card open are skipped.
 - **Questions back to the gate.** The lane returns the stored version's open questions and whether
   it awaits answers to the [lead turn](../../packages/agents/README.md#the-quote-agent-wp5).
   Both this lane and `draftScopedQuote` read these from the returned version, including on replay
@@ -205,6 +241,12 @@ Every desk turn runs under `withTraceAttributes({ businessId, eventId })` (`src/
 each span of a turn carries the business and the inbound event; a model call's span carries its
 token and cache counts (`@handy-os/agents` `models/traced.ts`). Export destinations and configuration
 are owned by [the telemetry guide](../../packages/telemetry/README.md#destinations).
+
+## Starting after the release's migration
+
+`startWorker` starts nothing that reads the database until the database has every migration the
+build carries (`src/migrated.ts`), and answers not ready meanwhile. Why, and what Railway does then,
+is in [A release](../../docs/deploy.md#a-release). Proved by `src/migrated.test.ts`.
 
 ## The prompt cache
 
@@ -262,18 +304,18 @@ A call-now gets one attempt (the founder, 19 Nov 2026). The desk answers the cus
 holding line that promises no instant call; their phone ringing once the office answers is the
 confirmation (its answering is its acceptance, with no whisper and no key). However the office's leg
 fails (it rings out, a handset's voicemail answers, the leg is refused or superseded, or the bridge
-errors), `callNowFailed` books the next free
-callback at least 15 minutes on through `bookCallback` and sends one message naming it, in the
-founder's approved words ("Sorry, we couldn't get to the phone just then. We've booked you in for a
-call at [time]. Reply here if another time suits better."). There is no retry. Outside the WhatsApp
-window it falls back to the approved `ben_missed_you_v2` template, which does not name the time. Why it failed is recorded on `CaseFile.callOffer` as a
-`call_now_failed` event and as a trace span. With no free slot the customer is asked when suits and
-Ben gets the `call_back_now` card. A conversation Ben has taken over gets nothing booked or sent.
-A missed booked callback is still rung once more after five minutes, then the customer is told he
-is on a job. Both follow-ups use the gate and record the delivered channel on the case. Delivery
-follows the [comms policy](../../packages/comms/README.md#the-call-first-flow-wp2), including the
-approval requirement outside the WhatsApp window. Proved by `src/call-first.test.ts` (the call-now
-fallback branches and emergency advice) and the bench journey `216-call-now-ben-leg`.
+errors), `callNowFailed` books nothing and tells the customer we could not get to the phone and that
+the job carries on in the chat (`CALL_UNCONNECTED_LINE`). There is no retry. Outside the WhatsApp
+window it falls back to the approved `ben_missed_you_v3` template, which invites a reply or photos and
+asks for no time to ring. Why it failed is recorded on `CaseFile.callOffer` as a `call_now_failed`
+event and as a trace span. Ben gets the `call_back_now` card only when nothing could be sent. A
+conversation Ben has taken over gets nothing sent.
+A missed callback booked before booking stopped is still rung once more after five minutes, then the
+customer is told the same, under the same card rule. Both follow-ups use the gate and record the
+delivered channel on the case. Delivery follows the
+[comms policy](../../packages/comms/README.md#the-call-first-flow-wp2), including the approval
+requirement outside the WhatsApp window. Proved by `src/call-first.test.ts` (the unconnected call
+branches and emergency advice) and the bench journey `216-call-now-ben-leg`.
 
 Inbound voicemail seeds evidenced customer facts and continues scoping without Ben's fit confirmation;
 `src/post-call.test.ts` proves this through the recording callbacks and worker queue.
@@ -294,7 +336,8 @@ desk writes to them. Proved by
 `src/call-case-routing.test.ts` and `packages/desk/src/call-cards.test.ts`.
 
 Ambiguous calls lose their provisional attribution until Ben explicitly selects a job. A returning
-customer's new missed-call enquiry raises one arrival-timed callback task. These WP2 paths are
+customer's new missed-call enquiry raises one arrival-timed callback task where
+`call.task_on_new_lead` is on. These WP2 paths are
 proved by `src/call-case-routing.test.ts`.
 
 For queued Flex regeneration and inherited-day revalidation, see the
@@ -318,13 +361,36 @@ cancellation-target and later-delivery regression is in [lead-agent tests](src/l
 
 Masked participant SMS stays on the case and runs only through its relay; desk intake and unread bursts exclude turns with a job and `masked.relay` work, so they create no SMS holding card or reply. Proved by `src/masked-intake.test.ts` (PRD 18).
 
+## Extra work found on site
+
+`src/found-work.ts` runs `extra.price`: it reads the handyman's video (shrunk first with ffmpeg when
+it is too large to send, its sound kept), keeps what was heard and seen, describes any photos, and runs
+the quote agent with the job's agreed lines. What the agent drafts, new lines, lines that replace
+agreed ones, lines to take off, or its high-impact questions the one time it may ask, goes to
+[orchestration](../../packages/orchestration/README.md#extra-work-and-a-handyman-running-late). A video
+that cannot be read leaves the find for Ben's clock. Gas work or asbestos ends the run as soon as it is
+read, with no price, and Ben is messaged from the job itself. The
+queue runs one job at a time, so while a price is still being written the job's own clock asks Ben
+at two minutes; the queued `extra.chase` covers a job that never ran. Proved by
+`src/found-work.test.ts` and, for the message to Ben, `src/waiting-notice.test.ts`. How long a price
+takes against the live model is not measured.
+
 ## A change to quoted work re-prices itself
 
 `src/quote-reprice.ts` is the host's side of the desk's re-price (`DeskDeps.reprice`): whether
 Handy's own price stands to re-price from, the Feed post's revision when the price changed, and the turn's one receipt on the decision log
 (`quote.reprice_unchanged`, `quote.reprice_updated` or `quote.reprice_repricing`), so a retried turn
-re-prices nothing twice. The intake no longer holds a change the desk will re-price
+re-prices nothing twice. A quote a handyman approved while handymen priced is re-priced the same
+way while he holds the job. The intake no longer holds a change the desk will re-price
 (`reviewHandoff`'s `deskReprices`): it holds one only when the customer's own words ask outright for
 a change, a handyman holds the job, or no price of Handy's own stands. Proved end to end by
 `tools/conversations/play.test.ts` (golden conversations 217 and 218, and the failed re-price that
 is held with the `quote_frozen` card).
+
+A change asked for on a call, before the quote is accepted, is settled the same way
+(`src/call-change.ts`): the desk asks once on WhatsApp whether to update the quote, and the yes
+re-prices it from the call's words. A tenant who rings about their repair is asked about the quote
+for their landlord, never one of their own. It is held with the `quote_frozen` card where it cannot be asked
+about: a price that is not Handy's own, a transcript the reader could not read, a customer who no longer wants the job, a WhatsApp window
+that is shut, a person holding the thread, or a newer message from the customer. Such a call gets no
+video request. Proved by `src/post-call.test.ts` and golden conversation 268.

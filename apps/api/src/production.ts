@@ -13,12 +13,17 @@ import {
 } from '@handy-os/comms';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
-import { openDatabase } from '@handy-os/db/production';
+import { listenToEvents, openDatabase } from '@handy-os/db/production';
+import { postcodeDirectory } from '@handy-os/desk';
+import { createGooglePlacesLookup } from '@handy-os/identity';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import { createStripePaymentProvider, documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
+import { configuredVroom } from '@handy-os/orchestration';
 import { createApp } from './app';
+import { createNoticeHub } from './live';
 import { createAuthFromEnv } from './auth';
 import { listenHttp } from './http';
+import type { LiveNotices } from './live';
 
 function storageConfig(
   config: ProductionConfig,
@@ -30,6 +35,10 @@ function storageConfig(
 export interface ProductionAppOptions {
   /** Replaces the process fetch. Tests pass one so a request never leaves the machine. */
   fetch?: typeof fetch;
+  /** Where the desk's live stream hears of changes; absent, the stream answers 503. */
+  live?: LiveNotices;
+  /** `HANDY_POSTCODE_LOCATIONS`, as the worker reads it (`postcodeDirectory`). */
+  postcodeLocations?: string;
 }
 
 export function createProductionApp(
@@ -102,8 +111,11 @@ export function createProductionApp(
   const onError = (error: unknown, route: string) => reportFailure({ route }, error);
   return createApp({
     auth,
+    ...(options.live ? { live: options.live } : {}),
     photos,
+    quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
     ...(allow ? { stagingAllowlist: allow } : {}),
+    locatePostcode: postcodeDirectory(options.postcodeLocations),
     ...(payments ? { payments } : {}),
     providers,
     notices: { providers },
@@ -124,6 +136,12 @@ export function createProductionApp(
     quotePage: {
       payments,
       documents,
+      addressLookup: config.googleMapsApiKey
+        ? createGooglePlacesLookup({
+            apiKey: config.googleMapsApiKey,
+            ...(fetchImpl ? { fetch: fetchImpl } : {}),
+          })
+        : null,
       paymentWebhookSecretFor: (businessId) => (ours(businessId) ? config.stripeWebhookSecret : null),
       publicBaseUrl: config.publicBaseUrl,
       webBaseUrl: config.webBaseUrl,
@@ -152,9 +170,24 @@ export function createProductionApp(
 export async function startApi(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const config = loadProductionConfig(env);
   const handle = openDatabase(config.databaseUrl);
-  const app = createProductionApp(config, handle.db);
+  const hub = createNoticeHub();
+  const listener = listenToEvents(
+    handle.pool,
+    (notice) => hub.publish(notice),
+    // Notices sent while the listener was down are lost: ending the streams makes each browser
+    // reconnect and read everything again.
+    () => hub.endAll(),
+  );
+  const app = createProductionApp(config, handle.db, {
+    live: hub,
+    ...(env.HANDY_POSTCODE_LOCATIONS ? { postcodeLocations: env.HANDY_POSTCODE_LOCATIONS } : {}),
+  });
   const server = listenHttp(app, config.port);
   const stop = () => {
+    listener.close();
+    // An open live stream would hold the close forever, so only those end; the browser reconnects to
+    // the next process. Requests in hand finish as before.
+    hub.endAll();
     server.close(() => {
       void handle
         .close()

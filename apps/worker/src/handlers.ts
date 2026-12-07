@@ -3,6 +3,7 @@
  * handler does not compile.
  */
 import {
+  alertApprover,
   deliveryUnknownDue,
   escalateCallRecordingInScope,
   escalateInboundReceiptInScope,
@@ -10,6 +11,7 @@ import {
   maskedUnclearBackstop,
   storeCallRecording,
   notifyCustomerOfHandyman,
+  checkMissedCall,
   notifyHandyman,
   sendPicksAlert,
   sendPicksCustomerNotice,
@@ -22,6 +24,7 @@ import {
   type Providers,
   type PushProvider,
 } from '@handy-os/comms';
+import type { ModelClient } from '@handy-os/agents';
 import { quotePagePath, systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
@@ -36,19 +39,31 @@ import {
   type PayoutProvider,
 } from '@handy-os/money';
 import {
+  chaseFoundWork,
   completionBackstop,
+  runAddressAsk,
+  runAddressCheck,
   runDayMove,
+  sendHomeVisitLateNotice,
   sendLateNotice,
   revalidateCustomerCompletion,
   raiseQuoteWaitAlert,
+  sendAvailabilityNotice,
   sendQuoteWaitUpdate,
   postJobToFeed,
   alertUnclaimed,
+  bookUnpickedFlexible,
   choosePicksAlerts,
   closeInstantCheckout,
   instantPageStart,
+  lapseGap,
   lapseOffer,
+  sendGapAsk,
   raiseIfNothingToBook,
+  bookWithinLandlordLimit,
+  sendLandlordBookedNotice,
+  sendLandlordFinishedNotice,
+  sendLandlordPlanNotice,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -57,11 +72,19 @@ import {
   sendBookingReminder,
   sendWeekConfirmed,
   sendWeekNudge,
+  sendHomeVisitCalledOff,
+  sendHomeVisitReport,
 } from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
+import { sendLandlordEmergencyNotice, sendLandlordReminder } from './landlord-reminder';
 import { sendQuoteFollowUp } from './quote-follow-up';
-import { raiseDeadRetryRecovery, releaseForDraftRetry, releaseForModelRetry } from '@handy-os/desk';
+import {
+  raiseDeadRetryRecovery,
+  raiseLateVisit,
+  releaseForDraftRetry,
+  releaseForModelRetry,
+} from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
   retryApprovedQuoteLink,
@@ -73,6 +96,9 @@ import {
   type ScrewfixApify,
 } from '@handy-os/quoting';
 import { confirmPreference } from './preference-confirmation';
+import { summariseCall } from './call-summary';
+import { priceFoundWorkJob, type FoundWorkDeps } from './found-work';
+import { escalateUnpricedFinding, priceVisitFinding } from './home-visit-findings';
 import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
@@ -80,6 +106,7 @@ import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
 import { materialsImportRun } from './materials-import';
+import { restartQuoteDraft } from './restart-quote';
 import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 import type { DeadHandlers, QueueHandlers, QueueWork } from './queue';
 
@@ -106,6 +133,10 @@ export interface HandlerDependencies {
   bridge?: BridgeDeps;
   /** The quote agent's model and routing (WP5). Absent, a redraft is retried until it is configured. */
   quoteAgent?: QuoteAgentLaneDeps;
+  /** The model that writes a stored call's short summary. Absent, calls read without one. */
+  callSummaries?: ModelClient;
+  /** The photo description route, for extra work a handyman photographed. */
+  describeMedia?: FoundWorkDeps['describe'];
   /**
    * Writes the quote message to the framework for the queued send (`quoteMessageComposer` in
    * @handy-os/agents), the same composer as every other delivery. Absent, the short fixed message goes.
@@ -136,6 +167,8 @@ export function queueHandlers({
   webBaseUrl,
   completionEvidence,
   quoteAgent,
+  describeMedia,
+  callSummaries,
   quoteMessage,
   leadNudges,
   scopedCase,
@@ -208,12 +241,57 @@ export function queueHandlers({
       if (!recordings) throw new Error('recording storage is not configured');
       await storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);
     },
+    'call.summarise': async (work, now) => {
+      if (callSummaries)
+        await summariseCall(db, { businessId: work.businessId }, work.payload.turnId, {
+          client: callSummaries,
+          now,
+        });
+    },
     'call.remind': (work, now) =>
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
     'call.ben_missed': (work, now) =>
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
+    'call.missed_check': (work, now) =>
+      checkMissedCall(db, { businessId: work.businessId }, work.payload.bridgeId, { now: () => now }),
     'call.alert': (work, now) =>
       sendCallAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'home_visit.report': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the visit report's transport is not configured");
+      return sendHomeVisitReport(
+        db,
+        { businessId: work.businessId },
+        { ...work.payload, attempt: work.attempt },
+        { providers: transport, now: () => now, ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}) },
+      );
+    },
+    'home_visit.called_off': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the visit notice's transport is not configured");
+      return sendHomeVisitCalledOff(db, { businessId: work.businessId }, work.payload, {
+        providers: transport,
+        now: () => now,
+      });
+    },
+    'home_visit.late_notice': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the running-late notice's transport is not configured");
+      const outcome = await sendHomeVisitLateNotice(db, { businessId: work.businessId }, work.payload, {
+        gate,
+        now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the running-late notice has not gone (${outcome})`);
+      return outcome;
+    },
+    'home_visit.finding': (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      return priceVisitFinding(db, { businessId: work.businessId }, work.payload, now, {
+        quoteAgent,
+        describe: describeMedia,
+      });
+    },
     'quote.send_link': async (work, now) => {
       const transport = providers ?? comms?.providers;
       if (!transport) throw new Error('the quote link has no channel providers');
@@ -238,6 +316,52 @@ export function queueHandlers({
       if (!gate) throw new Error("the quote's follow-up transport is not configured");
       return sendQuoteFollowUp(db, work, now, {
         gate,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'landlord.price_reminder': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord reminder's transport is not configured");
+      return sendLandlordReminder(db, work, now, {
+        gate,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'landlord.emergency_notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord's emergency notice has no transport configured");
+      return sendLandlordEmergencyNotice(db, work, now, { gate });
+    },
+    'landlord_plan.notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord plan's notice has no transport configured");
+      return sendLandlordPlanNotice(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'landlord_plan.auto_book': (work, now) =>
+      bookWithinLandlordLimit(
+        { db, context: { businessId: work.businessId }, provider: payments },
+        work.payload,
+        now,
+      ),
+    'landlord_plan.booked_notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord's booking notice has no transport configured");
+      return sendLandlordBookedNotice(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'landlord.finished_notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord's finished-work notice has no transport configured");
+      return sendLandlordFinishedNotice(db, { businessId: work.businessId }, work.payload.jobId, {
+        ...gate,
+        now: () => now,
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
       });
     },
@@ -308,6 +432,23 @@ export function queueHandlers({
         ...(claim ? { assertCurrent: (scope) => claim.assertCurrent(scope) } : {}),
       });
     },
+    'quote.tell_availability': async (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the availability notice's transport is not configured");
+      const claim = work.claim;
+      const result = await sendAvailabilityNotice(db, { businessId: work.businessId }, work.payload, {
+        ...comms,
+        providers: transport,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+        ...(claim ? { assertCurrent: (scope) => claim.assertCurrent(scope) } : {}),
+      });
+      // The sweep asks once for a version, so a job that finished without an address would never be told.
+      const noAddress = result.outcome === 'skipped' && result.reason === 'no_site';
+      if (noAddress || result.outcome === 'retry' || result.outcome === 'exhausted')
+        throw new Error(`the availability notice has not gone (${noAddress ? 'no_site' : result.outcome})`);
+      return result;
+    },
     'quote.wait_alert': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, async (scope) => {
         await work.claim?.assertCurrent(scope);
@@ -354,7 +495,32 @@ export function queueHandlers({
       if (!result.drafted) throw new Error(`the redraft failed: ${result.run.error ?? 'no draft'}`);
       return { versionId: result.drafted.versionId, created: result.drafted.created };
     },
+    'quote.restart': async (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      return restartQuoteDraft(db, { businessId: work.businessId }, work.payload, {
+        ...quoteAgent,
+        now: () => now,
+      });
+    },
     // Ben's notice, then the owner's, for a card that blocks a customer and is still open.
+    'extra.price': (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      const transport = providers ?? comms?.providers;
+      return priceFoundWorkJob(db, { businessId: work.businessId }, work.payload, now, {
+        quoteAgent,
+        describe: describeMedia,
+        ...(transport ? { gate: { providers: transport } } : {}),
+      });
+    },
+    'extra.chase': (work, now) => chaseFoundWork(db, { businessId: work.businessId }, work.payload, now),
+    'extra.alert': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the extra work alert's transport is not configured");
+      return alertApprover(db, { businessId: work.businessId }, work.payload, {
+        providers: transport,
+        now: () => now,
+      });
+    },
     'desk.waiting_notice': (work, now) => {
       const transport = providers ?? comms?.providers;
       if (!transport) throw new Error("the waiting notice's transport is not configured");
@@ -373,7 +539,7 @@ export function queueHandlers({
       return tellCustomerOfNewHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, comms);
     },
     'handyman.notify': async (work, now) => {
-      const { jobId, contractorPartyId, kind, subjectId } = work.payload;
+      const { jobId, contractorPartyId, kind, subjectId, about } = work.payload;
       return notifyHandyman(
         db,
         { businessId: work.businessId },
@@ -381,8 +547,8 @@ export function queueHandlers({
           jobId,
           contractorPartyId,
           kind,
+          ...(about ? { about } : {}),
           idempotencyKey: `handyman.${kind}:${subjectId}`,
-          ...(kind === 'quote_to_approve' ? { quoteVersionId: subjectId } : {}),
         },
         { providers: providers ?? null, now: () => now },
       );
@@ -414,6 +580,18 @@ export function queueHandlers({
         ...(webBaseUrl ? { webBaseUrl } : {}),
         now,
       }),
+    'booking.address_ask': async (work, now) => {
+      const outcome = await runAddressAsk(db, { businessId: work.businessId }, work.payload, {
+        gate: comms ?? (providers ? { providers } : null),
+        ...(webBaseUrl ? { webBaseUrl } : {}),
+        now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the message about the address has not gone (${outcome})`);
+      return outcome;
+    },
+    'booking.address_check': (work, now) =>
+      runAddressCheck(db, { businessId: work.businessId }, work.payload, now),
     'booking.late_notice': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the running-late notice's transport is not configured");
@@ -497,9 +675,23 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         alertUnclaimed(scope, work.payload.claimId, now),
       ),
+    'picks.flex_due': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        bookUnpickedFlexible(scope, work.payload.claimId, now),
+      ),
     'picks.offer_lapse': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         lapseOffer(scope, work.payload.offerId, now),
+      ),
+    'picks.gap_ask': (work, now) =>
+      sendGapAsk(db, { businessId: work.businessId }, work.payload.offerId, {
+        providers: providers ?? comms?.providers ?? null,
+        now: () => now,
+        ...(webBaseUrl ? { webBaseUrl } : {}),
+      }),
+    'picks.gap_lapse': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        lapseGap(scope, work.payload.offerId, now),
       ),
     // Who hears of a job on the Feed is chosen and recorded first, then each alert goes through the gate on its own.
     'picks.alert': async (work, now) => {
@@ -559,5 +751,12 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
       }),
     'case.model_retry': (work, scope, at) => deadRetry('case.model_retry', work, scope, at),
     'case.draft_retry': (work, scope, at) => deadRetry('case.draft_retry', work, scope, at),
+    'home_visit.finding': (work, scope, at) => escalateUnpricedFinding(scope, work.payload, at),
+    'home_visit.late_notice': async (work, scope, at) => {
+      const { visitId, day, fits } = work.payload;
+      const by = systemActor('running_late');
+      if (!fits) await raiseLateVisit(scope, { visitId, day, why: 'no_fit', by, at });
+      await raiseLateVisit(scope, { visitId, day, why: 'untold', by, at });
+    },
   };
 }

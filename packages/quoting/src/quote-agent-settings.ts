@@ -29,8 +29,6 @@
  *                        Handy's instant price. Off with 1000 when unset
  *   quoting.fixed_price_cover_percent  the fixed-price guarantee on an unsure scope, in whole percent
  *                        of Handy's price. 15 when unset
- *   quoting.review_line_pence  a price of this much or more is checked by a person before the customer
- *                        gets it (`reviewReasons` in @handy-os/domain). £500 when unset
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
  *   quoting.team         the people the price card shows (`team_photo` documents), in order, each a
@@ -51,6 +49,7 @@ import {
   SERVICE_OPTIONS,
   WorkGallery,
   type Actor,
+  QuoteCheckoutSettings,
 } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { DEFAULT_PRICING_SETTINGS, loadPricingSettings } from './settings';
@@ -220,9 +219,17 @@ export const DEFAULT_WELCOME_GIFT: WelcomeGiftConfig = {
   handymanPayBps: 10_000,
 };
 
+const DEFAULT_CHECKOUT: QuoteCheckoutSettings = {
+  readyToPay: true,
+  extrasOffered: 'one_then_after',
+  dayPreset: 'soonest_cheaper',
+  priorityRow: true,
+};
+
 /**
  * How the customer's quote page is set out (docs/handover/quote-express): which A/B tests are
- * running, and whether the wallet sheet offers the visit day. Nothing in it is a price.
+ * running, the ready-to-pay sheet, and whether the wallet sheet offers the visit day. Nothing in it
+ * is a price.
  *
  * `experiments` names each test of `QUOTE_PAGE_EXPERIMENTS` that is running: a running test splits
  * quote links evenly over its variants by a stable hash of the link; one that is not shows every
@@ -231,6 +238,7 @@ export const DEFAULT_WELCOME_GIFT: WelcomeGiftConfig = {
  */
 export const QuotePageConfigSchema = z.strictObject({
   walletVisitDays: z.boolean().default(false),
+  checkout: QuoteCheckoutSettings.default(DEFAULT_CHECKOUT),
   experiments: z
     .strictObject({
       page: z.boolean().default(false),
@@ -245,6 +253,7 @@ export type QuotePageConfig = z.infer<typeof QuotePageConfigSchema>;
 /** The baseline for every link, and no visit day in the wallet: what a business has until it sets its own. */
 export const DEFAULT_QUOTE_PAGE: QuotePageConfig = {
   walletVisitDays: false,
+  checkout: DEFAULT_CHECKOUT,
   experiments: { page: false, defaultDay: false, barTheme: false, giftCard: false },
 };
 
@@ -662,8 +671,6 @@ const QUOTING_SETTINGS = {
   'quoting.fast_track': FastTrackConfigSchema,
   // Handy AI always bookable (22 Nov 2026): the guarantee on an unsure scope, whole percent of Handy's price.
   'quoting.fixed_price_cover_percent': z.number().int().min(0).max(50),
-  // The founder's ruling 159: a price of this much or more is checked before it goes.
-  'quoting.review_line_pence': z.number().int().min(10_000).max(1_000_000),
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
@@ -758,10 +765,6 @@ export const loadPriceBandPercent = async (scope: BusinessScope): Promise<number
 export const DEFAULT_FIXED_PRICE_COVER_PERCENT = 15;
 export const loadFixedPriceCoverPercent = async (scope: BusinessScope): Promise<number> =>
   (await read(scope, 'quoting.fixed_price_cover_percent')) ?? DEFAULT_FIXED_PRICE_COVER_PERCENT;
-
-export const DEFAULT_REVIEW_LINE_PENCE = 50_000;
-export const loadReviewLinePence = async (scope: BusinessScope): Promise<number> =>
-  (await read(scope, 'quoting.review_line_pence')) ?? DEFAULT_REVIEW_LINE_PENCE;
 
 /** Fast-track as it stands: `DEFAULT_FAST_TRACK_CONFIG` (off) when unset or invalid. */
 export const loadFastTrackConfig = async (scope: BusinessScope): Promise<FastTrackConfig> =>

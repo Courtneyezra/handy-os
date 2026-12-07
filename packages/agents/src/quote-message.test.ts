@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { QUOTE_CALL_LINE } from '@handy-os/contracts';
+import { KNOWLEDGE_BASE_SEED, QUOTE_CALL_LINE, QUOTE_SPOKE_LINE } from '@handy-os/contracts';
 import { quoteFallbackWords, type QuoteMessageFacts } from '@handy-os/quoting';
 import { composeQuoteMessage, quoteMessageProblems, QUOTE_MESSAGE_SYSTEM } from './quote-message';
 import { FakeModelClient } from './models/clients';
 
 const link = 'https://quotes.example.invalid/q/a7f3k2m9';
-/** The page's first day is tomorrow: inside the week, so the page promises done within 7 days. */
+/** The page's first day is Thursday 8 October 2026. */
 const facts: QuoteMessageFacts = {
   firstName: 'Mira',
   job: 'kitchen tap',
   instant: true,
-  start: { day: '2026-10-08', withinWindow: true },
+  start: { day: '2026-10-08' },
   link,
   callLine: null,
   updated: false,
@@ -19,7 +19,7 @@ const facts: QuoteMessageFacts = {
 const good = [
   'Hi Mira 👋',
   'Your quote for the *kitchen tap* is ready.',
-  "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+  "It's a *fixed price* you can book now, earliest start Thu 8 Oct. No visit needed.",
   `👉 See your quote: ${link}`,
   'Handy Services',
 ].join('\n\n');
@@ -43,40 +43,61 @@ describe('the quote message framework (the founder, 26 Nov 2026)', () => {
     expect(quoteMessageProblems(good.replace('\n\nHandy Services', ''), facts).join()).toMatch(/sign off/);
   });
 
+  it('picks up from an earlier call with its own line, and refuses a call line beside it', () => {
+    const spoke = { ...facts, spoke: true };
+    const picked = good.replace('Hi Mira 👋', `Hi Mira 👋\n\n${QUOTE_SPOKE_LINE}`);
+    expect(quoteMessageProblems(picked, spoke)).toEqual([]);
+    expect(quoteMessageProblems(good, spoke).join()).toMatch(/good to speak/);
+    expect(quoteFallbackWords({ ...spoke, callLine: null })).toContain(`\n\n${QUOTE_SPOKE_LINE}\n\n`);
+  });
+
   it('needs the link exactly as given, and the greeting by first name', () => {
     expect(quoteMessageProblems(good.replace(link, `${link}x`), facts).join()).toMatch(/link/);
     expect(quoteMessageProblems(good.replace('Hi Mira', 'Hi there'), facts).join()).toMatch(/Mira/);
   });
 
   it('says the instant price only for an instant version, and the call line only where the house rule says so', () => {
-    expect(quoteMessageProblems(good, { ...facts, instant: false }).join()).toMatch(/no instant price/);
+    expect(
+      quoteMessageProblems(good.replace('*fixed price*', '*instant price*'), {
+        ...facts,
+        instant: false,
+      }).join(),
+    ).toMatch(/no instant price/);
     expect(quoteMessageProblems(good, { ...facts, callLine: QUOTE_CALL_LINE }).join()).toMatch(/call line/);
     const withCall = good.replace('\n\nHandy Services', `\n\n${QUOTE_CALL_LINE}\n\nHandy Services`);
     expect(quoteMessageProblems(withCall, { ...facts, callLine: QUOTE_CALL_LINE })).toEqual([]);
     expect(quoteMessageProblems(withCall, facts).join()).toMatch(/call/);
   });
 
-  // The message says what the quote page does (30 Nov 2026): done within 7 days only while the page's
-  // first day is inside the week; otherwise that day ("earliest start Mon 19 Oct"), or no dates online.
-  it('promises the seven days only where the page does, else its earliest start', () => {
-    const later = { ...facts, start: { day: '2026-10-19', withinWindow: false } };
-    expect(quoteMessageProblems(good, later).join()).toMatch(/earliest start is Mon 19 Oct/);
-    const dated = good.replace('done within 7 days', 'earliest start Mon 19 Oct');
-    expect(quoteMessageProblems(dated, later)).toEqual([]);
-    expect(quoteMessageProblems(good.replace(', done within 7 days', ''), later).join()).toMatch(
-      /the day exactly as "Mon 19 Oct"/,
+  // The message says what the quote page does, where she picks her day: its earliest start, or no
+  // dates online (30 Nov 2026). No quote-ready message says the job is done within 7 days.
+  it('refuses a promise of done within 7 days, even with a first day tomorrow', () => {
+    const within = good.replace('earliest start Thu 8 Oct', 'done within 7 days');
+    expect(quoteMessageProblems(within, facts)).toEqual([
+      'no figures or numbers: the prices are on the quote',
+      'say its earliest start, the day exactly as "Thu 8 Oct"',
+      'its quote page promises no week: its earliest start is Thu 8 Oct',
+    ]);
+    expect(quoteMessageProblems(good.replace('No visit needed.', 'Done within a week.'), facts)).toContain(
+      'its quote page promises no week: its earliest start is Thu 8 Oct',
     );
-    expect(quoteMessageProblems(dated.replace('Mon 19 Oct', 'Monday 19 October'), later).join()).toMatch(
-      /the day exactly as "Mon 19 Oct"/,
-    );
-    expect(quoteMessageProblems(dated, facts).join()).toMatch(/no figures/);
+  });
+
+  it("needs the page's earliest start, the day exactly as the page writes it", () => {
+    for (const text of [
+      good.replace(', earliest start Thu 8 Oct', ''),
+      good.replace('Thu 8 Oct', 'Thursday 8 October'),
+    ])
+      expect(quoteMessageProblems(text, facts)).toContain(
+        'say its earliest start, the day exactly as "Thu 8 Oct"',
+      );
   });
 
   it('says there are no dates online, never that it can be booked now, where the page has none', () => {
     const none = { ...facts, start: null };
     expect(quoteMessageProblems(good, none).join()).toMatch(/no dates online/);
     const noDates = good.replace(
-      "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
+      "It's a *fixed price* you can book now, earliest start Thu 8 Oct. No visit needed.",
       "It's a *fixed price*, no visit needed. There are no dates online yet, so message us and we'll find you one.",
     );
     expect(quoteMessageProblems(noDates, none)).toEqual([]);
@@ -93,6 +114,54 @@ describe('the quote message framework (the founder, 26 Nov 2026)', () => {
     const updated = good.replace('is ready', 'has been updated');
     expect(quoteMessageProblems(updated, { ...facts, updated: true })).toEqual([]);
     expect(quoteMessageProblems(updated, facts).join()).toMatch(/not an update/);
+  });
+});
+
+// Ruling 140's guarantee row: we put it right at no charge within 12 months. Asked about it on the
+// turn the quote goes, the desk's answer rides in the quote message, and its period with it.
+describe("approved words the desk's answer says", () => {
+  const guarantee = KNOWLEDGE_BASE_SEED.entries.find((entry) => entry.key === 'guarantee')!.words;
+  const asked: QuoteMessageFacts = { ...facts, answer: guarantee, approvedWords: [guarantee] };
+  const answering = (line: string) => good.replace('Hi Mira 👋', `Hi Mira 👋\n\n${line}`);
+  const keepGuarantee =
+    'say the approved words exactly as written: "If anything we did isn\'t right, we come back and put it right at no charge within 12 months."';
+
+  it('lets the approved guarantee go as written, its 12 months with it', () => {
+    expect(quoteMessageProblems(answering(guarantee), asked)).toEqual([]);
+  });
+
+  it('refuses the guarantee reworded or cut short', () => {
+    for (const line of [
+      "Yes, if anything we did isn't right, we come back and put it right at no charge, for a full year.",
+      "If anything we did isn't right, we come back and put it right at no charge, whenever it's needed after the job.",
+      "Yes, if anything we did isn't right, we come back and put it right at no charge.",
+    ])
+      expect(quoteMessageProblems(answering(line), asked)).toEqual([keepGuarantee]);
+  });
+
+  it('still refuses a figure or a price of its own, and 12 months the business has not approved', () => {
+    expect(quoteMessageProblems(answering(guarantee).replace('is ready.', 'is ready, £95.'), asked)).toEqual([
+      'no price, deposit or money of any kind: the prices are on the quote',
+      'no figures or numbers: the prices are on the quote',
+    ]);
+    expect(quoteMessageProblems(answering(guarantee), { ...asked, approvedWords: [] })).toEqual([
+      'no figures or numbers: the prices are on the quote',
+    ]);
+  });
+
+  it('hands the model the approved words, and sends them as written', async () => {
+    const users: string[] = [];
+    const client = new FakeModelClient({
+      composer: (call) => {
+        users.push(call.user);
+        return { message: answering(guarantee) };
+      },
+    });
+    const out = await composeQuoteMessage(client, asked);
+    expect(JSON.parse(users[0]!).approvedWords).toEqual([
+      "If anything we did isn't right, we come back and put it right at no charge within 12 months.",
+    ]);
+    expect(out).toMatchObject({ text: answering(guarantee), composed: true, attempts: 1 });
   });
 });
 
@@ -132,10 +201,8 @@ describe('composeQuoteMessage', () => {
       await composeQuoteMessage(client, f);
       return when;
     };
-    expect(await handed(facts)).toBe('done within 7 days');
-    expect(await handed({ ...facts, start: { day: '2026-10-19', withinWindow: false } })).toBe(
-      'earliest start Mon 19 Oct',
-    );
+    expect(await handed(facts)).toBe('earliest start Thu 8 Oct');
+    expect(await handed({ ...facts, start: { day: '2026-10-19' } })).toBe('earliest start Mon 19 Oct');
     expect(await handed({ ...facts, start: null })).toBe('no dates online yet');
     expect(await handed({ ...facts, instant: false })).toBeNull();
   });

@@ -2033,6 +2033,60 @@
   background: var(--amber-400);
   border-color: var(--amber-400);
 }
+/* A day with its evening on says the hours on the card, under its date. */
+.hs-cal :is(button, a):has(.hs-cal-eve) {
+  align-content: center;
+  gap: 4px;
+}
+.hs-cal-eve {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--slate-900);
+  border: 1px solid var(--slate-300);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* On his own screen the days are a little shorter, so the evenings and the way out fit under them. */
+.hs-days-self .hs-cal :is(button, a) {
+  min-height: 68px;
+}
+/* The usual weekdays' evenings: seven switches under the calendar, green when on. */
+.hs-evenings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hs-evenings > p:first-child {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+}
+.hs-evening-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.hs-evening-days button {
+  min-height: 44px;
+  padding: 0;
+  border: 2px solid var(--slate-700);
+  border-radius: 12px;
+  background: var(--slate-800);
+  color: var(--slate-300);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hs-evening-days button[aria-pressed='true'] {
+  border-color: var(--good);
+  background: var(--good);
+  color: var(--white);
+}
+.hs-evening-days button:disabled {
+  cursor: default;
+}
 .hs-daylist a {
   flex: 1;
   display: flex;
@@ -2380,6 +2434,51 @@
 }
 .hs-diary-bar .free {
   background: var(--slate-500);
+}
+/* The evening is paler than the daytime and parted from it, so which days have it on reads at a glance. */
+.hs-diary-bar .evening {
+  background: var(--slate-200);
+  box-shadow: inset 1px 0 0 var(--slate-900);
+}
+/* What a tap on a day changes: its daytime, or its evening. */
+.hs-diary-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--slate-900);
+}
+.hs-diary-mode button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--slate-300);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hs-diary-mode button[aria-pressed='true'] {
+  background: var(--slate-700);
+  color: var(--white);
+}
+.hs-diary-mode i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--slate-200);
+}
+.hs-diary-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--slate-300);
 }
 .hs-diary-bar .job {
   background: var(--amber-400);

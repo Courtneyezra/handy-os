@@ -6,8 +6,8 @@
  * "We'll come back to you" in place of the quote (three bench conversations running, 3 to 5 Nov).
  *
  * The coordinates are the approximate middle of each postcode district, public geography with no
- * address in it. A postcode outside these districts is still unplaced and goes to Ben, as
- * production does with a postcode missing from `HANDY_POSTCODE_LOCATIONS`.
+ * address in it. A postcode outside these districts is still unplaced, so no handyman fits it, as
+ * with a postcode missing from production's `HANDY_POSTCODE_LOCATIONS`.
  */
 import { fullPostcodeIn, type EnquiryLocation } from '@handy-os/desk';
 

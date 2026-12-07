@@ -403,6 +403,80 @@ describe('every job the thread named is a line of the quote', () => {
     expect(drafts[0]!.added).toBeUndefined();
   });
 
+  // The founder, 4 Dec 2026: Ben's price stays on the jobs a customer's change leaves alone.
+  it('keeps a job Ben added that the thread never mentions, and drops the one she took off', async () => {
+    // The thread's own job list names the floorboard too, in other words: still one line.
+    const file = fixture(
+      'kitchen tap leaking, the side gate latch snapped and a floorboard is loose, NG9 2AB',
+      'replace leaking kitchen mixer tap; fix side gate latch; loose floorboard',
+    );
+    const turn = later(file, 'Leave the gate latch please');
+    const { lane: quoting, drafts } = lane();
+    // The reading lists what the thread says: the floorboard is only on her quote.
+    const client = new FakeModelClient({
+      specialist: () => ({ ...tapOnly, missing: ['withdrawn: Repair side gate latch'] }),
+    });
+    await quote(file, turn, file.parties[0]!, routeOf(), client, {
+      lane: quoting,
+      jobId: 'job-1',
+      gatePassed: true,
+      reprice: {
+        sourceVersionId: 'version-0',
+        standing: ['Replace kitchen mixer tap', 'Repair side gate latch', 'Fix a loose floorboard'],
+      },
+    });
+    expect(drafts[0]!.lines.map((l) => l.title)).toEqual([
+      'Replace kitchen mixer tap',
+      'Fix a loose floorboard',
+    ]);
+    expect(intakes(client)[0]!.user).toContain('Fix a loose floorboard');
+    expect(intakes(client)[1]!.user).toContain('none of your lines covers: "Fix a loose floorboard"');
+    expect(drafts[0]!.reprice).toEqual({
+      sourceVersionId: 'version-0',
+      withdrawn: ['Repair side gate latch'],
+    });
+  });
+
+  // HAO-536: a job she added of the same kind as a quoted one is owed a line of its own on a re-price.
+  describe('work she added after the quote', () => {
+    const outsideTap = 'fit an outside tap in the garden';
+    const reprice = (extra: { standing: string[] }) => ({
+      sourceVersionId: 'version-0',
+      added: [outsideTap],
+      ...extra,
+    });
+    const file = () =>
+      fixture('kitchen tap leaking, NG9 2AB', `replace leaking kitchen mixer tap; ${outsideTap}`);
+    const run = async (client: FakeModelClient) => {
+      const f = file();
+      const turn = later(f, 'Could you also fit an outside tap in the garden?');
+      const { lane: quoting, drafts } = lane();
+      await quote(f, turn, f.parties[0]!, routeOf(), client, {
+        lane: quoting,
+        jobId: 'job-1',
+        gatePassed: true,
+        reprice: reprice({ standing: ['Replace kitchen mixer tap'] }),
+      });
+      return drafts;
+    };
+
+    it('asks again when the only line is the kept tap line that shares a word with it', async () => {
+      const client = new FakeModelClient({ specialist: () => tapOnly });
+      await run(client);
+      expect(intakes(client)).toHaveLength(2);
+      expect(intakes(client)[1]!.user).toContain(`none of your lines covers: "${outsideTap}"`);
+    });
+
+    it('is not covered by a note that a tap she took off was withdrawn', async () => {
+      const client = new FakeModelClient({
+        specialist: () => ({ lines: [gateLine], missing: ['withdrawn: kitchen mixer tap'] }),
+      });
+      await run(client);
+      expect(intakes(client)).toHaveLength(2);
+      expect(intakes(client)[1]!.user).toContain(`none of your lines covers: "${outsideTap}"`);
+    });
+  });
+
   it.each(['fallback', 'first_line', 'retry_line', 'retained_line'])(
     'flags a possibly excluded socket for the handyman: %s',
     async (scenario) => {
