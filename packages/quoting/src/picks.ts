@@ -117,8 +117,8 @@ export interface InstantPrice {
   /** Sell Handy's price now, as the first available handyman. Otherwise the guide range only. */
   instant: boolean;
   /**
-   * Sold at once on a scope the quote agent was unsure of, with no override from Ben: at the top of the
-   * guide range, and the job's photos are checked before a handyman goes.
+   * Sold at once on a scope the quote agent was unsure of, with no override from Ben: at the same price as
+   * a sure scope, and the job's photos are checked before a handyman goes.
    */
   checkFirst: boolean;
   reason: InstantPriceReason;
