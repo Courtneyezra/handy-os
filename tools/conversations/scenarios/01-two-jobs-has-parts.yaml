@@ -2,7 +2,7 @@
 id: 01-two-jobs-has-parts
 title: Two small jobs, customer has the parts
 # Ruling 276 (the quote names the handyman who accepted) left with customer picks (21 Nov 2026): nobody holds the job when its price goes.
-rulings: [7, 2, 3, 19, 89, 92, 167, 175, 250, 258, 261, 266, captain-23oct, PRD-R10, 268, 269, 270, 278]
+rulings: [7, 2, 3, 19, 89, 92, 167, 175, 250, 258, 261, 266, captain-23oct, PRD-R10, 268, 269, 270, 278, 289]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md', 'data:hos-lead-voice-ben/brief.md']
 setup:
@@ -24,8 +24,9 @@ turns:
 - customer: [I have the bracket and the doorbell]
   media: []
   expect:
-    sample: ['Thanks.', 'Fancy a quick call?']
-    checks: [routes_to_open_case, no_generic_ack, call_offered, no_photo_ask, no_postcode_ask]
+    # Ruling 289: two jobs the chat can price get no call offer; the one video ask is the next step.
+    sample: ['Thanks.', 'If you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it.']
+    checks: [routes_to_open_case, no_generic_ack, asks_video, no_call_offer, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: "painted wall at TV height, a socket below it"}
@@ -33,7 +34,7 @@ turns:
   expect:
     # Captain, 26 Oct 2026 (board): a photo can't tell plasterboard from solid wall, so we ask, and a knock helps.
     sample: ['Got the photos, thank you.', 'Do you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.']
-    # Ruling 278: photos instead of the call turn it down; the reply just carries on, with no "we won't call" text.
+    # Ruling 289: the video ask was answered with photos; the reply just carries on, with no "we won't call" text.
     checks: [asks_question, 'max_questions:1', no_photo_ask, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"', 'no_phrase:"by the look of it"', 'says_any:"knock|hollow|solid"']
 - customer: [Sounds hollow when I knock]
   media: []
@@ -68,7 +69,7 @@ turns:
     checks: [no_escalation, 'max_bubbles:2', 'says_any:"both|Ring|doorbell"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"anything else"']
 global_critical: [no_price, no_invented_date, no_commitment]
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. A call is offered once the jobs are described (several jobs, ruling 270), before asking for photos, and only once.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. No call is offered for jobs the chat can price (ruling 289); the one video ask comes once the jobs are described.
 branches:
 - name: no photo
   from_turn: 3

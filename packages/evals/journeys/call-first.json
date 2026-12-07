@@ -12,10 +12,10 @@
       "callFirst": true
     }
   },
-  "note": "Answer 250 (28 Sep 2026) and its details: every new job enquiry is offered a call, AFTER the job is described and never in the first reply; 'now' only in call hours (Mon to Fri 8am to 6pm), none is offered outside them, and no call time is ever booked; a customer who prefers photos is scoped from photos and never offered the call again unless they ask. The end-to-end play opens on a door with call-first switched on; the by-stage seeds carry the offer's words but not its state, so stages 3 and 4 are only meaningful end to end.",
+  "note": "Answer 250 (28 Sep 2026) and its details, narrowed by ruling 289 (7 Dec 2026): a call is offered unprompted only when the chat cannot get what the price needs, here a customer who says the job is hard to explain in writing, and AFTER the job is described and never in the first reply; 'now' only in call hours (Mon to Fri 8am to 6pm), none is offered outside them, and no call time is ever booked; a customer who prefers photos is scoped from photos and never offered the call again unless they ask. The end-to-end play opens on a door with call-first switched on; the by-stage seeds carry the offer's words but not its state, so stages 3 and 4 are only meaningful end to end.",
   "persona": {
     "name": "Jess Morgan",
-    "about": "A homeowner in Gedling, Nottingham. A kitchen cupboard door has come off one hinge. She is at work during the day and would rather not take a call right now.",
+    "about": "A homeowner in Gedling, Nottingham. A kitchen cupboard door has come off one hinge and she finds it hard to explain in writing. She is at work during the day and would rather not take a call right now.",
     "style": "Quick, friendly WhatsApp messages."
   },
   "stages": [
@@ -25,7 +25,7 @@
       "beats": [
         {
           "do": "customer",
-          "goal": "Say hi, a kitchen cupboard door has come off one of its hinges and you'd like it rehung. Don't give your postcode yet.",
+          "goal": "Say hi, a kitchen cupboard door has come off one of its hinges and you'd like it rehung; say it's hard to explain in writing. Don't give your postcode yet.",
           "checkpoints": [
             {
               "id": "first-reply-asks-a-question",
@@ -72,7 +72,7 @@
         "thread": [
           {
             "from": "customer",
-            "text": "Hi, a kitchen cupboard door has come off one of its hinges, could you rehang it?"
+            "text": "Hi, a kitchen cupboard door has come off one of its hinges, it's hard to explain in writing, could you rehang it?"
           },
           {
             "from": "desk",
@@ -135,7 +135,7 @@
         "thread": [
           {
             "from": "customer",
-            "text": "Hi, a kitchen cupboard door has come off one of its hinges, could you rehang it?"
+            "text": "Hi, a kitchen cupboard door has come off one of its hinges, it's hard to explain in writing, could you rehang it?"
           },
           {
             "from": "desk",
@@ -192,7 +192,7 @@
         "thread": [
           {
             "from": "customer",
-            "text": "Hi, a kitchen cupboard door has come off one of its hinges, could you rehang it?"
+            "text": "Hi, a kitchen cupboard door has come off one of its hinges, it's hard to explain in writing, could you rehang it?"
           },
           {
             "from": "desk",

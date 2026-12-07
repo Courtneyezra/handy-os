@@ -74,10 +74,7 @@ describe('the call offer house rule', () => {
     ).toMatch(due);
     const selective = renderCase(oneJob(), 'inbound', configFor('chat_scoping'));
     expect(selective).not.toMatch(due);
-    expect(selective).toMatch(/likely over about £300/);
-    expect(
-      renderCase(oneJob(rules({ callThresholdPence: 50_000 })), 'inbound', configFor('chat_scoping')),
-    ).toMatch(/likely over about £500/);
+    expect(selective).toMatch(/not due: the chat can still get the price/);
     expect(
       renderCase(oneJob(rules({ callOffer: 'on_request' })), 'inbound', configFor('chat_scoping')),
     ).toMatch(/only when they ask/);
@@ -110,7 +107,7 @@ describe('an address outside the service area (Q6a)', () => {
         thread: thread(
           ['customer', 'Can you fix my fence? DE1 2AB'],
           ['agent', 'What happened to it?'],
-          ['customer', 'A panel blew down'],
+          ['customer', "A panel blew down, it's hard to explain in writing"],
         ),
       }),
       {

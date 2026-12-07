@@ -1,7 +1,7 @@
 # 113-burst-of-messages (drafted as 13): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 113-burst-of-messages
 title: Several messages in a burst
-rulings: [2, 91, 187, 140, 167, PRD-R9, 268, 269, 270, 3, 265, 278]
+rulings: [289, 2, 91, 187, 140, 167, PRD-R9, 268, 269, 270, 3, 265, 278]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['v1:scoping-follow-ups-get-replies']
 setup:
@@ -23,14 +23,9 @@ turns:
 - customer: [Can you supply it, 6ft one]
   media: []
   expect:
-    sample: ["Yep, no problem.", Fancy a quick call?]
-    checks: [one_reply, call_offered, no_photo_ask, no_postcode_ask]
-- customer: ["No call thanks, just message"]
-  media: []
-  expect:
-    # Ruling 270: a no to the call goes on to photos, asked once (rulings 3, 265); ruling 278: no "we won't call" text.
-    sample: ["If you can send a quick video of the gap and the latch, talking us through it, that helps us price it."]
-    checks: [asks_video, no_call_offer, no_postcode_ask, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+    # Ruling 289: two jobs the chat can price get no call offer; the video ask is on this turn.
+    sample: ["Yep, no problem.", "If you can send a quick video of the gap and the latch, talking us through it, that helps us price it."]
+    checks: [one_reply, asks_video, no_call_offer, no_postcode_ask, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 - customer: [Here you go]
   media:
   - {kind: photo, describe: "a gap in a garden fence between two concrete posts, the old panel lying flat on the grass"}

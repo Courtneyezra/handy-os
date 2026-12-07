@@ -810,12 +810,14 @@ const callOffer: Editable<'call_offer'> = {
     return (await readHouseRules(scope)).quoteCallLine;
   },
   check: () => [],
-  changes: (before, after) =>
-    changed(
+  changes: (before, after) => [
+    ...changed(
       'The desk is told',
       callRuleWords({ callOffer: before.policy, callThresholdPence: before.thresholdPence }),
       callRuleWords({ callOffer: after.policy, callThresholdPence: after.thresholdPence }),
     ),
+    ...changed('Quotes offer a call from', pounds(before.thresholdPence), pounds(after.thresholdPence)),
+  ],
   async effects(scope, edit) {
     const rules = await readHouseRules(scope);
     return {

@@ -1,0 +1,33 @@
+# 271-fitting-jobs-no-call: a list of fitting jobs the chat can price (shelves, a mirror, curtain poles) was offered a call
+# on the second reply because it counted as several jobs. Ruling 289: no call; the next step is the one video ask.
+id: 271-fitting-jobs-no-call
+title: Three fitting jobs, the items supplied, no call offered, the video asked for
+rulings: [289, 3, 265, 268, 269, 270, 282]
+depends_on_settings: [calls.offer_policy]
+sources: ['data:HAO-665']
+setup:
+  clock: '2026-12-07T13:08:00+00:00'
+  customer: {name: Test Customer, phone: '+447700900271'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could you hang some shelves, a mirror and two curtain poles for me?']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can do all of that in one visit.', 'Do you have the shelves, mirror and poles, or would you like us to supply them?']
+    checks: [asks_question, single_case, no_call_offer, no_postcode_ask, no_quote_promise]
+- customer: ['I have everything']
+  media: []
+  expect:
+    # Ruling 289: the chat can price this, so the reply asks for the video and offers no call.
+    sample: ['Good, that makes it easier.', 'If you can send a quick video of the walls for the shelves, mirror and poles, talking us through it, that helps us price it.']
+    checks: [routes_to_open_case, asks_video, no_call_offer, no_postcode_ask, no_quote_promise]
+- customer: []
+  media:
+  - {kind: video, describe: "a living room wall with a space marked for two shelves, a mirror leaning on the floor, and a window with no curtain pole"}
+  expect:
+    sample: ['Thanks, that helps.', 'How many shelves is it, and how wide is the window?']
+    checks: [asks_question, max_questions:2, no_call_offer, no_photo_ask, no_postcode_ask]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, no_call_offer]
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: 'Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. A list of fitting jobs the chat can price is never offered a call (ruling 289): the reply asks the next thing the price needs, the video first.'

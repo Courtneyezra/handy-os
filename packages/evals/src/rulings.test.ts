@@ -3,7 +3,7 @@
  * details, and holds every answer a journey cites.
  *
  * Intent: AGENTS.md "Spec assets" and docs/rulings-provenance.md "Is the copy current?". The stated size
- * typed below is that of the newest answer on record, 288.
+ * typed below is that of the newest answer on record, 289.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -24,10 +24,10 @@ describe('docs/rulings.md', () => {
   const text = fs.readFileSync(RULINGS_FILE, 'utf8');
   const rulings = readRulings();
 
-  it('holds what it states: 288 answers, numbered 1 to 288, as at 30 Nov 2026', () => {
-    expect(rulings.stated).toEqual({ asAt: '30 Nov 2026', count: 288, highest: 288 });
+  it('holds what it states: 289 answers, numbered 1 to 289, as at 7 Dec 2026', () => {
+    expect(rulings.stated).toEqual({ asAt: '7 Dec 2026', count: 289, highest: 289 });
     expect(rulingsProblems(rulings)).toEqual([]);
-    expect(rulings.answers).toHaveLength(288);
+    expect(rulings.answers).toHaveLength(289);
   });
 
   it('is the copy on record: an edit changes the provenance table in the same change', () => {

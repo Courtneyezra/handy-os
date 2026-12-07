@@ -134,18 +134,18 @@ async function statements(
           label: 'When',
           value:
             rules.callOffer === 'selective'
-              ? 'Only where it helps'
+              ? 'Only when chat can’t get there'
               : rules.callOffer === 'every_new_job'
                 ? 'Every new job'
                 : 'Only when asked',
         },
-        { label: 'Big job from', value: pounds(rules.callThresholdPence) },
       ],
     },
     quote_call: {
       summary: rules.quoteCallLine
         ? `Quotes of ${pounds(rules.callThresholdPence)} or more offer a call`
         : 'Quotes offer no call',
+      facts: [{ label: 'Big job from', value: pounds(rules.callThresholdPence) }],
     },
     ring_line: {
       summary: rules.ringLinePence

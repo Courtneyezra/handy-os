@@ -65,3 +65,5 @@ _After turn 3 above._
 > (the same message)
 
 Checks: the leg is refused as superseded, and the customer is still told the chat carries on.
+
+Ruling 289 (7 Dec 2026): the desk offers a call unprompted only when the chat cannot get what the price needs, so this scenario's YAML now expects no call offer on a job the chat can price (or, for 03 and 216, a customer who says the job is hard to explain). The YAML is the oracle.

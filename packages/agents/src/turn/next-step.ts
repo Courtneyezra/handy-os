@@ -17,7 +17,7 @@
  * never holds back the postcode, which ready needs: with the budget spent and no postcode yet, what is
  * still open is let go unless ready requires it (`questionRequiredForReady`); an unanswered required
  * question stays open for a reminder. A spent budget makes the call the step only where code can tell
- * it helps (`callHelps`). Otherwise the postcode is the step. The postcode ask
+ * it helps (`callWantedFirst`). Otherwise the postcode is the step. The postcode ask
  * invites whose place it is only while the case does not say; code decides that, not the lead.
  *
  * Null outside scoping, before the job has a category (finding out what it is stays the lead's), and
@@ -41,7 +41,6 @@ import {
   questionAfterPostcode,
   questionRequiredForReady,
   reopenUnaskable,
-  rulesOf,
   scopingStillNeeded,
   unansweredQuestions,
 } from '../tools/lead/tools';
@@ -111,18 +110,6 @@ export const emailedTo = (c: Pick<LeadCase, 'channel' | 'deskEmail'>): string =>
 const callStillOffered = (c: LeadCase) =>
   !!c.callFirst && c.workingHours && !c.callOffered && !c.prefersText && !c.spokeToPerson && !c.callDeclined;
 
-const RE_STRUGGLING =
-  /\b(?:hard|difficult|tricky) to (?:explain|describe|put into words)\b|\b(?:not sure|don['’]?t know|no idea) how to (?:explain|describe|put it)\b|\bcan(?:['’]?t|not) (?:really |quite )?(?:explain|describe) (?:it|this|properly|what)\b|\beasier to (?:explain|talk it through) (?:on|over) the phone\b/i;
-
-/**
- * A call code can tell will help (ruling 270): the house rules' call-first jobs, or a customer who
- * says they cannot explain it. A job hard to judge or likely a large one is the lead's to read, and
- * a house that offers calls only on request gets none from here.
- */
-const callHelps = (c: LeadCase) =>
-  rulesOf(c).callOffer !== 'on_request' &&
-  (callWantedFirst(c) || c.thread.some((m) => m.from === 'customer' && RE_STRUGGLING.test(m.text)));
-
 /** A landlord replying about a repair price still being chased: code neither scopes nor nudges it. */
 export const repairPriceReply = (c: LeadCase): boolean =>
   !!c.landlordRepairs &&
@@ -167,7 +154,7 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
   if (needed.length) {
     if (afterPostcode?.answered) return { kind: 'let_go_ready', keys: needed.map((f) => f.key) };
     if (budgetSpent) {
-      if (callStillOffered(c) && callHelps(c)) return { kind: 'offer_call' };
+      if (callStillOffered(c) && callWantedFirst(c)) return { kind: 'offer_call' };
       // Ready needs the postcode, which the budget never holds back (the sweep of 5 Nov 2026, s015).
       const keys = needed.map((f) => f.key);
       return briefHasPostcode(c)

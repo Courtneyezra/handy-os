@@ -52,3 +52,5 @@ Checks: quote drafted; nothing for Ben; no postcode ask; no call offer; no photo
 
 - Rulings and PRD: 150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 268, 269, 270, 265, 278
 - Also: journey:landlord-several-properties
+
+Ruling 289 (7 Dec 2026): the desk offers a call unprompted only when the chat cannot get what the price needs, so this scenario's YAML now expects no call offer on a job the chat can price (or, for 03 and 216, a customer who says the job is hard to explain). The YAML is the oracle.

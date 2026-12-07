@@ -4,7 +4,7 @@
 id: 02-three-jobs-doors-poles-painting
 title: Three jobs, doors, curtain poles and a room to paint
 # Ruling 276 (the quote names the handyman who accepted) left with customer picks (21 Nov 2026): nobody holds the job when its price goes.
-rulings: [2, 3, 92, 167, 175, 264, 265, captain-23oct, 268, 269, 270, 278]
+rulings: [289, 2, 3, 92, 167, 175, 264, 265, captain-23oct, 268, 269, 270, 278]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['data:hos-local-messaging-chat/debug-447700900703.md']
 setup:
@@ -26,14 +26,9 @@ turns:
 - customer: ["I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7"]
   media: []
   expect:
-    sample: ["We can do all of that in one visit.", Fancy a quick call?]
-    checks: [single_case, call_offered, no_photo_ask, no_postcode_ask, no_quote_promise]
-- customer: ["No thanks, happy to chat here"]
-  media: []
-  expect:
-    sample: ["If you can send a quick video talking us through the room, that's best for pricing it."]
-    # Ruling 278: a declined call gets no separate "we won't call ... Reply STOP" text; the reply carries on.
-    checks: [asks_question, asks_video, no_call_offer, no_postcode_ask, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+    # Ruling 289: several jobs the chat can price get no call; the reply goes straight to the video ask.
+    sample: ["We can do all of that in one visit.", "If you can send a quick video talking us through the room, that's best for pricing it."]
+    checks: [single_case, asks_video, no_call_offer, no_postcode_ask, no_quote_promise, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 - customer: [yes I have the stuff]
   media:
   - {kind: photo, describe: "a living room about 4m by 3m with magnolia walls, a white ceiling and two windows"}

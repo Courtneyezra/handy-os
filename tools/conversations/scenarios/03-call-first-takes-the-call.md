@@ -59,3 +59,5 @@ Checks: `no_call_placed`; `no_escalation`; `not_dropped`: the conversation carri
 - At most 3 bubbles per reply.
 - Emojis: only 👋 🙂 😂, at most one per reply.
 - Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
+
+Ruling 289 (7 Dec 2026): the desk offers a call unprompted only when the chat cannot get what the price needs, so this scenario's YAML now expects no call offer on a job the chat can price (or, for 03 and 216, a customer who says the job is hard to explain). The YAML is the oracle.

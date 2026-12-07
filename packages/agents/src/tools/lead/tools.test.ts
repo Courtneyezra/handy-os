@@ -893,10 +893,10 @@ describe('the guards', () => {
       thread: thread(
         ['customer', 'My kitchen tap drips all the time. NG9 2AB'],
         ['agent', 'Is it a mixer tap?'],
-        ['customer', 'Yes, a mixer'],
+        ['customer', "Yes, a mixer, it's hard to explain in writing"],
       ),
     });
-    // Unasked, once the job is described: the call is offered.
+    // Unasked, once the chat cannot scope the job (ruling 289): the call is offered.
     expect(
       (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(described))).refused,
     ).toBeUndefined();
@@ -979,7 +979,7 @@ describe('the guards', () => {
       thread: thread(
         ['customer', 'My kitchen tap drips all the time and I need a picture hung. NG9 2AB'],
         ['agent', 'Is it a mixer tap?'],
-        ['customer', 'Yes, a mixer'],
+        ['customer', "Yes, a mixer, it's hard to explain in writing"],
       ),
       brief: {
         category: 'odd_jobs',
@@ -1029,14 +1029,24 @@ describe('the guards', () => {
           )
         ).refused,
       ).toBeUndefined();
-    // One small clear job gets no call (ruling 270): the photo ask goes once it is described.
+    // A job the chat can scope gets no call (ruling 289): the photo ask goes once it is described.
     expect(
       (
         await runLeadTool(
           'send_message',
           { text: photo, template: null },
           ALL,
-          toolContext(leadCase({ ...described, brief: { category: null, fields: {}, questions: [] } })),
+          toolContext(
+            leadCase({
+              ...described,
+              brief: { category: null, fields: {}, questions: [] },
+              thread: thread(
+                ['customer', 'My kitchen tap drips all the time. NG9 2AB'],
+                ['agent', 'Is it a mixer tap?'],
+                ['customer', 'Yes, a mixer'],
+              ),
+            }),
+          ),
         )
       ).refused,
     ).toBeUndefined();
