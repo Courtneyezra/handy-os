@@ -396,7 +396,6 @@ it('saving a raised price of an unopened quote sends nothing again, prices the l
           tier.discountPence +
           (tier.premiumPence ?? 0) +
           (tier.fastTrackPence ?? 0) +
-          (tier.fixedPriceCoverPence ?? 0) +
           (tier.routeBandPence ?? 0),
         `receipt: ${tier.tier} rows add up to its total`,
       )
