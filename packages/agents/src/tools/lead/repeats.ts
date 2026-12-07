@@ -6,7 +6,8 @@
  *
  * Pure: words in, a reason or null out.
  */
-import { DEFAULT_FIXED_LINES, sentencesOf } from '@handy-os/desk';
+import { DEFAULT_FIXED_LINES, sentencesOf, writtenWords } from '@handy-os/desk';
+import { QUOTE_MESSAGE_SIGN_OFF, quoteLinkLine } from '../../quote-message';
 import type { LeadMessage } from './types';
 
 /** What the customer is told when code moves the case to ready: the prompt's own line once it is ready. */
@@ -65,6 +66,18 @@ const wordsOf = (text: string): string[] =>
     .replace(/\bthank you\b/g, 'thanks')
     .match(/[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*/gu) ?? [];
 
+/**
+ * The message that took her quote to her, by the framework every one is written to (its link line and
+ * its sign-off): the record keeps it as the desk's, but it is the quote's own words, never a reply.
+ */
+function isQuoteMessage(text: string): boolean {
+  const lines = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines.at(-1) === QUOTE_MESSAGE_SIGN_OFF && lines.some((line) => line.startsWith(quoteLinkLine('')));
+}
+
 const bubblesIn = (text: string): string[] =>
   text
     .split(/\n\s*\n/)
@@ -111,14 +124,26 @@ export function repeatedPhrasing(
     .filter(Boolean);
   const isFixed = (bubble: string) => set.some((line) => `${plain(bubble)} `.startsWith(`${line} `));
   const bubbles = bubblesIn(text);
-  const sent = new Set(ours.flatMap((m) => bubblesIn(m.text)).map(plain));
+  // The record keeps a sent reply's bubbles on single line breaks, so each line of ours is a message
+  // sent (a live run of scenario 204, 6 Dec 2026: the quote link sent again as a bubble of its own).
+  // Ben's "Thanks / Ben" sign-off is no message: its "Thanks" is not ours to avoid (golden scenario
+  // 151, where a later "Thanks." was refused as sent already).
+  const sent = new Set(
+    ours
+      .flatMap((m) => bubblesIn(m.text).map(writtenWords).filter(Boolean))
+      .flatMap((bubble) => [bubble, ...bubble.split('\n')])
+      .map(plain),
+  );
   const again = bubbles.find(
     (bubble) => bubble.length <= SHORT_MESSAGE_CHARS && !isFixed(bubble) && sent.has(plain(bubble)),
   );
   if (again) return `"${again}" is a message you have sent already in this conversation`;
   const opening = openingOf(text);
   if (!opening || isFixed(bubbles[0]!)) return null;
-  return ours.slice(-2).some((m) => openingOf(m.text) === opening)
+  // Our last two replies are the last two written as replies: a quote message between them opens with
+  // its greeting whoever asked (a live run of scenario 220, 6 Dec 2026, opened "Yes" twice across one).
+  const replies = ours.filter((m) => !isQuoteMessage(m.text));
+  return replies.slice(-2).some((m) => openingOf(m.text) === opening)
     ? `this reply opens "${opening}", as one of your last two replies did`
     : null;
 }

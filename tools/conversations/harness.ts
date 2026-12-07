@@ -22,6 +22,7 @@ import { createApp } from '@handy-os/api';
 import { TraceCollector, span, withTrace, withTraceAttributes } from '@handy-os/telemetry';
 import { tracedQueue } from '../bench/traced-queue';
 import { captureInspection, emptyInspection, type JourneyInspection } from './inspection';
+import { quoteFigures } from './quote-figures';
 import {
   beginInboundCall,
   createTwilioCustomerMediaProvider,
@@ -51,6 +52,8 @@ import {
   PROPOSED_TEMPLATES,
   BUSINESS_HEADER,
   DESK_INBOUND_TOPIC,
+  HOUSE_RULE_SETTINGS,
+  houseRulesFrom,
   JOB_CATEGORIES,
   OPS_THREAD_ROUTES,
   partyActor,
@@ -80,7 +83,12 @@ import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { assignLead, configuredVroom, setContractorProfile } from '@handy-os/orchestration';
-import { quoteLinkStandingOf, setQuotingSetting } from '@handy-os/quoting';
+import {
+  instantFastTrackPrice,
+  loadQuoteVersion,
+  quoteLinkStandingOf,
+  setQuotingSetting,
+} from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 import {
   createWorker,
@@ -1156,6 +1164,19 @@ async function preparePlay(
         order by v.created_at desc, v.version_no desc`,
       [b, partyId],
     );
+    // Read as the quote's delivery reads them, so the check follows a scenario's own house rules.
+    const houseRules = houseRulesFrom(
+      Object.fromEntries(
+        (
+          await database.admin<{ key: string; value: unknown }>(
+            'select key, value from settings where business_id=$1',
+            [b],
+          )
+        )
+          .filter((row) => row.key in HOUSE_RULE_SETTINGS)
+          .map((row) => [row.key, row.value]),
+      ),
+    );
     const lines = versions.length
       ? await database.admin<{
           quote_version_id: string;
@@ -1173,6 +1194,17 @@ async function preparePlay(
         )
       : [];
     const current = lines.filter((l) => l.quote_version_id === versions[0]?.id);
+    // What she pays with the quote's guarantee line, read as the worker reads it for read_quote.
+    const withCover = await withBusiness(database.db, business, (scope) =>
+      Promise.all(
+        versions
+          .filter((v) => v.cover_pence)
+          .map(async (v) => {
+            const view = await loadQuoteVersion(scope, v.id);
+            return view ? instantFastTrackPrice(scope, view) : null;
+          }),
+      ),
+    );
     const [booking] = await database.admin<{ first_day: string }>(
       `select to_char(k.first_day, 'YYYY-MM-DD') as first_day from bookings k
          join jobs j on j.business_id=k.business_id and j.id=k.job_id
@@ -1275,6 +1307,7 @@ async function preparePlay(
       quoteVersionsSent: versions.filter((v) => v.sent).length,
       currentQuote: versions[0]
         ? {
+            totalPence: Number(versions[0].total_pence),
             lines: current.map((l) => ({
               description: l.description,
               category: l.category,
@@ -1284,18 +1317,14 @@ async function preparePlay(
             })),
           }
         : null,
-      quoteAmounts: [
-        ...lines.map((l) => Number(l.amount)),
-        ...versions.flatMap((v) => [
-          Number(v.total_pence),
-          Number(v.deposit_pence),
-          Number(v.total_pence) - Number(v.deposit_pence),
-          // The quote's own Fixed-price guarantee line, and the total the page shows with it.
-          ...(v.cover_pence ? [Number(v.cover_pence), Number(v.total_pence) + Number(v.cover_pence)] : []),
-        ]),
-      ],
+      quoteAmounts: quoteFigures(
+        lines.map((l) => l.amount),
+        versions,
+        withCover,
+      ),
       repriced: repriced[0]?.action.replace('quote.reprice_', '') ?? null,
       quoteCover: versions[0]?.cover_pence ? Number(versions[0].cover_pence) : null,
+      callLineFrom: houseRules.quoteCallLine ? houseRules.callThresholdPence : null,
       quoteLink: versions[0]
         ? (
             await withBusiness(database.db, business, (scope) =>

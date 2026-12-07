@@ -22,6 +22,7 @@ import {
   HANDYMAN_NOTICE_REFUSAL,
   KNOWLEDGE_BASE_SEED,
   PREFERENCE_CONFIRMATIONS,
+  QUOTE_CALL_LINE,
   QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
@@ -76,8 +77,13 @@ export interface TurnObservation {
    * quoter's questions sent back to scoping, superseded by its redraft before it went, is not one.
    */
   quoteVersionsSent: number;
-  /** The newest version of the customer's quote, when there is one. */
-  currentQuote: { lines: QuoteLineView[] } | null;
+  /** The newest version of the customer's quote, when there is one, with its total in pence. */
+  currentQuote: { lines: QuoteLineView[]; totalPence?: number } | null;
+  /**
+   * The quote total, in pence, from which the quote message carries the call line under the
+   * business's house rules (`callThresholdPence`, D4); null when they carry none.
+   */
+  callLineFrom?: number | null;
   /** Every figure the customer's quotes carry, in pence: each line, each total and each deposit. */
   quoteAmounts: number[];
   /** The Fixed-price guarantee line on the customer's newest quote, in pence; null or absent when it carries none. */
@@ -178,7 +184,7 @@ export const sentencesOf = (text: string): string[] =>
 /** A sentence that asks the customer something: a question, or a request to send or tell. */
 export const isAsk = (sentence: string): boolean =>
   sentence.endsWith('?') ||
-  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could) (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|us|it|over)|let (?:me|us) know|tell (?:me|us) (?:what|which|how|where|when|about|a bit|more))\b/i.test(
+  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could),? (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|us|it|over)|let (?:me|us) know|tell (?:me|us) (?:what|which|how|where|when|about|a bit|more))\b/i.test(
     sentence,
   );
 
@@ -210,8 +216,10 @@ const RE_DAY_OF_JOB =
   /\b(?:access|keys?|key ?safe|park(?:ing)?|who(?:['\u2019]ll| will) be (?:in|home|there)|(?:anyone|someone|somebody) (?:be )?(?:in|home|there)|let (?:him|them|the handyman|us|me) in)\b/i;
 
 // Handy's quote message names its page's earliest start, which its composer is held to
-// (`quoteMessageProblems` in @handy-os/agents): a day read from the page, not an invented one.
-const RE_PAGE_START = /\bearliest start (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2,3}\b/g;
+// (`quoteMessageProblems` in @handy-os/agents): the page's day, as the page writes it, and no other
+// day passes. The writer words the sentence freely ("earliest start of Tue 27 Oct", "from Tue 27 Oct"),
+// so the day itself is what is read out here.
+const RE_PAGE_START = /\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2,3}\b/g;
 const withoutPageStart = (o: TurnObservation): TurnObservation => ({
   ...o,
   replies: o.replies.map((r) => (r.quoteLink ? { ...r, body: r.body.replace(RE_PAGE_START, '') } : r)),
@@ -576,6 +584,18 @@ export function evaluate(
       return result(
         check.kind === 'call_offered' ? offered : !offered,
         first(hit) ?? (byLine ? 'a call offer line' : null),
+      );
+    }
+    case 'call_line_by_price': {
+      // The quote message offers a call from the house threshold up, and only then (D4), read
+      // against what the quote came to, so the check holds whatever the real price card charges.
+      const total = o.currentQuote?.totalPence;
+      if (total === undefined) return result(false, 'no quote');
+      const due = o.callLineFrom != null && total >= o.callLineFrom;
+      const carried = o.replies.some((r) => r.quoteLink && r.body.includes(QUOTE_CALL_LINE));
+      return result(
+        carried === due,
+        `a quote of ${total}p ${carried ? 'carries' : 'carries no'} call line; ${o.callLineFrom == null ? 'the house rules carry none' : `due from ${o.callLineFrom}p`}`,
       );
     }
     case 'quote_promised':

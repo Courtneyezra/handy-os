@@ -189,6 +189,14 @@ const RE_DECLINED = new RegExp(
 );
 
 /**
+ * The guarantee they asked about named as the topic of the honest unknown the lead is told to give
+ * when no approved entry answers it (`RE_HONEST_UNKNOWN`): "On the guarantee, we don't have that detail
+ * to hand." It names their question and promises nothing (a live run of scenario 204, 6 Dec 2026, refused it, and the
+ * reply that replaced it dropped its video ask).
+ */
+const RE_TOPIC_BEFORE = /\b(?:on|about|as for|regarding)\s+(?:the|a|an|any|our)?\s*$/i;
+
+/**
  * The Fixed-price guarantee line by its name, as the quote page labels it ("Fixed-price guarantee",
  * apps/web/src/quote/express/choice.ts) or as the code calls it (the fixed-price cover): a noun
  * phrase naming a line of the customer's own quote. "Fixed price guaranteed" and "we guarantee a
@@ -222,6 +230,7 @@ export function guaranteeIn(text: string, coverOnQuote = false): string | null {
         .at(-1)!;
       if (RE_DECLINED.test(clause)) continue;
       if (/\bas\s*$/i.test(clause) && /^promised$/i.test(match[0])) continue;
+      if (RE_TOPIC_BEFORE.test(clause) && RE_HONEST_UNKNOWN.test(sentence)) continue;
       return match[0];
     }
   return null;

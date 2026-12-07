@@ -6,11 +6,18 @@
 import { describe, expect, it } from 'vitest';
 import { FakeModelClient } from '../models/clients';
 import { configFor, leadCase, thread } from '../tools/lead/test-case';
+import { hiddenDetailsFromMedia, hiddenDetailsOpen } from '../tools/lead/hidden-details';
 import type { LeadCase } from '../tools/lead/types';
 import { runLeadTurn } from './loop';
 import { VIDEO_SHOTS, nextStep, nextStepLine, offStep, videoShots, type NextStep } from './next-step';
 import { renderCase } from './prompt';
-import { POSTCODE_ASK, POSTCODE_ASK_INVITING, postcodeInviteDue } from '../tools/lead/tools';
+import {
+  POSTCODE_ASK,
+  POSTCODE_ASK_INVITING,
+  letGoQuestions,
+  postcodeInviteDue,
+  unansweredQuestions,
+} from '../tools/lead/tools';
 
 const config = configFor('chat_scoping');
 const NOW = new Date('2026-10-20T10:00:00Z');
@@ -151,6 +158,123 @@ describe('the next step', () => {
         ),
       ),
     ).toBe('ready');
+  });
+
+  // Live runs of scenarios 219 and 220 on main, 6 Dec 2026: the photo of the cupboard under the sink
+  // came for the video ask, and the access question asked before it, or whether the valves shut off,
+  // was put to them in place of the quote.
+  it('reads what was asked before the video ask, and the hidden detail, from the photo they sent for it', () => {
+    const lines = (last: LeadCase['thread'][number]): LeadCase['thread'] => [
+      ...thread(
+        [
+          'customer',
+          "Hi, could I get a quote to fit a new kitchen tap please? I've already bought it. NG9 4LR",
+        ],
+        [
+          'agent',
+          'Happy to quote that. Is the space under the sink clear enough to get at, or is it packed with stuff?',
+        ],
+        ['customer', 'Yes same type, just a mixer'],
+        [
+          'agent',
+          'Could you send a quick video of the tap and the pipes under the sink, with the cupboard cleared out, talking us through it as you go?',
+        ],
+      ),
+      last,
+    ];
+    const at = (last: LeadCase['thread'][number], fields: Record<string, unknown> = {}) =>
+      leadCase({
+        thread: lines(last),
+        settledQuestions: [],
+        brief: {
+          category: 'tap_replacement',
+          fields: {
+            job_type: { value: 'fit kitchen tap', confidence: 0.95, evidence: 1 },
+            tap_type: { value: 'mixer', confidence: 0.95, evidence: 3 },
+            postcode: { value: 'NG9 4LR', confidence: 0.95, evidence: 1 },
+            ...fields,
+          },
+          questions: [],
+        },
+      });
+    const photo = {
+      n: 5,
+      from: 'customer' as const,
+      text: '',
+      at: null,
+      media: [
+        {
+          id: 'm1',
+          kind: 'image' as const,
+          description: 'under-sink cupboard, two isolation valves on the tap pipes',
+        },
+      ],
+    };
+    expect(unansweredQuestions(at(photo))).toEqual([]);
+    expect(letGoQuestions(at(photo)).map((q) => q.id)).toEqual(['q2.1']);
+    expect(kind(at(photo))).toBe('ready');
+    expect(hiddenDetailsOpen(at(photo))).toEqual([]);
+    expect(hiddenDetailsFromMedia(at(photo)).map((d) => d.field.key)).toEqual(['isolation_valve']);
+    const access = { under_sink_access: { value: true, confidence: 0.9, evidence: 5 } };
+    expect(renderCase(at(photo, access), 'inbound', config)).toContain(
+      'The photo or video ask stands for the hidden detail the price turns on, so never ask about it: record what they sent shows of isolation_valve',
+    );
+    // A reply in words with no photo leaves the question open: it is reminded, once.
+    const words = at({ ...photo, text: 'Will send it later', media: [] });
+    expect(nextStep(words, 'inbound', config)).toMatchObject({
+      kind: 'settle',
+      question: { id: 'q2.1' },
+    });
+    expect(hiddenDetailsOpen(words).map((d) => d.field.key)).toEqual(['isolation_valve']);
+  });
+
+  // Live runs of scenarios 204 and 220 on main, 6 Dec 2026: "Yes same type, just a mixer" answered the
+  // access question, scoping needed nothing more with the postcode in, and the refusals' next step
+  // turned the due video ask into the valve question.
+  it('asks for the video in place of the hidden detail, which it then stands for', () => {
+    const scoped = (...more: Parameters<typeof thread>) =>
+      leadCase({
+        thread: thread(
+          [
+            'customer',
+            "Hi, could you swap my dripping kitchen tap for a new one? I've already bought it. NG9 1AB",
+          ],
+          ['agent', 'Is there clear access under the sink, so we can get at the pipes easily?'],
+          ['customer', 'Yes same type, just a mixer'],
+          ...more,
+        ),
+        settledQuestions: ['q2.1'],
+        brief: {
+          category: 'tap_replacement',
+          fields: {
+            job_type: { value: 'replace kitchen tap', confidence: 0.95, evidence: 1 },
+            tap_type: { value: 'mixer', confidence: 0.95, evidence: 3 },
+            under_sink_access: { value: true, confidence: 0.9, evidence: 3 },
+            postcode: { value: 'NG9 1AB', confidence: 0.95, evidence: 1 },
+          },
+          questions: [],
+        },
+      });
+    expect(kind(scoped())).toBe('ask_video');
+    const ignored = scoped(
+      [
+        'agent',
+        'Could you send a quick video of the tap and the pipes under the sink, talking us through it? It helps us price it without a visit.',
+      ],
+      ['customer', 'Can you guarantee it won’t leak again?'],
+    );
+    expect(hiddenDetailsOpen(ignored)).toEqual([]);
+    expect(kind(ignored)).toBe('ready');
+    // With no video due (they sent a photo unasked), the hidden detail is still the one question.
+    const unasked = scoped();
+    unasked.thread[0] = {
+      ...unasked.thread[0]!,
+      media: [{ id: 'm1', kind: 'image', description: 'a chrome kitchen mixer tap dripping' }],
+    };
+    expect(nextStep(unasked, 'inbound', config)).toMatchObject({
+      kind: 'ask_hidden',
+      detail: { field: { key: 'isolation_valve' } },
+    });
   });
 
   it('asks what the gate still needs, and lets it go once the budget is spent', () => {

@@ -577,6 +577,154 @@ describe('the guards', () => {
     ).toBeUndefined();
   });
 
+  // A live run of scenario 204, 6 Dec 2026: asked whether she was booked, the reply after the quote
+  // sent "Here's the link: …" again as a third bubble.
+  it('stages the quote link sent again unasked on a line of its own once a turn while one of our last two messages carried it', async () => {
+    const link = 'https://quotes.invalid/q/2026-12-06-doors';
+    const quoted = (customer: string) =>
+      toolContext(
+        leadCase({
+          state: 'quoted',
+          quote: { ref: 'q1', status: 'sent' },
+          thread: thread(
+            ['customer', 'Two internal doors to hang please, NG5 1AB'],
+            ['agent', `Here is your quote for the two doors: ${link}`],
+            ['agent', 'Pick a day on it and pay the deposit to book.'],
+            ['customer', customer],
+          ),
+        }),
+        {
+          ports: {
+            knowledge: () => [],
+            readQuote: async () => ({
+              ref: 'q1',
+              status: 'sent',
+              lines: [],
+              totalPence: 20100,
+              depositPence: 6030,
+              link,
+            }),
+          },
+        },
+      );
+    const send = async (ctx: ReturnType<typeof toolContext>, text: string) =>
+      (await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused;
+    const again = `Not yet, you book on your quote link by picking your day there.\n\nHere's the link: ${link}`;
+
+    const unasked = quoted('Great, so am I booked in then?');
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, unasked);
+    expect(await send(unasked, again)).toMatch(
+      /their quote link is in one of your last two messages and they did not ask for it/,
+    );
+    // Staged all the same, so the check never holds a reply, but without that bubble: if the
+    // rewrite is refused too, this is what goes.
+    expect(unasked.state.reply?.text).toBe('Not yet, you book on your quote link by picking your day there.');
+    // The loop's next round lets one send take its place.
+    unasked.state.rephrase = 'open';
+    const inWords = 'Not yet: pick a day on your quote link to book.';
+    expect(await send(unasked, inWords)).toBeUndefined();
+    expect(unasked.state.reply?.text).toBe(inWords);
+
+    const asked = quoted("I can't find it, can you send the link again?");
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, asked);
+    expect(await send(asked, `Here it is again: ${link}`)).toBeUndefined();
+  });
+
+  // Ruling 274: between the quote link and the booking the desk answers about the sent quote and
+  // points to the link. Golden scenario 143, turn 2: asked for a day just after a reply that carried
+  // it, the expected reply carries the link again inside its sentence.
+  it('sends the quote link again inside a sentence that points to it', async () => {
+    const link = 'https://quotes.invalid/q/2026-10-23-tap';
+    const ctx = toolContext(
+      leadCase({
+        state: 'quoted',
+        quote: { ref: 'q1', status: 'sent' },
+        thread: thread(
+          ['customer', 'When could you come and do it?'],
+          ['agent', `You can pick your day on the quote link, it shows the dates that are free: ${link}`],
+          ['customer', 'Can you do Saturday?'],
+        ),
+      }),
+      {
+        ports: {
+          knowledge: () => [],
+          readQuote: async () => ({
+            ref: 'q1',
+            status: 'sent',
+            lines: [],
+            totalPence: 26500,
+            depositPence: 12850,
+            link,
+          }),
+        },
+      },
+    );
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, ctx);
+    const text = `The link shows every day we've got free, so have a look and book the one that suits: ${link}`;
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(text);
+  });
+
+  // A live run of scenario 204, 7 Dec 2026, turn 6: the reply sent the link again as its own bubble,
+  // the rewrite was refused ("you're booked"), and the staged reply went with the link as a third
+  // bubble.
+  it('stages a reply refused for the quote link sent again without the link or the bubble it leaves empty', async () => {
+    const link = 'https://quotes.invalid/q/2026-12-07-tap';
+    const ctx = toolContext(
+      leadCase({
+        state: 'quoted',
+        quote: { ref: 'q1', status: 'sent' },
+        thread: thread(
+          ['customer', 'Could you swap my dripping kitchen tap? NG9 1AB'],
+          ['agent', `Hi Sam 👋\nYour quote is ready.\n👉 See your quote: ${link}\nHandy Services`],
+          ['customer', 'Great, so am I booked in then?'],
+          ['agent', 'Not quite yet: you pick your day and pay the deposit on your quote link.'],
+          ['customer', "Lovely, that's me sorted then. See you Thursday?"],
+        ),
+      }),
+      {
+        ports: {
+          knowledge: () => [],
+          readQuote: async () => ({
+            ref: 'q1',
+            status: 'sent',
+            lines: [],
+            totalPence: 13500,
+            depositPence: 3600,
+            link,
+          }),
+        },
+      },
+    );
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, ctx);
+    const sent = await runLeadTool(
+      'send_message',
+      {
+        text: `We can't confirm that day just yet.\n\nYou pick your day on your quote link, where you'll see which days are free, and you're booked once you've paid the deposit there.\n\n${link}`,
+        template: null,
+      },
+      ALL,
+      ctx,
+    );
+    expect(sent.refused).toMatch(/it is staged without that line/);
+    expect(ctx.state.reply?.text).toBe(
+      "We can't confirm that day just yet.\n\nYou pick your day on your quote link, where you'll see which days are free, and you're booked once you've paid the deposit there.",
+    );
+    expect(ctx.effects.find((e) => e.kind === 'reply')).toMatchObject({ text: ctx.state.reply?.text });
+
+    // A reply that is the link and its lead-in leaves nothing to stage.
+    const bare = toolContext(ctx.leadCase, { ports: ctx.ports });
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, bare);
+    const only = await runLeadTool(
+      'send_message',
+      { text: `Here it is again: ${link}`, template: null },
+      ALL,
+      bare,
+    );
+    expect(only.refused).toMatch(/leave that line out/);
+    expect(bare.state.reply).toBeNull();
+  });
+
   it('reads a quote back only to a proven contact, and only the case’s own (non-negotiable 5)', async () => {
     const tools = configFor('quoted').tools;
     const unproven = toolContext(
@@ -699,6 +847,92 @@ describe('the guards', () => {
       await ask('Which edges need doing, just along the wall tiles?\n\nRoughly how long a run is it?'),
     ).toMatch(/"Roughly how long a run is it\?" is a second question: one question a reply/);
     expect(await ask('No problem. Is it just the one door, and is it an internal door?')).toBeUndefined();
+    // A first reply asks the one question that matters most (a live run of scenario 219, 6 Dec 2026).
+    const first = leadCase({
+      thread: thread([
+        'customer',
+        "Hi, could I get a quote to fit a new kitchen tap please? I've already bought it. NG7 2QP",
+      ]),
+    });
+    expect(
+      await ask(
+        'Happy to quote that.\n\nIs there clear access under the sink, and is there an isolation valve there to turn the water off?',
+        first,
+      ),
+    ).toMatch(
+      /"Is there an isolation valve there to turn the water off\?" is a second question: your first reply asks the one question that matters most/,
+    );
+    expect(await ask('Happy to quote that.\n\nIs there clear access under the sink?', first)).toBeUndefined();
+    // The hidden price detail waits for the gate's own question (a live run of scenario 220 on main, 6 Dec
+    // 2026: the valve asked first left access under the sink to be asked once the photo came).
+    const tapBrief = (fields: Record<string, unknown> = {}): LeadCase['brief'] => ({
+      category: 'tap_replacement',
+      fields: {
+        job_type: { value: 'fit kitchen tap', confidence: 0.95, evidence: 1 },
+        postcode: { value: 'NG9 4LR', confidence: 0.95, evidence: 1 },
+        ...fields,
+      },
+      questions: [],
+    });
+    const valve =
+      "Happy to quote that, and using the tap you've bought is fine. Is there a working isolation valve under the sink to turn the water off for the tap?";
+    expect(await ask(valve, { ...first, brief: tapBrief() })).toMatch(
+      /asks the hidden price detail, which comes once scoping needs nothing more: ask about under_sink_access \(Clear access under the sink\) first/,
+    );
+    const access = { under_sink_access: { value: true, confidence: 0.9, evidence: 1 } };
+    expect(await ask(valve, { ...first, brief: tapBrief(access) })).toBeUndefined();
+    // A question about the job's size is the gate's own, though its words fit a hidden detail's (scripted
+    // scenario 155: "How many walls is it?" for wallpapering, against the wall detail's "walls").
+    const papering = {
+      ...underway('Do you do wallpapering?'),
+      brief: {
+        category: 'odd_jobs',
+        fields: { job_type: { value: 'hang wallpaper', confidence: 0.9, evidence: 3 } },
+        questions: [],
+      },
+    };
+    expect(await ask('Yes, we do wallpapering. Are the walls plasterboard or brick?', papering)).toMatch(
+      /asks the hidden price detail/,
+    );
+    expect(await ask('Yes, we do wallpapering. How many walls is it?', papering)).toBeUndefined();
+    // A word naming the job itself is not the detail (golden 183: "the valve itself" on a radiator valve
+    // job asks where it leaks, not about an isolation valve).
+    const radiator = leadCase({
+      thread: thread([
+        'customer',
+        "Hiya, the radiator valve in the living room is dripping. It's the valve at the bottom of the radiator, not the boiler or anything gas",
+      ]),
+      brief: {
+        category: 'odd_jobs',
+        fields: { job_type: { value: 'repair leaking radiator valve', confidence: 0.95, evidence: 1 } },
+        questions: [],
+      },
+    });
+    expect(
+      await ask(
+        'Hi, this is Handy 👋 We can sort that for you.\n\nIs it dripping from the valve itself, or where it joins the pipe?',
+        radiator,
+      ),
+    ).toBeUndefined();
+    expect(
+      await ask(
+        'Hi, this is Handy 👋 We can sort that for you.\n\nIs there an isolation valve on the pipe to turn the water off?',
+        radiator,
+      ),
+    ).toMatch(/asks the hidden price detail/);
+    // Once the desk has asked about the job, the detail is the next step's to order: an answer given in
+    // words may not be on the brief yet (golden 209: "plenty of room under the sink", not yet recorded).
+    const answered = leadCase({
+      thread: thread(
+        ['customer', "Hi, can you replace my kitchen tap? I've bought a new mixer tap already"],
+        ['agent', 'Is the old one a mixer, or two separate taps?'],
+        ['customer', "It's a mixer, and there's plenty of room under the sink"],
+      ),
+      brief: tapBrief(),
+    });
+    expect(
+      await ask('Thanks. Is there a working isolation valve under the sink to turn the water off?', answered),
+    ).toBeUndefined();
     expect(
       await ask(
         'If you can send a photo of the tap, that helps us price it.\n\nIs it a mixer, and is it leaking at the base?',
@@ -1302,6 +1536,39 @@ describe('the guards', () => {
     });
     expect(ctx.effects).toEqual([{ kind: 'flag_human', reason: 'question_for_ben', note }]);
   });
+
+  // The founder, 26 Nov 2026: a change to quoted work is asked about once and re-priced on her yes, and
+  // nothing reaches Ben unless the re-price cannot be done (live runs of scenario 139, 6 Dec 2026, flagged
+  // these two notes).
+  it.each([
+    [
+      'other',
+      'Customer asked to add a new back-door handle to their open quote for two internal doors. Awaiting their yes to update quote.',
+    ],
+    [
+      'customer_request',
+      'Customer asks to add fitting a new handle on the back door to their quoted job (hang two internal doors); awaiting their yes to update quote.',
+    ],
+  ] as const)(
+    'keeps a change to her quote off Ben’s list once a turn as %s, then lets a flag about something else go',
+    async (reason, change) => {
+      const ctx = toolContext(
+        leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent', link: 'open', change: 'confirm' } }),
+      );
+      expect((await runLeadTool('flag_human', { reason, note: change }, ALL, ctx)).refused).toMatch(
+        /the change to their quote is ours, never Ben's: nothing is re-priced until they say yes/,
+      );
+      expect(ctx.effects).toEqual([]);
+      const gas =
+        'Customer also asked for a gas boiler service; turned down as gas work. Please approve dropping it.';
+      expect(
+        (await runLeadTool('flag_human', { reason: 'question_for_ben', note: gas }, ALL, ctx)).result,
+      ).toEqual({
+        flagged: 'question_for_ben',
+      });
+      expect(ctx.effects).toEqual([{ kind: 'flag_human', reason: 'question_for_ben', note: gas }]);
+    },
+  );
 
   it.each(['noop', 'n/a', 'None', '-', 'placeholder'])(
     'refuses a flag whose note is a placeholder: %s',

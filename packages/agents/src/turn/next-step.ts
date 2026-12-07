@@ -11,8 +11,9 @@
  *
  * The order: the call when it is due (rulings 258, 266, 270), then the one video ask (rulings 265,
  * 282; never once scoping is done with the postcode in, or the question after it answered: it never
- * holds up the quote), then a question still open, then what the gate still needs, then the hidden price detail
- * (ruling 268), then the postcode on its own (ruling 264), then ready (rulings 3, 268). A step that
+ * holds up the quote, though it takes the hidden price detail's place), then a question still open,
+ * then what the gate still needs, then the hidden price detail (ruling 268), then the postcode on its
+ * own (ruling 264), then ready (rulings 3, 268). A step that
  * would ask nothing more lets go what cannot be had and moves the case to ready. The question budget
  * never holds back the postcode, which ready needs: with the budget spent and no postcode yet, what is
  * still open is let go unless ready requires it (`questionRequiredForReady`); an unanswered required
@@ -25,10 +26,12 @@
  */
 import type { LeadTool, StateConfigEntry } from '@handy-os/contracts';
 import type { GateMissingField } from '@handy-os/domain';
+import { contentWords } from '@handy-os/desk';
 import { answersRepairPrice } from '@handy-os/quoting';
 import { hiddenDetailWords, hiddenDetailsOpen, type HiddenDetail } from '../tools/lead/hidden-details';
 import { RE_REMINDER, type OpenQuestion } from '../tools/lead/questions';
 import {
+  FRAMING_WORDS,
   NOT_KNOWN,
   RE_MEDIA_ASK,
   briefHasPostcode,
@@ -36,6 +39,8 @@ import {
   callWantedFirst,
   caseQuestionBudget,
   jobDetailAsks,
+  letGoQuestions,
+  mediaAnsweredAt,
   photoDue,
   postcodeInviteDue,
   questionAfterPostcode,
@@ -135,20 +140,42 @@ export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigE
   // or the one question after the postcode is answered (ruling 268), the quote is drafted without it.
   const quoteNext =
     (briefHasPostcode(c) && scopingStillNeeded(c).length === 0) || !!questionAfterPostcode(c)?.answered;
-  if (photoDue(c) && !quoteNext) {
+  const settled = afterQuestions(c, config);
+  // Where the hidden price detail would be the one question before the quote, the video ask takes
+  // its place and holds the quote no longer (`hiddenDetailsOpen`). Live runs of scenarios 204 and 220
+  // on main, 6 Dec 2026: an answer that finished scoping mid-turn turned the video ask into the valve.
+  if (photoDue(c) && (!quoteNext || settled.kind === 'ask_hidden')) {
     const emailTo = videoEmailTo(c);
     return { kind: 'ask_video', shots: videoShots(c), ...(emailTo ? { emailTo } : {}) };
   }
-  const settled = afterQuestions(c, config);
   const open = unansweredQuestions(c)[0];
   if (!open) return settled;
   const spent = c.questionsAsked >= caseQuestionBudget(c, config) && !questionRequiredForReady(c, open);
   return { kind: 'settle', question: open, then: settled, ...(spent ? { letGo: true } : {}) };
 }
 
+/**
+ * What the gate still needs that a question asked before the photo or video ask they answered was
+ * about: read from what they sent, or let go as not known, on this turn (`letGo` in questions.ts), so
+ * never the next ask. A field is taken to be the question's when they share a word of its label.
+ */
+function readFromMedia(c: LeadCase, needed: GateMissingField[]): GateMissingField[] {
+  const at = mediaAnsweredAt(c.thread);
+  if (at === null) return [];
+  const asked = letGoQuestions(c)
+    .filter((q) => q.lastAsked < at)
+    .map((q) => contentWords(q.text));
+  return needed.filter((f) => {
+    const label = [...contentWords(f.label)].filter((w) => !FRAMING_WORDS.has(w));
+    return f.evidence !== 'photo' && asked.some((words) => label.some((w) => words.has(w)));
+  });
+}
+
 /** The step once the open questions are settled: what the gate still needs, the hidden detail, the postcode, ready. */
 function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
-  const needed = scopingStillNeeded(c);
+  const gateNeeds = scopingStillNeeded(c);
+  const fromMedia = readFromMedia(c, gateNeeds);
+  const needed = gateNeeds.filter((f) => !fromMedia.includes(f));
   const afterPostcode = questionAfterPostcode(c);
   const budgetSpent = c.questionsAsked >= caseQuestionBudget(c, config);
   if (needed.length) {

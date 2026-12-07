@@ -175,11 +175,21 @@ export function questionParts(text: string): string[] {
 /**
  * A reminded question with a later customer reply needs no further ask, and once the one question
  * after the postcode has its reply (`afterPostcodeAnswered`, ruling 268) neither does any question
- * with a later reply. The turn must check that reply before settling it: preserve a supplied answer,
- * otherwise record not known for the handyman to confirm on arrival.
+ * with a later reply. Nor does one asked before the photo or video ask they answered with a photo or
+ * video (`mediaAnswered`, that ask's message): what we asked them to film is their answer (live runs
+ * of scenarios 219 and 220 on main, 6 Dec 2026: the photo of the cupboard under the sink came, and
+ * the access question asked before the video ask was put to them again in place of the quote). The
+ * turn must check that reply before settling it: preserve a supplied answer, otherwise record not
+ * known for the handyman to confirm on arrival.
  */
-const letGo = (q: OpenQuestion, thread: LeadCase['thread'], afterPostcodeAnswered: boolean): boolean =>
-  (q.asked >= 2 || afterPostcodeAnswered) && thread.some((m) => m.from === 'customer' && m.n > q.lastAsked);
+const letGo = (
+  q: OpenQuestion,
+  thread: LeadCase['thread'],
+  afterPostcodeAnswered: boolean,
+  mediaAnswered: number | null,
+): boolean =>
+  (q.asked >= 2 || afterPostcodeAnswered || (mediaAnswered !== null && q.lastAsked < mediaAnswered)) &&
+  thread.some((m) => m.from === 'customer' && m.n > q.lastAsked);
 
 /**
  * The questions still waiting on the customer, oldest first: never one let go after its reminder.
@@ -190,9 +200,10 @@ export function openQuestionsOf(
   isInvitation: (q: string, message: number) => boolean,
   afterPostcodeAnswered = false,
   required: (q: OpenQuestion) => boolean = () => false,
+  mediaAnswered: number | null = null,
 ): OpenQuestion[] {
   return askedQuestionsOf(c, isInvitation, required).filter(
-    (q) => required(q) || !letGo(q, c.thread, afterPostcodeAnswered),
+    (q) => required(q) || !letGo(q, c.thread, afterPostcodeAnswered, mediaAnswered),
   );
 }
 
@@ -202,9 +213,10 @@ export function letGoQuestionsOf(
   isInvitation: (q: string, message: number) => boolean,
   afterPostcodeAnswered = false,
   required: (q: OpenQuestion) => boolean = () => false,
+  mediaAnswered: number | null = null,
 ): OpenQuestion[] {
   return askedQuestionsOf(c, isInvitation, required).filter(
-    (q) => !required(q) && letGo(q, c.thread, afterPostcodeAnswered),
+    (q) => !required(q) && letGo(q, c.thread, afterPostcodeAnswered, mediaAnswered),
   );
 }
 

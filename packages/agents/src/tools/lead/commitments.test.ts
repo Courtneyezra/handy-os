@@ -211,6 +211,8 @@ describe('a guarantee or a promise', () => {
     ["That's a promise.", 'promise'],
     ["Don't worry, we guarantee it.", 'guarantee'],
     ["We can't promise it won't leak, but we promise to find the cause.", 'promise'],
+    // The honest unknown names its topic only: a promise beside it is still one.
+    ["On the guarantee, we guarantee it for a year, though we don't have that detail to hand.", 'guarantee'],
   ])('reads "%s" as one', (text, words) => {
     expect(guaranteeIn(text)).toBe(words);
   });
@@ -230,6 +232,9 @@ describe('a guarantee or a promise', () => {
     'No promises, but we’ll do our best.',
     "It's not 100% guaranteed.",
     "Here's your link, as promised.",
+    // The honest unknown business_facts gives for a guarantee no approved entry answers (a live run of
+    // scenario 204, 6 Dec 2026).
+    "On the guarantee, we don't have that detail to hand, sorry.",
   ])('reads none in "%s": words that decline a promise make none', (text) => {
     expect(guaranteeIn(text)).toBeNull();
   });

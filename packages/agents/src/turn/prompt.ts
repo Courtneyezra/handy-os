@@ -34,7 +34,7 @@ import type { LeadCase, LeadTrigger } from '../tools/lead/types';
 
 import { renderLinkedProducts, type LinkedProduct } from './product-pages';
 import { replyStyleLine } from './reply-style';
-import { hiddenDetailWords, hiddenDetailsOpen } from '../tools/lead/hidden-details';
+import { hiddenDetailWords, hiddenDetailsFromMedia, hiddenDetailsOpen } from '../tools/lead/hidden-details';
 import { callDue, emailedTo, nextStep, nextStepLine, photoDue, videoShots } from './next-step';
 import { newBuildOf } from '../tools/lead/new-build';
 import { namesAddressed, unsureOfVideo } from '../tools/lead/own-to-answer';
@@ -139,7 +139,7 @@ export function quoteLinkLines(c: Pick<LeadCase, 'quote' | 'tenantRepair'>): str
           ]
         : quote.change === 'confirm'
           ? [
-              'quote change: on this turn they asked about a change to the work on their quote. Nothing is re-priced until they say yes. Answer their question first (a line price only as read with read_quote on this turn, for that line of their quote). Then, if the change alters the work we priced, ask once, in one short line, whether to update their quote, in their words: "Just the floor then? Shall we update your quote?". If it alters nothing we priced (they supply a part the quote already has them supplying, or it is only a note), say their quote stands as it is and ask nothing. Never say it has been re-priced or updated, and never that a new quote is coming.',
+              'quote change: on this turn they asked about a change to the work on their quote. Nothing is re-priced until they say yes. Answer their question first (a line price only as read with read_quote on this turn, for that line of their quote). Then, if the change alters the work we priced, ask once, in one short line, whether to update their quote, in their words: "Just the floor then? Shall we update your quote?". If it alters nothing we priced (they supply a part the quote already has them supplying, or it is only a note), say their quote stands as it is and ask nothing. Never say it has been re-priced or updated, and never that a new quote is coming. The change is ours: flag nothing to Ben for it.',
             ]
           : [];
   const added = quote.updatePending
@@ -196,9 +196,12 @@ export function stateBlock(config: StateConfigEntry): string {
  */
 function hiddenDetailLine(c: LeadCase): string {
   const open = hiddenDetailsOpen(c);
+  const fromMedia = hiddenDetailsFromMedia(c);
   return open.length
     ? `Before the postcode, ask once about the hidden detail the price turns on, unless their latest message already says it: ${open.map(hiddenDetailWords).join('; ')}. One question at a time, at most one per job; it never holds the quote, so record whatever they say (or "${NOT_KNOWN}" if they cannot tell) and carry on.`
-    : 'No hidden detail is left to ask about.';
+    : fromMedia.length
+      ? `The photo or video ask stands for the hidden detail the price turns on, so never ask about it: record what they sent shows of ${fromMedia.map(hiddenDetailWords).join('; ')}, and leave what it does not show for the handyman to check on arrival.`
+      : 'No hidden detail is left to ask about.';
 }
 
 /**
@@ -501,7 +504,7 @@ export function renderCase(
     ...voiceFacts(c, trigger),
     ...(letGoQuestions(c).length
       ? [
-          `questions to let go, after a reminder or once your question after the postcode has its reply (check the current reply for an answer before letting them go; never ask them again): ${letGoQuestions(
+          `questions to let go, after a reminder, once your question after the postcode has its reply, or once they sent the photo or video asked for after them (check the current reply, and what any photo or video shows, for an answer before letting them go; never ask them again): ${letGoQuestions(
             c,
           )
             .map((q) => `${q.id}: ${JSON.stringify(q.text)}`)
