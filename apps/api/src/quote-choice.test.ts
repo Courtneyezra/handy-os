@@ -1372,6 +1372,30 @@ describe('the £50 step on a choice', () => {
     expect(shown).toEqual({ totalPence: 29_900, depositPence: 9_800 });
   });
 
+  it.each([
+    // [labour, materials, extra fee after the work, total shown]
+    [20_000, 0, 0, 19_900], // £200 shows £199
+    [20_400, 0, 0, 19_900], // £204 shows £199
+    [25_400, 0, 0, 24_900], // £254 shows £249
+    [20_500, 0, 0, 20_500], // £205 stays exact
+    [21_300, 0, 0, 21_300], // £213 stays exact
+    [27_400, 0, 0, 27_400], // £274 stays exact
+    [4_900, 0, 0, 4_900], // under £50 stays exact
+    [20_000, 0, 400, 19_900], // an extra is part of the final total; the step comes off labour only
+  ])('shows %i of labour, %i of materials and a %i extra as %i', async (labour, materials, extra, shown) => {
+    const fixture = await quoted();
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, fixture.versionId),
+    ))!;
+    const work = [line('labour', labour), ...(materials ? [line('materials', materials)] : [])];
+    const lines = [...work, ...(extra ? [{ ...line('materials', extra), kind: 'fee' as const }] : [])];
+    const stepped = await withBusiness(t.db, business, (scope) =>
+      steppedCharge(scope, version, ['line_1'], lines, work.length),
+    );
+    expect(stepped.lines.reduce((sum, row) => sum + row.grossPence, 0)).toBe(shown);
+    expect(stepped.lines.slice(work.length)).toEqual(lines.slice(work.length));
+  });
+
   it('leaves the price exact where the labour cannot carry the step', async () => {
     const fixture = await quoted();
     const version = (await withBusiness(t.db, business, (scope) =>
@@ -1414,6 +1438,12 @@ it('rechecks costs but honors the issued price at preview and checkout, recorded
     });
     expect(checkout.status).toBe(200);
     expect((await bookingOf(fixture.jobId))?.status).toBe('held');
+    // The lines taken at checkout are the exact £303 too, not the stepped £299.
+    const [charged] = await t.admin<{ lines: { grossPence: number }[] }>(
+      'select lines from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1',
+      [business.businessId, fixture.jobId],
+    );
+    expect(charged!.lines.reduce((sum, row) => sum + row.grossPence, 0)).toBe(30_300);
     const after = (await withBusiness(t.db, business, (scope) =>
       loadQuoteVersion(scope, fixture.versionId),
     ))!;
