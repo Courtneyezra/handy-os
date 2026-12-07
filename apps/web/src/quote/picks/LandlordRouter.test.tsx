@@ -69,7 +69,10 @@ describe("a landlord's page on Handy's instant price", () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByText(/Your tenant’s repair at 14 Test Road/)).toBeInTheDocument();
+    // A first open holds the recap screen about two seconds before the page draws.
+    expect(
+      await screen.findByText(/Your tenant’s repair at 14 Test Road/, undefined, { timeout: 6_000 }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Approve and pay/ })).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: /Tue 8 Dec/ }));
     fireEvent.click(screen.getByRole('button', { name: /Morning/ }));
