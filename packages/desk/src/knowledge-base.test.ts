@@ -377,9 +377,12 @@ describe('the knowledge base store', () => {
         BEN,
       ),
     );
+    await inFirst((scope) => approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, anyone));
+    expect((await inFirst(approvedKnowledge)).map((e) => e.key)).toContain('fixed_price_cover');
     await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED));
     const after = (await inFirst(listKnowledgeBase)).find((e) => e.id === entry.id);
     expect(after?.status).toBe('retired');
+    expect((await inFirst(approvedKnowledge)).map((e) => e.key)).not.toContain('fixed_price_cover');
     await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED));
     expect((await inFirst(listKnowledgeBase)).find((e) => e.id === entry.id)?.status).toBe('retired');
   });
