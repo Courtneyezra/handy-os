@@ -80,7 +80,9 @@ export async function recordTenantDays(
     .select({ days: jobs.tenantDays })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
-    .for('update');
+    // The desk records the days holding the job's contact: FOR UPDATE would also refuse the share lock
+    // an event naming the job takes on it, and a send settling on the job would close a deadlock.
+    .for('no key update');
   if (!job || JSON.stringify(job.days) === JSON.stringify(days)) return;
   await scope.tx
     .update(jobs)

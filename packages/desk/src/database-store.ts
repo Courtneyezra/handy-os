@@ -302,6 +302,15 @@ export async function saveCaseFile(
   about: { by: Actor; runId?: string; now?: Date },
 ): Promise<StoredCaseFile> {
   const { file } = held;
+  // The job first, in the order every contact path takes (the job, then the customer). The events
+  // below share-lock the customer, so a save that reached the job only after them could wait on a
+  // contact path that holds the job and waits on the customer: a deadlock.
+  if (held.jobId)
+    await scope.tx
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, held.jobId)))
+      .for('no key update');
   const [current] = await scope.tx
     .select()
     .from(caseFiles)
@@ -446,11 +455,13 @@ export async function recordJobCustomerTimeframe(
   const timeframe = CustomerTimeframe.safeParse(parsed);
   if (timeframe.success) {
     const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+    // Not FOR UPDATE: that also refuses the share lock an event naming the job takes on it, and
+    // a send settling on the job would close a deadlock.
     const [job] = await scope.tx
       .select({ customerTimeframe: jobs.customerTimeframe, jobScope: jobs.scope })
       .from(jobs)
       .where(mine)
-      .for('update');
+      .for('no key update');
     const idempotencyKey = `job.customer_timeframe_recorded:${input.jobId}:${input.fact.id}`;
     const [recorded] = await scope.tx
       .select({ id: events.id })
@@ -498,11 +509,13 @@ export async function markJobUrgent(
   input: { jobId: string; turnId: string; by: Actor },
 ): Promise<void> {
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  // Not FOR UPDATE: that also refuses the share lock an event naming the job takes on it, and
+  // a send settling on the job would close a deadlock.
   const [job] = await scope.tx
     .select({ customerTimeframe: jobs.customerTimeframe, jobScope: jobs.scope })
     .from(jobs)
     .where(mine)
-    .for('update');
+    .for('no key update');
   if (!job) return;
   const sourceOrder = await timeframeSourceOrder(scope, input.jobId, input.turnId, null);
   if (!sourceOrder) return;
@@ -676,7 +689,9 @@ export async function noteScopingBegun(
 ): Promise<{ moved: boolean }> {
   if (!held.jobId || held.file.stage === 'first_contact') return { moved: false };
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, held.jobId));
-  const [job] = await scope.tx.select({ stage: jobs.stage }).from(jobs).where(mine).for('update');
+  // Not FOR UPDATE: that also refuses the share lock an event naming the job takes on it, and
+  // a send settling on the job would close a deadlock.
+  const [job] = await scope.tx.select({ stage: jobs.stage }).from(jobs).where(mine).for('no key update');
   if (job?.stage !== 'enquiry') return { moved: false };
   const { moved } = await transitionJobStage(scope, {
     jobId: held.jobId,

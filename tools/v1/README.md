@@ -28,9 +28,13 @@ the corresponding binary package's hydration script allowed before running these
 Every overlap test observes `pg_blocking_pids` before releasing its barrier; a green outcome
 therefore requires real competing sessions waiting on database locks. Cases cover inbound creation
 versus acceptance, worker intake versus reassignment, provider delivery holding contact while
-reassignment waits, stale AI versus acceptance, duplicate delivery callbacks during transfer, and Ben
-placing or moving a job while a send settles on it (the move against the gate's own settlement).
-The assertions read the committed holder, routed turn, wire count, and delivered and sent event counts.
+reassignment waits, stale AI versus acceptance, duplicate delivery callbacks during transfer, Ben
+placing or moving a job while a send settles on it (the move against the gate's own settlement), the
+desk's save of a conversation waiting behind a contact path that holds its job, and each desk step
+that locks a job (the save, the timeframe, scoping begun, urgency, the quote's scope review, a
+tenant's days and home) holding the contact while a send settles on the job. The assertions read the
+committed holder, routed turn, wire count, delivered and sent event counts, and that no session ended
+in a deadlock.
 
 ## On-demand model quality
 
