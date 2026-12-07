@@ -23,6 +23,8 @@ interface Facts {
   hasMaterials: boolean;
   /** The first day on offer, and whether the work fits one part of a day. */
   soonest: string | null;
+  /** The first day on offer in any way to book, Priority's included. */
+  earliest: string | null;
   oneVisit: boolean;
 }
 
@@ -40,6 +42,7 @@ export function presentationFacts(
   return {
     jobs: lines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined).length,
     soonest: days.map((day) => day.day).sort()[0] ?? null,
+    earliest: allDays.map((day) => day.day).sort()[0] ?? null,
     oneVisit: allDays.length > 0 && allDays.every((day) => !day.slots.includes('full_day')),
     nearbyDays: tierNamed(availability.tiers, 'flex')?.days.map((day) => day.day) ?? [],
     includesMaterials: lines.some((line) => line.includesMaterials),
@@ -53,17 +56,27 @@ export function presentationFacts(
  * deadline is quoted back as they wrote it; the page compares it with a day only when the job gave a
  * date, and never promises one.
  */
-export function ContextNotes({ view, facts }: { view: QuotePageView; facts: Facts | null }) {
+export function ContextNotes({
+  view,
+  quote,
+  facts,
+}: {
+  view: QuotePageView;
+  quote: Quote;
+  facts: Facts | null;
+}) {
   const deadline = view.context?.deadline;
   const localProof = view.context?.localProof;
   if (!deadline && !localProof) return null;
-  const soonest = facts?.soonest ?? null;
+  // A quote that leads with timing already lists the soonest day just below.
+  const soonest = quote.presentation.leadWith === 'timing' ? null : (facts?.earliest ?? null);
   const beforeDate = deadline?.byDate && soonest && soonest <= deadline.byDate;
   return (
     <div className="ex-lead" data-testid="context-notes">
       {deadline && (
         <>
-          <strong>{`You told us: “${deadline.label}”`}</strong>
+          <strong>You told us</strong>
+          <p className="ex-lead-words">{`“${deadline.label}”`}</p>
           {soonest && (
             <ul>
               <li>

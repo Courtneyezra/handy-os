@@ -17,9 +17,16 @@ import {
 import { createFakePaymentProvider, createFakeDocumentStore, memoryObjectStore } from '@handy-os/money';
 import { importPastJob } from '@handy-os/orchestration';
 import { samplePhoto } from '@handy-os/orchestration/testing';
+import { ERASED_WORDS } from '@handy-os/compliance';
+import { WIDENED_TIMEFRAME_LABEL } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
 import { createQuotePageRoutes } from './quote-page';
-import { givePostcodeOnly, seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
+import {
+  givePostcodeOnly,
+  seedFixtureCustomer,
+  seedFixtureHandyman,
+  seedQuoteFixture,
+} from './quote-fixtures';
 
 const API = 'https://api.handy.example.invalid';
 const NOW = new Date('2026-10-06T10:00:00Z');
@@ -126,13 +133,67 @@ describe('the customer’s own words and local proof on the quote page', () => {
     expect((await page(token)).context).toBeUndefined();
   });
 
-  it('shows local proof only from five finished jobs in the job’s own district, rounded down to five', async () => {
+  it.each([
+    ['the router’s fixed label', 'Wanted urgently'],
+    ['the widen button’s fixed label', WIDENED_TIMEFRAME_LABEL.this_week],
+    ['an erased label', ERASED_WORDS],
+  ])('does not quote %s as the customer’s words', async (_name, label) => {
     const { token, jobId } = await newcomerQuote();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ customerTimeframe: { urgency: 'urgent', byDate: null, label } })
+        .where(eq(schema.jobs.id, jobId));
+      await appendEvent(scope, {
+        type: 'job.customer_timeframe_recorded',
+        actor: BY,
+        subjectId: jobId,
+        payload: {},
+        idempotencyKey: `test:timeframe:${randomUUID()}`,
+        jobId,
+      });
+    });
+    expect((await page(token)).context).toBeUndefined();
+  });
+
+  it('does not show a tenant’s words to the landlord on a repair handed over', async () => {
+    const { token, jobId } = await newcomerQuote();
+    const tenant = await seedFixtureCustomer(t.db, seeded.first, 'Tess Tenant');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({
+          tenantPartyId: tenant,
+          customerTimeframe: {
+            urgency: 'urgent',
+            byDate: null,
+            label: 'the boiler is out and I have a baby',
+          },
+        })
+        .where(eq(schema.jobs.id, jobId));
+      await appendEvent(scope, {
+        type: 'job.customer_timeframe_recorded',
+        actor: BY,
+        subjectId: jobId,
+        payload: {},
+        idempotencyKey: `test:timeframe:${randomUUID()}`,
+        jobId,
+      });
+    });
+    expect((await page(token)).context).toBeUndefined();
+  });
+
+  it('shows local proof only from five finished jobs in the job’s own district, rounded down to five', async () => {
+    const { token, jobId, handyman, customer } = await newcomerQuote();
     await givePostcodeOnly(t.db, seeded.first, jobId, 'NG2 5AA');
     await pastJobsIn('NG3', 9);
     await pastJobsIn('NG2', 4);
     expect((await page(token)).context).toBeUndefined();
-    await pastJobsIn('NG2', 1);
+    // The business's own finished job, at a postcode stored with its space as the desk stores it.
+    const finishedHere = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    await givePostcodeOnly(t.db, seeded.first, finishedHere.jobId, 'NG2 7QT');
+    expect((await page(token)).context).toBeUndefined();
+    await finish(finishedHere.jobId);
     expect((await page(token)).context?.localProof).toEqual({ district: 'NG2', jobs: 5 });
     await pastJobsIn('NG2', 4);
     expect((await page(token)).context?.localProof).toEqual({ district: 'NG2', jobs: 5 });
