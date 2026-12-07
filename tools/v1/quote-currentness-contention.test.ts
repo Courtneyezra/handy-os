@@ -5,8 +5,15 @@ import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os
 import { seedTestBusinesses, type TestDatabase, type SeededBusiness } from '@handy-os/db/testing';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import { loadQuoteForJob, loadCurrentQuoteVersions, assertQuoteScopeCurrent } from '@handy-os/quoting';
-import { openCheckout, pricedLinesOfQuote } from '@handy-os/money';
-import { systemActor } from '@handy-os/contracts';
+import {
+  createFakeDocumentStore,
+  createFakePaymentProvider,
+  openCheckout,
+  pricedLinesOfQuote,
+} from '@handy-os/money';
+import { quoteLinkPath, systemActor } from '@handy-os/contracts';
+import { createQuotePageRoutes } from '@handy-os/api';
+import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { realPostgres } from './postgres';
 
 const NOW = new Date('2026-10-09T10:00:00Z');
@@ -183,4 +190,76 @@ it('neither waits for a held job nor holds one in a multi-job read', async () =>
     expect(await read(screen)).toEqual(ids);
     await withBusiness(t.db, business, lockJobs);
   });
+});
+
+// A messaging app fetches a quote link for its preview, or the customer opens it, while another step
+// has touched her row (an event naming her share-locks it until that step commits) and then locks the
+// job. The link's read took the job and then waited on her row, so each waited on the other, and the
+// link failed with a deadlock (the production error sweep, 7 Dec 2026, route quotes/link).
+it.each([
+  ['link', ''],
+  ['preview picture', '/preview.png'],
+])('opens the quote %s while a step that touched the customer locks the job', async (_, suffix) => {
+  const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+  const { jobId, token } = await seedQuoteFixture(t.db, business, { handyman });
+  const errors: unknown[] = [];
+  const api = 'https://api.example.invalid';
+  const routes = createQuotePageRoutes({
+    db: t.db,
+    payments: createFakePaymentProvider({ now: () => NOW }),
+    documents: createFakeDocumentStore(),
+    paymentWebhookSecretFor: () => null,
+    publicBaseUrl: api,
+    webBaseUrl: 'https://web.example.invalid',
+    now: () => NOW,
+    onError: (error) => errors.push(error),
+  });
+  const touched = latch(),
+    toTheJob = latch();
+  const step = withBusiness(t.db, business, async (scope) => {
+    await scope.tx.execute(sql`set local statement_timeout='10s'`);
+    await scope.tx
+      .select({ id: schema.parties.id })
+      .from(schema.parties)
+      .where(
+        and(
+          eq(schema.parties.businessId, scope.businessId),
+          eq(schema.parties.id, business.parties.customer),
+        ),
+      )
+      .for('key share');
+    touched.release();
+    await toTheJob.promise;
+    await scope.tx
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)))
+      .for('no key update');
+  });
+  await touched.promise;
+  let answered = false;
+  const opened = routes(new Request(`${api}${quoteLinkPath(token)}${suffix}`)).finally(() => {
+    answered = true;
+  });
+  try {
+    // The step reaches the job only once the link has answered or is waiting on a lock.
+    await expect
+      .poll(
+        async () =>
+          answered ||
+          (
+            await t.admin<{ n: number }>(
+              'select count(*)::int n from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0',
+            )
+          )[0]!.n > 0,
+        { timeout: 5000, interval: 25 },
+      )
+      .toBe(true);
+  } finally {
+    toTheJob.release();
+  }
+  const [link, other] = await Promise.allSettled([opened, step]);
+  expect(errors).toEqual([]);
+  expect(other.status).toBe('fulfilled');
+  expect(link.status === 'fulfilled' ? link.value.status : link.reason).toBe(200);
 });
