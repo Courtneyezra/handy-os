@@ -143,12 +143,12 @@ describe('the name ask', () => {
     }
   });
 
-  it('accepts a combined question that asks the name first', async () => {
+  it('refuses a name-first combined question once the customer has a name', async () => {
     const run = await send(
-      scoped({ customerName: null }),
+      scoped({ customerName: 'Karen Doyle' }),
       "Who should we make the quote out to, and what's the postcode for the job?",
     );
-    expect(run.refused).toBeUndefined();
+    expect(run.refused).toMatch(/never ask for it again/);
   });
 
   it('joins the postcode step as one question, and only for an unnamed customer', () => {
