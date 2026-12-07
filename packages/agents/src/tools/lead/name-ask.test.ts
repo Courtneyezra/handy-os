@@ -10,7 +10,7 @@ import { runLeadTool } from './index';
 import { briefProviderSchema } from './brief-schema';
 import { z } from 'zod';
 import { nameAskDue, unansweredQuestions, weHaveReplied } from './tools';
-import { RE_NAME_ASK } from './questions';
+import { RE_NAME_ASK, asksForName } from './questions';
 import type { LeadCase } from './types';
 
 const config = configFor('chat_scoping');
@@ -114,6 +114,41 @@ describe('the name ask', () => {
     expect(unansweredQuestions(answered)).toEqual([]);
     const open = scoped({ customerName: null, thread: answered.thread });
     expect(unansweredQuestions(open).map((q) => q.text)).toEqual([ask]);
+  });
+
+  // Review F21: the end-of-question anchors read one sentence and one and-joined part at a time.
+  it('reads a name ask first in a combined question, or followed by another sentence', () => {
+    const first = "Who should we make the quote out to, and what's the postcode for the job?";
+    const trailing = "What's the postcode for the job, and who is the quote for? Thanks!";
+    expect(asksForName(first)).toBe(true);
+    expect(asksForName(trailing)).toBe(true);
+    expect(asksForName('Who is the job for, yourself or a tenant? Thanks!')).toBe(false);
+    const answered = (ask: string) =>
+      scoped({
+        customerName: null,
+        thread: thread(
+          ['customer', 'Please replace my kitchen mixer tap'],
+          ['agent', ask],
+          ['customer', 'NG9 2AB'],
+        ),
+        brief: {
+          category: 'tap_replacement',
+          fields: { postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 } },
+          questions: [],
+        },
+      });
+    for (const ask of [first, trailing]) {
+      expect(unansweredQuestions(answered(ask))).toEqual([]);
+      expect(nameAskDue(answered(ask))).toBe(false);
+    }
+  });
+
+  it('accepts a combined question that asks the name first', async () => {
+    const run = await send(
+      scoped({ customerName: null }),
+      "Who should we make the quote out to, and what's the postcode for the job?",
+    );
+    expect(run.refused).toBeUndefined();
   });
 
   it('joins the postcode step as one question, and only for an unnamed customer', () => {

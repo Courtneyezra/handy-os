@@ -86,7 +86,7 @@ import {
   sameAsk,
   questionParts,
   type OpenQuestion,
-  RE_NAME_ASK,
+  asksForName,
 } from './questions';
 import {
   RE_BRIEF_POSTCODE,
@@ -667,7 +667,7 @@ export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
  * postcode and no name answers it and never holds the quote (HAO-651; ruling 282's way with photos).
  */
 const nameOnlyLeft = (c: QuestionsCase, q: OpenQuestion): boolean =>
-  RE_NAME_ASK.test(q.text) && briefHasPostcode({ ...c, location: c.location ?? null });
+  asksForName(q.text) && briefHasPostcode({ ...c, location: c.location ?? null });
 
 /**
  * Questions to settle from the reply or let go as not known (`letGoQuestionsOf`): reminded ones,
@@ -921,7 +921,7 @@ export const weHaveReplied = (c: Pick<LeadCase, 'thread' | 'followedUp'>): boole
  */
 export const nameAskDue = (c: Pick<LeadCase, 'customerName' | 'thread'>): boolean =>
   c.customerName === null &&
-  !c.thread.some((m) => (m.from === 'agent' || m.from === 'ben') && RE_NAME_ASK.test(m.text));
+  !c.thread.some((m) => (m.from === 'agent' || m.from === 'ben') && asksForName(m.text));
 
 /**
  * The gate's missing fields with what the brief already holds for each: a field recorded too unsure
@@ -2316,7 +2316,7 @@ const stageReply: (
     const postcodeAsk = scoped.find((q) => RE_POSTCODE_ASK.test(q));
     // The name is asked once, beside the postcode in the one question (HAO-651): never alone, never
     // twice, never once they have given it.
-    const nameAsk = scoped.find((q) => RE_NAME_ASK.test(q));
+    const nameAsk = scoped.find((q) => asksForName(q));
     if (nameAsk && !nameAskDue(c))
       return refuse(
         `"${nameAsk}": the case already has their name, or you asked for it once already: never ask for it again`,

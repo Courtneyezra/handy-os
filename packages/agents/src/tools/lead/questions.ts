@@ -140,6 +140,17 @@ export function askParts(question: string): string[] {
   });
 }
 
+/**
+ * Whether any question in these words asks the customer's name. The pattern's end-of-question anchors
+ * are tested one sentence and one and-joined part at a time, so a name asked first in a combined
+ * question, or followed by a sentence of thanks, is still a name ask.
+ */
+export function asksForName(text: string): boolean {
+  return sentencesOf(text).some((sentence) =>
+    sentence.split(RE_SECOND_ASK).some((part) => RE_NAME_ASK.test(part.trim())),
+  );
+}
+
 const RE_CLOSING_LINE =
   /^(?:any (?:other )?questions?\b|(?:just )?(?:let us know|give us a shout|shout) if\b|(?:is|does) (?:that|this) (?:all )?(?:ok|okay|alright|all right|sound (?:ok|okay|good|alright|all right)|help|work for you)\b|(?:sound|all) (?:ok|okay|good)\b)/i;
 
