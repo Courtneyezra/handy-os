@@ -97,8 +97,9 @@ Verified approved in the business's Twilio account: the first six on 14 Nov 2026
 1 Dec 2026, when production's setting held all ten. `quote_reminder_day3_v1` was added that day
 (approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, `visit_running_late_v1`,
 `quote_ready_picks_v3`, `extra_work_ask_v1` and `tenant_welcome_v1` on 4 Dec 2026, and
-`landlord_repair_price_v1`, `pick_day_ask_v1` and `ben_missed_you_v3` on 5 Dec 2026, and
-`credit_alarm_v1` on 6 Dec 2026 (approved by Meta as marketing). They are
+`landlord_repair_price_v1`, `pick_day_ask_v1` and `ben_missed_you_v3` on 5 Dec 2026,
+`credit_alarm_v1` on 6 Dec 2026 (approved by Meta as marketing, now retired), and `credit_alarm_v2`
+on 7 Dec 2026. They are
 "proposed" purposes in code (`packages/contracts/src/approved-templates.ts`): they have no default
 id, and the setter takes one only with `"approved": true`.
 
@@ -121,7 +122,8 @@ id, and the setter takes one only with `"approved": true`.
   "tenant_welcome_v1": { "id": "HX8a7eaf138dfb3e7107594767b0ccdfee", "approved": true },
   "landlord_repair_price_v1": { "id": "HX6cdf2d3982bf357d0414b020480c0809", "approved": true },
   "pick_day_ask_v1": { "id": "HX4b670fe0a1271dd4fd9ccca0c835a633", "approved": true },
-  "credit_alarm_v1": { "id": "HX1d740930b4c12cdc71d8150d302defc5", "approved": true }
+  "credit_alarm_v1": { "id": "HX1d740930b4c12cdc71d8150d302defc5", "approved": true },
+  "credit_alarm_v2": { "id": "HXc1c4364f518e0b47a790ecee5e1c0c6c", "approved": true }
 }
 ```
 
@@ -133,10 +135,12 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `handyman_invitation_v1` was approved by Meta as **marketing**, not utility. It still sends, at the
   marketing rate, and Meta may limit how many marketing templates a number receives; if an invitation
   does not arrive, Ben sends it again from the handyman's row.
-- `credit_alarm_v1` (the low-credit alarm to the owner and Ben) was also approved by Meta as
-  **marketing**. It sends at the marketing rate; if Meta holds one back, the alarm tries again on its
-  next pass. Production's `comms.approved_templates` has held it since 6 Dec 2026 (the setting's
-  version 13).
+- `credit_alarm_v2` (the low-credit alarm to the owner and Ben) was approved by Meta as utility on
+  7 Dec 2026. It replaces `credit_alarm_v1`, which Meta approved as marketing and then refused to
+  deliver to the owner (Twilio error 63049, every send on 7 Dec 2026). Nothing sends v1, and the
+  setter still accepts its entry. Production's setting needs `credit_alarm_v2` added once the release
+  that sends it is live, since an older release refuses the purpose. Until both are done, the alarm
+  reaches nobody whose 24-hour window has shut.
 - `video_request_call_v1` (the call-aware video ask after a call that named the job: "thanks for the
   call just now about {{1}}...") was **submitted to Meta as utility on 7 Dec 2026** (Twilio content
   `HXbb547b4900e723f7e8c1a63fd2c5d78f`). Until it is approved and written to

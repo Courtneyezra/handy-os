@@ -290,12 +290,12 @@ for routing, optional standby, per-role model settings and their boot-time compa
 Every five minutes the worker reads what is left on the OpenRouter account. Below $10, and again below
 $3, it sends a WhatsApp to `desk.waiting_notice.owner_e164` and `call.ben_e164`, then both again each
 morning until the account is topped up. It never goes as a text message. Outside a person's window it
-needs the `credit_alarm_v1` template (`CREDIT_ALARM_TEMPLATE`), which Meta approved as marketing on
-6 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
-[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows, and
-production's setting has held it since 6 Dec 2026. Without that entry, only someone who has written on
-WhatsApp in the last day is told. No setting switches it
-off. If neither can be told, or the balance cannot be read, the worker logs an error about
+needs the `credit_alarm_v2` template (`CREDIT_ALARM_TEMPLATE`), which Meta approved as utility on
+7 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows. Without that
+entry, only someone who has written on WhatsApp in the last day is told. The alarm template must stay
+one Meta files as utility: Meta refused to deliver the marketing-filed `credit_alarm_v1`. No setting
+switches it off. If neither can be told, or the balance cannot be read, the worker logs an error about
 `credit alarm`. A spend limit on the key itself is not watched.
 
 ### The desk's mailbox
