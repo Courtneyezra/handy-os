@@ -63,6 +63,7 @@ import {
   VIDEO_POSTER_VARIANT,
   type ImageVariantName,
   type ImageVariants,
+  ANOTHER_JOB_MESSAGE,
   bookAgainMessage,
   DateChangeChoice,
   DateChangeConfirmation,
@@ -104,6 +105,8 @@ import {
   type QuoteCheckoutRefusal,
   type QuoteCheckoutStarted,
   type QuoteServiceAddressRefusal,
+  QuoteExtrasRequest,
+  type QuoteExtrasRefusal,
   QuoteAddressPickRequest,
   QuoteAddressSearchRequest,
   type QuoteAddressPicked,
@@ -218,6 +221,8 @@ import {
   loadPaymentTerms,
   sumPence,
   completeCardPage,
+  addInvoiceLines,
+  pricedLinesOfQuote,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
@@ -235,6 +240,7 @@ import {
   quotePaymentTerms,
   recordCheckoutEconomics,
   serviceOptionVatRateBps,
+  serviceOptionQuotedLines,
   QuoteNotLapsedError,
   quotePageVariationFor,
   loadBusinessReviews,
@@ -250,6 +256,15 @@ import {
   flexOptionsOf,
   recordDateRouteChoice,
   routeBanded,
+  addServiceOptionLinesAfterBooking,
+  isServiceOptionLine,
+  optionsAddedAfterBooking,
+  optionWorkPence,
+  priceServiceOptions,
+  QuoteLinesFixedError,
+  SERVICE_OPTION_CATEGORY,
+  ServiceOptionUnavailableError,
+  serviceOptionsLeft,
   serviceOptionsOffered,
   TENANT_REPAIR_INCLUDED,
   welcomeGiftOffer,
@@ -273,6 +288,9 @@ import {
   DateChangeFeeChangedError,
   BookingNotConfirmedError,
   BookingNotFoundError,
+  growVisit,
+  lockDiary,
+  placeExtraWork,
   addDays,
   keptToTenantDays,
   quoteDiary,
@@ -660,6 +678,50 @@ async function proofOnPage(scope: BusinessScope): Promise<QuotePageView['proof']
     ...(vetting ? { vetting } : {}),
   };
   return Object.keys(proof).length ? proof : undefined;
+}
+
+/**
+ * The extras a booked job can still take: the offer that was made before booking, less what is on the
+ * job, until the day before the visit. Null once none is left, the job has ended, or the visit is
+ * tomorrow or under way. `workPence` is the base their percentage was priced on.
+ */
+async function bookedExtras(
+  scope: BusinessScope,
+  standing: Standing,
+  chargedLines: readonly PricedLine[],
+  booking: Awaited<ReturnType<typeof loadJobBooking>>,
+  now: Date,
+) {
+  const version = standing.version;
+  if (!version || booking?.status !== 'confirmed') return null;
+  if ((ENDED_JOB_STAGES as readonly string[]).includes(standing.stage)) return null;
+  if (ukDay(now) >= booking.firstDay) return null;
+  const offered = await serviceOptionsLeft(scope, version);
+  if (!offered.length) return null;
+  return { version, offered, workPence: optionWorkPence(version, chargedLines) };
+}
+
+/** The extras a customer added after paying, as invoice lines, so the page shows them with the job. */
+const addedAfterBooking = (version: QuoteVersionView): PricedLine[] => {
+  const added = optionsAddedAfterBooking(version);
+  return pricedLinesOfQuote(
+    version.lines
+      .filter((line) => isServiceOptionLine(line) && added.some((o) => line.lineKey.endsWith(`:${o}`)))
+      .map((line) => ({
+        category: SERVICE_OPTION_CATEGORY,
+        labourPence: line.labourPence,
+        materialsPence: 0,
+        adjustmentPence: 0,
+        vatRateBps: line.vatRateBps,
+      })),
+  );
+};
+
+/** Why extras were not added, to roll the transaction back: nothing of an addition stays half done. */
+class ExtrasRefused extends Error {
+  constructor(readonly refusal: QuoteExtrasRefusal) {
+    super(refusal);
+  }
 }
 
 /**
@@ -1281,6 +1343,7 @@ async function pageBody(
           })
         : null;
     const choosing = kept ? null : await paidDayPicker(scope, standing.jobId, now);
+    const extras = await bookedExtras(scope, standing, paid.lines as PricedLine[], booking, now);
     const address = (ENDED_JOB_STAGES as readonly string[]).includes(standing.stage)
       ? null
       : await serviceAddressNeed(scope, standing.jobId);
@@ -1288,6 +1351,22 @@ async function pageBody(
       ...base,
       state: 'accepted',
       ...(address?.needed ? { serviceAddress: address } : {}),
+      ...(extras
+        ? {
+            extrasToAdd: priceServiceOptions(
+              extras.offered,
+              extras.offered.map((o) => o.option),
+              extras.workPence,
+            ).map(({ option, label, summary, pricePence }) => ({ option, label, summary, pricePence })),
+          }
+        : {}),
+      ...((ENDED_JOB_STAGES as readonly string[]).includes(standing.stage)
+        ? {}
+        : {
+            addJobPath: standing.business.whatsapp
+              ? `https://wa.me/${standing.business.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(ANOTHER_JOB_MESSAGE)}`
+              : `/enquire/${scope.businessId}`,
+          }),
       dates: picker?.dates ?? choosing?.dates ?? [],
       ...(choosing ? { pickDay: true as const } : {}),
       ...(picker ? { dateChangeFeePence: picker.feePence } : {}),
@@ -1296,7 +1375,7 @@ async function pageBody(
       quote: agreed
         ? await quoteOnPage(scope, agreed, choices, {
             paid: true,
-            ...(extended ? {} : { charged: paid.lines as PricedLine[] }),
+            ...(extended ? {} : { charged: [...(paid.lines as PricedLine[]), ...addedAfterBooking(agreed)] }),
             gift: paid.welcomeGift,
           })
         : null,
@@ -1923,6 +2002,7 @@ const ROUTES = {
   messageUs: pattern(QUOTE_PAGE_ROUTES.messageUs),
   interaction: pattern(QUOTE_PAGE_ROUTES.interaction),
   serviceAddress: pattern(QUOTE_PAGE_ROUTES.serviceAddress),
+  extras: pattern(QUOTE_PAGE_ROUTES.extras),
   addressSearch: pattern(QUOTE_PAGE_ROUTES.addressSearch),
   addressPick: pattern(QUOTE_PAGE_ROUTES.addressPick),
   picks: pattern(QUOTE_PAGE_ROUTES.picks),
@@ -3195,6 +3275,79 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
+   * The customer adds extras to the job they have booked. They are lines of the version they booked,
+   * at the price they were offered, and join the invoice: what is paid after the job grows by their
+   * price and nothing is charged now. Their time lengthens the visit where the diary has room; where
+   * it has none the extras are not added. Until the day before the visit.
+   */
+  async function addExtras(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let parsed;
+    try {
+      parsed = QuoteExtrasRequest.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'invalid' satisfies QuoteExtrasRefusal }, cors);
+    }
+    if (!parsed.success) return json(422, { error: 'invalid' satisfies QuoteExtrasRefusal }, cors);
+    const now = clock();
+    try {
+      const page = await inBusinessOf(token, async (scope) => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return null;
+        const paid = await loadPaidCheckout(scope, standing.jobId);
+        const booking = await loadJobBooking(scope, standing.jobId);
+        const open = paid
+          ? await bookedExtras(scope, standing, paid.lines as PricedLine[], booking, now)
+          : null;
+        if (!open || !booking) throw new ExtrasRefused('not_booked');
+        const by = partyActor(standing.customerPartyId);
+        let priced;
+        try {
+          priced = await addServiceOptionLinesAfterBooking(scope, {
+            versionId: open.version.id,
+            options: parsed.data.options,
+            workPence: open.workPence,
+            by,
+          });
+        } catch (error) {
+          if (error instanceof ServiceOptionUnavailableError || error instanceof QuoteLinesFixedError)
+            throw new ExtrasRefused('option_unavailable');
+          throw error;
+        }
+        const minutes = priced.reduce((sum, option) => sum + option.minutes, 0);
+        if (minutes > 0) {
+          await lockDiary(scope, booking.contractorPartyId);
+          const place = await placeExtraWork(scope, { jobId: standing.jobId, minutes }, now);
+          // Extras belong to the visit: one that cannot grow takes none, and the customer messages us.
+          if (place?.kind !== 'current') throw new ExtrasRefused('no_room');
+          await growVisit(scope, { jobId: standing.jobId, place, by, cause: randomUUID() }, now);
+        }
+        await addInvoiceLines(scope, {
+          jobId: standing.jobId,
+          lines: serviceOptionQuotedLines(
+            priced,
+            serviceOptionVatRateBps(
+              open.version.lines.filter((line) => !isServiceOptionLine(line) && line.status === 'accepted'),
+            ),
+          ),
+          by,
+          additionKey: `${open.version.id}:${priced.map((o) => o.option).join(',')}`,
+        });
+        const again = await standingOf(scope, token);
+        return pageOf(scope, again!, now, false, apiBase, payable, choices, express(token));
+      });
+      return page ? json(200, QuotePageView.parse(page), cors) : json(404, NOT_FOUND, cors);
+    } catch (error) {
+      if (error instanceof ExtrasRefused)
+        return json(error.refusal === 'invalid' ? 422 : 409, { error: error.refusal }, cors);
+      throw error;
+    }
+  }
+
+  /**
    * The address form's search: `search` lists addresses matching what is being typed, `pick` answers
    * one of them in the form's parts. Only for a job the page is asking an address of. The typed words,
    * the suggestions and the pick are passed through and kept nowhere: an address is recorded only by
@@ -3831,6 +3984,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.messageUs)) ||
         (token = tokenOf(ROUTES.interaction)) ||
         (token = tokenOf(ROUTES.serviceAddress)) ||
+        (token = tokenOf(ROUTES.extras)) ||
         (token = tokenOf(ROUTES.addressSearch)) ||
         (token = tokenOf(ROUTES.addressPick)) ||
         (token = tokenOf(ROUTES.picks)) ||
@@ -3886,6 +4040,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.serviceAddress.test(pathname)) {
           name = 'quotes/address';
           return await onTheWayToPaying(token, 'address', () => serviceAddress(token!, request));
+        }
+        if (ROUTES.extras.test(pathname)) {
+          name = 'quotes/extras';
+          return await addExtras(token, request);
         }
         if (ROUTES.addressSearch.test(pathname) || ROUTES.addressPick.test(pathname)) {
           const kind = ROUTES.addressPick.test(pathname) ? 'pick' : 'search';

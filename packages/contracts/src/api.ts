@@ -2027,6 +2027,9 @@ export type ServiceOptionOffer = z.infer<typeof ServiceOptionOffer>;
 export const bookAgainMessage = (jobId: string, handymanFirstName: string | null) =>
   `Book again with ${handymanFirstName ?? 'the same handyman'} (job ${jobId}) - what I need doing: `;
 
+/** The words "Add another job" starts the customer's chat with: the new work follows them. */
+export const ANOTHER_JOB_MESSAGE = 'Hi, I have another job I would like a price for: ';
+
 export const DateChangeHold = z.object({
   changeId: z.uuid(),
   holdExpiresAt: z.iso.datetime(),
@@ -2454,6 +2457,22 @@ export const QuotePageView = z.object({
    * there the job is only a note for the desk. Set only once the job is done or closed.
    */
   bookAgainPath: z.string().min(1).optional(),
+  /**
+   * The extras a customer who has booked may still add, at the price they were offered before
+   * booking: added to what is paid after the job, until the day before the visit. Absent when none is
+   * left or the time to add them has passed.
+   */
+  extrasToAdd: z
+    .array(
+      ServiceOptionOffer.pick({ option: true, label: true, summary: true }).extend({ pricePence: pence }),
+    )
+    .min(1)
+    .optional(),
+  /**
+   * Where "Add another job" goes while a job is booked: the business's chat with the words started,
+   * or its enquiry form when it has no WhatsApp number. The desk prices the new job as any other.
+   */
+  addJobPath: z.string().min(1).optional(),
   /** The preferred handyman could not take the repeat job; booking the displayed replacement is the customer’s choice. */
   repeatHandymanUnavailable: z.boolean().optional(),
   /**
@@ -2828,6 +2847,12 @@ export const QUOTE_PAGE_ROUTES = {
    */
   serviceAddress: '/public/v1/quotes/:token/address',
   /**
+   * POST a `QuoteExtrasRequest`: the customer adds extras to the job they have booked, until the day
+   * before the visit. Nothing is charged then: they join what is paid after the job. Answers the
+   * view; refused with a `QuoteExtrasRefusal`.
+   */
+  extras: '/public/v1/quotes/:token/extras',
+  /**
    * POST a `QuoteAddressSearchRequest`: addresses near the job that match what the customer is typing.
    * Answers `QuoteAddressSuggestions`; refused with a `QuoteAddressSearchRefusal`. Nothing is kept.
    */
@@ -2853,6 +2878,12 @@ export const QuoteServiceAddressRequest = z.strictObject({
   postcode: z.string().trim().max(10).regex(FULL_UK_POSTCODE),
 });
 export type QuoteServiceAddressRequest = z.infer<typeof QuoteServiceAddressRequest>;
+
+/** The extras a customer adds to a booked job: each one the page offered. */
+export const QuoteExtrasRequest = z.strictObject({
+  options: z.array(z.enum(SERVICE_OPTIONS)).min(1).max(SERVICE_OPTIONS.length),
+});
+export type QuoteExtrasRequest = z.infer<typeof QuoteExtrasRequest>;
 
 /** The fewest characters worth asking the address provider about, and the most it is sent. */
 export const QUOTE_ADDRESS_SEARCH_MIN = 3;
