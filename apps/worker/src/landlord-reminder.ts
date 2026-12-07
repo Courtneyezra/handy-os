@@ -151,7 +151,8 @@ async function reminderDue(
 
 /**
  * Queue the landlord's word of an emergency their tenant has just written about, once a conversation
- * a day. A tenant renting several homes, with no job saying which, is left to Ben's emergency card.
+ * a day. For a tenant renting several homes, with no job saying which, no landlord is told: Ben has
+ * the desk's note of the emergency.
  */
 export async function queueLandlordEmergencyNotice(
   scope: BusinessScope,

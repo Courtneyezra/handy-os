@@ -33,7 +33,7 @@ function groupOf(item: ExceptionItem): Group {
 const NOTE_NAMES: Partial<Record<string, string>> = {
   complaint_with_handyman: 'With the handyman',
   regulated_work: 'Work we don’t do',
-  lead_flag: 'Question for you',
+  lead_flag: 'Note for you',
   late_start: 'Late start',
 };
 

@@ -56,6 +56,9 @@ export const EXCEPTION_KINDS = [
 ] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
 
+/** Who closes the open cards the desk would no longer raise, so Activity can list them. */
+export const STRICT_HANDOFFS_ACTOR = systemActor('strict_handoffs');
+
 /**
  * Held cards that ask nothing of Ben. The desk lists them in Activity under Good to know and never
  * lays one on its pile; one closes with no written word; none holds a job's completion or invoice
@@ -463,6 +466,7 @@ export const EXCEPTION_CONTEXT = {
   /** What the router flagged, and the held turn and case it is on. */
   escalation: z.strictObject({
     escalations: z.array(z.enum(ESCALATIONS)).min(1),
+    /** On cards raised before the desk handled urgency itself; stored rows still carry it. */
     modelUrgency: z.enum(URGENCY_LEVELS).optional(),
     turnId: id.optional(),
     caseFileId: id.optional(),

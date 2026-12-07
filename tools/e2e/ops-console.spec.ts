@@ -55,7 +55,7 @@ test('founder promotes an eligible segment and the level persists after reload',
   await person(page, 'owner');
   await page.goto('/desk/ladder');
   const rung = page.getByRole('listitem', {
-    name: 'transition.not_serviceable in plumbing_minor',
+    name: 'propose_close in plumbing_minor',
     exact: true,
   });
   await expect(rung).toContainText('100 decisions, 100 reviewed');

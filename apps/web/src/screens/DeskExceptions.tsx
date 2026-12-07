@@ -821,17 +821,14 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         return {
           happened: (
             <div>
-              <p>The desk put a question on your list beside its reply to the customer.</p>
+              <p>The desk noted this for you and carried on with the customer.</p>
               {item.leadFlagNotes?.map((note, index) => (
                 <p key={index}>{note}</p>
               ))}
             </div>
           ),
           stopped: 'Nothing is held: the desk carries on with the conversation.',
-          options: [
-            'Read the conversation for what the customer asked that needs you',
-            'Press Got it once you have dealt with it',
-          ],
+          options: ['Read the conversation if you want the detail', 'Press Got it once you have seen it'],
         };
       if (item.reason === 'visit_needed')
         return {

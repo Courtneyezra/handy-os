@@ -10,6 +10,7 @@
  */
 import { systemActor, type Actor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { EMERGENCY_NOTE_PREFIX, LEAD_FLAG_FACT } from '@handy-os/agents';
 import { clearPaymentFailed, transitionJobStage } from '@handy-os/desk';
 import {
   cancelCheckout,
@@ -55,7 +56,11 @@ const UNBOOKED: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'qu
 
 export type LandlordBooking = 'booked' | 'declined' | 'waiting' | 'not_due';
 
-/** Whether the tenant wrote of an emergency this repair answers: it is on Ben's list as urgent. */
+/**
+ * Whether the tenant wrote of an emergency this repair answers. An urgent reading alone no longer
+ * opens a card for Ben, so the desk's note of an emergency on the job's or the tenant's case file
+ * (words that start with `EMERGENCY_NOTE_PREFIX`) is the record; a card an earlier version raised counts too.
+ */
 async function isEmergency(
   scope: BusinessScope,
   job: { id: string; tenantPartyId: string; createdAt: Date },
@@ -64,6 +69,26 @@ async function isEmergency(
     .select({ id: conversations.id })
     .from(conversations)
     .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.partyId, job.tenantPartyId)));
+  const since = new Date(job.createdAt.getTime() - EMERGENCY_BEFORE_JOB_MS);
+  // A which-job emergency is noted on the tenant's file before any job is set on it, so the tenant's
+  // own files count too, bounded by when the note was written (each fact keeps its time), not by
+  // when the file was last saved: every save moves that. The job's own file needs no bound.
+  const [noted] = await scope.tx
+    .select({ id: schema.caseFiles.id })
+    .from(schema.caseFiles)
+    .where(
+      and(
+        eq(schema.caseFiles.businessId, scope.businessId),
+        or(eq(schema.caseFiles.jobId, job.id), eq(schema.caseFiles.partyId, job.tenantPartyId)),
+        sql`exists (select 1 from jsonb_array_elements(${schema.caseFiles.record} -> 'facts') f
+          where f ->> 'key' = ${LEAD_FLAG_FACT}
+            and starts_with(f ->> 'value', ${EMERGENCY_NOTE_PREFIX})
+            and (${schema.caseFiles.jobId} = ${job.id}
+              or (f ->> 'at')::timestamptz >= ${since.toISOString()}::timestamptz))`,
+      ),
+    )
+    .limit(1);
+  if (noted) return true;
   const [card] = await scope.tx
     .select({ id: exceptions.id })
     .from(exceptions)
@@ -80,7 +105,7 @@ async function isEmergency(
                   exceptions.conversationId,
                   theirs.map((row) => row.id),
                 ),
-                gte(exceptions.raisedAt, new Date(job.createdAt.getTime() - EMERGENCY_BEFORE_JOB_MS)),
+                gte(exceptions.raisedAt, since),
               )
             : undefined,
         ),

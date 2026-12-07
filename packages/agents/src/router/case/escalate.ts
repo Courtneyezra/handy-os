@@ -1,9 +1,8 @@
 /**
- * The escalation rule (WORK-PACKAGES.md WP1; PRD.md requirement 2): low confidence, a complaint,
- * safety or legal content, and an emergency go to Ben's queue before any reply beyond an
- * acknowledgement. An urgent job that is no emergency is answered as any other, and Ben is told on a
- * card that holds nothing (the captain, 26 Oct 2026; the worker's `classifyBurst`).
- * Pure: the route in, the reasons out, in that order. An empty list is a message the desk answers.
+ * The escalation rule (WORK-PACKAGES.md WP1; PRD.md requirement 2): the marks a reading carries for
+ * low confidence, a complaint, safety or legal content, and urgency. Which of them put anything in
+ * front of Ben is the desk's to decide: the owner approved cards for a short list of matters only.
+ * Pure: the route in, the reasons out, in that order. An empty list is a message with no mark.
  */
 import type { RouterEscalation, RouterIntent, UrgencyLevel } from '@handy-os/contracts';
 import type { CaseBelts } from './belts';

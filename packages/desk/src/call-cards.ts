@@ -15,7 +15,7 @@
  *                       the missed-callback card that replaces it, so one missed callback is one card
  *   call_thread         the chat so far, put on the desk as a call starts: closed by the office's connected call
  *                       (and by the sweep once the call has ended)
- *   router_escalation   a call the router sent to Ben first (a complaint, safety, legal or urgent
+ *   router_escalation   a call the router sent to Ben first (a complaint or legal
  *                       voicemail, or such a call their handyman took): closed by the office's next
  *                       connected call with them, and by a message someone at the desk writes to
  *                       them (`clearCallCardsOnPersonReply`). Either way a person has picked it up

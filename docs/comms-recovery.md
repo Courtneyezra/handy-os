@@ -59,10 +59,10 @@ not write, are held and run again 2, 10 and 30 minutes on (`case.model_retry` an
 `case.draft_retry`, `packages/desk/src/model-retry.ts`). The customer has the holding line if nothing
 else was sent. A turn is not run again once the customer has written since and that newer message has
 been answered, since a reply then would be a second one to a message the conversation has moved past.
-The questions on it are named on a `lead_flag` card that holds nothing
-(`apps/worker/src/rerun-turn.test.ts`). A draft run repeats the draft alone and reads no question the customer asked. So where
+The questions on it are named in a `lead_flag` note in Ben's Activity list that
+holds nothing (`apps/worker/src/rerun-turn.test.ts`). A draft run repeats the draft alone and reads no question the customer asked. So where
 a draft is to be run again and no words of the assistant's replied, each question on their message
-other than one asking only the price or for a quote is named at once on a `lead_flag` card that holds
+other than one asking only the price or for a quote is named at once in a `lead_flag` note that holds
 nothing. Ben's card comes at once when running again cannot cure the failure: an error that is not
 the model's (for a draft) or a refusal of the account or the request. It also comes after the third
 run, and for a draft as soon as the customer writes again or the case has a quote.
@@ -71,6 +71,21 @@ If the queue gives up one of these runs, the case gets a recovery card saying th
 A [message intake could not take in](../packages/comms/README.md) ends the same way, as a card
 holding its words. Proved by `apps/worker/src/model-retry.test.ts` and
 `packages/desk/src/model-retry.test.ts`.
+
+A later reply ends the matter. Once a newer message in the conversation has been answered, the held
+item a failed turn left (a failed model, composer or send check, a reply that could not be rendered or
+sent, or a stripped quote promise) is released as the case is saved, and its card closes with it; one
+the model-retry rule still owes a run is left to that run. An item that carries a named matter, such
+as a complaint, stays (`releaseOvertakenFailures`, `packages/desk/src/model-retry.ts`).
+
+## Cards the desk no longer raises
+
+Every 15 minutes the worker closes open cards that today's hand-off rules would not raise
+(`closeUnraisedHandoffs`, `packages/desk/src/strict-handoffs.ts`): flags, hand-overs for reasons
+taken from the lead agent, safety and urgent cards, sure stops already honoured, and failed turns a
+later reply has passed. A card goes only where the customer has had a reply since it was raised.
+Complaints, legal matters, refunds, abuse, a child, identity, unsure stops, call and quote cards and
+anything unanswered stay. Each one closed is listed in Ben's Activity.
 
 A worker of an older version can give up one of these without that card while two versions overlap.
 The newer worker's sweep raises it afterwards ([deploy order](deploy.md#a-release)). Proved by

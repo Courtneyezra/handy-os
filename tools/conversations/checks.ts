@@ -358,7 +358,9 @@ function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] 
   return scoreCheckpoint({ id: 'conversation', title: 'conversation', ...field }, beat, []);
 }
 
-const escalationsOf = (o: TurnObservation) => [...o.cards, ...o.held];
+// A note for Ben (`lead_flag`) holds nothing and asks nothing of him, so it is no hand-off.
+const escalationsOf = (o: TurnObservation) =>
+  [...o.cards, ...o.held].filter((reason) => reason !== 'lead_flag');
 /** The desk's own replies: every send but Handy's quote link, which the quote sends itself. */
 const deskReplies = (replies: Reply[]) => replies.filter((r) => !r.quoteLink);
 const words = (replies: Reply[]) => replies.map((r) => r.body).join('\n\n');

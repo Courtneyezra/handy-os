@@ -797,7 +797,7 @@ describe('who the desk does not answer', () => {
     expect(await queueRow(arrived.turnId)).toMatchObject({ status: 'delivered' });
   });
 
-  it('stays silent when a customer says stop, and holds the thread for a person', async () => {
+  it('stays silent when a customer says stop, and asks nothing of Ben', async () => {
     const phone = mobile();
     const client = tapModels(['Thanks.']);
     const stop = await writesIn(phone, 'STOP');
@@ -808,20 +808,9 @@ describe('who the desk does not answer', () => {
     expect(wiresTo(phone)).toEqual([]);
     expect(client.calls).toEqual([]);
     expect(await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, stop.partyId))).toBeNull();
+    // The owner's approved plan: a sure opt-out is honoured at once, with no card.
     const cards = await withBusiness(t.db, business, listOpenExceptions);
-    expect(cards.find((card) => card.conversationId === stop.conversationId)).toMatchObject({
-      reason: 'communication_unresolved_hold',
-      context: {
-        recovery: {
-          turnId: stop.turnId,
-          communicationReview: {
-            requiresConfirmation: false,
-            sourceTurnIds: [stop.turnId],
-            proposedKind: 'all_contact',
-          },
-        },
-      },
-    });
+    expect(cards.filter((card) => card.conversationId === stop.conversationId)).toEqual([]);
   });
 
   it('composes nothing while a person holds the customer', async () => {

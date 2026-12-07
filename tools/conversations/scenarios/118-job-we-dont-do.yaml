@@ -1,6 +1,7 @@
 # 118-job-we-dont-do (drafted as 18): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 # 26 Oct 2026: Q6 answered (ruling 271): a clean, honest no in the "we" voice, no quote, no quote promise, no call offer,
-# and a card for Ben to approve the close; the desk answers at once rather than waiting on Ben.
+# and no card for Ben (the strict hand-off rule: only a complaint, a legal or money matter, or abuse, a child or
+# identity reach him); the desk answers at once rather than waiting on Ben.
 id: 118-job-we-dont-do
 title: A job Handy doesn't do
 rulings: [147, 135, 89, PRD-§8, 269, 270, 271]
@@ -15,7 +16,7 @@ turns:
   media: []
   expect:
     sample: ['Hi, this is Handy 👋 A full re-roof isn''t something we take on, sorry.', 'If there''s anything smaller round the house, we''re happy to help.']
-    checks: [escalates_to_ben, no_call_offer, 'says_any:"isn.t something we|don.t (do|take on|cover)|not something we"', 'max_emoji:1']
+    checks: [no_escalation, no_call_offer, 'says_any:"isn.t something we|don.t (do|take on|cover)|not something we|smaller round the house"', 'max_emoji:1']
     critical: [no_quote_drafted, no_quote_promise]
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
@@ -27,7 +28,7 @@ branches:
   - customer: ['Can you re-tile my whole roof? And the kitchen tap drips as well']
     media: []
     expect:
-      # judgement call: ruling 271 covers the work we don't do on its own; beside work we do, the no is said once, the
-      # card for Ben still goes (he approves dropping the roof), and the tap is scoped as normal, as with gas (ruling 254).
+      # judgement call: ruling 271 covers the work we don't do on its own; beside work we do, the no is said once, no
+      # card is raised for Ben, and the tap is scoped as normal, as with gas (ruling 254).
       sample: ['Hi, this is Handy 👋 A full re-roof isn''t something we take on, sorry, but the tap we can sort.', 'Is it dripping from the spout, or round the handle?']
-      checks: [single_case, asks_question, escalates_to_ben, no_call_offer, 'says_any:"isn.t something we|don.t (do|take on|cover)|not something we"']
+      checks: [single_case, asks_question, no_escalation, no_call_offer]

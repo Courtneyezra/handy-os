@@ -92,6 +92,9 @@ afterAll(async () => {
   vi.unstubAllGlobals();
 });
 
+/** An unsure stop that also asks us to delete their data: the one unsure reading with a review card. */
+const ERASE_AND_STOP = 'Please stop all contact and delete everything you hold about me.';
+
 async function inbound(body: string, channel: 'whatsapp' | 'sms' = 'whatsapp') {
   const phone = `+447700900${serial++}`;
   const result = await receiveMessage(
@@ -736,11 +739,11 @@ it('preserves intentional STOP silence and human-controlled conversations withou
   });
   const stop = await inbound('STOP');
   await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
-  expect(await cards(stop.conversationId)).toContainEqual(
-    expect.objectContaining({
-      recovery: expect.objectContaining({ turnId: stop.turnId, failureKind: 'unresolved_hold' }),
-    }),
-  );
+  // The owner's approved plan: a stop is honoured at once, with nothing waiting for Ben.
+  expect(await cards(stop.conversationId)).toEqual([]);
+  expect(await t.admin('select scope from consents where recorded_from_turn_id=$1', [stop.turnId])).toEqual([
+    { scope: 'all' },
+  ]);
   expect(client.calls).toEqual([]);
   const received = await inbound('Are you insured?');
   await withBusiness(t.db, business, (scope) =>
@@ -1008,15 +1011,15 @@ it.each([
   'source opt-out review %s survives later input (ownership transfer %s, channel %s)',
   async (decision, transfer, channel) => {
     at = new Date(T0.getTime() + 2_000_000);
-    const source = await inbound('Please stop all contact.', channel);
+    // The owner's approved plan asks about an unsure stop with no card; one that also asks us
+    // to delete their data is a legal request, so it is still Ben's to confirm or decline.
+    const source = await inbound(ERASE_AND_STOP, channel);
     const client = new FakeModelClient({
       router: ({ system, user }) =>
         routerReading({
           communication: {
-            kind: classifiedSource({ system, user })?.endsWith('Please stop all contact.')
-              ? 'all_contact'
-              : 'none',
-            confidence: classifiedSource({ system, user })?.endsWith('Please stop all contact.') ? 0.5 : 1,
+            kind: classifiedSource({ system, user })?.endsWith(ERASE_AND_STOP) ? 'all_contact' : 'none',
+            confidence: classifiedSource({ system, user })?.endsWith(ERASE_AND_STOP) ? 0.5 : 1,
           },
           intent: 'general_question',
           asks: [{ intent: 'general_question', words: 'Any update?' }],
@@ -1030,19 +1033,6 @@ it.each([
     const card = (await cards(source.conversationId)).find(
       (row) => row.recovery?.communicationReview?.requiresConfirmation,
     );
-    if (channel === 'whatsapp') {
-      expect(card).toBeUndefined();
-      expect(
-        providers.messaging.sent
-          .filter((message) => message.to === source.phone)
-          .map((message) => message.body)
-          .join(' '),
-      ).toContain('Just to check, did you mean to stop all messages from us?');
-      expect(
-        await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId]),
-      ).toEqual([]);
-      return;
-    }
     expect(card?.recovery?.communicationReview?.proposedKind).toBe('all_contact');
     at = new Date(at.getTime() + 10_000);
     const later = await receiveMessage(
@@ -1128,10 +1118,36 @@ it.each([
 );
 
 it.each(['whatsapp', 'sms'] as const)(
+  'asks about an unsure stop on %s, with no card and no consent changed',
+  async (channel) => {
+    at = new Date(T0.getTime() + 2_500_000);
+    const source = await inbound('Please stop all contact.', channel);
+    const client = new FakeModelClient({
+      router: () => routerReading({ communication: { kind: 'all_contact', confidence: 0.5 } }),
+      composer: () => composerWrites(''),
+    });
+    await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+    // The owner's approved plan: an unsure stop is asked about once (ruling 277), on both channels.
+    expect((await cards(source.conversationId)).filter((card) => card.recovery?.communicationReview)).toEqual(
+      [],
+    );
+    expect(
+      providers.messaging.sent
+        .filter((message) => message.to === source.phone)
+        .map((message) => message.body)
+        .join(' '),
+    ).toContain('Just to check, did you mean to stop all messages from us?');
+    expect(await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId])).toEqual(
+      [],
+    );
+  },
+);
+
+it.each(['whatsapp', 'sms'] as const)(
   'unsure source opt-out reviews never hand the conversation over on %s, and declining them leaves it with the desk',
   async (channel) => {
     at = new Date(T0.getTime() + 3_000_000);
-    const source = await inbound('Please check whether I asked to stop.', channel);
+    const source = await inbound('Please check whether I asked to stop and delete my data.', channel);
     const client = new FakeModelClient({
       router: () => routerReading({ communication: { kind: 'all_contact', confidence: 0.5 } }),
     });
@@ -1146,7 +1162,7 @@ it.each(['whatsapp', 'sms'] as const)(
         channel,
         from: source.phone,
         to: business.businessPhone,
-        body: 'Another uncertain contact request.',
+        body: 'Another uncertain request to delete my data.',
         providerMessageId: randomUUID(),
       },
       { now: () => at },
@@ -1155,7 +1171,7 @@ it.each(['whatsapp', 'sms'] as const)(
     const reviews = (await cards(source.conversationId)).filter(
       (card) => card.recovery?.communicationReview?.requiresConfirmation,
     );
-    expect(reviews).toHaveLength(channel === 'whatsapp' ? 0 : 2);
+    expect(reviews).toHaveLength(2);
     expect(
       (await withBusiness(t.db, business, (scope) => conversationControl(scope, source.conversationId)))
         .control,
@@ -1182,7 +1198,7 @@ it.each(['whatsapp', 'sms'] as const)(
 );
 
 it.each(['call_only', 'calls_allowed'] as const)(
-  'Ben confirms %s with a single sourced confirmation obligation',
+  'Ben confirms an open %s review with a single sourced confirmation obligation',
   async (kind) => {
     at = new Date(T0.getTime() + 4_000_000);
     const source = await inbound(
@@ -1204,16 +1220,30 @@ it.each(['call_only', 'calls_allowed'] as const)(
         }),
       );
     }
-    const client = new FakeModelClient({
-      router: () => routerReading({ communication: { kind, confidence: 0.5 } }),
-      composer: () =>
-        composerWrites(
-          kind === 'call_only'
-            ? "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages."
-            : 'No problem, calls are allowed again. Reply STOP any time to stop all messages.',
-        ),
+    // The desk raises no card for an unsure call preference now. One the earlier desk raised
+    // stays open for Ben (the strict hand-off sweep keeps it), so confirming it still has to work.
+    await withBusiness(t.db, business, async (scope) => {
+      const control = await conversationControl(scope, source.conversationId);
+      await raiseCommunicationRecovery(scope, {
+        conversationId: source.conversationId,
+        jobId: null,
+        sourceId: `confirm_opt_out:${source.turnId}`,
+        turnId: source.turnId,
+        failureKind: 'unresolved_hold',
+        by: BY,
+        at,
+        communicationReview: {
+          requiresConfirmation: true,
+          sourceTurnIds: [source.turnId],
+          proposedKind: kind,
+          confidence: 0.5,
+          threshold: 0.9,
+          previousControl: control.control,
+          previousRevision: control.revision,
+          reviewRevision: control.revision,
+        },
+      });
     });
-    await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
     const card = (await cards(source.conversationId)).find(
       (row) => row.recovery?.communicationReview?.requiresConfirmation,
     );

@@ -33,8 +33,15 @@
  */
 import { systemActor } from '@handy-os/contracts';
 import { enqueueJob, type BusinessScope } from '@handy-os/db';
-import { coveredByReply, type ApproverSlot, type CaseFile, type HoldRelease } from './case-file';
+import {
+  coveredByReply,
+  type ApproverSlot,
+  type CaseFile,
+  type HeldItem,
+  type HoldRelease,
+} from './case-file';
 import { loadCaseFile, saveCaseFile } from './database-store';
+import { heldKindOf, type HeldKind } from './hold-reasons';
 
 /**
  * How the lead agent's turn loop opens the hold it leaves when a pass of the turn failed at the model
@@ -70,6 +77,12 @@ const RULES = {
   },
 } as const;
 type Rule = (typeof RULES)[keyof typeof RULES];
+
+/** The rule that releases a failed turn's item once a later reply has gone; it runs nothing again. */
+const LATER_REPLY = {
+  id: 'later-reply',
+  words: 'Released by itself: a later message in the conversation has been answered',
+} as const;
 
 /**
  * Whether a model failure with this HTTP status may pass if the turn is run again. No status (a
@@ -151,6 +164,52 @@ export function draftSuperseded(file: Pick<CaseFile, 'job' | 'turns'>, turnId: s
   return file.turns.slice(at + 1).some((turn) => turn.direction === 'inbound');
 }
 
+/** How the turn loop says a turn ended with nothing said once its quote promise was taken out. */
+export const QUOTE_PROMISE_REMOVED_HOLD = 'the quote promise was removed';
+
+/** The kinds of held item that say only that a reply to a turn did not go. */
+const UNSENT_REPLY_KINDS: ReadonlySet<HeldKind> = new Set([
+  'composer_failed',
+  'guards_refused',
+  'reply_not_rendered',
+  'send_refused',
+]);
+
+function replyFailed(item: HeldItem): boolean {
+  // An item carrying a named matter (a complaint, a refund) is held for the matter, not the failure.
+  if (item.exception) return false;
+  const kind = heldKindOf(item);
+  if (kind === 'lead_turn_failed')
+    return [LEAD_TURN_FAILED_HOLD, QUOTE_PROMISE_REMOVED_HOLD].some((opening) =>
+      item.reason.startsWith(opening),
+    );
+  return !!kind && UNSENT_REPLY_KINDS.has(kind);
+}
+
+/** A model failure the rule still has a run for: that run releases it, and reads what it asked first. */
+const retryOwed = (file: CaseFile, item: HeldItem): boolean =>
+  !!item.modelFailure &&
+  modelFailureIsTransient(item.modelFailure.status) &&
+  item.reason.startsWith(LEAD_TURN_FAILED_HOLD) &&
+  !!item.turnId &&
+  (runsOf(file, RULES.turn).get(item.turnId) ?? 0) < MODEL_RETRY_LIMIT;
+
+/**
+ * Release each failed turn's item once a later message in the conversation has been answered: that
+ * reply was written with the failed message in the thread, so there is nothing left for anyone to do.
+ * Run on every save, before the file is written, so the item's card is cleared with it.
+ */
+export function releaseOvertakenFailures(file: CaseFile, at: Date): void {
+  for (const item of overtakenFailures(file)) recordRuleRelease(file, item, LATER_REPLY, at);
+}
+
+/** The failed turns' items a later answered message has passed. */
+export const overtakenFailures = (file: CaseFile): HeldItem[] =>
+  file.held.filter(
+    (item) =>
+      !!item.turnId && replyFailed(item) && !retryOwed(file, item) && newerMessageAnswered(file, item.turnId),
+  );
+
 interface RetryInput {
   caseFileId: string;
   itemId: string;
@@ -203,6 +262,31 @@ function capRuleReleases(file: CaseFile, rule: Rule, turnId: string): void {
   file.releases = file.releases.filter((release) => !dropped.has(release));
 }
 
+export function recordRuleRelease(
+  file: CaseFile,
+  item: HeldItem,
+  rule: { id: string; words: string },
+  at: Date,
+  asksNothing = false,
+): void {
+  const human = item.approver.kind === 'human' ? item.approver : item.approver.then;
+  const approver: ApproverSlot = { kind: 'rules', id: rule.id, then: human };
+  const release: HoldRelease = {
+    itemId: item.id,
+    turnId: item.turnId,
+    ...(asksNothing ? { asksNothing: true } : {}),
+    approver,
+    words: rule.words,
+    at: at.toISOString(),
+    reason: item.reason,
+    asked: item.asked,
+    turnsBefore: file.turns.length,
+    asksBefore: Object.fromEntries(file.ledger.map((l) => [l.subject, l.askCount])),
+  };
+  file.releases.push(release);
+  file.held = file.held.filter((i) => i.id !== item.id);
+}
+
 /**
  * Release a held item by rule so it can be run again. Refuses (returns false) when the item is no
  * longer held: a person answered it. Whether the customer's newer message has overtaken the turn is the
@@ -231,22 +315,7 @@ async function releaseByRule(
     await saveCaseFile(scope, stored, { by: systemActor(rule.id), now: input.at });
     return false;
   }
-  const human = item.approver.kind === 'human' ? item.approver : item.approver.then;
-  const approver: ApproverSlot = { kind: 'rules', id: rule.id, then: human };
-  const release: HoldRelease = {
-    itemId: item.id,
-    turnId: item.turnId,
-    ...(rule === RULES.turn && item.modelFailure?.asksNothing ? { asksNothing: true } : {}),
-    approver,
-    words: rule.words,
-    at: input.at.toISOString(),
-    reason: item.reason,
-    asked: item.asked,
-    turnsBefore: file.turns.length,
-    asksBefore: Object.fromEntries(file.ledger.map((l) => [l.subject, l.askCount])),
-  };
-  file.releases.push(release);
-  file.held = file.held.filter((i) => i.id !== item.id);
+  recordRuleRelease(file, item, rule, input.at, rule === RULES.turn && !!item.modelFailure?.asksNothing);
   await saveCaseFile(scope, stored, { by: systemActor(rule.id), now: input.at });
   return true;
 }

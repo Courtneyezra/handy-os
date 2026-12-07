@@ -150,7 +150,7 @@ helper in `src/exceptions.ts`, with ids, closed words and pence only on the card
   matter. Proved by `src/exceptions.test.ts` ("reads a complaint, a refund or a safety matter…",
   "replaces a generic held-message card…").
 - A call the router sent to Ben first (`held:router_escalation:<turn>`, raised by the worker for a
-  complaint, safety, legal or urgent voicemail, or such a call their handyman took) closes itself
+  complaint or legal voicemail, or such a call their handyman took) closes itself
   once a person has picked it up: the office's next connected call with the customer
   (`clearCallCardsOnConnect`, which the bridge calls only for a call that lasted
   `call.min_talk_seconds` of talk, judged when it ends) or a message someone at the desk writes to

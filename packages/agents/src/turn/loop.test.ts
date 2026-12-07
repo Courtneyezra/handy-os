@@ -88,7 +88,7 @@ describe('the lead turn loop', () => {
       expect(result.effects).toContainEqual({
         kind: 'transition',
         to: 'not_serviceable',
-        autonomy: 'approve',
+        autonomy: 'auto',
       });
     },
   );
@@ -265,7 +265,7 @@ describe('the lead turn loop', () => {
               input:
                 name === 'flag_human'
                   ? { reason: 'fact_not_approved', note: 'Asked about payment policy' }
-                  : { target: 'ben', reason: 'other', note: 'Please review the customer request' },
+                  : { target: 'ben', reason: 'legal', note: 'Please review the customer request' },
             },
           ],
         },
@@ -456,6 +456,43 @@ describe('the lead turn loop', () => {
     expect(stubborn.calls.filter((c) => c.role === 'lead')).toHaveLength(2);
   });
 
+  // The owner's approved plan: a flag is a note that holds nothing and the desk carries on, so a note
+  // never stands in for the reply, whatever the turn read or recorded before it.
+  it.each([
+    { before: 'nothing', calls: [] },
+    { before: 'a business fact read', calls: [{ name: 'business_facts', input: { topic: 'hours' } }] },
+    {
+      before: 'a brief update',
+      calls: [
+        { name: 'update_brief', input: { category: 'odd_jobs', fields: [], notes: 'May be moving soon' } },
+      ],
+    },
+  ])(
+    'tells a closing answer that says it replied after a flag, with $before first, once, and sends what it stages then',
+    async ({ calls }) => {
+      const replied = { final: { rationale: 'noted it', outcome: 'replied', declined: false } };
+      const client = scripted([
+        {
+          tools: [
+            ...calls,
+            { name: 'flag_human', input: { reason: 'customer_request', note: 'May be moving soon' } },
+          ],
+        },
+        replied,
+        {
+          tools: [{ name: 'send_message', input: { text: 'Thanks. Is it the side gate?', template: null } }],
+        },
+        replied,
+      ]);
+      const result = await turn(client, {
+        leadCase: leadCase({ thread: thread(['customer', 'My gate hinge broke, I may be moving soon']) }),
+      });
+      expect(result.reply?.text).toBe('Thanks. Is it the side gate?');
+      expect(result.effects.map((e) => e.kind)).toContain('flag_human');
+      expect(result.toolCalls.filter((c) => c.refused)).toEqual([]);
+    },
+  );
+
   // Golden conversation 144 (26 Oct 2026): "Fair enough, I'll have a think" closed silent with no tool.
   it('tells a silent closing answer once that a message saying more than thanks gets a reply', async () => {
     const silent = { final: { rationale: 'nothing to say', outcome: 'silent', declined: false } };
@@ -581,57 +618,55 @@ describe('the lead turn loop', () => {
     expect(result.errorStatus).toBe(402);
   });
 
-  it.each(['ben', 'handyman'] as const)(
-    'retains the audit only for completed %s dispatch after a model failure',
-    async (target) => {
-      for (const succeeds of [true, false]) {
-        const dispatched: string[] = [];
-        const reason = target === 'handyman' ? 'quote_clarification' : 'complaint';
-        const client = scripted([
-          {
-            tools: [
-              { name: 'send_message', input: { text: 'Thanks, noted.', template: null } },
-              { name: 'escalate', input: { target, reason, note: 'Please clarify the work.' } },
-            ],
+  it('retains the audit only for a completed hand-over after a model failure', async () => {
+    const target = 'ben';
+    for (const succeeds of [true, false]) {
+      const dispatched: string[] = [];
+      const reason = 'complaint';
+      const client = scripted([
+        {
+          tools: [
+            { name: 'send_message', input: { text: 'Thanks, noted.', template: null } },
+            { name: 'escalate', input: { target, reason, note: 'Please clarify the work.' } },
+          ],
+        },
+        { error: 'overloaded' },
+      ]);
+      const result = await turn(client, {
+        leadCase: leadCase({ quote: { ref: 'q1', status: 'sent' } }),
+        ports: {
+          knowledge: () => [],
+          escalate: async () => {
+            if (!succeeds) return { ok: false, reason: 'dispatch failed' };
+            dispatched.push(target);
+            return { ok: true };
           },
-          { error: 'overloaded' },
-        ]);
-        const result = await turn(client, {
-          leadCase: leadCase({ quote: { ref: 'q1', status: 'sent' } }),
-          ports: {
-            knowledge: () => [],
-            escalate: async () => {
-              if (!succeeds) return { ok: false, reason: 'dispatch failed' };
-              dispatched.push(target);
-              return { ok: true };
-            },
-          },
+        },
+      });
+      expect(dispatched).toEqual(succeeds ? [target] : []);
+      expect(result.exit).toBe('error');
+      expect(result.reply).toBeNull();
+      expect(result.effects).toEqual([]);
+      expect(result.decisions.map((d) => d.action)).toEqual(
+        succeeds ? ['escalate', 'turn.failed'] : ['turn.failed'],
+      );
+      if (succeeds)
+        expect(result.decisions[0]).toMatchObject({
+          tool: 'escalate',
+          arguments: { target, reason },
+          autonomy: 'auto',
+          step: 2,
         });
-        expect(dispatched).toEqual(succeeds ? [target] : []);
-        expect(result.exit).toBe('error');
-        expect(result.reply).toBeNull();
-        expect(result.effects).toEqual([]);
-        expect(result.decisions.map((d) => d.action)).toEqual(
-          succeeds ? ['escalate', 'turn.failed'] : ['turn.failed'],
-        );
-        if (succeeds)
-          expect(result.decisions[0]).toMatchObject({
-            tool: 'escalate',
-            arguments: { target, reason },
-            autonomy: 'auto',
-            step: 2,
-          });
-        expect(result.decisions.at(-1)?.arguments).toEqual({ tools: 2, refused: succeeds ? 0 : 1 });
-      }
-    },
-  );
+      expect(result.decisions.at(-1)?.arguments).toEqual({ tools: 2, refused: succeeds ? 0 : 1 });
+    }
+  });
 
   it('excludes free text even when it looks like an identifier', async () => {
     const client = scripted([
       {
         tools: [
           { name: 'flag_human', input: { reason: 'customer_request', note: 'Morgan' } },
-          { name: 'escalate', input: { target: 'ben', reason: 'other', note: 'Morgan' } },
+          { name: 'escalate', input: { target: 'ben', reason: 'legal', note: 'Morgan' } },
           { name: 'send_message', input: { text: 'Morgan', template: null } },
           {
             name: 'update_brief',
@@ -650,7 +685,7 @@ describe('the lead turn loop', () => {
     });
     expect(result.decisions.map((d) => d.arguments)).toEqual([
       { reason: 'customer_request' },
-      { target: 'ben', reason: 'other' },
+      { target: 'ben', reason: 'legal' },
       { chars: 6 },
       { fields_count: 1 },
       { tools: 4, refused: 0 },
@@ -933,24 +968,28 @@ describe('a safety emergency', () => {
     ['electrical', 'There are bare wires hanging out of the wall where the light switch was, and they spark'],
     ['water', 'Water is pouring through the kitchen ceiling'],
     ['structural', 'The bedroom ceiling is coming down'],
-  ] as const)('%s: Ben is told and the fixed safety line goes, with no model call', async (kind, text) => {
-    const client = scripted([]);
-    const escalated: string[] = [];
-    const result = await turn(client, {
-      leadCase: leadCase({ thread: thread(['customer', text]) }),
-      ports: ports(escalated),
-    });
-    expect(client.calls).toHaveLength(0);
-    expect(escalated).toEqual(['ben:safety']);
-    expect(result.exit).toBe('answered');
-    expect(result.reply).toEqual({ text: SAFETY_LINES[kind], template: null });
-    expect(result.toolCalls.map((c) => [c.name, c.refused ?? 'ran'])).toEqual([
-      ['escalate', 'ran'],
-      ['send_message', 'ran'],
-    ]);
-    expect(result.effects.map((e) => e.kind)).toEqual(['escalate', 'reply']);
-    expect(result.decisions.map((d) => d.action)).toEqual(['escalate', 'send_message', 'turn.replied']);
-  });
+  ] as const)(
+    '%s: Ben reads a note and the fixed safety line goes, with no model call',
+    async (kind, text) => {
+      const client = scripted([]);
+      const escalated: string[] = [];
+      const result = await turn(client, {
+        leadCase: leadCase({ thread: thread(['customer', text]) }),
+        ports: ports(escalated),
+      });
+      expect(client.calls).toHaveLength(0);
+      // The owner's approved rule: a safety emergency is noted, never handed to Ben.
+      expect(escalated).toEqual([]);
+      expect(result.exit).toBe('answered');
+      expect(result.reply).toEqual({ text: SAFETY_LINES[kind], template: null });
+      expect(result.toolCalls.map((c) => [c.name, c.refused ?? 'ran'])).toEqual([
+        ['flag_human', 'ran'],
+        ['send_message', 'ran'],
+      ]);
+      expect(result.effects.map((e) => e.kind)).toEqual(['flag_human', 'reply']);
+      expect(result.decisions.map((d) => d.action)).toEqual(['flag_human', 'send_message', 'turn.replied']);
+    },
+  );
 
   it.each([
     ['I can smell gas in the kitchen', 'The socket is sparking', 1],
@@ -967,9 +1006,9 @@ describe('a safety emergency', () => {
       });
       expect(result.reply?.text).toBe(SAFETY_LINES.gas);
       expect(client.calls).toHaveLength(0);
-      expect(escalated).toEqual(['ben:safety']);
+      expect(escalated).toEqual([]);
       expect(result.toolCalls[0]?.args.note).toContain(`(gas) in message ${message}:`);
-      expect(result.effects.map((e) => e.kind)).toEqual(['escalate', 'reply']);
+      expect(result.effects.map((e) => e.kind)).toEqual(['flag_human', 'reply']);
     },
   );
 

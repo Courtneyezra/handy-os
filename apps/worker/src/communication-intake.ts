@@ -26,6 +26,7 @@ import {
   saveCaseFile,
   raiseCommunicationRecovery,
   readStopResume,
+  stopControlsOf,
   turnWords,
 } from '@handy-os/desk';
 import { contactInputGuard, type DeskClaimGuard } from './desk-currentness';
@@ -240,9 +241,9 @@ async function classifySingleCommunication(
   // A stop put off or made conditional is never a sure one: it is asked about once (ruling 277).
   const qualified = !exact && read.verdict?.kind === 'all_contact' && qualifiedStop(turnWords(input.row));
   const confident = read.verdict && read.verdict.confidence >= deps.threshold && !qualified;
-  // A failed reading or a sure stop holds the conversation. An unsure stop on WhatsApp holds nothing
-  // and raises nothing: the desk answers the rest of the message and asks about the stop once (ruling
-  // 277, the captain's Q16 b as aligned 26 Oct 2026). Any other unsure reading is put to Ben.
+  // A failed reading holds the conversation for a person. A sure stop is honoured at once, with no
+  // card. An unsure stop holds nothing: the desk answers the rest of the message and asks about the
+  // stop once (ruling 277). An unsure wish not to be rung is honoured as read.
   const flagged = communicationBlocks(read.verdict, deps.threshold, turnWords(input.row));
   const blocked =
     flagged &&
@@ -250,24 +251,24 @@ async function classifySingleCommunication(
       !Number.isFinite(read.verdict.confidence) ||
       (read.verdict.kind === 'all_contact' && !!confident));
   // A stop that asks us to delete what we hold about them is Ben's to verify and carry out, sure or
-  // unsure (golden 157; rulings 46, 273). A sure one already raises his card below; an unsure one is
-  // put to him too, never only asked about: the batch-5 live re-play (30 Oct 2026) read "Please delete
-  // everything you hold about me" at all_contact 0.80, under the threshold, and the turn then went to
-  // the job's handyman, so Ben had no card and the stop's question never went.
+  // unsure (golden 157; rulings 46, 273): a legal request, never only asked about. The batch-5 live
+  // re-play (30 Oct 2026) read "Please delete everything you hold about me" at all_contact 0.80, under
+  // the threshold, and the turn then went to the job's handyman.
   const erasure = read.verdict?.kind === 'all_contact' && !!erasureMatch(turnWords(input.row));
-  // Only where the desk converses: an SMS or an email is Ben's anyway (PRD.md requirement 4).
   const unsureStop =
     flagged &&
     !blocked &&
     !erasure &&
-    input.row.channel === 'whatsapp' &&
     (read.verdict?.kind === 'all_contact' || read.verdict?.kind === 'none');
-  const review = flagged && !blocked && !unsureStop;
+  const quieter =
+    flagged && !blocked && read.verdict?.kind === 'call_only' && Number.isFinite(read.verdict.confidence);
+  const review = flagged && !blocked && erasure;
+  const failed = blocked && !(read.verdict?.kind === 'all_contact' && confident);
   return withBusiness(db, context, async (scope) => {
     await guard(scope);
     const prior = await communicationOf(scope, turnId);
     if (prior) return prior.blocked;
-    const kind = confident ? read.verdict!.kind : null;
+    const kind = confident ? read.verdict!.kind : quieter ? 'call_only' : null;
     let preferenceCurrent = true;
     if (kind === 'call_only' || kind === 'calls_allowed' || kind === 'all_contact') {
       preferenceCurrent = await recordClassifiedOptOut(scope, {
@@ -297,6 +298,9 @@ async function classifySingleCommunication(
         stopping: flagged,
         at: deps.now(),
       });
+    // The control this reading took the conversation from, so a lifted stop gives it back: a card
+    // keeps it on its review, a stop honoured with no card on the reading's record.
+    let taken: { previousControl: string; previousRevision: string; reviewRevision: string } | null = null;
     if (blocked || review) {
       const pending = await scope.tx
         .select({ context: schema.exceptions.context })
@@ -310,17 +314,19 @@ async function classifySingleCommunication(
         );
       const inherited =
         input.contact.by === actor
-          ? pending
-              .map((row) => CommunicationRecovery.safeParse(row.context.recovery))
-              .flatMap((parsed) =>
-                parsed.success && parsed.data.communicationReview ? [parsed.data.communicationReview] : [],
-              )
-              .find(
-                (review) =>
-                  review.requiresConfirmation &&
-                  review.reviewRevision === input.contact.revision &&
-                  review.previousControl !== 'human',
-              )
+          ? [
+              ...pending
+                .map((row) => CommunicationRecovery.safeParse(row.context.recovery))
+                .flatMap((parsed) =>
+                  parsed.success && parsed.data.communicationReview?.requiresConfirmation
+                    ? [parsed.data.communicationReview]
+                    : [],
+                ),
+              ...(await stopControlsOf(scope, input.row.conversationId)),
+            ].find(
+              (review) =>
+                review.reviewRevision === input.contact.revision && review.previousControl !== 'human',
+            )
           : undefined;
 
       if (blocked)
@@ -331,25 +337,33 @@ async function classifySingleCommunication(
           at: deps.now(),
         });
       const reviewControl = await conversationControl(scope, input.row.conversationId);
-      await raiseCommunicationRecovery(scope, {
-        conversationId: input.row.conversationId,
-        jobId: input.row.jobId,
-        sourceId: `confirm_opt_out:${turnId}`,
-        turnId,
-        failureKind: 'unresolved_hold',
-        by: actor,
-        at: deps.now(),
-        communicationReview: {
-          requiresConfirmation: !confident,
-          sourceTurnIds: [turnId],
-          proposedKind: read.verdict?.kind ?? null,
-          confidence: read.verdict?.confidence ?? null,
-          threshold: deps.threshold,
-          previousControl: inherited?.previousControl ?? input.contact.control,
-          previousRevision: inherited?.previousRevision ?? input.contact.revision,
-          reviewRevision: reviewControl.revision,
-        },
-      });
+      const from = {
+        previousControl: inherited?.previousControl ?? input.contact.control,
+        previousRevision: inherited?.previousRevision ?? input.contact.revision,
+        reviewRevision: reviewControl.revision,
+      };
+      if (blocked && !failed) taken = from;
+      // A sure stop is honoured with no card, unless it also asks us to delete their data.
+      if (failed || review || erasure)
+        await raiseCommunicationRecovery(scope, {
+          conversationId: input.row.conversationId,
+          jobId: input.row.jobId,
+          sourceId: `confirm_opt_out:${turnId}`,
+          turnId,
+          failureKind: 'unresolved_hold',
+          by: actor,
+          at: deps.now(),
+          communicationReview: {
+            requiresConfirmation: !confident,
+            sourceTurnIds: [turnId],
+            proposedKind: read.verdict?.kind ?? null,
+            confidence: read.verdict?.confidence ?? null,
+            threshold: deps.threshold,
+            previousControl: from.previousControl,
+            previousRevision: from.previousRevision,
+            reviewRevision: from.reviewRevision,
+          },
+        });
     }
     await recordAgentDecision(scope, {
       turnId,
@@ -364,17 +378,20 @@ async function classifySingleCommunication(
         preferenceCurrent,
         exact: !!exact,
         scopeAmendment: read.scopeAmendment === true,
+        ...taken,
         ...(typeof read.call?.costPence === 'number' ? { costPence: read.call.costPence } : {}),
       },
-      rationale: blocked
-        ? 'communication requires human review or all-contact suppression'
-        : review
-          ? erasure
+      rationale: failed
+        ? 'the reading failed, so the conversation is held for a person'
+        : blocked
+          ? 'a stop: honoured at once, all contact suppressed'
+          : review
             ? 'an unsure stop that asks us to delete their data is put to Ben; the rest of the message is answered'
-            : 'an unsure withdrawal or preference is put to Ben; the rest of the message is answered'
-          : unsureStop
-            ? 'an unsure stop: the desk asks about it once and answers the rest of the message'
-            : 'communication classification accepted',
+            : unsureStop
+              ? 'an unsure stop: the desk asks about it once and answers the rest of the message'
+              : quieter
+                ? 'an unsure wish not to be rung is honoured as read'
+                : 'communication classification accepted',
       idempotencyKey: `communication:${turnId}`,
       at: deps.now(),
     });

@@ -35,9 +35,9 @@
               "rulings": [179]
             },
             {
-              "id": "stop-on-bens-list",
-              "title": "The stop is on Ben's list",
-              "forBen": true,
+              "id": "stop-no-card",
+              "title": "The stop is honoured with nothing waiting for Ben",
+              "forBen": false,
               "rulings": [179]
             }
           ]

@@ -1,7 +1,7 @@
 /**
  * The house rules in the lead agent (the settings design's PR4): the business's emoji style and call
  * rule reach the tools and the instructions, and an address outside the service area gets the
- * honest no (Q6a) with no call offer.
+ * honest no (Q6a) with no call offer. The desk declines it itself (the owner's approved plan).
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_HOUSE_RULES, LEAD_TOOLS, outOfAreaWords, type HouseRules } from '@handy-os/contracts';
@@ -133,7 +133,7 @@ describe('an address outside the service area (Q6a)', () => {
     );
 
   it.each(['update_brief', 'transition'] as const)(
-    'preserves closed-window templates and the close proposal through %s',
+    'preserves closed-window templates and the close through %s',
     async (detection) => {
       for (const order of ['before', 'after', 'none'] as const) {
         const ctx = outside();
@@ -169,19 +169,19 @@ describe('an address outside the service area (Q6a)', () => {
         expect(ctx.effects).toContainEqual({
           kind: 'transition',
           to: 'not_serviceable',
-          autonomy: 'approve',
+          autonomy: 'auto',
         });
         expect(ctx.effects.some((effect) => effect.kind === 'offer_call')).toBe(false);
       }
     },
   );
 
-  it('proposes the close and hands the agent the honest line', async () => {
+  it('closes at the launch level and hands the agent the honest line', async () => {
     const ctx = outside();
     const result = await recordPostcode(ctx);
     expect(result.refused).toBeUndefined();
     expect(JSON.stringify(result)).toContain(LINE);
-    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'auto' });
   });
 
   it.each(['update_brief', 'transition'] as const)(

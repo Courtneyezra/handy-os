@@ -131,6 +131,10 @@ const consents = (partyId: string) =>
     'select scope,channel,recorded_from_turn_id from consents where party_identifier_id in (select id from party_identifiers where party_id=$1)',
     [partyId],
   );
+const openCards = async (conversationId: string) =>
+  (await withBusiness(db.db, business, listOpenExceptions)).filter(
+    (card) => card.conversationId === conversationId && card.reason !== 'call_task',
+  );
 
 it.each([
   "Please don't send me any more messages",
@@ -226,18 +230,8 @@ it.each(['sms', 'email', 'whatsapp'] as const)(
       { scope: 'all', channel, recorded_from_turn_id: source.turnId },
     ]);
     expect(providers.messaging.sent.length + providers.email.sent.length).toBe(before);
-    const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
-      (row) => row.conversationId === source.conversationId,
-    )!;
-    expect(card.context).toMatchObject({
-      recovery: {
-        communicationReview: {
-          sourceTurnIds: [source.turnId],
-          proposedKind: 'all_contact',
-          confidence: 0.99,
-        },
-      },
-    });
+    // The owner's approved plan: an opt-out is honoured at once, with no card.
+    expect(await openCards(source.conversationId)).toEqual([]);
   },
 );
 
@@ -280,7 +274,7 @@ it.each([
 );
 
 it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
-  'reviews %s without changing consent, holding only failed readings',
+  'changes no consent on a %s reading, and cards only a failed one',
   async (mode) => {
     const source = await inbound('sms', 'Please check my contact preference.');
     const before = providers.messaging.sent.length;
@@ -296,18 +290,12 @@ it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
     await run(client, { caseRouter: true });
     expect(await consents(source.partyId)).toEqual([]);
     expect(providers.messaging.sent.length).toBe(before + (mode === 'low' ? 1 : 0));
-    const cards = await withBusiness(db.db, business, listOpenExceptions);
-    // An unsure stop is put to Ben, as a failed reading is.
-    expect(
-      cards.find(
-        (row) =>
-          row.conversationId === source.conversationId &&
-          row.kind === 'held' &&
-          row.context.recovery?.communicationReview,
-      )?.context,
-    ).toMatchObject({
-      recovery: { communicationReview: { sourceTurnIds: [source.turnId] } },
+    // A failed reading is a fault for a person; an unsure stop is asked about, with no card.
+    const reviews = (await openCards(source.conversationId)).flatMap((row) => {
+      const review = row.kind === 'held' ? row.context.recovery?.communicationReview : undefined;
+      return review ? [review.sourceTurnIds] : [];
     });
+    expect(reviews).toEqual(mode === 'low' ? [] : [[source.turnId]]);
     const calls = client.calls.length;
     await run(client, { caseRouter: true });
     expect(client.calls.length).toBe(calls);
@@ -537,13 +525,10 @@ it('classifies an attachment before media review can divert it', async () => {
   expect(client.calls[0]?.role).toBe('router');
   expect(await consents(source.partyId)).toEqual([]);
   expect(
-    (await withBusiness(db.db, business, listOpenExceptions)).find(
-      (card) =>
-        card.conversationId === source.conversationId &&
-        card.kind === 'held' &&
-        card.context.recovery?.communicationReview,
-    )?.context,
-  ).toMatchObject({ recovery: { communicationReview: { sourceTurnIds: [source.turnId], confidence: 0.4 } } });
+    (await openCards(source.conversationId)).filter(
+      (card) => card.kind === 'held' && card.context.recovery?.communicationReview,
+    ),
+  ).toEqual([]);
 });
 
 it('bypasses the model for an exact carrier keyword even with production intake enabled', async () => {
@@ -560,21 +545,19 @@ it('bypasses the model for an exact carrier keyword even with production intake 
   ]);
 });
 
-it.each(['STOP!', 'Unsubscribe.'])('classifies punctuated %s and holds uncertain consent', async (body) => {
-  const source = await inbound('sms', body);
-  const client = clientFor('all_contact', 0.5);
-  await run(client, { caseRouter: true });
-  // The preference is read first; the desk answers an SMS after it as it would WhatsApp (the founder's decision of 18 Nov 2026).
-  expect(client.calls[0]?.user).toContain(body);
-  expect(await consents(source.partyId)).toEqual([]);
-  expect(
-    (await withBusiness(db.db, business, listOpenExceptions)).find(
-      (card) => card.conversationId === source.conversationId && card.reason !== 'call_task',
-    )?.context,
-  ).toMatchObject({
-    recovery: { communicationReview: { requiresConfirmation: true, sourceTurnIds: [source.turnId] } },
-  });
-});
+it.each(['STOP!', 'Unsubscribe.'])(
+  'classifies punctuated %s and asks about an uncertain stop, with no card',
+  async (body) => {
+    const source = await inbound('sms', body);
+    const client = clientFor('all_contact', 0.5);
+    await run(client, { caseRouter: true });
+    // The preference is read first; the desk answers an SMS after it as it would WhatsApp (the founder's decision of 18 Nov 2026).
+    expect(client.calls[0]?.user).toContain(body);
+    expect(await consents(source.partyId)).toEqual([]);
+    expect(await openCards(source.conversationId)).toEqual([]);
+    expect(sentTo(source.phone).join('\n')).toContain(UNSURE_STOP_QUESTION);
+  },
+);
 
 it('reads a bare yes to the unsure-stop question as the stop (ruling 277)', async () => {
   const phone = `+447700900${serial++}`;
@@ -905,16 +888,8 @@ it('lifts the stop when the answer to its question is a clear yes, and the desk 
   await says('STOP', stop.phone);
   await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);
   expect(sentTo(stop.phone).slice(1)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
-  const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
-    (row) =>
-      row.conversationId === stop.conversationId &&
-      row.kind === 'held' &&
-      row.context.recovery?.communicationReview,
-  );
-  // The stop is still on Ben's list while it stands.
-  expect(card?.kind === 'held' ? card.context.recovery?.communicationReview?.proposedKind : undefined).toBe(
-    'all_contact',
-  );
+  // A sure stop is honoured with no card.
+  expect(await openCards(stop.conversationId)).toEqual([]);
   const answer = 'No problem at all, thanks for letting us know.';
   await says('Yes please', stop.phone, clientFor('none', 1, answer));
   expect(await liveStops(stop.partyId)).toEqual([]);
@@ -1350,18 +1325,12 @@ it.each([0.99, 0.5])(
     if (confidence > 0.9) {
       expect(await flushConfirmation(request.turnId)).toMatchObject({ outcome: 'sent' });
     }
-    if (confidence < 0.9) {
-      const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
-        (row) =>
-          row.conversationId === request.conversationId &&
-          row.kind === 'held' &&
-          row.context.recovery?.communicationReview?.requiresConfirmation,
-      );
-      expect(card?.kind === 'held' ? card.context.recovery?.communicationReview : undefined).toMatchObject({
-        proposedKind: 'calls_allowed',
-        sourceTurnIds: [request.turnId],
-      });
-    }
+    // An unsure wish to be rung adds no contact and raises no card.
+    expect(
+      (await openCards(request.conversationId)).filter(
+        (card) => card.kind === 'held' && card.context.recovery?.communicationReview?.requiresConfirmation,
+      ),
+    ).toEqual([]);
   },
 );
 

@@ -3130,13 +3130,9 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
         after: expect.stringMatching(/more than about £500/),
       },
     ]);
-    expect(offer.previewed.notes).toContain(
-      'Quotes of £500 or more will offer a call with whoever is doing the job.',
-    );
+    expect(offer.previewed.notes).toContain('Quotes of £500 or more will offer a call.');
     expect(offer.saved.summary).toMatch(/more than about £500/);
-    expect((await settingOf('quote_call')).summary).toBe(
-      'Quotes of £500 or more offer a call with whoever is doing the job',
-    );
+    expect((await settingOf('quote_call')).summary).toBe('Quotes of £500 or more offer a call');
 
     const emoji = await change('emoji', { style: 'none' });
     expect(emoji.previewed.changes[0]).toMatchObject({ after: 'Use no emoji at all.' });

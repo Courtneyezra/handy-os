@@ -13,6 +13,9 @@ import { createCaseFile, openEnquiryJob } from './database-store';
 import { recordAgentDecision, reviewAgentDecision } from './decision-log';
 import { autonomyLevel, promoteAction } from './ladder';
 import { recordReview } from './review-capture';
+
+// An action the launch ladder does not name starts at approve, so a segment of it can be promoted.
+const ACTION = 'propose_close';
 let t: TestDatabase;
 let business: SeededBusiness;
 const inside = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, work);
@@ -41,7 +44,7 @@ it('a rejection arriving during promotion waits and demotes the promoted action'
       const event = await recordAgentDecision(scope, {
         caseFileId: file.id,
         agent: 'lead',
-        action: 'transition.not_serviceable',
+        action: ACTION,
         arguments: { category: 'tap' },
         rationale: 'Outside service area.',
         autonomy: 'approve',
@@ -66,7 +69,7 @@ it('a rejection arriving during promotion waits and demotes the promoted action'
     promoted = resolve;
   });
   const promotion = inside(async (scope) => {
-    await promoteAction(scope, { action: 'transition.not_serviceable', segment: 'tap', by });
+    await promoteAction(scope, { action: ACTION, segment: 'tap', by });
     promoted();
     await waiting;
   });
@@ -88,5 +91,5 @@ it('a rejection arriving during promotion waits and demotes the promoted action'
     await promotion;
   }
   expect((await review).demoted).toBe(true);
-  expect(await inside((scope) => autonomyLevel(scope, 'transition.not_serviceable', 'tap'))).toBe('approve');
+  expect(await inside((scope) => autonomyLevel(scope, ACTION, 'tap'))).toBe('approve');
 });

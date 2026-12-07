@@ -60,6 +60,7 @@ import {
 import { withBusiness, type Database } from '@handy-os/db';
 import { postcodeDirectory } from '@handy-os/desk';
 import { migrationsFolder, openDatabase, openSystemPool } from '@handy-os/db/production';
+import { closeUnraisedHandoffs } from '@handy-os/desk';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import {
   bankPayoutProviderFromEnv,
@@ -92,6 +93,7 @@ const TENANT_WELCOME_INTERVAL_MS = 60_000;
 const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
 const HOME_VISIT_INTERVAL_MS = 60_000;
 const LANDLORD_PLAN_INTERVAL_MS = 5 * 60_000;
+const STRICT_HANDOFFS_INTERVAL_MS = 15 * 60_000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -324,6 +326,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       (error: unknown) => reportFailure({ about: 'desk queue' }, error),
     ),
   );
+  // Open cards the desk would no longer raise close into Activity.
+  const strictHandoffs = startDeskLoop(
+    () =>
+      closeUnraisedHandoffs(handle.db, context, new Date()).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'strict handoffs' }, error),
+      ),
+    STRICT_HANDOFFS_INTERVAL_MS,
+  );
   // A new tenant's welcome, once its template is approved and configured.
   const tenantWelcomes = startDeskLoop(
     () =>
@@ -458,6 +469,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const ringItemsStopped = ringItems.stop();
     const retiredOfferThreadsStopped = retiredOfferThreads.stop();
     const creditWatchStopped = creditWatch.stop();
+    const strictHandoffsStopped = strictHandoffs.stop();
     server.close(() => {
       void Promise.all([
         worker.stop(),
@@ -467,6 +479,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         landlordPlansStopped,
         homeVisitsStopped,
         stallWatchStopped,
+        strictHandoffsStopped,
         waitingNoticesStopped,
         callCardsStopped,
         unsentQuotesStopped,

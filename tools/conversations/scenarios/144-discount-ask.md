@@ -24,7 +24,7 @@ Checks: Acknowledge and stop, no chasing (ruling 8). at most 1 bubble; no questi
 
 ## Branch: Ben chooses to step in
 
-_From the customer's first message, in place of the rest._ Judgement call: haggling no longer goes to Ben (ruling 277), but Ben sees every conversation and may step in with his own offer (rulings 43, 145). Booking at his figure then needs the quote repriced, which is his (ruling 261), so that one item waits for him behind a no-promise holding line (rulings 247, 273).
+_From the customer's first message, in place of the rest._ Judgement call: haggling no longer goes to Ben (ruling 277), but Ben sees every conversation and may step in with his own offer (rulings 43, 145). Booking at his figure then needs the quote repriced, which is his (ruling 261), so the desk says so behind a no-promise holding line (rulings 247, 273) and raises no card for him: only a short list of matters does.
 
 [Ben replies himself]
 _Ben types this himself:_
@@ -36,7 +36,7 @@ Checks: Ben's own words go as written (rulings 43, 145).
 > Great 🙂
 > Leave it with us, we're on it now. We'll get the quote updated so you can book it on the link.
 
-Checks: The quote must be repriced before it can be booked at Ben's figure; the desk names no figure that is not on the live quote. on Ben's list; never “385”; never “420”.
+Checks: The quote must be repriced before it can be booked at Ben's figure; the desk names no figure that is not on the live quote; nothing on Ben's list; never “385”; never “420”.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
