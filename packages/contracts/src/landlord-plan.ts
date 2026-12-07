@@ -198,7 +198,7 @@ export const MyPlan = z.object({
   /** Whether a landlord without a plan may join. */
   open: z.boolean(),
   monthlyFeePence: pence,
-  /** Founding homes still to be given their first month free: the next landlord's first homes are free up to this. */
+  /** Founding homes still to be given their first month free: a joining landlord's homes that have not had it are free up to this. */
   foundingHomesLeft: z.number().int().nonnegative(),
   agreementVersion: z.number().int(),
   status: z.enum(['none', ...LANDLORD_PLAN_STATUSES]),
@@ -222,7 +222,15 @@ export const MyPlan = z.object({
     .nullable(),
   spendingLimitPence: pence,
   emergencyLimitPence: pence,
-  homes: z.array(z.object({ propertyId: id, address: z.string(), onPlan: z.boolean() })),
+  homes: z.array(
+    z.object({
+      propertyId: id,
+      address: z.string(),
+      onPlan: z.boolean(),
+      /** The home has had its free month, or holds one: joining does not give it another. */
+      freeMonthUsed: z.boolean(),
+    }),
+  ),
   /** What leaving today would do. Null without an active plan that is not already leaving. */
   leaving: z.object({ endsOn: day, refundPence: pence }).nullable(),
   payments: z.array(

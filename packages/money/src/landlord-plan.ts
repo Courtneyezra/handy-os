@@ -378,7 +378,7 @@ const heldSince = (now: Date) => new Date(now.getTime() - FOUNDING_HOLD_DAYS * 8
 /**
  * The homes already given their free month, each counted once however many plans they have been on. A
  * try at joining that was never completed gives its homes back, at once when it is closed and after
- * `FOUNDING_HOLD_DAYS` if it is only left.
+ * `FOUNDING_HOLD_DAYS` if it is only left, unless its card page is still open.
  */
 export async function foundingHomesGiven(scope: BusinessScope, now: Date): Promise<Set<string>> {
   const rows = await scope.tx
@@ -395,8 +395,14 @@ export async function foundingHomesGiven(scope: BusinessScope, now: Date): Promi
       and(
         eq(landlordPlanHomes.businessId, scope.businessId),
         eq(landlordPlanHomes.freeMonth, true),
-        or(isNull(landlordPlans.endReason), sql`${landlordPlans.endReason} <> 'not_completed'`),
-        or(sql`${landlordPlans.status} <> 'joining'`, gt(landlordPlans.agreedAt, heldSince(now))),
+        // A plan that started, or a try still held: closed, erased or left-and-lapsed tries give theirs back.
+        or(
+          isNotNull(landlordPlans.joinedOn),
+          and(
+            eq(landlordPlans.status, 'joining'),
+            or(gt(landlordPlans.agreedAt, heldSince(now)), gt(landlordPlans.cardPageExpiresAt, now)),
+          ),
+        ),
       ),
     );
   return new Set(rows.map((row) => row.propertyId));
@@ -416,6 +422,7 @@ export async function isLeftFoundingTry(
   now: Date,
 ): Promise<boolean> {
   if (plan.status !== 'joining' || plan.agreedAt > heldSince(now)) return false;
+  if (plan.cardPageExpiresAt && plan.cardPageExpiresAt > now) return false;
   const [free] = await scope.tx
     .select({ id: landlordPlanHomes.id })
     .from(landlordPlanHomes)

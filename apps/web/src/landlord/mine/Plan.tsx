@@ -83,7 +83,7 @@ function Join({ plan }: { plan: MyPlan }) {
   const [agreed, setAgreed] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const chosen = plan.homes.filter((home) => !left.has(home.propertyId));
-  const free = Math.min(chosen.length, plan.foundingHomesLeft);
+  const free = Math.min(chosen.filter((home) => !home.freeMonthUsed).length, plan.foundingHomesLeft);
   if (!plan.open) return <p role="status">Joining is not open yet. We will tell you when you can join.</p>;
   if (!plan.homes.length) return <p role="status">Add a home under Homes, then you can join.</p>;
   return (

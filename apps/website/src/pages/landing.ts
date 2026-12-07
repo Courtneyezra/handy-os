@@ -6,7 +6,7 @@
 import { site } from '../config';
 import { BRAND_FACTS, whatsappUrl } from '../facts';
 import { escapeHtml } from '../html';
-import { cancellationTermsSlot } from './showcase';
+import { cancellationTermsSlot, showcaseSlot } from './showcase';
 import { renderLayout } from '../seo/layout';
 
 export interface LandingSection {
@@ -96,6 +96,8 @@ export interface LandingOptions {
   cancellationTerms?: boolean;
   /** Markup placed straight after the hero, such as a join form with its script. */
   afterHero?: string;
+  /** Puts the Google rating, reviews and the team's names and photos, read from the public showcase, before the closing call to action. */
+  showcase?: boolean;
   /** Leaves out the hero's WhatsApp button, where a message to the desk is not what the page asks for. */
   noWhatsApp?: boolean;
 }
@@ -144,6 +146,7 @@ export function renderLanding(page: LandingPage, opts: LandingOptions = {}): str
       opts.cancellationTerms ? cancellationTermsSlot() : '',
       opts.afterHero ?? '',
       ...page.sections.map(section),
+      opts.showcase ? showcaseSlot() : '',
       faq,
       cta,
     ].join('\n'),

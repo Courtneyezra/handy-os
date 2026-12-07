@@ -332,6 +332,84 @@ describe('the founding offer', () => {
     await expect(open(on('2026-10-11'))).rejects.toMatchObject({ why: 'no_plan' });
   });
 
+  describe('a card page opened inside the hold and finished after it', () => {
+    const DAY = 86_400_000;
+    /** Starts a try for `size` homes under an offer of `offer`, opens its page on day 2.5 and finishes it on day 3.2. */
+    async function lateFinish(size: number, offer: number) {
+      const landlord = await aLandlord(size);
+      const provider = createFakePaymentProvider({ now: () => now });
+      const money = { db: t.db, context: business, provider } as PlanMoney;
+      now = JOINED;
+      const { planId } = await scoped((scope) =>
+        startPlan(scope, {
+          landlordId: landlord.landlordId,
+          agreementVersion: LANDLORD_AGREEMENT.version,
+          propertyIds: landlord.homes,
+          by: BY,
+          now,
+          agreement: APPROVED,
+          foundingHomes: offer,
+        }),
+      );
+      now = new Date(JOINED.getTime() + 2.5 * DAY);
+      const { url } = await openCardPage(money, {
+        planId,
+        successUrl: 'https://app.example.invalid/done',
+        cancelUrl: 'https://app.example.invalid/cancelled',
+        by: TEST,
+        now,
+      });
+      now = new Date(JOINED.getTime() + 3.2 * DAY);
+      const page = url.slice(url.lastIndexOf('/') + 1);
+      provider.completeCardPage(page, now);
+      await completeCardPage(money, page, now);
+      return { planId, at: now, provider };
+    }
+
+    it('keeps the homes of a try counted while its card page is still open', async () => {
+      const landlord = await aLandlord(1);
+      const money = { db: t.db, context: business, provider: createFakePaymentProvider({ now: () => now }) };
+      now = JOINED;
+      const { planId } = await scoped((scope) =>
+        startPlan(scope, {
+          landlordId: landlord.landlordId,
+          agreementVersion: LANDLORD_AGREEMENT.version,
+          propertyIds: landlord.homes,
+          by: BY,
+          now,
+          agreement: APPROVED,
+          foundingHomes: FOUNDING_OFFER.homes,
+        }),
+      );
+      now = new Date(JOINED.getTime() + 2.5 * DAY);
+      await openCardPage(money, {
+        planId,
+        successUrl: 'https://app.example.invalid/done',
+        cancelUrl: 'https://app.example.invalid/cancelled',
+        by: TEST,
+        now,
+      });
+
+      expect(await taken50(new Date(JOINED.getTime() + 3.2 * DAY))).toBe(1);
+      expect(await taken50(new Date(JOINED.getTime() + 3.6 * DAY))).toBe(0);
+    });
+
+    it('starts a plan of only free homes, which keep their places', async () => {
+      const { planId, at } = await lateFinish(1, FOUNDING_OFFER.homes);
+
+      expect(await planRow(planId)).toMatchObject({ status: 'active' });
+      expect(await taken50(at)).toBe(1);
+    });
+
+    it('starts a plan with a paid home as well, and the free home keeps its place', async () => {
+      const { planId, at, provider } = await lateFinish(2, 1);
+
+      expect(await planRow(planId)).toMatchObject({ status: 'active' });
+      expect(taken(provider)).toEqual([3000]);
+      expect(await taken50(at)).toBe(1);
+    });
+  });
+
   it('leaves nothing to refund when a landlord with only free homes cancels within 14 days', async () => {
     const plan = await join(await aLandlord(1), FOUNDING_OFFER.homes);
     now = on('2026-10-10');

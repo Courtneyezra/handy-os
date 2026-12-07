@@ -39,6 +39,7 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
     renderLanding(page, {
       cta: { href: '#join', label: 'Join the plan' },
       afterHero: landlordOfferForm(),
+      showcase: true,
       // A message goes to the AI desk, which knows nothing of the plan: joining is the form or a call.
       noWhatsApp: true,
       headerCta: '/#quote',
