@@ -17,7 +17,7 @@ import {
   routeBandFor,
   type FlexOption,
 } from './flex-options';
-import { instantFeeLinesOf, isFastTrackLine, isFixedPriceCoverLine } from './picks';
+import { instantFeeLinesOf, isFastTrackLine, isFixedPriceCoverLine, isInstantFeeLine } from './picks';
 import {
   customerContribution,
   quotePaymentTerms,
@@ -220,10 +220,15 @@ export async function steppedCharge(
  * step. The link preview, the call offer and the desk's words say this price, so they never disagree
  * with the page. Where the charge cannot be worked (a requote is needed), the version's own figures.
  */
-export async function shownPrice(
-  scope: BusinessScope,
-  version: QuoteVersionView,
-): Promise<{ totalPence: number; depositPence: number }> {
+export type ShownPrice = {
+  totalPence: number;
+  depositPence: number;
+  /** Set with a fast-track or guarantee line: the total and deposit without them, and the guarantee's price. */
+  coverPence?: number;
+  standard?: { totalPence: number; depositPence: number };
+};
+
+export async function shownPrice(scope: BusinessScope, version: QuoteVersionView): Promise<ShownPrice> {
   const own = { totalPence: version.totalPence, depositPence: version.depositPence ?? 0 };
   const accepted = version.lines.map((line) => line.lineKey);
   try {
@@ -232,9 +237,20 @@ export async function shownPrice(
       routeBandPence: charged.routeBandPence,
     });
     const terms = await quotePaymentTerms(scope, version.pricing);
+    const totalPence = sumPence(lines.map((line) => line.grossPence));
+    const depositPence = paymentPlan(lines, 'deposit_then_balance', terms).dueOnAcceptancePence;
+    const standard = lines.filter((line) => !isInstantFeeLine(line));
+    if (standard.length === lines.length) return { totalPence, depositPence };
+    // The standard price is the page's total without Handy's instant fee lines, as the version's own total was.
+    const cover = lines.find(isFixedPriceCoverLine);
     return {
-      totalPence: sumPence(lines.map((line) => line.grossPence)),
-      depositPence: paymentPlan(lines, 'deposit_then_balance', terms).dueOnAcceptancePence,
+      totalPence,
+      depositPence,
+      ...(cover && cover.grossPence > 0 ? { coverPence: cover.grossPence } : {}),
+      standard: {
+        totalPence: sumPence(standard.map((line) => line.grossPence)),
+        depositPence: paymentPlan(standard, 'deposit_then_balance', terms).dueOnAcceptancePence,
+      },
     };
   } catch (error) {
     if (

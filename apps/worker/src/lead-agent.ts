@@ -83,7 +83,6 @@ import {
 import {
   flexOptionsOf,
   quotePaymentTerms,
-  instantFastTrackPrice,
   quotePricedBy,
   longestPickMinutes,
   loadPriceLock,
@@ -222,7 +221,6 @@ async function readQuote(
       );
     // Handy's price as the quote page sells it: with the Fixed-price guarantee line where the scope
     // was unsure, so the desk can say both prices the customer sees (the standard one and the total).
-    const instant = await instantFastTrackPrice(scope, version);
     // The total and deposit the page opens at, with the £50 step, so the desk never says a different price.
     const shown = await shownPrice(scope, version);
     const page = await quotePageFacts(scope, quote.jobId, version, now);
@@ -291,13 +289,15 @@ async function readQuote(
             : [];
         }),
       ],
-      ...shown,
-      ...(instant.coverPence
+      // The standard figures stay without the guarantee line; the cover carries the page's total with it.
+      totalPence: shown.standard?.totalPence ?? shown.totalPence,
+      depositPence: shown.standard?.depositPence ?? shown.depositPence,
+      ...(shown.coverPence
         ? {
             fixedPriceCover: {
-              coverPence: instant.coverPence,
-              totalWithCoverPence: instant.totalPence,
-              depositWithCoverPence: instant.depositPence,
+              coverPence: shown.coverPence,
+              totalWithCoverPence: shown.totalPence,
+              depositWithCoverPence: shown.depositPence,
             },
           }
         : {}),

@@ -293,6 +293,13 @@ export function QuoteCard({
         : null
       : depositDue;
   const discount = exact ? (tier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
+  // The API's own step where this total is its price; a charged or paid read carries none, so the list infers it.
+  const apiStepPence =
+    view.checkout || paymentOption === 'pay_in_full'
+      ? undefined
+      : exact
+        ? ((tier ? tier.stepPence : quote.stepPence) ?? 0)
+        : (priced?.stepPence ?? 0);
   const priority = tier?.premiumPence !== undefined;
   const premium = exact ? (tier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
   const routeBand = banded ? (dayPrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
@@ -443,6 +450,7 @@ export function QuoteCard({
         ) : null
       }
       totalPence={due ? due.totalPence : null}
+      stepPence={apiStepPence}
     />
   );
 
@@ -1100,6 +1108,7 @@ export function Lines({
   totalPence,
   afterTotal = null,
   alsoPence = 0,
+  stepPence: knownStepPence,
   keptPrices = null,
   label = 'The jobs on your quote',
   tags,
@@ -1115,6 +1124,8 @@ export function Lines({
   afterTotal?: ReactNode;
   /** What `options` lists as charged on top of the jobs, so the list adds up to the total. */
   alsoPence?: number;
+  /** What the step took off the total, where the API says; otherwise it is inferred from the gap. */
+  stepPence?: number;
   declined: readonly string[];
   onCross: (key: string) => void;
   /** Keep this option of an either-or pair. */
@@ -1144,10 +1155,11 @@ export function Lines({
   const stepPence =
     totalPence === null
       ? 0
-      : impliedStepPence(
+      : (knownStepPence ??
+        impliedStepPence(
           kept.reduce((sum, line) => sum + priced(line).pricePence, 0) + alsoPence,
           totalPence,
-        );
+        ));
   // The two options of a pair arrive one after the other and share one place in the list.
   const rows: QuotePageLine[][] = [];
   for (const line of quote.lines) {

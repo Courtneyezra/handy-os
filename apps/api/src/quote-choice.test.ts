@@ -50,6 +50,7 @@ import {
   DEFAULT_COST_ASSUMPTIONS,
   setCostAssumptions,
   customerContribution,
+  shownPrice,
   steppedCharge,
   loadEconomicsContext,
   contributionBasis,
@@ -1360,6 +1361,15 @@ describe('the £50 step on a choice', () => {
       [business.businessId, fixture.jobId],
     );
     expect(checkout!.lines.reduce((sum, row) => sum + row.grossPence, 0)).toBe(29_900);
+  });
+
+  it('says the stepped total and its deposit wherever the price is shown, never the exact £303', async () => {
+    const fixture = await quoted();
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, fixture.versionId),
+    ))!;
+    const shown = await withBusiness(t.db, business, (scope) => shownPrice(scope, version));
+    expect(shown).toEqual({ totalPence: 29_900, depositPence: 9_800 });
   });
 
   it('leaves the price exact where the labour cannot carry the step', async () => {

@@ -1074,7 +1074,7 @@ describe('the quote behind a link', () => {
       totalPence: 19_900,
       // VAT on every line: a sixth of the price.
       vatPence: 3_316,
-      // All £11 of materials and 30% of £193 of labour, to the pound.
+      // All £11 of materials and 30% of £188 of labour, to the pound.
       deposit: { duePence: 6_700, balancePence: 13_200 },
       // 3% off for paying it all now.
       payInFull: { duePence: 19_303, discountPence: 597 },
