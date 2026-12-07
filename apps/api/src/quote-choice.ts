@@ -27,6 +27,7 @@ import type {
   DiarySlot,
   FlexTier,
   PricedLine,
+  QuoteCheckoutPrice,
   QuoteCheckoutRefusal,
   QuoteCheckoutRequest,
   QuoteDateTier,
@@ -541,6 +542,67 @@ export async function chargeChoice(
   );
   const charged = { ...work, lines: [...work.lines, ...added.lines] };
   return { version, declined, accepted, rules, rule, tier, charged, added };
+}
+
+/** Whether two lists of charged lines charge the same: the same lines, in order, at the same price and rate. */
+export const sameCharge = (a: readonly PricedLine[], b: readonly PricedLine[]): boolean =>
+  a.length === b.length &&
+  a.every(
+    (line, i) =>
+      line.category === b[i]!.category &&
+      line.kind === b[i]!.kind &&
+      line.grossPence === b[i]!.grossPence &&
+      line.vatRateBps === b[i]!.vatRateBps,
+  );
+
+/**
+ * What a payment in progress is for, as the page lists it: the choice whose charge is the
+ * checkout's own lines, read back from them, since the checkout keeps only its lines. The checkout
+ * started records the customer's answers and options on the version, so the lines kept are those
+ * answered; each tier the quote offers is charged on them, Pick a Day on the day held, and the one
+ * charging exactly those lines is it. Null when none does: the tiers have changed since.
+ */
+export async function checkoutPriceOf(
+  scope: BusinessScope,
+  choices: QuoteChoices,
+  stored: QuoteVersionView,
+  checkout: { lines: readonly PricedLine[]; day: string },
+): Promise<QuoteCheckoutPrice | null> {
+  const answers = await choices.lineAnswersOf(scope, stored);
+  let picked: Awaited<ReturnType<typeof pickedFor>>;
+  try {
+    picked = await pickedFor(scope, stored, [...declinedIn(answers), ...declinedOptions(stored)], answers);
+  } catch (error) {
+    if (error instanceof ChoiceRefused) return null;
+    throw error;
+  }
+  const { version, accepted } = picked;
+  for (const rule of [...(await choices.tiersOf(scope, version)), null]) {
+    const tier = rule?.tier ?? null;
+    let charged: ChargedChoice;
+    try {
+      charged = await chargeFor(
+        scope,
+        choices,
+        version,
+        accepted,
+        tier,
+        tier === 'pick_a_day' ? checkout.day : null,
+      );
+    } catch (error) {
+      if (error instanceof ChoiceRefused) continue;
+      throw error;
+    }
+    if (!sameCharge(charged.lines, checkout.lines)) continue;
+    return {
+      tier,
+      label: rule?.label ?? null,
+      discountPence: charged.discountPence,
+      ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
+      ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
+    };
+  }
+  return null;
 }
 
 /**
