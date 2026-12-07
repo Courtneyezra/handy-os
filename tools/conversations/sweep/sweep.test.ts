@@ -329,7 +329,7 @@ it.each([
       id: persona.id,
       persona,
       quoteSent: quoteExpected,
-      outcome: quoteExpected ? 'quote_sent' : 'scoping',
+      outcome: quoteExpected ? ('quote_sent' as const) : ('customer_done' as const),
       turns: [turn({ cards: [] })],
     });
     expect(finishLineMisses(r)).toEqual([]);
@@ -353,7 +353,7 @@ it('compares saved runs with the same current persona expectations', async () =>
           id: persona.id,
           persona,
           quoteSent: persona.quoteExpected,
-          outcome: persona.quoteExpected ? 'quote_sent' : 'scoping',
+          outcome: persona.quoteExpected ? ('quote_sent' as const) : ('customer_done' as const),
           turns: [turn({ cards: [] })],
         });
         if (side === 'before') {
