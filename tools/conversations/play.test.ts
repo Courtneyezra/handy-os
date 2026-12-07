@@ -608,7 +608,7 @@ it('plays a call Ben answered through the call path: the follow-up template, the
     turn.checks.find((c) => c.check === check)?.pass;
   expect(passed(main!.turns[0]!, 'template_sent:post_call_followup_v1')).toBe(true);
   expect(main!.turns[0]!.replies[0]).toContain('Hi Nick, good to speak just now about');
-  expect(passed(branch!.turns[0]!, 'template_sent:video_request')).toBe(true);
+  expect(passed(branch!.turns[0]!, 'template_sent:video_request_call_v1')).toBe(true);
   expect(scenario!.status).toBe('passed');
   expect(exit).toBe(0);
 }, 300_000);
