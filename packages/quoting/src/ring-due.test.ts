@@ -109,3 +109,30 @@ describe('a quote nobody is rung over', () => {
     expect(stateAt('2026-12-08T09:00:00Z', { settled: true })).toEqual({ state: 'off' });
   });
 });
+
+describe('a customer who asked out of hours for a call at another time (the 7 Dec 2026 follow-up to HAO-554)', () => {
+  const asked = (iso: string) => ({ firstOpenedAt: null, askedAt: at(iso) });
+
+  it('is rung when call hours next open, with no hesitation needed', () => {
+    const evening = asked('2026-12-07T19:00:00Z');
+    expect(stateAt('2026-12-07T19:30:00Z', evening)).toEqual({ state: 'waiting' });
+    expect(stateAt('2026-12-08T07:59:00Z', evening)).toEqual({ state: 'waiting' });
+    expect(stateAt('2026-12-08T08:00:00Z', evening)).toEqual({
+      state: 'due',
+      dueAt: at('2026-12-08T08:00:00Z'),
+    });
+  });
+
+  it('who asked on a Saturday, is rung on Monday morning and the ring lapses that evening', () => {
+    const saturday = asked('2026-12-12T10:00:00Z');
+    expect(stateAt('2026-12-12T12:00:00Z', saturday)).toEqual({ state: 'waiting' });
+    expect(stateAt('2026-12-14T17:59:00Z', saturday).state).toBe('due');
+    expect(stateAt('2026-12-14T18:00:00Z', saturday).state).toBe('lapsed');
+  });
+
+  it('is not rung under the line or once settled', () => {
+    const evening = asked('2026-12-07T19:00:00Z');
+    expect(stateAt('2026-12-08T09:00:00Z', { ...evening, totalPence: 99_999 })).toEqual({ state: 'off' });
+    expect(stateAt('2026-12-08T09:00:00Z', { ...evening, settled: true })).toEqual({ state: 'off' });
+  });
+});

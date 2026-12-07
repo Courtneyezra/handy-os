@@ -973,6 +973,11 @@ export interface CaseFile {
    */
   callOffer?: CallOffer | null;
   /**
+   * When the customer last asked, out of hours, to be rung later (ISO). Ben's ring list reads it for a
+   * quote over the ring line (packages/quoting/src/ring-list.ts). Absent until they do.
+   */
+  callAskedAt?: string;
+  /**
    * The quoter's questions put back on the gate (WP4, `reopenCaseGate` in ./gate.ts): the quote
    * agent's draft that asked them, and the fields it put back. Absent or null while nothing is reopened.
    */
