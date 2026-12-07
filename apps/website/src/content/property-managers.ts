@@ -71,7 +71,7 @@ export const propertyManagers: LandingPage = {
       heading: `The first ${FOUNDING_OFFER.homes} homes get their first month free`,
       tone: 'amber',
       paragraphs: [
-        `Join the plan and your first month is free for each of the first ${FOUNDING_OFFER.homes} homes. We count the homes that have joined, so the number left on the form is the true one. When ${FOUNDING_OFFER.homes} homes have joined, it is over.`,
+        `Join the plan and your first month is free for each of the first ${FOUNDING_OFFER.homes} homes. We count the homes that have joined, so the number left on the form is the true one. A free home’s first visit is booked once its first month is paid. When ${FOUNDING_OFFER.homes} homes have joined, it is over.`,
         `You still have ${coolingOffDays} days to change your mind, and the plan lasts at least ${minimumMonths} months.`,
       ],
     },

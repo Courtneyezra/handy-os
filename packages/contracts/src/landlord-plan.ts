@@ -57,7 +57,7 @@ export const LANDLORD_AGREEMENT: {
     {
       title: 'Your first month free',
       paragraphs: [
-        'The first 50 homes to join the plan have their first month free: nothing is taken for them today, and their first £30 is taken a month after you join. If only some of your homes are among the first 50, you pay today for the others. When 50 homes have joined, the offer is over; nothing else about it changes with the date.',
+        'The first 50 homes to join the plan have their first month free: nothing is taken for them today, and their first £30 is taken a month after you join. A free home’s first visit is booked once its first month is paid. If only some of your homes are among the first 50, you pay today for the others. When 50 homes have joined, the offer is over; nothing else about it changes with the date.',
       ],
     },
     {

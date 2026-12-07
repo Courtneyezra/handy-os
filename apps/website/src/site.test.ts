@@ -54,6 +54,7 @@ it('carries the approved plan’s evidence: both sourced renter facts, the Awaab
   expect(html).toContain('46% were unhappy with the answer (English Housing Survey 2024–25)');
   expect(html).toContain('consultation closes on 18 December 2026');
   expect(html).toContain('£2M insured');
+  expect(html).toContain('A free home’s first visit is booked once its first month is paid.');
 });
 
 it('has no limited-time words and no WhatsApp join link', async () => {

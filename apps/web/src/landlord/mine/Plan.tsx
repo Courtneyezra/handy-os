@@ -137,7 +137,7 @@ function Join({ plan }: { plan: MyPlan }) {
         {free > 0 && (
           <p className="hs-mine-day">
             {free === 1 ? 'One home has' : `${free} homes have`} their first month free, taken a month from
-            now.
+            now; {free === 1 ? 'its' : 'their'} first visit is booked once that month is paid.
           </p>
         )}
         <p className="hs-mine-day">

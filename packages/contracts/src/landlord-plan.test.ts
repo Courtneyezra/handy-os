@@ -20,6 +20,10 @@ describe('the landlord agreement', () => {
     expect(text).toContain(`£${LANDLORD_PLAN.monthlyFeePence / 100} a month`);
   });
 
+  it('says a free home’s first visit waits for its first paid month (the captain chose to tell landlords)', () => {
+    expect(text).toContain('A free home’s first visit is booked once its first month is paid.');
+  });
+
   it('is a version after the one that said the first month is always paid on joining', () => {
     expect(LANDLORD_AGREEMENT.version).toBeGreaterThan(1);
   });

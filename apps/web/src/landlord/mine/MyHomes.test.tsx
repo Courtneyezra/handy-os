@@ -305,6 +305,7 @@ describe('a landlord’s plan', () => {
     const form = await screen.findByRole('form', { name: 'Join the plan' });
 
     expect(form).toHaveTextContent('One home has their first month free');
+    expect(form).toHaveTextContent('its first visit is booked once that month is paid');
     expect(form).toHaveTextContent('£30 today');
     await userEvent.click(within(form).getByRole('checkbox', { name: /8 Test Close/ }));
     expect(form).toHaveTextContent('£0 today');
