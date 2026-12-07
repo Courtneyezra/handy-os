@@ -442,6 +442,10 @@ describe("a tenant's repair on the landlord's quote page", () => {
     expect(view.customerMedia).toHaveLength(1);
     expect(view.quote!.included).toEqual(['photo_report', 'tenant_liaison']);
     expect(view.quote!.dateTiers).toEqual([]);
+    // Only the two included options are waived: the alarm check is still the landlord's to add.
+    expect(view.serviceOptions?.map((o) => o.option)).toContain('alarm_check');
+    expect(view.serviceOptions?.map((o) => o.option)).not.toContain('photo_report');
+    expect(view.serviceOptions?.map((o) => o.option)).not.toContain('tenant_liaison');
 
     const picks = QuotePicksView.parse(await (await app.request(path('picks'))).json());
     expect(picks.instant!.days).toEqual([{ day: TENANT_DAY, slots: ['am'] }]);

@@ -218,6 +218,27 @@ it('refuses an extra the business has switched off, and books nothing', async ()
   }
 }, 120_000);
 
+it('stops offering the alarm check when the business switches it off, and books nothing for it', async () => {
+  await withBusiness(t.db, business, (scope) =>
+    setQuotingSetting(
+      scope,
+      'quoting.service_options',
+      { alarm_check: { ...DEFAULT_SERVICE_OPTIONS.alarm_check, enabled: false } },
+      BY,
+    ),
+  );
+  try {
+    const refused = await bookedWith(['alarm_check']);
+    expect(refused.page.serviceOptions?.map((o) => o.option)).not.toContain('alarm_check');
+    expect(refused.status).toBe(409);
+    expect(refused.lines).toEqual([]);
+  } finally {
+    await withBusiness(t.db, business, (scope) =>
+      setQuotingSetting(scope, 'quoting.service_options', {}, BY),
+    );
+  }
+}, 120_000);
+
 it('refuses a repeat booking of the same job with different extras once its first choice is kept', async () => {
   const { fixture, bookInstant, routes } = await sold(await vetted(`Sam ${randomUUID().slice(0, 4)}`), {
     threeLines: true,
