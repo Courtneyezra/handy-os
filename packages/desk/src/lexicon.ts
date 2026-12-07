@@ -51,7 +51,7 @@ const WHERE_PLACE = [
   '(?:(?:main|mains)\\s+)?gas\\s+(?:(?:supply|main)\\s+)?(?:shut[\\s-]?off|shutoff|isolat\\w+|valve|tap)(?:\\s+(?:valve|tap))?',
   'gas\\s+mains?',
   '(?:water\\s+)?stop\\s*(?:cock|tap|valve)',
-  `${WHERE_SERVICE}\\s+(?:meter|shut[\\s-]?off|isolat\\w+)`,
+  '(?:water|electric(?:ity)?)\\s+(?:meter|shut[\\s-]?off|isolat\\w+)',
   `${WHERE_SERVICE}(?:\\s*(?:,|and|&)\\s*${WHERE_SERVICE})*\\s+meters`,
   'fuse\\s*box',
   'consumer\\s+unit',

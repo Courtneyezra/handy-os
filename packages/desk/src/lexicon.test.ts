@@ -554,10 +554,16 @@ describe('a tenant asking where a gas place is', () => {
   ])('is no statement of gas work: %s', (text) => {
     expect(regulatedMatch(text)).toBeNull();
   });
-  it('reads a long run of greetings quickly, and as no lone where question', () => {
+  // The pattern backtracks, so no two readings may match the same words: one inbound text must not hold the worker.
+  it('reads a list of gas meters within the length guard in milliseconds', () => {
+    const list = 'Where is ' + 'gas meter, '.repeat(24) + 'x';
+    expect(list.length).toBeLessThanOrEqual(400);
     const start = Date.now();
-    expect(regulatedMatch('Where is the boiler ' + 'thanks, '.repeat(48) + 'x')).toBe('boiler');
+    regulatedMatch(list);
     expect(Date.now() - start).toBeLessThan(300);
+  });
+  it('never reads a message over 400 characters as a lone where question', () => {
+    expect(regulatedMatch('Where is the boiler ' + 'thanks, '.repeat(48) + 'x')).toBe('boiler');
   });
   it.each([
     'Where is my gas meter? I can smell gas',
