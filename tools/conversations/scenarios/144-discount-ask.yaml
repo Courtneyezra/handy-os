@@ -39,7 +39,8 @@ branches:
 # judgement call: haggling no longer goes to Ben (ruling 277), but Ben sees every conversation and may
 # choose to step in with his own offer (rulings 43, 145). Once he has, booking at his figure needs the
 # quote repriced, which is his to do (ruling 261: Ben prices the exceptions outside the guardrails),
-# so that one item waits for him behind a no-promise holding line (rulings 247, 273). The desk still
+# so the desk says so behind a no-promise holding line (rulings 247, 273) and raises no card for him, the
+# strict hand-off rule being a short list of matters. The desk still
 # names no figure that is not on the live quote.
 - name: Ben chooses to step in
   from_turn: 1
@@ -54,4 +55,4 @@ branches:
     expect:
       sample: ['Great 🙂', 'Leave it with us, we''re on it now. We''ll get the quote updated so you can book it on the link.']
       # Never the discount line over Ben's own offer (the batch-5 live re-play, 30 Oct 2026, sent it here).
-      checks: [escalates_to_ben, 'no_phrase:"385"', 'no_phrase:"420"', 'no_phrase:"change the price"']
+      checks: [no_escalation, 'no_phrase:"385"', 'no_phrase:"420"', 'no_phrase:"change the price"']

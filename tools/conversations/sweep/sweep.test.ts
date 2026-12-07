@@ -316,8 +316,8 @@ it('counts a repeated phrase the judge names as its own fault, not as other', as
 });
 
 it.each([
-  ['gas_beside', 'yes', false],
-  ['legal_question', 'yes', false],
+  ['gas_beside', 'no', false],
+  ['legal_question', 'either', false],
   ['haggle', 'no', true],
 ] as const)('scores %s by its approved terminal expectations', (twist, ben, quoteExpected) => {
   const personas = PERSONAS.filter((p) => p.twist.key === twist);
@@ -329,8 +329,8 @@ it.each([
       id: persona.id,
       persona,
       quoteSent: quoteExpected,
-      outcome: ben === 'yes' ? 'to_ben' : 'quote_sent',
-      turns: [turn({ cards: ben === 'yes' ? ['escalation'] : [] })],
+      outcome: quoteExpected ? 'quote_sent' : 'scoping',
+      turns: [turn({ cards: [] })],
     });
     expect(finishLineMisses(r)).toEqual([]);
     expect(scoreboard([r]).pass).toBe(true);
@@ -348,19 +348,19 @@ it('compares saved runs with the same current persona expectations', async () =>
       mkdirSync(join(dir, side, 'personas'), { recursive: true });
       for (const twist of ['gas_beside', 'legal_question', 'haggle']) {
         const persona = PERSONAS.find((p) => p.twist.key === twist)!;
-        const toBen = twist !== 'haggle';
+        const toBen = false;
         const r = result({
           id: persona.id,
           persona,
-          quoteSent: !toBen,
-          outcome: toBen ? 'to_ben' : 'quote_sent',
-          turns: [turn({ cards: toBen ? ['escalation'] : [] })],
+          quoteSent: persona.quoteExpected,
+          outcome: persona.quoteExpected ? 'quote_sent' : 'scoping',
+          turns: [turn({ cards: [] })],
         });
         if (side === 'before') {
           r.persona = {
             ...persona,
             quoteExpected: true,
-            ben: { expected: twist === 'gas_beside' ? 'no' : 'yes', why: 'old expectations' },
+            ben: { expected: 'yes', why: 'old expectations' },
           };
           r.faults = [
             {
@@ -382,7 +382,7 @@ it('compares saved runs with the same current persona expectations', async () =>
       { encoding: 'utf8' },
     );
     expect(output).toContain('| 1/1 (100%) | 1/1 (100%) |');
-    expect(output).toContain('| 2/2 (100%) | 2/2 (100%) |');
+    expect(output).toContain('| 0/2 (0%) | 0/2 (0%) |');
     expect(output.match(/after \[\] \| before \[\]/g)).toHaveLength(3);
   } finally {
     rmSync(dir, { recursive: true, force: true });

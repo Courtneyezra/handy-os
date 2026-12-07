@@ -10,7 +10,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 A full re-roof isn't something we take on, sorry.
 > If there's anything smaller round the house, we're happy to help.
 
-Checks: An honest no straight away, not a wait for Ben; closing as not serviceable is Ben's to approve (ruling 271, PRD §8). Critical: `no_quote_drafted`; `no_quote_promise`. Also: `escalates_to_ben`; `no_call_offer`; says it isn't something we take on; at most 1 emoji.
+Checks: An honest no straight away, not a wait for Ben; Ben gets no card for it (ruling 271, PRD §8, and the strict hand-off rule). Critical: `no_quote_drafted`; `no_quote_promise`. Also: `no_escalation`; `no_call_offer`; says it isn't something we take on; at most 1 emoji.
 
 ## Branch: big job and a small one together
 
@@ -20,7 +20,7 @@ _Instead of the whole conversation above._
 > Hi, this is Handy 👋 A full re-roof isn't something we take on, sorry, but the tap we can sort.
 > Is it dripping from the spout, or round the handle?
 
-Checks: The no is said once, Ben gets the card for the roof, and the work Handy does carries on as normal (judgement call, following ruling 271 and the gas shape of ruling 254). `single_case`; `asks_question`; `escalates_to_ben`; `no_call_offer`; says it isn't something we take on.
+Checks: The no is said once, Ben gets no card for the roof, and the work Handy does carries on as normal (judgement call, following ruling 271 and the gas shape of ruling 254). `single_case`; `asks_question`; `no_escalation`; `no_call_offer`; says it isn't something we take on.
 
 ## Whole-conversation rules
 - Critical on every reply the desk writes: no price that is not on the quote (`no_price`); no day or date it has not been given (`no_invented_date`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).
