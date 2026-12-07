@@ -1031,9 +1031,9 @@ customer's messages since anyone else last wrote.
   compiled. So the reads run before the round, beside the photo descriptions, and they add no
   tool or prompt text. `record_home_issue` has since been mounted on this request as its tenth
   tool, with every parameter required so it adds no union-typed parameter; the offline union
-  count in `src/tools/lead/grammar-budget.test.ts` still holds at its budget of 10. That count is
-  the only proof it compiles unless a live round is recorded beside the budget table there: a
-  refusal like the one above is a reason to unmount the tool.
+  count in `src/tools/lead/grammar-budget.test.ts` still holds at its budget of 10, and one live
+  round on 7 Dec 2026 had all four lead rounds accepted on the primary model, recorded beside the
+  budget table there. A refusal like the one above is a reason to unmount the tool.
 - **The fetch** ([`fetch.ts`](src/product-links/fetch.ts)) is server-side and http(s) only, on the
   web's ports, with no credentials in the link. Every address the host resolves to must be public
   ([`address.ts`](src/product-links/address.ts)), checked in the connection's own lookup so the
