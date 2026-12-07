@@ -340,6 +340,7 @@ export { videoForReading } from './video-poster';
 export {
   addVisitRoom,
   confirmVisitPhoto,
+  doVisitWish,
   finishHomeVisit,
   handymanVisitView,
   openFindingRepair,
@@ -349,6 +350,20 @@ export {
   visitReport,
 } from './home-visits';
 export { addPaper, papersOfLandlord, preparePaper } from './home-papers';
+export {
+  dismissWish,
+  HomeIssueRefused,
+  homeIssuesOf,
+  issueRepairToPrice,
+  markWishDone,
+  openIssueRepair,
+  recordHomeIssue,
+  reopenSortedIssue,
+  returnUndoneWishes,
+  visitWishes,
+  wishToNextVisit,
+  type HomeIssueRow,
+} from './home-issues';
 export {
   agentDraftLines,
   mediaDescriptionsOf,

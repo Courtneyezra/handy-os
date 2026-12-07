@@ -461,6 +461,11 @@
   color: var(--slate-600);
 }
 
+.hs-mine-issue {
+  display: flex;
+  flex-direction: column;
+}
+
 .hs-mine-big {
   font-size: 30px;
   font-weight: 800;
@@ -599,6 +604,10 @@
   min-width: 0;
 }
 
+.hs-mine-row > .hs-mine-issue {
+  flex: 1;
+}
+
 .hs-mine .hs-mine-row .hs-btn {
   flex: none;
   min-height: var(--touch-target);
@@ -693,4 +702,11 @@
 
 .hs-mine-main .hs-body .hs-mine-cols ul.hs-stack {
   display: flex;
+}
+
+/* A wish's choices: Next visit first, wrapping on a phone. */
+.hs-mine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

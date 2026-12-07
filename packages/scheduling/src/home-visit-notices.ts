@@ -19,6 +19,8 @@ import {
   HOME_VISIT_NOTICE_WORDS,
   HOME_VISIT_OFF_WORDS,
   HOME_VISIT_REPORT_WORDS,
+  HOME_WISH_DONE_WORDS,
+  HOME_WISH_PLANNED_WORDS,
   systemActor,
   visitReportPath,
   type HomeVisitSlot,
@@ -39,7 +41,7 @@ import { arrivalWords, lateWords } from './notices';
 import { SLOT_TIMES } from './slot-times';
 import { ukDateWords, ukDay } from './uk-time';
 
-const { homeVisits, landlords, parties, properties, tenancies } = schema;
+const { homeIssues, homeVisits, landlords, parties, properties, tenancies } = schema;
 
 const SENDER = 'system.home_visit';
 const BY = systemActor('home_visit');
@@ -238,6 +240,45 @@ export async function sendHomeVisitCalledOff(
     key: `home_visit_off:${input.visitId}:${input.bookingNo}:${input.tenancyId}`,
   });
   if (result.outcome !== 'sent') throw new Error(`the tenant has not been told the visit is off`);
+  return 'sent';
+}
+
+/**
+ * Tell the tenant who asked for a wish that their landlord put it on the next visit, or that it was
+ * done. Throws when the text has not left, so it is tried again; skipped when the tenant has left, was
+ * erased, or the wish is no longer in the state the text speaks of.
+ */
+export async function sendHomeWishNotice(
+  db: Database,
+  context: BusinessContext,
+  input: { issueId: string; what: 'planned' | 'done' },
+  deps: GateDeps,
+): Promise<'sent' | 'skipped'> {
+  const found = await withBusiness(db, context, async (scope) => {
+    const [row] = await scope.tx
+      .select({ issue: homeIssues, givenName: tenancies.givenName, redactedAt: tenancies.redactedAt })
+      .from(homeIssues)
+      .innerJoin(
+        tenancies,
+        and(
+          eq(tenancies.businessId, homeIssues.businessId),
+          eq(tenancies.propertyId, homeIssues.propertyId),
+          eq(tenancies.tenantPartyId, homeIssues.tenantPartyId),
+          isNull(tenancies.endedAt),
+        ),
+      )
+      .where(and(eq(homeIssues.businessId, scope.businessId), eq(homeIssues.id, input.issueId)));
+    return row ?? null;
+  });
+  const wanted = input.what === 'planned' ? 'next_visit' : 'done';
+  if (!found || found.redactedAt || found.issue.redactedAt || found.issue.status !== wanted) return 'skipped';
+  const result = await text(db, context, deps, {
+    toPartyId: found.issue.tenantPartyId!,
+    words: input.what === 'planned' ? HOME_WISH_PLANNED_WORDS : HOME_WISH_DONE_WORDS,
+    values: [first(found.givenName), found.issue.title],
+    key: `home_wish_notice:${input.what}:${input.issueId}`,
+  });
+  if (result.outcome !== 'sent') throw new Error('the tenant has not been told about their request');
   return 'sent';
 }
 

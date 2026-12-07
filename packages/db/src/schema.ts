@@ -57,6 +57,8 @@ import {
   CONVERSATION_CONTROLS,
   DIARY_SLOTS,
   DOCUMENT_DURABILITIES,
+  HOME_ISSUE_KINDS,
+  HOME_ISSUE_STATUSES,
   DOCUMENT_KINDS,
   DOMAIN_TABLES,
   ERASURE_VERIFICATIONS,
@@ -668,6 +670,62 @@ export const homePapers = pgTable(
     index('home_papers_home_idx').on(t.businessId, t.propertyId),
     oneOf('home_papers_kind_check', t.kind, HOME_PAPER_KINDS),
     isActor('home_papers_added_by_check', t.addedBy),
+  ],
+);
+
+/**
+ * Something a home's tenant reported that is no repair yet: an issue put right with a safe fix and
+ * needing no call-out (`sorted`, or `reopened` once the fix did not hold), or a request that can wait
+ * (a `wish`). `tenantPartyId` is who reported it. `jobId` is the job the report came in on, and for a
+ * wish the repair it became; `visitId` the visit a wish rides.
+ */
+export const homeIssues = pgTable(
+  'home_issues',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    tenantPartyId: uuid('tenant_party_id'),
+    kind: text('kind', { enum: HOME_ISSUE_KINDS }).notNull(),
+    status: text('status', { enum: HOME_ISSUE_STATUSES }).notNull(),
+    /** The tenant's words, shortened: what the issue is. Redacted with the tenant's other words. */
+    title: text('title').notNull(),
+    jobId: uuid('job_id'),
+    visitId: uuid('visit_id'),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+    /** When it was sorted, done, priced or dismissed. */
+    settledAt: at('settled_at'),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_issues_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('home_issues_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within('home_issues_tenant_fk', [t.businessId, t.tenantPartyId], [parties.businessId, parties.id]),
+    within('home_issues_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('home_issues_visit_fk', [t.businessId, t.visitId], [homeVisits.businessId, homeVisits.id]),
+    index('home_issues_home_idx').on(t.businessId, t.propertyId),
+    // One sorted issue for a report, so saying "that worked" twice on one job records it once.
+    uniqueIndex('home_issues_sorted_job_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.kind} = 'sorted' and ${t.jobId} is not null`),
+    // The same wish said twice at one home waits once.
+    uniqueIndex('home_issues_open_wish_key')
+      .on(t.businessId, t.propertyId, t.title)
+      .where(sql`${t.status} in ('wished', 'next_visit') and ${t.redactedAt} is null`),
+    oneOf('home_issues_kind_check', t.kind, HOME_ISSUE_KINDS),
+    oneOf('home_issues_status_check', t.status, HOME_ISSUE_STATUSES),
+    isActor('home_issues_created_by_check', t.createdBy),
+    check(
+      'home_issues_status_kind_check',
+      sql`(${t.kind} = 'sorted' and ${t.status} in ('sorted', 'reopened')) or (${t.kind} = 'wish' and ${t.status} in ('wished', 'next_visit', 'done', 'priced', 'dismissed'))`,
+    ),
+    check(
+      'home_issues_visit_check',
+      sql`(${t.status} = 'next_visit' and ${t.visitId} is not null) or (${t.status} = 'wished' and ${t.visitId} is null) or ${t.status} not in ('next_visit', 'wished')`,
+    ),
   ],
 );
 

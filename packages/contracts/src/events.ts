@@ -74,6 +74,7 @@ import {
   MASKED_SESSION_CLOSE_REASONS,
   FEED_POST_KINDS,
   FEED_PASS_REASONS,
+  HOME_ISSUE_KINDS,
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
   GAP_OFFER_STATUSES,
@@ -203,6 +204,7 @@ export const DOMAIN_TABLES = [
   'landlord_notes',
   'tenancies',
   'home_papers',
+  'home_issues',
   'home_visits',
   'home_visit_checks',
   'landlord_plans',
@@ -403,6 +405,31 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ propertyId: id, kind: z.enum(HOME_PAPER_KINDS) }),
   },
+  /** A tenant's issue was put right with a safe fix, or a request that can wait was put on the home's list. */
+  'home_issue.recorded': {
+    subject: 'home_issues',
+    version: 1,
+    payload: z.strictObject({
+      propertyId: id,
+      kind: z.enum(HOME_ISSUE_KINDS),
+      jobId: id.nullable(),
+    }),
+  },
+  /** A wish was put on a home's next visit, or came back from a visit that did not do it. */
+  'home_issue.visit_set': {
+    subject: 'home_issues',
+    version: 1,
+    payload: z.strictObject({ visitId: id.nullable() }),
+  },
+  /** The handyman did a wish inside a visit. */
+  'home_issue.done': { subject: 'home_issues', version: 1, payload: z.strictObject({ visitId: id }) },
+  /** A wish, or a fix that did not hold, became a repair at the home. */
+  'home_issue.repair_opened': {
+    subject: 'home_issues',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  'home_issue.dismissed': { subject: 'home_issues', version: 1, payload: none },
   /** A home's next visit now waits for a day. */
   'home_visit.planned': {
     subject: 'home_visits',
@@ -2412,6 +2439,8 @@ export const EVENT_REGISTRY = {
   'landlord_note.redacted': { subject: 'landlord_notes', version: 1, payload: redaction },
   /** The handyman's words about a room or check were removed under erasure. */
   'home_visit_check.redacted': { subject: 'home_visit_checks', version: 1, payload: redaction },
+  /** A tenant's words on a home's issue or wish were removed under erasure. */
+  'home_issue.redacted': { subject: 'home_issues', version: 1, payload: redaction },
   'turn.redacted': { subject: 'turns', version: 1, payload: redaction },
   /** A kept message's sender, words and attachments were removed: it was taken in, aged out or erased. */
   'inbound_receipt.redacted': { subject: 'inbound_receipts', version: 1, payload: redaction },

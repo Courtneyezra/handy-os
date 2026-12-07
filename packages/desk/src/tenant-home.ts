@@ -6,7 +6,7 @@
 import type { Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { addressLine, liveTenanciesOf, repairsAtHomes, type LiveTenancy } from '@handy-os/identity';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { customerVisibleFacts, recordFact, type CaseFile, type Party, type TenantHome } from './case-file';
 import { hasQuotedOrInvoicedJob } from './database-store';
 import type { ChannelKind, Role } from './identity';
@@ -25,7 +25,12 @@ const proven = (file: CaseFile, party: Party) =>
   party.channels.some((c) => PROVING_CHANNELS.has(c.kind) && !!c.lastInboundAt) ||
   file.turns.some((t) => t.channel === 'call' && t.direction === 'inbound');
 
-async function homeOf(scope: BusinessScope, tenancy: LiveTenancy, jobId: string | null): Promise<TenantHome> {
+async function homeOf(
+  scope: BusinessScope,
+  tenancy: LiveTenancy,
+  partyId: string,
+  jobId: string | null,
+): Promise<TenantHome> {
   const repairs = (await repairsAtHomes(scope, tenancy.landlordId))
     .filter(
       (repair) =>
@@ -36,10 +41,27 @@ async function homeOf(scope: BusinessScope, tenancy: LiveTenancy, jobId: string 
         repair.stage !== 'not_serviceable',
     )
     .slice(0, PAST_REPAIRS_MAX);
+  const { homeIssues } = schema;
+  const sorted = await scope.tx
+    .select({ issueId: homeIssues.id, title: homeIssues.title })
+    .from(homeIssues)
+    .where(
+      and(
+        eq(homeIssues.businessId, scope.businessId),
+        eq(homeIssues.propertyId, tenancy.propertyId),
+        eq(homeIssues.tenantPartyId, partyId),
+        eq(homeIssues.kind, 'sorted'),
+        eq(homeIssues.status, 'sorted'),
+        isNull(homeIssues.redactedAt),
+      ),
+    )
+    .orderBy(desc(homeIssues.createdAt), asc(homeIssues.id))
+    .limit(PAST_REPAIRS_MAX);
   return {
     propertyId: tenancy.propertyId,
     address: addressLine(tenancy.address, tenancy.postcode),
     postcode: tenancy.postcode,
+    ...(sorted.length ? { sorted } : {}),
     repairs: repairs.map((repair) => ({
       title: repair.title,
       reportedAt: repair.reportedAt.toISOString(),
@@ -109,7 +131,8 @@ export async function noteTenantHome(
   else if (party.role === 'tenant')
     party.role = (await hasQuotedOrInvoicedJob(scope, partyId)) ? 'known_customer' : 'new_person';
   const homes: TenantHome[] = [];
-  if (proven(file, party)) for (const tenancy of tenancies) homes.push(await homeOf(scope, tenancy, jobId));
+  if (proven(file, party))
+    for (const tenancy of tenancies) homes.push(await homeOf(scope, tenancy, partyId, jobId));
   if (homes.length) file.homes = homes;
   else delete file.homes;
   let located = false;

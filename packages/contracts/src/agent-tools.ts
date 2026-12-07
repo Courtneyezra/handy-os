@@ -25,6 +25,7 @@ export const AGENT_TOOLS = [
   'propose_slots',
   'flag_human',
   'escalate',
+  'record_home_issue',
   'rate_card',
   'materials_catalogue',
   'materials_search',
@@ -44,6 +45,7 @@ export const TOOL_PRECONDITIONS = {
   send_quote: 'handyman_approval',
   read_quote: 'contact_identity',
   read_case_notes: 'contact_identity',
+  record_home_issue: 'contact_identity',
 } as const satisfies Partial<Record<AgentTool, string>>;
 export type ToolPrecondition = (typeof TOOL_PRECONDITIONS)[keyof typeof TOOL_PRECONDITIONS];
 
