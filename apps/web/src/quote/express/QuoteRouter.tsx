@@ -17,6 +17,7 @@ import { AddressStep } from './AddressStep';
 import { AfterPayment } from './AfterPayment';
 import { BookedSheet, type PaidFor } from './BookedSheet';
 import { ExpressPage, type EXPRESS_PACE } from './ExpressPage';
+import { recapOf } from './recap';
 import { ExpressSkeleton } from './Skeleton';
 import { PicksBooked } from '../picks/PicksBooked';
 import { payingThrough, usePicks } from '../picks/usePicks';
@@ -42,6 +43,10 @@ export interface QuoteRouterProps {
   live: Pick<QuotePageProps, 'intro' | 'onIntroDone' | 'gift' | 'returning'>;
   pace?: typeof EXPRESS_PACE;
 }
+
+/** The recap on a first open stays about this long from the page starting, and at least `RECAP_MIN_AFTER_LOAD_MS` once the quote is in. */
+export const RECAP_HOLD_MS = 2000;
+const RECAP_MIN_AFTER_LOAD_MS = 800;
 
 /** Declined is kept as a word, so "no thanks" survives a reload and the default is not made again. */
 export const GIFT_DECLINED = 'none';
@@ -108,6 +113,21 @@ export function QuoteRouter({
     onSeen();
   }, [loaded, view?.landlord, track, onSeen, returnedFromPaying, leftPaying]);
 
+  // The recap shows only on a link's first open and only for a quote still open; a customer back
+  // from paying, or on any later open, sees the outline and then the quote with no hold.
+  const recapView =
+    firstVisit && !returnedFromPaying && !leftPaying && loaded && view?.state === 'open' && view.quote
+      ? view
+      : null;
+  const recapShown = recapView !== null;
+  const [recapOver, setRecapOver] = useState(false);
+  useEffect(() => {
+    if (!recapShown) return;
+    const wait = Math.max(mountedAt.current + RECAP_HOLD_MS - Date.now(), RECAP_MIN_AFTER_LOAD_MS);
+    const timer = setTimeout(() => setRecapOver(true), wait);
+    return () => clearTimeout(timer);
+  }, [recapShown]);
+
   // A payment that has not been confirmed in the time the page keeps asking is said plainly.
   const confirming = paidAt !== null && view?.state === 'open';
   useEffect(() => {
@@ -164,6 +184,7 @@ export function QuoteRouter({
           : null;
   const failureNotice = failureMessage ? <p role="alert">{failureMessage}</p> : null;
 
+  if (recapView && !recapOver) return <ExpressSkeleton recap={recapOf(recapView)} />;
   if (page.isPending || !ready) return <ExpressSkeleton />;
   // An error, and every state but an open quote, is the live page's: those were not redesigned.
   const currentOpen = view?.state === 'open' && view.quote ? view : null;
