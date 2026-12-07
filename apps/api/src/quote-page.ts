@@ -98,6 +98,7 @@ import {
   quotePageInteractionDetail,
   QuoteRefusalReason,
   type QuoteBookingStep,
+  type QuoteWay,
   type QuotePageInteractionDetail,
   type QuotePageInteractionName,
   type QuoteChoicePrice,
@@ -248,6 +249,7 @@ import {
   loadQuoteVideos,
   recordQuoteOpened,
   recordQuotePageInteraction,
+  wayBooked,
   reissueQuote,
   ReissueSpentError,
   StaleQuoteVersionError,
@@ -2626,7 +2628,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // An unallocated payment returns before that, so it never texts.
     let confirmationFor: string | null = null;
     // Set when this delivery is the one that recorded the money for a checkout that stood.
-    let paidFor: { jobId: string; versionId: string; mode: 'deposit' | 'full' } | null = null;
+    let paidFor: { jobId: string; versionId: string; mode: 'deposit' | 'full'; way: QuoteWay } | null = null;
     const refund = event.type === 'payment.refunded' ? event.refundRequest : undefined;
     const confirmed =
       refund?.ledgerKey && refund.businessId === businessId ? await payments.refundPayment(refund) : null;
@@ -2808,12 +2810,24 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         settled.jobId,
         settled.quoteVersionId,
       );
-      if (settled.recorded)
+      if (settled.recorded) {
+        const [claim] = await scope.tx
+          .select({ flexThrough: schema.jobClaims.flexThrough })
+          .from(schema.jobClaims)
+          .where(
+            and(
+              eq(schema.jobClaims.businessId, scope.businessId),
+              eq(schema.jobClaims.checkoutId, settled.checkoutId),
+            ),
+          )
+          .limit(1);
         paidFor = {
           jobId: settled.jobId,
           versionId: settled.quoteVersionId,
           mode: paidCheckout?.paymentOption === 'pay_in_full' ? 'full' : 'deposit',
+          way: wayBooked(paidCheckout?.lines ?? [], Boolean(claim?.flexThrough)),
         };
+      }
       const { booked, bookingId, contractorPartyId, closedDays } = await confirmBooking(
         scope,
         {
@@ -2886,7 +2900,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // The quote page's own record of the payment, beside the variation its link was shown, for the
     // A/B tests. After the money is recorded and apart from it: failing here loses a reading, never
     // a payment.
-    const paid = paidFor as { jobId: string; versionId: string; mode: 'deposit' | 'full' } | null;
+    const paid = paidFor as {
+      jobId: string;
+      versionId: string;
+      mode: 'deposit' | 'full';
+      way: QuoteWay;
+    } | null;
     if (paid) {
       try {
         await withBusiness(deps.db, { businessId }, (scope) =>
@@ -2894,7 +2913,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             scope,
             paid,
             'paid',
-            { amountPence: event.amountPence, mode: paid.mode },
+            { amountPence: event.amountPence, mode: paid.mode, way: paid.way },
             event.occurredAt,
           ),
         );

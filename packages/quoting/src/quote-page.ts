@@ -15,10 +15,13 @@ import {
   type QuotePageInteractionDetail,
   type QuotePageInteractionName,
   type QuotePageVariation,
+  type PricedLine,
+  type QuoteWay,
 } from '@handy-os/contracts';
 import { appendEvent, DuplicateEventError, type BusinessScope } from '@handy-os/db';
 import { assignVariant } from '@handy-os/domain';
 import { loadQuotePageConfig, type QuotePageConfig } from './quote-agent-settings';
+import { isFastTrackLine } from './picks';
 
 /**
  * The variation one quote link is shown: for each test that is running, the variant a stable hash
@@ -74,4 +77,14 @@ export async function recordQuotePageInteraction(
     if (error instanceof DuplicateEventError) return { recorded: false };
     throw error;
   }
+}
+
+/**
+ * The way a paid checkout booked: Priority when it was charged the fast-track line, Let us pick when
+ * the job was paid as one a handyman picks the day of (`flexible`: its claim has a flexible window),
+ * otherwise Pick a day. A checkout does not keep its tier, so the way is read from what it charged.
+ */
+export function wayBooked(lines: readonly Pick<PricedLine, 'category'>[], flexible: boolean): QuoteWay {
+  if (lines.some(isFastTrackLine)) return 'priority';
+  return flexible ? 'let_us_pick' : 'pick_a_day';
 }

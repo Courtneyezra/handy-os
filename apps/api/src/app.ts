@@ -211,6 +211,7 @@ import { deskBrief } from './views/brief';
 import { deskCustomer, deskJobCustomer } from './views/customer';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
+import { founderBookings } from './views/founder-bookings';
 import {
   founderSetting,
   founderSettings,
@@ -1260,6 +1261,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   serve('founderView', ({ scope, now }) => founderView(scope, now));
+  serve('founderBookings', ({ scope, now }) => founderBookings(scope, now));
   serve('founderSettings', ({ scope, principal }) => founderSettings(scope, viewerOf(principal)));
   serve('founderEvals', () => scoreboardView(evalScoreboards));
   serve('deskHeldTurn', async ({ scope, params }) => {

@@ -7,7 +7,13 @@ import {
   ServiceOptionSet,
   standardQuotePresentation,
 } from './customer-picture';
-import { QuoteCheckoutSettings, QuotePageVariation, QuoteSheetSettings } from './quote-express';
+import {
+  QUOTE_PAGE_EXPERIMENTS,
+  QUOTE_WAYS,
+  QuoteCheckoutSettings,
+  QuotePageVariation,
+  QuoteSheetSettings,
+} from './quote-express';
 import {
   BusinessReviews,
   BusinessReviewsRequest,
@@ -1752,6 +1758,50 @@ export type FounderMonth = z.infer<typeof FounderMonth>;
  * The founder's week and month. The week is the last one that has closed, against the week before.
  * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
  */
+/**
+ * Bookings of the quote links opened in the last `BOOKINGS_WINDOW_DAYS` days, by customer group and
+ * way to book. A group is a closed word (`unknown` when the desk has not read it), or a postcode
+ * district for `area`. `low` and `high` are the 95% range of the booked share (Wilson), so a small
+ * group reads as the guess it is; both are null with nothing opened. Counts are of jobs, and the
+ * record holds ids and closed words only.
+ */
+export const BOOKINGS_WINDOW_DAYS = 90;
+export const BOOKING_DIMENSIONS = ['property', 'urgency', 'priceFocus', 'area', 'channel'] as const;
+const BookedShare = z.object({
+  opened: z.number().int().nonnegative(),
+  booked: z.number().int().nonnegative(),
+  rate: z.number().min(0).max(1).nullable(),
+  low: z.number().min(0).max(1).nullable(),
+  high: z.number().min(0).max(1).nullable(),
+});
+export const FounderBookings = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  funnel: z.object({
+    sent: z.number().int().nonnegative(),
+    opened: z.number().int().nonnegative(),
+    bookTapped: z.number().int().nonnegative(),
+    booked: z.number().int().nonnegative(),
+  }),
+  dimensions: z.array(
+    z.object({
+      dimension: z.enum(BOOKING_DIMENSIONS),
+      groups: z.array(BookedShare.extend({ group: z.string().min(1) })),
+    }),
+  ),
+  /** Of the jobs booked, the way each was booked. */
+  ways: z.array(z.object({ way: z.enum(QUOTE_WAYS), booked: z.number().int().nonnegative() })),
+  /** Each page test: whether it runs, and how each variant's links booked. */
+  tests: z.array(
+    z.object({
+      test: z.enum(Object.keys(QUOTE_PAGE_EXPERIMENTS) as [keyof typeof QUOTE_PAGE_EXPERIMENTS]),
+      running: z.boolean(),
+      variants: z.array(BookedShare.extend({ variant: z.string().min(1) })),
+    }),
+  ),
+});
+export type FounderBookings = z.infer<typeof FounderBookings>;
+
 export const FounderView = z.object({
   /** What Ben may refund on a job without the founder: the business's refund limit. */
   refundLimitPence: z.number().int().nonnegative().optional(),
@@ -1859,6 +1909,13 @@ export const FOUNDER_SETTING_EDITS = {
       .min(1),
   }),
   quote_page: QuoteCheckoutSettings,
+  /** Which page tests split quote links. A test off shows every link its baseline. */
+  quote_page_tests: z.strictObject({
+    page: z.boolean(),
+    defaultDay: z.boolean(),
+    barTheme: z.boolean(),
+    giftCard: z.boolean(),
+  }),
   welcome_gift: z.strictObject({
     enabled: z.boolean(),
     minQuotePence: z.number().int().min(10_000).max(100_000),
@@ -4164,6 +4221,12 @@ export const API_ROUTES = {
   },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
+  /** Bookings by customer group and way to book, and the page tests. The owner. */
+  founderBookings: {
+    path: '/v1/founder/bookings',
+    anyOf: ['business.manage'],
+    response: FounderBookings,
+  },
   /** The evaluation harness's latest run per tier, read only: the founder and Ben. */
   founderEvals: {
     path: '/v1/founder/evals',

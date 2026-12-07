@@ -1,0 +1,346 @@
+/**
+ * The founder's who-books screen (HAO-611 piece 7): quote links opened, tapped and paid, read by what
+ * the desk read of the customer, the channel they wrote on, the way they booked and the page test
+ * their link was shown, each with a count and a range; and the record each link keeps of what it was
+ * shown.
+ *
+ * Invented customers on the embedded database. Messages arrive through the real writers, the page
+ * and the payment provider's webhook are driven through the real quote routes with a fake provider:
+ * no keys and no network.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  QUOTE_PAGE_ROUTES,
+  QuoteCheckoutStarted,
+  QuotePageView,
+  systemActor,
+  type FounderBookings,
+} from '@handy-os/contracts';
+import { attributeTurnToJob, receiveMessage } from '@handy-os/comms';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
+import { sql } from 'drizzle-orm';
+import { loadQuotePageConfig, recordQuotePageInteraction, wayBooked } from '@handy-os/quoting';
+import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from '../quote-fixtures';
+import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '../quote-page';
+import { founderBookings, bookedShare } from './founder-bookings';
+import { previewSettingEdit, saveSettingEdit } from '../founder-setting-edits';
+
+const MINUTE = 60_000;
+const API = 'https://api.handy.example.invalid';
+const SECRET = 'whsec_founder_bookings_test_only';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+}, 120_000);
+afterAll(() => t.close());
+
+/** An hour behind, so every payment and page open is in the past of the screen's own `now`. */
+const clock = new Date(Date.now() - 60 * MINUTE);
+const payments = createFakePaymentProvider({ now: () => clock });
+
+const routes = () =>
+  createQuotePageRoutes({
+    db: t.db,
+    payments,
+    documents: createFakeDocumentStore(),
+    paymentWebhookSecretFor: () => SECRET,
+    publicBaseUrl: API,
+    webBaseUrl: 'https://app.handy.example.invalid',
+    now: () => clock,
+  });
+
+const path = (route: keyof typeof QUOTE_PAGE_ROUTES, quote: QuoteFixture) =>
+  QUOTE_PAGE_ROUTES[route].replace(':token', quote.token);
+const post = async (address: string, body: unknown, headers: Record<string, string> = {}) => {
+  const response = await routes()(
+    new Request(`${API}${address}`, {
+      method: 'POST',
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+      headers: { 'content-type': 'application/json', ...headers },
+    }),
+  );
+  expect(response.status).toBe(200);
+  return (await response.json()) as unknown;
+};
+const page = (quote: QuoteFixture, name: 'quote_opened' | 'book_tapped') =>
+  post(path('interaction', quote), { name });
+
+async function pay(quote: QuoteFixture) {
+  const response = await routes()(new Request(`${API}${path('view', quote)}`));
+  const [date] = QuotePageView.parse(await response.json()).dates;
+  const started = QuoteCheckoutStarted.parse(
+    await post(path('checkout', quote), {
+      day: date!.day,
+      slot: date!.slots[0],
+      paymentOption: 'deposit_then_balance',
+    }),
+  );
+  const reference = started.payUrl.split('/').at(-1)!;
+  payments.settlePayment(reference, clock);
+  const delivery = payments.webhookFor(reference, SECRET, clock);
+  await post(`/webhooks/payments/${seeded.first.businessId}`, delivery.rawBody, {
+    [PAYMENT_SIGNATURE_HEADER]: delivery.signature,
+  });
+}
+
+type Fact = { dimension: string; value: string; polarity?: 'asserted' | 'negated' };
+let callers = 0;
+
+/**
+ * A customer who wrote on a channel and whose case file holds these picture facts. The facts are
+ * written the way the desk keeps them, as supported readings with the customer's words left out.
+ */
+async function customer(title: string, channel: 'whatsapp' | 'sms', facts: Fact[], handyman: string) {
+  callers += 1;
+  const arrived = await receiveMessage(t.db, seeded.first, {
+    channel,
+    from: `+447700900${700 + callers}`,
+    to: seeded.first.businessPhone,
+    body: 'Could you price this for me?',
+    providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+  });
+  if (arrived.outcome !== 'recorded') throw new Error(`not recorded: ${arrived.outcome}`);
+  const quote = await seedQuoteFixture(t.db, seeded.first, { handyman, title, customer: arrived.partyId });
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await attributeTurnToJob(scope, { turnId: arrived.turnId, jobId: quote.jobId, by: systemActor('test') });
+    const caseFileId = randomUUID();
+    await scope.tx.insert(schema.caseFiles).values({
+      id: caseFileId,
+      businessId: scope.businessId,
+      conversationId: arrived.conversationId,
+      partyId: arrived.partyId,
+      jobId: quote.jobId,
+      stage: 'scoping',
+      openedAt: clock,
+      record: {
+        context: {
+          picture: {
+            facts: facts.map((fact, i) => ({
+              id: `f${i}`,
+              ...fact,
+              status: 'supported',
+              observedAt: '2026-11-01T09:00:00.000Z',
+            })),
+          },
+        },
+      },
+    });
+    await appendEvent(scope, {
+      type: 'casefile.opened',
+      actor: systemActor('test'),
+      subjectId: caseFileId,
+      payload: { conversationId: arrived.conversationId, partyId: arrived.partyId },
+      idempotencyKey: `bookings-test:casefile:${caseFileId}`,
+    });
+  });
+  return quote;
+}
+
+const group = (data: FounderBookings, dimension: FounderBookings['dimensions'][number]['dimension']) =>
+  Object.fromEntries(
+    data.dimensions
+      .find((d) => d.dimension === dimension)!
+      .groups.map((g) => [g.group, [g.opened, g.booked]]),
+  );
+
+describe('the founder’s who-books screen', () => {
+  // Intent: HAO-611 piece 7 asks for bookings read by customer group and way to book.
+  it('counts opened and booked links by group, channel, way and page test, each with a range', async () => {
+    const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', clock);
+    const alex = await seedFixtureHandyman(t.db, seeded.first, 'Alex Example', clock);
+    const landlordPaid = await customer(
+      'Fix the gate',
+      'whatsapp',
+      [
+        { dimension: 'property', value: 'landlord' },
+        { dimension: 'urgency', value: 'urgent' },
+      ],
+      sam,
+    );
+    const homeBrowsing = await customer(
+      'Hang the mirror',
+      'whatsapp',
+      [{ dimension: 'property', value: 'own_home' }],
+      sam,
+    );
+    const comparing = await customer(
+      'Paint the fence',
+      'sms',
+      [
+        { dimension: 'property', value: 'own_home' },
+        { dimension: 'priceSensitivity', value: 'explicitly_comparing' },
+      ],
+      alex,
+    );
+    // A landlord the customer denied being: the negated fact is no reading.
+    const denied = await customer(
+      'Mend the step',
+      'sms',
+      [{ dimension: 'property', value: 'landlord', polarity: 'negated' }],
+      alex,
+    );
+
+    for (const quote of [landlordPaid, homeBrowsing, comparing, denied]) await page(quote, 'quote_opened');
+    for (const quote of [landlordPaid, comparing]) await page(quote, 'book_tapped');
+    await pay(landlordPaid);
+
+    const data = await withBusiness(t.db, seeded.first, (scope) =>
+      founderBookings(scope, new Date(Date.now() + 5 * MINUTE)),
+    );
+
+    expect(data.funnel).toMatchObject({ opened: 4, bookTapped: 2, booked: 1 });
+    expect(group(data, 'property')).toEqual({ landlord: [1, 1], own_home: [2, 0], unknown: [1, 0] });
+    expect(group(data, 'urgency')).toEqual({ urgent: [1, 1], unknown: [3, 0] });
+    expect(group(data, 'priceFocus')).toEqual({ explicitly_comparing: [1, 0], none: [3, 1] });
+    expect(group(data, 'channel')).toEqual({ whatsapp: [2, 1], sms: [2, 0] });
+    // The seeded property is one postcode district; every job is in it.
+    expect(data.dimensions.find((d) => d.dimension === 'area')!.groups).toHaveLength(1);
+    expect(data.ways).toEqual([
+      { way: 'let_us_pick', booked: 0 },
+      { way: 'pick_a_day', booked: 1 },
+      { way: 'priority', booked: 0 },
+    ]);
+    const page_ = data.tests.find((test) => test.test === 'page')!;
+    expect(page_.running).toBe(false);
+    expect(page_.variants).toMatchObject([{ variant: 'express', opened: 4, booked: 1 }]);
+    // One in four booked: the range is wide, and holds the share.
+    const landlords = data.dimensions
+      .find((d) => d.dimension === 'property')!
+      .groups.find((g) => g.group === 'landlord')!;
+    expect(landlords.rate).toBe(1);
+    expect(landlords.low!).toBeCloseTo(0.2065, 3);
+  });
+
+  // Intent: a small group reads as a guess: Wilson's 95% range on typed worked figures.
+  it('gives the 95% Wilson range of a share, and none for nothing opened', () => {
+    expect(bookedShare(0, 0)).toEqual({ opened: 0, booked: 0, rate: null, low: null, high: null });
+    const half = bookedShare(100, 50);
+    expect(half.rate).toBe(0.5);
+    expect(half.low!).toBeCloseTo(0.4038, 3);
+    expect(half.high!).toBeCloseTo(0.5962, 3);
+  });
+
+  // Intent: the founder sees only their own business's links.
+  it('never counts another business’s links', async () => {
+    const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Neighbour', clock);
+    await page(await seedQuoteFixture(t.db, seeded.first, { handyman: sam, title: 'Ours' }), 'quote_opened');
+    const before = await withBusiness(t.db, seeded.first, (scope) => founderBookings(scope, new Date()));
+    const other = await withBusiness(t.db, seeded.second, (scope) => founderBookings(scope, new Date()));
+    expect(other.funnel.opened).toBe(0);
+    expect(other.dimensions.every((d) => d.groups.length === 0)).toBe(true);
+    expect(before.funnel.opened).toBeGreaterThan(0);
+  });
+});
+
+describe('what a quote link keeps of what it was shown', () => {
+  // Intent: HAO-611 piece 7 asks that each link saves the versions it was shown and the way booked.
+  it('keeps the page-test variation and the closed words on quote_opened, and the way on paid', async () => {
+    const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Record', clock);
+    const quote = await seedQuoteFixture(t.db, seeded.first, { handyman: sam, title: 'Record the link' });
+    await page(quote, 'quote_opened');
+    await page(quote, 'book_tapped');
+    await pay(quote);
+    const kept = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(
+          sql`${schema.events.type} = 'quote_page.interaction' and ${schema.events.subjectId} = ${quote.versionId}`,
+        ),
+    );
+    const named = (name: string) =>
+      kept.map((row) => row.payload as Record<string, unknown>).find((p) => p.name === name)!;
+    expect(named('quote_opened').variation).toEqual({
+      page: 'express',
+      defaultDay: 'preset',
+      barTheme: 'dark',
+      giftCard: 'shown',
+    });
+    expect(named('paid')).toMatchObject({ way: 'pick_a_day', mode: 'deposit' });
+  });
+
+  it('keeps the recipe and variant words it is given, and refuses anything that is not a closed word', async () => {
+    const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Words', clock);
+    const quote = await seedQuoteFixture(t.db, seeded.first, { handyman: sam, title: 'Name the recipe' });
+    const record = (shown: Record<string, string>, scope: BusinessScope) =>
+      recordQuotePageInteraction(scope, {
+        versionId: quote.versionId,
+        name: 'quote_opened',
+        detail: { shown } as never,
+        variation: { page: 'express', defaultDay: 'preset', barTheme: 'dark', giftCard: 'shown' },
+        by: systemActor('test'),
+      });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      record(
+        { recipe: 'deadline_first', replyStyle: 'brief', screen: 'recap', followUp: 'urgent_hour' },
+        scope,
+      ),
+    );
+    const [row] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(
+          sql`${schema.events.subjectId} = ${quote.versionId} and ${schema.events.type} = 'quote_page.interaction'`,
+        ),
+    );
+    expect(row!.payload).toMatchObject({
+      shown: { recipe: 'deadline_first', replyStyle: 'brief', screen: 'recap', followUp: 'urgent_hour' },
+    });
+    await expect(
+      withBusiness(t.db, seeded.first, (scope) => record({ recipe: 'Hi Sam, 07700 900123' }, scope)),
+    ).rejects.toThrow();
+  });
+
+  // Intent: the way booked is read from what the checkout was charged and how the claim stands.
+  it('reads Priority from the fast-track line, Let us pick from a flexible claim, else Pick a day', () => {
+    const line = (category: string) => ({ category }) as never;
+    expect(wayBooked([line('labour'), line('fast_track_fee')], false)).toBe('priority');
+    expect(wayBooked([line('labour')], true)).toBe('let_us_pick');
+    expect(wayBooked([line('labour')], false)).toBe('pick_a_day');
+  });
+});
+
+describe('the switch for each page test', () => {
+  // Intent: HAO-611 piece 7 asks for a switch to run each page test, through the one settings writer.
+  it('turns a test on only with its own preview, and off again', async () => {
+    const on = { page: true, defaultDay: false, barTheme: false, giftCard: false };
+    const by = systemActor('test');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const checkoutBefore = (await loadQuotePageConfig(scope)).checkout;
+      const preview = await previewSettingEdit(scope, 'quote_page_tests', on);
+      expect(preview.changes).toEqual([
+        { label: 'Express page against the earlier page', before: 'off', after: 'running' },
+      ]);
+      await expect(
+        saveSettingEdit(scope, 'quote_page_tests', { edit: on, previewKey: 'not-the-preview', by }),
+      ).rejects.toThrow();
+      expect((await loadQuotePageConfig(scope)).experiments.page).toBe(false);
+      await saveSettingEdit(scope, 'quote_page_tests', { edit: on, previewKey: preview.previewKey, by });
+      const config = await loadQuotePageConfig(scope);
+      expect(config.experiments).toEqual(on);
+      // The checkout the same setting holds is untouched.
+      expect(config.checkout).toEqual(checkoutBefore);
+    });
+    const running = await withBusiness(t.db, seeded.first, (scope) => founderBookings(scope, new Date()));
+    expect(running.tests.find((test) => test.test === 'page')!.running).toBe(true);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const off = { page: false, defaultDay: false, barTheme: false, giftCard: false };
+      const preview = await previewSettingEdit(scope, 'quote_page_tests', off);
+      await saveSettingEdit(scope, 'quote_page_tests', { edit: off, previewKey: preview.previewKey, by });
+      expect((await loadQuotePageConfig(scope)).experiments).toEqual(off);
+    });
+  });
+});

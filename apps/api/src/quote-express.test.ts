@@ -536,6 +536,7 @@ describe('page interactions', () => {
         variation: QUOTE_PAGE_BASELINE,
         amountPence: started.amountPence,
         mode: 'deposit',
+        way: 'pick_a_day',
         actor: 'system:payment-provider',
       },
     ]);

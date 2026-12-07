@@ -6,6 +6,8 @@
  */
 import {
   POSTCODE_DISTRICT_PATTERN,
+  QUOTE_PAGE_EXPERIMENT_NAMES,
+  QUOTE_PAGE_TEST_WORDS,
   type FounderSettingEdit,
   type FounderSettingEditId,
   type FounderSettingPreview,
@@ -88,6 +90,8 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     flags.priorityRow = e.priorityRow;
     fields.extras = e.extrasOffered;
     fields.preset = e.dayPreset;
+  } else if (id === 'quote_page_tests') {
+    Object.assign(flags, edit as FounderSettingEdit<'quote_page_tests'>);
   } else if (id === 'welcome_gift') {
     const e = edit as FounderSettingEdit<'welcome_gift'>;
     flags.enabled = e.enabled;
@@ -185,6 +189,13 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
       extrasOffered: fields.extras,
       dayPreset: fields.preset,
       priorityRow: flags.priorityRow ?? false,
+    };
+  if (id === 'quote_page_tests')
+    return {
+      page: flags.page ?? false,
+      defaultDay: flags.defaultDay ?? false,
+      barTheme: flags.barTheme ?? false,
+      giftCard: flags.giftCard ?? false,
     };
   if (id === 'welcome_gift') {
     const [min, minutes] = [toPence(fields.min!), toWhole(fields.minutes!)];
@@ -428,6 +439,10 @@ function Fields({
           ),
         )}
       </>
+    );
+  if (id === 'quote_page_tests')
+    return (
+      <>{QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => flag(test, `Run: ${QUOTE_PAGE_TEST_WORDS[test]}`))}</>
     );
   if (id === 'quote_page')
     return (
@@ -724,6 +739,7 @@ export function FounderSettingEditor({
   const save = usePost('founderSettingSave', { settingId: id }, [
     'founderSettings',
     'founderView',
+    'founderBookings',
     'settingProposals',
   ]);
   const value = valueOf(id, edit, form);

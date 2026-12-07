@@ -33,6 +33,7 @@ import { DeskActivity } from './screens/DeskActivity';
 import { DeskOverview } from './screens/DeskOverview';
 import { FounderScoreboard } from './screens/FounderScoreboard';
 import { FounderSettings } from './screens/FounderSettings';
+import { FounderBookings } from './screens/FounderBookings';
 import { FounderView } from './screens/FounderView';
 import { OpsConfig } from './screens/OpsConfig';
 import { OpsEvals } from './screens/OpsEvals';
@@ -339,6 +340,11 @@ function ScreenRoutes({
       <Route path="/founder/settings">
         <Gate me={me} route="founderSettings">
           <FounderSettings />
+        </Gate>
+      </Route>
+      <Route path="/founder/bookings">
+        <Gate me={me} route="founderBookings">
+          <FounderBookings />
         </Gate>
       </Route>
       <Route path="/founder/scoreboard">
