@@ -372,7 +372,7 @@ describe('a signed-in landlord’s homes', () => {
     );
   });
 
-  it('shows the home’s own access notes above its file', async () => {
+  it('shows the home’s own access notes in its file', async () => {
     renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
     const section = await screen.findByRole('region', { name: 'Home file' });
     expect(section).toHaveTextContent('Getting in: Key safe by the gate');

@@ -108,7 +108,7 @@ describe('the landlords', () => {
   });
 
   // Piece 4 of the approved landlord offer plan: the home's access notes show in its file, which Ben edits.
-  it('shows Ben the home’s access notes above its file and saves a place through his route', async () => {
+  it('shows Ben the home’s access notes in its file and saves a place through his route', async () => {
     const withFile: LandlordView = {
       ...view,
       homes: [
