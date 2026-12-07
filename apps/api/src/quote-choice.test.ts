@@ -1402,6 +1402,7 @@ describe('the £50 step on a choice', () => {
     [['line_2'], 'flex', ['photo_report'], 19_900, 400], // a picked extra is in the total the step looks at
     [['line_2', 'line_3'], undefined, ['photo_report', 'key_collection'], 14_900, 400],
     [['line_2', 'line_3'], undefined, [], 11_300, 0], // £113 stays exact
+    [['line_1'], 'priority', ['key_collection'], 24_900, 400], // Priority's £228 and a £25 extra make £253
   ])('prices %j at %s with %j as %i, the step taking %i', async (declined, tier, options, total, step) => {
     const fixture = await quoted();
     const priced = await price(fixture.token, { declined, options, ...(tier ? { tier } : {}) });
