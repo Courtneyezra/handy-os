@@ -33,6 +33,25 @@ export async function uploadJobFile(
   return client.post('jobFileStored', { jobId, documentId: granted.documentId }, {});
 }
 
+/**
+ * Upload a photo of one item in a home's inventory: the same three steps, on the landlord's own
+ * route or Ben's. The returned document id goes with the item when it is added.
+ */
+export async function uploadItemPhoto(
+  client: ApiClient,
+  route: 'myHomePrepareItemPhoto' | 'deskHomePrepareItemPhoto',
+  params: Record<string, string>,
+  file: File,
+): Promise<string> {
+  const granted = await client.post(route, params, {
+    contentType: file.type.toLowerCase(),
+    byteLength: file.size,
+    sha256: await sha256Hex(file),
+  });
+  await client.put(granted.url, file, granted.headers);
+  return granted.documentId;
+}
+
 /** File one of a home's certificates as Ben: the same three steps, then the date it runs out. */
 export async function uploadHomePaper(
   client: ApiClient,

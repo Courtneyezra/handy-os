@@ -647,8 +647,10 @@ export function createApp(options: AppOptions): Hono<Env> {
     ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
   });
   serve('deskLandlords', ({ scope, now }) => deskLandlords(scope, now));
-  serve('deskLandlord', ({ scope, params, now }) =>
-    isUuid(params.landlordId) ? deskLandlord(scope, params.landlordId, now) : Promise.resolve(null),
+  serve('deskLandlord', ({ scope, params, now, requestUrl }) =>
+    isUuid(params.landlordId)
+      ? deskLandlord(scope, params.landlordId, now, photos, requestUrl)
+      : Promise.resolve(null),
   );
   {
     // Ben's landlords: add one, their homes and tenants, move a tenant out, notes and the link.

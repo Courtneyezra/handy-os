@@ -635,8 +635,10 @@ mobile and whether they manage homes for owners. A landlord's page (`/desk/landl
 homes (one, or a pasted list) and tenants, records a tenant moving out on a second press, shows the
 repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes the link to their
 own form, texted or only shown. It also adds each home's certificates, with the day each runs out, and
-invites the landlord to sign in, by text or by email where there is no number. Changes need
-`landlords.manage`.
+invites the landlord to sign in, by text or by email where there is no number. Each home has a **Home
+file** (`src/landlord/HomeFileEditor.tsx`): where the stopcock, gas and electricity meters, fuse box,
+boiler, hot water heater and alarms are, each with a note, and an inventory whose items carry an
+optional photo. Changes need `landlords.manage`.
 
 The landlord's own form (`/landlord/:token`, `src/landlord/`) wears the customer look and needs no
 sign-in. A landlord with no homes starts in slides (`Onboarding.tsx`) that add a home and its tenants, with
@@ -648,7 +650,10 @@ and outside the shell. **Repairs** puts those needing their yes first; approving
 and a repair's own address shows the tenant's messages, the photos and the invoice. **Homes** lists
 each home's tenant, open repairs, certificates and what was paid for repairs this year, adds a home and downloads
 the costs as a CSV. **Visits** shows the last finished visit's checks and picks or moves the next one.
-**Ask Handy** opens WhatsApp, and is not offered with no WhatsApp number configured. Who reads what is
+**Ask Handy** opens WhatsApp, and is not offered with no WhatsApp number configured. A home's page
+carries the same **Home file**, with the home's own access and parking notes above it; the job sheet
+shows it to a handyman once the job is booked for him, and the desk tells a tenant from their own
+home's file where things are. Who reads what is
 decided by the API (`apps/api/src/views/landlord-page.ts`), proved by `apps/api/src/landlord-page.test.ts`.
 
 ## Home visits

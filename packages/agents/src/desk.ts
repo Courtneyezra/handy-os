@@ -173,6 +173,7 @@ import {
   turnsDownGasWork,
   replyAsksWhere,
   emergencyDelivery,
+  stopcockSentence,
   runGuards,
   safetyLine,
   SAFETY_LINES,
@@ -668,6 +669,21 @@ type Composed = Awaited<ReturnType<typeof compose>>;
 
 /** How a runaway guard's hold reads, so a loop that keeps going adds to it and is not answered again. */
 const RUNAWAY_HOLD = 'runaway guard:';
+
+/**
+ * A safety emergency's fixed line for this conversation. A water emergency to a tenant whose own home
+ * file holds a stopcock gets that sentence after the line, which goes without it, as `plain`, if the
+ * guards refuse the longer text; the fixed line beside it keeps its exemptions.
+ */
+export function emergencyLineFor(file: CaseFile, kind: SafetyEmergencyKind, channel: string) {
+  const stopcock = kind === 'water' ? stopcockSentence(file.homes, channel) : null;
+  if (!stopcock) return { line: safetyLine(kind), beside: [] as FixedLine[], plain: undefined };
+  return {
+    line: { kind: 'emergency', text: `${SAFETY_LINES.water}\n\n${stopcock}`, kbId: null } as FixedLine,
+    beside: [safetyLine(kind)],
+    plain: safetyLine(kind),
+  };
+}
 
 export class Desk implements DeskLike {
   private readonly receipts = new Map<
@@ -1877,15 +1893,20 @@ export class Desk implements DeskLike {
     const endangered = !!dangerNow && ctx.escalation.some((e) => e === 'safety' || e === 'urgent');
     if (endangered) ctx.escalation = ctx.escalation.filter((e) => e !== 'safety' && e !== 'urgent');
     if (endangered) await this.noteForBen(file, turn, `safety: ${dangerNow}: the safety line sent`);
-    if (endangered && !ctx.escalation.length && !owned)
+    if (endangered && !ctx.escalation.length && !owned) {
+      const said = emergencyLineFor(file, dangerNow!, turn.channel);
       return this.offerLineAlone(
         file,
         party,
         turn,
         ctx,
-        safetyLine(dangerNow!),
+        said.line,
         this.nothing(file, party.personId, runId, calls, 'safety emergency: the safety line, noted for Ben'),
+        said.beside,
+        undefined,
+        said.plain,
       );
+    }
     if (ctx.escalation.length || (owned && !warmComplaint)) {
       const why = ctx.escalation.join(', ') || owned!;
       // Keep later messages on Ben's open item. His complaint, refund or owned-exception line is
@@ -1923,6 +1944,7 @@ export class Desk implements DeskLike {
         file.turns.some(
           (t) => t.direction === 'outbound' && t.at >= openSince && t.body.includes(bensLine.text),
         );
+      const said = emergency ? emergencyLineFor(file, emergency.kind, turn.channel) : null;
       if (!emergency && ((benWriting && !bensLine) || saidAlready))
         return this.nothing(
           file,
@@ -1944,8 +1966,11 @@ export class Desk implements DeskLike {
         party,
         turn,
         ctx,
-        emergency ? safetyLine(emergency.kind) : (bensLine ?? (await this.line('escalation_ack'))),
+        said?.line ?? bensLine ?? (await this.line('escalation_ack')),
         this.nothing(file, party.personId, runId, calls, `to Ben first: ${why}`, 'hold'),
+        said?.beside ?? [],
+        undefined,
+        said?.plain,
       );
     }
 
@@ -5524,13 +5549,14 @@ export class Desk implements DeskLike {
     this.holdBesideEmergency(file, turn, ctx);
     const number = await this.ringUsNumber();
     const offered = !number && !!offerDeps && turn.channel !== 'form' && !asksForCall(turn.body);
-    const delivery = emergencyDelivery({
-      channel: turn.channel,
-      advice: written.advice,
-      number,
+    const stopcock = written.kind === 'water' ? stopcockSentence(file.homes, turn.channel) : null;
+    const deliver = (words: string | null): FixedLine => ({
+      kind: number || words || !written.safety ? 'emergency' : 'safety',
+      text: emergencyDelivery({ channel: turn.channel, advice: written.advice, stopcock: words, number })
+        .body,
+      kbId: null,
     });
-    const text = delivery.body;
-    const line: FixedLine = { kind: number || !written.safety ? 'emergency' : 'safety', text, kbId: null };
+    const line = deliver(stopcock);
     const told = number
       ? 'the safety advice and the push to ring us sent'
       : offered
@@ -5562,6 +5588,8 @@ export class Desk implements DeskLike {
         ctx.escalation.length ? 'hold' : 'none',
       ),
       written.safety ? [safetyLine(written.safety)] : [],
+      undefined,
+      stopcock ? deliver(null) : undefined,
     );
     // Gas or asbestos work the turn names beside the emergency gets Ben's line too (ruling 254), on its
     // own after the safety step and never in its place; a gas smell's own line is the safety step itself.
@@ -5645,22 +5673,28 @@ export class Desk implements DeskLike {
     held: DeskResult,
     beside: FixedLine[] = [],
     prompted?: 'emergency_callback' | 'emergency_beside',
+    plain?: FixedLine,
   ): Promise<DeskResult> {
-    const guards = runGuards({
-      prompted,
-      file,
-      party,
-      turn,
-      reply: line.text,
-      factIds: [],
-      kbIds: [],
-      kbRows: [],
-      fixedLines: [line, ...beside],
-      proposedSubject: null,
-      liveQuoteRefs: new Set<string>(),
-      composed: null,
-      shape: null,
-    });
+    const check = (checked: FixedLine) =>
+      runGuards({
+        prompted,
+        file,
+        party,
+        turn,
+        reply: checked.text,
+        factIds: [],
+        kbIds: [],
+        kbRows: [],
+        fixedLines: [checked, ...beside],
+        proposedSubject: null,
+        liveQuoteRefs: new Set<string>(),
+        composed: null,
+        shape: null,
+      });
+    // A line with words of the home's own beside the fixed safety line goes without them rather than
+    // not at all, when the guards refuse them.
+    if (plain && !check(line).ok) line = plain;
+    const guards = check(line);
     const sent = await this.sendLine(file, party, turn, line, guards, ctx, held.calls);
     if (!sent.ok) {
       const what =

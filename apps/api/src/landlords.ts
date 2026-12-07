@@ -6,6 +6,8 @@
 import {
   type AddHomeListRequest,
   type AddHomeRequest,
+  type AddItemRequest,
+  type SetPlaceRequest,
   type AddLandlordRequest,
   type AddPaperRequest,
   type LandlordBookVisitRequest,
@@ -18,6 +20,8 @@ import {
   type LandlordInviteView,
   type LandlordLinkView,
   type PartySource,
+  type PreparedItemPhotoView,
+  type PrepareItemPhotoRequest,
   type PreparedPaperView,
   type PreparePaperRequest,
   type StagingAllowlist,
@@ -40,7 +44,15 @@ import {
   revokeLoginsOf,
   type Principal,
 } from '@handy-os/identity';
-import { addPaper, preparePaper, type ObjectStore } from '@handy-os/orchestration';
+import {
+  addHomeItem,
+  addPaper,
+  prepareItemPhoto,
+  preparePaper,
+  removeHomeItem,
+  setHomePlace,
+  type ObjectStore,
+} from '@handy-os/orchestration';
 import {
   bookHomeVisit,
   HomeVisitNotFoundError,
@@ -336,5 +348,44 @@ export async function filePaper(
       deps.now?.() ?? new Date(),
     ),
   );
+  return { ok: true as const };
+}
+
+export async function askItemPhoto(
+  db: Database,
+  principal: Principal,
+  landlordId: string,
+  propertyId: string,
+  request: PrepareItemPhotoRequest,
+  store: ObjectStore,
+): Promise<PreparedItemPhotoView> {
+  const { documentId, url, headers } = await withBusiness(db, principal, (scope) =>
+    prepareItemPhoto(scope, { ...request, landlordId, propertyId, by: partyActor(principal.partyId) }, store),
+  );
+  return { documentId, url, headers };
+}
+
+/** Ben's or the landlord's write to a home's file: `landlordId` is whose home it must be. */
+export async function writeHomeFile(
+  db: Database,
+  principal: Principal,
+  landlordId: string,
+  propertyId: string,
+  change:
+    | { kind: 'place'; request: SetPlaceRequest }
+    | { kind: 'add'; request: AddItemRequest }
+    | { kind: 'remove'; itemId: string },
+  deps: LandlordDeps,
+  store: ObjectStore,
+) {
+  const by = partyActor(principal.partyId);
+  const now = deps.now?.() ?? new Date();
+  await withBusiness(db, principal, async (scope) => {
+    if (change.kind === 'place')
+      await setHomePlace(scope, { ...change.request, landlordId, propertyId, by }, now);
+    else if (change.kind === 'add')
+      await addHomeItem(scope, { ...change.request, landlordId, propertyId, by }, now, store);
+    else await removeHomeItem(scope, { landlordId, propertyId, itemId: change.itemId, by }, now);
+  });
   return { ok: true as const };
 }
