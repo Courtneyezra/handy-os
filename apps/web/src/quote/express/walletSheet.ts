@@ -160,6 +160,7 @@ export function rowsAtTier(
       discountPence: tier.discountPence,
       premiumPence: tier.premiumPence ?? 0,
       routeBandPence: 0,
+      stepPence: tier.stepPence ?? 0,
       tierLabel: tier.label,
     },
     choice,

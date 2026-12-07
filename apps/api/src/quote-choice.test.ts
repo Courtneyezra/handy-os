@@ -50,6 +50,7 @@ import {
   DEFAULT_COST_ASSUMPTIONS,
   setCostAssumptions,
   customerContribution,
+  steppedCharge,
   loadEconomicsContext,
   contributionBasis,
   economicsLinesAtTotal,
@@ -270,9 +271,7 @@ describe('the quote page with line answers and date tiers', () => {
         tier: 'flex',
       });
       expect(all.discountPence).toBe(10_600);
-      // £954 is £4 over a £50 step: the £5 the step takes is off the labour, so the lines still add up.
-      expect(all.stepPence).toBe(500);
-      expect(all.lines.map((line) => line.grossPence)).toEqual([2_450, 45_000, 2_450, 45_000]);
+      expect(all.lines.map((line) => line.grossPence)).toEqual([2_700, 45_000, 2_700, 45_000]);
       const partial = await recordedQuoteChoices.charge(scope, version, {
         accepted: [version.lines[0]!.lineKey],
         tier: 'flex',
@@ -1327,6 +1326,56 @@ it('reconciles selected emergency labour before both null and date-tier charges'
   });
 });
 
+// The captain's approved £50 steps (quote page plan, piece 4): the step is taken once on the whole
+// charge, off the labour, and never where the labour cannot carry it or the floor would fail.
+describe('the £50 step on a choice', () => {
+  const line = (kind: 'labour' | 'materials', grossPence: number) => ({
+    category: 'plumbing' as const,
+    kind,
+    grossPence,
+    vatRate: 'standard' as const,
+    vatRateBps: 2000,
+  });
+
+  it('prices, charges and invoices the same total just under the step, with lines that add up', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    // The fixture's £303 is £3 over the £300 step: it shows £299.
+    expect(view.quote!.totalPence + (view.quote!.stepPence ?? 0)).toBe(30_300);
+    expect(view.quote).toMatchObject({ totalPence: 29_900, stepPence: 400 });
+    const day = past(view.dates)[0]!;
+    const priced = QuoteChoicePrice.parse(
+      await (await post(routes, path('price', fixture.token), { tier: 'pick_a_day', day: day.day })).json(),
+    );
+    expect(priced).toMatchObject({ totalPence: 29_900, stepPence: 400 });
+    const response = await post(routes, path('checkout', fixture.token), {
+      tier: 'pick_a_day',
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(response.status).toBe(200);
+    const [checkout] = await t.admin<{ lines: { grossPence: number }[] }>(
+      'select lines from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1',
+      [business.businessId, fixture.jobId],
+    );
+    expect(checkout!.lines.reduce((sum, row) => sum + row.grossPence, 0)).toBe(29_900);
+  });
+
+  it('leaves the price exact where the labour cannot carry the step', async () => {
+    const fixture = await quoted();
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, fixture.versionId),
+    ))!;
+    // £303 with only £3 of labour: the £4 the step takes is more than the labour has.
+    const lines = [line('labour', 300), line('materials', 30_000)];
+    const stepped = await withBusiness(t.db, business, (scope) =>
+      steppedCharge(scope, version, ['line_1'], lines, 2),
+    );
+    expect(stepped).toEqual({ lines, stepPence: 0 });
+  });
+});
+
 // The approved plan for quotes to send themselves (December 2026): an honoured old price below the
 // floor is a line in the founder's week, never a card.
 it('rechecks costs but honors the issued price at preview and checkout, recorded with no card', async () => {
@@ -1346,6 +1395,8 @@ it('rechecks costs but honors the issued price at preview and checkout, recorded
     );
     const preview = await post(routes, path('price', fixture.token), { declined: [], options: [] });
     expect(preview.status).toBe(200);
+    // A £303 total is steppable, but at this cost the lower price would fail the floor: it stays £303.
+    expect(QuoteChoicePrice.parse(await preview.json())).toMatchObject({ totalPence: 30_300 });
     const checkout = await post(routes, path('checkout', fixture.token), {
       day: day.day,
       slot: day.slots[0],

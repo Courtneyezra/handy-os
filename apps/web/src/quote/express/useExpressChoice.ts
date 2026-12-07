@@ -24,6 +24,7 @@ import {
   checkoutRequestFor,
   defaultChoice,
   payingChoice,
+  impliedStepPence,
   priceRows,
   priceTierOf,
   tierNamed,
@@ -354,7 +355,7 @@ export function useExpressChoice({
     : (priced?.fixedPriceCoverPence ?? 0);
 
   // The £50 step the price took off the labour, as the API priced it.
-  const stepPence = exact
+  const pricedStepPence = exact
     ? ((priceTier ? priceTier.stepPence : quote.stepPence) ?? 0)
     : (priced?.stepPence ?? 0);
 
@@ -365,7 +366,7 @@ export function useExpressChoice({
   );
   const priceOfLine = (line: Quote['lines'][number]) => linePrices?.get(line.key) ?? line.pricePence;
   const jobLines = keptLines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined);
-  const parts: PriceParts = {
+  const unstepped: PriceParts = {
     jobs: { count: jobLines.length, pence: jobLines.reduce((sum, line) => sum + priceOfLine(line), 0) },
     options: recorded.length
       ? keptLines
@@ -381,11 +382,22 @@ export function useExpressChoice({
     routeBandPence,
     fastTrackPence,
     fixedPriceCoverPence,
-    stepPence,
+    stepPence: pricedStepPence,
     tierLabel: paying ? paying.label : (priceTier?.label ?? null),
     giftLabel: activeGift && giftOption ? giftOption.label : null,
   };
-  const rows = priceRows(parts, paying && view.checkout ? payingChoice(paying.tier, view.checkout) : choice);
+  const shownChoice = paying && view.checkout ? payingChoice(paying.tier, view.checkout) : choice;
+  // A payment in progress and a paid job carry no priced step: it is the gap the rows leave to the total.
+  const stepPence =
+    pricedStepPence ||
+    (due
+      ? impliedStepPence(
+          priceRows({ ...unstepped, stepPence: 0 }, shownChoice).reduce((sum, row) => sum + row.pence, 0),
+          due.totalPence,
+        )
+      : 0);
+  const parts: PriceParts = { ...unstepped, stepPence };
+  const rows = priceRows(parts, shownChoice);
   const extras: ChoiceExtras = { paymentOption, declined, gift: activeGift, options };
 
   const blocker: ExpressChoice['blocker'] =

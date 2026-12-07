@@ -15,6 +15,7 @@ import type {
   QuotePageView,
   ServiceOption,
 } from '@handy-os/contracts';
+import { priceStepDropPence } from '@handy-os/domain';
 import { SLOT_LABELS } from '../format';
 
 export type Quote = NonNullable<QuotePageView['quote']>;
@@ -360,6 +361,15 @@ export interface PriceParts {
   stepPence?: number;
   tierLabel: string | null;
   giftLabel: string | null;
+}
+
+/**
+ * The £50 step where the API did not say it (a payment in progress, a paid job): the rows add up to
+ * a total exactly the step's drop below them. Any other gap is not the step, so it is none.
+ */
+export function impliedStepPence(rowsPence: number, totalPence: number): number {
+  const drop = priceStepDropPence(rowsPence);
+  return drop > 0 && rowsPence - totalPence === drop ? drop : 0;
 }
 
 export const FAST_TRACK_ROW = 'Fast-track booking';

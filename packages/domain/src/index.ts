@@ -129,13 +129,7 @@ export {
   type OfferRankScore,
   type OfferRankWeights,
 } from './offer-rank';
-export {
-  formatPence,
-  PRICE_STEP_PENCE,
-  priceStepDropPence,
-  roundToWholePounds,
-  totalAfterPriceStep,
-} from './money';
+export { formatPence, priceStepDropPence, roundToWholePounds, totalAfterPriceStep } from './money';
 export { handymanPayPence, welcomeGiftPayPence } from './pay';
 export {
   DEFAULT_PAY_TIERS,

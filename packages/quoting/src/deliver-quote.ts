@@ -1,9 +1,9 @@
-import { totalAfterPriceStep } from '@handy-os/domain';
 import { assessSkuAutoSend } from './sku-auto-send';
 import { assertQuoteScopeCurrent, QuoteInputPendingError, StaleQuoteScopeError } from './price-writer';
 import { houseRulesOf, spokeToUs } from './follow-up-record';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { instantPriceOf } from './picks';
+import { shownPrice } from './choice-charge';
 /**
  * Send the customer the link to a quote that has been approved: the one way a quote reaches her.
  *
@@ -825,7 +825,9 @@ async function tryQuoteLink(
       // Someone who has spoken to us has had their call: the message picks up from it instead.
       spoke,
       callLine:
-        !spoke && rules.quoteCallLine && totalAfterPriceStep(version.totalPence) >= rules.callThresholdPence,
+        !spoke &&
+        rules.quoteCallLine &&
+        (await shownPrice(scope, version)).totalPence >= rules.callThresholdPence,
       customerPartyId: job.customerPartyId,
       token: link.token,
       origin,
