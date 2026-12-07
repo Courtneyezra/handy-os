@@ -1,0 +1,128 @@
+/**
+ * Piece 9 of HAO-611: reply style (the captain's answer desk_style = match, 7 Dec 2026). Invented
+ * customers only; no model is called.
+ */
+import { describe, expect, it } from 'vitest';
+import { PresentationDirectives } from '@handy-os/contracts';
+import { runLeadTool } from '../tools/lead/index';
+import { configFor, leadCase, thread, toolContext } from '../tools/lead/test-case';
+import { LEAD_TOOLS } from '@handy-os/contracts';
+import { renderCase } from './prompt';
+import { formalityOf, lengthOf, namesReading } from './reply-style';
+
+const formalThread = thread(
+  ['customer', 'Good morning. I am writing to enquire regarding a dripping kitchen tap at my property.'],
+  ['agent', 'Is it a mixer tap?'],
+  ['customer', 'Yes, it is a mixer tap. Kind regards, Alison'],
+);
+const casualThread = thread(
+  ['customer', 'hey mate my tap is dripping lol'],
+  ['agent', 'Is it a mixer tap?'],
+  ['customer', "yeah mixer, can't be bothered with it pls sort it"],
+);
+const plainThread = thread(
+  ['customer', 'My kitchen tap drips all the time and the washer looks worn.'],
+  ['agent', 'Is it a mixer tap?'],
+  ['customer', 'Yes it is a mixer tap with a swivel spout.'],
+);
+
+describe('the formality and length readings', () => {
+  it('reads formal, casual and neutral from the customer own messages', () => {
+    expect(formalityOf(formalThread)).toBe('formal');
+    expect(formalityOf(casualThread)).toBe('casual');
+    expect(formalityOf(plainThread)).toBe('neutral');
+  });
+
+  it('never reads the agent or Ben, and does not guess from too little', () => {
+    const agentFormal = thread(
+      ['customer', 'my tap drips'],
+      ['agent', 'Good morning. Kind regards, we would be grateful if you could advise regarding the tap.'],
+      ['ben', 'Dear customer, kind regards, further to your enquiry'],
+    );
+    expect(formalityOf(agentFormal)).toBe('neutral');
+    expect(formalityOf([])).toBe('neutral');
+  });
+
+  it('reads how long they write', () => {
+    expect(lengthOf(thread(['customer', 'tap drips'], ['customer', 'yes mixer']))).toBe('terse');
+    expect(lengthOf(plainThread)).toBe('ordinary');
+    expect(lengthOf(thread(['customer', Array(45).fill('word').join(' ')]))).toBe('full');
+    expect(lengthOf([])).toBe('ordinary');
+  });
+});
+
+const directives = (detail: 'concise' | 'standard' | 'detailed', tone: 'plain' | 'reassuring') =>
+  PresentationDirectives.parse({
+    version: 1,
+    pictureVersion: 1,
+    leadWith: 'standard',
+    detail,
+    tone,
+    channel: 'current',
+    showProof: [],
+    concernAnswers: [],
+    payerNote: 'none',
+    evidenceIds: [],
+  });
+
+describe('the style rules in the lead prompt', () => {
+  const rendered = (c: ReturnType<typeof leadCase>) => renderCase(c, 'message', configFor('chat_scoping'));
+
+  it.each([
+    ['concise', 'plain', 'Detail concise: one fact or one question per bubble', 'Tone plain'],
+    [
+      'detailed',
+      'reassuring',
+      'Detail detailed: give the reason beside the answer',
+      'Tone reassuring: say first',
+    ],
+    ['standard', 'plain', 'Detail standard: the answer, then at most one line', 'Tone plain'],
+  ] as const)('says what %s detail and %s tone do', (detail, tone, detailRule, toneRule) => {
+    const text = rendered(leadCase({ thread: plainThread, presentation: directives(detail, tone) }));
+    expect(text).toContain(detailRule);
+    expect(text).toContain(toneRule);
+  });
+
+  it('carries the formality of the customer and keeps the house rules last', () => {
+    const text = rendered(leadCase({ thread: formalThread }));
+    expect(text).toContain('Formality formal: full sentences');
+    expect(text).toContain('The house rules win over every line above');
+    const casual = rendered(leadCase({ thread: casualThread }));
+    expect(casual).toContain('Formality casual: relaxed wording');
+    expect(casual).not.toContain('Formality formal');
+  });
+
+  it('uses the standard rules when no reading reached the case', () => {
+    const text = rendered(leadCase({ thread: plainThread }));
+    expect(text).toContain('Detail standard');
+    expect(text).toContain('Formality neutral');
+  });
+});
+
+describe('a reply never names the reading', () => {
+  const send = (text: string) =>
+    runLeadTool(
+      'send_message',
+      { text, template: null },
+      LEAD_TOOLS,
+      toolContext(leadCase({ thread: plainThread })),
+    );
+
+  it.each([
+    "You seem quite formal, so we'll keep it brief.",
+    "We've matched your tone, as you prefer short messages.",
+    'Based on how you write, we will keep this short.',
+  ])('refuses %j', async (text) => {
+    expect(namesReading(text)).not.toBeNull();
+    expect((await send(text)).refused).toMatch(/how we read them/);
+  });
+
+  it.each([
+    'Thanks, a mixer tap then. Is it the kitchen one?',
+    'A quick fix like that is brief work, and the formal quote comes as a link.',
+    'We can keep it short: the washer is usually a quick swap.',
+  ])('lets the ordinary reply %j through', async (text) => {
+    expect(namesReading(text)).toBeNull();
+    expect((await send(text)).refused).toBeUndefined();
+  });
+});
