@@ -14,6 +14,8 @@
  *   11 unions   compiled: chat_scoping before update_brief's nullable settled_questions (PR 139),
  *               and the bench probe build without it.
  *   12 unions   refused, every round: chat_scoping at 3fc27c10, kept as the fixture below.
+ *   10 unions   chat_scoping with record_home_issue as its tenth tool: counted offline only, no live
+ *               round recorded here yet. Its parameters are all required so it adds no union.
  *
  * So the union budget is 10, one in hand below the last count that compiled. Depth and listed
  * values are held at what compiled: the SDK's output helper renders a zod enum into the

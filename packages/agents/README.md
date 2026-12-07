@@ -1025,11 +1025,15 @@ lookup behavior. On an inbound `chat_scoping` turn, before the lead agent's firs
 [`product-pages.ts`](src/turn/product-pages.ts) reads links and recognises product names in the
 customer's messages since anyone else last wrote.
 
-- **In code, not as a tool.** The scoping state's request is at the provider's grammar limit: on
+- **In code, not as a tool.** The scoping state's request was at the provider's grammar limit: on
   25 Oct 2026 one more tool of any kind, strict or not, had every round refused live as "compiled
   grammar is too large" (req_011CgNXw4YVgxqDrzGRsyBjH), while the same request without it
-  compiled. So the reads run before the round, beside the photo descriptions, and the tool list
-  and system prompt are unchanged.
+  compiled. So the reads run before the round, beside the photo descriptions, and they add no
+  tool or prompt text. `record_home_issue` has since been mounted on this request as its tenth
+  tool, with every parameter required so it adds no union-typed parameter; the offline union
+  count in `src/tools/lead/grammar-budget.test.ts` still holds at its budget of 10. That count is
+  the only proof it compiles unless a live round is recorded beside the budget table there: a
+  refusal like the one above is a reason to unmount the tool.
 - **The fetch** ([`fetch.ts`](src/product-links/fetch.ts)) is server-side and http(s) only, on the
   web's ports, with no credentials in the link. Every address the host resolves to must be public
   ([`address.ts`](src/product-links/address.ts)), checked in the connection's own lookup so the
