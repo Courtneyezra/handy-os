@@ -3220,6 +3220,11 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     const options = values.find((setting) => setting.id === 'service_options')!.edit as {
       options: { option: string; enabled: boolean; fixedPence: number; percent: number }[];
     };
+    // The smoke and CO alarm check is listed in the founder's settings at its £15.
+    expect(options.options.find((o) => o.option === 'alarm_check')).toMatchObject({
+      enabled: true,
+      fixedPence: 1_500,
+    });
     const next = options.options.map((option) => ({ ...option, fixedPence: 4_000, percent: 10 }));
     const services = await preview('service_options', { options: next });
     expect(services.notes).toEqual([
