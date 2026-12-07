@@ -1,0 +1,47 @@
+name: Routing sidecar
+
+# Builds the routing sidecar's image (deploy/vroom) as Railway does and checks it starts, answers the
+# recorded problems and writes nothing to stderr (tools/vroom-check.mjs). Building VROOM from source
+# takes minutes, so this runs only when what the image is built or checked from changes.
+on:
+  push:
+    branches: [main, 'inf/**']
+    paths:
+      - deploy/vroom/**
+      - tools/vroom-check.mjs
+      - packages/orchestration/src/fixtures/vroom-solution.json
+      - apps/worker/src/fixtures/vroom-quote-journeys.json
+      - .github/workflows/vroom.yml
+  pull_request:
+    paths:
+      - deploy/vroom/**
+      - tools/vroom-check.mjs
+      - packages/orchestration/src/fixtures/vroom-solution.json
+      - apps/worker/src/fixtures/vroom-quote-journeys.json
+      - .github/workflows/vroom.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vroom-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  image:
+    name: routing sidecar image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: docker build --file deploy/vroom/Dockerfile --tag handy-vroom .
+      # Node as a container's first process ignores SIGTERM; --init passes the check's SIGTERM on.
+      - run: >-
+          node tools/vroom-check.mjs http://127.0.0.1:3000/
+          packages/orchestration/src/fixtures/vroom-solution.json
+          apps/worker/src/fixtures/vroom-quote-journeys.json
+          -- docker run --rm --init --publish 127.0.0.1:3000:3000 handy-vroom
+        timeout-minutes: 5
