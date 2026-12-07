@@ -24,7 +24,7 @@ function SortedRow({ issue, showAddress }: { issue: MySortedIssue; showAddress: 
   const reopen = usePost('myIssueRepair', { issueId: issue.issueId }, ['myLandlord']);
   return (
     <li className="hs-mine-row">
-      <span>
+      <span className="hs-mine-issue">
         <b>{issue.title}</b>
         <span className="hs-mine-sub">
           {showAddress && (
@@ -39,7 +39,7 @@ function SortedRow({ issue, showAddress }: { issue: MySortedIssue; showAddress: 
       {issue.reopened ? (
         <Chip tone="a">Now a repair</Chip>
       ) : (
-        <Button variant="line" busy={reopen.isPending} onClick={() => reopen.mutate({})}>
+        <Button variant="line" block={false} busy={reopen.isPending} onClick={() => reopen.mutate({})}>
           Not fixed? Get a price
         </Button>
       )}
