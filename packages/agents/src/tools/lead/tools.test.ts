@@ -338,6 +338,34 @@ describe('the guards', () => {
     },
   );
 
+  it('says the date the price is held until when the customer wants time, and lets "a couple of days" through (HAO-681 fault 4)', async () => {
+    const quoted = leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } });
+    const ctx = toolContext(quoted, {
+      ports: {
+        knowledge: () => [],
+        readQuote: async () => ({
+          ref: 'q1',
+          status: 'sent',
+          lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 9500, status: 'unanswered' }],
+          totalPence: 9500,
+          depositPence: 2500,
+          link: 'https://quotes.invalid/q1',
+          heldUntil: '2026-12-10T14:57:00.000Z',
+        }),
+        proposeSlots: async () => [],
+      },
+    });
+    const tools = configFor('quoted').tools;
+    const say = (text: string) => runLeadTool('send_message', { text, template: null }, tools, ctx);
+    const read = await runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
+    const held = (read.result as { heldUntilSentence?: string }).heldUntilSentence;
+    expect(held).toBe('Your price is held until Thursday 10 December at 2:57PM.');
+    expect((await say(`Of course, have a think. ${held}`)).refused).toBeUndefined();
+    expect((await say('Of course, take a couple of days to think it over.')).refused).toBeUndefined();
+    // A lead time is still a day we cannot name.
+    expect((await say("We're usually with you within a couple of days.")).refused).toMatch(/names a day/);
+  });
+
   it('lets a figure through only when read_quote read it on the turn, and never names a day on a sent quote', async () => {
     const quoted = leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } });
     const ctx = toolContext(quoted, {

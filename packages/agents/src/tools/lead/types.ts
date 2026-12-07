@@ -280,6 +280,8 @@ export interface QuoteSummary {
   link: string | null;
   /** Its price lock has lapsed, so the link shows it expired; whether its refresh button still works. */
   expired?: { canRefresh: boolean };
+  /** When the quote's price lock ends (ISO instant): the price is held until then. Absent before she opens the link, and once it lapsed. */
+  heldUntil?: string | null;
   picker?: 'no_days';
   /**
    * The quote's own Fixed-price guarantee line, when Handy's price carries one (a scope the quote
@@ -545,6 +547,8 @@ export interface LeadToolState {
    * pay-in-full saving and what the Fixed-price guarantee line gives. Empty until read this turn.
    */
   quotePageSentences?: string[];
+  /** The one sentence `read_quote` wrote to say until when the price is held: a reply may say it verbatim, date included. */
+  heldUntilSentence?: string | null;
   /**
    * The sentence that says who priced the quote, where `read_quote` ran on this turn and they asked.
    * Null once it ran with none to give; undefined while the quote is unread, which holds the reply to

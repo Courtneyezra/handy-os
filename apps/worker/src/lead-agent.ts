@@ -301,6 +301,7 @@ async function readQuote(
         : {}),
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
+      ...(lock.state === 'live' && lock.lockedUntil ? { heldUntil: lock.lockedUntil.toISOString() } : {}),
       page,
       pricedBy: quotePricedBy(version),
     };

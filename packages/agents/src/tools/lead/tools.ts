@@ -866,6 +866,18 @@ function missingWhy(c: LeadCase, missing: readonly string[]): string {
     .join(', ');
 }
 
+/**
+ * The sentence that says until when a quote's price is held, in London time: the desk said "take your
+ * time" and "have a think" with no date while the price held for days, not weeks (HAO-681).
+ */
+export function heldUntilSentence(heldUntil: string): string {
+  const at = new Date(heldUntil);
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...options }).format(at);
+  const time = part({ hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, '').toUpperCase();
+  return `Your price is held until ${part({ weekday: 'long' })} ${part({ day: 'numeric', month: 'long' })} at ${time}.`;
+}
+
 /** The weekday a diary date falls on, in words. */
 function weekdayOf(date: string): string {
   return WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()]!;
@@ -931,6 +943,11 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     .join(' ')
     // Policy notice periods are durations, not offered diary dates or visit lengths.
     .replace(/\b(?:\d+\s+hours?\s+before|inside\s+\d+\s+hours?)\b/g, '')
+    // How long the customer has to decide is no day offered: "take a couple of days", "a couple of days to think".
+    .replace(
+      /\b(?:(?:take|have|take up to|got|give (?:it|yourself|them))\s+(?:a\s+)?couple of days|(?:a\s+)?couple of days\s+(?:or so\s+)?to\s+(?:think|decide|mull|consider|look|have a (?:think|look)|sleep on))\b/g,
+      '',
+    )
     // A percentage is no time: the signed price-rise entry's "reissued at 5% above" (golden 145).
     .replace(/\b\d+(?:\.\d+)?\s*(?:%|per\s*cent\b|percent\b)/g, '');
   const numeric =
@@ -1765,6 +1782,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
           ...(approvedCoverSentence ? [approvedCoverSentence] : []),
           ...(ctx.state.quotePageSentences ?? []),
+          ...(ctx.state.heldUntilSentence ? [ctx.state.heldUntilSentence] : []),
           ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
         ]),
       )
@@ -2173,6 +2191,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
             ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
             ...(approvedCoverSentence ? [approvedCoverSentence] : []),
             ...(ctx.state.quotePageSentences ?? []),
+            ...(ctx.state.heldUntilSentence ? [ctx.state.heldUntilSentence] : []),
             ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
             ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
           ]);
@@ -2308,6 +2327,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     ctx.state.quoteCover = null;
     ctx.state.quoteLines = [];
     ctx.state.quotePageSentences = [];
+    ctx.state.heldUntilSentence = null;
     ctx.state.pricedBySentence = null;
     const repairs = ctx.leadCase.landlordRepairs ?? [];
     const repair =
@@ -2390,6 +2410,11 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     // words a reply may use for the page's dates, guarantee, fixed price, saving and the cover line.
     const pageSentences = summary.page ? quotePageSentences(summary.page) : null;
     ctx.state.quotePageSentences = pageSentences ? pageSentenceList(pageSentences) : [];
+    const heldSentence = summary.heldUntil && !summary.expired ? heldUntilSentence(summary.heldUntil) : null;
+    ctx.state.heldUntilSentence = heldSentence;
+    const heldNote = heldSentence
+      ? ' When they want time to think, say they can take it and send heldUntilSentence word for word: never say "take your time" or "no rush" without that date.'
+      : '';
     const pageNote = summary.page
       ? summary.page.kind === 'instant'
         ? summary.page.firstDay
@@ -2462,7 +2487,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         fixedPriceCover: undefined,
         paymentSentence,
         ...(pageSentences ? { pageSentences } : {}),
-        note: `the customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, a line price only for its own line, and that their link shows what there is to pay.${pageNote}${pricedNote}`,
+        note: `the customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, a line price only for its own line, and that their link shows what there is to pay.${pageNote}${heldNote}${pricedNote}`,
       });
     return ok(
       cover
@@ -2473,14 +2498,16 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
             twoPricesSentence,
             ...(coverSentence ? { coverSentence } : {}),
             ...(pageSentences ? { pageSentences } : {}),
-            note: `${coverNote}.${pageNote}${pricedNote}`,
+            ...(heldSentence ? { heldUntilSentence: heldSentence } : {}),
+            note: `${coverNote}.${pageNote}${heldNote}${pricedNote}`,
           }
         : {
             ...shown,
             ...priced,
             paymentSentence,
             ...(pageSentences ? { pageSentences } : {}),
-            note: `${pageNote}${pricedNote}`.trim(),
+            ...(heldSentence ? { heldUntilSentence: heldSentence } : {}),
+            note: `${pageNote}${heldNote}${pricedNote}`.trim(),
           },
     );
   },
