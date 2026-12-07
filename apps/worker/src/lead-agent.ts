@@ -128,8 +128,8 @@ import { deskInputGuard } from './desk-currentness';
 
 /**
  * The businesses whose `state_config` this process has synced from the repository's file, and into
- * whose knowledge base it has loaded the repository's seed (each key once: Ben's entries are never
- * touched, and a draft never reaches the agent).
+ * whose knowledge base it has loaded the repository's seed (each key once, and a key the seed no longer
+ * carries retired: Ben's own entries are never touched, and a draft never reaches the agent).
  */
 const synced = new WeakMap<Database, Map<string, Promise<void>>>();
 

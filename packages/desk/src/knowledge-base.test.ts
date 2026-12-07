@@ -377,7 +377,7 @@ describe('the knowledge base store', () => {
         BEN,
       ),
     );
-    expect(await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED))).toMatchObject({});
+    await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED));
     const after = (await inFirst(listKnowledgeBase)).find((e) => e.id === entry.id);
     expect(after?.status).toBe('retired');
     await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED));

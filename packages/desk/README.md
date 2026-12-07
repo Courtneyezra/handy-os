@@ -110,7 +110,8 @@ business facts the rulings record and the old website's public copy, never past 
 Entries with `approvedBy` load as approved; the others remain drafts needing a fact check.
 Checked seed entries pass through `markKnowledgeFactChecked` before `approveKnowledgeEntry`
 when the service loader adds them. `loadKnowledgeBaseSeed` adds each key once, with the payment
-upgrade exception documented in [the payment fact check](../../docs/payment-terms-fact-check.md#existing-bench-entry).
+upgrade exception documented in [the payment fact check](../../docs/payment-terms-fact-check.md#existing-bench-entry),
+and retires a held key the seed no longer carries (`fixed_price_cover`, dropped with the Fixed-price guarantee).
 The [money guide](../money/README.md#the-rules) owns the deposit terms.
 The worker loads the seed with the state config, and the dev seed writes the same rows. Ben
 works it on the desk's Knowledge base page (`/desk/knowledge`, routes in
