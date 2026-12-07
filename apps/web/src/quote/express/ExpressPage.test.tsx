@@ -675,6 +675,10 @@ describe('the welcome gift card', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const { api } = show(EXPRESS_VIEW, { firstVisit: true, pace: SLOW });
+      // A first open holds the recap screen about two seconds before the quote draws.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
       // The price with the gift on it: the gift is active, so the welcome's timer is running.
       await ready(pounds(FLEX_WITH_GIFT.deposit.duePence));
       await act(async () => {

@@ -126,6 +126,55 @@
   animation-delay: 0.48s;
 }
 
+/* The recap on a first open: the same card as the outline, with its words building in line by line. */
+.ex-recap {
+  max-width: 420px;
+  margin: 44px 14px 0;
+  padding: 20px;
+  border-radius: var(--ex-corner);
+  background: var(--ex-wash);
+  border: 1px solid var(--ex-line);
+  color: var(--white);
+}
+@media (min-width: 448px) {
+  .ex-recap {
+    margin-inline: auto;
+  }
+}
+.ex-recap h1 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  line-height: 1.25;
+}
+.ex-recap p {
+  margin: 0 0 14px;
+  opacity: 0.8;
+}
+.ex-recap ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ex-recap li {
+  padding-left: 26px;
+  position: relative;
+  animation: ex-build 0.5s ease-out backwards;
+}
+.ex-recap li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.35em;
+  width: 10px;
+  height: 6px;
+  border-left: 2px solid var(--ex-green);
+  border-bottom: 2px solid var(--ex-green);
+  transform: rotate(-45deg);
+}
+
 /* The quote fades in from the loading screen's dark. */
 .ex-ground {
   background: var(--slate-900);
@@ -2397,6 +2446,7 @@ a.ex-book {
  */
 @media (prefers-reduced-motion: reduce) {
   .ex-bone,
+  .ex-recap li,
   .ex-load-mark svg,
   .ex-load-mark img,
   .ex-arrive,
