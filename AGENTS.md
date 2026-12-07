@@ -138,7 +138,7 @@ overlap tests start a private real PostgreSQL process from packaged binaries.
 
 ```
 pnpm install
-pnpm check          # everything CI's check job runs, in order
+pnpm check          # everything CI's check and test jobs run, in order
 pnpm lint           # ESLint, including the dependency-boundary rule
 pnpm format:check   # Prettier (pnpm format to fix)
 pnpm typecheck      # tsc, strict, the whole workspace
@@ -148,8 +148,10 @@ pnpm web:build      # the web app builds
 ```
 
 CI (`.github/workflows/ci.yml`) runs the same on every pull request and every push to an `inf/` branch,
-and every one is a gate at zero: no baseline of known failures, no counted errors. On pull requests and
-`main`, a second CI job runs the iPhone browser journeys (`pnpm e2e:iphone`, see `tools/e2e/README.md`).
+and every one is a gate at zero: no baseline of known failures, no counted errors. Once lint, format, the
+type check and the migrations pass, it runs `pnpm test` in five parts at once, the jobs named
+`test, part N of 5`; `pnpm test --shard=N/5` runs one part here. On pull requests and `main`, a further
+CI job runs the iPhone browser journeys (`pnpm e2e:iphone`, see `tools/e2e/README.md`).
 
 A pushed `inf/` branch that changes `apps/web`, `packages/ui`, `tools/e2e` or the photo command also
 runs the Screen photos workflow (`.github/workflows/photos.yml`, `tools/photos/README.md`).
