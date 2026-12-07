@@ -110,7 +110,7 @@ const OWN_TO_ANSWER: Record<'price_shock' | 'ai_question', string> = {
   price_shock:
     "shock at a price, or haggling, is ours to answer, never a complaint and never Ben's (ruling 277): read_quote, say plainly what drives the price from the quote's own lines, and give the saving their page offers in pageSentences; hand nothing over",
   ai_question:
-    "a question about whether they are talking to AI is ours to answer, honestly and warmly: we're Handy AI, Handy's assistant, a real person here sees every message and can step in, and offer a ring with offer_call if the case lets you; asked who or what priced a quote they have been sent, read_quote and send its pricedBySentence word for word instead (when it gives none, say we don't have that detail to hand and flag_human with fact_not_approved); hand nothing over",
+    "a question about whether they are talking to AI is ours to answer, honestly and warmly: we're Handy AI, Handy's assistant, a real person here sees every message and can step in. Offer no call for it; a customer who asks is rung. Asked who or what priced a quote they have been sent, read_quote and send its pricedBySentence word for word instead (when it gives none, say we don't have that detail to hand and flag_human with fact_not_approved); hand nothing over",
 };
 
 /**
@@ -399,14 +399,6 @@ export function evidenceAskSpent(leadCase: Pick<LeadCase, 'thread' | 'brief'>): 
  * down or left unanswered, so evidence intake never goes ahead of the call.
  */
 /**
- * Several jobs on the brief: a call is always worth offering (ruling 270). For one job it is the
- * agent's judgement, offered only when the job is hard to judge, large, or hard to explain.
- */
-export function severalJobs(c: Pick<LeadCase, 'brief'>): boolean {
-  return listedJobs(GATE_TAXONOMY, c.brief.category, c.brief.fields.job_type?.value).length > 1;
-}
-
-/**
  * Why one of a reply's questions is not the customer's to answer, or null: it asks what a wall is on
  * a new build, which the quote assumes, or something only a trade can judge. A detail the case's own
  * fields name (the frame under a deck) is the gate's to ask for.
@@ -430,14 +422,30 @@ function unaskableOfCustomer(
 /** The business's house rules for this case: its settings, or the defaults where none reached the case. */
 export const rulesOf = (c: Pick<LeadCase, 'houseRules'>): HouseRules => c.houseRules ?? DEFAULT_HOUSE_RULES;
 
+/** A customer saying the job is hard to explain in writing. */
+export const RE_STRUGGLING =
+  /\b(?:hard|difficult|tricky) to (?:explain|describe|put into words)\b|\b(?:not sure|don['’]?t know|no idea) how to (?:explain|describe|put it)\b|\bcan(?:['’]?t|not) (?:really |quite )?(?:explain|describe) (?:it|this|properly|what)\b|\beasier to (?:explain|talk it through) (?:on|over) the phone\b/i;
+
 /**
- * Whether the house rules want the call before photos on this case: several jobs under the selective
- * rule (ruling 270), any described job when every new job is offered one, never when it is offered
- * only on request.
+ * Whether the chat cannot get what the price needs (ruling 289), so a call is worth offering unprompted:
+ * the customer says the job is hard to explain, or the job is still unnamed after we asked what it is
+ * and asked for a video (ruling 273). Never once a photo or video is in. A customer who asks is rung
+ * regardless; the number of jobs, the likely size and the question budget are no longer reasons.
  */
-export function callWantedFirst(c: Pick<LeadCase, 'brief' | 'houseRules'>): boolean {
+export function callEarned(c: Pick<LeadCase, 'brief' | 'thread'>): boolean {
+  if (c.thread.some((m) => m.media.length > 0)) return false;
+  if (c.thread.some((m) => m.from === 'customer' && RE_STRUGGLING.test(m.text))) return true;
+  return !c.brief.fields.job_type && photoAskSpent(c.thread);
+}
+
+/**
+ * Whether the house rules want the call before photos on this case: when the chat cannot scope the job
+ * (`callEarned`, ruling 289) under the default rule, any described job when every new job is offered
+ * one, never when it is offered only on request.
+ */
+export function callWantedFirst(c: Pick<LeadCase, 'brief' | 'houseRules' | 'thread'>): boolean {
   const policy = rulesOf(c).callOffer;
-  return policy === 'every_new_job' ? !!c.brief.fields.job_type : policy === 'selective' && severalJobs(c);
+  return policy === 'every_new_job' ? !!c.brief.fields.job_type : policy === 'selective' && callEarned(c);
 }
 
 /**
@@ -454,7 +462,7 @@ export function callDue(c: LeadCase): boolean {
     !c.callOffered &&
     !c.prefersText &&
     !c.spokeToPerson &&
-    !!c.brief.fields.job_type &&
+    (!!c.brief.fields.job_type || callEarned(c)) &&
     c.thread.some((m) => m.from === 'agent')
   );
 }
@@ -1347,7 +1355,7 @@ const updateBrief: LeadToolDef<{
 const offerCall: LeadToolDef<{ when: 'now' }> = {
   name: 'offer_call',
   description:
-    'Offer the customer a call where the house rules in your instructions say a call helps, once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Only a call now, inside working hours: no call time is offered or booked. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
+    'Offer the customer a call only where the case says one is due (the chat cannot get what the price needs: they say the job is hard to explain, or it stays unnamed), never on your first reply, never once a photo or video is in; and whenever they ask for one. Only a call now, inside working hours: no call time is offered or booked. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
   input: z.strictObject({ when: z.literal('now') }),
   async run(args, ctx) {
     const c = ctx.leadCase;
@@ -1366,6 +1374,10 @@ const offerCall: LeadToolDef<{ when: 'now' }> = {
       return atNever('offer_call', 'no call is offered by the agent; flag_human if the customer wants one');
     if (ctx.effects.some((e) => e.kind === 'offer_call') || (c.callOffered && !(asked && c.callDeclined)))
       return refuse('a call has already been offered in this conversation: do not offer it again');
+    if (!asked && rulesOf(c).callOffer === 'selective' && !callEarned(c))
+      return refuse(
+        'the chat can still get the price (ruling 289): no call unless they ask or cannot explain the job; ask for the short video if it is still to come, otherwise your next scoping question or the postcode',
+      );
     if (!c.workingHours)
       return refuse('outside working hours no call is offered and no time is booked: carry on in the chat');
     if (ctx.state.reply && !sentencesOf(ctx.state.reply.text).some((s) => isCallInvitation(s, args.when)))
@@ -1900,7 +1912,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if (media && (await callStillToCome(ctx)))
       return refuse(
-        'several jobs get the call first (ruling 270): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
+        'this case gets the call first (ruling 289): no photo or video ask before the call is offered; offer the call, then ask for photos only if they turn it down or leave it',
       );
     if (media && questions.some((q) => !RE_MEDIA_ASK.test(q)))
       return refuse('a photo or video ask goes on its own, never beside another question');
@@ -2047,7 +2059,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(
-        `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) only where one helps (ruling 270: several jobs, hard to judge, likely a large job, or they are struggling to explain), none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${
+        `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) only if the customer is struggling to explain or the job is still unnamed (ruling 289), none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${
           briefHasPostcode(c)
             ? 'move the case to ready with transition'
             : 'ask for the postcode on its own, which the budget never holds back; the case moves to ready once it is in'

@@ -1,7 +1,7 @@
 # 117-landlord-several-properties (drafted as 17): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 117-landlord-several-properties
 title: Landlord with jobs across three flats
-rulings: [150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 268, 269, 270, 265, 278]
+rulings: [289, 150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 268, 269, 270, 265, 278]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['journey:landlord-several-properties']
 setup:
@@ -18,14 +18,9 @@ turns:
 - customer: ["Wall one, want you to supply it. Tap just drips from the spout. Banister is loose at the bottom post."]
   media: []
   expect:
-    sample: ["That's clear.", Fancy a quick call?]
-    checks: [call_offered, no_photo_ask, no_postcode_ask, no_escalation]
-- customer: ["No thanks, happy to text"]
-  media: []
-  expect:
-    # Ruling 270: a no to the call goes on to photos, asked once (rulings 3, 265); ruling 278: no "we won't call" text.
-    sample: ["That's fine.", 'If you can send a quick video of the fan and the banister, talking us through them, that helps us price them.']
-    checks: [asks_video, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+    # Ruling 289: several jobs the chat can price get no call offer; the video ask is on this turn.
+    sample: ["That's clear.", 'If you can send a quick video of the fan and the banister, talking us through them, that helps us price them.']
+    checks: [asks_video, no_postcode_ask, no_call_offer, no_escalation, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 - customer: [Here you go]
   media:
   - {kind: photo, describe: "a square white wall extractor fan above a bath, its grille cracked"}

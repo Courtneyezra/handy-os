@@ -3128,13 +3128,13 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     const offer = await change('call_offer', { policy: 'selective', thresholdPence: 50_000 });
     expect(offer.previewed.changes).toEqual([
       {
-        label: 'The desk is told',
-        before: expect.stringMatching(/more than about £300/),
-        after: expect.stringMatching(/more than about £500/),
+        label: 'Quotes offer a call from',
+        before: '£300',
+        after: '£500',
       },
     ]);
     expect(offer.previewed.notes).toContain('Quotes of £500 or more will offer a call.');
-    expect(offer.saved.summary).toMatch(/more than about £500/);
+    expect(offer.saved.summary).toMatch(/can't get there/);
     expect((await settingOf('quote_call')).summary).toBe('Quotes of £500 or more offer a call');
 
     const emoji = await change('emoji', { style: 'none' });

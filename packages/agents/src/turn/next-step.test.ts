@@ -83,7 +83,7 @@ describe('the next step', () => {
     const replied = thread(
       ['customer', 'Can you fit a door and put up two curtain poles?'],
       ['agent', 'Yes, we can do both.'],
-      ['customer', 'Great'],
+      ['customer', "Great, it's hard to explain in writing"],
     );
     const list = leadCase({
       thread: replied,
@@ -189,10 +189,10 @@ describe('the next step', () => {
   });
 
   // The founder's quote review of 28 Nov 2026 ("call not needed for such a simple job") and ruling
-  // 270: with the question budget spent, a call is offered only where one helps.
+  // 270: with the question budget spent, a call is offered only where the chat cannot scope the job (ruling 289).
   it.each([
     ['one small job', 'replace kitchen tap', 'I will send it later', 'let_go_ready'],
-    ['several jobs', 'replace kitchen tap; fit shelves', 'I will send it later', 'offer_call'],
+    ['several jobs (ruling 289)', 'replace kitchen tap; fit shelves', 'I will send it later', 'let_go_ready'],
     ['a customer struggling to explain', 'replace kitchen tap', 'It’s hard to explain', 'offer_call'],
   ])('with the question budget spent, %s: %s', (_case, jobs, said, expected) => {
     const c = tap(

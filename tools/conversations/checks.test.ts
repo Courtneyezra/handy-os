@@ -123,15 +123,14 @@ it('answers a correction to the sent quote from the desk, before booking (ruling
   expect(evaluate(says, seen(correction!.expect.sample)).pass).toBe(true);
 });
 
-it('asks landlord postcodes after scoping and keeps the call offer separate', () => {
+it('asks landlord postcodes after scoping and the video before them, with no call offer (ruling 289)', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '117-landlord-several-properties.yaml'));
   const asks = scenario.turns.map((turn) => allOf(turn).map((check) => check.kind));
-  expect(asks.slice(0, 3).every((checks) => checks.includes('no_postcode_ask'))).toBe(true);
-  expect(asks[2]).toContain('asks_video');
-  expect(asks[3]).toContain('asks_postcode');
-  expect(asks[4]).toContain('no_postcode_ask');
-  expect(asks[1]).toContain('call_offered');
-  expect(asks[1]).toContain('no_photo_ask');
+  expect(asks.slice(0, 2).every((checks) => checks.includes('no_postcode_ask'))).toBe(true);
+  expect(asks[2]).toContain('asks_postcode');
+  expect(asks[3]).toContain('no_postcode_ask');
+  expect(asks[1]).toContain('no_call_offer');
+  expect(asks[1]).toContain('asks_video');
   expect(asks[1]).not.toContain('asks_postcode');
 });
 

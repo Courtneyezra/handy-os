@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 30 Nov 2026, this record holds 288 answers, the highest being 288. A copy that does not
+AS AT 7 Dec 2026, this record holds 289 answers, the highest being 289. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1520,3 +1520,5 @@ calm, ember for what needs Ben. It replaces ruling 95's slate and amber on the d
 handyman app." And this type: "Space Grotesk, with JetBrains Mono for times and amounts, as Infinitary uses. The desk
 stops sharing Poppins with the handyman app and the customer pages." The screen is dark by default, with light
 available. The other desk pages keep their look, as do the handyman app, the customer's pages and the founder view.
+
+**289. A call is offered unprompted only when the chat cannot get what the price needs (supersedes the reasons of 270 and the human-touch purpose of 259).** Captain, 7 Dec 2026: "We need to re-think/refine the logic behind when a call is offered as there is no real advantage of a call at the minute it's offering to jobs we could easily quote via agent scoping." Chosen on the plan's option A: under the default setting the desk offers a call unprompted, in working hours and once, only when the customer says the job is hard to explain in writing, or the job is still unnamed after the desk asked what it is and asked for a video (273's condition; in working hours the call replaces the flag for Ben). Never once a photo or video is in, never on the first reply, never to a customer who asked for text only or has spoken to us. The number of jobs, the likely size or the £300 threshold, a spent question budget, a business question the desk cannot answer and "are you AI?" are no longer reasons. A customer who asks is still rung, and danger now still gets the safety line and "ring us now" (279). How a call works (250), 264, 273, 279 and 282 stand; the quote's call line and Ben's ring are untouched.

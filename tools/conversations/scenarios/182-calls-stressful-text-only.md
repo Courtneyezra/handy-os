@@ -30,3 +30,5 @@ Checks: one case; nothing for Ben; no call offered again; one question.
 
 At most three bubbles a reply; "we" for the business (ruling 269); only 👋 🙂 😂, one at most; no generic
 acknowledgement; never "is that everything"; no price and no invented date.
+
+Ruling 289 (7 Dec 2026): the desk offers a call unprompted only when the chat cannot get what the price needs, so this scenario's YAML now expects no call offer on a job the chat can price (or, for 03 and 216, a customer who says the job is hard to explain). The YAML is the oracle.

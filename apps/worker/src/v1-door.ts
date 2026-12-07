@@ -569,7 +569,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         tools: [
           oddJobsBrief(n, { job_type: 'replace toilet seat; hang picture' }),
           leadSend(
-            'Happy to do both on one visit. Have you got the new toilet seat already?\n\nFancy a quick call?',
+            "Happy to do both on one visit. If you can send a quick video of the wall the picture's going on, talking us through it, that helps us price it.",
           ),
         ],
       };
@@ -593,7 +593,6 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return {
       tools: [
         { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture' } },
-        { name: 'offer_call', input: { when: 'now' } },
         // The seat is still unanswered: asked again, as a reminder. The postcode waits for scoping.
         leadSend(
           'Yes, both on one visit and one quote. Just checking, have you got the new toilet seat already?',

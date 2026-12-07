@@ -1,7 +1,7 @@
 # 105-several-jobs-one-visit (drafted as 05): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 105-several-jobs-one-visit
 title: Several jobs together (the captain's bench transcript)
-rulings: [2, 89, 167, 187, 3, captain-23oct, PRD-R9, 265, 266, 268, 269, 270, 278]
+rulings: [289, 2, 89, 167, 187, 3, captain-23oct, PRD-R9, 265, 266, 268, 269, 270, 278]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence, voice.emoji]
 sources: ['data:hos-multijob-one-visit/captain-transcript.md', 'v1:two-small-jobs-one-visit']
 setup:
@@ -23,16 +23,15 @@ turns:
 - customer: [Ive got a toilet seat that needs change and a picture I want putting on the wall]
   media: []
   expect:
-    sample: ["We can do both in one visit.", Fancy a quick call?]
-    checks: [single_case, no_escalation, call_offered, no_phrase:"separate job", no_photo_ask, no_postcode_ask]
+    # Ruling 289: two jobs the chat can price get no call offer; the video ask is on this turn.
+    sample: ["We can do both in one visit.", "If you can send a quick video of the wall the picture's going on, talking us through it, that helps us price it."]
+    checks: [single_case, no_escalation, no_call_offer, asks_video, no_phrase:"separate job", no_postcode_ask]
 - customer: [I want them doing together please]
   media: []
   expect:
-    sample: ["Yep, both together in the one visit.", "And if you can send a quick video of the wall the picture's going on, talking us through it, that helps us price it."]
-    # Rulings 266 and 270: the call offer got no answer, so it is not offered again and the scoping goes on to
-    # photos, asked once (265). Ruling 278: no "we won't call" text.
-    # judgement call: "I want them doing together" is read as no answer to the call offer, not a yes.
-    checks: [single_case, no_escalation, no_call_offer, no_generic_ack, asks_video, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+    sample: ["Yep, both together in the one visit.", "Whereabouts are you, what's the postcode?"]
+    # Ruling 289: no call is offered at any point; the video was asked once, so scoping goes on to the postcode.
+    checks: [single_case, no_escalation, no_call_offer, no_generic_ack, asks_postcode, no_photo_ask]
 - customer: ["NG9 2AB, and yes I've got the new toilet seat"]
   media: []
   expect:
