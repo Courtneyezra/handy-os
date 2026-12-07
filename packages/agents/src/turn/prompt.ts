@@ -376,7 +376,9 @@ function landlordFacts(c: LeadCase): string[] {
 /** The guarantee's and the extras' set-out are the quote page's alone: a reply is never told which it shows. */
 const replyDirectives = (presentation: unknown): string =>
   JSON.stringify(presentation ?? null, (key, value: unknown) =>
-    key === 'guaranteeOrder' || key === 'fears' || key === 'extrasOrder' ? undefined : value,
+    key === 'guaranteeOrder' || key === 'fears' || key === 'extrasOrder' || key === 'extrasAfterPayment'
+      ? undefined
+      : value,
   );
 
 /** The case as the turn's first message: what the agent knows, then the thread, numbered. */
