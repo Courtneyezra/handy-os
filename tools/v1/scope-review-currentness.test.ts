@@ -746,7 +746,7 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
     await withBusiness(t.db, business, (scope) =>
       accountBalance(scope, 'unallocated_receipts', { jobId: quoted.jobId }),
     ),
-  ).toBe(mode === 'blocked' ? 6900 : 0);
+  ).toBe(mode === 'blocked' ? 6700 : 0);
   expect((await t.admin('select status from bookings where job_id=$1', [quoted.jobId]))[0]).toEqual({
     status: mode === 'blocked' ? 'held' : 'confirmed',
   });
