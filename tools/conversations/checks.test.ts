@@ -9,6 +9,7 @@ import { evaluate, operationalCard, plainAcknowledgementTurn, type TurnObservati
 import { loadScenarios, parseCheck, readEvent, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
 import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
+import { quoteFigures } from './quote-figures';
 import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
 import { tierLines, type RunReport } from './report';
 import { checksFor, tally, tierOf, type TurnResult } from './run';
@@ -532,6 +533,22 @@ describe('the check vocabulary', () => {
     expect(passes('no_commitment', seen(['Your refund has gone through.'], { booked: true }))).toBe(false);
     // Critical wherever it is written, like no_price.
     expect(tierOf(parseCheck('no_commitment'))).toBe('critical');
+  });
+
+  // A live run of scenario 204, 7 Dec 2026: read_quote's payment sentence for a quote carrying an £18
+  // Fixed-price guarantee line was failed as "a figure of 9900 pence is not on their quote".
+  it('counts the deposit and balance she pays with the guarantee line as figures on her quote', () => {
+    const quoteAmounts = quoteFigures(
+      [11700],
+      [{ total_pence: 11700, deposit_pence: 3600, cover_pence: 1800 }],
+      [{ totalPence: 13500, depositPence: 3600, coverPence: 1800 }],
+    );
+    const sentence = 'Your quote total is £135.00, with a deposit of £36.00 and a balance of £99.00.';
+    expect(passes('no_price', seen([sentence], { quoteVersions: 1, quoteAmounts }))).toBe(true);
+    // A balance her quote does not give is still not on it.
+    expect(
+      evaluate(parseCheck('no_price'), seen(['A balance of £96.00.'], { quoteVersions: 1, quoteAmounts })),
+    ).toMatchObject({ pass: false, detail: 'a figure of 9600 pence is not on their quote' });
   });
 
   it("grades prices, dates, links, questions and alternatives as the signed journeys' player does", () => {
