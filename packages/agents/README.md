@@ -1380,7 +1380,7 @@ attachment-review behavior. Tests use scripted descriptions and reasoning, not l
 
 The quote intake checks each named task and each returned line's title and detail with
 `regulatedMatch`; matched work stays outside the draft. The
-[lexicon](../desk/src/lexicon.ts) excludes denied mentions and unqualified positive appliance status.
+[lexicon](../desk/src/lexicon.ts) excludes denied mentions, unqualified positive appliance status, and a message that only asks where the gas meter, gas shut-off or boiler is (the home file answers it; any other sentence beside it keeps the gas line).
 Qualifications are checked only to the next sentence boundary (`. ! ? ;` or newline):
 “The boiler is fine. The radiator valve is leaking” stays plumbing, while “The boiler works but
 keeps losing pressure” remains regulated work. Proved by the desk's

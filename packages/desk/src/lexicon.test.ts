@@ -531,6 +531,10 @@ describe('a tenant asking where a gas place is', () => {
     'wheres my gas meter',
     'Do you know where my gas meter is?',
     'Can you tell me where the boiler is',
+    'Where is my gas boiler?',
+    "Where's my combi boiler?",
+    'Where is the gas supply valve?',
+    'Where is my boiler and gas meter? Thanks',
   ])('is no statement of gas work: %s', (text) => {
     expect(regulatedMatch(text)).toBeNull();
   });
@@ -546,6 +550,16 @@ describe('a tenant asking where a gas place is', () => {
     'My boiler keeps losing pressure, where is the filling loop?',
     'Where is my gas meter, the pilot light keeps going out',
     'Where is the asbestos? Can you remove it',
+    "Where's my boiler? It's not heating",
+    'Where is the boiler, the radiators are cold',
+    'Where is the boiler? It is showing an error code',
+    'Where is the boiler? Water is dripping from it',
+    'Where is my boiler? I want a new one',
+    'Where is the boiler, can you take a look at it',
+    'Where is my boiler? It has gone off',
+    'Where is the gas meter, can you swap it',
+    'Where is the gas meter? Can you box it in',
+    "I know where the boiler is, it's not heating",
   ])('still states gas work: %s', (text) => {
     expect(regulatedMatch(text)).not.toBeNull();
   });
