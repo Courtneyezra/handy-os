@@ -102,7 +102,7 @@ const sendKey = ({ versionId, step, anchorTurnId }: QueueWork<'quote.follow_up'>
 /**
  * One follow-up to a customer who has a quote link and has not booked. The desk writes the words
  * for the customer (`writeQuoteFollowUp`); words that fail its checks, or no writer, send the approved
- * fixed ones, and the day-3 reminder is always its approved template. Every check is made as the job runs. It goes on the channel the message it is timed from went on. It
+ * fixed ones, a text always gets the approved words, and the day-3 reminder is always its approved template. Every check is made as the job runs. It goes on the channel the message it is timed from went on. It
  * queues itself again when its time has moved, and sends nothing once the customer has written,
  * booked or said stop, a person holds the thread, the quote no longer stands or waits to be revised,
  * WhatsApp has refused the number it would go to, or the customer has had a follow-up that UK day.

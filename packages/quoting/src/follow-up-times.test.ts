@@ -68,7 +68,7 @@ describe('the first follow-up by urgency', () => {
   });
 
   it('never goes before the standard time, and keeps 9 AM where the window allows it', () => {
-    // Window shuts 10:30 AM Monday, so the evening-before time would be earlier than two hours on.
+    // Window shuts 10:30 AM Monday, so the latest time inside the window (10:00 AM) would be earlier than the standard time, two hours on.
     expect(firstFollowUpDue(at(MON, '10:00'), null, 'no_rush', at(MON, '10:30'))).toEqual(at(MON, '12:00'));
     expect(firstFollowUpDue(at(MON, '10:00'), null, 'no_rush', at(TUE, '09:30'))).toEqual(at(TUE, '09:00'));
     expect(firstFollowUpDue(at(MON, '10:00'), null, 'urgent', at(TUE, '07:00'))).toEqual(at(MON, '11:00'));
