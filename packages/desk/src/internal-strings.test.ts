@@ -652,6 +652,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     runs: [run],
     waits: [wait],
     turnQuestions: [{ turnId: x('TurnQuestions.turnId'), questions: [x('TurnQuestions.question')] }],
+    callAskedAt: '2026-12-07T19:00:00.000Z',
     callOffer: {
       state: 'taken',
       offeredAt: x('CallOffer.offeredAt'),

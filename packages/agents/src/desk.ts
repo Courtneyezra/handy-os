@@ -794,6 +794,8 @@ export class Desk implements DeskLike {
     if (file.callOffer) delete file.callOffer.refused;
     const at = this.now();
     const canRing = await deps.times.nowCanRing(at);
+    // Out of hours, a request for a call waits for Ben's ring list (a quote over the line); the chat reply is unchanged.
+    if (!canRing) file.callAskedAt = at.toISOString();
     if (reply.kind === 'now' && !canRing) return null;
     const read = offerAnswerOf(reply, turn.body);
     if (!read || read.kind === 'declined') return null;

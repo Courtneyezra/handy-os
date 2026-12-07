@@ -333,9 +333,13 @@ describe('who stays on the list, and who comes off it', () => {
   let stoppedCalls: Quoted;
   let stoppedAll: Quoted;
   let lateOpen: Quoted;
+  let askedLater: Quoted;
 
   /** The desk's record of the customer, as it leaves their call offer and what they said about calls. */
-  const fileOf = (customer: Quoted, over: { callOffer?: object; party?: object; turns?: object[] }) =>
+  const fileOf = (
+    customer: Quoted,
+    over: { callOffer?: object; party?: object; turns?: object[]; callAskedAt?: string },
+  ) =>
     withBusiness(t.db, business, async (scope) => {
       const conversationId = (await conversationOf(scope, customer.partyId))!.conversationId;
       const caseFileId = randomUUID();
@@ -361,6 +365,7 @@ describe('who stays on the list, and who comes off it', () => {
           ],
           turns: over.turns ?? [],
           callOffer: over.callOffer,
+          callAskedAt: over.callAskedAt,
         },
       });
       await appendEvent(scope, {
@@ -436,6 +441,12 @@ describe('who stays on the list, and who comes off it', () => {
         });
       });
     }
+    // Never opened; asked at 7 PM on Monday, after call hours, to be rung later.
+    askedLater = await quoted('Asked later job', sevenDays);
+    await fileOf(askedLater, {
+      callAskedAt: '2026-12-21T19:00:00Z',
+      callOffer: offer('declined', 'carried on in the chat: the call was asked for at another time'),
+    });
     await fileOf(spoke, { party: { alreadyRung: true } });
     await fileOf(refused, { callOffer: offer('declined', 'they said no to the call', true) });
     await fileOf(prefersText, {
@@ -481,6 +492,13 @@ describe('who stays on the list, and who comes off it', () => {
         (row) => (row.payload as { jobId: string }).jobId === lateOpen.jobId,
       ),
     ).toBe(true);
+  });
+
+  it('rings a customer who asked out of hours for a call later, from the next opening to the end of that day', async () => {
+    expect(await listed(tuesday('07:59'))).not.toContain('Asked later job');
+    expect(await listed(tuesday('08:00'))).toContain('Asked later job');
+    expect(await listed(tuesday('17:59'))).toContain('Asked later job');
+    expect(await listed(tuesday('18:00'))).not.toContain('Asked later job');
   });
 
   it('takes a due customer off the list when they pay after the ring fell due', async () => {

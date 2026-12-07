@@ -29,6 +29,11 @@ export interface RingInput {
   firstOpenedAt: Date | null;
   /** When they tapped Book; null while they have not. */
   bookTappedAt: Date | null;
+  /**
+   * When the customer asked, out of hours, for a call at another time; null when they did not. Ben
+   * rings at the next opening, with no hesitation needed.
+   */
+  askedAt?: Date | null;
   /** Nothing is left to ring for: they said no to a call, prefer text or opted out of calls, or the ring item is closed. */
   settled: boolean;
   now: Date;
@@ -46,13 +51,15 @@ export type RingState = { state: 'off' | 'waiting' } | { state: 'due' | 'lapsed'
  * opened; in either case no earlier than call hours open.
  */
 function ringDueAt(
-  input: Pick<RingInput, 'firstOpenedAt' | 'bookTappedAt'>,
+  input: Pick<RingInput, 'firstOpenedAt' | 'bookTappedAt' | 'askedAt'>,
   calendar: CallCalendar,
 ): Date | null {
+  const asked = input.askedAt ? calendar.nextOpening(input.askedAt) : null;
+  let hesitated: Date | null = null;
   if (input.bookTappedAt)
-    return calendar.nextOpening(new Date(input.bookTappedAt.getTime() + RING_AFTER_BOOK_MS));
-  if (input.firstOpenedAt) return calendar.nextMorning(input.firstOpenedAt);
-  return null;
+    hesitated = calendar.nextOpening(new Date(input.bookTappedAt.getTime() + RING_AFTER_BOOK_MS));
+  else if (input.firstOpenedAt) hesitated = calendar.nextMorning(input.firstOpenedAt);
+  return asked && hesitated ? (asked < hesitated ? asked : hesitated) : (asked ?? hesitated);
 }
 
 /**
@@ -61,11 +68,14 @@ function ringDueAt(
  * still leaves Ben a working day.
  */
 export function ringLapsesAt(
-  input: Pick<RingInput, 'firstOpenedAt' | 'bookTappedAt'>,
+  input: Pick<RingInput, 'firstOpenedAt' | 'bookTappedAt' | 'askedAt'>,
   calendar: CallCalendar,
 ): Date | null {
-  const hesitated = input.bookTappedAt ?? input.firstOpenedAt;
-  return hesitated && calendar.closeOfDay(calendar.nextMorning(hesitated));
+  const lapse = (from: Date | null | undefined): Date | null =>
+    from ? calendar.closeOfDay(calendar.nextMorning(from)) : null;
+  const hesitated = lapse(input.bookTappedAt ?? input.firstOpenedAt);
+  const asked = lapse(input.askedAt);
+  return asked && hesitated ? (asked > hesitated ? asked : hesitated) : (asked ?? hesitated);
 }
 
 export function ringState(input: RingInput, calendar: CallCalendar): RingState {
