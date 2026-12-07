@@ -234,10 +234,13 @@ export async function editQuoteAgent(
     const now = parsed[i];
     const before = parsed[i + 1];
     if (!now?.success || !history[i]!.changedBy.startsWith('agent:')) continue;
-    if (sameWeights(test, now.data.weights[test], before?.success ? before.data.weights[test] : undefined))
-      continue;
-    const weights = { ...config.weights };
     const earlier = before?.success ? before.data.weights[test] : undefined;
+    if (sameWeights(test, now.data.weights[test], earlier)) continue;
+    // A change the split in force already stands before is one an earlier undo reverted; walking past
+    // it lets each Undo reach one agent change further back, so a stop the agent made in an older
+    // week is not hidden behind a later move of the same test.
+    if (sameWeights(test, config.weights[test], earlier)) continue;
+    const weights = { ...config.weights };
     if (earlier) weights[test] = earlier;
     else delete weights[test];
     return write(

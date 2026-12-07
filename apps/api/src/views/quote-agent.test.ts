@@ -237,6 +237,37 @@ describe('the measuring agent', () => {
       ),
     ).rejects.toBeInstanceOf(QuoteAgentEditRefused);
   });
+
+  // Intent: the captain's ruling that a stop "stays stopped until you undo the stop" needs Undo to
+  // reach a stop the agent made in an older week, even after it moved another group of the same test.
+  it('lets a second undo reach a stop the agent made before a later move of the same test', async () => {
+    const even = { express: 50, live: 50 };
+    const stop = { express: 0, live: 100 };
+    const moved = { express: 30, live: 70 };
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const config = await loadQuoteAgentConfig(scope);
+      const write = (weights: object, reason: string) =>
+        writeSetting(scope, {
+          key: 'quoting.quote_agent',
+          value: { ...config, weights },
+          by: agentActor('quote_measuring'),
+          reason,
+        });
+      await write({ page: { landlord: even } }, 'seed: week 0');
+      await write({ page: { landlord: stop } }, 'seed: week 1 stops express for landlords');
+      await write({ page: { landlord: stop, own_home: moved } }, 'seed: week 2 moves home owners');
+    });
+    const undo = () =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        editQuoteAgent(scope, { action: 'undo', test: 'page' }, founder),
+      );
+    const splitOf = async () => (await withBusiness(t.db, seeded.first, loadQuoteAgentConfig)).weights.page;
+
+    await undo();
+    expect(await splitOf()).toEqual({ landlord: stop });
+    await undo();
+    expect(await splitOf()).toEqual({ landlord: even });
+  });
 });
 
 describe('a link under a moved split', () => {
