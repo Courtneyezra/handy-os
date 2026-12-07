@@ -71,7 +71,8 @@ export function ringLapsesAt(
   input: Pick<RingInput, 'firstOpenedAt' | 'bookTappedAt' | 'askedAt'>,
   calendar: CallCalendar,
 ): Date | null {
-  const lapse = (from: Date | null | undefined) => from && calendar.closeOfDay(calendar.nextMorning(from));
+  const lapse = (from: Date | null | undefined): Date | null =>
+    from ? calendar.closeOfDay(calendar.nextMorning(from)) : null;
   const hesitated = lapse(input.bookTappedAt ?? input.firstOpenedAt);
   const asked = lapse(input.askedAt);
   return asked && hesitated ? (asked > hesitated ? asked : hesitated) : (asked ?? hesitated);
