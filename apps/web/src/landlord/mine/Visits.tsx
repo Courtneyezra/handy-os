@@ -8,9 +8,33 @@ import { HomeVisitBooking } from '../HomeVisitBooking';
 import { Address } from './Address';
 import { instantDate } from './words';
 
-function Visit({ visit, book }: { visit: MyVisit; book: ReturnType<typeof usePost<'myBookVisit'>> }) {
+type Book = ReturnType<typeof usePost<'myBookVisit'>>;
+
+/** The day picker for a home's open visit, with its own refusal words. */
+export function BookVisit({ visit, book, dueSaid }: { visit: MyVisit; book: Book; dueSaid: boolean }) {
+  const { open } = visit;
+  if (!open) return null;
+  const mine = (book.variables as { visitId?: string } | undefined)?.visitId === open.visitId;
+  return (
+    <HomeVisitBooking
+      visit={open}
+      address={visit.address}
+      dueSaid={dueSaid}
+      pending={book.isPending && mine}
+      said={
+        book.isError && mine
+          ? refusalOf(book.error) === 'day_taken'
+            ? 'That day has just been taken. Pick another.'
+            : 'That was not saved. Check your connection and try again.'
+          : null
+      }
+      onPick={(day) => book.mutate({ visitId: open.visitId, ...day })}
+    />
+  );
+}
+
+export function Visit({ visit, book }: { visit: MyVisit; book: Book }) {
   const { open, last } = visit;
-  const mine = (book.variables as { visitId?: string } | undefined)?.visitId === open?.visitId;
   return (
     <Card className="hs-stack hs-mine-card">
       {last && (
@@ -37,22 +61,7 @@ function Visit({ visit, book }: { visit: MyVisit; book: ReturnType<typeof usePos
           ))}
         </ul>
       )}
-      {open && (
-        <HomeVisitBooking
-          visit={open}
-          address={visit.address}
-          dueSaid={!!last}
-          pending={book.isPending && mine}
-          said={
-            book.isError && mine
-              ? refusalOf(book.error) === 'day_taken'
-                ? 'That day has just been taken. Pick another.'
-                : 'That was not saved. Check your connection and try again.'
-              : null
-          }
-          onPick={(day) => book.mutate({ visitId: open.visitId, ...day })}
-        />
-      )}
+      <BookVisit visit={visit} book={book} dueSaid={!!last} />
     </Card>
   );
 }
