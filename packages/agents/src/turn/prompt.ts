@@ -483,6 +483,18 @@ export function renderCase(
           'new build: their home is a new build, so a wall is assumed plasterboard and the quote says so; never ask what a wall is made of, and record it only when they say it',
         ]
       : []),
+    ...(c.callBegan || c.followedUp
+      ? [
+          `began with a call: ${c.callBegan ? 'this chat began with a call, whose transcript is on the thread' : 'a call came before this chat'}${c.followedUp ? ', and our follow-up message after it has already greeted them and asked for what we need (message from Ben on the thread, sent by us)' : ''}. Carry on from it: no greeting again (no "Hi", no "thanks for getting in touch"), never sum the job up to them again, and ask for nothing the call already gave`,
+        ]
+      : []),
+    ...(c.customerName !== undefined
+      ? [
+          c.customerName
+            ? `name: ${c.customerName}, spelled as they gave it; greet by the first name only, and never ask for it`
+            : 'name: not given yet; the postcode ask carries it once (see the next step); the quote never waits for it. When they give it, record it with update_brief customer_name exactly as they typed it, citing their message',
+        ]
+      : []),
     `identity: ${c.identity.proven ? "proven (the case's own number)" : 'not proven on this channel'}`,
     `working hours now: ${c.workingHours ? 'yes' : 'no'}`,
     `call: ${c.prefersText ? 'customer asked for text only' : c.callDeclined ? 'offered and declined; offer it again only if they ask for a call' : c.callOffered ? 'already offered' : callDue(c) ? "not offered yet, and due on this turn: the chat cannot get what the price needs, so offer it now with offer_call as the reply's last bubble, with no question about the job beside it. A question still unanswered waits for the call or your next turn; it is never a reason to hold the offer back" : c.callFirst && !c.spokeToPerson && rulesOf(c).callOffer === 'on_request' ? 'not offered: the house rules offer a call only when they ask for one' : c.callFirst && !c.spokeToPerson && rulesOf(c).callOffer === 'selective' && !callWantedFirst(c) ? 'not offered, and not due: the chat can still get the price, so offer no call unless they ask; go on to the video ask or your next question' : 'not offered yet'}${c.spokeToPerson ? '; they have spoken to a person' : ''}`,

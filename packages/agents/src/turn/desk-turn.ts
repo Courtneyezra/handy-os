@@ -132,6 +132,8 @@ export interface LeadDeskDeps {
     decision: LeadGateRecord,
   ): Promise<void>;
   openCase?(file: CaseFile, turn: Turn, note: string): Promise<void>;
+  /** Keeps the name the customer gave on their party, as typed (the one writer is `confirmPartyName`). */
+  nameCustomer?(file: CaseFile, partyId: string, name: string): Promise<void>;
   /** The services the tools read through, for this conversation. */
   ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
   /**
@@ -602,6 +604,9 @@ function applyEffect(
       for (const r of refused) hooks.log(`lead agent: a brief field was not kept (${r})`);
       return false;
     }
+    // Already kept on the party before any effect moves (`apply`).
+    case 'customer_name':
+      return false;
     case 'context': {
       const said = effect.signals.flatMap((signal) => {
         const turnId = turnIdOf(signal.evidence_message);
@@ -1126,7 +1131,7 @@ async function leadTurn(
     // `asked`, the turn's body): those are their words, not ours (rulings 49 and 58).
     const template = {
       id: 'answer_ready_reopen_v1',
-      variables: { '1': party.name ?? 'there', '2': jobTopic(file) },
+      variables: { '1': greetingFirstName(party.name) ?? 'there', '2': jobTopic(file) },
     };
     const sent = await hooks.send({
       channel,
@@ -1360,6 +1365,13 @@ async function leadTurn(
       const asked = c.thread.findLast((m) => m.from === 'customer')?.text.trim();
       await knowledgeGap({ question: asked || effect.note, note: effect.note });
       gaps.add(effect);
+    }
+    // The name the customer gave goes on their record as they typed it, before any greeting reads it.
+    for (const effect of r.effects) {
+      if (effect.kind !== 'customer_name') continue;
+      await lead.nameCustomer?.(file, turn.partyId, effect.name);
+      const named = file.parties.find((p) => p.personId === turn.partyId);
+      if (named) named.name = effect.name;
     }
     // What a tenant said of their home is kept on it before anything else moves.
     for (const effect of r.effects) {
@@ -1703,7 +1715,7 @@ async function leadTurn(
         ? {
             id: result.reply.template,
             variables: {
-              '1': party.name ?? 'there',
+              '1': greetingFirstName(party.name) ?? 'there',
               '2':
                 result.reply.template === 'web_enquiry_ack_context'
                   ? formMessageOf(turn.body)

@@ -380,9 +380,15 @@ function emptyBrief(input: Record<string, unknown>, category: string | null): bo
     (typeof value === 'object' && !Array.isArray(value) && !Object.values(value).some((v) => v != null));
   return (
     (input.category == null || input.category === category) &&
-    ['fields', 'notes', 'typed_notes', 'service_address', 'customer_timeframe', 'settled_questions'].every(
-      (key) => none(input[key]),
-    )
+    [
+      'fields',
+      'notes',
+      'typed_notes',
+      'service_address',
+      'customer_timeframe',
+      'customer_name',
+      'settled_questions',
+    ].every((key) => none(input[key]))
   );
 }
 

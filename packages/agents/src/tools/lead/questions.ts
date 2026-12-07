@@ -111,6 +111,10 @@ function onlyJobListAsk(question: string): boolean {
 /** Where a second question is joined on by "and": "Is it just the one door, and is it an internal door?". */
 const RE_SECOND_ASK = new RegExp(`,?\\s+and\\s+(?=${QUESTION_START})`, 'i');
 
+/** A question that asks the customer's name, in the words a reply uses for it. */
+export const RE_NAME_ASK =
+  /\b(?:your (?:first )?name|name (?:to put|should (?:i|we)|for the quote)|(?:what|who)(?:['’]s| is| should (?:i|we)| shall (?:i|we))[^?.]{0,24}\b(?:call you|your name)|who (?:am i|i['’]m) (?:speaking|talking|chatting) (?:to|with))\b/i;
+
 /**
  * A question as the parts it asks, each its own question: a customer who answers one part of
  * "Is it just the one door, and is it an internal door?" has not answered the other, so the other
@@ -123,6 +127,9 @@ export function askParts(question: string): string[] {
     .map((part) => part.trim().replace(/[,;:]+$/, ''))
     .filter(Boolean);
   if (parts.length < 2) return [question];
+  // The name asked beside the postcode is one question (HAO-651), not a second one.
+  if (parts.length === 2 && /\bpost\s?code\b/i.test(parts[0]!) && RE_NAME_ASK.test(parts[1]!))
+    return [question];
   return parts.map((part) => {
     const asked = part.charAt(0).toUpperCase() + part.slice(1);
     return asked.endsWith('?') ? asked : `${asked}?`;

@@ -11,6 +11,7 @@ import {
   assumedFieldsOf,
   fromDescriptionAssumptions,
   leadBriefOf,
+  leadCaseOf,
   leadThreadOf,
   recordLeadBrief,
 } from './desk-case';
@@ -492,4 +493,41 @@ it('puts the assumed wall on the curtain pole’s own line when it is one job of
       jobCategory: 'curtain_blinds',
     }),
   ]);
+});
+
+// HAO-651: the after-call message is the call bridge's, which the thread reads as Ben's; the case
+// must say the chat began with a call and was already greeted, and carry the name as the party holds it.
+it('reads a chat that began with a call and its follow-up, and the customer name', () => {
+  const now = new Date('2026-12-07T10:00:00Z');
+  const { file } = openConversation({
+    text: 'Caller says the back door catches on the carpet',
+    kind: 'call_transcript',
+    at: now.toISOString(),
+  });
+  const party = file.parties[0]!;
+  expect(party.name).toBeNull();
+  const afterCall = appendTurn(file, {
+    partyId: party.personId,
+    direction: 'outbound',
+    channel: 'whatsapp',
+    kind: 'text',
+    body: 'Hi there, thanks for the call just now. Could you send a quick video?',
+    at: new Date(now.getTime() + 60_000).toISOString(),
+    media: [],
+    runId: 'post-call:b1',
+    approver: 'system:call_bridge',
+  });
+  if (!afterCall.ok) throw new Error(afterCall.reason);
+  const reply = customerSays(file, 'Here it is', { at: new Date(now.getTime() + 120_000).toISOString() });
+  const opts = { now, jobId: null };
+  const c = leadCaseOf(file, reply, party, opts);
+  expect(c).toMatchObject({ callBegan: true, followedUp: true, customerName: null });
+
+  party.name = 'Karen Doyle';
+  expect(leadCaseOf(file, reply, party, opts).customerName).toBe('Karen Doyle');
+
+  const plain = openConversation({ text: 'My tap drips' });
+  const asked = leadCaseOf(plain.file, plain.turn, plain.file.parties[0]!, opts);
+  expect(asked.callBegan).toBeUndefined();
+  expect(asked.followedUp).toBeUndefined();
 });

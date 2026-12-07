@@ -25,7 +25,7 @@ import {
   type ReplyChannel,
   type Turn,
 } from '@handy-os/desk';
-import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
+import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress, knownName } from '@handy-os/contracts';
 import {
   acceptedFields,
   assumedFields,
@@ -344,6 +344,25 @@ const channelOf = (turn: Turn): LeadChannel =>
 /** The channels a message proves the case's own number on (PRD.md section 7, rule 5). */
 const PROVING: ReadonlySet<LeadChannel> = new Set<LeadChannel>(['whatsapp', 'sms', 'call']);
 
+/** Who sent the after-call message: the call bridge, which is a system actor and not the desk or Ben. */
+const CALL_BRIDGE = 'system:call_bridge';
+
+/**
+ * Whether the chat began with a call, and whether our follow-up to it has gone: the follow-up is the
+ * call bridge's own message, so the thread reads it as Ben's and the lead would greet again.
+ */
+function callStartOf(file: CaseFile): { callBegan?: true; followedUp?: true } {
+  const first = file.turns[0];
+  const began = first?.kind === 'call_transcript';
+  const followedUp = file.turns.some(
+    (t) => t.direction === 'outbound' && t.kind !== 'call_transcript' && t.approver === CALL_BRIDGE,
+  );
+  return {
+    ...(began ? { callBegan: true as const } : {}),
+    ...(followedUp ? { followedUp: true as const } : {}),
+  };
+}
+
 export function leadCaseOf(
   file: CaseFile,
   turn: Turn,
@@ -386,6 +405,8 @@ export function leadCaseOf(
       .reduce((n, m) => n + scopingQuestionsIn(m.text).length, 0),
     settledQuestions: settledQuestionsOf(file, byTurn),
     callOffered: party.callOffered || !!file.callOffer,
+    ...callStartOf(file),
+    customerName: knownName(party.name),
     callDeclined: file.callOffer?.state === 'declined',
     ...(opts.callFirst === undefined ? {} : { callFirst: opts.callFirst }),
     prefersText:

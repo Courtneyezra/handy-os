@@ -41,6 +41,7 @@ import {
   jobDetailAsks,
   letGoQuestions,
   mediaAnsweredAt,
+  nameAskDue,
   photoDue,
   postcodeInviteDue,
   questionAfterPostcode,
@@ -64,7 +65,8 @@ export type NextStep =
   | { kind: 'ask_hidden'; detail: HiddenDetail }
   /** `invite`: nothing on the case says whose place it is and it was never invited, so the ask leaves room to say it. */
   /** `letGo`: what the gate still needs with the question budget spent, recorded as not known before the ask. */
-  | { kind: 'ask_postcode'; invite: boolean; letGo?: string[] }
+  /** `name`: nobody has given a name, so the one question also asks what to put the quote under (HAO-651). */
+  | { kind: 'ask_postcode'; invite: boolean; letGo?: string[]; name?: boolean }
   | { kind: 'let_go_ready'; keys: string[] }
   | { kind: 'ready' };
 
@@ -186,7 +188,7 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
       const keys = needed.map((f) => f.key);
       return briefHasPostcode(c)
         ? { kind: 'let_go_ready', keys }
-        : { kind: 'ask_postcode', invite: postcodeInviteDue(c), letGo: keys };
+        : { kind: 'ask_postcode', invite: postcodeInviteDue(c), letGo: keys, ...nameFlag(c) };
     }
     // A field a photo settles is the one media ask, made once (photoDue); in words, ask the rest first.
     const field = needed.find((f) => f.evidence !== 'photo') ?? needed[0]!;
@@ -195,14 +197,18 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
   const hidden = hiddenDetailsOpen(c)[0];
   const postcode = briefHasPostcode(c);
   if (hidden && !budgetSpent && !afterPostcode) return { kind: 'ask_hidden', detail: hidden };
-  if (!postcode) return { kind: 'ask_postcode', invite: postcodeInviteDue(c) };
+  if (!postcode) return { kind: 'ask_postcode', invite: postcodeInviteDue(c), ...nameFlag(c) };
   return { kind: 'ready' };
 }
 
-const postcodeAskWords = (invite: boolean): string =>
-  invite
-    ? 'ask for the postcode on its own, in one sentence of your own that also leaves room to say whether it is their own home or one they rent out or manage, with no other question beside it'
-    : 'ask for the postcode of the job plainly and on its own, in your own words, with no other question beside it and nothing about whose place it is: the case already says';
+const nameFlag = (c: LeadCase): { name?: true } => (nameAskDue(c) ? { name: true } : {});
+
+const postcodeAskWords = (invite: boolean, name = false): string =>
+  name
+    ? `ask in one sentence of your own, as one question, for the postcode of the job and the first name to put the quote under (for example "What's the postcode for the job, and what name should we put the quote under?"), with no other question beside it${invite ? ', worded so it also leaves room to say whether it is their own home or one they rent out or manage' : ', and nothing about whose place it is: the case already says'}; the quote never waits for the name, so if they give the postcode and not the name, carry on and never ask for it again`
+    : invite
+      ? 'ask for the postcode on its own, in one sentence of your own that also leaves room to say whether it is their own home or one they rent out or manage, with no other question beside it'
+      : 'ask for the postcode of the job plainly and on its own, in your own words, with no other question beside it and nothing about whose place it is: the case already says';
 
 /** The step as the case names it to the lead: what to do, in one line. */
 export function nextStepWords(step: NextStep): string {
@@ -223,7 +229,7 @@ export function nextStepWords(step: NextStep): string {
       return (
         (step.letGo?.length
           ? `the question budget is spent, so first record ${step.letGo.join(', ')} as "${NOT_KNOWN}" with update_brief at confidence 0.9 from the customer's latest message, for the handyman to check on arrival; then `
-          : '') + postcodeAskWords(step.invite)
+          : '') + postcodeAskWords(step.invite, step.name)
       );
     case 'let_go_ready':
       return `ask nothing more: record ${step.keys.join(', ')} as "${NOT_KNOWN}" with update_brief at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move the case to ready with transition and tell them you'll get their price over`;

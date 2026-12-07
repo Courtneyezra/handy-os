@@ -66,3 +66,64 @@ export function knownName(name: string | null | undefined): string | null {
 export function greetingFirstName(name: string | null | undefined): string | null {
   return knownName(name)?.split(' ')[0] ?? null;
 }
+
+/** Words that mark a WhatsApp profile name as a business or a label rather than a person. */
+const NOT_A_PERSON = new Set([
+  'ltd',
+  'limited',
+  'llp',
+  'plc',
+  'inc',
+  'co',
+  'company',
+  'services',
+  'service',
+  'plumbing',
+  'plumber',
+  'electrical',
+  'electrician',
+  'builders',
+  'building',
+  'handyman',
+  'repairs',
+  'property',
+  'properties',
+  'lettings',
+  'estate',
+  'agents',
+  'agency',
+  'homes',
+  'office',
+  'home',
+  'mobile',
+  'phone',
+  'me',
+  'my',
+  'the',
+  'and',
+  'official',
+  'team',
+  'shop',
+  'store',
+  'cleaning',
+  'cleaners',
+]);
+
+/**
+ * A WhatsApp profile name that reads as a person's real first name (the captain, 6 Dec 2026, HAO-651:
+ * "use it when it reads as a real first name; ask only otherwise"). One to three words of letters
+ * with an apostrophe or hyphen inside; no digits, emoji, business words or initials. A profile name
+ * is free text anyone can set, so it is applied only when it passes; anything else leaves the
+ * customer unnamed and the desk asks.
+ */
+export function readsAsRealFirstName(name: string | null | undefined): string | null {
+  const known = knownName(name);
+  if (!known) return null;
+  const words = known.split(' ');
+  if (words.length > 3) return null;
+  for (const word of words) {
+    if (!/^\p{L}[\p{L}'’-]*\p{L}$/u.test(word) || word.length > 24) return null;
+    if (NOT_A_PERSON.has(word.toLowerCase())) return null;
+  }
+  return known;
+}

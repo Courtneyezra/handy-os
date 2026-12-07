@@ -111,6 +111,7 @@ import {
   addDays,
   weekdayOf,
 } from '@handy-os/scheduling';
+import { confirmPartyName } from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
@@ -526,6 +527,15 @@ export function leadAgentFor(
       return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
     },
     refusedMobile: (partyId) => withBusiness(db, context, (scope) => refusedMobile(scope, partyId)),
+    nameCustomer: (file, partyId, name) =>
+      withBusiness(db, context, (scope) =>
+        confirmPartyName(scope, {
+          partyId,
+          name,
+          by: systemActor('lead'),
+          idempotencyKey: `party.name_confirmed:lead:${file.id}:${name.toLowerCase()}`,
+        }),
+      ),
     async earlierLocation(file) {
       return withBusiness(db, context, async (scope) => {
         const [owner] = await scope.tx

@@ -1,0 +1,158 @@
+/**
+ * HAO-651 piece 2, the captain's choices: a missing name is asked once, beside the postcode in one
+ * question; the after-call follow-up counts as our first reply; the name is saved as typed.
+ */
+import { describe, expect, it } from 'vitest';
+import { LEAD_TOOLS } from '@handy-os/contracts';
+import { nextStep, nextStepLine } from '../../turn/next-step';
+import { configFor, leadCase, thread, toolContext } from './test-case';
+import { runLeadTool } from './index';
+import { nameAskDue, weHaveReplied } from './tools';
+import type { LeadCase } from './types';
+
+const config = configFor('chat_scoping');
+
+// A tap job scoped in full, no postcode yet: the step is the postcode.
+const scopedBare = (over: Partial<LeadCase> = {}): LeadCase =>
+  leadCase({
+    thread: thread(
+      ['customer', 'Please replace my kitchen mixer tap, plenty of room under the sink'],
+      ['agent', 'Is it a mixer tap or two separate taps?'],
+      ['customer', 'A mixer'],
+    ),
+    brief: {
+      category: 'tap_replacement',
+      fields: {
+        job_type: { value: 'replace kitchen tap', confidence: 0.95, evidence: 1 },
+        tap_type: { value: 'mixer', confidence: 0.95, evidence: 3 },
+        under_sink_access: { value: true, confidence: 0.95, evidence: 1 },
+        isolation_valve: { value: 'not known', confidence: 0.9, evidence: 3 },
+      },
+      questions: [],
+    },
+    whosePlaceSaid: 'own',
+    settledQuestions: ['q2.1'],
+    ...over,
+  });
+// A video came with the answer, so the one media ask is spent and the postcode is next.
+const withVideo = (c: LeadCase): LeadCase => {
+  c.thread[2]!.media = [{ id: 'm1', kind: 'video', description: 'A mixer tap and the cupboard under it' }];
+  return c;
+};
+
+const scoped = (over: Partial<LeadCase> = {}): LeadCase => withVideo(scopedBare(over));
+
+const send = (c: LeadCase, text: string) =>
+  runLeadTool('send_message', { text, template: null }, LEAD_TOOLS, toolContext(c));
+
+const BESIDE = "What's the postcode for the job, and what name should we put the quote under?";
+
+describe('the name ask', () => {
+  it('is due only while nobody has a name and nobody has asked', () => {
+    expect(nameAskDue({ customerName: null, thread: [] })).toBe(true);
+    expect(nameAskDue({ customerName: 'Karen Doyle', thread: [] })).toBe(false);
+    expect(nameAskDue({ thread: [] })).toBe(false);
+    for (const from of ['agent', 'ben'] as const)
+      expect(
+        nameAskDue({
+          customerName: null,
+          thread: thread([from, 'Thanks. What name should I put the quote under?']),
+        }),
+      ).toBe(false);
+  });
+
+  it('joins the postcode step as one question, and only for an unnamed customer', () => {
+    const unnamed = nextStep(scoped({ customerName: null }), 'inbound', config);
+    expect(unnamed).toMatchObject({ kind: 'ask_postcode', name: true });
+    expect(nextStepLine(unnamed!)).toMatch(/postcode of the job and the first name/);
+    expect(nextStepLine(unnamed!)).toMatch(/never waits for the name/);
+    const named = nextStep(scoped({ customerName: 'Karen Doyle' }), 'inbound', config);
+    expect(named).toEqual({ kind: 'ask_postcode', invite: false });
+    expect(nextStepLine(named!)).not.toMatch(/first name/);
+  });
+
+  it('accepts the postcode and name in one question', async () => {
+    expect((await send(scoped({ customerName: null }), BESIDE)).refused).toBeUndefined();
+  });
+
+  it('refuses the name alone, since it is only ever asked beside the postcode', async () => {
+    const run = await send(scoped({ customerName: null }), 'What name should I put the quote under?');
+    expect(run.refused).toMatch(/beside the postcode/);
+  });
+
+  it('refuses a second name ask and any ask once the name is known', async () => {
+    const asked = scoped({
+      customerName: null,
+      thread: thread(
+        ['customer', 'Please replace my kitchen mixer tap'],
+        ['agent', "What's the postcode for the job, and what name should we put the quote under?"],
+        ['customer', 'Just send it over'],
+      ),
+    });
+    expect((await send(asked, BESIDE)).refused).toMatch(/never ask for it again/);
+    expect((await send(scoped({ customerName: 'Karen Doyle' }), BESIDE)).refused).toMatch(
+      /never ask for it again/,
+    );
+  });
+});
+
+describe('a chat that began with a call', () => {
+  const ask = "If you can send a quick video talking us through it, that's best for pricing it.";
+  const afterCall = (over: Partial<LeadCase>) =>
+    leadCase({
+      thread: thread(
+        ['call', 'Customer: my door catches on the carpet'],
+        ['ben', 'Hi Karen, thanks for the call just now about your door. Could you send a quick video?'],
+        ['customer', 'Sent it above'],
+      ),
+      ...over,
+    });
+
+  it('counts the follow-up as our first reply, so no first-reply rule fires', async () => {
+    expect(weHaveReplied(afterCall({ followedUp: true }))).toBe(true);
+    expect(weHaveReplied(afterCall({}))).toBe(false);
+    expect((await send(afterCall({ followedUp: true }), ask)).refused ?? '').not.toMatch(/first reply/);
+    expect((await send(afterCall({}), ask)).refused).toMatch(/first reply/);
+  });
+
+  it('tells the lead the chat began with a call and was already greeted', async () => {
+    const { renderCase } = await import('../../turn/prompt');
+    const text = renderCase(afterCall({ callBegan: true, followedUp: true }), config, 'inbound');
+    expect(text).toMatch(/began with a call/);
+    expect(text).toMatch(/no greeting again/);
+    expect(renderCase(afterCall({}), config, 'inbound')).not.toMatch(/began with a call/);
+  });
+});
+
+describe('saving the name as typed', () => {
+  const named = (value: string, evidence_message: number, from: 'customer' | 'agent' = 'customer') => {
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'Door catches'],
+        [from === 'agent' ? 'agent' : 'customer', 'It is Karen Doyle'],
+      ),
+    });
+    const ctx = toolContext(c);
+    return {
+      ctx,
+      run: runLeadTool(
+        'update_brief',
+        { category: null, fields: [], customer_name: { value, confidence: 0.95, evidence_message } },
+        LEAD_TOOLS,
+        ctx,
+      ),
+    };
+  };
+
+  it('keeps the spelling the customer typed and shows it on the case', async () => {
+    const { ctx, run } = named('Karen Doyle', 2);
+    expect((await run).refused).toBeUndefined();
+    expect(ctx.effects).toContainEqual({ kind: 'customer_name', name: 'Karen Doyle' });
+    expect(ctx.leadCase.customerName).toBe('Karen Doyle');
+  });
+
+  it('refuses a placeholder, and a name cited to a message of ours', async () => {
+    expect((await named('Unknown', 2).run).refused).toMatch(/customer_name/);
+    expect((await named('Karen', 2, 'agent').run).refused).toMatch(/never one of ours/);
+  });
+});
