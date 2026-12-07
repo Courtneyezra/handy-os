@@ -126,6 +126,11 @@ import {
   NoQuoteToOverrideError,
   overrideInstantPrice,
   closeRingItem,
+  loadQuoteForJob,
+  QuoteAlreadyAcceptedError,
+  QuoteNotLapsedError,
+  reissueQuote,
+  ReissueSpentError,
 } from '@handy-os/quoting';
 import { Hono } from 'hono';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
@@ -1335,6 +1340,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'openingBalances'
       | 'deskCallFacts'
       | 'deskInstantPriceOverride'
+      | 'deskReissueQuoteHeld'
       | 'deskNudgeHandyman',
   >(
     key: K,
@@ -1384,6 +1390,39 @@ export function createApp(options: AppOptions): Hono<Env> {
       return { jobId: params.jobId!, ...answer };
     } catch (error) {
       if (error instanceof NoQuoteToOverrideError) throw new DeskActionError(404, 'not_found');
+      throw error;
+    }
+  });
+  servePost('deskReissueQuoteHeld', async ({ principal, params, now }) => {
+    const jobId = params.jobId ?? '';
+    if (!isUuid(jobId)) throw new DeskActionError(404, 'not_found');
+    const current = await withBusiness(
+      auth.db,
+      principal,
+      async (scope) => (await loadQuoteForJob(scope, jobId))?.current,
+    );
+    if (!current || current.status !== 'approved') throw new DeskActionError(404, 'not_found');
+    try {
+      const made = await reissueQuote(
+        auth.db,
+        principal,
+        { versionId: current.id, by: partyActor(principal.partyId), ourDelay: true },
+        now,
+      );
+      return {
+        jobId,
+        versionId: made.versionId,
+        kind: made.kind,
+        previousTotalPence: made.previousTotalPence,
+        totalPence: made.totalPence,
+      };
+    } catch (error) {
+      if (
+        error instanceof QuoteNotLapsedError ||
+        error instanceof ReissueSpentError ||
+        error instanceof QuoteAlreadyAcceptedError
+      )
+        throw new DeskActionError(409, 'stale');
       throw error;
     }
   });

@@ -115,6 +115,7 @@ import {
   OFFER_RESPONSES,
   OPEN_QUESTION_IMPACTS,
   PROGRESS_STEPS,
+  QUOTE_REISSUE_KINDS,
   QUOTE_VERSION_STATUSES,
   SERVICE_OPTIONS,
   SIGN_OFF_VERDICTS,
@@ -4194,6 +4195,23 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: z.strictObject({}),
     response: z.strictObject({ queued: z.literal(true) }),
+  },
+  /**
+   * Ben issues a lapsed quote again at the price that lapsed, because our own delay caused the lapse
+   * (answer 141). The event records him as who and the kind `held` as why. Nothing is sent.
+   */
+  deskReissueQuoteHeld: {
+    path: '/v1/desk/jobs/:jobId/reissue-quote-held',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: z.strictObject({
+      jobId: id,
+      versionId: id,
+      kind: z.enum(QUOTE_REISSUE_KINDS),
+      previousTotalPence: z.number().int().nonnegative(),
+      totalPence: z.number().int().nonnegative(),
+    }),
   },
   /** One paid model request: Handy drafts the whole quote from the customer's conversation. */
   deskManualQuoteDraft: {
