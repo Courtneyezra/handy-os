@@ -1892,6 +1892,36 @@ a.ex-book {
   font-weight: 800;
 }
 
+/* The offers once she has paid: the extras that can still be added, and another job. They carry the
+   same colour as the address step above them, on a dark or a light booked page. */
+.ex-after-payment {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  color: var(--white);
+}
+.ex-after-payment .ex-sec > h2 {
+  font-size: 16px;
+}
+.ex-after-lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--slate-300);
+}
+.ex-after-payment .ex-outline {
+  gap: 8px;
+  padding: 0 14px;
+}
+.ex-after-payment .ex-outline:disabled {
+  opacity: 0.55;
+}
+.ex-after-payment .ex-bar-alert {
+  margin: 0;
+  font-size: 13px;
+}
+
 /* ---------------------------------------------------------------- the service address step */
 .ex-address {
   display: flex;

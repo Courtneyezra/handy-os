@@ -59,6 +59,17 @@ export const QUOTE_SERVICE_ADDRESS_REFUSALS = [
 export type QuoteServiceAddressRefusal = (typeof QUOTE_SERVICE_ADDRESS_REFUSALS)[number];
 
 /**
+ * Why the quote page did not add extras to a booked job.
+ *
+ *   invalid            not a list of extras the route takes
+ *   not_booked         the job is not paid and booked, or the visit has started or is tomorrow or sooner
+ *   option_unavailable one of them is not on offer: not offered, or already part of the job
+ *   no_room            the visit cannot take the time they add; the customer messages us
+ */
+export const QUOTE_EXTRAS_REFUSALS = ['invalid', 'not_booked', 'option_unavailable', 'no_room'] as const;
+export type QuoteExtrasRefusal = (typeof QUOTE_EXTRAS_REFUSALS)[number];
+
+/**
  * Why the quote page's address search did not answer. The page shows the typed form for every one.
  *
  *   invalid             not a search or a pick the route takes

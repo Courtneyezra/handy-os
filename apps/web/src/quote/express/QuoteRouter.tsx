@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { QuoteClient } from '../api';
 import { QuotePage, type QuotePageProps } from '../QuotePage';
 import { AddressStep } from './AddressStep';
+import { AfterPayment } from './AfterPayment';
 import { BookedSheet, type PaidFor } from './BookedSheet';
 import { ExpressPage, type EXPRESS_PACE } from './ExpressPage';
 import { ExpressSkeleton } from './Skeleton';
@@ -169,16 +170,20 @@ export function QuoteRouter({
     view?.state === 'accepted' &&
     Boolean(view.booking?.slot && view.booking.days.length > 0) &&
     (view.visit ?? 'booked') === 'booked';
-  // Shown first on whichever booked page this is, and only once: the overlay's while it is up.
+  // Shown first on whichever booked page this is, and only once: the overlay's while it is up. The
+  // address comes first; the offers after payment sit under it.
   const addressStep =
     view?.state === 'accepted' ? (
-      <AddressStep
-        view={view}
-        client={client}
-        track={track}
-        suggestion={paidFor?.billing}
-        onSaved={changed}
-      />
+      <>
+        <AddressStep
+          view={view}
+          client={client}
+          track={track}
+          suggestion={paidFor?.billing}
+          onSaved={changed}
+        />
+        <AfterPayment view={view} client={client} onSaved={changed} />
+      </>
     ) : null;
   const booked =
     express && bookedShown && view && (justBooked || confirming) ? (

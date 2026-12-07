@@ -17,6 +17,7 @@ import {
   type QuotePageInteraction,
   type QuotePagePresentation,
   type QuotePageVariation,
+  type QuoteExtrasRequest,
   type QuoteServiceAddressRequest,
   type QuoteSheetSettings,
 } from '@handy-os/contracts';
@@ -322,6 +323,8 @@ export interface FakeApi {
   refuse: string | null;
   /** The service addresses the page gave, in order. */
   addresses: QuoteServiceAddressRequest[];
+  /** The extras the page added to a booked job, in order. */
+  extras: QuoteExtrasRequest[];
   /** Make the next service address refuse with this code. */
   refuseAddress: string | null;
   /** What the page asked the address search, and which suggestions it picked, in order. */
@@ -355,6 +358,7 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
     walletAmount: null,
     refuse: null,
     addresses: [],
+    extras: [],
     refuseAddress: null,
     searches: [],
     picks: [],
@@ -420,6 +424,14 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
     addressPick: async (request) => {
       api.picks.push(request);
       return PICKED_ADDRESS;
+    },
+    addExtras: async (request) => {
+      api.extras.push(request);
+      if (api.refuse) await refusing();
+      // On the job: the page no longer offers them.
+      const left = (api.page.extrasToAdd ?? []).filter((offer) => !request.options.includes(offer.option));
+      api.page = { ...api.page, extrasToAdd: left.length ? left : undefined } as View;
+      return api.page;
     },
     serviceAddress: async (address) => {
       api.addresses.push(address);
