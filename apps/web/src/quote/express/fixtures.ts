@@ -248,6 +248,7 @@ const OPTION_PENCE = {
   arrival_window: 4_100,
   tenant_liaison: 2_500,
   key_collection: 2_500,
+  alarm_check: 1_500,
 };
 
 /** What a choice comes to, from the fixture's own table: the fake API's pricing, not the page's. */

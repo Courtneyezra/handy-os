@@ -534,24 +534,23 @@ export const EXTRAS_FOR: Record<
   PresentationDirectives['extrasOrder']
 > = {
   own_home: ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison'],
-  landlord: ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window'],
-  managing_agent: ['photo_report', 'key_collection', 'tenant_liaison', 'arrival_window'],
+  landlord: ['tenant_liaison', 'alarm_check', 'photo_report', 'key_collection', 'arrival_window'],
+  managing_agent: ['photo_report', 'key_collection', 'tenant_liaison', 'alarm_check', 'arrival_window'],
   business_premises: ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison'],
 };
 
 /**
  * The extras the page after paying lists up front for each kind of property, in this order; every
  * other extra stays one tap away under More extras at its own price. Display only: any extra that is
- * on offer can still be added. The alarm check joins the landlord's and the agent's lists when it
- * becomes a service option.
+ * on offer can still be added.
  */
 export const EXTRAS_AFTER_PAYMENT_FOR: Record<
   (typeof PICTURE_VALUES.property)[number],
   PresentationDirectives['extrasAfterPayment']
 > = {
   own_home: ['arrival_window', 'photo_report'],
-  landlord: ['tenant_liaison', 'photo_report', 'key_collection'],
-  managing_agent: ['photo_report', 'key_collection', 'tenant_liaison'],
+  landlord: ['tenant_liaison', 'alarm_check', 'photo_report', 'key_collection'],
+  managing_agent: ['photo_report', 'key_collection', 'tenant_liaison', 'alarm_check'],
   business_premises: ['arrival_window', 'photo_report', 'key_collection'],
 };
 

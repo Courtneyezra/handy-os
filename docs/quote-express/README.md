@@ -125,7 +125,7 @@ the tests yet; the founder's settings page changes only the same setting's check
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `[PRICE]`, the gift's "worth up to" | The dearest of the gifts on offer, from the API (`welcomeGift`), set by the business's own price list |
 | `[RATING]`                          | The `quoting.reviews` setting (the business's Google rating and reviews). Shown only when set         |
-| `£[X]` and `+[PRICE]` add-on prices | The four add-ons the server prices, from `quoting.service_options`. The others are not built          |
+| `£[X]` and `+[PRICE]` add-on prices | The five add-ons the server prices, from `quoting.service_options`. The others are not built          |
 | Hold deadline                       | The quote's own price lock, `priceLockedUntil`                                                        |
 | `[FEE]`, per-segment catalogues     | Not built                                                                                             |
 
