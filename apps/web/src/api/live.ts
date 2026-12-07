@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { InvalidateQueryFilters, Query, QueryClient } from '@tanstack/react-query';
 import { DESK_LIVE_ROUTE } from '@handy-os/contracts';
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -18,9 +18,11 @@ export interface LiveSource {
 
 /**
  * Follow the desk's live stream: every notice marks the cached reads stale (and active ones read
- * again), at most once a second. While the stream is open the lists poll slowly; when it drops they
- * poll as before, and everything is read again each time the stream opens, since notices sent
- * while it was down were not heard. Returns what stops it.
+ * again), at most once a second. A read already out is never dropped for a new one: it lands, and is
+ * then read once more, since the change the notice tells of may have come after the server read it.
+ * While the stream is open the lists poll slowly; when it drops they poll as before, and everything
+ * is read again each time the stream opens, since notices sent while it was down were not heard.
+ * Returns what stops it.
  */
 export function followDeskLive(
   queries: QueryClient,
@@ -34,15 +36,32 @@ export function followDeskLive(
   let streamUp = false;
   let stopped = false;
 
+  // Ben's quote preview posts what he typed and is read only when he asks, so a notice leaves it be.
+  const follows = (query: Query) => query.queryKey[0] !== 'deskManualQuotePreview';
+  // A read that is out is left to land, not dropped for a new one (React Query's default): when notices
+  // come faster than the server answers, dropping means no read ever lands, while the dropped requests
+  // still load the server. A hidden tab reads nothing; what is stale is read when it is shown.
+  const markStale = (filters: InvalidateQueryFilters) =>
+    queries.invalidateQueries(
+      { ...filters, refetchType: document.hidden ? 'none' : 'active' },
+      { cancelRefetch: false },
+    );
+  // The reads that were out when a notice came, by query hash: each is read again once it has landed.
+  const owed = new Set<string>();
+  const stopFollowing = queries.getQueryCache().subscribe((event) => {
+    const hash = event.query.queryHash;
+    if (event.type === 'removed') owed.delete(hash);
+    else if (event.type === 'updated' && event.query.state.fetchStatus === 'idle' && owed.delete(hash))
+      void markStale({ queryKey: event.query.queryKey, exact: true });
+  });
+
   const refresh = () => {
     last = clock.now();
     timer = undefined;
-    // Ben's quote preview posts what he typed and is read only when he asks, so a notice leaves it be.
-    // A hidden tab reads nothing; what is stale is read when it is shown.
-    void queries.invalidateQueries({
-      predicate: (query) => query.queryKey[0] !== 'deskManualQuotePreview',
-      refetchType: document.hidden ? 'none' : 'active',
-    });
+    for (const query of queries.getQueryCache().findAll({ predicate: follows })) {
+      if (query.state.fetchStatus !== 'idle') owed.add(query.queryHash);
+    }
+    void markStale({ predicate: follows });
   };
   const onNotice = () => {
     if (timer) return;
@@ -75,6 +94,7 @@ export function followDeskLive(
   connect();
   return () => {
     stopped = true;
+    stopFollowing();
     clearTimeout(timer);
     clearTimeout(retry);
     setStreamOpen(false);
