@@ -21,10 +21,17 @@ import { seedQuoteFixture } from '@handy-os/api/testing';
 import { and, eq } from 'drizzle-orm';
 
 const BY = systemActor('e2e-landlord-approval');
-const BEESTON = { latitude: 52.9254, longitude: -1.2155 };
+/**
+ * Leeds: beyond the radius of every other fixture's handymen (the picks cast sits in Beeston), so the
+ * nearest-handyman rule never gives these repairs' handyman another journey's job, nor another's his.
+ */
+const LEEDS = { latitude: 53.8008, longitude: -1.5491 };
 const VETTED_ON = new Date('2026-10-01T09:00:00Z');
-/** A Monday morning, five days after the fixture clock's start. */
-const TENANT_DAY = '2026-10-12';
+/**
+ * Each repair has its own morning: their handyman is the only one in reach, so the first journey's
+ * booking would leave the second no day to book.
+ */
+const TENANT_DAY = { saved: '2026-10-12', payOnly: '2026-10-13' } as const;
 
 export type LandlordApprovalName = 'saved' | 'payOnly';
 export interface LandlordApprovalFixtures {
@@ -40,7 +47,7 @@ export async function seedLandlordApprovalFixtures(
 ): Promise<LandlordApprovalFixtures> {
   const handyman = await addTestHandyman(db, business, {
     skills: ['plumbing', 'shelving'],
-    base: BEESTON,
+    base: LEEDS,
     radiusMiles: 10,
     rating: 4.8,
     days: [0, 1, 2, 3, 4, 5, 6],
@@ -60,7 +67,7 @@ export async function seedLandlordApprovalFixtures(
       addHome(scope, {
         ...writing,
         landlordId: landlord.landlordId,
-        address: '21 Plan Road, Beeston, NG9 2AB',
+        address: '21 Plan Road, Leeds, LS1 4AP',
         tenants: [{ name: 'Maya Tenant', phone: '07700 900821' }],
       }),
     ),
@@ -68,7 +75,7 @@ export async function seedLandlordApprovalFixtures(
       addHome(scope, {
         ...writing,
         landlordId: landlord.landlordId,
-        address: '23 Other Road, Beeston, NG9 2AB',
+        address: '23 Other Road, Leeds, LS1 4AP',
         tenants: [{ name: 'Tom Tenant', phone: '07700 900822' }],
       }),
     ),
@@ -104,7 +111,7 @@ export async function seedLandlordApprovalFixtures(
     await withBusiness(db, business, async (scope) => {
       await scope.tx
         .update(schema.properties)
-        .set({ ...BEESTON, locationSource: 'postcode', postcode: 'NG9 2AB' })
+        .set({ ...LEEDS, locationSource: 'postcode', postcode: 'LS1 4AP' })
         .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, propertyId)));
       await appendEvent(scope, {
         type: 'property.address_recorded',
@@ -129,7 +136,7 @@ export async function seedLandlordApprovalFixtures(
       });
       await recordTenantDays(scope, {
         jobId: fixture.jobId,
-        days: [{ day: TENANT_DAY, slot: 'am' }],
+        days: [{ day: TENANT_DAY[name], slot: 'am' }],
         by: BY,
         at: now(),
       });

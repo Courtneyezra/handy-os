@@ -46,13 +46,13 @@ test('a home the plan does not cover pays the deposit on the pay sheet and is bo
   await expect(page.getByRole('button', { name: /^Approve and pay £/ })).toHaveCount(0);
   await noSidewaysScroll(page);
   await page
-    .getByRole('button', { name: /Mon,? 12 Oct/ })
+    .getByRole('button', { name: /Tue,? 13 Oct/ })
     .first()
     .tap();
   // The pay sheet's own button, which names the day and the deposit; the landlord's Approve names a card.
-  await page.getByRole('button', { name: /^Book Mon,? 12 Oct · pay £\d+(\.\d\d)? deposit/ }).tap();
+  await page.getByRole('button', { name: /^Book Tue,? 13 Oct · pay £\d+(\.\d\d)? deposit/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   await expect(page.getByRole('heading', { name: /booked/i }).first()).toBeVisible();
-  await expect(page.locator('body')).toContainText(/Mon,? 12 Oct/);
+  await expect(page.locator('body')).toContainText(/Tue,? 13 Oct/);
   await noSidewaysScroll(page);
 });
