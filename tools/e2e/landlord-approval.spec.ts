@@ -13,7 +13,7 @@ interface Fixture {
 /** The fixture API keeps its own clock; the page's is held at it. */
 const fixtureClock = (page: Page) => page.clock.setFixedTime(new Date('2026-10-07T10:00:30Z'));
 const noSidewaysScroll = async (page: Page) =>
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(true);
 
 test('the landlord approves their tenant’s repair with the saved card in one tap', async ({
   page,

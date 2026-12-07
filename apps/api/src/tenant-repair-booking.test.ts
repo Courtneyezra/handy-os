@@ -1241,10 +1241,10 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       ...payments,
       cards: {
         ...payments.cards!,
-        charge: async (request) => ({
-          ...(await payments.cards!.charge(request)),
-          status: 'pending' as const,
-        }),
+        charge: async (request) => {
+          const taken = await payments.cards!.charge(request);
+          return { status: 'pending' as const, reference: taken.reference ?? 'pending-charge' };
+        },
       },
     };
     expect(
