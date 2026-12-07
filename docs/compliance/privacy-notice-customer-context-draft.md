@@ -19,6 +19,14 @@ enquiry.
 > or if you want us to use the standard presentation. You can ask to see or correct the information
 > we hold about your enquiry through your usual Handy contact.
 
+## The wording for quote reminders
+
+> When we send you a reminder about a quote, we write it from what you have told us about the job and how far you got on your quote page, and we choose when to send it from how urgent the job seems. We send no reminder if you tell us you are not ready, and you can ask us to stop at any time.
+
+It goes straight after the paragraph above, in the same section. It covers the wording and timing of
+the reminders only. The paragraph above is unchanged, so what it says about price is for the separate
+decision on how far a price may follow a customer.
+
 ## What the wording commits us to
 
 - **Only the job's situation and stated needs.** Never age, health, family, who someone lives with or
@@ -33,3 +41,5 @@ enquiry.
 ## Sign-off
 
 Signed off by: the founder (Handy Services) · Date: 6 November 2026 · Live on the notice from: first production deploy
+
+Quote-reminder wording: signed off by the founder as written above, 7 December 2026.

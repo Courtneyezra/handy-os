@@ -1,7 +1,7 @@
 /**
  * THE CUSTOMER PRIVACY NOTICE, as published at `/privacy`.
  *
- * Signed off by: the founder (Handy Services) · Date: 6 November 2026 · Live on the notice from: first production deploy
+ * Signed off by: the founder (Handy Services) · Date: 7 December 2026 (the quote-reminder paragraph; the rest 6 November 2026) · Live on the notice from: first production deploy
  *
  * The wording is this file's. It was made from the two signed drafts
  * (docs/compliance/privacy-notice-customer-context-draft.md, whose paragraph on tailored presentation
@@ -21,7 +21,7 @@ import type { PrivacyClient } from './api';
 /** The notice's sign-off, as recorded in the two drafts it was made from. */
 export const PRIVACY_NOTICE_SIGN_OFF = {
   by: 'the founder (Handy Services)',
-  date: '6 November 2026',
+  date: '7 December 2026',
   liveFrom: 'first production deploy',
 } as const;
 
@@ -101,6 +101,12 @@ function Notice({ view }: { view: PrivacyNoticeView }) {
             or an invoice. These presentation preferences do not change your price. Tell us if anything is
             wrong or if you want us to use the standard presentation. You can ask to see or correct the
             information we hold about your enquiry through your usual Handy contact.
+          </p>
+          <p>
+            When we send you a reminder about a quote, we write it from what you have told us about the job
+            and how far you got on your quote page, and we choose when to send it from how urgent the job
+            seems. We send no reminder if you tell us you are not ready, and you can ask us to stop at any
+            time.
           </p>
         </section>
 

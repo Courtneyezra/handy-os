@@ -12,7 +12,7 @@
  * and nothing is spent. Everyone here is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   conversationOf,
   customerInputSequence,
@@ -43,7 +43,8 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createCaseFile, holdItem, missingFor, takeThread } from '@handy-os/desk';
+import { createCaseFile, holdItem, missingFor, recordCustomerPicture, takeThread } from '@handy-os/desk';
+import { FakeModelClient, type ModelClient } from '@handy-os/agents';
 import { openConversation } from '@handy-os/desk/testing';
 import { addIdentifier, recordOptOut } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
@@ -113,6 +114,12 @@ function freshDay(): string {
 const at = (day: string, time: string, daysOn = 0) =>
   new Date(Date.parse(`${day}T${time}:00Z`) + daysOn * DAY);
 
+/** The model that writes follow-ups, where a test gives one; none sends the approved words. */
+let writer: ModelClient | undefined;
+afterEach(() => {
+  writer = undefined;
+});
+
 async function queuePass() {
   await createWorker({
     db: t.db,
@@ -123,6 +130,7 @@ async function queuePass() {
       comms: { providers, now },
       payments: createFakePaymentProvider(),
       webBaseUrl: ORIGIN,
+      ...(writer ? { quoteFollowUps: writer } : {}),
     }),
     deadHandlers: deadQueueHandlers({ db: t.db }),
   }).runDue();
@@ -315,6 +323,8 @@ async function quotedCustomer(
     time?: string;
     name?: string | null;
     approve?: typeof approvedQuote;
+    /** Messages they send after the first, before the quote. */
+    also?: string[];
     compose?: Parameters<typeof deliver>[1];
   } = {},
 ) {
@@ -323,6 +333,7 @@ async function quotedCustomer(
   clock = quotedAt.getTime() - 5 * MINUTE;
   const phone = mobile();
   const arrived = await writesIn(phone, 'Can you fix a dripping tap?', options.name);
+  for (const more of options.also ?? []) await writesIn(phone, more, options.name);
   clock = quotedAt.getTime();
   const quote = await (options.approve ?? approvedQuote)(arrived.partyId);
   const sent = await deliver(quote, options.compose);
@@ -642,11 +653,63 @@ describe('a quote sent by email', () => {
       expect.stringContaining(words.second('Morning Sam', link)),
     ]);
   });
+
+  // Review of HAO-611 piece 11: the writer runs on every channel but text, so email carries it too.
+  it('goes in the desk’s words under the link when a writer is configured, and the record says so', async () => {
+    writer = new FakeModelClient({
+      specialist: ({ n }) => ({
+        text:
+          n === 1
+            ? "Hi Sam, anything unclear about the quote? Just reply here and we'll help."
+            : "Hi Sam, we're here when you're ready. Just reply if you need us.",
+      }),
+    });
+    const day = freshDay();
+    clock = at(day, '09:55').getTime();
+    const id = randomUUID();
+    const address = 'sam.written@example.invalid';
+    providers.email.inbox.set(id, {
+      id,
+      from: address,
+      to: [business.businessEmail],
+      subject: 'Loose shelf',
+      text: 'Can you refit a shelf?',
+      html: null,
+      headers: { From: `"Sam Example" <${address}>` },
+      messageId: `<${id}@mail.example.invalid>`,
+      attachments: [],
+    });
+    const arrived = await receiveEmail(t.db, business, { emailId: id }, { email: providers.email, now });
+    if (arrived.outcome !== 'recorded') throw new Error(`the email was ${arrived.outcome}`);
+    clock = at(day, '10:00').getTime();
+    const quote = await approvedQuote(arrived.partyId);
+    const { link } = await deliver(quote);
+    await queuePass();
+    await configureReminder(true);
+    await runUntil(at(day, '12:00', 6));
+    await configureReminder(false);
+
+    const mail = providers.email.sent.filter((m) => m.to === address).slice(-2);
+    expect(mail.map((m) => m.text)).toEqual([
+      expect.stringContaining("Hi Sam, anything unclear about the quote? Just reply here and we'll help."),
+      expect.stringContaining("Hi Sam, we're here when you're ready. Just reply if you need us."),
+    ]);
+    expect(mail.map((m) => m.text)).toEqual([expect.stringContaining(link), expect.stringContaining(link)]);
+    expect(await variantsOf(quote)).toEqual([
+      ['first', 'desk_written'],
+      ['second', 'desk_written'],
+    ]);
+  });
 });
 
 describe('a quote sent by text', () => {
   // A review of the follow-ups found a customer who texted us reached booking, then heard nothing for days.
   it('is followed up by text twice, in the approved words without the pointing hand, with no day-3 reminder', async () => {
+    // A writer is configured: by text the gate lets only the approved words go, so it is never asked.
+    const asked = new FakeModelClient({
+      specialist: () => ({ text: "Hi there, we'd love to help. Just reply here and we'll sort it." }),
+    });
+    writer = asked;
     const day = freshDay();
     clock = at(day, '09:55').getTime();
     const phone = mobile();
@@ -682,6 +745,7 @@ describe('a quote sent by text', () => {
       `Hi there, just checking your quote came through OK. It's all on the link, and you can book it there.\n\nSee your quote: ${link}`,
       `Hi there, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}`,
     ]);
+    expect(asked.calls).toEqual([]);
   });
 });
 
@@ -1453,5 +1517,185 @@ describe("the quiet-quote watch on Ben's desk", () => {
     expect(await onTheDesk(customer, sentAt, justAfter)).not.toBeNull();
     expect(await onTheDesk(customer, justAfter, at(customer.day, '12:00'))).toBeNull();
     expect(await onTheDesk(customer, at(customer.day, '00:00'), sentAt)).toBeNull();
+  });
+});
+
+/** What the desk read of the customer's own words: a case file for their job holding the one picture fact. */
+async function readsAs(
+  customer: { partyId: string; jobId: string },
+  urgency: 'urgent' | 'none',
+  words: string,
+) {
+  const { file, turn } = openConversation(
+    { personId: customer.partyId, text: words },
+    { newId: () => randomUUID() },
+  );
+  recordCustomerPicture(file, [
+    {
+      turnId: turn.id,
+      dimension: 'urgency',
+      value: urgency,
+      quote: words,
+      basis: 'said',
+      polarity: 'asserted',
+      speaker: 'customer',
+      message: 1,
+    },
+  ]);
+  await withBusiness(t.db, business, async (scope) =>
+    createCaseFile(scope, {
+      file,
+      conversationId: (await conversationOf(scope, customer.partyId))!.conversationId,
+      partyId: customer.partyId,
+      jobId: customer.jobId,
+      by: systemActor('test'),
+    }),
+  );
+}
+
+/** A quote whose customer has been read before it is sent, as the desk reads them while scoping. */
+const readAs =
+  (urgency: 'urgent' | 'none', words: string): typeof approvedQuote =>
+  async (partyId) => {
+    const quote = await approvedQuote(partyId);
+    await readsAs({ partyId, jobId: quote.jobId }, urgency, words);
+    return quote;
+  };
+
+const variantsOf = async (customer: { jobId: string }) =>
+  (
+    await t.admin<{ payload: { step: string; variant?: string } }>(
+      `select payload from events where business_id=$1 and job_id=$2 and type='quote.followed_up' order by seq`,
+      [business.businessId, customer.jobId],
+    )
+  ).map((row) => [row.payload.step, row.payload.variant]);
+
+// The captain, 7 Dec 2026 (HAO-611 piece 11): the desk writes each follow-up inside the rules.
+describe('a follow-up the desk writes', () => {
+  it('goes in the desk’s words under the link, and the record says whose words went', async () => {
+    writer = new FakeModelClient({
+      specialist: ({ n }) => ({
+        text:
+          n === 1
+            ? "Hi Alex, anything unclear about the quote? Just reply here and we'll help."
+            : "Hi Alex, we're here when you're ready. Just reply if you need us.",
+      }),
+    });
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '12:00', 6));
+    expect(customer.heard().map((m) => m.body)).toEqual([
+      `Hi Alex, anything unclear about the quote? Just reply here and we'll help.\n\n👉 See your quote: ${customer.link}`,
+      `Hi Alex, we're here when you're ready. Just reply if you need us.\n\n👉 See your quote: ${customer.link}`,
+    ]);
+    expect(await variantsOf(customer)).toEqual([
+      ['first', 'desk_written'],
+      ['second', 'desk_written'],
+    ]);
+  });
+
+  it('gives the model what the customer said and how far they got, and the day-3 reminder stays the template', async () => {
+    const client = new FakeModelClient({
+      specialist: () => ({
+        text: "Hi Alex, anything unclear about the quote? Just reply here and we'll help.",
+      }),
+    });
+    writer = client;
+    const customer = await quotedCustomer();
+    clock += 20 * MINUTE;
+    await onThePage(customer, 'quote_opened');
+    await configureReminder(true);
+    await runUntil(at(customer.day, '23:59', 2));
+    const asked = JSON.parse(client.calls[0]!.user);
+    expect(asked.theirMessages).toEqual(['Can you fix a dripping tap?']);
+    expect(asked.point).toContain('opened their quote and did not book');
+    // The first and the second were written; the third is the approved template, which no model touches.
+    expect(client.calls).toHaveLength(2);
+    expect(customer.heard().map(templateOf).filter(Boolean)).toHaveLength(1);
+    await configureReminder(false);
+  });
+
+  it('gives the model their latest messages oldest first, so the newest is last', async () => {
+    const client = new FakeModelClient({
+      specialist: () => ({
+        text: "Hi Alex, anything unclear about the quote? Just reply here and we'll help.",
+      }),
+    });
+    writer = client;
+    const customer = await quotedCustomer({
+      also: ['The shower is leaking again', 'I need it done before Friday'],
+    });
+    await runUntil(at(customer.day, '12:00'));
+    expect(JSON.parse(client.calls[0]!.user).theirMessages).toEqual([
+      'Can you fix a dripping tap?',
+      'The shower is leaking again',
+      'I need it done before Friday',
+    ]);
+  });
+
+  it('records the approved variant on the day-3 template', async () => {
+    writer = new FakeModelClient({
+      specialist: () => ({
+        text: "Hi Alex, anything unclear about the quote? Just reply here and we'll help.",
+      }),
+    });
+    const customer = await quotedCustomer();
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect(await variantsOf(customer)).toEqual([
+      ['first', 'desk_written'],
+      ['second', 'desk_written'],
+      ['day_three', 'approved'],
+    ]);
+  });
+
+  it.each([
+    ['a figure', { text: 'Hi Alex, we can do it for £90. Just reply here.' }],
+    ['a handyman’s name', { text: "Hi Alex, Dave can help. Just reply here and we'll sort it." }],
+    ['a model that fails', { error: 'provider down' }],
+  ])('sends the approved words when the model gives %s', async (_name, scripted) => {
+    writer = new FakeModelClient({ specialist: () => scripted });
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '12:00'));
+    expect(customer.heard().map((m) => m.body)).toEqual([words.unopened('Hi Alex', customer.link)]);
+    expect(await variantsOf(customer)).toEqual([['first', 'approved']]);
+  });
+});
+
+describe('the first follow-up by how urgent they read', () => {
+  // The captain, 7 Dec 2026: an early writer's window shuts before 9 AM next day, so it goes the evening before.
+  it('goes at 7:59 PM the same day for a no-rush customer whose window would shut before 9 AM', async () => {
+    const customer = await quotedCustomer({
+      time: '08:30',
+      approve: readAs('none', 'Whenever suits you is fine with us'),
+    });
+    await runUntil(at(customer.day, '19:58'));
+    expect(await followedUp(customer)).toEqual([]);
+    await runUntil(at(customer.day, '19:59'));
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
+      ['first', at(customer.day, '19:59')],
+    ]);
+  });
+
+  it('goes an hour after the link for a customer who needs it soon', async () => {
+    const customer = await quotedCustomer({
+      approve: readAs('urgent', 'Our boiler is off and we need someone asap'),
+    });
+    await runUntil(at(customer.day, '10:59'));
+    expect(customer.heard()).toEqual([]);
+    await runUntil(at(customer.day, '11:00'));
+    expect(customer.heard().map((m) => m.body)).toEqual([words.unopened('Hi Alex', customer.link)]);
+  });
+
+  it('goes at 9 AM next day for a customer with no rush', async () => {
+    const customer = await quotedCustomer({
+      approve: readAs('none', 'Whenever suits you is fine with us'),
+    });
+    await runUntil(at(customer.day, '08:59', 1));
+    expect(await followedUp(customer)).toEqual([]);
+    await runUntil(at(customer.day, '09:00', 1));
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
+      ['first', at(customer.day, '09:00', 1)],
+    ]);
   });
 });
