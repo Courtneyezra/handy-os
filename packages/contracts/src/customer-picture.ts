@@ -116,7 +116,7 @@ export const ServiceOptionSet = z
   .max(SERVICE_OPTIONS.length)
   .refine((options) => new Set(options).size === options.length, { message: 'each option once' });
 /**
- * The order the four service options are set out in: presentation only. No price, offer or charge
+ * The order the service options are set out in: presentation only. No price, offer or charge
  * reads it, and every option stays on offer at its own price whatever the order. A partial order is
  * read as it stands: an option it does not name goes last.
  */

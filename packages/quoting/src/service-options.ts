@@ -1,7 +1,7 @@
 /**
  * The priced service options remain available to anyone who chooses them. Confirmed commercial
  * adjustments are separate from these published option rules. A photo report, tenant liaison and access, a
- * guaranteed two-hour arrival window, key collection.
+ * guaranteed two-hour arrival window, key collection, a smoke and CO alarm check.
  *
  * Each one's price is the business's setting (`quoting.service_options`): a fixed amount, plus a
  * percentage of what the work the customer keeps comes to at their date tier. The page shows them
