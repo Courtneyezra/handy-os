@@ -6776,7 +6776,9 @@ export async function reviewQuoteScope(
   input: { jobId: string; turnId: string; by: Actor; pendingOnly?: boolean },
 ): Promise<Array<{ id: string; quoteId: string }>> {
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
-  const [job] = await scope.tx.select().from(jobs).where(mine).for('update');
+  // The desk reviews a scope holding the customer's contact. FOR UPDATE would also refuse the share
+  // lock an event naming the job takes on it: a send settling on the job would close a deadlock.
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
   if (!job) return [];
   const versions = await scope.tx
     .select({

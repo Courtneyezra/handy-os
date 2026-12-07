@@ -121,7 +121,9 @@ async function placeAtHome(
 ): Promise<void> {
   const { jobs, objectives } = schema;
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
-  const [job] = await scope.tx.select().from(jobs).where(mine).for('update');
+  // Not FOR UPDATE: that also refuses the share lock an event naming the job takes on it, and
+  // a send settling on the job would close a deadlock.
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
   if (!job || job.propertyId || job.customerPartyId !== input.tenantPartyId) return;
   if (!['enquiry', 'scoping', 'chat_scoping'].includes(job.stage)) return;
   await scope.tx.update(jobs).set({ propertyId: input.propertyId }).where(mine);
