@@ -15,9 +15,21 @@ import { createFakeVoiceProvider, createFakeProviders, setTestSetting } from '@h
 import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { seedTestBusinesses, type TestDatabase, type SeededBusiness } from '@handy-os/db/testing';
-import { transitionJobStage } from '@handy-os/desk';
-import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
+import {
+  createCaseFile,
+  markJobUrgent,
+  noteScopingBegun,
+  noteTenantHome,
+  recordJobCustomerTimeframe,
+  saveCaseFile,
+  setStage,
+  transitionJobStage,
+  type StoredCaseFile,
+} from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
+import { addHome, addIdentifier, addLandlord, createParty, loadPrincipal } from '@handy-os/identity';
 import { assignByOperator, assignLead, moveBookedJob, releaseLead } from '@handy-os/orchestration';
+import { recordTenantDays, reviewQuoteScope } from '@handy-os/quoting';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { confirmBooking, holdSlot } from '@handy-os/scheduling';
 import { handleInboundTurn } from '@handy-os/worker';
@@ -115,8 +127,9 @@ async function fixture() {
     await releaseLead(scope, jobId, partyActor(by.partyId), NOW, 'reassigned');
     return assignByOperator(scope, { jobId, contractorPartyId: next, by }, NOW);
   };
-  return { customer, jobId, handyman, next, receive, first, answer, reassignment };
+  return { customer, phone, jobId, handyman, next, receive, first, answer, reassignment };
 }
+type Fixture = Awaited<ReturnType<typeof fixture>>;
 async function lockContact(scope: BusinessScope, f: Awaited<ReturnType<typeof fixture>>) {
   await scope.tx
     .select({ id: schema.jobs.id })
@@ -479,6 +492,193 @@ it('moving a booked job to another handyman never deadlocks against a send settl
     ),
   ).toEqual([{ n: 1 }]);
 });
+
+/** The conversation the desk keeps on the fixture's job, opened by its first message and now scoping. */
+async function caseFileOn(f: Fixture): Promise<StoredCaseFile> {
+  const { file } = openConversation(
+    { personId: f.customer, address: f.phone, text: 'The kitchen tap drips.', at: NOW.toISOString() },
+    { now: () => NOW },
+  );
+  file.id = randomUUID();
+  const moved = setStage(file, 'scoping', 'the customer described the work', { now: () => NOW });
+  if (!moved.ok) throw new Error(moved.reason);
+  return inside((scope) =>
+    createCaseFile(scope, {
+      file,
+      conversationId: f.first.conversationId,
+      partyId: f.customer,
+      jobId: f.jobId,
+      by: BY,
+    }),
+  );
+}
+/** How each session ended: ok, or the PostgreSQL code that ended it (40P01 is a deadlock). */
+async function endings(...sessions: Promise<unknown>[]): Promise<string[]> {
+  const codeOf = (error: unknown): string | undefined => {
+    const { code, cause } = (error ?? {}) as { code?: unknown; cause?: unknown };
+    return typeof code === 'string' ? code : cause ? codeOf(cause) : undefined;
+  };
+  return (await Promise.allSettled(sessions)).map((ended) =>
+    ended.status === 'fulfilled' ? 'ok' : (codeOf(ended.reason) ?? String(ended.reason)),
+  );
+}
+
+/**
+ * The desk's last save of a turn holds the conversation's row and its claim on the queue, not the
+ * customer's contact. Its events share-lock the job and the customer, so a save that asked for the job
+ * only after them waited on a contact path that held the job and was taking the customer: a cycle, and
+ * Postgres ended the desk's turn with 40P01 at its lock on the job. Asking for the job first, as every
+ * contact path does, makes the save wait its turn instead.
+ */
+it("the desk's save of a conversation waits behind a contact path on its job instead of deadlocking", async () => {
+  const f = await fixture();
+  const held = await caseFileOn(f);
+  const holding = latch(),
+    release = latch();
+  const contact = inside(async (scope) => {
+    await scope.tx
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, f.jobId)))
+      .for('no key update');
+    holding.release();
+    await release.promise;
+    await lockContact(scope, f);
+  });
+  await holding.promise;
+  const saving = inside((scope) => saveCaseFile(scope, held, { by: BY, now: NOW }));
+  try {
+    await contended();
+  } finally {
+    release.release();
+  }
+  expect(await endings(contact, saving)).toEqual(['ok', 'ok']);
+  expect(await saving).toMatchObject({ revision: held.revision + 1 });
+});
+
+/**
+ * The desk's other steps on a job run holding the customer's contact (the job, then the customer),
+ * while a send may be settling on that job: its turn.sent row share-locks the job and waits on the
+ * customer. A step that then asked for the job FOR UPDATE would wait on that share lock and close the
+ * cycle, so each takes the lock its contact already holds.
+ */
+const deskSteps: Array<[string, (f: Fixture) => Promise<(scope: BusinessScope) => Promise<unknown>>]> = [
+  [
+    'saving the conversation',
+    async (f) => {
+      const held = await caseFileOn(f);
+      return (scope) => saveCaseFile(scope, held, { by: BY, now: NOW });
+    },
+  ],
+  [
+    'recording when the customer wants the work',
+    async (f) => (scope) =>
+      recordJobCustomerTimeframe(scope, {
+        jobId: f.jobId,
+        fact: {
+          id: randomUUID(),
+          key: 'customer_timeframe',
+          value: JSON.stringify({ urgency: 'by_date', byDate: '2026-11-30', label: 'Before December' }),
+          at: NOW.toISOString(),
+          by: 'scoping',
+          source: { kind: 'seed', note: 'invented timing statement' },
+        },
+        by: BY,
+      }),
+  ],
+  [
+    'noting that scoping has begun',
+    async (f) => {
+      const held = await caseFileOn(f);
+      return (scope) => noteScopingBegun(scope, held, BY);
+    },
+  ],
+  [
+    'marking the job urgent',
+    async (f) => (scope) => markJobUrgent(scope, { jobId: f.jobId, turnId: f.first.turnId, by: BY }),
+  ],
+  [
+    "reviewing the quote's scope",
+    async (f) => (scope) => reviewQuoteScope(scope, { jobId: f.jobId, turnId: f.first.turnId, by: BY }),
+  ],
+  [
+    "recording a tenant's days",
+    async (f) => (scope) =>
+      recordTenantDays(scope, { jobId: f.jobId, days: [{ day: '2026-10-12', slot: null }], by: BY, at: NOW }),
+  ],
+  [
+    "placing the job at a tenant's home",
+    async (f) => {
+      await inside(async (scope) => {
+        const writing = { by: BY, createdFrom: 'staff' as const };
+        const { landlordId } = await addLandlord(scope, {
+          ...writing,
+          name: 'Invented Landlord',
+          phone: `+447700900${serial++}`,
+          kind: 'landlord',
+        });
+        await addHome(scope, {
+          ...writing,
+          landlordId,
+          address: '14 Test Road, Beeston, NG9 2AB',
+          tenants: [{ name: 'Invented Customer', phone: f.phone }],
+        });
+      });
+      const held = await caseFileOn(f);
+      return (scope) => noteTenantHome(scope, held, { by: BY, now: NOW });
+    },
+  ],
+];
+it.each(deskSteps)(
+  '%s, holding the contact, never deadlocks against a send settling on the job',
+  async (_, prepare) => {
+    const f = await fixture();
+    const step = await prepare(f);
+    const sent = await sendMessage(
+      t.db,
+      business,
+      {
+        preparedThrough: await inside((scope) => customerInputSequence(scope, f.customer)),
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        toPartyId: f.customer,
+        jobId: f.jobId,
+        body: 'Thanks, we are looking at the tap.',
+        runId: 'contention',
+        idempotencyKey: `desk-reply:${f.jobId}`,
+      },
+      { providers: createFakeProviders(randomUUID()), now: () => NOW },
+    );
+    if (sent.outcome !== 'sent') throw new Error('No send to settle');
+    const held = latch(),
+      release = latch();
+    const desk = inside(async (scope) => {
+      await lockContact(scope, f);
+      held.release();
+      await release.promise;
+      await step(scope);
+    });
+    await held.promise;
+    const settling = inside((scope) =>
+      appendEvent(scope, {
+        type: 'turn.sent',
+        actor: agentActor('desk'),
+        subjectId: sent.turnId,
+        payload: { channel: 'whatsapp', providerCodes: [] },
+        idempotencyKey: `turn.sent:${sent.turnId}:settling-behind-desk`,
+        channel: 'whatsapp',
+        jobId: f.jobId,
+        partyId: f.customer,
+      }),
+    );
+    try {
+      await contended();
+    } finally {
+      release.release();
+    }
+    expect(await endings(desk, settling)).toEqual(['ok', 'ok']);
+  },
+);
 
 it('transfer wins over stale AI delivery and concurrent delivery callbacks settle only once', async () => {
   const f = await fixture();
