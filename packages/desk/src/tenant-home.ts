@@ -9,6 +9,7 @@ import { addressLine, liveTenanciesOf, repairsAtHomes, type LiveTenancy } from '
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { customerVisibleFacts, recordFact, type CaseFile, type Party, type TenantHome } from './case-file';
 import { hasQuotedOrInvoicedJob } from './database-store';
+import { STOPCOCK_PREFIX, STOPCOCK_SUFFIX } from './safety-lines';
 import type { ChannelKind, Role } from './identity';
 
 const HOUSEHOLD_ROLES: ReadonlySet<Role> = new Set<Role>(['tenant', 'known_customer', 'new_person']);
@@ -199,4 +200,33 @@ export async function noteTenantHome(
       await placeAtHome(scope, { jobId, tenantPartyId: partyId, propertyId: only.propertyId, by: input.by });
   }
   return located || before !== JSON.stringify([party.role, file.homes ?? null]);
+}
+
+/**
+ * The one sentence a water emergency gets after its fixed safety line when the tenant's own home file
+ * holds a stopcock, quoting the file's words as they are. A tenant with two homes is told nothing here,
+ * for the desk cannot tell which is flooding, and words a fixed line may not carry (a figure, an
+ * address, a link, a long passage) leave the sentence out rather than the line.
+ */
+export function stopcockSentence(homes: readonly TenantHome[] | undefined): string | null {
+  if (homes?.length !== 1) return null;
+  const where = homes[0]!.file?.places.find((place) => place.thing === HOME_PLACE_WORDS.stopcock)?.where;
+  if (!where || where.length > 120 || /[\d@\n]|https?:|www\./i.test(where) || where.includes('"'))
+    return null;
+  return `${STOPCOCK_PREFIX}${where}${STOPCOCK_SUFFIX}`;
+}
+
+/**
+ * The same sentence for a reply sent where no case file is in hand: the tenancies of the person who
+ * wrote, as a message from their own number proves them. A web form can name any number, so it proves nothing.
+ */
+export async function stopcockSentenceFor(
+  scope: BusinessScope,
+  input: { partyId: string; channel: string },
+): Promise<string | null> {
+  if (!PROVING_CHANNELS.has(input.channel as ChannelKind)) return null;
+  const tenancies = await liveTenanciesOf(scope, input.partyId);
+  const homes: TenantHome[] = [];
+  for (const tenancy of tenancies) homes.push(await homeOf(scope, tenancy, null));
+  return stopcockSentence(homes);
 }

@@ -991,6 +991,39 @@ describe('a safety emergency', () => {
     },
   );
 
+  // The captain's choice on review (round 2): a flood's unchanged water line is followed by the
+  // tenant's own home's stopcock, and by nothing when the file holds none or the words fail a guard.
+  it.each([
+    [
+      'Behind the washing machine',
+      'Our file for your home has the stopcock at: "Behind the washing machine".',
+    ],
+    ['Flat 2, under the sink, call 07700 900123', null],
+  ])('water: the home file stopcock %j follows the line as %j', async (where, sentence) => {
+    const home = {
+      propertyId: 'p1',
+      address: '1 Test Road',
+      postcode: 'NG9 2AB',
+      repairs: [],
+      file: {
+        places: [{ thing: 'Stopcock (water shut-off)', where, note: '' }],
+        inventory: [],
+        inventoryTotal: 0,
+      },
+    };
+    const result = await turn(scripted([]), {
+      leadCase: leadCase({
+        thread: thread(['customer', 'Water is pouring through the kitchen ceiling']),
+        homes: [home],
+      }),
+      ports: ports([]),
+    });
+    expect(result.effects.map((e) => e.kind)).toEqual(
+      sentence ? ['escalate', 'reply'] : ['escalate', 'reply'],
+    );
+    expect(result.reply?.text).toBe(sentence ? `${SAFETY_LINES.water}\n\n${sentence}` : SAFETY_LINES.water);
+  });
+
   it.each([
     ['I can smell gas in the kitchen', 'The socket is sparking', 1],
     ['The socket is sparking', 'I can smell gas in the kitchen', 2],

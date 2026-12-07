@@ -17,7 +17,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openCaseFileOf } from '@handy-os/desk';
+import { openCaseFileOf, ringUsLineText, SAFETY_LINES, stopcockSentenceFor } from '@handy-os/desk';
 import { addHome, addLandlord, endTenancy, partyForTypedPhone } from '@handy-os/identity';
 import { addHomeItem, setHomePlace } from '@handy-os/orchestration';
 import { addTestJob } from '@handy-os/orchestration/testing';
@@ -63,14 +63,20 @@ const worker = (client: FakeModelClient): DeskWorkerDeps => ({
   leadAgent: true,
 });
 
-async function writesIn(phone: string, body: string, client = lead()) {
+async function writesIn(
+  phone: string,
+  body: string,
+  client = lead(),
+  channel: 'whatsapp' | 'sms' = 'whatsapp',
+) {
+  const prefix = channel === 'whatsapp' ? 'whatsapp:' : '';
   const arrived = await receiveMessage(
     t.db,
     business,
     {
-      channel: 'whatsapp',
-      from: `whatsapp:${phone}`,
-      to: `whatsapp:${business.businessPhone}`,
+      channel,
+      from: `${prefix}${phone}`,
+      to: `${prefix}${business.businessPhone}`,
       body,
       providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
     },
@@ -217,6 +223,56 @@ describe('a tenant at the desk', () => {
     expect(turn.shown).toContain('their stopcock is \\"Behind the washing machine\\"');
     expect(turn.shown).toContain('Boiler, Worcester');
     expect(turn.shown).not.toContain('neighbour garage');
+  });
+
+  // The captain's choice on review (round 2): a flood gets the unchanged water line and, after it, one
+  // sentence naming this home's stopcock.
+  it("follows a flood's fixed water line with the home's own stopcock, and sends the line alone without one", async () => {
+    const sentTo = (phone: string) =>
+      providers.messaging.sent
+        .filter((m) => m.to.endsWith(phone))
+        .map((m) => m.body)
+        .join(' ');
+    const ring = ringUsLineText(business.businessPhone);
+    const withFile = '+447700900907';
+    const home = await aTenantAt('27 Test Road, Beeston, NG9 2AB', withFile);
+    await onFile(home, { kind: 'stopcock', where: 'Behind the washing machine' });
+    await writesIn(withFile, 'Water is pouring through my kitchen ceiling');
+    expect(sentTo(withFile)).toBe(
+      `${SAFETY_LINES.water} Our file for your home has the stopcock at: "Behind the washing machine". ${ring}`,
+    );
+
+    const without = '+447700900908';
+    const bare = await aTenantAt('28 Test Road, Beeston, NG9 2AB', without);
+    await onFile(bare, { kind: 'fuse_box', where: 'Under the stairs' });
+    await writesIn(without, 'Water is pouring through my kitchen ceiling');
+    expect(sentTo(without)).toBe(`${SAFETY_LINES.water} ${ring}`);
+  });
+
+  it("lets the stopcock sentence ride with a flood's line by SMS", async () => {
+    const phone = '+447700900910';
+    const home = await aTenantAt('30 Test Road, Beeston, NG9 2AB', phone);
+    await onFile(home, { kind: 'stopcock', where: 'Under the stairs' });
+    await writesIn(phone, 'Water is pouring through my kitchen ceiling', lead(), 'sms');
+    const sent = providers.messaging.sent.filter((m) => m.to === phone);
+    expect(sent.map((m) => m.channel)).toEqual(['sms']);
+    expect(sent[0]!.body.replace(/\s+/g, ' ')).toBe(
+      `${SAFETY_LINES.water} Our file for your home has the stopcock at: "Under the stairs". ${ringUsLineText(business.businessPhone)}`,
+    );
+  });
+
+  it("names the home's stopcock for the router's own flood reply only to a message from their own number", async () => {
+    const phone = '+447700900909';
+    const home = await aTenantAt('29 Test Road, Beeston, NG9 2AB', phone);
+    await onFile(home, { kind: 'stopcock', where: 'In the airing cupboard' });
+    const forChannel = (channel: string) =>
+      withBusiness(t.db, business, (scope) => stopcockSentenceFor(scope, { partyId: home.partyId, channel }));
+
+    expect(await forChannel('whatsapp')).toBe(
+      'Our file for your home has the stopcock at: "In the airing cupboard".',
+    );
+    // A web form can name anyone's number.
+    expect(await forChannel('form')).toBeNull();
   });
 
   it('is not told a stopcock the file does not hold', async () => {

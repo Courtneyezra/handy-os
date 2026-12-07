@@ -173,6 +173,7 @@ import {
   turnsDownGasWork,
   replyAsksWhere,
   emergencyDelivery,
+  stopcockSentence,
   runGuards,
   safetyLine,
   SAFETY_LINES,
@@ -1923,6 +1924,13 @@ export class Desk implements DeskLike {
         file.turns.some(
           (t) => t.direction === 'outbound' && t.at >= openSince && t.body.includes(bensLine.text),
         );
+      const stopcock = emergency?.kind === 'water' ? stopcockSentence(file.homes) : null;
+      const emergencyLine: FixedLine | null =
+        emergency && stopcock
+          ? { kind: 'emergency', text: `${SAFETY_LINES.water}\n\n${stopcock}`, kbId: null }
+          : emergency
+            ? safetyLine(emergency.kind)
+            : null;
       if (!emergency && ((benWriting && !bensLine) || saidAlready))
         return this.nothing(
           file,
@@ -1944,8 +1952,11 @@ export class Desk implements DeskLike {
         party,
         turn,
         ctx,
-        emergency ? safetyLine(emergency.kind) : (bensLine ?? (await this.line('escalation_ack'))),
+        emergencyLine ?? bensLine ?? (await this.line('escalation_ack')),
         this.nothing(file, party.personId, runId, calls, `to Ben first: ${why}`, 'hold'),
+        emergency && emergencyLine?.kind === 'emergency' ? [safetyLine(emergency.kind)] : [],
+        undefined,
+        emergency && emergencyLine?.kind === 'emergency' ? safetyLine(emergency.kind) : undefined,
       );
     }
 
@@ -5524,13 +5535,14 @@ export class Desk implements DeskLike {
     this.holdBesideEmergency(file, turn, ctx);
     const number = await this.ringUsNumber();
     const offered = !number && !!offerDeps && turn.channel !== 'form' && !asksForCall(turn.body);
-    const delivery = emergencyDelivery({
-      channel: turn.channel,
-      advice: written.advice,
-      number,
+    const stopcock = written.kind === 'water' ? stopcockSentence(file.homes) : null;
+    const deliver = (words: string | null): FixedLine => ({
+      kind: number || words || !written.safety ? 'emergency' : 'safety',
+      text: emergencyDelivery({ channel: turn.channel, advice: written.advice, stopcock: words, number })
+        .body,
+      kbId: null,
     });
-    const text = delivery.body;
-    const line: FixedLine = { kind: number || !written.safety ? 'emergency' : 'safety', text, kbId: null };
+    const line = deliver(stopcock);
     const told = number
       ? 'the safety advice and the push to ring us sent'
       : offered
@@ -5562,6 +5574,8 @@ export class Desk implements DeskLike {
         ctx.escalation.length ? 'hold' : 'none',
       ),
       written.safety ? [safetyLine(written.safety)] : [],
+      undefined,
+      stopcock ? deliver(null) : undefined,
     );
     // Gas or asbestos work the turn names beside the emergency gets Ben's line too (ruling 254), on its
     // own after the safety step and never in its place; a gas smell's own line is the safety step itself.
@@ -5645,22 +5659,28 @@ export class Desk implements DeskLike {
     held: DeskResult,
     beside: FixedLine[] = [],
     prompted?: 'emergency_callback' | 'emergency_beside',
+    plain?: FixedLine,
   ): Promise<DeskResult> {
-    const guards = runGuards({
-      prompted,
-      file,
-      party,
-      turn,
-      reply: line.text,
-      factIds: [],
-      kbIds: [],
-      kbRows: [],
-      fixedLines: [line, ...beside],
-      proposedSubject: null,
-      liveQuoteRefs: new Set<string>(),
-      composed: null,
-      shape: null,
-    });
+    const check = (checked: FixedLine) =>
+      runGuards({
+        prompted,
+        file,
+        party,
+        turn,
+        reply: checked.text,
+        factIds: [],
+        kbIds: [],
+        kbRows: [],
+        fixedLines: [checked, ...beside],
+        proposedSubject: null,
+        liveQuoteRefs: new Set<string>(),
+        composed: null,
+        shape: null,
+      });
+    // A line with words of the home's own beside the fixed safety line goes without them rather than
+    // not at all, when the guards refuse them.
+    if (plain && !check(line).ok) line = plain;
+    const guards = check(line);
     const sent = await this.sendLine(file, party, turn, line, guards, ctx, held.calls);
     if (!sent.ok) {
       const what =

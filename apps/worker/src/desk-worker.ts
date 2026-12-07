@@ -57,6 +57,7 @@ import {
   DEFAULT_FIXED_LINES,
   whichJobLine,
   emergencyDelivery,
+  stopcockSentenceFor,
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
@@ -661,10 +662,17 @@ export async function workDeskQueue(
                 .from(schema.turns)
                 .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId))),
             );
+            const stopcock =
+              emergency?.kind === 'water'
+                ? await withBusiness(db, context, (scope) =>
+                    stopcockSentenceFor(scope, { partyId, channel: source?.channel ?? 'form' }),
+                  )
+                : null;
             const emergencyReply = emergency
               ? emergencyDelivery({
                   channel: source?.channel ?? 'whatsapp',
                   advice: emergency.advice,
+                  stopcock,
                   number: ringUs?.address,
                 })
               : null;

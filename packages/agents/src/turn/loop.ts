@@ -70,7 +70,7 @@ import {
   type LeadTool,
   type StateConfigEntry,
 } from '@handy-os/contracts';
-import { emergencyDelivery, SAFETY_LINES, type ModelCallRecord } from '@handy-os/desk';
+import { emergencyDelivery, SAFETY_LINES, stopcockSentence, type ModelCallRecord } from '@handy-os/desk';
 import { OPEN_FIELD_VALUES } from '@handy-os/domain';
 import { z } from 'zod';
 import { LEAD_MODEL, SEARCH_MODEL } from '../models/clients';
@@ -489,6 +489,10 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         ctx,
       ),
     );
+    // The home's own stopcock follows the unchanged water line as a second message; a refusal of it
+    // leaves the line already staged to go alone.
+    const stopcock = kind === 'water' ? stopcockSentence(leadCase.homes) : null;
+    if (stopcock) await runLeadTool('send_message', { text: stopcock, template: null }, config.tools, ctx);
     return finish(
       'answered',
       'replied',
