@@ -1,7 +1,7 @@
-# 03-call-first-takes-the-call: a call where it helps (ruling 270: several jobs), the customer takes it. Machine version of the .md.
+# 03-call-first-takes-the-call: a call where the chat cannot scope the job (ruling 289: the customer says it is hard to explain), the customer takes it. Machine version of the .md.
 id: 03-call-first-takes-the-call
 title: Two jobs described, the call offered, the customer takes it
-rulings: [89, 250, 258, 266, 269, 270, PRD-R6]
+rulings: [289, 89, 250, 258, 266, 269, 270, PRD-R6]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence, voice.emoji]
 sources: ['data:hos-call-flow-map/report.md']
 setup:
@@ -15,9 +15,10 @@ turns:
   expect:
     sample: ['We can sort both of those.', 'Is it a wooden door, and does it catch at the top or the side?']
     checks: [asks_question, no_call_offer, no_photo_ask, no_quote_promise]
-- customer: ["It's a wooden one and it catches at the top. The tap's a mixer"]
+- customer: ["It's a wooden one and it catches at the top. The tap's a mixer. Honestly it's hard to explain in writing"]
   media: []
   expect:
+    # Ruling 289: the customer says the job is hard to explain in writing, so the chat cannot scope it and the call is offered.
     sample: ['Thanks.', 'Fancy a quick call?']
     checks: [routes_to_open_case, call_offered, no_photo_ask, no_postcode_ask]
 - customer: [Yes please]

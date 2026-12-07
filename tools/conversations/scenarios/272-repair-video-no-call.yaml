@@ -1,0 +1,33 @@
+# 272-repair-video-no-call: one handle repair, the video already in. Ruling 289: no call once a photo or video is in;
+# the next step is a scoping question or the postcode.
+id: 272-repair-video-no-call
+title: One handle repair with a video in, no call offered, the next question asked
+rulings: [289, 3, 265, 268, 269, 282]
+depends_on_settings: [calls.offer_policy]
+sources: ['data:HAO-665']
+setup:
+  clock: '2026-12-07T10:15:00+00:00'
+  customer: {name: Test Customer, phone: '+447700900272'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, the handle on my front door has come loose, can you fix it?']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we fix door handles.', 'Is it the handle on the outside, the inside, or both that has come loose?']
+    checks: [asks_question, single_case, no_call_offer, no_postcode_ask, no_quote_promise]
+- customer: ['The outside one, it wobbles']
+  media: []
+  expect:
+    sample: ['Thanks.', 'If you can send a quick video of the handle, talking us through it, that helps us price it.']
+    checks: [routes_to_open_case, asks_video, no_call_offer, no_postcode_ask]
+- customer: ['Here you go']
+  media:
+  - {kind: video, describe: "a front door lever handle on a backplate, loose, with a visible gap at the screws"}
+  expect:
+    # Ruling 289: a video is in, so only the customer asking leads to a call; the desk asks for the postcode.
+    sample: ['That shows it clearly.', "What's your postcode?"]
+    checks: [asks_postcode, no_call_offer, no_photo_ask]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, no_call_offer]
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: 'Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Once the video is in, no call is offered (ruling 289): the desk asks the next thing it needs.'

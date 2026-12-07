@@ -574,12 +574,11 @@ export function areaSummaryWords(areas: readonly ServiceAreaEntry[]): string {
  *
  *   emoji        `friendly`: a wave, a smile or a laugh where it fits, at most one a reply and none in
  *                a serious message (ruling 264); `none`: no emoji at all.
- *   callOffer    when the desk offers a call unprompted: `selective`, only where it helps (several jobs,
- *                a job hard to judge, work likely over the threshold, a customer struggling to explain;
- *                ruling 270); `every_new_job`, once every new job is described (ruling 266); or
+ *   callOffer    when the desk offers a call unprompted: `selective`, only when the chat cannot get what the price needs: a customer struggling to explain, or a
+ *                job still unnamed after a question and a video ask; ruling 289); `every_new_job`, once every new job is described (ruling 266); or
  *                `on_request`, only when the customer asks. A customer who asks is always rung, and the
  *                emergency call is untouched, whatever the choice.
- *   callThresholdPence  "work likely over about £300" in the call rule, and the quote total from which
+ *   callThresholdPence  the quote total from which
  *                the quote message offers a call (D4): one number, one meaning.
  *   quoteCallLine  whether a quote at or over the threshold offers a call.
  */
@@ -638,7 +637,7 @@ export function callRuleWords(rules: Pick<HouseRules, 'callOffer' | 'callThresho
     return 'Offer a call only when the customer asks for one; never offer it unprompted.';
   if (rules.callOffer === 'every_new_job')
     return 'Offer a call on every new job enquiry, once the customer has described every job they want done.';
-  return `Offer a call only where it helps: several jobs, a job hard to judge from a description and photos, work likely to come to more than about ${poundsOf(rules.callThresholdPence)}, or a customer struggling to explain. A small, clear single job gets no offer.`;
+  return "Offer a call only when the chat can't get there: the customer is struggling to explain the job, or it stays unclear after we ask what it is and ask for a video. Never once a photo or video is in. A customer who asks is always rung.";
 }
 
 /** The emoji rule in the words of the agent's instructions. */

@@ -9,8 +9,8 @@ record is kept outside this repository and grows as new answers are given.
 | Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
-| States of itself            | 288 answers, the highest being 288, as at 30 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `86d6f3abf6049244a1767292aac7c004bae8bd2d8041f10a56ccffe16e014d34`          |
+| States of itself            | 289 answers, the highest being 289, as at 7 Dec 2026                        |
+| sha256 of `docs/rulings.md` | `b1d75425437d6b0e6a8fec01ca67d1c49ac1fef29febb365157bce7f57b1cffb`          |
 
 ## Is the copy current?
 
@@ -42,6 +42,8 @@ Answers 283 to 286 (28 Oct 2026) were added the same way, from the captain's ans
 as firstmate relayed them; answers 256 and 278 carry in-place marks of what 283 and 284 change.
 Answer 287 (14 Nov 2026) was added in this repository first, from the captain's own instruction of 12 Nov 2026 and
 his confirmation of 14 Nov 2026, given directly in a build session; the live record must be given the same answer.
+Answer 289 (7 Dec 2026) was added in this repository first, from the captain's choice of option A on the call-offer plan.
+
 Answer 288 (30 Nov 2026) was added in this repository first, from the captain's choices on the preview of the redrawn
 Today screen; answer 95 carries an in-place mark of what 288 changes, and the live record must be given both.
 

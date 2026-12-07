@@ -916,16 +916,19 @@ describe('the lead turn loop', () => {
       thread: thread(
         ['customer', 'I need a tv putting on a wall and a ring doorbell fitting'],
         ['agent', 'What size is the TV, and have you got the bracket?'],
-        ['customer', 'I have the bracket and the doorbell'],
+        ['customer', "I have the bracket and the doorbell, it's hard to explain in writing"],
       ),
     };
     expect(callLine(described)).toMatch(/^call: not offered yet, and due on this turn/);
     // Not on the first reply, not before a job is described, not once offered, not to a text-only customer.
-    expect(callLine({ ...described, thread: described.thread.slice(0, 1) })).toBe('call: not offered yet');
-    // One job is the agent's judgement (ruling 270): offered only where it helps.
-    expect(callLine({ ...described, brief: { category: null, fields: {}, questions: [] } })).toMatch(
-      /^call: not offered yet; one job, so offer it only if it is hard to judge/,
+    expect(callLine({ ...described, thread: described.thread.slice(0, 1) })).toMatch(/not due/);
+    // Ruling 289: a customer who has not said it is hard to explain gets no call unprompted.
+    const plain = thread(
+      ['customer', 'I need a tv putting on a wall and a ring doorbell fitting'],
+      ['agent', 'What size is the TV, and have you got the bracket?'],
+      ['customer', 'I have the bracket and the doorbell'],
     );
+    expect(callLine({ ...described, thread: plain })).toMatch(/^call: not offered, and not due/);
     expect(callLine({ ...described, callOffered: true })).toBe('call: already offered');
     expect(callLine({ ...described, prefersText: true })).toBe('call: customer asked for text only');
   });

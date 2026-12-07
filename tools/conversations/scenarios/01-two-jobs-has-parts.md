@@ -75,3 +75,5 @@ Checks: no insisting (ruling 3); photos never re-asked; the call not taken gets 
 - Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
 - Never "is that everything?" or "anything else on the list?" (the captain, 23 Oct 2026, golden-conversation review Q12: "(b) Never ask it"). Each job is scoped before the postcode.
 - Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
+
+Ruling 289 (7 Dec 2026): the desk offers a call unprompted only when the chat cannot get what the price needs, so this scenario's YAML now expects no call offer on a job the chat can price (or, for 03 and 216, a customer who says the job is hard to explain). The YAML is the oracle.

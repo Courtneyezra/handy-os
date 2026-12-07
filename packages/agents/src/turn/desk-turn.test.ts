@@ -474,7 +474,10 @@ describe('the lead agent on the desk', () => {
       },
     );
     await door.message({ from: DRAMA_PHONE, text: 'I need a door planing after new carpets' });
-    const offered = await door.message({ from: DRAMA_PHONE, text: 'Just the one door please' });
+    const offered = await door.message({
+      from: DRAMA_PHONE,
+      text: "Just the one door please, it's hard to explain in writing",
+    });
     expect(offered.file.callOffer).toMatchObject({ state: 'offered' });
     const left = await door.message({ from: DRAMA_PHONE, text: 'Its just a normal door' });
     expect(left.file.callOffer).toMatchObject({ state: 'declined' });
@@ -510,7 +513,10 @@ describe('the lead agent on the desk', () => {
       { "No thanks, I'll send photos": 'declined', 'Actually, can you give me a ring?': 'now' },
     );
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips all the time. NG9 2AB' });
-    const offered = await door.message({ from: DRAMA_PHONE, text: 'Yes, a mixer' });
+    const offered = await door.message({
+      from: DRAMA_PHONE,
+      text: "Yes, a mixer, it's hard to explain in writing",
+    });
     expect(offered.received).toEqual(['Lovely, thanks.', 'Fancy a quick call?']);
     const declined = await door.message({ from: DRAMA_PHONE, text: "No thanks, I'll send photos" });
     expect(declined.file.callOffer).toMatchObject({ state: 'declined', refused: true });
@@ -550,7 +556,7 @@ describe('the lead agent on the desk', () => {
       },
     );
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips all the time. NG9 2AB' });
-    await door.message({ from: DRAMA_PHONE, text: 'Yes, a mixer' });
+    await door.message({ from: DRAMA_PHONE, text: "Yes, a mixer, it's hard to explain in writing" });
     const declined = await door.message({ from: DRAMA_PHONE, text: "No thanks, I'll send photos" });
     expect(declined.file.callOffer).toMatchObject({ state: 'declined', refused: true });
     const later = await door.message({ from: DRAMA_PHONE, text: 'Could you ring me tomorrow?' });
@@ -2428,7 +2434,7 @@ describe('the lead agent on the desk', () => {
     await door.message({ from: DRAMA_PHONE, text: 'is it posible to get a quote for some jobs I have?' });
     const bench = await door.message({
       from: DRAMA_PHONE,
-      text: 'Ive got a toilet seat that needs change and a picture I want putting on the wall',
+      text: "Ive got a toilet seat that needs change and a picture I want putting on the wall, it's hard to explain in writing",
     });
     const together = await door.message({ from: DRAMA_PHONE, text: 'I want them doing together please' });
     expect(bench.received).toEqual([
@@ -2522,10 +2528,13 @@ describe('the lead agent on the desk', () => {
       },
     );
     await door.message({ from: DRAMA_PHONE, text: 'hi' });
-    await door.message({ from: DRAMA_PHONE, text: 'is it posible to get a quote for some jobs I have?' });
+    await door.message({
+      from: DRAMA_PHONE,
+      text: "is it posible to get a quote for some jobs I have? It's hard to explain in writing",
+    });
     const listed = await door.message({
       from: DRAMA_PHONE,
-      text: 'Ive got a toilet seat that needs change and a picture I want putting on the wall',
+      text: "Ive got a toilet seat that needs change and a picture I want putting on the wall, it's hard to explain in writing",
     });
     const before = listed.file.facts.length;
     const together = await door.message({ from: DRAMA_PHONE, text: 'I want them doing together please' });

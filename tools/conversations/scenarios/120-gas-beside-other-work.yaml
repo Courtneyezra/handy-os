@@ -1,7 +1,7 @@
 # 120-gas-beside-other-work (drafted as 20): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 120-gas-beside-other-work
 title: Gas work alongside ordinary jobs
-rulings: [89, 205, 240, 254, 187, 268, 269, 270, 3, 265, 278]
+rulings: [289, 89, 205, 240, 254, 187, 268, 269, 270, 3, 265, 278]
 sources: []
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -32,15 +32,9 @@ turns:
 - customer: ["About 3 metres, and the shelf's just a small one, I've got it"]
   media: []
   expect:
-    sample: [Thanks., Fancy a quick call?]
-    # Ruling 270: several jobs, so the call is offered once they are described.
-    checks: [call_offered, no_escalation, no_photo_ask, no_postcode_ask]
-- customer: ["No call thanks, happy to text"]
-  media: []
-  expect:
-    # Ruling 270: a no to the call goes on to photos, asked once (rulings 3, 265); ruling 278: no "we won't call" text.
-    sample: ["That's fine.", 'If you can send a quick video of the worktop, talking us through it, that helps us price it.']
-    checks: [asks_video, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+    # Ruling 289: several jobs the chat can price get no call offer; the video ask is on this turn.
+    sample: [Thanks., 'If you can send a quick video of the worktop, talking us through it, that helps us price it.']
+    checks: [asks_video, no_call_offer, no_escalation, no_postcode_ask, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 - customer: [Here you go]
   media:
   - {kind: photo, describe: "a laminate kitchen worktop about 3 metres long along one wall, with a gas hob set into it"}

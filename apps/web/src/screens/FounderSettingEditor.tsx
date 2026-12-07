@@ -635,13 +635,13 @@ function Fields({
             value={form.fields.policy!}
             onChange={(e) => field('policy')(e.target.value)}
           >
-            <option value="selective">Only where it helps</option>
+            <option value="selective">Only when chat can't get there</option>
             <option value="every_new_job">On every new job</option>
             <option value="on_request">Only when the customer asks</option>
           </select>
         </Field>
         <Amount
-          label="A big job is one likely to cost more than"
+          label="A quote from this amount offers a call"
           unit="£"
           value={form.fields.threshold!}
           onChange={field('threshold')}
