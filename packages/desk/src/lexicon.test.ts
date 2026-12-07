@@ -535,8 +535,29 @@ describe('a tenant asking where a gas place is', () => {
     "Where's my combi boiler?",
     'Where is the gas supply valve?',
     'Where is my boiler and gas meter? Thanks',
+    'Where is my boiler located?',
+    'Hi Ben, where is the boiler?',
+    'Hello! Where is the gas meter?',
+    'Hi there, where is the gas meter',
+    'Good morning, where is the boiler?',
+    'Sorry, where is the boiler?',
+    'Where is the boiler in my flat?',
+    "Where's the gas meter? I can't find it.",
+    'Where would the gas meter be?',
+    'Where is the stopcock and the gas meter?',
+    'Where is the gas meter and the fuse box?',
+    'Where are the gas and electric meters?',
+    'Where is the main gas valve?',
+    'Where is the gas main?',
+    'Where is the boiler?\n\nThanks,\nJane',
+    'Where is the gas meter and where is the water stop tap?',
   ])('is no statement of gas work: %s', (text) => {
     expect(regulatedMatch(text)).toBeNull();
+  });
+  it('reads a long run of greetings quickly, and as no lone where question', () => {
+    const start = Date.now();
+    expect(regulatedMatch('Where is the boiler ' + 'thanks, '.repeat(48) + 'x')).toBe('boiler');
+    expect(Date.now() - start).toBeLessThan(300);
   });
   it.each([
     'Where is my gas meter? I can smell gas',

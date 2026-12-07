@@ -44,19 +44,36 @@ const RE_REGULATED_FINE =
  * Greetings and thanks may surround the question; any other sentence, a fault, a smell or a job beside it,
  * keeps the message regulated exactly as it is without this rule (rulings 169 and 254).
  */
-const WHERE_PLACE =
-  '(?:(?:(?:gas|combi)\\s+)?boilers?|gas[\\s-]?meter|gas\\s+(?:(?:supply|main)\\s+)?(?:shut[\\s-]?off|shutoff|isolat\\w+|valve|tap)(?:\\s+(?:valve|tap))?)';
+const WHERE_SERVICE = '(?:gas|water|electric(?:ity)?)';
+const WHERE_PLACE = [
+  '(?:(?:gas|combi)\\s+)?boilers?',
+  'gas[\\s-]?meter',
+  '(?:(?:main|mains)\\s+)?gas\\s+(?:(?:supply|main)\\s+)?(?:shut[\\s-]?off|shutoff|isolat\\w+|valve|tap)(?:\\s+(?:valve|tap))?',
+  'gas\\s+mains?',
+  '(?:water\\s+)?stop\\s*(?:cock|tap|valve)',
+  `${WHERE_SERVICE}\\s+(?:meter|shut[\\s-]?off|isolat\\w+)`,
+  `${WHERE_SERVICE}(?:\\s*(?:,|and|&)\\s*${WHERE_SERVICE})*\\s+meters`,
+  'fuse\\s*box',
+  'consumer\\s+unit',
+].join('|');
 const WHERE_THE = '(?:(?:the|my|our|your)\\s+)?';
-const WHERE_PLACES = `${WHERE_THE}${WHERE_PLACE}(?:\\s*(?:,|and|&)\\s*${WHERE_THE}${WHERE_PLACE})*`;
-const WHERE_ASK = `(?:where(?:['’]?s|\\s+(?:is|are|can i find|do i find|would i find|do we find))\\s+${WHERE_PLACES}|where\\s+${WHERE_PLACES}\\s+(?:is|are))`;
-const WHERE_LEAD =
-  '(?:(?:and|hi|hello|hey|also|so|just|please|quick question|can you tell me|could you tell me|do you know|i need to know|i was wondering)[\\s,:-]*)*';
-const WHERE_TAIL = '(?:[\\s,.?!-]*(?:thanks|thank you|thx|cheers|please))*[\\s.?!]*';
-const RE_ONLY_WHERE = new RegExp(`^\\s*(?:${WHERE_LEAD}${WHERE_ASK}${WHERE_TAIL})+$`, 'i');
+const WHERE_ONE = `${WHERE_THE}(?:${WHERE_PLACE})`;
+const WHERE_PLACES = `${WHERE_ONE}(?:\\s*(?:,|and|&)\\s*${WHERE_ONE})*`;
+const WHERE_AT =
+  '(?:\\s+(?:located|situated))?(?:\\s+in\\s+(?:my|the|our|this)\\s+(?:flat|house|home|property|apartment))?';
+const WHERE_ASK = `(?:where(?:['’]?s|\\s+(?:is|are|can i find|do i find|would i find|do we find))\\s+${WHERE_PLACES}${WHERE_AT}|where\\s+(?:would|should)\\s+${WHERE_PLACES}\\s+be${WHERE_AT}|where\\s+${WHERE_PLACES}\\s+(?:is|are)${WHERE_AT})`;
+const WHERE_GREET =
+  "(?:hi|hello|hey|hiya|good\\s+(?:morning|afternoon|evening)|dear)(?:\\s+there)?(?:\\s+[a-z][a-z'’-]*)?";
+const WHERE_LEAD = `(?:(?:${WHERE_GREET}|and|also|so|just|sorry|please|quick question|can you tell me|could you tell me|do you know|i need to know|i was wondering)[\\s,!.:-]*){0,4}`;
+const WHERE_TAIL =
+  "(?:[\\s,.?!-]*(?:(?:i\\s+)?(?:can['’]?t|cannot|can\\s+not)\\s+find\\s+(?:it|them)|(?:thanks|thank you|many thanks|thx|cheers|(?:kind |best )?regards)(?:\\s*[,!.]*\\s*\\n\\s*[a-z][a-z'’-]*)?|please)){0,3}[\\s.?!]*";
+const RE_ONLY_WHERE = new RegExp(`^\\s*(?:${WHERE_LEAD}${WHERE_ASK}${WHERE_TAIL}){1,4}$`, 'i');
+// The pattern backtracks, so a long message is never read as a lone where question.
+const WHERE_MAX_CHARS = 400;
 
 /** The first regulated word the text states, a denied mention or one said to be fine aside. */
 export function regulatedMatch(text: string): string | null {
-  if (RE_ONLY_WHERE.test(text)) return null;
+  if (text.length <= WHERE_MAX_CHARS && RE_ONLY_WHERE.test(text)) return null;
   for (const m of text.matchAll(new RegExp(RE_REGULATED.source, 'gi'))) {
     const clause = text
       .slice(0, m.index)
