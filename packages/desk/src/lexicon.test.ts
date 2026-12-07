@@ -520,6 +520,28 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
   });
 });
 
+// The captain's words on the home file ("Location of services for water gas etc"): a where-is question is
+// about the home's file, so the gas line and the note to Ben do not answer it.
+describe('a tenant asking where a gas place is', () => {
+  it.each([
+    'And where is my gas meter?',
+    'Where is the gas shut off valve?',
+    "where's my boiler",
+    'Where can I find the gas meter',
+  ])('is no statement of gas work: %s', (text) => {
+    expect(regulatedMatch(text)).toBeNull();
+  });
+  it.each([
+    'Where is my gas meter? I can smell gas',
+    'Where is the boiler, it needs a service',
+    'Where is my gas meter, the boiler is not working',
+    'My gas hob is not lighting',
+    'Can you move the gas meter?',
+  ])('still states gas work: %s', (text) => {
+    expect(regulatedMatch(text)).not.toBeNull();
+  });
+});
+
 // The sweep's s030: a denied mention is not gas work; the model reads it in context.
 describe('a regulated word the customer denies', () => {
   it.each([

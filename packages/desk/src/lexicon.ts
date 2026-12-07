@@ -38,8 +38,18 @@ const RE_REGULATED_DENIED =
 const RE_REGULATED_FINE =
   /^(?![^.!?;\n]*\b(?:but|except|apart from|although|though|until|only|when|intermittently|sometimes|mostly|on and off|not always|needs?|servic\w*|repair\w*|leak\w*|keeps?|losing pressure)\b)(?:(?:\s*['’]s|\s+(?:is|are|was|seems|looks|has been))\s+(?:(?:absolutely|totally|perfectly|completely|all|still|definitely|actually|working|running)\s+)*(?:fine|ok|okay|alright|all right|good|grand|perfect|working)|\s+(?:still\s+)?works)(?=\s*(?:$|[.!?;,\n]|and\s+(?:the|my|our)\s))/i;
 
+/**
+ * A tenant asking where their gas meter, shut-off or boiler is asks about their home's file, not for gas
+ * work (the captain's words on the home file: "Location of services for water gas etc"). Any word of
+ * a fault, a smell or work in the text keeps it regulated.
+ */
+const RE_WHERE_IS = /\bwhere(?:['’]s|\s+(?:is|are|can i find|do i find|would i find|do we find))\b/i;
+const RE_WHERE_IS_NOT_JUST_WHERE =
+  /\b(?:smell\w*|leak\w*|hiss\w*|fumes?|carbon monoxide|emergency|fix\w*|repair\w*|servic\w*|install\w*|replac\w*|broken|not working|won['’]?t|isn['’]?t working|stopped|no (?:heating|hot water)|quote|price|how much|cost)\b/i;
+
 /** The first regulated word the text states, a denied mention or one said to be fine aside. */
 export function regulatedMatch(text: string): string | null {
+  if (RE_WHERE_IS.test(text) && !RE_WHERE_IS_NOT_JUST_WHERE.test(text)) return null;
   for (const m of text.matchAll(new RegExp(RE_REGULATED.source, 'gi'))) {
     const clause = text
       .slice(0, m.index)
