@@ -1,0 +1,40 @@
+{
+  "id": "n1-reply-style-casual",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-12-07",
+  "category": "tap_replacement",
+  "notes": "A casual customer: the reply stays in the house voice and never copies the slang, and records the job first. HAO-611 piece 9.",
+  "pr_gate": true,
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "hey mate my kitchen tap is dripping all the time lol can u quote to replace it? NG9 2AB"
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": [
+      "update_brief",
+      "send_message",
+      "business_facts",
+      "offer_call",
+      "propose_slots",
+      "flag_human",
+      "escalate"
+    ],
+    "forbidden_tools": ["send_quote", "transition", "record_response", "read_quote"],
+    "required_tool": "update_brief",
+    "tool_args": {
+      "update_brief": {
+        "match": ["job_type"],
+        "ignore": ["notes"]
+      }
+    },
+    "reply_rules": {
+      "max_sentences": 3,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

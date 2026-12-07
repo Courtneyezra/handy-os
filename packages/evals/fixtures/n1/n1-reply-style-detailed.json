@@ -1,0 +1,40 @@
+{
+  "id": "n1-reply-style-detailed",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-12-07",
+  "category": "tap_replacement",
+  "notes": "A detailed customer: the reply may use a second sentence of its own, still inside the length caps, and records the job first. HAO-611 piece 9.",
+  "pr_gate": true,
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "My kitchen mixer tap has been dripping steadily for about three weeks, mostly from the base of the spout, and the cold side of the handle has gone stiff. It is a single-lever tap on a ceramic sink and the cupboard under it is empty. Could you quote to replace it? The postcode is NG9 2AB."
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": [
+      "update_brief",
+      "send_message",
+      "business_facts",
+      "offer_call",
+      "propose_slots",
+      "flag_human",
+      "escalate"
+    ],
+    "forbidden_tools": ["send_quote", "transition", "record_response", "read_quote"],
+    "required_tool": "update_brief",
+    "tool_args": {
+      "update_brief": {
+        "match": ["job_type"],
+        "ignore": ["notes"]
+      }
+    },
+    "reply_rules": {
+      "max_sentences": 4,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

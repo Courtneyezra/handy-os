@@ -43,6 +43,25 @@ describe('the formality and length readings', () => {
     expect(formalityOf([])).toBe('neutral');
   });
 
+  it.each([
+    'oh dear the toilet is blocked again and the water is rising',
+    'The U bend under the sink is leaking and the floor is wet',
+    'We need a yo-yo blind fitted in the spare bedroom this week',
+    'I should be in all day Friday if someone can come round',
+    'Please could you have a look at the dripping kitchen tap',
+  ])('does not misread the ordinary words in %j', (text) => {
+    expect(formalityOf(thread(['customer', text]))).toBe('neutral');
+  });
+
+  it('reads a letter opening and a lower-case texting word', () => {
+    expect(
+      formalityOf(thread(['customer', 'Dear Handy Services, my tap drips and needs a new washer'])),
+    ).toBe('formal');
+    expect(formalityOf(thread(['customer', 'can u fit a new washer to my dripping kitchen tap']))).toBe(
+      'casual',
+    );
+  });
+
   it('reads how long they write', () => {
     expect(lengthOf(thread(['customer', 'tap drips'], ['customer', 'yes mixer']))).toBe('terse');
     expect(lengthOf(plainThread)).toBe('ordinary');
@@ -74,7 +93,7 @@ describe('the style rules in the lead prompt', () => {
       'detailed',
       'reassuring',
       'Detail detailed: give the reason beside the answer',
-      'Tone reassuring: say first',
+      'Tone reassuring: when they raise a worry',
     ],
     ['standard', 'plain', 'Detail standard: the answer, then at most one line', 'Tone plain'],
   ] as const)('says what %s detail and %s tone do', (detail, tone, detailRule, toneRule) => {
@@ -83,10 +102,12 @@ describe('the style rules in the lead prompt', () => {
     expect(text).toContain(toneRule);
   });
 
-  it('carries the formality of the customer and keeps the house rules last', () => {
+  it('carries the formality of the customer and puts the house rules line after the style lines', () => {
     const text = rendered(leadCase({ thread: formalThread }));
-    expect(text).toContain('Formality formal: full sentences');
-    expect(text).toContain('The house rules win over every line above');
+    expect(text).toContain('Formality formal: fuller sentences');
+    const at = (line: string) => text.indexOf(line);
+    expect(at('The house rules win over every line above')).toBeGreaterThan(at('Formality formal'));
+    expect(at('The house rules win over every line above')).toBeGreaterThan(at('Length:'));
     const casual = rendered(leadCase({ thread: casualThread }));
     expect(casual).toContain('Formality casual: relaxed wording');
     expect(casual).not.toContain('Formality formal');
@@ -121,6 +142,13 @@ describe('a reply never names the reading', () => {
     'Thanks, a mixer tap then. Is it the kitchen one?',
     'A quick fix like that is brief work, and the formal quote comes as a link.',
     'We can keep it short: the washer is usually a quick swap.',
+    'From your messages, it sounds like the leak is under the sink.',
+    'Based on your messages, we have everything we need to price it.',
+    "We'll keep the existing tiles, as you prefer.",
+    "We'll match the paint colour you prefer.",
+    "We've noted that you prefer text.",
+    'As long as the style is similar, we can fit it.',
+    "We'll keep you posted by text or call, whichever you prefer.",
   ])('lets the ordinary reply %j through', async (text) => {
     expect(namesReading(text)).toBeNull();
     expect((await send(text)).refused).toBeUndefined();

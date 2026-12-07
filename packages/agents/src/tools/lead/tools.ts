@@ -1719,11 +1719,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `"${mechanics}" tells the customer the desk's own mechanics: never say a job or case was opened or split, that something was flagged or passed on, or that someone will check whether we do ordinary work; say what happens next for them`,
       );
-    const reading = safety ? null : namesReading(text);
-    if (reading)
-      return refuse(
-        `"${reading}" tells the customer how we read them: match their style in your words and never say what you read or that you are matching it`,
-      );
     // A side question put on Ben's list ("I'll check and come back to you") is no hand-over: the
     // ordinary reply around it keeps its tone (the sweep's s024 lost its reply here).
     const emoji = emojiProblem(
@@ -1768,6 +1763,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       )
       .join(' ');
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
+    const reading = safety ? null : namesReading(checked);
+    if (reading)
+      return refuse(
+        `"${reading}" tells the customer how we read them: match their style in your words and never say what you read or that you are matching it`,
+      );
     const lineAmounts = sentencesOf(checked).flatMap((sentence) =>
       sentence.split(/[,;](?!\d)|\b(?:and|with|but)\b/i).flatMap((clause) => {
         if (

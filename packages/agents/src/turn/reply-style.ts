@@ -23,10 +23,14 @@ interface StyleThread {
 /** Messages that tell less than this read neutral: one "ok" says nothing about how they write. */
 const MIN_WORDS_TO_READ = 8;
 
+/** "Dear" opens a letter; "oh dear" is not one, so it only counts at the start of a message. */
+const RE_LETTER_OPENING = /^\s*dear\b/im;
 const FORMAL_MARKERS =
-  /\b(?:dear|good (?:morning|afternoon|evening)|kind regards|best regards|yours (?:sincerely|faithfully)|i would (?:like|be grateful|appreciate)|i am writing|please (?:could|would|advise|find)|grateful|enquire|enquiry|regarding|further to|at your earliest convenience|i should be)\b/i;
+  /\b(?:good (?:morning|afternoon|evening)|kind regards|best regards|yours (?:sincerely|faithfully)|i would (?:like|be grateful|appreciate)|i am writing|please (?:advise|find)|grateful|enquire|enquiry|regarding|further to|at your earliest convenience)\b/i;
+/** Short texting words are matched in lower case and never inside a hyphenated word: "U bend", "yo-yo". */
+const RE_SHORT_CASUAL = /(?<![\w-])(?:u|ya|yo|ta)(?![\w-])/;
 const CASUAL_MARKERS =
-  /\b(?:hey|hiya|yo|mate|cheers|thx|thanks?x|pls|plz|lol|ta|gonna|wanna|gotta|ya|u|ur|dunno|ish|asap pls)\b|!{2,}|[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/iu;
+  /\b(?:hey|hiya|mate|cheers|thx|thanks?x|pls|plz|lol|gonna|wanna|gotta|dunno|ur)\b|!{2,}|[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/iu;
 const CONTRACTION = /\b[a-z]+'(?:t|s|re|ll|ve|d|m)\b/i;
 
 const customerWords = (thread: readonly StyleThread[]): string[] =>
@@ -46,8 +50,8 @@ export function formalityOf(thread: readonly StyleThread[]): Formality {
   const said = customerWords(thread);
   if (said.reduce((n, t) => n + countWords(t), 0) < MIN_WORDS_TO_READ) return 'neutral';
   const joined = said.join('\n');
-  const formal = FORMAL_MARKERS.test(joined);
-  const casual = CASUAL_MARKERS.test(joined);
+  const formal = FORMAL_MARKERS.test(joined) || RE_LETTER_OPENING.test(joined);
+  const casual = CASUAL_MARKERS.test(joined) || RE_SHORT_CASUAL.test(joined);
   if (formal && !casual) return 'formal';
   if (casual && !formal) return 'casual';
   if (formal && casual) return 'neutral';
@@ -75,15 +79,15 @@ const DETAIL_RULES = {
 const TONE_RULES = {
   plain: 'Tone plain: friendly and direct, as a local tradesman speaks.',
   reassuring:
-    'Tone reassuring: say first that the worry is understood, then what is covered, in calm words; promise nothing the knowledge base does not say.',
+    'Tone reassuring: when they raise a worry, acknowledge it once in calm words, then say what is covered; never on a shock at the price, where the price-shock rule applies instead; promise nothing the knowledge base does not say.',
 } as const;
 
 const FORMALITY_RULES = {
   casual:
-    'Formality casual: relaxed wording, contractions and short sentences, matching theirs; the greeting is as light as theirs.',
+    'Formality casual: relaxed wording, short sentences and contractions; never copy their slang, lower case or spelling.',
   neutral: 'Formality neutral: our usual plain warmth.',
   formal:
-    'Formality formal: full sentences and no slang or contractions where they use none; greet them as they greet us; no emoji.',
+    'Formality formal: fuller sentences and fewer contractions; a greeting in their register, still once per conversation; no emoji.',
 } as const;
 
 const LENGTH_RULES = {
@@ -108,7 +112,7 @@ export function replyStyleLine(
     TONE_RULES[tone],
     FORMALITY_RULES[formalityOf(thread)],
     LENGTH_RULES[lengthOf(thread)],
-    'The house rules win over every line above: we speak as "we", emoji only as the emoji rule allows, the length caps stand, a figure is never changed, and no style reading is ever mentioned to the customer.',
+    'The house rules win over every line above: we speak as "we", we greet once per conversation, never say "we understand", emoji only as the emoji rule allows, the length caps stand, a figure is never changed, and no style reading is ever mentioned to the customer.',
   ].join('\n');
 }
 
@@ -117,10 +121,10 @@ export function replyStyleLine(
  * formal; it may not say what the desk made of them.
  */
 const RE_NAMES_READING = [
-  /\b(?:you(?:'re| are| seem| sound| come across| appear| write| prefer| like)(?: to)?(?: be)?(?: very| quite| rather| a bit| more)? (?:formal|informal|casual|brief|concise|terse|detailed|to the point|a (?:short|brief|detailed|formal|casual) (?:person|writer))\b)/i,
-  /\b(?:i(?:'ll| will|'ve| have)?|we(?:'ll| will|'ve| have)?) (?:keep|kept|match|matched|mirror|mirrored|noted|read|picked up|gone with)\b[^.!?\n]{0,40}\b(?:your (?:tone|style|formality|preference|length|writing)|how you write|the way you write|as you prefer|you prefer)\b/i,
-  /\b(?:your|the) (?:writing |reply |communication |messaging )?(?:style|formality|tone of voice) (?:suggests|tells|shows|is)\b/i,
-  /\b(?:based on|from) (?:how|the way|your) (?:you write|you've written|writing|messages)\b/i,
+  /\byou(?:'re| are| seem| sound| come across as)(?: very| quite| rather| a bit)? (?:formal|informal|casual|brief|concise|terse|to the point)\b/i,
+  /\b(?:keep|kept|match|matched|mirror|mirrored)\b[^.!?\n]{0,40}\b(?:your (?:tone|style|formality|writing)|how you write|the way you write)\b/i,
+  /\byour (?:writing |messaging |communication )?(?:style|formality|tone) (?:suggests|tells us|shows)\b/i,
+  /\b(?:based on|from) (?:how|the way) you (?:write|wrote|'ve written)\b/i,
 ];
 
 export function namesReading(text: string): string | null {

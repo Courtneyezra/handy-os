@@ -1,0 +1,40 @@
+{
+  "id": "n1-reply-style-formal",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-12-07",
+  "category": "tap_replacement",
+  "notes": "A formal customer: the reply is in the lead's usual voice at a size matching one formal message, and records the job first. HAO-611 piece 9.",
+  "pr_gate": true,
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "Good morning. I am writing to enquire regarding a dripping kitchen tap at my property in NG9 2AB. I would be grateful if you could quote to replace it. Kind regards, Alison"
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": [
+      "update_brief",
+      "send_message",
+      "business_facts",
+      "offer_call",
+      "propose_slots",
+      "flag_human",
+      "escalate"
+    ],
+    "forbidden_tools": ["send_quote", "transition", "record_response", "read_quote"],
+    "required_tool": "update_brief",
+    "tool_args": {
+      "update_brief": {
+        "match": ["job_type"],
+        "ignore": ["notes"]
+      }
+    },
+    "reply_rules": {
+      "max_sentences": 3,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}
