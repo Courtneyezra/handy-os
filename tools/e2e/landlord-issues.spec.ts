@@ -29,7 +29,11 @@ test('a landlord sees what was sorted without a call-out and the wishes on a hom
   await page.screenshot({ path: info.outputPath('home-page-wishes.png') });
   await page
     .getByRole('region', { name: 'Sorted without a call-out' })
-    .evaluate((el) => (el as HTMLElement).scrollIntoView({ block: 'center' }));
+    .evaluate((el) =>
+      (el as unknown as { scrollIntoView(to: { block: 'center' }): void }).scrollIntoView({
+        block: 'center',
+      }),
+    );
   await page.screenshot({ path: info.outputPath('home-page-sorted.png') });
 
   await page.getByRole('button', { name: 'Next visit' }).first().tap();
