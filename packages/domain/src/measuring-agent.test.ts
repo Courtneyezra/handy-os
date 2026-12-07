@@ -112,6 +112,23 @@ describe('planSplit', () => {
     expect(first(plan, 'managing_agent').to.live).toBeGreaterThan(50);
   });
 
+  // Intent: HAO-633 review, a version with no opens has shown nothing, so it is not pulled up.
+  it('does not push a version with no opens past even in a group with no links of its own', () => {
+    let current: Record<string, Record<string, number> | undefined> = {
+      own_home: { express: 70, live: 30 },
+    };
+    for (let week = 0; week < 3; week++) {
+      const plan = planSplit({
+        variants: VARIANTS,
+        counts: { landlord: counts({ opened: 150, booked: 30 }, { opened: 0, booked: 0 }) },
+        current,
+        seed: `w${week}:page`,
+      });
+      current = Object.fromEntries(plan.groups.map((g) => [g.group, g.to]));
+      expect(current.own_home!.live).toBeLessThanOrEqual(50);
+    }
+  });
+
   it('gives the same split for the same counts and seed', () => {
     const input = {
       variants: VARIANTS,

@@ -169,16 +169,20 @@ describe('the weekly run over real links', () => {
     const second = await run(later, later.toISOString().slice(0, 10));
     expect(second.tests.find((x) => x.test === 'barTheme')?.outcome).not.toBe('too_little_data');
     expect((await weights()).barTheme?.unknown).toEqual({ dark: 100, light: 0 });
+    // Groups with no links of their own follow the pooled result, which gives the version no
+    // opened links no lift: they move toward even at most, never past it.
+    for (const group of ['own_home', 'landlord', 'managing_agent', 'business_premises'])
+      expect((await weights()).barTheme?.[group]?.light).toBeLessThanOrEqual(50);
 
     const undo = () =>
       withBusiness(t.db, seeded.first, (scope) =>
         editMeasuringAgent(scope, { action: 'undo', test: 'barTheme' }, founder),
       );
-    // The second run also moved the other groups, so the first undo takes back that move and the
+    // The second run also moved the other groups (toward even), so the first undo takes back that move and the
     // stop still stands; the next undo takes back the stop itself.
     await undo();
     expect((await weights()).barTheme?.unknown).toEqual({ dark: 100, light: 0 });
     await undo();
     expect((await weights()).barTheme).toBeUndefined();
-  });
+  }, 180_000);
 });

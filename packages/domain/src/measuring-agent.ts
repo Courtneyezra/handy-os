@@ -117,6 +117,8 @@ export function evenSplit(variants: readonly string[]): Record<string, number> {
   return Object.fromEntries(variants.map((v, i) => [v, share + (i < rest ? 1 : 0)]));
 }
 
+const LIFT_SMOOTHING = 10;
+
 /**
  * The split for one test. `variants` has the baseline first. `counts` is, by group, what each variant
  * opened and booked; `current` the split in force by group (an even one for a group not listed).
@@ -153,8 +155,17 @@ export function planSplit(input: {
 
   const overall = (totalBooked + 1) / (totalOpened + 2);
   const baselineRate = (pooled[baseline]!.booked + 1) / (pooled[baseline]!.opened + 2);
+  // Smoothed toward the baseline's rate, so a variant with no opens has a lift of 1, not a better one.
   const lift = (v: string) =>
-    v === baseline ? 1 : clamp((pooled[v]!.booked + 1) / (pooled[v]!.opened + 2) / baselineRate, 0.5, 2);
+    v === baseline
+      ? 1
+      : clamp(
+          (pooled[v]!.booked + LIFT_SMOOTHING * baselineRate) /
+            (pooled[v]!.opened + LIFT_SMOOTHING) /
+            baselineRate,
+          0.5,
+          2,
+        );
 
   for (const g of allGroups) {
     const evidence = evidenceOf(g);
