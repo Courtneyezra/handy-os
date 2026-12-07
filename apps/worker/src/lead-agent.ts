@@ -289,9 +289,10 @@ async function readQuote(
             : [];
         }),
       ],
-      // The standard figures stay without the guarantee line; the cover carries the page's total with it.
-      totalPence: shown.standard?.totalPence ?? shown.totalPence,
-      depositPence: shown.standard?.depositPence ?? shown.depositPence,
+      // With the guarantee line the page's standard price row is the version's own figures; otherwise
+      // the total and deposit are the page's, step included.
+      totalPence: shown.coverPence ? version.totalPence : shown.totalPence,
+      depositPence: shown.coverPence ? version.depositPence : shown.depositPence,
       ...(shown.coverPence
         ? {
             fixedPriceCover: {

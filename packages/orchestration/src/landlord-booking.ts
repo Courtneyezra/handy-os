@@ -244,7 +244,7 @@ async function prepare(
   if (!version || version.jobId !== job.id) return null;
   const kept = version.lines.filter((line) => line.status !== 'declined');
   const exact = pricedLinesOfQuote(kept);
-  // The card is charged the price the landlord's quote page shows, with the £50 step.
+  // The work's kept lines are charged, with the £50 step taken off their own total.
   const { lines } = await steppedCharge(
     scope,
     version,
