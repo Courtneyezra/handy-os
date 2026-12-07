@@ -253,10 +253,10 @@ describe('the words and rows for a choice', () => {
         { kind: 'nearby', days: ['2026-10-14'] },
       ),
     ).toEqual([
-      { label: '3 jobs, standard price', pence: 19_900 },
+      { label: '3 jobs, standard price', pence: 19_900, listed: true },
       { label: 'Photo report', pence: 1_500 },
       { label: 'Flexible day saving', pence: -1_900, good: true },
-      { label: 'Reseal your bath · welcome gift', pence: 0, good: true, free: true },
+      { label: 'Reseal your bath · welcome gift', pence: 0, good: true, free: true, listed: true },
     ]);
   });
 
@@ -276,7 +276,7 @@ describe('the words and rows for a choice', () => {
         { kind: 'day', day: '2026-10-14', slot: 'am' },
       ),
     ).toEqual([
-      { label: '2 jobs, standard price', pence: 20_400 },
+      { label: '2 jobs, standard price', pence: 20_400, listed: true },
       { label: 'Fast-track booking', pence: 2_000 },
     ]);
   });

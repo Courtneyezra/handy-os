@@ -837,6 +837,75 @@ describe("Pick a Day's route bands", () => {
   });
 });
 
+describe("Pick a Day's route bands and the fast-track fee", () => {
+  it('reports the cheapest day’s fast-track fee and route charge, so the tier’s rows add up to its total', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      choice: { explanation: 'Three small jobs', now: NOW },
+    });
+    const [first, second] = past((await page(fixture.token)).dates);
+    // Every date carries a charge, the second dearer: the tier stands for the first.
+    await offerFlexDays(
+      t.db,
+      business,
+      fixture,
+      {
+        pick_a_day: [
+          { date: first!.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 14 },
+          { date: second!.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 40 },
+        ],
+      },
+      NOW,
+    );
+    // Handy's fast-track fee is a tenth of the work charged, and the route charge is work: a fee
+    // worked out without the day's charge is smaller than the one the cheapest day pays.
+    const fastTrack: typeof recordedQuoteChoices = {
+      ...recordedQuoteChoices,
+      charge: async (scope, version, request) => {
+        const charged = await recordedQuoteChoices.charge(scope, version, request);
+        const top = charged.lines.reduce((a, b) => (b.vatRateBps > a.vatRateBps ? b : a));
+        const grossPence = Math.round(charged.lines.reduce((sum, line) => sum + line.grossPence, 0) / 10);
+        return {
+          ...charged,
+          lines: [
+            ...charged.lines,
+            {
+              category: 'fast_track_fee',
+              kind: 'fee',
+              grossPence,
+              vatRate: top.vatRate,
+              vatRateBps: top.vatRateBps,
+            },
+          ],
+          fastTrackPence: grossPence,
+        } as typeof charged;
+      },
+    };
+    const view = await page(fixture.token);
+    const tiers = await withBusiness(t.db, business, async (scope) => {
+      const version = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+      return tiersOnPage(
+        scope,
+        fastTrack,
+        version,
+        version.lines.map((line) => line.lineKey),
+        past(view.dates),
+        '2026-10-07',
+        paymentTermsOf(30, 3),
+      );
+    });
+    const pick = tiers.find((tier) => tier.tier === 'pick_a_day')!;
+    const jobsPence = view.quote!.lines.reduce((sum, line) => sum + line.pricePence, 0);
+    expect(pick.routeBandPence).toBe(2000);
+    expect(pick.fastTrackPence).toBe(Math.round((jobsPence + 2000) / 10));
+    expect(jobsPence - pick.discountPence + (pick.fastTrackPence ?? 0) + (pick.routeBandPence ?? 0)).toBe(
+      pick.totalPence,
+    );
+  }, 120_000);
+});
+
 describe('Priority', () => {
   it('is offered only while the diary has a day in its reach, and that day is no other tier’s', async () => {
     const fixture = await quoted();
