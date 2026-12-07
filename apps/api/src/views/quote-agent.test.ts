@@ -27,6 +27,7 @@ import {
   QuoteAgentEditRefused,
   editQuoteAgent,
   loadQuoteAgentConfig,
+  loadQuotePageConfig,
   quoteAgentView,
   quotePageVariationFor,
   readQuoteOutcomes,
@@ -270,5 +271,34 @@ describe('a link under a moved split', () => {
     await setSplit(0);
     expect(await shown(opened_)).toBe('live');
     expect(await shown(fresh)).toBe('express');
+
+    // Adverse case: a test switched off shows every link its standard page, opened or not.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const stored = await loadQuotePageConfig(scope);
+      await setQuotingSetting(
+        scope,
+        'quoting.quote_page',
+        { ...stored, experiments: { ...stored.experiments, page: false } },
+        founder,
+        'test: switch the test off',
+      );
+    });
+    expect(await shown(opened_)).toBe('express');
+  });
+
+  // Intent: the queue delivers a job at least once; a second delivery must not move a split twice.
+  it('answers a run already on record for the same Monday as it was, writing nothing', async () => {
+    const at = new Date();
+    const history = () =>
+      withBusiness(
+        t.db,
+        seeded.first,
+        async (scope) => (await readSettingHistory(scope, 'quoting.quote_agent')).length,
+      );
+    const first = await withBusiness(t.db, seeded.first, (scope) => runQuoteAgent(scope, at, '2026-12-14'));
+    const versions = await history();
+    const second = await withBusiness(t.db, seeded.first, (scope) => runQuoteAgent(scope, at, '2026-12-14'));
+    expect(second).toEqual(first);
+    expect(await history()).toBe(versions);
   });
 });

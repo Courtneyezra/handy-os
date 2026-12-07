@@ -52,8 +52,22 @@ export class QuoteAgentEditRefused extends Error {
   }
 }
 
-const sameSplit = (a: QuoteAgentSplit | undefined, b: QuoteAgentSplit | undefined) =>
-  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/**
+ * Whether two splits of a test agree variant by variant. Compared by value, never as text: the
+ * database stores a split's keys shortest first, so one read back has its variants in another order.
+ */
+const sameSplit = (
+  test: QuotePageExperiment,
+  a: QuoteAgentSplit | undefined,
+  b: QuoteAgentSplit | undefined,
+) => (!a || !b ? !a && !b : QUOTE_PAGE_EXPERIMENTS[test].every((v) => a[v] === b[v]));
+
+/** Whether two sets of splits for a test, one per group, agree for every group. */
+const sameWeights = (
+  test: QuotePageExperiment,
+  a: QuoteAgentConfig['weights'][QuotePageExperiment],
+  b: QuoteAgentConfig['weights'][QuotePageExperiment],
+) => QUOTE_AGENT_GROUPS.every((g) => sameSplit(test, a?.[g], b?.[g]));
 
 /** The split in force for a test and group: the agent's when valid, otherwise an even one. */
 const splitInForce = (config: QuoteAgentConfig, test: QuotePageExperiment, group: string) => {
@@ -98,7 +112,7 @@ export function planQuoteAgent(input: {
       current: Object.fromEntries(QUOTE_AGENT_GROUPS.map((g) => [g, splitInForce(config, test, g)])),
       seed: `${now.toISOString().slice(0, 10)}:${test}`,
     });
-    const moves = plan.groups.some((g) => !sameSplit(g.from, g.to));
+    const moves = plan.groups.some((g) => !sameSplit(test, g.from, g.to));
     if (config.mode === 'shift' && plan.enough && moves)
       weights[test] = Object.fromEntries(plan.groups.map((g) => [g.group, g.to]));
     tests.push({
@@ -136,12 +150,19 @@ export function planQuoteAgent(input: {
  * One weekly run. Reads the running tests, writes the agent's record with what it read, and, in
  * `shift` mode, the new splits. A run that reads too little still writes its report.
  */
-export async function runQuoteAgent(scope: BusinessScope, now: Date): Promise<QuoteAgentReport> {
+export async function runQuoteAgent(
+  scope: BusinessScope,
+  now: Date,
+  runOn?: string,
+): Promise<QuoteAgentReport> {
   const config = await loadQuoteAgentConfig(scope);
+  // The queue delivers a job at least once. A second delivery of the same Monday's run would plan
+  // from the split the first already moved, so a run that is already on record is answered as it was.
+  if (runOn && config.report?.runOn === runOn) return config.report;
   const page = await loadQuotePageConfig(scope);
   const to = new Date(now.getTime() - AGENT_MATURE_DAYS * DAY_MS);
   const from = new Date(to.getTime() - AGENT_WINDOW_DAYS * DAY_MS);
-  const { report, weights } = planQuoteAgent({
+  const planned = planQuoteAgent({
     config,
     running: page.experiments,
     outcomes: await readQuoteOutcomes(scope, { from, to }),
@@ -149,6 +170,8 @@ export async function runQuoteAgent(scope: BusinessScope, now: Date): Promise<Qu
     now,
     window: { from, to },
   });
+  const report = runOn ? { ...planned.report, runOn } : planned.report;
+  const { weights } = planned;
   const words = report.tests.length
     ? report.tests.map((t) => `${t.test} ${t.outcome.replace(/_/g, ' ')}`).join(', ')
     : 'no page test is running';
@@ -211,7 +234,7 @@ export async function editQuoteAgent(
     const now = parsed[i];
     const before = parsed[i + 1];
     if (!now?.success || !history[i]!.changedBy.startsWith('agent:')) continue;
-    if (sameSplitOf(now.data.weights[test], before?.success ? before.data.weights[test] : undefined))
+    if (sameWeights(test, now.data.weights[test], before?.success ? before.data.weights[test] : undefined))
       continue;
     const weights = { ...config.weights };
     const earlier = before?.success ? before.data.weights[test] : undefined;
@@ -227,11 +250,6 @@ export async function editQuoteAgent(
   }
   throw new QuoteAgentEditRefused(`the agent has not changed ${test}: nothing to undo`);
 }
-
-const sameSplitOf = (
-  a: QuoteAgentConfig['weights'][QuotePageExperiment],
-  b: QuoteAgentConfig['weights'][QuotePageExperiment],
-) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** The agent's log, newest first: each version of its record, who wrote it and the tests it moved. */
 export async function readQuoteAgentLog(scope: BusinessScope): Promise<QuoteAgentLogEntry[]> {
@@ -251,7 +269,7 @@ export async function readQuoteAgentLog(scope: BusinessScope): Promise<QuoteAgen
       reason: h.reason,
       report: now.data.report,
       changed: QUOTE_PAGE_EXPERIMENT_NAMES.filter(
-        (t) => !sameSplitOf(now.data.weights[t], earlier.weights[t]),
+        (t) => !sameWeights(t, now.data.weights[t], earlier.weights[t]),
       ),
     });
   }

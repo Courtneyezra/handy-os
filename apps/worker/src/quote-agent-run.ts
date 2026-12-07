@@ -1,6 +1,6 @@
 /**
  * The measuring agent's weekly run on the queue. The clock is the queue row: a `quote_agent.weekly`
- * job named for its Monday, which, once run, enqueues the next Monday's. A week where the run fails
+ * job named for its Monday, which puts the next Monday's on the queue before it reads. A week where the run fails
  * is retried by the queue and, past its attempts, the next Monday's run reads the same links.
  */
 import { enqueueJob, withBusiness, type Database } from '@handy-os/db';
@@ -36,10 +36,15 @@ export async function scheduleQuoteAgent(db: Database, business: { businessId: s
   });
 }
 
-/** The handler: run the week, then put the next Monday on the clock. */
-export async function weeklyQuoteAgent(db: Database, business: { businessId: string }, now: Date) {
+/** The handler: put the next Monday on the clock, then run this week's, which a second delivery does not repeat. */
+export async function weeklyQuoteAgent(
+  db: Database,
+  business: { businessId: string },
+  now: Date,
+  runOn: string,
+) {
   // The next Monday goes on the clock first, so a run that fails past its attempts does not stop the weeks after it.
   const { runOn: next } = await scheduleQuoteAgent(db, business, now);
-  const report = await withBusiness(db, business, (scope) => runQuoteAgent(scope, now));
+  const report = await withBusiness(db, business, (scope) => runQuoteAgent(scope, now, runOn));
   return { report, next };
 }

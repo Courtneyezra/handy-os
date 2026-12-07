@@ -150,6 +150,7 @@ describe('the measuring agent on the who-books screen', () => {
         split: { landlord: { express: 30, live: 70 }, unknown: { express: 50, live: 50 } },
       },
       { test: 'barTheme', running: false, locked: false, split: {} },
+      { test: 'giftCard', running: true, locked: false, split: {} },
     ],
     log: [
       {
@@ -234,5 +235,10 @@ describe('the measuring agent on the who-books screen', () => {
     expect(
       within(panel).getByRole('button', { name: /Undo its last change to Express page/ }),
     ).toBeInTheDocument();
+    // The gift test runs but the agent never changed it: it is listed with no undo.
+    expect(
+      within(panel).getByText('Welcome gift card shown against hidden', { selector: 'strong' }),
+    ).toBeInTheDocument();
+    expect(within(panel).getAllByRole('button', { name: /Undo/ })).toHaveLength(1);
   });
 });

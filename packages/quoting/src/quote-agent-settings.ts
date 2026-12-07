@@ -237,8 +237,9 @@ const DEFAULT_CHECKOUT: QuoteCheckoutSettings = {
  * is a price.
  *
  * `experiments` names each test of `QUOTE_PAGE_EXPERIMENTS` that is running: a running test splits
- * quote links evenly over its variants by a stable hash of the link; one that is not shows every
- * link its baseline. `walletVisitDays` offers the visit day as the wallet's delivery options, which
+ * quote links over its variants by a stable hash of the link, evenly until the measuring agent
+ * (`quoting.quote_agent`) sets a split for the link's group, and a link already opened keeps its
+ * variant; one that is not running shows every link its baseline. `walletVisitDays` offers the visit day as the wallet's delivery options, which
  * makes the wallet ask for a delivery address too; it stays off until that has been tried on a phone.
  */
 export const QuotePageConfigSchema = z.strictObject({

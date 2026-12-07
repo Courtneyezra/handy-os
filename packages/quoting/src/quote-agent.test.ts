@@ -11,13 +11,19 @@ const window = { from: new Date('2026-11-06T06:00:00.000Z'), to: new Date('2026-
 const off = { page: false, defaultDay: false, barTheme: false, giftCard: false };
 
 /** `n` links of the landlord group opened under a page variant, `booked` of them paid. */
-function links(page: 'express' | 'live', n: number, booked: number, openedAt = new Date('2026-11-20')) {
+function links(
+  page: 'express' | 'live',
+  n: number,
+  booked: number,
+  group: QuoteOutcome['group'] = 'landlord',
+  openedAt = new Date('2026-11-20'),
+) {
   return Array.from({ length: n }, (_, i): QuoteOutcome => ({
-    jobId: `${page}-${i}`,
+    jobId: `${group}-${page}-${i}`,
     openedAt,
     variation: { page, defaultDay: 'preset', barTheme: 'dark', giftCard: 'shown' },
     paid: i < booked,
-    group: 'landlord',
+    group,
   }));
 }
 
@@ -73,6 +79,28 @@ describe('planQuoteAgent', () => {
       express: { opened: 0, booked: 0 },
       live: { opened: 0, booked: 0 },
     });
+  });
+
+  it('says it left the split as it was when the stored split already matches, whatever order its keys come back in', () => {
+    // A stored split reads back from the database shortest key first: live before express.
+    const stored = { live: 80, express: 20 };
+    const { report } = plan({
+      config: {
+        weights: {
+          page: {
+            own_home: stored,
+            landlord: stored,
+            managing_agent: stored,
+            business_premises: stored,
+            unknown: stored,
+          },
+        },
+      },
+      outcomes: (['own_home', 'landlord', 'managing_agent', 'business_premises', 'unknown'] as const).flatMap(
+        (g) => [...links('express', 100, 10, g), ...links('live', 100, 60, g)],
+      ),
+    });
+    expect(report.tests[0]!.outcome).toBe('unchanged');
   });
 
   it('moves nothing on too few links, and says so', () => {

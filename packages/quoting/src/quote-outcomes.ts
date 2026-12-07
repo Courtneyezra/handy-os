@@ -1,7 +1,8 @@
 /**
  * What happened to the quote links that were opened: which variant of each page test the link was
  * first opened under, whether the job was paid for, and the desk's reading of whose property it is.
- * The founder's who-books screen and the measuring agent both read it, so they count the same links.
+ * The measuring agent reads it. The founder's who-books screen keeps its own reading of first opens
+ * over its own window, so the two do not count the same links.
  *
  * Read only. Ids and closed words; the customer's words are never read.
  */

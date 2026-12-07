@@ -58,6 +58,8 @@ export type QuoteAgentTestReport = z.infer<typeof QuoteAgentTestReport>;
 
 export const QuoteAgentReport = z.strictObject({
   at: z.iso.datetime(),
+  /** The Monday this run was named for, so a second delivery of the same job is known. */
+  runOn: z.iso.date().optional(),
   /** The links read: first opened inside this window, long enough ago to have had time to book. */
   from: z.iso.date(),
   to: z.iso.date(),
@@ -110,7 +112,7 @@ export type QuoteAgentLogEntry = z.infer<typeof QuoteAgentLogEntry>;
 export const QuoteAgentView = z.strictObject({
   mode: z.enum(QUOTE_AGENT_MODES),
   locked: z.array(z.enum(QUOTE_PAGE_EXPERIMENT_NAMES as [QuotePageExperiment, ...QuotePageExperiment[]])),
-  /** Tests that are running, with the split in force for each group (even when the agent set none). */
+  /** Every test, whether it is running, and the split in force for each group (even when the agent set none). */
   tests: z.array(
     z.strictObject({
       test: z.enum(QUOTE_PAGE_EXPERIMENT_NAMES as [QuotePageExperiment, ...QuotePageExperiment[]]),

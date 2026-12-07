@@ -863,8 +863,10 @@ the day already chosen (`dayPreset`) and whether Priority has its own row (`prio
 on, with one extra, the soonest cheaper day and the row, and the founder changes it from the settings
 page. The tests and the visit day are off by default, so every link sees the Express baseline. A
 running test
-splits quote links evenly over its variants by a stable hash of the link (`quotePageVariation`, over
-`assignVariant` in domain), and two tests split the same links independently. `src/quote-page.ts`
+splits quote links over its variants by a stable hash of the link (`quotePageVariation`): evenly
+(`assignVariant` in domain) until the measuring agent (`quote-agent.ts`) sets a split for the link's
+group (`assignWeightedVariant`), and two tests split the same links independently. A link already
+opened keeps the variant it was first shown for a test that is running with a split. `src/quote-page.ts`
 also keeps the page's interactions (`recordQuotePageInteraction`): events of type
 `quote_page.interaction` on the one event record, each kind once for a quote version, with the
 variation the link was shown. An interaction names its quote version and no job, so it is never on

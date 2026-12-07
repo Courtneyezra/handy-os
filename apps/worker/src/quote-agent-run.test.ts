@@ -1,7 +1,29 @@
-// Intent: HAO-611 piece 8 — the measuring agent runs once a week, on Monday morning, and each run puts
-// the next Monday on the queue before it reads, so one failed week does not end the clock.
-import { describe, expect, it } from 'vitest';
-import { nextAgentRun } from './quote-agent-run';
+// Intent: HAO-611 piece 8 — the measuring agent runs once a week, on Monday morning: the worker's start
+// puts the next Monday's run on the queue, and each run puts the following Monday's on before it reads,
+// so one failed week does not end the clock. A job delivered twice runs the week once.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readSettingHistory, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { nextAgentRun, QUOTE_AGENT_DEDUPE, scheduleQuoteAgent, weeklyQuoteAgent } from './quote-agent-run';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+}, 180_000);
+afterAll(() => t.close());
+
+const queued = (businessId: string) =>
+  t.admin<{ dedupe_key: string; run_at: string }>(
+    `select dedupe_key, (run_at at time zone 'UTC')::text as run_at from queue.jobs where business_id = $1 and type = 'quote_agent.weekly' order by run_at`,
+    [businessId],
+  );
 
 describe('nextAgentRun', () => {
   it('is the next Monday at six in the morning UTC', () => {
@@ -12,5 +34,38 @@ describe('nextAgentRun', () => {
     });
     expect(nextAgentRun(new Date('2026-12-07T06:00:00Z')).runOn).toBe('2026-12-14');
     expect(nextAgentRun(new Date('2026-12-10T12:00:00Z')).runOn).toBe('2026-12-14');
+  });
+});
+
+describe('the weekly clock', () => {
+  it('puts one run on the queue for the next Monday however many workers start', async () => {
+    const now = new Date('2026-12-02T09:00:00Z');
+    expect(await scheduleQuoteAgent(t.db, seeded.first, now)).toEqual({
+      runOn: '2026-12-07',
+      enqueued: true,
+    });
+    expect((await scheduleQuoteAgent(t.db, seeded.first, now)).enqueued).toBe(false);
+    const rows = await queued(seeded.first.businessId);
+    expect(rows.map((r) => r.dedupe_key)).toEqual([QUOTE_AGENT_DEDUPE('2026-12-07')]);
+    expect(rows[0]!.run_at.startsWith('2026-12-07 06:00')).toBe(true);
+  });
+
+  it('puts the following Monday on the queue and reports the run once, however often the job is delivered', async () => {
+    const at = new Date('2026-12-07T06:00:05Z');
+    const first = await weeklyQuoteAgent(t.db, seeded.first, at, '2026-12-07');
+    expect(first.next).toBe('2026-12-14');
+    expect((await queued(seeded.first.businessId)).map((r) => r.dedupe_key)).toContain(
+      QUOTE_AGENT_DEDUPE('2026-12-14'),
+    );
+    const versions = () =>
+      withBusiness(
+        t.db,
+        seeded.first,
+        async (scope) => (await readSettingHistory(scope, 'quoting.quote_agent')).length,
+      );
+    expect(await versions()).toBe(1);
+    const again = await weeklyQuoteAgent(t.db, seeded.first, new Date('2026-12-07T06:30:00Z'), '2026-12-07');
+    expect(again.report).toEqual(first.report);
+    expect(await versions()).toBe(1);
   });
 });

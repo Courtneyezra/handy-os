@@ -4,6 +4,7 @@
  * agent moves how many links each approved page variant is shown to, and nothing else.
  */
 import {
+  QUOTE_PAGE_EXPERIMENTS,
   QUOTE_PAGE_TEST_WORDS,
   type QuoteAgentEdit,
   type QuoteAgentLogEntry,
@@ -42,10 +43,9 @@ const VARIANT_WORDS: Record<string, string> = {
   hidden: 'Gift card hidden',
 };
 const variantWord = (v: string) => VARIANT_WORDS[v] ?? v;
-const splitWords = (split: Record<string, number>) =>
-  Object.entries(split)
-    .map(([v, n]) => `${variantWord(v)} ${n}%`)
-    .join(', ');
+/** A split in the test's own variant order: the database hands its keys back shortest first. */
+const splitWords = (test: QuotePageExperiment, split: Record<string, number>) =>
+  QUOTE_PAGE_EXPERIMENTS[test].map((v) => `${variantWord(v)} ${split[v] ?? 0}%`).join(', ');
 
 function Latest({ entry }: { entry: QuoteAgentLogEntry | undefined }) {
   const report = entry?.report;
@@ -64,13 +64,16 @@ function Latest({ entry }: { entry: QuoteAgentLogEntry | undefined }) {
             <li key={t.test}>
               <strong>{QUOTE_PAGE_TEST_WORDS[t.test]}</strong>: {OUTCOME_WORDS[t.outcome]}.
               {t.groups
-                .filter((g) => JSON.stringify(g.from) !== JSON.stringify(g.to))
+                .filter((g) => QUOTE_PAGE_EXPERIMENTS[t.test].some((v) => g.from[v] !== g.to[v]))
                 .map((g) => (
                   <div key={g.group} className="hs-tiny">
-                    {GROUP_WORDS[g.group]}: {splitWords(g.from)} to {splitWords(g.to)}
+                    {GROUP_WORDS[g.group]}: {splitWords(t.test, g.from)} to {splitWords(t.test, g.to)}
                     {g.stopped.length ? `; stopped ${g.stopped.map(variantWord).join(', ')}` : ''}. Read:{' '}
-                    {Object.entries(g.evidence)
-                      .map(([v, c]) => `${variantWord(v)} ${c.booked} of ${c.opened}`)
+                    {QUOTE_PAGE_EXPERIMENTS[t.test]
+                      .map(
+                        (v) =>
+                          `${variantWord(v)} ${g.evidence[v]?.booked ?? 0} of ${g.evidence[v]?.opened ?? 0}`,
+                      )
                       .join(', ')}
                     .
                   </div>
@@ -130,7 +133,7 @@ export function QuoteAgentPanel() {
             <ul className="hs-tiny">
               {Object.entries(t.split).map(([group, split]) => (
                 <li key={group}>
-                  {GROUP_WORDS[group]}: {splitWords(split)}
+                  {GROUP_WORDS[group]}: {splitWords(t.test, split)}
                 </li>
               ))}
             </ul>

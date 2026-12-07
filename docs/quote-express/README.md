@@ -139,7 +139,7 @@ What bounds it, each held by a test:
   lands nothing in the agent reaches a price;
 - the standard variant keeps at least 20% of links, a variant not stopped at least 10%, and one run
   moves a variant by at most 20 points, unless it stops one;
-- a variant opened at least 50 times that books below the standard with 95% confidence is stopped (0%);
+- a variant opened at least 50 times that books below the standard with 95% confidence is stopped (0%), and a stop holds until the founder undoes it;
 - below 100 opened links in all it moves nothing and says so;
 - a link keeps the variant it was first opened under, so a split moves only links not yet opened.
 

@@ -77,6 +77,7 @@ async function linkRecord(scope: BusinessScope, token: string) {
     .where(
       and(
         eq(events.businessId, scope.businessId),
+        eq(events.subjectTable, 'quote_versions'),
         eq(events.type, 'quote_page.interaction'),
         sql`${events.payload} ->> 'name' = 'quote_opened'`,
         eq(quoteVersions.quoteId, link.quoteId),
@@ -102,9 +103,19 @@ export async function quotePageVariationFor(scope: BusinessScope, linkToken: str
   // With no split set, nothing moved and no record is read: the page answers as it always has.
   if (!shifted) return { config, variation: quotePageVariation(config, linkToken) };
   const { frozen, group } = await linkRecord(scope, linkToken);
+  const answered = quotePageVariation(config, linkToken, { weights: agent.weights, group });
+  // A link keeps what it was first shown for a test that is running with a split. Any other test
+  // answers as it always has: a test switched off shows every link its baseline.
+  const kept = <K extends QuotePageExperiment>(test: K) =>
+    frozen && config.experiments[test] && agent.weights[test] ? frozen[test] : answered[test];
   return {
     config,
-    variation: frozen ?? quotePageVariation(config, linkToken, { weights: agent.weights, group }),
+    variation: {
+      page: kept('page'),
+      defaultDay: kept('defaultDay'),
+      barTheme: kept('barTheme'),
+      giftCard: kept('giftCard'),
+    } as QuotePageVariation,
   };
 }
 

@@ -64,6 +64,17 @@ describe('planSplit', () => {
     expect(group.to).toEqual({ express: 100, live: 0 });
   });
 
+  it('keeps a stopped version at zero the next week, when its links have aged out and it has no evidence', () => {
+    const plan = planSplit({
+      variants: VARIANTS,
+      counts: { landlord: counts({ opened: 200, booked: 40 }, { opened: 0, booked: 0 }) },
+      current: { landlord: { express: 100, live: 0 } },
+      seed: 'w2:page',
+    });
+    expect(first(plan, 'landlord').stopped).toEqual(['live']);
+    expect(first(plan, 'landlord').to).toEqual({ express: 100, live: 0 });
+  });
+
   it('does not stop a version that is only slightly lower, and keeps both at their floors', () => {
     const plan = planSplit({
       variants: VARIANTS,

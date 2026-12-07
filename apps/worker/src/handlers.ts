@@ -683,7 +683,8 @@ export function queueHandlers({
     },
     'materials.import': (work, now) =>
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
-    'quote_agent.weekly': (work, now) => weeklyQuoteAgent(db, { businessId: work.businessId }, now),
+    'quote_agent.weekly': (work, now) =>
+      weeklyQuoteAgent(db, { businessId: work.businessId }, now, work.payload.runOn),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
     // A quoted job's post is made as its price page goes out: one with nothing to book there is Ben's.

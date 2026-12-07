@@ -22,7 +22,7 @@ export const AGENT_MAX_STEP_POINTS = 20;
 export const AGENT_MIN_POOLED_OPENED = 100;
 /** A variant is stopped only when it has been opened this often, as has the baseline. */
 export const AGENT_STOP_MIN_OPENED = 50;
-/** ...and the chance its true share is below the baseline's is at least this. */
+/** ...and the chance its true share is below the baseline's is at least this. A stop then holds until the founder undoes it. */
 export const AGENT_STOP_CONFIDENCE = 0.95;
 
 const PRIOR_OPENS = 20;
@@ -139,8 +139,7 @@ export function planSplit(input: {
   const totalOpened = variants.reduce((s, v) => s + pooled[v]!.opened, 0);
   const totalBooked = variants.reduce((s, v) => s + pooled[v]!.booked, 0);
   const groupsPlan: AgentGroupPlan[] = [];
-  const names = Object.keys(input.current).length ? Object.keys(input.current) : Object.keys(counts);
-  const allGroups = [...new Set([...names, ...Object.keys(counts)])].sort();
+  const allGroups = [...new Set([...Object.keys(input.current), ...Object.keys(counts)])].sort();
 
   const base = (g: string) => input.current[g] ?? evenSplit(variants);
   const evidenceOf = (g: string) =>
@@ -180,12 +179,15 @@ export function planSplit(input: {
       wins[variants[best]!]! += 1;
     }
 
+    // A stopped variant gets no new links, so its evidence ages out of the window. It stays stopped
+    // until the founder undoes the stop, which puts a split back where it was.
     const stopped = variants.filter(
       (v) =>
         v !== baseline &&
-        evidence[v]!.opened >= AGENT_STOP_MIN_OPENED &&
-        evidence[baseline]!.opened >= AGENT_STOP_MIN_OPENED &&
-        below[v]! / DRAWS >= AGENT_STOP_CONFIDENCE,
+        (base(g)[v] === 0 ||
+          (evidence[v]!.opened >= AGENT_STOP_MIN_OPENED &&
+            evidence[baseline]!.opened >= AGENT_STOP_MIN_OPENED &&
+            below[v]! / DRAWS >= AGENT_STOP_CONFIDENCE)),
     );
     const live = variants.filter((v) => !stopped.includes(v));
     const floor = (v: string) => (v === baseline ? AGENT_MIN_BASELINE_PERCENT : AGENT_MIN_EXPLORE_PERCENT);
