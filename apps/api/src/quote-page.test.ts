@@ -1444,13 +1444,15 @@ describe('book and pay in one step', () => {
     // Pressing pay opened the quote, if nothing else had.
     expect((await page(token)).priceLockedUntil).toBe(hoursOn(48).toISOString());
 
-    // The page shows the payment in progress, and nothing else to choose.
+    // The page shows the payment in progress, and nothing else to choose: what it is for is the
+    // quote at its own price, since it offers no tiers.
     const waiting = await page(token);
     expect(waiting.checkout).toEqual({
       ...started,
       day: WED,
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      price: { tier: null, label: null, discountPence: 0 },
     });
     expect(waiting.dates).toEqual([]);
     // Once the window has passed, the page offers the dates again, at the price still held.

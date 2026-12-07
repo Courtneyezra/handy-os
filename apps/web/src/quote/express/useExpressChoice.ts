@@ -23,6 +23,7 @@ import {
   calendarDays,
   checkoutRequestFor,
   defaultChoice,
+  payingChoice,
   priceRows,
   priceTierOf,
   tierNamed,
@@ -325,10 +326,24 @@ export function useExpressChoice({
       setPaymentOption('deposit_then_balance');
   }, [chosenPaymentOption, fullPrice, pricing, failed, exact, priced, view.checkout]);
 
-  const discountPence = exact ? (priceTier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
-  const premiumPence = exact ? (priceTier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
+  // A payment in progress offers no tiers: what it is for is the API's reading of what it charged.
+  const paying = view.checkout?.price ?? null;
+  const discountPence = paying
+    ? paying.discountPence
+    : exact
+      ? (priceTier?.discountPence ?? 0)
+      : (priced?.discountPence ?? 0);
+  const premiumPence = paying
+    ? (paying.premiumPence ?? 0)
+    : exact
+      ? (priceTier?.premiumPence ?? 0)
+      : (priced?.premiumPence ?? 0);
   // Where every date of Pick a Day carries a route charge, the tier's own price is its cheapest date's.
-  const routeBandPence = exact ? (priceTier?.routeBandPence ?? 0) : (priced?.routeBandPence ?? 0);
+  const routeBandPence = paying
+    ? (paying.routeBandPence ?? 0)
+    : exact
+      ? (priceTier?.routeBandPence ?? 0)
+      : (priced?.routeBandPence ?? 0);
   // The fast-track booking's own line on Handy's instant price, as the API priced it.
   const fastTrackPence = exact
     ? ((priceTier ? priceTier.fastTrackPence : quote.fastTrackPence) ?? 0)
@@ -361,10 +376,10 @@ export function useExpressChoice({
     routeBandPence,
     fastTrackPence,
     fixedPriceCoverPence,
-    tierLabel: priceTier?.label ?? null,
+    tierLabel: paying ? paying.label : (priceTier?.label ?? null),
     giftLabel: activeGift && giftOption ? giftOption.label : null,
   };
-  const rows = priceRows(parts, choice);
+  const rows = priceRows(parts, paying && view.checkout ? payingChoice(paying.tier, view.checkout) : choice);
   const extras: ChoiceExtras = { paymentOption, declined, gift: activeGift, options };
 
   const blocker: ExpressChoice['blocker'] =

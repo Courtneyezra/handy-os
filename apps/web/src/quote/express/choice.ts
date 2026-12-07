@@ -365,6 +365,23 @@ export const FIXED_PRICE_COVER_ROW = 'Fixed-price guarantee';
 /** The rows the job list does not hold: the receipt shows them between the jobs and its total. */
 export const receiptRows = (rows: readonly PriceRow[]): PriceRow[] => rows.filter((row) => !row.listed);
 
+/**
+ * The visit a payment in progress is for, as its rows are worded: its tier on the day held. The page
+ * offers no choice while it is paid for, so this is never chosen, only read back.
+ */
+export function payingChoice(tier: FlexTier | null, held: { day: string; slot: DiarySlot }): VisitChoice {
+  switch (tier) {
+    case 'relax':
+      return { kind: 'relax' };
+    case 'flex':
+      return { kind: 'nearby', days: [held.day] };
+    case 'priority':
+      return { kind: 'priority', day: held.day, slot: held.slot };
+    default:
+      return { kind: 'day', day: held.day, slot: held.slot };
+  }
+}
+
 /** The rows the price is read back in, on the review sheet and in the wallet. Every amount is the API's. */
 export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
   const rows: PriceRow[] = [
