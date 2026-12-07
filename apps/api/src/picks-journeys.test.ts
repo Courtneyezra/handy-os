@@ -2311,8 +2311,9 @@ describe('a paid instant job keeps its day', () => {
       const before = await picksPage(job);
       const offer = before.instant!.flexible!;
       expect(offer.through).toBe(DONE_BY);
-      // From the day after tomorrow, the soonest she can be told of in time.
-      expect(offer.days).toEqual(everyDay('2026-11-25', DONE_BY));
+      // The soonest she can be told of in time is the day after tomorrow, but Priority covers 25 Nov
+      // (inside 48 hours), so the days she may cross out begin after it.
+      expect(offer.days).toEqual(everyDay('2026-11-26', DONE_BY));
       expect(offer.totalPence).toBeLessThan(before.instant!.totalPence);
 
       await job.pay(await job.book(FLEXIBLE));

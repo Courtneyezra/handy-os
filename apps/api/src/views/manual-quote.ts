@@ -9,6 +9,7 @@ import {
   loadManualStanding,
   manualQuoteJobsOf,
   manualQuoteOpen,
+  sentAndUnopenedIn,
 } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { areaOf } from './jobs';
@@ -62,6 +63,7 @@ export async function manualQuoteStart(
     },
     tenant: tenant?.name ?? null,
     quote: !version ? 'none' : (await lastSentQuote(scope, standing!.quoteId)) ? 'sent' : 'draft',
+    unopened: open && (await sentAndUnopenedIn(scope, jobId)),
     versionId: version?.id ?? null,
     jobs: version ? manualQuoteJobsOf(version) : [],
     emergency: (version?.pricing as { emergencyRate?: unknown } | null | undefined)?.emergencyRate != null,

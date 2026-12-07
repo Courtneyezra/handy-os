@@ -1059,7 +1059,10 @@ export function createApp(options: AppOptions): Hono<Env> {
       if (!isUuid(jobId)) return refuse(404, 'not_found');
       const parsed = route.body.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return refuse(400, 'invalid');
-      const { previewKey, ...request } = { previewKey: '', ...parsed.data };
+      const { previewKey, save, ...request } = { previewKey: '', ...parsed.data } as typeof parsed.data & {
+        previewKey: string;
+        save?: boolean;
+      };
       const now = auth.now?.() ?? new Date();
       try {
         await requireReceiptObjects(auth.db, principal, jobId, { lines: request.jobs }, photos);
@@ -1076,6 +1079,7 @@ export function createApp(options: AppOptions): Hono<Env> {
         const result = await sendManualQuote(auth.db, principal, {
           ...input,
           previewKey,
+          ...(save ? { save } : {}),
           publicSiteOrigin: delivery?.publicSiteOrigin,
           ...(delivery
             ? {

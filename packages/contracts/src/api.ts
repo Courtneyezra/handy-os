@@ -3431,6 +3431,11 @@ export const ManualQuoteRequest = z.strictObject({
 export type ManualQuoteRequest = z.infer<typeof ManualQuoteRequest>;
 export const ManualQuoteSendRequest = ManualQuoteRequest.extend({
   previewKey: z.string().regex(/^[a-f0-9]{64}$/),
+  /**
+   * Keep the change on the quote the customer was already sent, without messaging them again. Only
+   * while they have not opened it: the same link then shows the new price.
+   */
+  save: z.boolean().optional(),
 });
 /** The published emergency attendance rate: labour by the hour, and the least an emergency is charged. */
 export const EmergencyRate = z.object({
@@ -3515,6 +3520,8 @@ export type ManualQuotePreview = z.infer<typeof ManualQuotePreview>;
 export const ManualQuoteSent = z.object({
   versionId: id,
   created: z.boolean(),
+  /** The change was kept under the link the customer already holds, and no message went. */
+  saved: z.boolean().optional(),
   /** Why it waits instead of going; null once its message is queued. */
   held: z.enum(MANUAL_QUOTE_HOLDS).nullable(),
   /**
@@ -3538,6 +3545,8 @@ export const ManualQuoteStartView = z.object({
   tenant: z.string().nullable(),
   /** The quote the job holds: none, one not yet sent, or one the customer has been sent. */
   quote: z.enum(['none', 'draft', 'sent']),
+  /** Sent and not yet opened by the customer: a change can be saved under the link they already hold. */
+  unopened: z.boolean(),
   versionId: id.nullable(),
   /** The standing quote's jobs, there to change; empty where the job has no quote. */
   jobs: z.array(ManualQuoteJob),

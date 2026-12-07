@@ -58,7 +58,7 @@ const QUOTE_DATES_AHEAD = 28;
 /**
  * Where a tier's suggested days may fall: its reach from tomorrow, less the days the quote page keeps
  * for Priority (`priorityReachEnds`, the page's own rule), so every day stored is one the page shows.
- * Priority and Relax (`business_picks`) keep their whole reach. Null when nothing of the tier's reach
+ * Priority keeps its whole reach. Null when nothing of the tier's reach
  * is left.
  */
 export async function suggestionReach(
@@ -69,7 +69,7 @@ export async function suggestionReach(
   now: Date,
 ): Promise<{ startOffsetDays: number; windowDays: number } | null> {
   const whole = { startOffsetDays: 1, windowDays: rule.horizonDays };
-  if (rule.premium || rule.chooser === 'business_picks') return whole;
+  if (rule.premium) return whole;
   const firstDay = addDays(ukDay(now), 1);
   const diary = await capacityOverDays(
     scope,
