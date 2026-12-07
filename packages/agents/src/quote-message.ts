@@ -152,7 +152,7 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
   if (RE_QUOTE_COMING.test(prose))
     problems.push('the quote is this message: never say it is coming, on its way or will follow');
   if (facts.spoke && !body.includes(QUOTE_SPOKE_LINE))
-    problems.push(`after the greeting, say exactly: "${QUOTE_SPOKE_LINE}"`);
+    problems.push(`say, on its own line, exactly: "${QUOTE_SPOKE_LINE}"`);
   if (facts.callLine) {
     if (!body.includes(facts.callLine)) problems.push(`end with the call line exactly: "${facts.callLine}"`);
   } else if (RE_CALL.test(prose)) problems.push('do not mention a call, a ring or the phone');
