@@ -231,6 +231,6 @@ export async function stopcockSentenceFor(
 ): Promise<string | null> {
   const tenancies = await liveTenanciesOf(scope, input.partyId);
   const homes: TenantHome[] = [];
-  for (const tenancy of tenancies) homes.push(await homeOf(scope, tenancy, null));
+  for (const tenancy of tenancies) homes.push(await homeOf(scope, tenancy, input.partyId, null));
   return stopcockSentence(homes, input.channel);
 }
