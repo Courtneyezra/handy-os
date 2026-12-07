@@ -65,11 +65,22 @@ export const QuoteSheetSettings = z.object({
 });
 export type QuoteSheetSettings = z.infer<typeof QuoteSheetSettings>;
 
+/**
+ * How the price card offers the visit: the three ways to book (Let us pick, Pick a day, Priority) with
+ * extras and the steps after booking, or one Book on the day already chosen, as the page was before.
+ */
+export const QUOTE_WAYS_TO_BOOK = ['three_ways', 'one_book'] as const;
+export type QuoteWaysToBook = (typeof QUOTE_WAYS_TO_BOOK)[number];
+/** The way a customer on the three-ways price card booked or tapped Book on. */
+export const QUOTE_BOOKED_WAYS = ['relax', 'day', 'priority'] as const;
+
 /** The business's checkout on the quote page: the ready-to-pay sheet and how it is set out. */
 export const QuoteCheckoutSettings = z.strictObject({
   /** Off: the grown bar and Review and pay, in place of the one sheet. */
   readyToPay: z.boolean(),
   ...QuoteSheetSettings.shape,
+  /** Defaulted so a setting saved before the ways existed reads as the new layout. */
+  ways: z.enum(QUOTE_WAYS_TO_BOOK).default('three_ways'),
 });
 export type QuoteCheckoutSettings = z.infer<typeof QuoteCheckoutSettings>;
 
@@ -271,7 +282,12 @@ export const QuotePageInteraction = z.discriminatedUnion('name', [
     option: z.enum(QUOTE_PAY_MODES),
   }),
   z.strictObject({ versionId: z.uuid().optional(), name: z.literal('nudge_shown') }),
-  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('book_tapped') }),
+  // `way` is the way chosen on the three-ways price card; absent on the one-Book page.
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('book_tapped'),
+    way: z.enum(QUOTE_BOOKED_WAYS).optional(),
+  }),
   z.strictObject({
     versionId: z.uuid().optional(),
     name: z.literal('wallet_shown'),
@@ -357,6 +373,7 @@ export const QuotePageInteractionPayload = z.strictObject({
   source: z.enum(QUOTE_DAY_CHANGE_SOURCES).optional(),
   addon: z.enum(SERVICE_OPTIONS).optional(),
   payOption: z.enum(QUOTE_PAY_MODES).optional(),
+  way: z.enum(QUOTE_BOOKED_WAYS).optional(),
   wallet: z.enum(QUOTE_WALLET_KINDS).optional(),
   via: z.enum(QUOTE_REVIEW_EXITS).optional(),
   method: z.enum(QUOTE_PAY_METHODS).optional(),
@@ -391,6 +408,8 @@ export function quotePageInteractionDetail(interaction: QuotePageInteraction): Q
       return { addon: interaction.id };
     case 'pay_option':
       return { payOption: interaction.option };
+    case 'book_tapped':
+      return interaction.way ? { way: interaction.way } : {};
     case 'wallet_shown':
       return { wallet: interaction.wallet };
     case 'book_blocked':
@@ -425,6 +444,7 @@ export function quotePageInteractionKey(
     detail.source,
     detail.addon,
     detail.payOption,
+    detail.way,
     detail.wallet,
     detail.via,
     detail.method,

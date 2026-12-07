@@ -62,6 +62,8 @@ export interface ExpressBarProps {
    * (`href`, its WhatsApp), or says so where it has none.
    */
   noDays?: { href: string | null } | null;
+  /** The way chosen on the three-ways price card, which Book names. Absent on the one-Book page. */
+  wayName?: string | null;
 }
 
 export function ExpressBar(props: ExpressBarProps) {
@@ -111,7 +113,9 @@ export function ExpressBar(props: ExpressBarProps) {
             state.choice.kind === 'today')
         ? 'Tick to confirm'
         : `Book · ${today}`
-    : 'Book';
+    : props.wayName
+      ? `Book ${props.wayName}`
+      : 'Book';
   return (
     <div className="ex-bar-layer">
       {open && <button type="button" className="ex-scrim" aria-label="Close" onClick={props.onClose} />}

@@ -3,20 +3,23 @@
  * calendar does, what the API is asked to book, and the words and rows that describe it.
  *
  * Nothing here works out a price. Every amount is one the API answered (`QuotePageView`,
- * `QuoteChoicePrice`); this module only says which of them belongs to the choice.
+ * `QuoteChoicePrice`); this module only says which of them belongs to the choice. The one sum is
+ * the "Save £x" on Let us pick, the difference of two prices the API answered.
  */
-import type {
-  DiarySlot,
-  FlexTier,
-  PaymentOption,
-  QuoteBookInstantRequest,
-  QuoteCheckoutRequest,
-  QuoteDayPreset,
-  QuotePageView,
-  ServiceOption,
+import {
+  DATE_CHANGE_FREE_HOURS,
+  FLEXIBLE_DAY_NOTICE_HOURS,
+  type DiarySlot,
+  type FlexTier,
+  type PaymentOption,
+  type QuoteBookInstantRequest,
+  type QuoteCheckoutRequest,
+  type QuoteDayPreset,
+  type QuotePageView,
+  type ServiceOption,
 } from '@handy-os/contracts';
 import { priceStepDropPence } from '@handy-os/domain';
-import { SLOT_LABELS } from '../format';
+import { pounds, SLOT_LABELS } from '../format';
 
 export type Quote = NonNullable<QuotePageView['quote']>;
 export type Tier = Quote['dateTiers'][number];
@@ -428,4 +431,150 @@ export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
   if (parts.giftLabel)
     rows.push({ label: `${parts.giftLabel} · welcome gift`, pence: 0, good: true, free: true, listed: true });
   return rows;
+}
+
+/**
+ * The three ways to book, on the price card: the way a choice belongs to. Nothing chosen is Pick a
+ * day, the way the page arrives on.
+ */
+export type WayId = 'relax' | 'day' | 'priority';
+
+export const WAY_NAMES: Record<WayId, string> = {
+  relax: 'Let us pick',
+  day: 'Pick a day',
+  priority: 'Priority',
+};
+
+export function wayOfChoice(choice: VisitChoice): WayId {
+  switch (choice.kind) {
+    case 'relax':
+      return 'relax';
+    case 'priority':
+    case 'priority_48h':
+    case 'today':
+      return 'priority';
+    default:
+      return 'day';
+  }
+}
+
+export interface Way {
+  id: WayId;
+  /** The choice a tap on the way makes. */
+  choice: VisitChoice;
+  /** The way's price: the chosen visit's own when it is the way chosen, else the API's for the way. Null while priced. */
+  pricePence: number | null;
+  /** What Let us pick takes off the Pick a day price. */
+  savePence: number;
+}
+
+/** Handy's own Priority and Let us pick, where the instant price is the page's. */
+export interface WayOffers {
+  priorityPence: number | null;
+  flexible: { totalPence: number } | null;
+}
+
+/**
+ * The ways the quote can be booked, in the order Let us pick, Pick a day, Priority, each priced by
+ * the API. A way the quote cannot book is left out, and fewer than two leaves no choice to show.
+ * `dateTiers` is the quote's own tiers, which say what is on offer; `tiers` are as priced now, empty
+ * while the API is pricing, so a way's price shows as unknown then and its place stays.
+ */
+export function waysToBook(input: {
+  choice: VisitChoice;
+  standard: VisitChoice;
+  dateTiers: readonly Tier[];
+  tiers: readonly Tier[];
+  duePence: number | null;
+  offers: WayOffers | null;
+}): Way[] {
+  const { choice, standard, dateTiers, tiers, duePence, offers } = input;
+  const chosen = wayOfChoice(choice);
+  const relaxOn = offers ? Boolean(offers.flexible) : Boolean(tierNamed(dateTiers, 'relax'));
+  const priorityDay = offers ? null : tierNamed(dateTiers, 'priority')?.days[0];
+  const priorityOn = offers ? offers.priorityPence !== null : Boolean(priorityDay);
+  const dayOn = dateTiers.some((tier) => tier.tier === 'pick_a_day' || tier.tier === 'flex');
+  const pickPence = tierNamed(tiers, 'pick_a_day')?.totalPence ?? null;
+  const priceOf = (id: WayId, own: number | null) => (chosen === id ? duePence : own);
+  const relaxPence = offers
+    ? (offers.flexible?.totalPence ?? null)
+    : (tierNamed(tiers, 'relax')?.totalPence ?? null);
+  const relaxPrice = priceOf('relax', relaxPence);
+  // Saved against the Pick a day price the card shows, so the two figures on it agree.
+  const dayPrice = priceOf('day', pickPence);
+  const ways: Way[] = [];
+  if (relaxOn)
+    ways.push({
+      id: 'relax',
+      choice: { kind: 'relax' },
+      pricePence: relaxPrice,
+      savePence: relaxPence !== null && dayPrice !== null ? Math.max(0, dayPrice - relaxPence) : 0,
+    });
+  if (dayOn) ways.push({ id: 'day', choice: standard, pricePence: dayPrice, savePence: 0 });
+  if (priorityOn)
+    ways.push({
+      id: 'priority',
+      choice: offers
+        ? { kind: 'priority_48h' }
+        : { kind: 'priority', day: priorityDay!.day, slot: priorityDay!.slots[0]! },
+      pricePence: priceOf(
+        'priority',
+        offers ? offers.priorityPence : (tierNamed(tiers, 'priority')?.totalPence ?? null),
+      ),
+      savePence: 0,
+    });
+  return ways.length < 2 ? [] : ways;
+}
+
+/** The few words under a way's name. */
+export function wayNote(id: WayId, relax: { through: string } | { windowDays: number } | null): string {
+  if (id === 'day') return 'You choose the date';
+  if (id === 'priority') return 'Within 48 hours';
+  if (relax && 'through' in relax) return `We pick a day up to ${longDay(relax.through)}`;
+  return relax && 'windowDays' in relax ? `We pick a day within ${relax.windowDays} days` : 'We pick the day';
+}
+
+/**
+ * What happens once the customer books, for the choice made: the deposit or the full payment, what
+ * becomes of the day, and the free move. Today is booked the same day, so it has no move to offer.
+ */
+export function stepsAfterBooking(input: {
+  choice: VisitChoice;
+  who: string | null;
+  todayPence: number | null;
+  paymentOption: PaymentOption;
+}): string[] {
+  const { choice, paymentOption, todayPence } = input;
+  const who = input.who ?? 'Your handyman';
+  const pay =
+    todayPence === null
+      ? 'Pay to secure your visit'
+      : paymentOption === 'pay_in_full'
+        ? `Pay ${pounds(todayPence)} in full today to secure your visit`
+        : `Pay ${pounds(todayPence)} today to secure your visit`;
+  const day = ((): string => {
+    switch (choice.kind) {
+      case 'day':
+        return `${who} is booked for ${longDay(choice.day)}`;
+      case 'nearby':
+        return choice.days.length === 1
+          ? `${who} confirms the time on ${longDay(choice.days[0]!)}`
+          : `${who} confirms one of the days you chose`;
+      case 'priority':
+        return `${who} is booked for ${longDay(choice.day)}`;
+      case 'priority_48h':
+        return `${who} is booked within 48 hours`;
+      case 'today':
+        return `${who} is booked for today`;
+      case 'relax':
+        return `We tell you the day at least ${FLEXIBLE_DAY_NOTICE_HOURS} hours before`;
+      default:
+        return 'Choose a day and your handyman is booked for it';
+    }
+  })();
+  return [
+    pay,
+    day,
+    ...(choice.kind === 'today' ? [] : [`Move it free up to ${DATE_CHANGE_FREE_HOURS} hours before`]),
+  ];
 }

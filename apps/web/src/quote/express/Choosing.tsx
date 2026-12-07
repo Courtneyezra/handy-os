@@ -340,7 +340,6 @@ function AnyDayUpTo({
   onChoose: (choice: VisitChoice) => void;
 }) {
   const on = choice.kind === 'relax';
-  const out = choice.kind === 'relax' ? (choice.notDays ?? []).filter((day) => offer.days.includes(day)) : [];
   return (
     <>
       <button
@@ -360,6 +359,25 @@ function AnyDayUpTo({
         </span>
         <span className="ex-row-price">{pounds(offer.totalPence)}</span>
       </button>
+      <FlexibleDetail offer={offer} choice={choice} onChoose={onChoose} />
+    </>
+  );
+}
+
+/** What Let us pick on Handy's price tells the customer, and the days she may cross out once it is chosen. */
+export function FlexibleDetail({
+  offer,
+  choice,
+  onChoose,
+}: {
+  offer: NonNullable<NonNullable<QuotePicksView['instant']>['flexible']>;
+  choice: VisitChoice;
+  onChoose: (choice: VisitChoice) => void;
+}) {
+  const on = choice.kind === 'relax';
+  const out = choice.kind === 'relax' ? (choice.notDays ?? []).filter((day) => offer.days.includes(day)) : [];
+  return (
+    <>
       <p className="ex-flex-note">
         Done by {longDay(offer.through)}. We tell you the day at least {FLEXIBLE_DAY_NOTICE_HOURS} hours
         before.

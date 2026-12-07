@@ -14,7 +14,10 @@ import {
   priceTierOf,
   tapDay,
   tierNamed,
+  stepsAfterBooking,
   validChoice,
+  waysToBook,
+  wayOfChoice,
   type Tier,
   type VisitChoice,
 } from './choice';
@@ -305,5 +308,81 @@ describe('the words and rows for a choice', () => {
       { label: '2 jobs, standard price', pence: 20_400, listed: true },
       { label: 'Fast-track booking', pence: 2_000 },
     ]);
+  });
+});
+
+describe('the three ways to book', () => {
+  const standard = defaultChoice(TIERS, DATES);
+  const input = (over: Partial<Parameters<typeof waysToBook>[0]> = {}) => ({
+    choice: standard,
+    standard,
+    dateTiers: TIERS,
+    tiers: TIERS,
+    duePence: 18_000,
+    offers: null,
+    ...over,
+  });
+
+  it('lists Let us pick, Pick a day and Priority at the tiers’ prices, the chosen one at the visit’s own price', () => {
+    expect(waysToBook(input()).map((w) => [w.id, w.pricePence, w.savePence])).toEqual([
+      ['relax', 17_100, 900],
+      ['day', 18_000, 0],
+      ['priority', 23_700, 0],
+    ]);
+  });
+
+  it('prices a way as unknown, and keeps its place, while the API is pricing', () => {
+    expect(waysToBook(input({ tiers: [], duePence: null })).map((w) => [w.id, w.pricePence])).toEqual([
+      ['relax', null],
+      ['day', null],
+      ['priority', null],
+    ]);
+  });
+
+  it('leaves out a way the quote cannot book, and shows no choice for fewer than two', () => {
+    expect(waysToBook(input({ dateTiers: without('priority') })).map((w) => w.id)).toEqual(['relax', 'day']);
+    expect(waysToBook(input({ dateTiers: without('priority', 'relax') }))).toEqual([]);
+  });
+
+  it('takes Handy’s own Priority and Let us pick where the price is the instant one', () => {
+    const offers = { priorityPence: 21_000, flexible: { totalPence: 16_000 } };
+    expect(waysToBook(input({ offers })).map((w) => [w.id, w.pricePence, w.choice.kind])).toEqual([
+      ['relax', 16_000, 'relax'],
+      ['day', 18_000, 'nearby'],
+      ['priority', 21_000, 'priority_48h'],
+    ]);
+    expect(waysToBook(input({ offers: { priorityPence: null, flexible: null } }))).toEqual([]);
+  });
+
+  it('puts each kind of choice in its way, and nothing chosen in Pick a day', () => {
+    const kinds: [VisitChoice, string][] = [
+      [{ kind: 'none' }, 'day'],
+      [{ kind: 'nearby', days: ['2026-10-14'] }, 'day'],
+      [{ kind: 'day', day: '2026-10-12', slot: 'am' }, 'day'],
+      [{ kind: 'relax' }, 'relax'],
+      [{ kind: 'priority', day: '2026-10-07', slot: 'am' }, 'priority'],
+      [{ kind: 'priority_48h' }, 'priority'],
+      [{ kind: 'today', day: '2026-10-06', slot: 'pm' }, 'priority'],
+    ];
+    for (const [choice, id] of kinds) expect(wayOfChoice(choice)).toBe(id);
+  });
+
+  it('tells the customer what follows booking: the payment, what becomes of the day, and the free move', () => {
+    const steps = (
+      choice: VisitChoice,
+      paymentOption: 'deposit_then_balance' | 'pay_in_full' = 'deposit_then_balance',
+    ) => stepsAfterBooking({ choice, who: null, todayPence: 5_400, paymentOption });
+    expect(steps({ kind: 'day', day: '2026-10-12', slot: 'am' })).toEqual([
+      'Pay £54 today to secure your visit',
+      'Your handyman is booked for Mon 12 Oct',
+      'Move it free up to 24 hours before',
+    ]);
+    expect(steps({ kind: 'relax' })[1]).toBe('We tell you the day at least 48 hours before');
+    expect(steps({ kind: 'priority_48h' })[1]).toBe('Your handyman is booked within 48 hours');
+    expect(steps({ kind: 'day', day: '2026-10-12', slot: 'am' }, 'pay_in_full')[0]).toBe(
+      'Pay £54 in full today to secure your visit',
+    );
+    // Today is booked the same day: there is nothing to move.
+    expect(steps({ kind: 'today', day: '2026-10-06', slot: 'pm' })).toHaveLength(2);
   });
 });

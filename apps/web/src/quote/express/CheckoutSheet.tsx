@@ -180,6 +180,8 @@ export interface CheckoutSheetProps {
   /** The instant price on an unsure scope: it is fixed once the photos are checked. */
   checkFirst: boolean;
   offered: readonly ServiceOptionOffer[];
+  /** The price card already offers the extras: the sheet does not offer them again. */
+  extrasOnCard?: boolean;
   /** No day is on offer: the footer is a message to the business (`href`) instead of paying. */
   noDays: { href: string | null } | null;
   onChoose: (next: VisitChoice) => void;
@@ -453,7 +455,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   // ---- the extras
   const lead = settings.extrasOffered === 'one_then_after' ? 1 : 2;
   const extras =
-    settings.extrasOffered === 'after_only'
+    settings.extrasOffered === 'after_only' || props.extrasOnCard
       ? []
       : moreExtras
         ? offered

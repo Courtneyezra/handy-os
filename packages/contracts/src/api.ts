@@ -12,6 +12,7 @@ import { CustomerPriceEdit, CustomerPriceView } from './customer-price';
 import {
   QUOTE_PAGE_EXPERIMENTS,
   QUOTE_WAYS,
+  QUOTE_WAYS_TO_BOOK,
   QuoteCheckoutSettings,
   QuotePageVariation,
   QuoteSheetSettings,
@@ -2595,6 +2596,11 @@ export const QuotePageView = z.object({
        * pay.
        */
       sheet: QuoteSheetSettings.optional(),
+      /**
+       * How the price card offers the visit. Absent from a page served before the ways existed: one
+       * Book, as that page was.
+       */
+      ways: z.enum(QUOTE_WAYS_TO_BOOK).optional(),
       /**
        * The device wallet (Apple Pay, Google Pay) through the provider's express element: its
        * public key, and whether the wallet sheet offers the visit day as its delivery options
