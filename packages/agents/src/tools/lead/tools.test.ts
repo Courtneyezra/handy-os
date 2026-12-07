@@ -4494,7 +4494,7 @@ describe('a hand-over carries its reason', () => {
 
 // The founder dropped the Fixed-price guarantee line (Dec 2026): a quote has one price, and the desk
 // has no guarantee line to name. A guarantee is still Ben's to sign (ruling 140).
-describe('a quote with one price and no Fixed-price guarantee line', () => {
+describe('a quote with one price: its payment sentence and the refusal of a guarantee line', () => {
   const context = () =>
     toolContext(leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }), {
       ports: {
