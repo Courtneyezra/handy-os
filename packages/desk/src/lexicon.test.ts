@@ -563,7 +563,9 @@ describe('a tenant asking where a gas place is', () => {
     expect(Date.now() - start).toBeLessThan(300);
   });
   it('never reads a message over 400 characters as a lone where question', () => {
-    expect(regulatedMatch('Where is the boiler ' + 'thanks, '.repeat(48) + 'x')).toBe('boiler');
+    const long = 'Where is the boiler' + ' and the boiler'.repeat(26) + '?';
+    expect(long.length).toBeGreaterThan(400);
+    expect(regulatedMatch(long)).toBe('boiler');
   });
   it.each([
     'Where is my gas meter? I can smell gas',
