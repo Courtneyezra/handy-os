@@ -161,9 +161,13 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.ex-lead-words {
-  margin: 0 0 4px;
-  color: var(--white);
+.ex-strip .ex-context {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--slate-400);
   overflow-wrap: anywhere;
 }
 .ex-lead ul {

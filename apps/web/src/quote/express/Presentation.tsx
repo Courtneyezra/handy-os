@@ -51,54 +51,22 @@ export function presentationFacts(
 }
 
 /**
- * The customer's own deadline and the business's finished work nearby, above the price: both are
- * read from this link's record (`view.context`) and each is left out when the record has none. The
- * deadline is quoted back as they wrote it; the page compares it with a day only when the job gave a
- * date, and never promises one.
+ * Two quiet lines under the earliest day, read from this link's record (`view.context`): the
+ * customer's own deadline words, only when a day on offer is before the date they gave, and the
+ * business's finished-job count in their district. Neither is boxed, labelled or put in quote
+ * marks, and each is left out when the record has nothing to say. The page never promises a day
+ * beyond the ones it offers.
  */
-export function ContextNotes({
-  view,
-  quote,
-  facts,
-}: {
-  view: QuotePageView;
-  quote: Quote;
-  facts: Facts | null;
-}) {
+export function ContextNotes({ view, facts }: { view: QuotePageView; facts: Facts | null }) {
   const deadline = view.context?.deadline;
   const localProof = view.context?.localProof;
-  if (!deadline && !localProof) return null;
-  // A quote that leads with timing already lists the soonest day just below.
-  const soonest = quote.presentation.leadWith === 'timing' ? null : (facts?.earliest ?? null);
-  const beforeDate = deadline?.byDate && soonest && soonest <= deadline.byDate;
+  const fits = Boolean(deadline?.byDate && facts?.earliest && facts.earliest <= deadline.byDate);
+  if (!fits && !localProof) return null;
   return (
-    <div className="ex-lead" data-testid="context-notes">
-      {deadline && (
-        <>
-          <strong>You told us</strong>
-          <p className="ex-lead-words">{`“${deadline.label}”`}</p>
-          {soonest && (
-            <ul>
-              <li>
-                <Check size={14} strokeWidth={3} aria-hidden="true" />
-                <span>
-                  {`Soonest day on offer: ${longDay(soonest)}`}
-                  {beforeDate ? ', before your date' : ''}
-                </span>
-              </li>
-            </ul>
-          )}
-        </>
-      )}
-      {localProof && (
-        <ul>
-          <li>
-            <Check size={14} strokeWidth={3} aria-hidden="true" />
-            <span>{`We’ve finished ${localProof.jobs}+ jobs in ${localProof.district}`}</span>
-          </li>
-        </ul>
-      )}
-    </div>
+    <p className="ex-context" data-testid="context-notes">
+      {fits && deadline && <span>{`Fits your date: ${deadline.label}`}</span>}
+      {localProof && <span>{`${localProof.jobs}+ jobs finished in ${localProof.district}`}</span>}
+    </p>
   );
 }
 

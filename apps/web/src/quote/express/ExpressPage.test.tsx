@@ -248,7 +248,7 @@ describe('the Handy Guarantee', () => {
     expect(cards()[1]).toHaveTextContent('We tidy up and take away the debris from the job when we finish.');
   });
 
-  it('quotes the customer’s own deadline and the local finished-job count above the price', async () => {
+  it('says, quietly under the earliest day, that it fits the customer’s own date, and how many local jobs are done', async () => {
     show(
       expressView({
         context: {
@@ -259,24 +259,22 @@ describe('the Handy Guarantee', () => {
     );
     await ready();
     const notes = screen.getByTestId('context-notes');
-    expect(notes).toHaveTextContent('You told us');
-    // In the customer's own case, as written, not as a capitalised title.
-    expect(within(notes).getByText('“before my sister arrives on Friday”').tagName).toBe('P');
-    // Priority's day is the earliest on the page, so it is the one named.
-    expect(notes).toHaveTextContent('Soonest day on offer: Wed 7 Oct, before your date');
-    expect(notes).toHaveTextContent('We’ve finished 10+ jobs in NG2');
+    // In the customer's own case, with no quote marks and no heading.
+    expect(notes).toHaveTextContent('Fits your date: before my sister arrives on Friday');
+    expect(notes).toHaveTextContent('10+ jobs finished in NG2');
+    expect(notes.textContent).not.toMatch(/[“”"]|You told us/);
+    // It sits with the earliest day, not in the price card above it.
+    expect(notes.previousElementSibling).toHaveTextContent('Earliest:');
   });
 
-  it('names the soonest day once when the quote already leads with timing', async () => {
-    show(
-      expressView(
-        { context: { deadline: { label: 'this week', byDate: null } } },
-        { presentation: { leadWith: 'timing' } },
-      ),
-    );
+  it('says nothing about the date when no day on offer is before it, or the customer gave none', async () => {
+    show(expressView({ context: { deadline: { label: 'before my sister arrives', byDate: '2000-01-01' } } }));
     await ready();
-    expect(screen.getByTestId('context-notes')).not.toHaveTextContent('Soonest day on offer');
-    expect(screen.getAllByText(/Soonest: /)).toHaveLength(1);
+    expect(screen.queryByTestId('context-notes')).toBeNull();
+    cleanup();
+    show(expressView({ context: { deadline: { label: 'this week', byDate: null } } }));
+    await ready();
+    expect(screen.queryByTestId('context-notes')).toBeNull();
   });
 
   it('shows no deadline or local proof line when the record gave none', async () => {
