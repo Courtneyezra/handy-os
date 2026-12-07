@@ -96,6 +96,7 @@ import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { deskJobCustomer } from './views/customer';
 import { exceptionsQueue } from './views/desk';
 import { deskHome } from './views/home';
+import { myRepair } from './views/landlord-page';
 import { loadJobs } from './views/jobs';
 import { deskTeamFeedback } from './views/team';
 
@@ -307,8 +308,12 @@ async function aRepairPriceUnsent(
 }
 
 /** A reported repair that Handy has priced, with the landlord's link to it. */
-async function aPricedRepair(...args: Parameters<typeof aReportedRepair>) {
-  const repair = await aRepairPriceUnsent(...args);
+async function aPricedRepair(
+  who: Parameters<typeof aReportedRepair>[0],
+  days: Parameters<typeof aReportedRepair>[1],
+  minutes?: number,
+) {
+  const repair = await aRepairPriceUnsent(who, days, minutes);
   const { token } = await scoped((scope) => createQuoteLink(scope, { quoteId: repair.quoteId, by: BY }));
   return { ...repair, token };
 }
@@ -997,23 +1002,22 @@ describe("a plan landlord's saved card that is still taking the deposit", () => 
 });
 
 /**
- * The £50 price step reaches the landlord's limit and their saved card: a repair a few pounds over £200
- * is shown, and charged, as £199, so it is within a £200 limit that its unstepped total would pass.
+ * The £50 price step reaches the landlord's limit and their saved card: a £203 repair is shown,
+ * and charged, as £199, so it is within a £200 limit its unstepped total is over.
  */
-describe('a plan landlord’s repair priced a few pounds over a £50 step', () => {
+describe('a plan landlord’s repair priced £203, a £50 step', () => {
   it('is booked within the limit by the price shown, and the card is charged the deposit on it', async () => {
     const [landlordPhone, tenantPhone] = ['+447700900995', '+447700900996'];
     const repair = await aRepairPriceUnsent(
       { landlordPhone, tenantPhone, address: '95 Test Road, Beeston, NG9 2AB' },
       [{ day: '2026-12-23', slot: 'am' }],
-      180,
+      182,
     );
     const [version] = await t.admin<{ total_pence: number }>(
       'select total_pence from quote_versions where id = $1',
       [repair.versionId],
     );
-    expect(version!.total_pence).toBeGreaterThan(20_000);
-    expect(version!.total_pence).toBeLessThanOrEqual(20_500);
+    expect(version!.total_pence).toBe(20_300);
     const [landlord] = await scoped((scope) =>
       scope.tx
         .select({ id: schema.landlords.id })
@@ -1049,6 +1053,37 @@ describe('a plan landlord’s repair priced a few pounds over a £50 step', () =
     ).toBe('booked');
     const charge = payments.cardCharges().find((c) => 'jobId' in c.about && c.about.jobId === repair.jobId);
     expect(charge?.amountPence).toBe(6_000);
+  });
+});
+
+describe('the repairs page of a landlord whose repair is priced £203', () => {
+  it('shows the price the quote page shows: £199, with the step taken', async () => {
+    const repair = await aPricedRepair(
+      {
+        landlordPhone: '+447700900997',
+        tenantPhone: '+447700900998',
+        address: '97 Test Road, Beeston, NG9 2AB',
+      },
+      [{ day: '2026-12-23', slot: 'am' }],
+      182,
+    );
+    const [version] = await t.admin<{ total_pence: number }>(
+      'select total_pence from quote_versions where id = $1',
+      [repair.versionId],
+    );
+    expect(version!.total_pence).toBe(20_300);
+    expect(await sendThePrice(repair)).toBe(true);
+    const detail = await scoped((scope) =>
+      myRepair(
+        scope,
+        repair.landlordPartyId,
+        repair.jobId,
+        photos,
+        'https://api.example.invalid/',
+        new Date(),
+      ),
+    );
+    expect(detail?.repair.price?.totalPence).toBe(19_900);
   });
 });
 

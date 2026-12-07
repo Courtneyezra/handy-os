@@ -112,18 +112,23 @@ async function deskReadFor(minutes: number, key: string) {
       'select total_pence from quote_versions where id = $1',
       [draft.versionId],
     );
-    return { read, rawTotalPence: row!.total_pence };
+    const [d] = await t.admin<{ deposit_pence: number }>(
+      'select deposit_pence from quote_versions where id = $1',
+      [draft.versionId],
+    );
+    return { read, rawTotalPence: row!.total_pence, rawDepositPence: d!.deposit_pence };
   } finally {
     await t.close();
   }
 }
 
-it('tells the desk the page’s price: a total a few pounds over £200 as just under it, an exact one as it is', async () => {
-  const over = await deskReadFor(180, 'over');
+it('tells the desk the page’s price: a total £203 as just under it, an exact one as it is', async () => {
+  const over = await deskReadFor(182, 'over');
   const raw = over.rawTotalPence;
   // £1 to £5 over a £50 step, so the page shows £199 and the desk says what the page says.
-  expect(raw).toBeGreaterThan(20_000);
-  expect(raw).toBeLessThanOrEqual(20_500);
+  expect(raw).toBe(20_300);
+  // The deposit is 30% of the labour to the pound: £61 before the step, £60 after it.
+  expect(over.rawDepositPence).toBe(6_100);
   expect(over.read?.totalPence).toBe(19_900);
   expect(over.read?.depositPence).toBe(6_000);
 
