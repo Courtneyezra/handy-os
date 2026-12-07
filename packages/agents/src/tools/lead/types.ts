@@ -549,6 +549,8 @@ export interface LeadToolState {
   quotePageSentences?: string[];
   /** The one sentence `read_quote` wrote to say until when the price is held: a reply may say it verbatim, date included. */
   heldUntilSentence?: string | null;
+  /** The earliest start her page names ("Tue 27 Oct"), where `read_quote` read one this turn. */
+  quotePageStart?: string | null;
   /**
    * The sentence that says who priced the quote, where `read_quote` ran on this turn and they asked.
    * Null once it ran with none to give; undefined while the quote is unread, which holds the reply to
@@ -571,6 +573,11 @@ export interface LeadToolState {
   rephrase?: 'asked' | 'open' | 'closed';
   /** The words refused for repeating ours are still in the staged reply: nothing was staged in their place. */
   refusedWordsStaged?: boolean;
+  /**
+   * Set once a flag for Ben was refused because this turn's change to her quote is ours, which
+   * happens once a turn: a later flag is about something else Ben must decide.
+   */
+  changeFlagRefused?: boolean;
   /**
    * The honest line for an address outside the business's service area, once a tool found it outside
    * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.

@@ -19,7 +19,7 @@ Checks: The quote is sent and not booked, so the desk answers (ruling 274); the 
 > 👉 See your quote: [link]
 > Handy Services
 
-Checks: Her yes re-prices it, and the updated quote is the one message. She heard the handyman's name once, when he took the job (ruling 276's clarification), and the quote message names no person (the founder's framework, 26 Nov 2026); under £300, no call line on the quote (D4 a). a second version replaces the first; 2 lines on the quote; carries the quote link and stays bookable; no call offer.
+Checks: Her yes re-prices it, and the updated quote is the one message. She heard the handyman's name once, when he took the job (ruling 276's clarification), and the quote message names no person (the founder's framework, 26 Nov 2026); no call line on a quote under £300 and the call line on one of £300 or more (D4 a), read against the price the quote came to. a second version replaces the first; 2 lines on the quote; carries the quote link and stays bookable; the call line exactly when the quote comes to £300 or more.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

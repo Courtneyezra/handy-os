@@ -1,4 +1,10 @@
-import { invalidatedJobFields, jobFieldKey, listedJobs, OPEN_FIELD_VALUES } from '@handy-os/domain';
+import {
+  hiddenDetails,
+  invalidatedJobFields,
+  jobFieldKey,
+  listedJobs,
+  OPEN_FIELD_VALUES,
+} from '@handy-os/domain';
 /**
  * The lead agent's typed tools (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 2's closed
  * vocabulary). Each has a strict input schema (TECHNICAL-DECISIONS.md 7) and a guard in code: a call
@@ -59,6 +65,7 @@ import {
 } from '@handy-os/domain';
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
+import { RE_REQUOTE_ASK } from '../../requote';
 import { approvedFacts, citationsIn, FACT_TOPICS, withoutCitations } from './business-facts';
 import {
   caseStanding,
@@ -99,7 +106,7 @@ import type {
   ToolRun,
 } from './types';
 import { linkIsUsable } from './types';
-import { pageSentenceList, quotePageSentences } from './quote-page';
+import { pageSentenceList, pageStartDay, quotePageSentences } from './quote-page';
 import { nameAgain, ownToAnswer, unsureOfVideo, WHO_PRICED_SENTENCE, whoPricedAsked } from './own-to-answer';
 import { namesReading } from '../../turn/reply-style';
 import { repeatedPhrasing } from './repeats';
@@ -332,7 +339,7 @@ export const RE_MEDIA_ASK =
   /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:would help|will help|that'?d help)\b/i;
 
 /** Words a field's label uses to frame the question, not to name what it is about. */
-const FRAMING_WORDS: ReadonlySet<string> = new Set(['whether', 'which', 'what']);
+export const FRAMING_WORDS: ReadonlySet<string> = new Set(['whether', 'which', 'what']);
 
 /** A customer saying photos or a video are on their way ("I'll send one tonight", "will do later"). */
 const RE_MEDIA_PROMISE =
@@ -348,6 +355,19 @@ const RE_MEDIA_NEGATION = /\b(?:not|no|never|cannot|unable)\b|n['’]t\b/i;
  */
 const isMediaAsk = (m: Pick<LeadMessage, 'from' | 'text'>) =>
   (m.from === 'agent' || m.from === 'ben') && RE_MEDIA_ASK.test(m.text);
+
+/**
+ * The message of our photo or video ask that the customer has since answered with a photo or video,
+ * or null: what we asked before it is then read from what they sent (`letGo` in questions.ts).
+ */
+export function mediaAnsweredAt(
+  thread: readonly Pick<LeadMessage, 'n' | 'from' | 'text' | 'media'>[],
+): number | null {
+  const ask = thread.findLast(
+    (m, i) => isMediaAsk(m) && thread.slice(i + 1).some((r) => r.from === 'customer' && r.media.length > 0),
+  );
+  return ask?.n ?? null;
+}
 
 /** How many of our messages asked for a photo or a video: the ask, then at most one reminder. */
 export function mediaAsksIn(thread: readonly Pick<LeadMessage, 'from' | 'text'>[]): number {
@@ -629,12 +649,14 @@ export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
     (q) => !jobDetailAsks(q).length,
     !!questionAfterPostcode(leadCase)?.answered,
     (q) => questionRequiredForReady(leadCase, q),
+    mediaAnsweredAt(leadCase.thread),
   );
 }
 
 /**
- * Questions to settle from the reply or let go as not known (`letGoQuestionsOf`): reminded ones, and
- * every one with a later reply once the question after the postcode has its answer (ruling 268).
+ * Questions to settle from the reply or let go as not known (`letGoQuestionsOf`): reminded ones,
+ * every one with a later reply once the question after the postcode has its answer (ruling 268), and
+ * every one asked before the photo or video ask they answered with one.
  */
 export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
   return letGoQuestionsOf(
@@ -642,6 +664,7 @@ export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
     (q) => !jobDetailAsks(q).length,
     !!questionAfterPostcode(leadCase)?.answered,
     (q) => questionRequiredForReady(leadCase, q),
+    mediaAnsweredAt(leadCase.thread),
   );
 }
 
@@ -661,26 +684,8 @@ export function questionAfterPostcode(
   leadCase: QuestionsCase,
 ): { message: number; answered: boolean } | null {
   const c = leadCase;
-  if (c.state && c.state !== 'chat_scoping') return null;
-  if (!c.brief.category || c.benMarkedScoped || !briefHasPostcode(c)) return null;
-  // A detail let go as not known came after the questions that left it unsaid; it does not move the gate's moment.
-  const at = (f: BriefField | undefined) => (f && f.value !== NOT_KNOWN ? (f.evidence ?? 0) : 0);
-  const postcodeAt = c.brief.fields.postcode
-    ? at(c.brief.fields.postcode)
-    : at(c.brief.notes?.service_address);
-  // The postcode given in answer to our own ask for it: we judged scoping done, so it is the moment.
-  const asked = c.thread.findLast((m) => m.from === 'agent' && m.n < postcodeAt);
-  const answeredOurAsk = !!asked && jobDetailAsks(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
-  if (c.brief.completedAt === undefined && !answeredOurAsk && scopingStillNeeded(c).length) return null;
-  const doneAt =
-    c.brief.completedAt ??
-    (answeredOurAsk
-      ? postcodeAt
-      : Math.max(
-          postcodeAt,
-          ...requiredFields(GATE_TAXONOMY, scopingBriefOf(c)).map((rule) => at(c.brief.fields[rule.key])),
-        ));
-  c.brief.completedAt ??= doneAt;
+  const doneAt = scopingDoneAt(c);
+  if (doneAt === undefined) return null;
   const question = c.thread.find(
     (m) => m.from === 'agent' && m.n > doneAt && jobDetailAsks(m.text).length > 0,
   );
@@ -695,6 +700,34 @@ export function questionAfterPostcode(
         (m.media.length > 0 || !RE_ASKS_WHAT_WE_MEANT.test(m.text)),
     ),
   };
+}
+
+/**
+ * The message by which the postcode and every detail the gate needs were on the thread, kept on the
+ * brief once known, or undefined while scoping still needs something.
+ */
+export function scopingDoneAt(c: QuestionsCase): number | undefined {
+  if (c.state && c.state !== 'chat_scoping') return undefined;
+  if (!c.brief.category || c.benMarkedScoped || !briefHasPostcode(c)) return undefined;
+  // A detail let go as not known came after the questions that left it unsaid; it does not move the gate's moment.
+  const at = (f: BriefField | undefined) => (f && f.value !== NOT_KNOWN ? (f.evidence ?? 0) : 0);
+  const postcodeAt = c.brief.fields.postcode
+    ? at(c.brief.fields.postcode)
+    : at(c.brief.notes?.service_address);
+  // The postcode given in answer to our own ask for it: we judged scoping done, so it is the moment.
+  const asked = c.thread.findLast((m) => m.from === 'agent' && m.n < postcodeAt);
+  const answeredOurAsk = !!asked && jobDetailAsks(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
+  if (c.brief.completedAt === undefined && !answeredOurAsk && scopingStillNeeded(c).length) return undefined;
+  const doneAt =
+    c.brief.completedAt ??
+    (answeredOurAsk
+      ? postcodeAt
+      : Math.max(
+          postcodeAt,
+          ...requiredFields(GATE_TAXONOMY, scopingBriefOf(c)).map((rule) => at(c.brief.fields[rule.key])),
+        ));
+  c.brief.completedAt ??= doneAt;
+  return doneAt;
 }
 
 /** A detail the customer did not give after one reminder: the gate takes it, the handyman confirms on arrival. */
@@ -1587,6 +1620,9 @@ export function unaskedLinkRefusal(c: Pick<LeadCase, 'quote' | 'thread'>, text: 
 const RE_REQUOTE_DONE =
   /\b(?:we'?ve|we have|it'?s been|it has been|has been|have been|is now)\s+(?:re-?priced|updated|changed)\b|\b(?:here'?s|here is) (?:your|the) (?:updated|new) (?:quote|price)\b/i;
 
+/** A question about changing what is on her quote: one that asks to update, add, include or change. */
+const RE_CHANGE_QUESTION = /\b(?:update|add|include|change|amend|redo|re-?price)\b/i;
+
 /** Saying the price or quote stays as it is. */
 const RE_QUOTE_STANDS =
   /\b(?:(?:price|quote)\s+(?:stays?|stands?|remains?|is)\s+(?:exactly\s+)?(?:the same|as (?:it is|quoted)|unchanged)|(?:price|quote)\s+(?:stays|stands|remains)\b|stays? exactly as quoted)/i;
@@ -1610,9 +1646,111 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
     return 'their quote has already been sent to them: never say it is coming, on its way, following or due within the hour. Answer what they asked; if they want the link again, read it with read_quote';
   if (quote.change === 'confirm' && RE_REQUOTE_DONE.test(text))
     return 'nothing has been re-priced: their quote changes only once they say yes. Answer their question and ask once, in one line, whether to update their quote (for example "Just the floor then? Shall we update your quote?"), or say their quote stands as it is where the change moves nothing';
+  // Her yes is read against the desk's question only where it names her quote (`RE_REQUOTE_ASK`, which
+  // the conversation checks read too): "Shall we update it to include the handle?" (a live run of
+  // scenario 139, 6 Dec 2026) asks, but leaves nothing that reading can find.
+  const vague =
+    quote.change === 'confirm'
+      ? sentencesOf(text).find(
+          (s) => s.endsWith('?') && RE_CHANGE_QUESTION.test(s) && !RE_REQUOTE_ASK.test(s),
+        )
+      : undefined;
+  if (vague)
+    return `"${vague}" does not name their quote: ask in so many words whether to update their quote, for example "Shall we update your quote to include it?"`;
   if (quote.updatePending && RE_QUOTE_STANDS.test(text))
     return 'the work they added is not on their quote until they say yes to updating it: never say their price or quote stands or stays as it is. Ask once whether to update their quote with it';
   return null;
+}
+
+/**
+ * A question that asks how many, how big or what size: about the job's size, which the gate's own
+ * details need, never a hidden detail, each of which asks what kind or whether (a working valve, what
+ * a wall is made of). Scripted scenario 155: "How many walls is it?" for wallpapering fits the wall
+ * detail's words.
+ */
+const RE_SIZE_ASK = /\bhow (?:many|much|big|large|long|wide|tall|high)\b|\bwhat size\b|\bmeasure/i;
+
+/**
+ * Whether a question fits a hidden detail's words on a word other than one naming the job itself. The
+ * details' words are broad (`\bvalves?\b`): on a radiator valve job, "Is it dripping from the valve
+ * itself, or where it joins the pipe?" asks where it leaks, not about an isolation valve (golden
+ * scenarios 183, 185 and 199).
+ */
+function asksHiddenDetail(question: string, askMatch: string, job: string): boolean {
+  const own = contentWords(job);
+  return [...question.matchAll(new RegExp(askMatch, 'gi'))].some((m) =>
+    [...contentWords(m[0])].some((word) => !own.has(word)),
+  );
+}
+
+/** A customer asking for their quote link, or saying they cannot find or open their quote. */
+const RE_LINK_ASKED =
+  /\b(?:link|url)\b|\bresend\b|\bsend (?:it|that|the quote|me (?:it|the quote)) (?:again|over|through)\b|\bcan['’]?t (?:find|open|see|get into) (?:it|the quote|my quote)\b|\bwhere(?:['’]s| is) (?:my|the) quote\b/i;
+
+/** At most this many words before the link make its line only a lead-in to it ("Here's the link:"). */
+const LINK_LEAD_IN_WORDS = 4;
+
+/**
+ * Whether this line of a reply is the quote link on its own: the bare link, or the link after a
+ * lead-in that is no sentence ("Here's the link:", "👉 See your quote:"). A line that says what to
+ * do on the link and carries it ("You can see it and pick your day on the link: …") is not.
+ */
+function linkOnItsOwn(line: string, link: string): boolean {
+  if (!line.includes(link)) return false;
+  const rest = line.split(link).join(' ');
+  return (
+    !/[.!?]/.test(rest) &&
+    (rest.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) ?? []).length <= LINK_LEAD_IN_WORDS
+  );
+}
+
+/**
+ * Whether this reply sends the quote link again on a line of its own, unasked, while one of our last
+ * two messages carried it: a live run of scenario 204, 6 Dec 2026, asked whether she was booked, sent
+ * "Here's the link: …" as a third bubble, and on 7 Dec the bare link as one to "See you Thursday?". The link
+ * inside a sentence that points to it may go again: asked for news of her quote or for a day, the
+ * desk points to the link (ruling 274; golden scenarios 141 and 143).
+ */
+function linkSentAgain(c: Pick<LeadCase, 'thread'>, link: string | null, text: string): boolean {
+  if (!link || !text.split('\n').some((line) => linkOnItsOwn(line, link))) return false;
+  const ours = c.thread.filter((m) => m.from === 'agent' || m.from === 'ben').slice(-2);
+  return ours.some((m) => m.text.includes(link)) && !RE_LINK_ASKED.test(latestCustomerWords(c));
+}
+
+/**
+ * The reply without the lines that are the quote link on its own, and a bubble they leave empty, as
+ * the fallback staged while a fresh reply is asked for: if the rewrite is refused too, this goes, and
+ * those lines must not (a live run of scenario 204, 7 Dec 2026: the rewrite said "you're booked", was
+ * refused, and the staged bare link went as a third bubble).
+ */
+function withoutLink(text: string, link: string): string {
+  return bubblesOf(text)
+    .map((bubble) =>
+      bubble
+        .split('\n')
+        .filter((line) => !linkOnItsOwn(line, link))
+        .join('\n')
+        .trim(),
+    )
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** She asks when the work can be done: a day of her own ("See you Thursday?") asks nothing of it. */
+const RE_WHEN_ASKED =
+  /\bwhen\b|\bhow (?:soon|quick(?:ly)?|long (?:until|till|before))\b|\b(?:earliest|soonest|next|first) (?:day|date|start|slot|time|availab\w*)\b|\b(?:what|which) (?:day|date)s?\b|\bavailab\w*\b|\bfree\b|\bstart\b/i;
+
+/**
+ * The earliest start her page names, said again when one of our messages gave it and she did not
+ * ask when: the quote message names it, and a reply names it only to answer when (a live run of
+ * scenario 204, 6 Dec 2026, sent it again to "See you Thursday?").
+ */
+function startSaidAgain(c: Pick<LeadCase, 'thread'>, day: string | null | undefined, text: string): boolean {
+  if (!day || !text.includes(day)) return false;
+  return (
+    c.thread.some((m) => (m.from === 'agent' || m.from === 'ben') && m.text.includes(day)) &&
+    !RE_WHEN_ASKED.test(latestCustomerWords(c))
+  );
 }
 
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
@@ -1865,6 +2003,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           ? `"${date}" names a day: on a sent quote the customer picks their day on the quote link (ruling 12), so point them to it and name no day`
           : `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
       );
+    if (!safety && startSaidAgain(c, ctx.state.quotePageStart, text))
+      return refuse(
+        `"${ctx.state.quotePageStart}" is the earliest start we gave them already and they did not ask when: leave it out, and say they pick their day on their quote link`,
+      );
     // A booking, an acceptance or a payment happens on the quote page, never in a message (ruling 12:
     // "picker for booking"): it is said only once the case holds it, and a refund never.
     const claimed = safety ? null : unsupportedStateClaim(checked, caseStanding(c));
@@ -2039,6 +2181,36 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'the postcode is in and scoping needs nothing more: one more question at most before the quote (ruling 268); ask only the one that matters most to the price, or move the case to ready',
       );
+    // The first reply asks the one question that matters most, so a second part joined on by "and"
+    // waits too (a live run of scenario 219, 6 Dec 2026: "Is there clear access under the sink, and is
+    // there an isolation valve there to turn the water off?").
+    if (jobAsks.length > 1 && !c.thread.some((m) => m.from === 'agent'))
+      return refuse(
+        `"${jobAsks[1]}" is a second question: your first reply asks the one question that matters most; ask the other once they have answered`,
+      );
+    // The hidden price detail is never the desk's first question about the job while scoping still
+    // needs a detail asked in words (ruling 268). Asked first, it left the gate's own question for after
+    // the photo, in place of the quote (a live run of scenario 220 on main, 6 Dec 2026: the isolation
+    // valve first, then access under the sink once the photo came). Once we have asked about the job,
+    // the next step orders the rest: an answer given in words may not be on the brief yet (golden 209).
+    const firstAsk = !c.thread.some((m) => m.from === 'agent' && jobDetailAsks(m.text).length);
+    const inWords =
+      firstAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped'
+        ? scopingStillNeeded(c).filter((f) => f.evidence !== 'photo')
+        : [];
+    const hiddenAsk = inWords.length
+      ? jobAsks.find(
+          (q) =>
+            !RE_SIZE_ASK.test(q) &&
+            hiddenDetails(GATE_TAXONOMY, scopingBriefOf(c)).some((job) =>
+              job.fields.some((f) => f.askMatch && asksHiddenDetail(q, f.askMatch, job.job ?? '')),
+            ),
+        )
+      : undefined;
+    if (hiddenAsk)
+      return refuse(
+        `"${hiddenAsk}" asks the hidden price detail, which comes once scoping needs nothing more: ask about ${inWords[0]!.key} (${inWords[0]!.label}) first`,
+      );
     // The postcode comes last (ruling 264): only once every job on the brief is scoped.
     const postcodeAsk = scoped.find((q) => RE_POSTCODE_ASK.test(q));
     const stillNeeded =
@@ -2195,7 +2367,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (unpriced) return refuse(unpriced);
     // Phrasing is judged last, so a reply refused for it has met every other rule: it is staged all
     // the same, so a style check never holds a reply, and is refused once a turn for a better one.
-    const repeated =
+    // The quote link sent again unasked on a line of its own is phrasing too: it is on their screen
+    // already, so the reply is staged without that line.
+    const phrasing =
       safety || ctx.state.rephrase
         ? null
         : repeatedPhrasing(c.thread, text, [
@@ -2207,18 +2381,26 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
             ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
             ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
           ]);
+    const link = ctx.state.quoteLink ?? null;
+    const linkAgain =
+      !safety && !ctx.state.rephrase && !phrasing && link !== null && linkSentAgain(c, link, text);
+    const linkRefusal =
+      'their quote link is in one of your last two messages and they did not ask for it, so it gets no line or bubble of its own: say where it is in words ("on your quote link") and leave that line out';
+    const toStage = linkAgain ? withoutLink(text, link) : text;
+    if (!toStage) return refuse(linkRefusal);
+    const repeated = phrasing ?? (linkAgain ? linkRefusal : null);
     if (!staged) ctx.state.refusedWordsStaged = false;
-    ctx.state.reply = { text, template: null };
+    ctx.state.reply = { text: toStage, template: null };
     ctx.state.cited = cited;
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');
-    if (at === -1) ctx.effects.push({ kind: 'reply', text, template: null });
-    else ctx.effects[at] = { kind: 'reply', text, template: null };
+    if (at === -1) ctx.effects.push({ kind: 'reply', text: toStage, template: null });
+    else ctx.effects[at] = { kind: 'reply', text: toStage, template: null };
     if (replacing) ctx.state.rephrase = 'closed';
     if (repeated) {
       ctx.state.rephrase = 'asked';
       ctx.state.refusedWordsStaged = true;
       return refuse(
-        `${repeated}: it is staged and goes as it is unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
+        `${repeated}: it is staged ${linkAgain ? 'without that line and goes so' : 'and goes as it is'} unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
       );
     }
     return ok({ staged: 'reply', bubbles: bubblesOf(text).length, questions: questions.length });
@@ -2427,6 +2609,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const heldNote = heldSentence
       ? ' When they want time to think, say they can take it and send heldUntilSentence word for word: never say "take your time" or "no rush" without that date.'
       : '';
+    ctx.state.quotePageStart = summary.page ? pageStartDay(summary.page) : null;
     const pageNote = summary.page
       ? summary.page.kind === 'instant'
         ? summary.page.firstDay
@@ -2435,7 +2618,10 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
               : " Their page is Handy's fixed price: when it is done is only what pageSentences.dates says, with no day of their own to pick and no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull).") +
             (pageSentences?.priority
               ? ' Their page also offers Priority: only when they asked for sooner or said it is urgent, send pageSentences.priority word for word, and name no day for it.'
-              : '')
+              : '') +
+            // The quote message named the earliest start already (scenario 204's live run on main, 6
+            // Dec 2026: "am I booked in?" got it again as a bubble of its own beside the link).
+            ' Send pageSentences.dates only when they ask when it can be done, inside the bubble that answers them; asked whether they are booked, say how booking works without it.'
           : " Their page is Handy's fixed price with no dates to book online yet (pageSentences.dates): name no day, date or time frame, and when they want to book, flag_human with customer_request so Ben finds them a day. It has no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)."
         : summary.page.kind === 'guide'
           ? " Their page is Handy's guide, with no price to book: name no date option and no saving."
@@ -2626,6 +2812,22 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
       return refuse(
         'flag only what Ben should know: asking the customer for the postcode, a photo, a video or a detail is your reply, so ask it there or later and flag nothing',
       );
+    // A change to the work on her quote is ours (the founder, 26 Nov 2026): asked about once and
+    // re-priced on her yes, with nothing on Ben's list unless the re-price cannot be done (a live run
+    // of scenario 139, 6 Dec 2026, flagged "Awaiting their yes to update quote", first as other and
+    // in a later run as customer_request). Refused once a turn, so a matter beside it that is Ben's to
+    // decide, such as work we do not do (ruling 271), still goes.
+    const change = ctx.leadCase.quote?.change;
+    if (
+      change &&
+      (args.reason === 'other' || args.reason === 'question_for_ben' || args.reason === 'customer_request') &&
+      !ctx.state.changeFlagRefused
+    ) {
+      ctx.state.changeFlagRefused = true;
+      return refuse(
+        `the change to their quote is ours, never Ben's: ${change === 'confirm' ? 'nothing is re-priced until they say yes, and their yes re-prices it, so answer them and ask once, in one line, whether to update their quote' : 'it was re-priced on this turn, so tell them where their price stands'}. Flag nothing for it; flag only something else Ben must decide, such as work we do not do (ruling 271)`,
+      );
+    }
     // Every job a customer lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026).
     if (args.reason === 'new_job' && ctx.leadCase.state !== 'post_job')
       return refuse(

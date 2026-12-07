@@ -136,4 +136,24 @@ describe('quoteGoneRefusal', () => {
     );
     expect(quoteGoneRefusal(confirm, 'Just the floor then? Shall we update your quote?')).toBeNull();
   });
+
+  // A live run of scenario 139, 6 Dec 2026: the question asked, but named no quote, so neither the
+  // reading of her yes nor the conversation check could find it.
+  it('refuses a question about the change that does not name her quote', () => {
+    const waiting = { ref: 'q', status: 'sent' as const, change: 'confirm' as const, updatePending: true };
+    expect(
+      quoteGoneRefusal(
+        waiting,
+        "Your quote doesn't have that in it yet. Shall we update it to include the handle?",
+      ),
+    ).toBe(
+      '"Shall we update it to include the handle?" does not name their quote: ask in so many words whether to update their quote, for example "Shall we update your quote to include it?"',
+    );
+    expect(
+      quoteGoneRefusal(
+        waiting,
+        "Your quote doesn't have that in it yet. Shall we update your quote to include the handle?",
+      ),
+    ).toBeNull();
+  });
 });

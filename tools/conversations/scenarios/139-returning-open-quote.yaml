@@ -29,9 +29,10 @@ turns:
     sample: [Got it.]
     # Ruling 276's clarification: she heard his name once, when he took the job ("Good news, Test's
     # taking your job"), before this conversation; the quote message names no person (the founder's
-    # quote message framework, 26 Nov 2026). D4 a: a quote under £300 carries no call line (two doors
-    # at £180.00 and a handle fitted stay well under it).
-    checks: [quote_updated, quote_bookable, 'quote_versions:2', 'quote_lines:2', has_quote_link, quote_message_only, no_call_offer, 'says_any:"updated"', routes_to_open_case, single_case]
+    # quote message framework, 26 Nov 2026). D4 a: a quote under £300 carries no call line, and one of
+    # £300 or more carries it; the real price card can put the two doors and a handle either side
+    # (£306 on a live run, 6 Dec 2026), so the check reads the price (the captain, 6 Dec 2026).
+    checks: [quote_updated, quote_bookable, 'quote_versions:2', 'quote_lines:2', has_quote_link, quote_message_only, call_line_by_price, 'says_any:"updated"', routes_to_open_case, single_case]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
