@@ -52,7 +52,7 @@ import {
   ringUsLineText,
   CALL_IN_CHAT_LINE,
 } from '@handy-os/desk';
-import { addHome, addLandlord } from '@handy-os/identity';
+import { addHome, addIdentifier, addLandlord, partyForTypedPhone } from '@handy-os/identity';
 import { setHomePlace } from '@handy-os/orchestration';
 import { handleInboundTurn, type RouterReplyKind } from './desk-intake';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
@@ -1891,6 +1891,54 @@ describe("the router's model judgements at the desk", () => {
       expect(words(sentTo(phone).slice(before))).toContain(
         `${SAFETY_LINES.water} ${STOPCOCK('Behind the washing machine')}`,
       );
+    });
+
+    // The desk's emergency turn answers WhatsApp, SMS and the web form, so a flood by email is the one the
+    // model's reading alone sends to the safety return.
+    it.each([
+      ['the safety return', {}, 'Behind the washing machine'],
+      ['the escalation beside a complaint', { anger_at_us: true }, 'Behind the washing machine'],
+      // The commitment guard reads the sentence's words, so the line goes alone.
+      ['the safety return, with words the guards refuse', {}, 'Under the stairs, by the boiler warranty'],
+    ])('goes after the safety line in the reply to a flood by email: %s', async (_name, over, where) => {
+      const phone = await aTenant(where, false);
+      const address = `tenant-${randomUUID().slice(0, 8)}@example.invalid`;
+      await withBusiness(t.db, business, async (scope) => {
+        const { partyId } = await partyForTypedPhone(scope, {
+          by: systemActor('test'),
+          createdFrom: 'staff',
+          name: 'Sam Example',
+          phone,
+        });
+        await addIdentifier(scope, {
+          partyId,
+          address: { kind: 'email', value: address },
+          source: 'staff',
+          by: systemActor('test'),
+        });
+      });
+      const emailId = `em_${randomUUID()}`;
+      providers.email.inbox.set(emailId, {
+        id: emailId,
+        from: `Sam Example <${address}>`,
+        to: [business.businessEmail],
+        subject: 'Ceiling',
+        text: FLOOD,
+        html: null,
+        headers: {},
+        messageId: `<${emailId}@mail.example.invalid>`,
+        attachments: [],
+      });
+      const arrived = await receiveEmail(t.db, business, { emailId }, { email: providers.email, now });
+      if (arrived.outcome !== 'recorded') throw new Error(`the email was ${arrived.outcome}`);
+      await workDeskQueue(t.db, business, worker(floodRead(over)));
+      const sent = providers.email.sent.filter((m) => m.to === address);
+      expect(sent).toHaveLength(1);
+      const said = sent[0]!.text.replace(/\s+/g, ' ');
+      if (where.includes('warranty')) {
+        expect(said).toContain(SAFETY_LINES.water);
+        expect(said).not.toContain('Our file for your home');
+      } else expect(said).toContain(`${SAFETY_LINES.water} ${STOPCOCK(where)}`);
     });
 
     it("reaches the router's own reply when the flood is read against several recent cases", async () => {

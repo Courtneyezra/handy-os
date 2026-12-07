@@ -675,8 +675,8 @@ const RUNAWAY_HOLD = 'runaway guard:';
  * file holds a stopcock gets that sentence after the line, which goes without it, as `plain`, if the
  * guards refuse the longer text; the fixed line beside it keeps its exemptions.
  */
-export function emergencyLineFor(file: CaseFile, kind: SafetyEmergencyKind) {
-  const stopcock = kind === 'water' ? stopcockSentence(file.homes) : null;
+export function emergencyLineFor(file: CaseFile, kind: SafetyEmergencyKind, channel: string) {
+  const stopcock = kind === 'water' ? stopcockSentence(file.homes, channel) : null;
   if (!stopcock) return { line: safetyLine(kind), beside: [] as FixedLine[], plain: undefined };
   return {
     line: { kind: 'emergency', text: `${SAFETY_LINES.water}\n\n${stopcock}`, kbId: null } as FixedLine,
@@ -1939,7 +1939,7 @@ export class Desk implements DeskLike {
         file.turns.some(
           (t) => t.direction === 'outbound' && t.at >= openSince && t.body.includes(bensLine.text),
         );
-      const said = emergency ? emergencyLineFor(file, emergency.kind) : null;
+      const said = emergency ? emergencyLineFor(file, emergency.kind, turn.channel) : null;
       if (!emergency && ((benWriting && !bensLine) || saidAlready))
         return this.nothing(
           file,
@@ -5544,7 +5544,7 @@ export class Desk implements DeskLike {
     this.holdBesideEmergency(file, turn, ctx);
     const number = await this.ringUsNumber();
     const offered = !number && !!offerDeps && turn.channel !== 'form' && !asksForCall(turn.body);
-    const stopcock = written.kind === 'water' ? stopcockSentence(file.homes) : null;
+    const stopcock = written.kind === 'water' ? stopcockSentence(file.homes, turn.channel) : null;
     const deliver = (words: string | null): FixedLine => ({
       kind: number || words || !written.safety ? 'emergency' : 'safety',
       text: emergencyDelivery({ channel: turn.channel, advice: written.advice, stopcock: words, number })

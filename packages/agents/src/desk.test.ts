@@ -1252,30 +1252,41 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     ]);
   });
 
-  it("names the tenant's own stopcock after a flood's water line in the emergency turn", async () => {
-    const door = offerDoor();
-    const first = await door.message({ from: DRAMA_PHONE, text: 'Price to remove a TV bracket please?' });
-    first.file.homes = [
-      {
-        propertyId: 'home-1',
-        address: '1 Example Road',
-        postcode: 'NG9 2AB',
-        repairs: [],
-        file: {
-          places: [{ thing: HOME_PLACE_WORDS.stopcock, where: 'Behind the washing machine', note: '' }],
-          inventory: [],
-          inventoryTotal: 0,
+  it.each([
+    ['a stopcock the file holds', 'Behind the washing machine', true],
+    // checkCommitment reads the sentence's words, so the line goes without it.
+    ['words a guard refuses (a warranty)', 'Under the stairs, by the boiler warranty', false],
+  ])(
+    "follows a flood's water line in the emergency turn with the tenant's own stopcock, or goes without it: %s",
+    async (_name, where, named) => {
+      const door = offerDoor();
+      const first = await door.message({ from: DRAMA_PHONE, text: 'Price to remove a TV bracket please?' });
+      first.file.homes = [
+        {
+          propertyId: 'home-1',
+          address: '1 Example Road',
+          postcode: 'NG9 2AB',
+          repairs: [],
+          file: {
+            places: [{ thing: HOME_PLACE_WORDS.stopcock, where, note: '' }],
+            inventory: [],
+            inventoryTotal: 0,
+          },
         },
-      },
-    ];
-    const next = await door.message({
-      from: DRAMA_PHONE,
-      text: 'Water is pouring through my ceiling and I cannot stop it',
-    });
-    expect(next.received.join(' ')).toContain(
-      `${SAFETY_LINES.water} Our file for your home has the stopcock at: "Behind the washing machine".`,
-    );
-  });
+      ];
+      const next = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Water is pouring through my ceiling and I cannot stop it',
+      });
+      const said = next.received.join(' ');
+      expect(said).toContain(SAFETY_LINES.water);
+      if (named)
+        expect(said).toContain(
+          `${SAFETY_LINES.water} Our file for your home has the stopcock at: "${where}".`,
+        );
+      else expect(said).not.toContain('Our file for your home');
+    },
+  );
 
   describe('the fixed line an emergency gets (the endangered return and the router escalation)', () => {
     const homeWith = (where: string) => [
@@ -1294,7 +1305,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const fileWith = (homes?: ReturnType<typeof homeWith>) => ({ homes }) as unknown as CaseFile;
 
     it('follows a flood line with the home stopcock, keeping the unchanged line to fall back on', () => {
-      const said = emergencyLineFor(fileWith(homeWith('Behind the washing machine')), 'water');
+      const said = emergencyLineFor(fileWith(homeWith('Behind the washing machine')), 'water', 'whatsapp');
       expect(said.line.text).toBe(
         `${SAFETY_LINES.water}\n\nOur file for your home has the stopcock at: "Behind the washing machine".`,
       );
@@ -1303,11 +1314,27 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     });
 
     it.each([
-      ['a flood with no home on file', fileWith(), 'water'],
-      ['a flood where the words carry a figure', fileWith(homeWith('Flat 2, call 07700 900123')), 'water'],
-      ['a gas smell, whatever the file holds', fileWith(homeWith('Behind the washing machine')), 'gas'],
-    ] as const)('is the unchanged safety line alone for %s', (_name, file, kind) => {
-      const said = emergencyLineFor(file, kind);
+      ['a flood with no home on file', fileWith(), 'water', 'whatsapp'],
+      [
+        'a flood where the words carry a figure',
+        fileWith(homeWith('Flat 2, call 07700 900123')),
+        'water',
+        'whatsapp',
+      ],
+      [
+        'a flood reported through the web form',
+        fileWith(homeWith('Behind the washing machine')),
+        'water',
+        'form',
+      ],
+      [
+        'a gas smell, whatever the file holds',
+        fileWith(homeWith('Behind the washing machine')),
+        'gas',
+        'whatsapp',
+      ],
+    ] as const)('is the unchanged safety line alone for %s', (_name, file, kind, channel) => {
+      const said = emergencyLineFor(file, kind, channel);
       expect(said.line.text).toBe(SAFETY_LINES[kind]);
       expect(said.beside).toEqual([]);
       expect(said.plain).toBeUndefined();

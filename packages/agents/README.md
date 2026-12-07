@@ -698,8 +698,10 @@ below names the test or journey that proves it.
   as an emergency, with a stopcock on file, the agent names it. An emergency's fixed safety line goes
   with no model call and still says "usually under the kitchen sink", because it must go unchanged;
   for a water emergency to a tenant whose own home file holds a stopcock, one more sentence follows it
-  (`stopcockSentence`, `@handy-os/desk`) quoting the file's words, on every path that sends the water line with a case file or a proven sender in hand, and is
-  left out when the tenant has two homes or the words carry a figure, an address or a link. Proved by
+  (`stopcockSentence`, `@handy-os/desk`) quoting the file's words, on the desk's emergency turn, its safety return and escalation, the lead's emergency stop and the router's own
+  reply, and is left out on a web form turn, when the tenant has two homes or when the words carry a figure, an
+  address or a link. The follow-up after a call sends the water line alone. Proved by the desk, worker and
+  lead-loop tests beside
   [`tenant-intake.test.ts`](../../apps/worker/src/tenant-intake.test.ts).
 
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)

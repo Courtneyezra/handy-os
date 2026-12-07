@@ -996,31 +996,38 @@ describe('a safety emergency', () => {
   it.each([
     [
       'Behind the washing machine',
+      'whatsapp',
       'Our file for your home has the stopcock at: "Behind the washing machine".',
     ],
-    ['Flat 2, under the sink, call 07700 900123', null],
-  ])('water: the home file stopcock %j follows the line as %j', async (where, sentence) => {
-    const home = {
-      propertyId: 'p1',
-      address: '1 Test Road',
-      postcode: 'NG9 2AB',
-      repairs: [],
-      file: {
-        places: [{ thing: 'Stopcock (water shut-off)', where, note: '' }],
-        inventory: [],
-        inventoryTotal: 0,
-      },
-    };
-    const result = await turn(scripted([]), {
-      leadCase: leadCase({
-        thread: thread(['customer', 'Water is pouring through the kitchen ceiling']),
-        homes: [home],
-      }),
-      ports: ports([]),
-    });
-    expect(result.effects.map((e) => e.kind)).toEqual(['flag_human', 'reply']);
-    expect(result.reply?.text).toBe(sentence ? `${SAFETY_LINES.water}\n\n${sentence}` : SAFETY_LINES.water);
-  });
+    ['Flat 2, under the sink, call 07700 900123', 'whatsapp', null],
+    // A web form proves no number, and the SMS gate holds its reply to the fixed wording.
+    ['Behind the washing machine', 'form', null],
+  ] as const)(
+    'water: the home file stopcock %j by %s follows the line as %j',
+    async (where, channel, sentence) => {
+      const home = {
+        propertyId: 'p1',
+        address: '1 Test Road',
+        postcode: 'NG9 2AB',
+        repairs: [],
+        file: {
+          places: [{ thing: 'Stopcock (water shut-off)', where, note: '' }],
+          inventory: [],
+          inventoryTotal: 0,
+        },
+      };
+      const result = await turn(scripted([]), {
+        leadCase: leadCase({
+          channel,
+          thread: thread(['customer', 'Water is pouring through the kitchen ceiling']),
+          homes: [home],
+        }),
+        ports: ports([]),
+      });
+      expect(result.effects.map((e) => e.kind)).toEqual(['flag_human', 'reply']);
+      expect(result.reply?.text).toBe(sentence ? `${SAFETY_LINES.water}\n\n${sentence}` : SAFETY_LINES.water);
+    },
+  );
 
   it.each([
     ['I can smell gas in the kitchen', 'The socket is sparking', 1],

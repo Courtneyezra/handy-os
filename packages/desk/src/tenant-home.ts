@@ -208,11 +208,13 @@ const STOPCOCK_SUFFIX = '".';
  * The one sentence a water emergency gets after its fixed safety line when the tenant's own home file
  * holds a stopcock, quoting the file's words as they are. A tenant with two homes is told nothing here,
  * for the desk cannot tell which is flooding, and words a fixed line may not carry (a figure, an
- * address, a link, a long passage) leave the sentence out rather than the line. Only a sentence built
+ * address, a link, a long passage) leave the sentence out rather than the line. So does a turn that
+ * came by a web form, which proves no number and whose reply the SMS gate holds to the fixed wording.
+ * Only a sentence built
  * here carries no figure: callers compare against it and never judge its shape.
  */
-export function stopcockSentence(homes: readonly TenantHome[] | undefined): string | null {
-  if (homes?.length !== 1) return null;
+export function stopcockSentence(homes: readonly TenantHome[] | undefined, channel: string): string | null {
+  if (!PROVING_CHANNELS.has(channel as ChannelKind) || homes?.length !== 1) return null;
   const where = homes[0]!.file?.places.find((place) => place.thing === HOME_PLACE_WORDS.stopcock)?.where;
   if (!where || where.length > 120 || /[\d@\n]|https?:|www\./i.test(where) || where.includes('"'))
     return null;
@@ -227,9 +229,8 @@ export async function stopcockSentenceFor(
   scope: BusinessScope,
   input: { partyId: string; channel: string },
 ): Promise<string | null> {
-  if (!PROVING_CHANNELS.has(input.channel as ChannelKind)) return null;
   const tenancies = await liveTenanciesOf(scope, input.partyId);
   const homes: TenantHome[] = [];
   for (const tenancy of tenancies) homes.push(await homeOf(scope, tenancy, null));
-  return stopcockSentence(homes);
+  return stopcockSentence(homes, input.channel);
 }

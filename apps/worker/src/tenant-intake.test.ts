@@ -7,7 +7,7 @@
  */
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
-import { receiveMessage } from '@handy-os/comms';
+import { receiveForm, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -259,6 +259,35 @@ describe('a tenant at the desk', () => {
     expect(sent[0]!.body.replace(/\s+/g, ' ')).toBe(
       `${SAFETY_LINES.water} Our file for your home has the stopcock at: "Under the stairs". ${ringUsLineText(business.businessPhone)}`,
     );
+  });
+
+  // The SMS gate lets a desk text reach a web-form writer who has never texted only as the exact fixed
+  // emergency wording, so a stopcock sentence beside the line would send nothing at all.
+  it('sends the water line and the push to ring us by SMS, without the stopcock, when a proven tenant reports a flood through the web form', async () => {
+    const phone = '+447700900911';
+    const home = await aTenantAt('31 Test Road, Beeston, NG9 2AB', phone);
+    await onFile(home, { kind: 'stopcock', where: 'Under the stairs' });
+    await writesIn(phone, 'Please fix my tap', lead(), 'sms');
+    clock += 60_000;
+    const before = providers.messaging.sent.filter((m) => m.to.endsWith(phone)).length;
+    const arrived = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId: randomUUID(),
+        name: 'Sam Example',
+        phone,
+        message: 'Water is pouring through my kitchen ceiling',
+      },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(`the form was ${arrived.outcome}`);
+    clock += QUIET_MS;
+    await workDeskQueue(t.db, business, worker(lead()));
+    const said = providers.messaging.sent.filter((m) => m.to.endsWith(phone)).slice(before);
+    expect(said.map((m) => m.body.replace(/\s+/g, ' '))).toEqual([
+      `${SAFETY_LINES.water} ${ringUsLineText(business.businessPhone)}`,
+    ]);
   });
 
   it("gives the home's stopcock sentence only for a message from the tenant's own number", async () => {

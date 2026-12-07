@@ -491,7 +491,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     );
     // The home's own stopcock follows the unchanged water line as a second message; a refusal of it
     // leaves the line already staged to go alone.
-    const stopcock = kind === 'water' ? stopcockSentence(leadCase.homes) : null;
+    const stopcock = kind === 'water' ? stopcockSentence(leadCase.homes, leadCase.channel) : null;
     if (stopcock) await runLeadTool('send_message', { text: stopcock, template: null }, config.tools, ctx);
     return finish(
       'answered',

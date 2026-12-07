@@ -1710,8 +1710,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     // A fixed safety line alone may carry an official emergency number and say "now" (@handy-os/desk safety-lines.ts).
     // The fixed water line followed by this home's own stopcock sentence is the one reply of that shape
-    // that skips the checks; a model's words in the same shape do not.
-    const ownStopcock = stopcockSentence(c.homes);
+    // that skips the checks; a model's words in the same shape do not. The loop sends the sentence as a
+    // second call, and this tool checks the staged reply and the new text together.
+    const ownStopcock = stopcockSentence(c.homes, c.channel);
     const safety =
       isSafetyLine(text) || (!!ownStopcock && text === `${SAFETY_LINES.water}\n\n${ownStopcock}`);
     if (RE_CONTACT_DETAIL.test(withoutDeskEmail(safety ? withoutEmergencyNumbers(text) : text, c.deskEmail)))
