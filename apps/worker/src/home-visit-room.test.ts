@@ -296,7 +296,7 @@ describe('a drafted room', () => {
     expect(await inventory(mine.propertyId)).toHaveLength(2);
   });
 
-  it('leaves a clip that was replaced while it was read, and a clip it cannot read, for the handyman', async () => {
+  it('leaves a clip that was replaced while it was read, and a clip it cannot read, for the handyman, and refuses a photo or an alarm as a clip', async () => {
     const mine = await startedVisit(true);
     const room = await kitchen(mine);
     const first = await clip(mine, room.checkId);
@@ -328,15 +328,11 @@ describe('a drafted room', () => {
         confirmRoomDraft(scope, { ...mine, checkId: room.checkId }, DAY),
       ),
     ).rejects.toMatchObject({ refusal: 'no_draft' });
-  });
 
-  it('is refused a photo named as a clip, and a clip on an alarm', async () => {
-    const mine = await startedVisit(true);
-    const { checks } = await view(mine);
-    const alarm = checks.find((check) => check.kind === 'smoke_alarm')!;
-    const room = checks.find((check) => check.kind === 'room')!;
+    // The same visit: a clip on an alarm is refused, and so is a photo named as a clip. The photo is stored
+    // and under this visit's prefix, so only the kind check can refuse it.
+    const alarm = (await view(mine)).checks.find((check) => check.kind === 'smoke_alarm')!;
     await expect(clip(mine, alarm.checkId)).rejects.toBeInstanceOf(HomeVisitRefused);
-    // A photo taken on this very visit is stored and under its prefix, but is not a clip.
     const photoId = await photo(mine);
     await expect(
       withBusiness(t.db, business, (scope) =>
@@ -597,13 +593,13 @@ describe('the tenant’s upkeep', () => {
 /** A finished first visit whose kitchen clip was read as `kitchenReading` and confirmed, and every other room found good. */
 async function aVisitWithAFinding(
   kitchenReading: Extract<DescribeResult, { ok: true }>,
-  { confirmKitchen = true } = {},
+  { confirmKitchen = true, stillOfKitchen = false } = {},
 ) {
   const mine = await startedVisit(true);
   const { checks } = await view(mine);
   for (const check of checks) {
     if (check.name === 'Kitchen') {
-      const videoId = await clip(mine, check.checkId);
+      const videoId = await clip(mine, check.checkId, stillOfKitchen ? await photo(mine) : undefined);
       await readRoomClip(
         t.db,
         business,
@@ -704,6 +700,31 @@ describe('a find on a clip', () => {
     expect(
       await priceVisitFinding(t.db, business, { checkId: findingId }, DAY, {
         quoteAgent: { client, vroom: null, now: () => DAY },
+      }),
+    ).toBe('skipped');
+    expect(client.calls).toEqual([]);
+    expect(
+      await t.admin(
+        `select 1 from exceptions e join home_visit_checks c on c.repair_job_id = e.job_id
+          where c.id = $1 and e.reason = 'visit_finding_unpriced' and e.resolved_at is null`,
+        [findingId],
+      ),
+    ).toHaveLength(1);
+  });
+
+  // Found work stops on a photo read as asbestos too (found-work.ts): the clip's words may say nothing of it.
+  it('leaves a find to Ben when only a photo of it is read as asbestos, and asks no model for a price', async () => {
+    const { findingId } = await aVisitWithAFinding(reading(4), { stillOfKitchen: true });
+    const client = new FakeModelClient({ specialist: () => ANSWER });
+    const describe = async (): Promise<DescribeResult> => ({
+      ok: true,
+      description: 'A textured ceiling that looks like asbestos.',
+      confidence: 'high',
+    });
+    expect(
+      await priceVisitFinding(t.db, business, { checkId: findingId }, DAY, {
+        quoteAgent: { client, vroom: null, now: () => DAY },
+        describe,
       }),
     ).toBe('skipped');
     expect(client.calls).toEqual([]);

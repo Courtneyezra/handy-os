@@ -5,8 +5,9 @@
  * tenant's own home in @handy-os/desk `noteTenantHome`. An item's photo is
  * filed as a job photo is: ask for a signed upload URL bound to the declared type, size and sha256,
  * PUT the bytes there, then add the item with the document's id. The photo is a `home_item_photo`
- * document of the landlord's, which their erasure takes with the rest of their files; it is no
- * certificate, so no legal obligation keeps it.
+ * document of the landlord's, or, for an item filed from a visit's clip, the clip's `visit_photo` still:
+ * the landlord's erasure takes the first and a tenant's erasure of the visit takes the second. Neither is
+ * a certificate, so no legal obligation keeps it.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import {

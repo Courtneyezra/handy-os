@@ -340,7 +340,7 @@ const sameItem = (a: { item: string; make: string; model: string }, b: typeof a)
  * One tap on a drafted room: the check takes the reading's state and note, and the things the clip
  * showed join the home's inventory unless the file has them, each with the room's photo from the visit, and the
  * places it named fill those the file does not have. A room he has already recorded as fixed
- * stays fixed: a fix is his to record, so only the items are filed. Confirming again changes nothing.
+ * stays fixed: a fix is his to record, so only the items and places are filed. Confirming again changes nothing.
  */
 export async function confirmRoomDraft(
   scope: BusinessScope,

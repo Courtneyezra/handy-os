@@ -564,12 +564,13 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ visitId: id, items: z.number().int().min(0) }),
   },
-  /** How well the tenant looked after the home, as the handyman scored it for the landlord. */
+  /** The score was taken off the visit when an erasure reached it. */
   'home_visit.upkeep_cleared': {
     subject: 'home_visits',
     version: 1,
     payload: z.strictObject({}),
   },
+  /** How well the tenant looked after the home, as the handyman scored it for the landlord. */
   'home_visit.upkeep_scored': {
     subject: 'home_visits',
     version: 1,

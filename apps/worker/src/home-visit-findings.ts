@@ -42,6 +42,12 @@ export async function priceVisitFinding(
       }),
     ),
   );
+  const photoWords = seen.flatMap((photo) => (photo?.ok ? [photo.description] : []));
+  // A photo read as asbestos stops the find as it does in found work, before any model is asked for a price.
+  if (photoWords.some(namesAsbestos)) {
+    await withBusiness(db, context, (scope) => escalateUnpricedFinding(scope, input, now));
+    return 'skipped';
+  }
   const result = await draftWithQuoteAgent(
     db,
     context,
@@ -55,7 +61,7 @@ export async function priceVisitFinding(
           detail: [
             `Found on a home visit, in the ${repair.room.toLowerCase()}: ${repair.note}`,
             ...(repair.clipWords ? [`On the room's clip: ${repair.clipWords}`] : []),
-            ...seen.flatMap((photo) => (photo?.ok ? [`Photo: ${photo.description}`] : [])),
+            ...photoWords.map((words) => `Photo: ${words}`),
           ].join('\n'),
         },
       ],

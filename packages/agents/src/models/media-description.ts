@@ -36,28 +36,38 @@ const roomOf = RoomReading.extend({
   description: z.string().trim().min(1).max(6000),
   confidence: z.enum(['low', 'medium', 'high']),
 });
-/** The prompt allows null for a make or model that cannot be read and sets no limit: take both as they come, and keep one place of each known kind. */
+/**
+ * The prompt allows an empty or null name, make, model or place for what cannot be read, and sets no limit:
+ * drop an item with no name and a place with no whereabouts, take a null make or model as empty, keep the
+ * first eight items and one place of each known kind, so one unreadable line never costs the whole reading.
+ */
 const leniently = (raw: unknown): unknown => {
   if (typeof raw !== 'object' || raw === null) return raw;
   const fields = raw as { items?: unknown; places?: unknown };
   const seen = new Set<unknown>();
   const places = (Array.isArray(fields.places) ? fields.places : []).flatMap((each: unknown) => {
     if (typeof each !== 'object' || each === null) return [];
-    const place = each as { kind?: unknown; note?: unknown };
+    const place = each as { kind?: unknown; where?: unknown; note?: unknown };
+    if (typeof place.where !== 'string' || place.where.trim() === '') return [];
     if (!HOME_PLACE_KINDS.some((known) => known === place.kind) || seen.has(place.kind)) return [];
     seen.add(place.kind);
     return [{ ...place, note: place.note ?? '' }];
   });
   const items = Array.isArray(fields.items)
-    ? fields.items.slice(0, 8).map((each: unknown) =>
-        typeof each === 'object' && each !== null
-          ? {
-              ...each,
-              make: (each as { make?: unknown }).make ?? '',
-              model: (each as { model?: unknown }).model ?? '',
-            }
-          : each,
-      )
+    ? fields.items
+        .filter(
+          (each: unknown) =>
+            typeof each === 'object' &&
+            each !== null &&
+            typeof (each as { item?: unknown }).item === 'string' &&
+            (each as { item: string }).item.trim() !== '',
+        )
+        .slice(0, 8)
+        .map((each: object) => ({
+          ...each,
+          make: (each as { make?: unknown }).make ?? '',
+          model: (each as { model?: unknown }).model ?? '',
+        }))
     : fields.items;
   return { ...raw, items, places };
 };

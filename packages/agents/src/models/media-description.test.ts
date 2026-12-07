@@ -89,19 +89,27 @@ describe('the stored-media description route', () => {
     },
   );
 
-  it('reads a room from a handyman’s clip, taking null for a make or model and at most eight items', async () => {
+  it('reads a room from a handyman’s clip, taking null for a make or model, dropping a nameless item or place, and at most eight items', async () => {
     const reading = {
       description: 'Said: the seal is split. Shown: a kitchen.',
       confidence: 'high',
       state: 'needs_work',
       note: 'The oven door seal is split',
       upkeep: 4,
-      items: Array.from({ length: 9 }, (_, index) => ({
-        item: `Appliance ${index}`,
-        make: index === 0 ? null : 'Bosch',
-        model: null,
-        year: null,
-      })),
+      items: [
+        { item: '', make: null, model: null, year: null },
+        { item: null, make: null, model: null, year: null },
+        ...Array.from({ length: 9 }, (_, index) => ({
+          item: `Appliance ${index}`,
+          make: index === 0 ? null : 'Bosch',
+          model: null,
+          year: null,
+        })),
+      ],
+      places: [
+        { kind: 'stopcock', where: '', note: '' },
+        { kind: 'boiler', where: 'Airing cupboard', note: null },
+      ],
     };
     const http = vi.fn<typeof fetch>(
       async () =>
@@ -123,6 +131,7 @@ describe('the stored-media description route', () => {
     });
     if (!result.ok) throw new Error('read');
     expect(result.room!.items).toHaveLength(8);
+    expect(result.room!.places).toEqual([{ kind: 'boiler', where: 'Airing cupboard', note: '' }]);
     expect(result.room!.items[0]).toEqual({ item: 'Appliance 0', make: '', model: '', year: null });
   });
 
