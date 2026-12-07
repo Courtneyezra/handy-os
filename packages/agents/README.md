@@ -201,7 +201,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   words, and code decides whether it does: the next step asks for it only while nothing on the case
   says whose place it is (`whosePlaceSaid` in @handy-os/desk: a said signal the extraction pass
   read, the context reading, or a property fact on the picture), `send_message` refuses it once the
-  case says, and otherwise the ask is for the postcode alone. The video ask is a plain ask with no
+  case says, and otherwise the ask is for the postcode alone, or for the postcode and the customer's
+  first name in the one question while the case has no name (`nameAskDue`: asked once, never alone,
+  and a reply with the postcode and no name still answers it, so the quote never waits). The video ask is a plain ask with no
   invitation, and the one approval or payer question says why it is asked. The invitation adds no question,
   sentence or turn, so the question budget, the one question a reply and the postcode on its own
   are counted as before. Never about the person, never a deadline, never chased. What the customer
@@ -576,7 +578,7 @@ below names the test or journey that proves it.
 - **One next step a scoping turn, worked out in code** ([`next-step.ts`](src/turn/next-step.ts)):
   the call when it is due, then the one video ask, then a question still open, then what the gate
   still needs, the hidden price detail (whose place the video ask takes while it is due), the
-  postcode on its own, and ready (letting go what cannot be had). It goes on one line at the top of the case, every refusal names it, and after two
+  postcode (with the first name in the same question while none is held), and ready (letting go what cannot be had). It goes on one line at the top of the case, every refusal names it, and after two
   refusals the turn restricts replies to that step's question shape; a field or hidden-detail
   step permits any single non-media, non-postcode job question. A single non-media, non-postcode
   reminder also passes unless the step is to let that question go; a postcode reminder passes

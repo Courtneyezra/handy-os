@@ -659,8 +659,15 @@ export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
     !!questionAfterPostcode(leadCase)?.answered,
     (q) => questionRequiredForReady(leadCase, q),
     mediaAnsweredAt(leadCase.thread),
-  );
+  ).filter((q) => !nameOnlyLeft(leadCase, q));
 }
+
+/**
+ * The postcode-and-name question once the postcode is in: the name is optional, so a reply with the
+ * postcode and no name answers it and never holds the quote (HAO-651; ruling 282's way with photos).
+ */
+const nameOnlyLeft = (c: QuestionsCase, q: OpenQuestion): boolean =>
+  RE_NAME_ASK.test(q.text) && briefHasPostcode({ ...c, location: c.location ?? null });
 
 /**
  * Questions to settle from the reply or let go as not known (`letGoQuestionsOf`): reminded ones,
@@ -674,7 +681,7 @@ export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
     !!questionAfterPostcode(leadCase)?.answered,
     (q) => questionRequiredForReady(leadCase, q),
     mediaAnsweredAt(leadCase.thread),
-  );
+  ).filter((q) => !nameOnlyLeft(leadCase, q));
 }
 
 /** A reply that only asks what we meant by our question. */
@@ -1175,7 +1182,19 @@ const updateBrief: LeadToolDef<{
             return match ? { ...field, key: match[1], job: Number(match[2]) } : field;
           })
         : fields;
-      return { ...input, fields: scopedFields, notes };
+      // The provider schema carries the name as two plain values (`briefProviderSchema`).
+      const { customer_name_message: nameMessage, ...rest } = input;
+      const customerName =
+        typeof input.customer_name === 'string'
+          ? input.customer_name.trim()
+            ? {
+                value: input.customer_name,
+                confidence: 0.9,
+                evidence_message: typeof nameMessage === 'number' ? nameMessage : -1,
+              }
+            : null
+          : input.customer_name;
+      return { ...rest, fields: scopedFields, notes, customer_name: customerName };
     },
     z.strictObject({
       category: z.string().nullable(),

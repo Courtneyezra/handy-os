@@ -215,6 +215,9 @@ export interface LeadCase {
    */
   callBegan?: boolean;
   followedUp?: boolean;
+  /** Their places on the thread, for the case line. */
+  callMessage?: number;
+  followUpMessage?: number;
   /**
    * The customer's name as the party holds it, null while nobody has given one. Whatever the
    * customer typed, spelled as typed; greetings take its first word only.

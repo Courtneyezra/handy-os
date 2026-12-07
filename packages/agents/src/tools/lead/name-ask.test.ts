@@ -7,7 +7,10 @@ import { LEAD_TOOLS } from '@handy-os/contracts';
 import { nextStep, nextStepLine } from '../../turn/next-step';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import { runLeadTool } from './index';
-import { nameAskDue, weHaveReplied } from './tools';
+import { briefProviderSchema } from './brief-schema';
+import { z } from 'zod';
+import { nameAskDue, unansweredQuestions, weHaveReplied } from './tools';
+import { RE_NAME_ASK } from './questions';
 import type { LeadCase } from './types';
 
 const config = configFor('chat_scoping');
@@ -59,6 +62,47 @@ describe('the name ask', () => {
           thread: thread([from, 'Thanks. What name should I put the quote under?']),
         }),
       ).toBe(false);
+  });
+
+  it.each([
+    'Who am I speaking with?',
+    'Who are we speaking with?',
+    'What should we call you?',
+    'What should I call you?',
+    'Can I take your first name?',
+    'May we take your name?',
+    "What's your name?",
+  ])('recognises the name ask %s', (words) => {
+    expect(RE_NAME_ASK.test(words)).toBe(true);
+  });
+
+  it('does not take other questions for a name ask', () => {
+    for (const words of [
+      'What name is on the tap?',
+      "What's the postcode for the job?",
+      'Which taps need replacing?',
+    ])
+      expect(RE_NAME_ASK.test(words)).toBe(false);
+  });
+
+  it('a reply with the postcode and no name answers the question, so the quote never waits', () => {
+    const ask = "What's the postcode for the job, and what name should we put the quote under?";
+    const answered = scoped({
+      customerName: null,
+      thread: thread(
+        ['customer', 'Please replace my kitchen mixer tap'],
+        ['agent', ask],
+        ['customer', 'NG9 2AB'],
+      ),
+      brief: {
+        category: 'tap_replacement',
+        fields: { postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 } },
+        questions: [],
+      },
+    });
+    expect(unansweredQuestions(answered)).toEqual([]);
+    const open = scoped({ customerName: null, thread: answered.thread });
+    expect(unansweredQuestions(open).map((q) => q.text)).toEqual([ask]);
   });
 
   it('joins the postcode step as one question, and only for an unnamed customer', () => {
@@ -154,5 +198,41 @@ describe('saving the name as typed', () => {
   it('refuses a placeholder, and a name cited to a message of ours', async () => {
     expect((await named('Unknown', 2).run).refused).toMatch(/customer_name/);
     expect((await named('Karen', 2, 'agent').run).refused).toMatch(/never one of ours/);
+  });
+});
+
+// The model sends the name as the provider's strict schema allows: two plain values.
+describe('the name through the provider schema', () => {
+  it('carries the name as required plain values, so a strict model call can send it', () => {
+    const json = z.toJSONSchema(briefProviderSchema(null)) as {
+      properties: Record<string, unknown>;
+      required: string[];
+    };
+    expect(json.required).toEqual(expect.arrayContaining(['customer_name', 'customer_name_message']));
+  });
+
+  it('reads a provider-shaped call back into the name, and an empty one as none', async () => {
+    const call = (customer_name: string, customer_name_message: number) => {
+      const c = leadCase({ thread: thread(['customer', 'Door catches'], ['customer', 'It is Karen Doyle']) });
+      const ctx = toolContext(c);
+      return runLeadTool(
+        'update_brief',
+        {
+          category: null,
+          fields: [],
+          notes: '',
+          settled_questions: [],
+          customer_name,
+          customer_name_message,
+        },
+        LEAD_TOOLS,
+        ctx,
+      ).then((run) => ({ run, ctx }));
+    };
+    const named = await call('Karen Doyle', 2);
+    expect(named.run.refused).toBeUndefined();
+    expect(named.ctx.effects).toContainEqual({ kind: 'customer_name', name: 'Karen Doyle' });
+    const none = await call('', 0);
+    expect(none.ctx.effects.some((e) => e.kind === 'customer_name')).toBe(false);
   });
 });

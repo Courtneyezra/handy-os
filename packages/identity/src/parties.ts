@@ -336,19 +336,15 @@ export async function partyArrivedFrom(
   const profileName = from.channel === 'whatsapp' ? readsAsRealFirstName(from.displayName) : from.displayName;
   if (held) {
     await proveIdentifier(scope, { identifier: held, channel: from.channel, at: from.at, by: from.by });
-    if (profileName && from.channel === 'whatsapp') {
-      const [named] = await scope.tx
-        .select({ name: parties.displayName })
-        .from(parties)
-        .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, held.partyId)));
-      if (named && !knownName(named.name))
-        await confirmPartyName(scope, {
-          partyId: held.partyId,
-          name: profileName,
-          by: from.by,
-          idempotencyKey: `party.name_confirmed:whatsapp:${held.partyId}`,
-        });
-    }
+    // keepKnown re-reads the name under the row lock, so a name typed meanwhile is never overwritten.
+    if (profileName && from.channel === 'whatsapp')
+      await confirmPartyName(scope, {
+        partyId: held.partyId,
+        name: profileName,
+        by: from.by,
+        idempotencyKey: `party.name_confirmed:whatsapp:${held.partyId}`,
+        keepKnown: true,
+      });
     return { ...held, provenOn: held.provenOn ?? from.channel, created: false };
   }
   const partyId =

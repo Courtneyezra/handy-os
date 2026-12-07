@@ -113,7 +113,7 @@ const RE_SECOND_ASK = new RegExp(`,?\\s+and\\s+(?=${QUESTION_START})`, 'i');
 
 /** A question that asks the customer's name, in the words a reply uses for it. */
 export const RE_NAME_ASK =
-  /\b(?:your (?:first )?name|name (?:to put|should (?:i|we)|for the quote)|(?:what|who)(?:['’]s| is| should (?:i|we)| shall (?:i|we))[^?.]{0,24}\b(?:call you|your name)|who (?:am i|i['’]m) (?:speaking|talking|chatting) (?:to|with))\b/i;
+  /\b(?:your (?:first |full )?name|name (?:to put|should (?:i|we)|shall (?:i|we)|for the quote|to put it under)|(?:what|how|who) (?:should|shall|can|may|do) (?:i|we)[^?.]{0,24}\b(?:call you|your name|address you)|who (?:am i|are we|i['’]m|we['’]re) (?:speaking|talking|chatting|dealing) (?:to|with)|who is this)\b/i;
 
 /**
  * A question as the parts it asks, each its own question: a customer who answers one part of
@@ -128,7 +128,11 @@ export function askParts(question: string): string[] {
     .filter(Boolean);
   if (parts.length < 2) return [question];
   // The name asked beside the postcode is one question (HAO-651), not a second one.
-  if (parts.length === 2 && /\bpost\s?code\b/i.test(parts[0]!) && RE_NAME_ASK.test(parts[1]!))
+  if (
+    parts.length === 2 &&
+    parts.some((part) => /\bpost\s?code\b/i.test(part)) &&
+    parts.some((part) => RE_NAME_ASK.test(part))
+  )
     return [question];
   return parts.map((part) => {
     const asked = part.charAt(0).toUpperCase() + part.slice(1);

@@ -133,7 +133,7 @@ export interface LeadDeskDeps {
   ): Promise<void>;
   openCase?(file: CaseFile, turn: Turn, note: string): Promise<void>;
   /** Keeps the name the customer gave on their party, as typed (the one writer is `confirmPartyName`). */
-  nameCustomer?(file: CaseFile, partyId: string, name: string): Promise<void>;
+  nameCustomer?(file: CaseFile, partyId: string, name: string, turnId: string): Promise<void>;
   /** The services the tools read through, for this conversation. */
   ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
   /**
@@ -1369,7 +1369,7 @@ async function leadTurn(
     // The name the customer gave goes on their record as they typed it, before any greeting reads it.
     for (const effect of r.effects) {
       if (effect.kind !== 'customer_name') continue;
-      await lead.nameCustomer?.(file, turn.partyId, effect.name);
+      await lead.nameCustomer?.(file, turn.partyId, effect.name, turn.id);
       const named = file.parties.find((p) => p.personId === turn.partyId);
       if (named) named.name = effect.name;
     }

@@ -527,13 +527,14 @@ export function leadAgentFor(
       return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
     },
     refusedMobile: (partyId) => withBusiness(db, context, (scope) => refusedMobile(scope, partyId)),
-    nameCustomer: (file, partyId, name) =>
+    nameCustomer: (_file, partyId, name, turnId) =>
       withBusiness(db, context, (scope) =>
         confirmPartyName(scope, {
           partyId,
           name,
           by: systemActor('lead'),
-          idempotencyKey: `party.name_confirmed:lead:${file.id}:${name.toLowerCase()}`,
+          // Per turn and name: a change back to an earlier name is a new event, never a replay of the old one.
+          idempotencyKey: `party.name_confirmed:lead:${turnId}:${name}`,
         }),
       ),
     async earlierLocation(file) {

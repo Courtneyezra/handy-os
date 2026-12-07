@@ -521,10 +521,36 @@ it('reads a chat that began with a call and its follow-up, and the customer name
   const reply = customerSays(file, 'Here it is', { at: new Date(now.getTime() + 120_000).toISOString() });
   const opts = { now, jobId: null };
   const c = leadCaseOf(file, reply, party, opts);
-  expect(c).toMatchObject({ callBegan: true, followedUp: true, customerName: null });
+  expect(c).toMatchObject({
+    callBegan: true,
+    callMessage: 1,
+    followedUp: true,
+    followUpMessage: 2,
+    customerName: null,
+  });
 
   party.name = 'Karen Doyle';
   expect(leadCaseOf(file, reply, party, opts).customerName).toBe('Karen Doyle');
+
+  // A missed-call or call-change notice sent mid-chat is not the follow-up.
+  const noticed = openConversation({
+    text: 'Caller wants the door fixed',
+    kind: 'call_transcript',
+    at: now.toISOString(),
+  });
+  const notice = appendTurn(noticed.file, {
+    partyId: noticed.file.parties[0]!.personId,
+    direction: 'outbound',
+    channel: 'whatsapp',
+    kind: 'text',
+    body: 'Sorry we missed you.',
+    at: new Date(now.getTime() + 60_000).toISOString(),
+    media: [],
+    runId: 'call-change:c1',
+    approver: 'system:call_bridge',
+  });
+  if (!notice.ok) throw new Error(notice.reason);
+  expect(leadCaseOf(noticed.file, noticed.turn, noticed.file.parties[0]!, opts).followedUp).toBeUndefined();
 
   const plain = openConversation({ text: 'My tap drips' });
   const asked = leadCaseOf(plain.file, plain.turn, plain.file.parties[0]!, opts);

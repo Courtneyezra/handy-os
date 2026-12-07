@@ -517,7 +517,12 @@ async function preparePlay(
       MessageSid: sid,
       AccountSid: TWILIO_ACCOUNT,
       NumMedia: String(attachments.length),
-      ...(channel === 'whatsapp' ? { ProfileName: scenario.setup.customer.name, WaId: phone.slice(1) } : {}),
+      ...(channel === 'whatsapp'
+        ? {
+            ...(scenario.setup.customer.whatsapp_name ? { ProfileName: scenario.setup.customer.name } : {}),
+            WaId: phone.slice(1),
+          }
+        : {}),
     };
     attachments.forEach((a, i) => {
       const head = a.kind === 'video' ? VIDEO : PHOTO;

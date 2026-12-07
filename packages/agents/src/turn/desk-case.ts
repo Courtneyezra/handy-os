@@ -347,19 +347,33 @@ const PROVING: ReadonlySet<LeadChannel> = new Set<LeadChannel>(['whatsapp', 'sms
 /** Who sent the after-call message: the call bridge, which is a system actor and not the desk or Ben. */
 const CALL_BRIDGE = 'system:call_bridge';
 
+/** The run id of the after-call follow-up (`post-call:<call>`); its safety line and the call notices carry others. */
+const POST_CALL_RUN = /^post-call:[^:]+$/;
+
 /**
  * Whether the chat began with a call, and whether our follow-up to it has gone: the follow-up is the
- * call bridge's own message, so the thread reads it as Ben's and the lead would greet again.
+ * call bridge's own message, so the thread reads it as Ben's and the lead would greet again. Only the
+ * follow-up counts, never a missed-call or call-change notice sent mid-chat. The message numbers are
+ * the thread's, for the case line.
  */
-function callStartOf(file: CaseFile): { callBegan?: true; followedUp?: true } {
+function callStartOf(
+  file: CaseFile,
+  byTurn: ReadonlyMap<string, number>,
+): { callBegan?: true; callMessage?: number; followedUp?: true; followUpMessage?: number } {
   const first = file.turns[0];
-  const began = first?.kind === 'call_transcript';
-  const followedUp = file.turns.some(
-    (t) => t.direction === 'outbound' && t.kind !== 'call_transcript' && t.approver === CALL_BRIDGE,
+  const followUp = file.turns.find(
+    (t) =>
+      t.direction === 'outbound' &&
+      t.kind !== 'call_transcript' &&
+      t.approver === CALL_BRIDGE &&
+      POST_CALL_RUN.test(t.runId ?? ''),
   );
+  const callMessage = first?.kind === 'call_transcript' ? byTurn.get(first.id) : undefined;
+  const followUpMessage = followUp ? byTurn.get(followUp.id) : undefined;
   return {
-    ...(began ? { callBegan: true as const } : {}),
-    ...(followedUp ? { followedUp: true as const } : {}),
+    ...(callMessage ? { callBegan: true as const, callMessage } : {}),
+    ...(followUp ? { followedUp: true as const } : {}),
+    ...(followUpMessage ? { followUpMessage } : {}),
   };
 }
 
@@ -405,7 +419,7 @@ export function leadCaseOf(
       .reduce((n, m) => n + scopingQuestionsIn(m.text).length, 0),
     settledQuestions: settledQuestionsOf(file, byTurn),
     callOffered: party.callOffered || !!file.callOffer,
-    ...callStartOf(file),
+    ...callStartOf(file, byTurn),
     customerName: knownName(party.name),
     callDeclined: file.callOffer?.state === 'declined',
     ...(opts.callFirst === undefined ? {} : { callFirst: opts.callFirst }),

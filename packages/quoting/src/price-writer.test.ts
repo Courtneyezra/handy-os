@@ -33,7 +33,13 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { addIdentifier, assignRole, createParty, PermissionDeniedError } from '@handy-os/identity';
+import {
+  addIdentifier,
+  assignRole,
+  confirmPartyName,
+  createParty,
+  PermissionDeniedError,
+} from '@handy-os/identity';
 import { and, eq, sql } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
 import {
@@ -1774,6 +1780,32 @@ describe('sending the approved quote', () => {
       const { wire } = await deliver(true);
       expect(wire.template?.id).toBe(APPROVED_TEMPLATES.quote_ready_link!.id);
       expect(wire.body).toMatch(/^Hi [^,]+, your quote is ready\. Everything is on the link/);
+    });
+
+    // HAO-651: the captain wants the quote to greet by name, and a greeting uses the first name only.
+    it('greets by the first name only in the fallback quote-ready template', async () => {
+      const customer = seeded.first.parties.customer;
+      const name = (value: string) =>
+        withBusiness(t.db, seeded.first, (scope) =>
+          confirmPartyName(scope, {
+            partyId: customer,
+            name: value,
+            by: TEST,
+            idempotencyKey: `test-name:${value}`,
+          }),
+        );
+      const [before] = await t.admin<{ display_name: string }>(
+        `select display_name from parties where id = $1`,
+        [customer],
+      );
+      await name('Karen Doyle');
+      try {
+        const { wire } = await deliver(true);
+        expect(wire.template?.id).toBe(APPROVED_TEMPLATES.quote_ready_link!.id);
+        expect(wire.template?.variables['1']).toBe('Karen');
+      } finally {
+        await name(before!.display_name);
+      }
     });
 
     it('never sends the instant-price template for a quote without an instant price', async () => {
