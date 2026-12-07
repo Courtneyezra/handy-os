@@ -150,7 +150,7 @@ describe('the screen before a first-opened quote', () => {
     expect(screen.queryByText(/your quote is ready/)).toBeNull();
   });
 
-  it('gives a landlord’s first open no recap, as main keeps that page outside the page test', async () => {
+  it('gives a landlord’s first open no recap, as that page is outside the page test', async () => {
     const base = expressView();
     show(
       expressView({
