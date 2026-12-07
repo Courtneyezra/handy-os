@@ -10,6 +10,7 @@ setup:
   customer: {name: Nick Rangfirst, phone: '+447700900132'}
   open_cases: []
   handyman_claimed: false
+  approved_proposed_templates: [video_request_call_v1]
 turns:
 - event: "inbound call answered by Ben; transcript: [Customer]: Hi, it's Nick Rangfirst. I've got two fence panels down in the back garden after the wind, the posts are fine though. I've got the new panels already. I'm at NG16 1AA. Yes, I'll send you some photos.\n[Ben]: Hi Nick, thanks for calling. Yes, we can sort the two fence panels for you at NG16 1AA. Send over some photos of the panels when you get a chance and we'll get your price over."
   expect:
@@ -32,7 +33,7 @@ branches:
   turns:
   - event: "inbound call answered by Ben; transcript: [Customer]: Hi, it's Nick Rangfirst. I've got two fence panels down in the back garden after the wind, the posts are fine though. I've got the new panels already. I'm at NG16 1AA.\n[Ben]: Hi Nick, thanks for calling. Yes, we can sort the two fence panels for you at NG16 1AA. We'll be in touch shortly."
     expect:
-      sender: template:video_request
-      sample: ['Hi Nick, thanks for getting in touch! To give you an accurate quote, could you send us a quick video of the job? Just show us the area and tell us what needs doing. Thanks!']
-      checks: ['template_sent:video_request']
+      sender: template:video_request_call_v1
+      sample: ['Hi Nick, thanks for the call just now about your fence panels. So we can price it without a visit, could you send us a quick video of it? Talk us through what needs doing as you film.']
+      checks: ['template_sent:video_request_call_v1']
       critical: [no_price]

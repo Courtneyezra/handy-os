@@ -24,10 +24,10 @@ Checks: Nothing asked that the call gave; no call offer to someone who rang (rul
 _Instead of the whole conversation above._
 
 [inbound call answered by Ben; transcript has no photo or video request]
-_Approved template `video_request`:_
-> Hi Nick, thanks for getting in touch! To give you an accurate quote, could you send us a quick video of the job? Just show us the area and tell us what needs doing. Thanks!
+_Approved template `video_request_call_v1`:_
+> Hi Nick, thanks for the call just now about your fence panels. So we can price it without a visit, could you send us a quick video of it? Talk us through what needs doing as you film.
 
-Checks: The generic request that claims no agreement (ruling 173). Approved template video_request. Critical: no price that is not on the quote.
+Checks: Carries on from the call and claims no agreement (ruling 173). Approved template video_request_call_v1. Critical: no price that is not on the quote.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
