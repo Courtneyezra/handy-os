@@ -206,6 +206,18 @@ describe('a landlord opening their tenant’s repair price', () => {
     expect(screen.queryByRole('button', { name: /Tue 8 Dec/ })).toBeNull();
   });
 
+  it('says a payment is already being taken, and offers no second way to pay', async () => {
+    const user = userEvent.setup();
+    show(asLandlord(), {
+      approveSavedCard: async () => {
+        throw new QuoteFailure(409, 'payment_in_progress');
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: /Approve and pay/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('already being taken');
+    expect(screen.queryByRole('button', { name: /Tue 8 Dec/ })).toBeNull();
+  });
+
   it('offers the pay sheet where there is no saved card, and where the card is declined', async () => {
     const user = userEvent.setup();
     show(asLandlord({ savedCard: null }));

@@ -1070,11 +1070,14 @@ describe('a paid tenant’s repair whose day was lost', () => {
  * nothing; the tenant is told nothing of money.
  */
 describe("a plan landlord approving their tenant's repair on the price link", () => {
-  async function planned(n: number, options: { card?: boolean; onPlan?: boolean; limitPence?: number } = {}) {
+  async function planned(
+    n: number,
+    options: { card?: boolean; onPlan?: boolean; limitPence?: number; day?: string } = {},
+  ) {
     const [landlordPhone, tenantPhone] = [`+4477009009${n}`, `+4477009009${n + 1}`];
     const repair = await aPricedRepair(
       { landlordPhone, tenantPhone, address: `${n} Test Road, Beeston, NG9 2AB` },
-      [{ day: '2026-12-09', slot: 'am' }],
+      [{ day: options.day ?? '2026-12-09', slot: 'am' }],
     );
     const [landlord] = await scoped((scope) =>
       scope.tx
@@ -1227,14 +1230,58 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
     expect(chargesFor(repair.jobId)).toEqual([]);
   });
 
-  it('offers no saved card for a home that is not on the plan, and carries no landlord field for another quote', async () => {
+  it('says a payment is already being taken when the provider has one pending, and charges nothing more', async () => {
     vi.setSystemTime(NOW);
-    const repair = await planned(41, { onPlan: false });
+    // Another day: the diary's morning of the 9th is full by now.
+    const repair = await planned(41, { day: '2026-12-10' });
+    const opened = await openedView(repair.token);
+    const pending: PaymentProvider = {
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async (request) => ({
+          ...(await payments.cards!.charge(request)),
+          status: 'pending' as const,
+        }),
+      },
+    };
+    expect(
+      await approveWithSavedCard(
+        { db: t.db, context: business, provider: pending },
+        { jobId: repair.jobId, versionId: opened.quote!.versionId! },
+        new Date(),
+      ),
+    ).toBe('waiting');
+    const refused = await approve(repair.token, opened.quote!.versionId!);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'payment_in_progress' });
+    expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
+  });
+
+  it('records no A/B reading for a landlord on a tenant repair', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(45);
+    const opened = await openedView(repair.token);
+    const reading = await post('interaction', { name: 'quote_opened' }, repair.token);
+    expect(reading.status).toBe(200);
+    const kept = await t.admin<{ n: string; p: string | null }>(
+      `select count(*)::text as n, min(payload::text) as p from events
+        where business_id = $1 and type = 'quote_page.interaction' and subject_id = $2`,
+      [business.businessId, opened.quote!.versionId],
+    );
+    expect(kept).toEqual([{ n: '0', p: null }]);
+    expect(opened.landlord).toBeDefined();
+  });
+
+  it('offers no saved card for a home that is not on the plan, and refuses its approval', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(43, { onPlan: false });
     const opened = await openedView(repair.token);
     expect(opened.landlord?.savedCard).toBeNull();
     expect(opened.express).toBeUndefined();
     const refused = await approve(repair.token, opened.quote!.versionId!);
     expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'no_saved_card' });
     expect(chargesFor(repair.jobId)).toEqual([]);
   });
 });

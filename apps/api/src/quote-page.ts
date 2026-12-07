@@ -2640,21 +2640,23 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!found.isLandlord) return json(409, { error: 'not_bookable' }, cors);
     // The charge is for the price the landlord saw: a re-price since means they look again first.
     if (found.versionId !== read.data.versionId) return json(409, { error: 'quote_changed' }, cors);
-    if (!found.paid && !found.paying) {
-      if (found.lapsed) return json(409, { error: 'price_expired' }, cors);
-      if (!found.hasCard) return json(409, { error: 'no_saved_card' }, cors);
-      const outcome = await approveWithSavedCard(
-        { db: deps.db, context: { businessId }, provider: payments },
-        { jobId: found.jobId, versionId: found.versionId },
-        now,
-      );
-      if (outcome === 'declined') return json(402, { error: 'card_declined' }, cors);
-      if (outcome === 'not_due') {
-        // A first press whose charge is still being taken left its checkout open: that is the page.
-        const underway = await inBusinessOf(token, (scope) => loadOpenCheckout(scope, found.jobId));
-        if (!underway) return json(409, { error: 'not_bookable' }, cors);
-      }
-    }
+    if (found.paid) return view(token, false);
+    // A payment the provider is already taking, from the pay sheet or an earlier press: the page
+    // cannot show it at the instant price, so Approve says so rather than doing nothing.
+    if (found.paying) return json(409, { error: 'payment_in_progress' }, cors);
+    if (found.lapsed) return json(409, { error: 'price_expired' }, cors);
+    if (!found.hasCard) return json(409, { error: 'no_saved_card' }, cors);
+    const outcome = await approveWithSavedCard(
+      { db: deps.db, context: { businessId }, provider: payments },
+      { jobId: found.jobId, versionId: found.versionId },
+      now,
+    );
+    if (outcome === 'declined') return json(402, { error: 'card_declined' }, cors);
+    // Waiting: the card has been asked and the provider's notice will settle it.
+    if (outcome === 'waiting') return json(409, { error: 'payment_in_progress' }, cors);
+    // Not due: something else holds the job's booking (a checkout of the customer's, a booking that
+    // already went through, a home or price that no longer qualifies); it is not this press's charge.
+    if (outcome === 'not_due') return json(409, { error: 'not_bookable' }, cors);
     return view(token, false);
   }
 
@@ -3001,6 +3003,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   ): Promise<void> {
     const link = await findQuoteLinkForJob(scope, about.jobId);
     if (!link) return;
+    // A landlord's page for a tenant's repair is in no experiment, so its readings join no arm.
+    if (await repairLandlordStands(scope, about.jobId)) return;
     const { variation } = await quotePageVariationFor(scope, link.token);
     await recordQuotePageInteraction(
       scope,
@@ -3072,6 +3076,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!standing) return;
         const version = standing.version ?? (await loadQuoteForJob(scope, standing.jobId))?.current;
         if (!version) return;
+        if (await repairLandlordStands(scope, standing.jobId)) return;
         const { variation } = await quotePageVariationFor(scope, token);
         await recordQuotePageInteraction(
           scope,
@@ -3124,6 +3129,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const offer = (await giftOnPage(scope, standing, version)).welcomeGift;
         if (!offer?.options.some((option) => option.id === reported.id)) return 'invalid' as const;
       }
+      if (await repairLandlordStands(scope, standing.jobId)) return { recorded: false };
       const { variation } = await quotePageVariationFor(scope, token);
       return recordQuotePageInteraction(
         scope,

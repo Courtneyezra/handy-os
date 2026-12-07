@@ -15,6 +15,8 @@ type Landlord = NonNullable<QuotePageView['landlord']>;
 
 const REFUSALS: Record<string, string> = {
   quote_changed: 'The price has just changed. Please check the new one below and approve it again.',
+  payment_in_progress:
+    'A payment for this repair is already being taken. We will message you as soon as it is booked.',
   price_expired: 'This price has expired. Message us and we will send a fresh one.',
   no_saved_card: 'There is no card on your plan. You can pay another way below.',
   card_declined: 'Your card was declined. You can pay another way below.',
@@ -79,6 +81,8 @@ export function LandlordApproval({
   const paying = view.checkout !== null || returnedFromPaying;
   const canApprove = card !== null && Boolean(client.approveSavedCard) && Boolean(quote.versionId) && !paying;
   const lapsed = approve.error instanceof QuoteFailure && approve.error.code === 'price_expired';
+  // The pay sheet would start a second charge for a payment already being taken.
+  const inProgress = approve.error instanceof QuoteFailure && approve.error.code === 'payment_in_progress';
   const who = view.handymanName ? `${view.handymanName} will come` : 'We will send a handyman';
   const cardWords = card?.last4
     ? `${card.brand ?? 'your card'} ending ${card.last4}`
@@ -174,7 +178,7 @@ export function LandlordApproval({
             )}
           </div>
         )}
-        {!notNow && (!canApprove || other || (refusal !== null && !lapsed)) && payCard}
+        {!notNow && (!canApprove || other || (refusal !== null && !lapsed && !inProgress)) && payCard}
       </div>
       {below}
     </div>

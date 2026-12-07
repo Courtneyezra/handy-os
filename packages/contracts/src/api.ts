@@ -2871,8 +2871,8 @@ export const QUOTE_PAGE_ROUTES = {
   /**
    * POST a `QuoteApproveRequest`: a landlord approves a tenant's repair at the price shown, charged to
    * the card on their plan. Answers the view; refused with `quote_changed` (the price shown is no
-   * longer the one that stands), `price_expired`, `no_saved_card`, `not_bookable` or `card_declined`
-   * (402).
+   * longer the one that stands), `price_expired`, `no_saved_card`, `not_bookable`,
+   * `payment_in_progress` (a payment is already being taken) or `card_declined` (402).
    */
   approveSavedCard: '/public/v1/quotes/:token/approve',
   /** POST: the customer asks to message the business. Its WhatsApp goes to them through the gate. Answers `QuoteMessageUsSent`. */
