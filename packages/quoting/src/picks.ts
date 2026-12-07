@@ -25,8 +25,8 @@
  * The verdict now decides whether it is "check first": on a scope the quote agent was unsure of, the
  * price carries the fixed-price guarantee as its own line (`fixed_price_cover_fee`, a fee: never the
  * handyman's labour), `quoting.fixed_price_cover_percent` of Handy's price (15% unless set) to the
- * nearest pound, and the job's photos are checked before a handyman goes. The guide band is round
- * the base price. Ben's override still wins: guide only means no instant price, instant means
+ * nearest pound, and the booked handyman checks the work against it. The guide band is round the
+ * base price. Ben's override still wins: guide only means no instant price, instant means
  * Handy's base price with no check. A job not judged yet stays to the guide range.
  *
  * The verdict and Ben's override sit on the quote row, each against the scope version it was made

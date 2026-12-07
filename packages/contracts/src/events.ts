@@ -1848,6 +1848,11 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteId: id, versionNo }),
   },
+  /** A price already promised is honoured though it is under the contribution floor. Once a version. */
+  'quote.below_floor_honoured': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },
+  /** The customer's price page had no day to offer, and later had one again. */
+  'quote.no_dates_found': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },
+  'quote.dates_found': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },
   'quote.version_held': {
     subject: 'quote_versions',
     version: 1,

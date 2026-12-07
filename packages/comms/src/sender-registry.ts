@@ -261,7 +261,7 @@ export const SENDER_REGISTRY = {
    * yet: a fixed line about their own enquiry, so a service reply rather than marketing.
    */
   'system.quote_wait': {
-    what: "the one fixed update to a customer still waiting for a handyman's price",
+    what: 'fixed lines to a customer waiting for their price, or for a handyman or day to book',
     actor: { is: 'system', name: 'quote_wait' },
     purpose: 'service_reply',
     kind: 'operational',

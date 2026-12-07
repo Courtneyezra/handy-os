@@ -923,6 +923,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             label: 'Told it was coming',
             value: agoLabel(new Date(item.quoteWait?.waitingSince ?? item.since), now),
           },
+          ...(item.quoteWait?.why ? [{ label: 'Why', value: QUOTE_UNSENT_WHY[item.quoteWait.why] }] : []),
           withWhom,
         ],
         panels: job,

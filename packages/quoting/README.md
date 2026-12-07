@@ -121,7 +121,8 @@ since the check, needs a fresh check. It locks
 the job, writes the next version through the one price writer with typed events, supersedes what
 stood, and sends it as Handy's own price at the same quote link, on a job a handyman holds or not
 (under customer picks, below). Sending the same quote again creates nothing. It waits instead of
-going while no handyman fits the job (`nobody_to_offer`, sent once Ben places it). It cannot be
+going while no handyman fits the job (`nobody_to_offer`, sent by the
+[quote watch](../orchestration/README.md#a-quote-never-sent) once one fits, or once Ben places it). It cannot be
 sent while a message from the customer is still being read (`message_waiting`), a change of the work
 waits for Ben's decision (`change_held`), a message is not yet put on a job (`which_job`) or the
 customer has no phone number or email address (`no_address`). A send tries the message at once and
@@ -134,8 +135,9 @@ the WhatsApp window the approved `quote_ready_link` template goes, except to a l
 template their [tenant's repair](#a-tenants-repair) names where it is configured. A text is the
 approved quote-ready words whoever sends them, on the same reason to text as the system's quote link: a
 refused number or one that texts in; a person's own free messages are never texted by this. A message of the customer's
-that arrived since the price was made stops a send, which answers why it waits. A live Feed post
-follows the work quoted. The headline
+that arrived since the price was made stops a send, which answers why it waits; the quote then goes by
+itself once the message is read, still past earlier refusals where a person sent it again. A live Feed
+post follows the work quoted. The headline
 and explanation of the standing quote are kept while its jobs are the same, unless the request
 carries Handy's words for these jobs ([below](#handy-drafts-it-for-ben)).
 
@@ -270,7 +272,7 @@ the removal of the one it redoes, and a job keeps at least one line. Handy's pri
 permission to report progress on the job, not to approve quotes. Ben's price is approved in his own
 name and offered at once. An `offered` version replaces nothing until the customer accepts it.
 
-`foundWorkReviewReasons` (`src/review.ts`) reads the [checks every quote gets](#a-price-checked-before-it-goes)
+`foundWorkReviewReasons` (`src/review.ts`) reads the [big or complex checks](#big-or-complex-prices)
 on the extra's own lines. A price they hold, or one below the profit floor, is `held` and goes to Ben.
 [A receipt above the quoted parts](#the-quote-agents-draft-wp5) is priced from the receipt, approved
 by the system in the same way, and put to the customer. The job's side, with what the handyman and Ben
@@ -287,15 +289,16 @@ Customer picks (21 Nov 2026): a scoped draft on a job nobody holds is approved b
 same transaction (`approveForPicks`, approver `agent:picks`, recorded as `pricing.picksSend`, which the
 database's `quote_versions_approver_check` requires) and its price link is queued (`quote.send_link`),
 except for an agent draft [awaiting customer answers](#the-quote-agents-draft-wp5). A held draft
-(outside the envelope) waits for Ben. So does any draft while the job's `nobody_to_offer` card is
-open; the price writer raises that card when no vetted handyman covers the job's trades,
+(outside the envelope) waits for Ben. When no vetted handyman covers the job's trades,
 accreditations and area (`eligibleForJob` in `@handy-os/scheduling`, the same reading customer picks
-matches by), so no customer is sent a page nobody can be booked from, and Ben assigning a handyman
-from it sends the draft. A draft still unsent after two days reaches his queue, and
-`declineUnsentQuote` is how he closes one
-([a quote never sent](../orchestration/README.md#a-quote-never-sent)). A draft on a job a handyman
-already holds goes out the same way; nobody asks him. Proved by
-`src/picks.test.ts` and `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits).
+matches by) the draft stands unsent with no card, so no customer is sent a page nobody can be booked
+from. The [quote watch](../orchestration/README.md#a-quote-never-sent) takes a standing draft back to
+AI approval (`priceDraft`) and puts on Ben's queue only one nothing will move; `declineUnsentQuote`
+is how he closes one. A draft on a job a handyman already holds goes out the same way; nobody asks
+them. A price already agreed below the contribution floor is honoured and recorded
+(`quote.below_floor_honoured`) as a line in the founder's week, with no card. Proved by
+`src/picks.test.ts`, `apps/api/src/unsent-quotes.test.ts` and `apps/api/src/picks-journeys.test.ts`
+(nobody vetted, nobody fits).
 
 On approval, by Handy, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
 quote link through the outbound gate. A failed or blocked send leaves the approval intact.
@@ -330,10 +333,12 @@ quote link go to the customer; the visit, its calls and its messages go to the t
 (`jobContactPartyId` in `@handy-os/db`). The gate refuses any system message with a price or a quote link
 to the tenant.
 
-- The link waits until the tenant has said which days they are in (`recordTenantDays`, `src/tenant-quote.ts`),
-  and a price left unsent for that says so on Ben's card. The page offers only those days and parts of
-  days, with no tiers and no sale for Handy to pick the day, and a booked visit moves only to another of
-  them. When none can be booked, Ben has a card. The one exception is an emergency within a landlord
+- The link waits until the tenant has said which days they are in (`recordTenantDays`, `src/tenant-quote.ts`).
+  The desk asks for them on its own turn; where the
+  [quote watch](../orchestration/README.md#a-quote-never-sent) approves a price that waits on them, it
+  asks the tenant once (`TENANT_DAYS_ASK_LINE`). The page offers only those days and parts of days, with
+  no tiers and no sale for Handy to pick the day, and a booked visit moves only to another of them. When
+  none can be booked, Ben has a card. The one exception is an emergency within a landlord
   plan's emergency limit: it waits for no tenant day, is booked with the first handyman free, the
   landlord is sent the link with the booked notice, and its visit can move to any day.
 - The page names the home and shows the tenant's photos of the job.
@@ -356,45 +361,37 @@ to the tenant.
 
 Proved by `apps/worker/src/tenant-repair.test.ts` and `apps/api/src/tenant-repair-booking.test.ts`.
 
-## A price checked before it goes
+## Big or complex prices
 
-The founder's ruling 159 names the jobs a person looks at: Handy's own price for a complex
-job waits for Ben, who checks it before the link goes. So does a price still held by a tenant for their
-own home, however small: tenants never pay, and [their repair](#a-tenants-repair) normally becomes the
-landlord's before it is priced. `reviewReasons` in
-[`@handy-os/domain`](../domain/README.md#the-check-on-a-big-or-complex-price-srcreview-holdts) is the
-rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. Size alone holds
-nothing: the £500 price check of ruling 159 (the `quoting.review_line_pence` setting) was removed on
-the captain's word, so every AI quote goes straight to the customer. A draft with an either-or pair
-waits when any pick the customer may keep gives a reason: the draft as counted, each option kept in
-turn, and every dearer option kept together; its time on site is judged on the longer of each pair.
-Where keeping a dearer option costs more, Ben's card gives that figure beside the counted one
-(`dearestPickPence`). The **Keep an eye** badge reads the same picks while a pair is open.
+Ruling 159 named the jobs a person looked at before the link went: Handy's own price for a big or
+complex job, and any price for a tenant's own home. Big or complex prices now go like any other, priced
+and sent by the system, until there is a plan for handing them to a person (the founder, December 2026).
+A tenant's repair becomes the [landlord's](#a-tenants-repair) before it is priced, or, for a draft
+already standing, before AI approval judges it. A price at a tenant's home that could not become the
+landlord's still waits for Ben: tenants never pay.
+`reviewReasons` in
+[`@handy-os/domain`](../domain/README.md#what-makes-a-price-big-or-complex-srcreview-holdts) is still
+the rule for what is big or complex; `quoteReviewReasons` (`src/review.ts`) reads the draft and its
+job for it. Size alone is no reason: the £500 money line (the `quoting.review_line_pence` setting) was
+removed on the captain's word. A draft with an either-or pair is read with every pick the customer may keep. Extra work found on site
+is still checked by Ben.
 
-- `approveForPicks` holds such a draft: it stays a `draft`, keeps why under `pricing.review`, records
-  `quote.version_held_for_review` and raises Ben's one `quote_review` card for the job. A held price
-  keeps waiting until Ben passes it or it is redrafted. No handyman can change it.
-- `releaseHeldPrice` is Ben passing the version he saw: it records
-  `quote.version_review_released`, the system approves it as Handy's own price (`agent:picks`) and
-  the link is queued, as for any other.
-- `passUnheldPrice` records the same release when Ben sends a
-  [quote left unsent](../orchestration/README.md#a-quote-never-sent) that is complex and was
-  never held. A held price has its own card and none for being unsent.
-- A price he released or passed counts as checked by a person for a customer who asks who priced it
-  (`quotePricedBy`).
-- `reviseHeldPrice` is Ben changing a line's time or removing a line: the price writer writes a new
-  draft and holds that one, so he reads its price before he sends it.
-- A redraft replaces a held price and closes its card. Ben cannot close the card by hand: he sends
-  the price or changes it. A job that ends, such as one closed as work Handy does not do, takes the
-  card away.
-- A re-issue of a lapsed price already approved is not checked again.
-- Ben's own manual price (`startManualQuote`) is not checked: he set it, so it is bookable at once.
-  It still carries the badge where it qualifies.
-- `keepAnEyeOf` reads which open jobs carry Ben's keep-an-eye badge: **big** (only on a price held under the removed money line),
-  **complex** (any other reason but a tenant's home) or **commercial** (a tenant's home, a landlord,
-  a managing agent or business premises as the desk reads the job's place, or a company the customer
-  has named). Commercial alone
-  holds nothing and notifies nobody (ruling 251).
+A big or complex price still held for its check from before (`pricing.review`, with no release):
+
+- is passed by the system as it is next priced or by the quote watch (`endReviewHold`), which closes
+  its `quote_review` card and names no person as having released it;
+- until then can be passed by Ben (`releaseHeldPrice`) or changed (`reviseHeldPrice`), which writes a
+  new draft and holds that one so he reads its price before he sends it.
+
+`passUnheldPrice` records Ben as the check when he sends a
+[quote left unsent](../orchestration/README.md#a-quote-never-sent) that is big or complex. A price he
+released or passed counts as checked by a person for a customer who asks who priced it
+(`quotePricedBy`).
+
+`keepAnEyeOf` reads which open jobs carry Ben's keep-an-eye badge: **big** (only on a price held under the removed money line),
+**complex** (any other reason but a tenant's home) or **commercial** (a tenant's home, a landlord,
+a managing agent or business premises as the desk reads the job's place, or a company the customer
+has named). It holds nothing and notifies nobody (ruling 251).
 
 Proved by `src/review.test.ts` and `apps/api/src/held-price.test.ts`.
 
@@ -631,9 +628,13 @@ go and when they do not.
 
 ## A change to the work re-prices itself
 
-Since 26 Nov 2026 the desk confirms a change before it re-prices: it answers her, asks once whether to
-update her quote, and re-prices only on her yes ([the agents guide](../agents/README.md)). A change that
-moves nothing is told as standing and never frozen.
+Since 26 Nov 2026 the desk confirms a change to a quote she has before it re-prices: it answers her,
+asks once whether to update her quote, and re-prices only on her yes
+([the agents guide](../agents/README.md)). A change that moves nothing is told as standing and never
+frozen. A price that has not reached her is re-priced on the turn without asking, so the send waiting on
+that message never takes the old one out. A call that asks for a change is still asked about, and an
+unsent price approved before that call waits while the question is open (`quoteUpdateAsked`); one
+approved since goes.
 
 The founder, 24 Nov 2026: a customer who has her quote and says something that may change the work is
 no longer left with a hidden quote until Ben acts. Where the price that stands is Handy's own

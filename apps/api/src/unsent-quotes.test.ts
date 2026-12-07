@@ -1,12 +1,17 @@
 /**
- * Quotes left in draft: each one reaches Ben's queue, he sends it or closes it, and nothing goes to
- * the customer unless he sends it. The drafts are held as the retired offer chain left them, on an
- * unassigned card. Invented people only; the providers are fakes; an embedded Postgres; no model.
+ * Quotes left in draft. Under the approved plan for quotes to send themselves (December 2026) the
+ * unsent-quote sweep takes each standing draft to AI approval and closes the cards that rule no longer
+ * raises; Ben has a card, which he sends or closes, only for a quote the system has no next step for
+ * (the founder's rule of 23 November 2026). The drafts here wait on questions, and carry the card the
+ * retired offer chain left on them. Invented people only; the providers are fakes; an embedded
+ * Postgres; no model.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
+  RETIRED_CARDS_ACTOR,
+  DeskHomeView,
   exceptionKey,
   partyActor,
   QUOTE_LINK_PRESSED_SLOTS,
@@ -21,8 +26,18 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openException, raiseException } from '@handy-os/desk';
-import { addIdentifier, liftOptOut, recordOptOut } from '@handy-os/identity';
+import {
+  createCaseFile,
+  holdItem,
+  listOpenExceptions,
+  missingFor,
+  noteBookableDates,
+  openException,
+  raiseException,
+  saveCaseFile,
+} from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
+import { addIdentifier, addHome, addLandlord, liftOptOut, recordOptOut } from '@handy-os/identity';
 import { vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import {
@@ -32,12 +47,15 @@ import {
   PICKS_APPROVER,
   retryApprovedQuoteLink,
   reviewOf,
-  sendHandyPrice,
 } from '@handy-os/quoting';
+import { holdAsBefore } from '@handy-os/quoting/testing';
+import { setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { resolveDeskException } from './actions/exceptions';
 import { seedFixtureCustomer } from './quote-fixtures';
 import { exceptionsQueue } from './views/desk';
+import { founderView } from './views/founder';
+import { deskHome } from './views/home';
 
 const BY = systemActor('test');
 const DRAFTED = new Date('2026-09-17T09:20:00Z');
@@ -46,13 +64,14 @@ const HOUR = 60 * 60_000;
 let t: TestDatabase;
 let business: SeededBusiness;
 let providers: FakeProviders;
+let shelver: string;
 
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   providers = createFakeProviders();
   // Ben has vetted a shelver, so the shelves these drafts price have someone to book.
-  const shelver = await addTestHandyman(t.db, business, { skills: ['shelving'], now: DRAFTED });
+  shelver = await addTestHandyman(t.db, business, { skills: ['shelving'], now: DRAFTED });
   await at((scope) =>
     vetHandyman(scope, { partyId: shelver, approved: true, insuredUntil: '2027-10-01', by: BY }, DRAFTED),
   );
@@ -140,6 +159,8 @@ const draftFor = (
       explanation: 'Put up three shelves',
       flexDays: {},
       attemptKey,
+      // So the writer leaves it standing for the sweep.
+      awaitingAnswers: true,
     },
     when,
   );
@@ -207,11 +228,47 @@ async function stuckDraft(
 
 const watch = (now = NOW) => watchUnsentQuotes(t.db, business, { now });
 
+let weekChanges = 0;
+/** The one shelver's working week, on or off: off, a shelving job has no day to book. */
+const shelverWorks = (isActive: boolean) => {
+  // Each change is its own event, keyed by when it was made.
+  const when = new Date(NOW.getTime() - HOUR + ++weekChanges * 1000);
+  return at(async (scope) => {
+    for (const dayOfWeek of [1, 2, 3, 4, 5, 6, 0])
+      await setStandingDay(
+        scope,
+        {
+          partyId: shelver,
+          dayOfWeek,
+          startTime: '09:00',
+          endTime: '18:00',
+          isActive: isActive && dayOfWeek >= 1 && dayOfWeek <= 5,
+          by: BY,
+        },
+        when,
+      );
+  });
+};
+
 /** The unsent-quote cards Ben's queue shows for a job. */
 const cardsFor = async (jobId: string) =>
   (await at((scope) => exceptionsQueue(scope, NOW))).items.flatMap((item) =>
     item.kind === 'held' && item.reason === 'quote_not_sent' && item.job?.jobId === jobId ? [item] : [],
   );
+
+const queued = async (type: string, versionId: string) =>
+  t.admin<{ dedupe_key: string }>(
+    `select dedupe_key from queue.jobs where business_id = $1 and type = $2 and payload->>'versionId' = $3`,
+    [business.businessId, type, versionId],
+  );
+
+const openCardsOf = (jobId: string) =>
+  t.admin<{ reason: string }>(
+    'select reason from exceptions where business_id = $1 and job_id = $2 and resolved_at is null',
+    [business.businessId, jobId],
+  );
+
+const NOTHING = { retired: 0, sent: 0, raised: 0, cleared: 0 };
 
 const versionRow = async (versionId: string) => {
   const [row] = await t.admin<{
@@ -227,35 +284,274 @@ const versionRow = async (versionId: string) => {
   return row!;
 };
 
-describe('a quote left in draft', () => {
+describe('a standing draft', () => {
+  it('is sent by the sweep, with nobody asked, and its old cards closed', async () => {
+    const job = await stuckDraft('Priya Sample', '+447700900841');
+    const young = await stuckDraft('Noor Sample', '+447700900842', new Date(NOW.getTime() - 5 * 60_000));
+    await watch();
+
+    expect(await versionRow(job.versionId)).toMatchObject({
+      status: 'approved',
+      approved_by: PICKS_APPROVER,
+    });
+    expect(await queued('quote.send_link', job.versionId)).toHaveLength(1);
+    expect(await openCardsOf(job.jobId)).toEqual([]);
+    // Sold as an unsure scope is, since nobody had judged it.
+    expect(await at((scope) => instantPriceOf(scope, job.jobId))).toMatchObject({
+      instant: true,
+      checkFirst: true,
+    });
+    // One only just drafted may still be going out on the desk's own turn.
+    expect((await versionRow(young.versionId)).status).toBe('draft');
+    await watch();
+    expect(await queued('quote.send_link', job.versionId)).toHaveLength(1);
+  });
+
+  it('is sent when it was held for its check from before, closing that card as the system', async () => {
+    const job = await stuckDraft('Nia Example', '+447700900822', DRAFTED, TWO_DAYS_OF_SHELVES);
+    await holdAsBefore(t.db, business, job.versionId, DRAFTED);
+    const key = exceptionKey.quoteReview(job.jobId);
+    expect(await at((scope) => openException(scope, key))).toMatchObject({ reason: 'quote_review' });
+    await watch();
+
+    const version = (await at((scope) => loadQuoteVersion(scope, job.versionId)))!;
+    expect(version).toMatchObject({ status: 'approved', approvedBy: PICKS_APPROVER });
+    expect(reviewOf(version.pricing)?.releasedBy).toBeUndefined();
+    const [closed] = await t.admin<{ resolved_by: string }>(
+      'select resolved_by from exceptions where business_id = $1 and public_key = $2',
+      [business.businessId, key],
+    );
+    expect(closed).toEqual({ resolved_by: RETIRED_CARDS_ACTOR });
+  });
+
+  // The founder's answer under the approved plan for quotes to send themselves (December 2026): a
+  // tenant never gets a price, so one still on a tenant's own job stays the operator's.
+  it('stays held, with its card, when a tenant would be the one sent the price', async () => {
+    const tenant = { name: 'Tess Sample', phone: '+447700900853' };
+    const job = await stuckDraft(tenant.name, tenant.phone);
+    await at(async (scope) => {
+      const writing = { by: BY, createdFrom: 'staff' as const };
+      const { landlordId } = await addLandlord(scope, {
+        ...writing,
+        name: 'Lou Sample',
+        phone: '+447700900854',
+        kind: 'landlord',
+      });
+      // At the postcode the job is at, so the home is the one its customer rents.
+      const [home] = await scope.tx
+        .select({ postcode: schema.properties.postcode })
+        .from(schema.properties)
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, business.propertyId),
+          ),
+        );
+      const address = `4 Test Road, Beeston, ${home!.postcode}`;
+      await addHome(scope, { ...writing, landlordId, address, tenants: [tenant] });
+    });
+    await holdAsBefore(t.db, business, job.versionId, DRAFTED);
+
+    await watch();
+
+    expect((await versionRow(job.versionId)).status).toBe('draft');
+    expect(await queued('quote.send_link', job.versionId)).toEqual([]);
+    expect(await at((scope) => openException(scope, exceptionKey.quoteReview(job.jobId)))).toMatchObject({
+      reason: 'quote_review',
+    });
+  });
+
+  // The rule a new price already obeys: no customer is sent a page nobody can be booked from. Trade,
+  // accreditation and area are each proved by `eligibleForJob`'s tests (picks-vetting.test.ts).
+  it('raises no card while no handyman fits, asks for the customer to be told once, and sends once one does', async () => {
+    const phone = '+447700900821';
+    const job = await stuckDraft('Ola Fixture', phone, DRAFTED, {
+      description: 'Tile the bathroom splashback',
+      category: 'tiling',
+    });
+    await at((scope) =>
+      raiseException(scope, {
+        key: exceptionKey.quoteNotSent(job.versionId),
+        kind: 'held',
+        reason: 'quote_not_sent',
+        jobId: job.jobId,
+        context: { unsentQuote: { versionId: job.versionId, draftedAt: DRAFTED.toISOString() } },
+        by: BY,
+        at: DRAFTED,
+      }),
+    );
+    await watch();
+    await watch();
+    expect(await openCardsOf(job.jobId)).toEqual([{ reason: 'offers_ran_out' }]);
+    expect((await versionRow(job.versionId)).status).toBe('draft');
+    expect(await queued('quote.tell_availability', job.versionId)).toHaveLength(1);
+
+    const tiler = await addTestHandyman(t.db, business, { skills: ['tiling'], now: DRAFTED });
+    await at((scope) =>
+      vetHandyman(scope, { partyId: tiler, approved: true, insuredUntil: '2027-10-01', by: BY }, DRAFTED),
+    );
+    await watch();
+    expect((await versionRow(job.versionId)).status).toBe('approved');
+    expect(await queued('quote.send_link', job.versionId)).toHaveLength(1);
+    expect(await openCardsOf(job.jobId)).toEqual([]);
+  });
+});
+
+describe('a card the rules no longer raise', () => {
+  // The approved plan for quotes to send themselves (December 2026): each part closes the open cards
+  // its rule would not raise, lists them in Activity as closed by the system, and the founder's week
+  // takes what they told.
+  it('is closed by the sweep, listed in Activity, and what it told moves to the founder’s week', async () => {
+    const job = await stuckDraft('Ines Sample', '+447700900849');
+    await watch();
+    await shelverWorks(false);
+    await at(async (scope) => {
+      const raise = (reason: 'check_first' | 'no_bookable_dates' | 'quote_economics', key: string) =>
+        raiseException(scope, {
+          key,
+          kind: 'held',
+          reason,
+          jobId: job.jobId,
+          context:
+            reason === 'quote_economics'
+              ? {
+                  failures: ['contribution_floor'],
+                  economics: { versionId: job.versionId, grandfathered: true },
+                }
+              : {},
+          by: BY,
+          at: NOW,
+        });
+      await raise('check_first', `check_first:${job.jobId}`);
+      await raise('no_bookable_dates', exceptionKey.noBookableDates(job.versionId));
+      await raise('quote_economics', `quote_economics:${job.versionId}`);
+    });
+
+    expect(await watch()).toMatchObject({ retired: 3 });
+
+    expect(await openCardsOf(job.jobId)).toEqual([]);
+    const activity = await at(async (scope) => DeskHomeView.parse(await deskHome(scope, NOW)));
+    expect(
+      activity.done.filter((row) => row.kind === 'card_retired' && row.jobId === job.jobId).length,
+    ).toBeGreaterThanOrEqual(3);
+    const founder = await at((scope) => founderView(scope, NOW));
+    expect(founder.honouredBelowFloor.map((row) => row.job.jobId)).toEqual([job.jobId]);
+    expect(
+      founder.waitingForHandyman.filter((row) => row.job.jobId === job.jobId).map((row) => row.why),
+    ).toEqual(['no_days']);
+    await shelverWorks(true);
+  });
+});
+
+/** A desk turn held for Ben, saved so the file raises its card. */
+async function heldForBen(reason: string) {
+  const { file } = openConversation(
+    { personId: business.parties.customer, text: 'Can someone put up some shelves?' },
+    { newId: () => randomUUID() },
+  );
+  return at(async (scope) => {
+    const stored = await createCaseFile(scope, {
+      file,
+      conversationId: business.conversationId,
+      partyId: business.parties.customer,
+      jobId: null,
+      by: BY,
+    });
+    const held = holdItem(file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Can someone put up some shelves?',
+      reason,
+      missing: missingFor('lead_turn_failed'),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    await saveCaseFile(scope, stored, { by: BY, now: NOW });
+    const card = (await listOpenExceptions(scope)).find(
+      (row) => row.kind === 'held' && row.context.recovery?.itemId === held.value.id,
+    );
+    return card!.key;
+  });
+}
+
+describe('a card for the hold on a draft that waited for answers', () => {
+  // The approved plan for quotes to send themselves (December 2026): the draft goes to AI approval, so
+  // the sweep releases that hold; any other held turn stays Ben's.
+  it('is closed by the sweep, which leaves every other held turn on Ben’s queue', async () => {
+    const waited = await heldForBen('the draft waits on questions the gate does not reopen');
+    const other = await heldForBen('the ready draft is uncovered; come back to the customer');
+
+    expect(await watch()).toMatchObject({ retired: 1 });
+
+    expect(await at((scope) => openException(scope, waited))).toBeNull();
+    expect(await at((scope) => openException(scope, other))).not.toBeNull();
+  });
+});
+
+describe('a sent quote with no day to book', () => {
+  // The approved plan for quotes to send themselves (December 2026): "When no handyman fits, or no day
+  // is free, the desk tells the customer and re-checks as handymen join."
+  it('is re-read by the sweep: the customer is told, and told once more when a day opens', async () => {
+    const job = await stuckDraft('Noor Sample', '+447700900852');
+    await watch();
+    await shelverWorks(false);
+    // As the customer's page records it.
+    await at((scope) =>
+      noteBookableDates(scope, {
+        jobId: job.jobId,
+        versionId: job.versionId,
+        hasDates: false,
+        by: BY,
+        at: NOW,
+      }),
+    );
+    const told = async () =>
+      (await queued('quote.tell_availability', job.versionId)).map((row) => row.dedupe_key.split(':')[1]);
+    const waiting = async () =>
+      (await at((scope) => founderView(scope, NOW))).waitingForHandyman
+        .filter((row) => row.job.jobId === job.jobId)
+        .map((row) => row.why);
+
+    await watch();
+    await watch();
+    expect(await told()).toEqual(['no_day']);
+    expect(await waiting()).toEqual(['no_days']);
+
+    await shelverWorks(true);
+    await watch();
+    await watch();
+    expect((await told()).sort()).toEqual(['day_open', 'no_day']);
+    expect(await waiting()).toEqual([]);
+  });
+});
+
+describe('a quote the sweep cannot move', () => {
   it('reaches Ben’s queue once it has stood two days, and nothing is sent', async () => {
-    const old = await stuckDraft('Priya Sample', '+447700900811');
+    const old = await stuckDraft('Priya Sample', null);
     const young = await stuckDraft(
       'Noor Sample',
-      '+447700900812',
+      null,
       new Date(NOW.getTime() - (QUOTE_UNSENT_AFTER_HOURS - 1) * HOUR),
     );
     await watch();
-    expect(await watch()).toEqual({ raised: 0, cleared: 0 });
+    expect(await watch()).toEqual(NOTHING);
 
     const cards = await cardsFor(old.jobId);
     expect(cards).toHaveLength(1);
     const stored = await versionRow(old.versionId);
     expect(cards[0]!.unsentQuote).toMatchObject({
       draftedAt: DRAFTED.toISOString(),
-      state: 'ready',
+      state: 'no_address',
       totalPence: stored.total_pence,
       lines: [{ description: 'Put up three shelves' }],
       openQuestions: ['Are the walls brick or plasterboard?'],
     });
     expect(await cardsFor(young.jobId)).toEqual([]);
     expect(stored.status).toBe('draft');
-    expect([...sentTo('+447700900811'), ...sentTo('+447700900812')]).toEqual([]);
+    expect(await queued('quote.send_link', old.versionId)).toEqual([]);
   });
 
   // Review of the either-or change: sending the quote sends the option too, so his card lists it.
   it('lists an either-or option after the lines, named as one with its own price', async () => {
-    const job = await stuckDraft('Omar Sample', '+447700900839', DRAFTED, SHELVES, [FLOATING_SHELVES]);
+    const job = await stuckDraft('Omar Sample', null, DRAFTED, SHELVES, [FLOATING_SHELVES]);
     await watch();
     const [card] = await cardsFor(job.jobId);
     const priced = await t.admin<{ line_key: string; line_pence: number }>(
@@ -272,9 +568,10 @@ describe('a quote left in draft', () => {
   });
 
   it('goes to the customer once when Ben sends it, as a price they can book', async () => {
-    const job = await stuckDraft('Tom Example', '+447700900813');
+    const job = await stuckDraft('Tom Example', null);
     await watch();
     const [card] = await cardsFor(job.jobId);
+    await givePhone(job.customer, '+447700900813');
     expect(await decide(card!.id, 'sent')).toEqual({ id: card!.id, outcome: 'resolved' });
     // The queued send shares the message's key at the gate.
     await retryApprovedQuoteLink(t.db, business, { ...delivery(), now: NOW, ...job });
@@ -285,15 +582,16 @@ describe('a quote left in draft', () => {
     expect((await at((scope) => instantPriceOf(scope, job.jobId))).instant).toBe(true);
     expect(await cardsFor(job.jobId)).toEqual([]);
     expect(await at((scope) => openException(scope, exceptionKey.unassigned(job.jobId)))).toBeNull();
-    expect(await watch()).toEqual({ raised: 0, cleared: 0 });
+    expect(await watch()).toEqual(NOTHING);
   });
 
   // Ruling 159: Ben checks the price first, then the link goes out. His Send is that check.
   it('goes when Ben sends a big job that was never checked, passed in his name', async () => {
     const phone = '+447700900823';
-    const job = await stuckDraft('Femi Sample', phone, DRAFTED, TWO_DAYS_OF_SHELVES);
+    const job = await stuckDraft('Femi Sample', null, DRAFTED, TWO_DAYS_OF_SHELVES);
     await watch();
     const [card] = await cardsFor(job.jobId);
+    await givePhone(job.customer, phone);
     expect(await decide(card!.id, 'sent')).toEqual({ id: card!.id, outcome: 'resolved' });
 
     expect(sentTo(phone)).toHaveLength(1);
@@ -307,48 +605,12 @@ describe('a quote left in draft', () => {
     expect(await cardsFor(job.jobId)).toEqual([]);
   });
 
-  // The founder on the price check: it ends by sending or changing the price, never by closing it.
-  it('leaves a price held for its check to that card, which cannot close it', async () => {
-    const phone = '+447700900822';
-    const carded = await stuckDraft('Nia Example', phone, DRAFTED, TWO_DAYS_OF_SHELVES);
-    await watch();
-    const [unsent] = await cardsFor(carded.jobId);
-    const hold = (versionId: string) => at((scope) => sendHandyPrice(scope, versionId, NOW));
-    expect(await hold(carded.versionId)).toBe(false);
-    expect(await cardsFor(carded.jobId)).toEqual([]);
-    await expect(decide(unsent!.id, 'declined')).rejects.toMatchObject({ status: 404 });
-    expect(await at((scope) => openException(scope, exceptionKey.quoteReview(carded.jobId)))).toMatchObject({
-      reason: 'quote_review',
-    });
-
-    const uncarded = await stuckDraft('Rui Fixture', '+447700900824', DRAFTED, TWO_DAYS_OF_SHELVES);
-    await hold(uncarded.versionId);
-    await watch();
-    expect(await cardsFor(uncarded.jobId)).toEqual([]);
-
-    // A pass that read the draft before it was held leaves a card behind: the next pass closes it.
-    await at((scope) =>
-      raiseException(scope, {
-        key: exceptionKey.quoteNotSent(uncarded.versionId),
-        kind: 'held',
-        reason: 'quote_not_sent',
-        jobId: uncarded.jobId,
-        context: { unsentQuote: { versionId: uncarded.versionId, draftedAt: DRAFTED.toISOString() } },
-        by: BY,
-        at: NOW,
-      }),
-    );
-    await watch();
-    expect(await cardsFor(uncarded.jobId)).toEqual([]);
-    for (const job of [carded, uncarded]) expect((await versionRow(job.versionId)).status).toBe('draft');
-    expect([...sentTo(phone), ...sentTo('+447700900824')]).toEqual([]);
-  });
-
   it('is closed on Ben’s word with nothing sent, and does not come back', async () => {
-    const job = await stuckDraft('Aisha Fixture', '+447700900814');
+    const job = await stuckDraft('Aisha Fixture', null);
     await watch();
     const [card] = await cardsFor(job.jobId);
     expect(await decide(card!.id, 'declined')).toEqual({ id: card!.id, outcome: 'resolved' });
+    await givePhone(job.customer, '+447700900814');
     await watch(new Date(NOW.getTime() + 72 * HOUR));
 
     expect(await versionRow(job.versionId)).toMatchObject({
@@ -368,7 +630,7 @@ describe('a quote left in draft', () => {
   });
 
   it('cannot be sent once the work has changed, and can still be closed', async () => {
-    const job = await stuckDraft('Sam Example', '+447700900815');
+    const job = await stuckDraft('Sam Example', null);
     await watch();
     await at(async (scope) => {
       await scope.tx
@@ -407,38 +669,12 @@ describe('a quote left in draft', () => {
     expect(sentTo('+447700900816')).toHaveLength(1);
   });
 
-  // The rule a new price already obeys (the price writer asks `eligibleForJob`): no customer is sent
-  // a page nobody can be booked from. Trade, accreditation and area are each proved by
-  // `eligibleForJob`'s tests (picks-vetting.test.ts); here the card asks it, while the seeded plumber
-  // and the shelver are vetted and neither tiles.
-  it('cannot be sent while no vetted handyman does its work, and can once one does', async () => {
-    const phone = '+447700900821';
-    const job = await stuckDraft('Ola Fixture', phone, DRAFTED, {
-      description: 'Tile the bathroom splashback',
-      category: 'tiling',
-    });
-    await watch();
-    const [card] = await cardsFor(job.jobId);
-
-    expect(card!.unsentQuote?.state).toBe('nobody_fits');
-    await expect(decide(card!.id, 'sent')).rejects.toMatchObject({ status: 400 });
-    expect((await versionRow(job.versionId)).status).toBe('draft');
-    expect(sentTo(phone)).toEqual([]);
-
-    const tiler = await addTestHandyman(t.db, business, { skills: ['tiling'], now: DRAFTED });
-    await at((scope) =>
-      vetHandyman(scope, { partyId: tiler, approved: true, insuredUntil: '2027-10-01', by: BY }, DRAFTED),
-    );
-    expect((await cardsFor(job.jobId))[0]?.unsentQuote?.state).toBe('ready');
-    await decide(card!.id, 'sent');
-    expect(sentTo(phone)).toHaveLength(1);
-  });
-
   it('stays on Ben’s queue until its link has reached the customer', async () => {
     const phone = '+447700900819';
-    const job = await stuckDraft('Jo Example', phone);
+    const job = await stuckDraft('Jo Example', null);
     await watch();
     const [card] = await cardsFor(job.jobId);
+    await givePhone(job.customer, phone);
     await expect(decide(card!.id, 'sent', providerDownFor(phone))).rejects.toMatchObject({
       status: 502,
       code: 'send_failed',
@@ -455,12 +691,13 @@ describe('a quote left in draft', () => {
   it('goes on a later press once what refused it has gone', async () => {
     const phone = '+447700900825';
     const job = await stuckDraft('Ada Example', null);
+    // With a phone before the sweep, it would approve and queue the link itself and raise no card.
+    await watch();
+    const [card] = await cardsFor(job.jobId);
     const identifierId = await givePhone(job.customer, phone);
     const stop = await at((scope) =>
       recordOptOut(scope, { identifierId, partyId: job.customer, scope: 'all', by: BY }),
     );
-    await watch();
-    const [card] = await cardsFor(job.jobId);
     // Refused while the customer's stop stands, and still Ben's to send.
     for (let press = 0; press < 2; press++) {
       await expect(decide(card!.id, 'sent')).rejects.toMatchObject({ status: 502, code: 'send_failed' });
@@ -477,9 +714,10 @@ describe('a quote left in draft', () => {
 
   it('can only be closed once every try to send it has failed', async () => {
     const phone = '+447700900820';
-    const job = await stuckDraft('Max Sample', phone);
+    const job = await stuckDraft('Max Sample', null);
     await watch();
     const [card] = await cardsFor(job.jobId);
+    await givePhone(job.customer, phone);
     const down = providerDownFor(phone);
     // One press for each keyed try, then the press that finds none left.
     for (let press = 0; press <= QUOTE_LINK_PRESSED_SLOTS; press++)
@@ -493,23 +731,12 @@ describe('a quote left in draft', () => {
   });
 
   it('leaves Ben’s queue when a newer draft replaces it', async () => {
-    const job = await stuckDraft('Kim Example', '+447700900817');
+    const job = await stuckDraft('Kim Example', null);
     await watch();
     const [card] = await cardsFor(job.jobId);
-    // The newer draft waits too, so the old card is all that can clear.
-    await at((scope) =>
-      raiseException(scope, {
-        key: exceptionKey.unassigned(job.jobId),
-        kind: 'unassigned',
-        reason: 'nobody_to_offer',
-        jobId: job.jobId,
-        context: {},
-        by: BY,
-        at: NOW,
-      }),
-    );
+    // The newer draft is too young for the sweep, so the old card is all that can clear.
     await draftFor(job.jobId, `unsent:again:${job.jobId}`, NOW);
-    expect(await watch()).toEqual({ raised: 0, cleared: 1 });
+    expect(await watch()).toEqual({ ...NOTHING, cleared: 1 });
     expect(await at((scope) => openException(scope, card!.id))).toBeNull();
     expect(await cardsFor(job.jobId)).toEqual([]);
   });
@@ -517,7 +744,7 @@ describe('a quote left in draft', () => {
   // The captain, 3 Dec 2026: only Handy's AI or Ben prices. A draft left from when a handyman was
   // asked to approve it is Ben's.
   it('is approved in Ben’s name when a handyman holds the job', async () => {
-    const job = await stuckDraft('Ana Sample', '+447700900818');
+    const job = await stuckDraft('Ana Sample', null);
     await at(async (scope) => {
       const id = randomUUID();
       await scope.tx.insert(schema.assignments).values({
@@ -538,6 +765,7 @@ describe('a quote left in draft', () => {
     });
     await watch();
     const [card] = await cardsFor(job.jobId);
+    await givePhone(job.customer, '+447700900818');
     await decide(card!.id, 'sent');
 
     // The approval writes a successor that pays whoever holds the job.

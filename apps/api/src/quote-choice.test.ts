@@ -1121,7 +1121,9 @@ it('reconciles selected emergency labour before both null and date-tier charges'
   });
 });
 
-it('rechecks costs but honors the issued price at preview and checkout, with a desk notice', async () => {
+// The approved plan for quotes to send themselves (December 2026): an honoured old price below the
+// floor is a line in the founder's week, never a card.
+it('rechecks costs but honors the issued price at preview and checkout, recorded with no card', async () => {
   const fixture = await quoted();
   const before = await page(fixture.token);
   const day = past(before.dates)[0]!;
@@ -1154,7 +1156,14 @@ it('rechecks costs but honors the issued price at preview and checkout, with a d
       'select reason from exceptions where business_id = $1 and job_id = $2',
       [business.businessId, fixture.jobId],
     );
-    expect(rows.some((row) => row.reason === 'quote_economics')).toBe(true);
+    expect(rows.some((row) => row.reason === 'quote_economics')).toBe(false);
+    expect(
+      await t.admin('select subject_id from events where business_id = $1 and job_id = $2 and type = $3', [
+        business.businessId,
+        fixture.jobId,
+        'quote.below_floor_honoured',
+      ]),
+    ).toEqual([{ subject_id: fixture.versionId }]);
   } finally {
     await withBusiness(t.db, business, (scope) =>
       setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, systemActor('test')),

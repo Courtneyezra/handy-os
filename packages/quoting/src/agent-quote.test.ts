@@ -54,6 +54,7 @@ import {
   type PreparedEconomics,
 } from './economics';
 import { recordQuoteOpened } from './quote-links';
+import { holdAsBefore } from './testing';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -738,6 +739,7 @@ describe('the quote agent’s draft', () => {
       t.db,
       seeded.first,
       draftInput(jobId, {
+        awaitingAnswers: true,
         lines: [
           draftInput(jobId).lines[0]!,
           {
@@ -749,6 +751,7 @@ describe('the quote agent’s draft', () => {
         ],
       }),
     );
+    await holdAsBefore(t.db, seeded.first, drafted.versionId);
     // Nothing is sent for a version nobody approved.
     const providers = createFakeProviders();
     expect(
@@ -1080,7 +1083,9 @@ describe('a change to the work on a quote a handyman once approved', () => {
     const left = await draftAgentQuote(t.db, business(), {
       ...withHandle(jobId, approvedId, 'change-1'),
       sourceVersionId: undefined,
+      awaitingAnswers: true,
     });
+    await holdAsBefore(t.db, business(), left.versionId);
     await asRecorded(left.versionId, sql`status = 'revision', approved_by = null, approved_at = null`);
     await asRecorded(approvedId, sql`status = 'approved'`);
 

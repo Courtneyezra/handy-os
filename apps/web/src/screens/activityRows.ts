@@ -68,6 +68,7 @@ export const DONE_WORDS: Record<HomeDone['kind'], (name: string | null) => strin
   offer_card_closed: () => 'System closed offer card',
   notice_card_closed: () => 'System closed notice card',
   call_card_closed: () => 'System closed a call card',
+  card_retired: () => 'Card closed by the system',
 };
 
 /** What pressing a row puts in front of Ben. */

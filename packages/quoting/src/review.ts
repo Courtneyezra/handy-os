@@ -1,8 +1,8 @@
 /**
- * The check before a big or complex price goes (the founder's ruling 159, `reviewReasons` in
- * @handy-os/domain): what a draft is read for, whether a job's price is waiting, and which jobs
- * carry the keep-an-eye badge. Nothing here writes; the hold, a change and a pass are the price
- * writer's (`approveForPicks`, `reviseHeldPrice`, `releaseHeldPrice`, `passUnheldPrice`).
+ * What makes a price big or complex, or one at a tenant's home (`reviewReasons` in @handy-os/domain):
+ * what a draft is read for, whether a job has a price held for a person, and
+ * which jobs carry the keep-an-eye badge. Nothing here writes; ending a hold, a change and a pass are
+ * the price writer's (`endReviewHold`, `reviseHeldPrice`, `releaseHeldPrice`, `passUnheldPrice`).
  */
 import { QUOTE_REVIEW_REASONS, type KeepAnEyeReason } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -115,16 +115,27 @@ async function reasonsOfPicks(
   return QUOTE_REVIEW_REASONS.filter((reason) => found.has(reason));
 }
 
+/** The operator set a manual price themselves, so it is never checked: it is bookable at once. */
+const operatorsOwn = (version: QuoteVersionView) =>
+  !!(version.pricing as { manualPreviewKey?: unknown }).manualPreviewKey;
+
+/**
+ * Whether a tenant would be sent this price: `tenant_home` alone, read without the case file and the
+ * re-pricing the other reasons need.
+ */
+export async function tenantWouldPay(scope: BusinessScope, version: QuoteVersionView): Promise<boolean> {
+  return !operatorsOwn(version) && atTenantsHome(scope, version.jobId);
+}
+
 /**
  * Why this version's price is checked before it goes, read from the job as it stands now, whichever
- * either-or option the customer keeps. Never the operator's own manual price: they set it, so it is
- * bookable at once.
+ * either-or option the customer keeps. Never the operator's own manual price.
  */
 export async function quoteReviewReasons(
   scope: BusinessScope,
   version: QuoteVersionView,
 ): Promise<ReviewReason[]> {
-  if ((version.pricing as { manualPreviewKey?: unknown }).manualPreviewKey) return [];
+  if (operatorsOwn(version)) return [];
   const [job] = await scope.tx
     .select({ scope: jobs.scope })
     .from(jobs)

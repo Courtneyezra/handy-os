@@ -423,6 +423,11 @@ export interface DeskDeps extends CaseFileDeps {
      * Absent, every change the desk can re-price is asked about.
      */
     repricesItself?(file: CaseFile): Promise<boolean>;
+    /**
+     * Whether the approved price has yet to reach its customer. Then nobody is asked: the change is
+     * re-priced on its turn. Absent, every quote is taken to have gone.
+     */
+    unsent?(file: CaseFile): Promise<boolean>;
   };
   /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
   scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
@@ -1677,10 +1682,12 @@ export class Desk implements DeskLike {
       scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id || confirmed
         ? await quoteToAmend()
         : null;
-    // A change that is not a restricted matter, read by the router alone, is confirmed before it is
-    // re-priced (the founder, 26 Nov 2026): the reply answers her and asks once whether to update her
-    // quote, and nothing is held, frozen or re-issued meanwhile. Her yes re-prices it before the
-    // reply, and the updated quote is that reply; nothing reaches Ben unless the re-price cannot be done.
+    // A change that is not a restricted matter, read by the router alone, to a quote she has is
+    // confirmed before it is re-priced (the founder, 26 Nov 2026): the reply answers her and asks once
+    // whether to update her quote, and nothing is held, frozen or re-issued meanwhile. Her yes
+    // re-prices it before the reply, and the updated quote is that reply; nothing reaches Ben unless
+    // the re-price cannot be done. A price that has not reached her is re-priced without asking: the
+    // send waiting behind this turn would otherwise take the old one out while the question is open.
     const reprice = this.deps.reprice;
     const repriceable =
       !!amendedQuote &&
@@ -1697,7 +1704,7 @@ export class Desk implements DeskLike {
       repriceable &&
       (confirmed || !reprice?.repricesItself || (await reprice.repricesItself(file).catch(() => false)))
     ) {
-      if (confirmed)
+      if (confirmed || (await reprice?.unsent?.(file)))
         ctx.repriced =
           (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls, recorded)) ??
           undefined;

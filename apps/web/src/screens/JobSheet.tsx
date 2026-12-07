@@ -234,8 +234,25 @@ export function JobSheet({
       </div>
     );
 
-  const { job, viewer, scope, tasks, materials, photos, visit, lead, putRight, booking, offers, timeline } =
-    sheet.data;
+  const {
+    job,
+    viewer,
+    scope,
+    tasks,
+    materials,
+    photos,
+    visit,
+    lead,
+    putRight,
+    checkFirst,
+    booking,
+    offers,
+    timeline,
+  } = sheet.data;
+  // A receipt or the handyman's own picture is no help in checking what was sold.
+  const customerMedia = photos.some(
+    (photo) => photo.kind === 'customer_photo' || photo.kind === 'customer_video',
+  );
   return (
     <div className="hs-stack">
       {back}
@@ -263,6 +280,20 @@ export function JobSheet({
                 Message the customer
               </Link>
             )}
+          </Card>
+        </Section>
+      )}
+
+      {checkFirst && (
+        <Section title={customerMedia ? 'Check the photos first' : 'Check the work first'}>
+          <Card>
+            <p>
+              This job was sold before the work was certain.{' '}
+              {customerMedia
+                ? 'Look at the photos before you go.'
+                : 'There are no photos, so check the work before you start.'}{' '}
+              If the job is bigger, record the extra work on video.
+            </p>
           </Card>
         </Section>
       )}

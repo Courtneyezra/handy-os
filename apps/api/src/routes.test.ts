@@ -80,7 +80,7 @@ import {
   loadQuotePageConfig,
   setQuotingSetting,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner, holdPriceForBen } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner, draftUnsent } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
 import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
@@ -2066,10 +2066,9 @@ async function freshJob(business: SeededBusiness = seeded.first) {
   });
 }
 
-async function freshDraft(business: SeededBusiness = seeded.first, { held = false } = {}) {
+async function freshDraft(business: SeededBusiness = seeded.first, draft = draftQuoteFromIntake) {
   const jobId = await freshJob(business);
-  if (held) await withBusiness(t.db, business, (scope) => holdPriceForBen(scope, jobId));
-  const drafted = await draftQuoteFromIntake(
+  const drafted = await draft(
     t.db,
     business,
     {
@@ -2104,11 +2103,8 @@ async function freshDraft(business: SeededBusiness = seeded.first, { held = fals
   return { jobId, ...drafted };
 }
 
-/** What `drafting` writes stays a draft: Handy's price goes at once unless Ben checks it first. */
-async function heldForBen<T>(jobId: string, drafting: () => Promise<T>) {
-  await withBusiness(t.db, seeded.first, (scope) => holdPriceForBen(scope, jobId));
-  return drafting();
-}
+/** A draft that has not gone to the customer, as one still waiting on her answers stands. */
+const standingDraft = () => freshDraft(seeded.first, draftUnsent);
 
 const PRICE_LEAK = /totalPence|depositPence|labourPence|materialsPence|unitCost|vatPence|£/;
 
@@ -2179,19 +2175,18 @@ describe('the handyman’s quote', () => {
       confidence: 0.4,
       assumptions: ['The leak is from the spout.'],
     };
-    const first = await heldForBen(jobId, () =>
-      draftAgentQuote(t.db, seeded.first, {
-        jobId,
-        pricedForPartyId: handyman,
-        lines: [line, ...['seal', 'assumption', 'excluded'].map((lineKey) => ({ ...line, lineKey }))],
-        openQuestions: [
-          { question: 'Where exactly is the water coming from?', impact: 'high', field: 'leak_location' },
-        ],
-        explanation: 'A leaking kitchen tap.',
-        flexDays: {},
-        attemptKey: `test:${jobId}:1`,
-      }),
-    );
+    const first = await draftAgentQuote(t.db, seeded.first, {
+      jobId,
+      pricedForPartyId: handyman,
+      lines: [line, ...['seal', 'assumption', 'excluded'].map((lineKey) => ({ ...line, lineKey }))],
+      openQuestions: [
+        { question: 'Where exactly is the water coming from?', impact: 'high', field: 'leak_location' },
+      ],
+      explanation: 'A leaking kitchen tap.',
+      flexDays: {},
+      attemptKey: `test:${jobId}:1`,
+      awaitingAnswers: true,
+    });
     const drafted = await read('handymanQuote', { as: 'handyman', jobId });
     expect(drafted.openQuestions).toEqual([
       { question: 'Where exactly is the water coming from?', impact: 'high' },
@@ -2204,23 +2199,22 @@ describe('the handyman’s quote', () => {
     ]);
     expect(drafted.redraftOf).toBeUndefined();
 
-    await heldForBen(jobId, () =>
-      draftAgentQuote(t.db, seeded.first, {
-        jobId,
-        pricedForPartyId: handyman,
-        lines: [
-          { ...line, description: 'Replace the leaking flexi connector', minutes: 90, confidence: 0.85 },
-          { ...line, lineKey: 'seal' },
-          { ...line, lineKey: 'assumption', assumptions: ['The wall is plasterboard.'] },
-          { ...line, lineKey: 'excluded', notIncluded: ['Wall repairs.'] },
-        ],
-        openQuestions: [],
-        explanation: 'A leaking connector under the sink.',
-        flexDays: {},
-        attemptKey: `test:${jobId}:2`,
-        sourceVersionId: first.versionId,
-      }),
-    );
+    await draftAgentQuote(t.db, seeded.first, {
+      jobId,
+      pricedForPartyId: handyman,
+      lines: [
+        { ...line, description: 'Replace the leaking flexi connector', minutes: 90, confidence: 0.85 },
+        { ...line, lineKey: 'seal' },
+        { ...line, lineKey: 'assumption', assumptions: ['The wall is plasterboard.'] },
+        { ...line, lineKey: 'excluded', notIncluded: ['Wall repairs.'] },
+      ],
+      openQuestions: [],
+      explanation: 'A leaking connector under the sink.',
+      flexDays: {},
+      attemptKey: `test:${jobId}:2`,
+      sourceVersionId: first.versionId,
+      awaitingAnswers: true,
+    });
     const redrafted = await read('handymanQuote', { as: 'handyman', jobId });
     expect(redrafted.versionId).not.toBe(first.versionId);
     expect(redrafted.redraftOf).toEqual({ versionNo: 1 });
@@ -2269,7 +2263,7 @@ describe('a receipt he sends again from the day', () => {
       .then((rows) => rows[0]!.n);
 
   it('gives the open check the new cost, once for the same figures', async () => {
-    const { jobId } = await freshDraft(seeded.first, { held: true });
+    const { jobId } = await standingDraft();
     const stored = await storeJobFile(jobId, 'receipt', Uint8Array.from([11, 12, 13]));
     const first = await command('jobReceipt', receipt(stored.documentId, 120), { as: 'handyman', jobId });
     const again = await command('jobReceipt', receipt(stored.documentId, 150), { as: 'handyman', jobId });
@@ -2284,7 +2278,7 @@ describe('a receipt he sends again from the day', () => {
   });
 
   it('is refused once Ben has checked it, and the check stays closed', async () => {
-    const { jobId } = await freshDraft(seeded.first, { held: true });
+    const { jobId } = await standingDraft();
     const stored = await storeJobFile(jobId, 'receipt', Uint8Array.from([14, 15, 16]));
     const { documentId } = await command('jobReceipt', receipt(stored.documentId, 120), {
       as: 'handyman',

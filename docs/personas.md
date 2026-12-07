@@ -170,7 +170,7 @@ booked, it is on Ben's list too. A tenant who no longer rents the home from that
 price and the payment: a landlord who still tries to pay is told our team will be in touch, and Ben
 has a card. Arranging access
 and the photo report are included. Handy's price goes
-with no check unless it is big or complex. A landlord who has not answered is reminded after two hours
+with no check, however big. A landlord who has not answered is reminded after two hours
 and again the next morning, then leads Ben's list to ring. In an emergency the tenant gets the safety
 steps and the landlord is told at once. One reported only through the web form stays the tenant's own
 job, which Ben checks before a price goes.

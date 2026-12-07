@@ -28,6 +28,7 @@ import { refundedOnJob } from '@handy-os/desk';
 import { invoiceBalance, liveInvoiceId } from '@handy-os/money';
 import {
   loadCurrentQuoteVersions,
+  instantPriceOf,
   loadPriceLock,
   quoteFirstSentAt,
   quoteFollowUpsSent,
@@ -56,6 +57,9 @@ const SHEET_KINDS = [
   'extra_work_photo',
   'extra_work_video',
 ] as const;
+
+/** A job sold on an unsure scope is its handyman's to check from payment until it is signed off. */
+const CHECK_FIRST_STAGES = new Set<JobStage>(['accepted', 'scheduled', 'in_progress']);
 
 /** The most events a sheet's timeline carries: the newest are kept. */
 const TIMELINE_LIMIT = 200;
@@ -210,6 +214,10 @@ export async function jobSheet(
     );
   const extraVisits = viewer !== 'offered' && booked ? await extraVisitsOfJob(scope, jobId) : [];
   const toPutRight = viewer === 'offered' ? null : await wordsToPutRight(scope, jobId);
+  const checkFirst =
+    viewer !== 'offered' &&
+    CHECK_FIRST_STAGES.has(record.card.stage) &&
+    (await instantPriceOf(scope, jobId)).checkFirst;
   const showDoor =
     viewer === 'desk' || (viewer === 'assigned' && record.open && DOOR_STAGES.has(record.card.stage));
   // The customer's own number is the desk's alone, and only for staff who may see it.
@@ -256,6 +264,7 @@ export async function jobSheet(
       : null,
     lead: lead && viewer !== 'offered' ? { ...lead, assignedAt: lead.assignedAt.toISOString() } : null,
     ...(toPutRight ? { putRight: { words: toPutRight } } : {}),
+    ...(checkFirst ? { checkFirst } : {}),
     offers: [],
     timeline: [],
   };

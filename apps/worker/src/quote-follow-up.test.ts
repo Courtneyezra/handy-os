@@ -22,6 +22,7 @@ import {
   receiveMessage,
   sendMessage,
   setConversationControl,
+  attributeTurnToJob,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
@@ -62,7 +63,7 @@ import {
   retryApprovedQuoteLink,
   unbookedQuotesSent,
 } from '@handy-os/quoting';
-import { holdPriceForBen, priceTestJob } from '@handy-os/quoting/testing';
+import { holdAsBefore, priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { deadQueueHandlers, queueHandlers } from './handlers';
 import { startApprovedReplyNudges } from './lead-agent';
@@ -528,6 +529,59 @@ describe('a quote that goes quiet', () => {
     expect(customer.heard()[0]!.body).toBe(words.unopened('Hi Alex', customer.link));
   });
 
+  // The approved plan for quotes to send themselves (December 2026): a send stopped only because a
+  // customer message is unread is tried again once it is read, and nobody is asked.
+  it('waits while their message is unread, and goes once it is read', async () => {
+    const day = freshDay();
+    clock = at(day, '09:55').getTime();
+    const phone = mobile();
+    const arrived = await writesIn(phone, 'Can you hang a mirror?');
+    clock = at(day, '10:00').getTime();
+    const quote = await approvedQuote(arrived.partyId);
+    clock = at(day, '10:05').getTime();
+    const asked = await writesIn(phone, 'Does that include the fixings?');
+    await withBusiness(t.db, business, (scope) =>
+      attributeTurnToJob(scope, { turnId: asked.turnId, jobId: quote.jobId, by: systemActor('test') }),
+    );
+    const send = () =>
+      retryApprovedQuoteLink(t.db, business, { ...quote, providers, publicSiteOrigin: ORIGIN, now: now() });
+    const links = () =>
+      providers.messaging.sent.filter((m) => m.to.endsWith(phone) && m.body.includes('/q/'));
+
+    expect(await send()).toBe('unread');
+    expect(links()).toEqual([]);
+    expect(
+      await t.admin(`select status from queue.jobs where business_id = $1 and dedupe_key like $2`, [
+        business.businessId,
+        `quote.send_link:${quote.versionId}:unread:%`,
+      ]),
+    ).toEqual([{ status: 'pending' }]);
+    expect(
+      await t.admin('select reason from exceptions where business_id = $1 and job_id = $2', [
+        business.businessId,
+        quote.jobId,
+      ]),
+    ).toEqual([]);
+
+    const { file } = openConversation(
+      { personId: arrived.partyId, text: 'Does that include the fixings?' },
+      { newId: () => randomUUID(), now },
+    );
+    file.turns[0]!.id = asked.turnId;
+    file.turns[0]!.handledBy = 'service';
+    await withBusiness(t.db, business, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: asked.conversationId,
+        partyId: arrived.partyId,
+        jobId: quote.jobId,
+        by: systemActor('test'),
+      }),
+    );
+    expect(await send()).toBe('sent');
+    expect(links()).toHaveLength(1);
+  });
+
   it('queues them from a link that only went on its retry', async () => {
     const day = freshDay();
     clock = at(day, '09:55').getTime();
@@ -990,18 +1044,19 @@ describe('a quote with a change waiting for Ben', () => {
     const asked = 'Can you look at the other tap too? Are you insured?';
     const arrived = await writesIn(customer.phone, asked);
     clock += 2 * MINUTE;
-    // The changed price is over the line Ben checks first, so it waits for them.
-    await withBusiness(t.db, business, (scope) => holdPriceForBen(scope, customer.jobId));
-    await draftAgentQuote(
+    // The changed price waits for Ben, as one held from before big prices went by themselves.
+    const changed = await draftAgentQuote(
       t.db,
       business,
       {
         ...tapDraft(customer.jobId, 240, 'change'),
         sourceVersionId: customer.versionId,
         keepIfUnchanged: true,
+        awaitingAnswers: true,
       },
       now(),
     );
+    await holdAsBefore(t.db, business, changed.versionId, now());
     const answer = await weSay(customer, 'Yes, we are insured. Your updated quote is on its way.');
     // With their message covered by the reply, the quote on the link stands open beside the change.
     const { file } = openConversation(

@@ -23,7 +23,13 @@ import {
   setHandymanRateCard,
   type FlexDays,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner, holdPriceForBen } from '@handy-os/quoting/testing';
+import {
+  createFakeModel,
+  createFakeRunner,
+  draftUnsent,
+  holdAsBefore,
+  holdPriceForBen,
+} from '@handy-os/quoting/testing';
 import { setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 
@@ -135,7 +141,7 @@ export async function seedQuoteFixture(
      * and queues its link to go (`quote.send_link`).
      */
     lead?: boolean;
-    /** The price is over the line a person checks first, so the draft waits for Ben. */
+    /** The draft is held for Ben's check, as a big or complex one was before AI approval sent them. */
     heldForBen?: boolean;
     assumptions?: string[];
     reviewNote?: string;
@@ -251,10 +257,11 @@ export async function seedQuoteFixture(
           explanation: options.choice.explanation,
           flexDays: {},
           attemptKey: `fixtures:${jobId}`,
+          awaitingAnswers: options.heldForBen,
         },
         options.choice.now,
       )
-    : await draftQuoteFromIntake(
+    : await (options.heldForBen ? draftUnsent : draftQuoteFromIntake)(
         db,
         seeded,
         {
@@ -302,8 +309,9 @@ export async function seedQuoteFixture(
           retryDelayMs: 0,
         },
       );
+  if (options.heldForBen) await holdAsBefore(db, seeded, drafted.versionId);
   let versionId = drafted.versionId;
-  // A price over the review line waits for Ben, so on a job somebody holds he checks and approves it.
+  // AI approval can leave a draft standing on a job somebody holds; the fixture's one is then approved.
   if (!options.heldForBen && options.lead !== false) {
     const landed = await withBusiness(db, seeded, (scope) => loadQuoteVersion(scope, versionId));
     if (landed!.status === 'draft')

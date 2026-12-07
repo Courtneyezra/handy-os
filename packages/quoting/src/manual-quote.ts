@@ -84,6 +84,8 @@ const DELIVERY: Record<QuoteLinkOutcome, NonNullable<ManualQuoteSent['delivery']
   not_sendable: 'undeliverable',
   refused: 'undeliverable',
   exhausted: 'undeliverable',
+  // With nothing of theirs to name, a question about changing the price is still open: it goes later.
+  unread: 'retrying',
 };
 
 /**
@@ -119,7 +121,7 @@ export async function sendManualQuote(
       ? await deliverQuoteNow(db, context, message)
       : await sendQuoteLinkAgain(db, context, message);
     // A message of the customer's that arrived since the price was made stops it until it is dealt with.
-    if (went.outcome === 'not_sendable')
+    if (went.outcome === 'not_sendable' || went.outcome === 'unread')
       held = await withBusiness(db, context, async (scope) => {
         const version = await loadQuoteVersion(scope, made.versionId);
         return version?.status === 'approved' ? quoteInputHold(scope, version) : null;

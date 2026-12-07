@@ -70,6 +70,7 @@ import {
   proposeExtraWork,
   reportProgress,
   setContractorProfile,
+  dayOnOffer,
 } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
@@ -2163,6 +2164,47 @@ describe('the payment provider’s webhook', () => {
     expect(await exceptionsOf(other.jobId)).toEqual([]);
   });
 
+  // The approved plan for quotes to send themselves (December 2026): where no day is free, the sweep
+  // tells the customer and re-reads the diaries, so a paid customer's page records it too.
+  it('records that a paid customer with no day has none free, for the sweep to tell them', async () => {
+    const { token, jobId, handyman, versionId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    now = minutesOn(21);
+    const other = await seedQuoteFixture(t.db, seeded.first, { handyman });
+    const quick = referenceOf((await checkout(other.token, DEPOSIT)).payUrl);
+    payments.settlePayment(quick, minutesOn(22));
+    now = minutesOn(23);
+    await webhook(quick);
+    payments.settlePayment(reference, minutesOn(19.5));
+    now = minutesOn(25);
+    await webhook(reference);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const dayOfWeek of [0, 1, 2, 3, 4, 5, 6])
+        await setStandingDay(
+          scope,
+          {
+            partyId: handyman,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: false,
+            by: systemActor('test'),
+          },
+          now,
+        );
+    });
+
+    expect((await page(token)).dates).toEqual([]);
+    expect(
+      await t.admin(`select type from events where subject_id = $1 and type = 'quote.no_dates_found'`, [
+        versionId,
+      ]),
+    ).toHaveLength(1);
+    expect(await withBusiness(t.db, seeded.first, (scope) => dayOnOffer(scope, jobId, versionId, now))).toBe(
+      false,
+    );
+  });
+
   // The approved card plan's chat change: a paid customer with no day picks one from their quote page.
   it('lets a paid customer with no day book another, at the price already paid', async () => {
     const { token, jobId, handyman } = await quoted();
@@ -3684,12 +3726,17 @@ describe('the welcome gift', () => {
       expect(retried).toEqual(started);
       const stored = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)))!;
       expect(stored.pricing).toMatchObject({ checkoutEconomics: { passed: false, grandfathered: true } });
-      expect(await exceptionsOf(jobId)).toContainEqual(
-        expect.objectContaining({
-          reason: 'quote_economics',
-          economics: expect.objectContaining({ grandfathered: true }),
-        }),
+      // The approved plan for quotes to send themselves (December 2026): an honoured old price below
+      // the floor is a line in the founder's week, never a card.
+      expect(await exceptionsOf(jobId)).not.toContainEqual(
+        expect.objectContaining({ reason: 'quote_economics' }),
       );
+      expect(
+        await t.admin(
+          `select subject_id from events where job_id = $1 and type = 'quote.below_floor_honoured'`,
+          [jobId],
+        ),
+      ).toEqual([{ subject_id: versionId }]);
       expect(await t.admin('select id from checkouts where job_id = $1', [jobId])).toHaveLength(1);
       const changed = await post(path('price', token), {});
       expect(await changed.json()).toEqual({ needsConfirmation: true });
@@ -3964,13 +4011,20 @@ describe('a handyman whose diary is only typed days', () => {
     expect(await openCards(fixture.jobId)).toEqual([]);
   });
 
-  it('goes to Ben when no tier has a day, though his diary has days further off', async () => {
+  // The approved plan for quotes to send themselves (December 2026): running out of days is no
+  // card; it is recorded, for the founder's week.
+  it('records that no tier has a day, with no card, though his diary has days further off', async () => {
     now = SENT;
     const fixture = await callum(['2026-12-10', '2026-12-11']);
     const view = await page(fixture.token, 'open');
     expect(view.dates.map((d) => d.day)).toEqual(['2026-12-10', '2026-12-11']);
     expect(view.quote!.dateTiers.flatMap((tier) => tier.days)).toEqual([]);
-    expect(await openCards(fixture.jobId)).toEqual([{ reason: 'no_bookable_dates' }]);
+    expect(await openCards(fixture.jobId)).toEqual([]);
+    expect(
+      await t.admin(`select subject_id from events where job_id = $1 and type = 'quote.no_dates_found'`, [
+        fixture.jobId,
+      ]),
+    ).toEqual([{ subject_id: fixture.versionId }]);
   });
 });
 

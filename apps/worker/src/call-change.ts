@@ -2,7 +2,8 @@
  * A call that asks for other work than the quote lists, before the quote is accepted. It is settled
  * as a written message is: where the desk re-prices the job itself it asks once whether to update
  * the quote, and her yes re-prices it from the call's words (./quote-reprice.ts). Anything else is
- * held, which keeps the quote closed until Ben rules on it.
+ * held, which keeps the quote closed until Ben rules on it. A price asked about that has not gone to
+ * her yet waits while the question is open (`quoteUpdateAsked` in @handy-os/desk).
  *
  * The question is our own words, so it goes only inside the customer's WhatsApp window. A change
  * that cannot be asked about, a call the reader could not read and one that withdraws the whole job
