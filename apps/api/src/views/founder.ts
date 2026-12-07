@@ -108,7 +108,7 @@ async function scopedByStage(scope: BusinessScope, jobIds: readonly string[], en
 }
 
 /** When each job's quote link first went to the customer, for every job where one had before `end`. */
-async function firstQuoteSends(scope: BusinessScope, end: Date): Promise<Map<string, Date>> {
+export async function firstQuoteSends(scope: BusinessScope, end: Date): Promise<Map<string, Date>> {
   const delivery = aliasedTable(events, 'quote_delivery');
   const deliveries = await scope.tx
     .select({ jobId: quotes.jobId, at: delivery.occurredAt })

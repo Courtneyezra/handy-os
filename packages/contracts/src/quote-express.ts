@@ -29,6 +29,14 @@ export const QUOTE_PAGE_EXPERIMENTS = {
 export type QuotePageExperiment = keyof typeof QUOTE_PAGE_EXPERIMENTS;
 export const QUOTE_PAGE_EXPERIMENT_NAMES = Object.keys(QUOTE_PAGE_EXPERIMENTS) as QuotePageExperiment[];
 
+/** Each test in the words the founder's pages use. */
+export const QUOTE_PAGE_TEST_WORDS: Record<QuotePageExperiment, string> = {
+  page: 'Express page against the earlier page',
+  defaultDay: 'Day already chosen against day to pick',
+  barTheme: 'Dark book bar against light',
+  giftCard: 'Welcome gift card shown against hidden',
+};
+
 /** What one quote link is shown: one variant of each test. */
 export const QuotePageVariation = z.strictObject({
   page: z.enum(QUOTE_PAGE_EXPERIMENTS.page),
@@ -75,9 +83,10 @@ export const QUOTE_PAGE_BASELINE: QuotePageVariation = {
 
 /**
  * The page interactions kept: the handoff's section 6, by its names, then the steps from Book to
- * payment and what stopped them. The server writes `paid` when the payment lands, `refused` when a
+ * payment and what stopped them. The server writes `way_chosen` when a checkout is opened (the way
+ * to book it was opened with, once per checkout), `paid` when the payment lands, `refused` when a
  * route on the way to paying answers no or fails, and `card_declined` when the provider says a card
- * attempt was declined; the page cannot send those three. `booking_rescheduled` is read later from
+ * attempt was declined; the page cannot send those four. `booking_rescheduled` is read later from
  * the booking's own events, joined by booking id, and is not recorded here.
  */
 export const QUOTE_PAGE_INTERACTIONS = [
@@ -94,6 +103,7 @@ export const QUOTE_PAGE_INTERACTIONS = [
   'book_tapped',
   'wallet_shown',
   'wallet_day_changed',
+  'way_chosen',
   'paid',
   'book_blocked',
   'review_shown',
@@ -314,6 +324,26 @@ export const QuotePageInteraction = z.discriminatedUnion('name', [
 ]);
 export type QuotePageInteraction = z.infer<typeof QuotePageInteraction>;
 
+/** The ways a customer can book a visit, as the founder's bookings screen groups them. */
+export const QUOTE_WAYS = ['let_us_pick', 'pick_a_day', 'priority'] as const;
+export type QuoteWay = (typeof QUOTE_WAYS)[number];
+
+/** A recipe or variant name: lower-case closed words an approved list holds, never a person's words. */
+const QuoteShownWord = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
+
+/**
+ * What else a quote link was shown besides its page tests: the approved recipe, the desk's reply
+ * style, the screen before the quote and the follow-up variant. Kept on `quote_opened` so a booking
+ * reads back to what the customer saw. Each is absent until the piece that varies it names one.
+ */
+export const QuotePageShown = z.strictObject({
+  recipe: QuoteShownWord.optional(),
+  replyStyle: QuoteShownWord.optional(),
+  screen: QuoteShownWord.optional(),
+  followUp: QuoteShownWord.optional(),
+});
+export type QuotePageShown = z.infer<typeof QuotePageShown>;
+
 /**
  * An interaction on the event record (`quote_page.interaction`, its subject the quote version the
  * page showed): the name, the variation the link was shown, and the detail. Ids and closed words
@@ -337,6 +367,11 @@ export const QuotePageInteractionPayload = z.strictObject({
   /** On `paid` only: what the payment was, and whether it was the deposit or all of it. */
   amountPence: z.number().int().positive().optional(),
   mode: z.enum(QUOTE_PAY_MODES).optional(),
+  /** On `quote_opened`: what the link was shown beyond its page tests. */
+  shown: QuotePageShown.optional(),
+  /** On `way_chosen`: the way to book the checkout was opened with, and the checkout. */
+  way: z.enum(QUOTE_WAYS).optional(),
+  checkoutId: z.uuid().optional(),
 });
 export type QuotePageInteractionPayload = z.infer<typeof QuotePageInteractionPayload>;
 
@@ -377,8 +412,9 @@ export function quotePageInteractionDetail(interaction: QuotePageInteraction): Q
 
 /**
  * What makes two interactions the same one: the name, and the detail that tells its kinds apart.
- * A timing or an amount is not part of it, so each is kept once for a quote version. The record is
- * therefore bounded by this vocabulary however often a page is tapped.
+ * A timing or an amount is not part of it, so each is kept once for a quote version, and `way_chosen`
+ * once for each checkout. The record is therefore bounded by this vocabulary and the checkouts opened,
+ * however often a page is tapped.
  */
 export function quotePageInteractionKey(
   name: QuotePageInteractionName,
@@ -395,6 +431,7 @@ export function quotePageInteractionKey(
     detail.field,
     detail.at,
     detail.reason,
+    detail.checkoutId,
     detail.handyman ? 'handyman' : undefined,
   ].filter(Boolean);
   return [name, ...kinds].join(':');

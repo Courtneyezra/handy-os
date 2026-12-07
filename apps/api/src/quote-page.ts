@@ -251,6 +251,7 @@ import {
   loadQuoteVideos,
   recordQuoteOpened,
   recordQuotePageInteraction,
+  wayOfChoice,
   reissueQuote,
   ReissueSpentError,
   StaleQuoteVersionError,
@@ -1934,6 +1935,19 @@ async function startCheckout(
       now,
     );
     if (claimId) await attachClaimCheckout(scope, { claimId, checkoutId: opened.checkout.id, by }, now);
+    // The way it was opened with, for the founder's who-books screen: the checkout keeps no tier, and
+    // both paths (a handyman's price and Handy's instant price) open it here.
+    await recordQuotePageInteraction(
+      scope,
+      {
+        versionId: version.id,
+        name: 'way_chosen',
+        detail: { way: wayOfChoice(choice), checkoutId: opened.checkout.id },
+        variation: (await quotePageVariationFor(scope, token)).variation,
+        by,
+      },
+      now,
+    );
     await recordCheckoutEconomics(scope, {
       versionId: version.id,
       jobId: standing.jobId,

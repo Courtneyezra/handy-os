@@ -488,7 +488,12 @@ export {
   type QuotingSettingKey,
   type WelcomeGiftConfig,
 } from './quote-agent-settings';
-export { quotePageVariation, quotePageVariationFor, recordQuotePageInteraction } from './quote-page';
+export {
+  quotePageVariation,
+  quotePageVariationFor,
+  recordQuotePageInteraction,
+  wayOfChoice,
+} from './quote-page';
 export {
   grantWelcomeGift,
   hadWelcomeOrPaidJob,
