@@ -34,9 +34,9 @@ function bookings(over: Partial<BookingsView> = {}): BookingsView {
       },
     ],
     ways: [
-      { way: 'let_us_pick', booked: 1 },
-      { way: 'pick_a_day', booked: 3 },
-      { way: 'priority', booked: 0 },
+      { way: 'let_us_pick', opened: 2, booked: 1, rate: 0.5, low: 0.09, high: 0.91 },
+      { way: 'pick_a_day', opened: 4, booked: 3, rate: 0.75, low: 0.3, high: 0.95 },
+      { way: 'priority', opened: 0, booked: 0, rate: null, low: null, high: null },
     ],
     tests: [
       {
@@ -72,8 +72,12 @@ describe('who books', () => {
     expect(
       within(screen.getByRole('table', { name: 'Booked share by channel' })).getByText('WhatsApp'),
     ).toBeInTheDocument();
-    expect(screen.getByText('Pick a day')).toBeInTheDocument();
-    expect(screen.getByText('3 booked')).toBeInTheDocument();
+    const way = within(screen.getByRole('table', { name: 'Booked share by way to book' }));
+    expect(
+      within(way.getByRole('row', { name: /Pick a day/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['4', '3', '75%', '30% to 95%']);
   });
 
   it('shows how each page test’s variants booked, and whether it runs', async () => {

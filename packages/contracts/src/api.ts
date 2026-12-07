@@ -1755,13 +1755,9 @@ export const FounderMonth = z.object({
 export type FounderMonth = z.infer<typeof FounderMonth>;
 
 /**
- * The founder's week and month. The week is the last one that has closed, against the week before.
- * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
- */
-/**
  * Bookings of the quote links opened in the last `BOOKINGS_WINDOW_DAYS` days, by customer group and
- * way to book. A group is a closed word (`unknown` when the desk has not read it), or a postcode
- * district for `area`. `low` and `high` are the 95% range of the booked share (Wilson), so a small
+ * way to book. A group is a closed word (`unknown` when the desk has not read it, `none` for price
+ * focus), or a postcode district for `area`. `low` and `high` are the 95% range of the booked share (Wilson), so a small
  * group reads as the guess it is; both are null with nothing opened. Counts are of jobs, and the
  * record holds ids and closed words only.
  */
@@ -1789,8 +1785,11 @@ export const FounderBookings = z.object({
       groups: z.array(BookedShare.extend({ group: z.string().min(1) })),
     }),
   ),
-  /** Of the jobs booked, the way each was booked. */
-  ways: z.array(z.object({ way: z.enum(QUOTE_WAYS), booked: z.number().int().nonnegative() })),
+  /**
+   * Each way to book: of the checkouts opened with it, how many were paid. `opened` counts
+   * checkouts, not jobs, so a customer who tried two ways is in both.
+   */
+  ways: z.array(BookedShare.extend({ way: z.enum(QUOTE_WAYS) })),
   /** Each page test: whether it runs, and how each variant's links booked. */
   tests: z.array(
     z.object({
@@ -1802,6 +1801,10 @@ export const FounderBookings = z.object({
 });
 export type FounderBookings = z.infer<typeof FounderBookings>;
 
+/**
+ * The founder's week and month. The week is the last one that has closed, against the week before.
+ * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
+ */
 export const FounderView = z.object({
   /** What Ben may refund on a job without the founder: the business's refund limit. */
   refundLimitPence: z.number().int().nonnegative().optional(),

@@ -209,7 +209,11 @@ export function FounderBookings() {
             </Section>
           ))}
           <Section title="Way to book">
-            <KeyValue rows={data.ways.map((w) => [WAY_LABEL[w.way], `${w.booked} booked`])} />
+            <Share
+              caption="Booked share by way to book"
+              head="Way to book"
+              rows={data.ways.map((w) => ({ ...w, name: WAY_LABEL[w.way] }))}
+            />
           </Section>
         </>
       )}

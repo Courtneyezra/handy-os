@@ -27,7 +27,7 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import { sql } from 'drizzle-orm';
-import { loadQuotePageConfig, recordQuotePageInteraction, wayBooked } from '@handy-os/quoting';
+import { loadQuotePageConfig, recordQuotePageInteraction, wayOfChoice } from '@handy-os/quoting';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from '../quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '../quote-page';
 import { founderBookings, bookedShare } from './founder-bookings';
@@ -48,6 +48,8 @@ afterAll(() => t.close());
 
 /** An hour behind, so every payment and page open is in the past of the screen's own `now`. */
 const clock = new Date(Date.now() - 60 * MINUTE);
+/** What the page's clock reads; a test moves it to after a switch it has just made. */
+const moment = { at: clock };
 const payments = createFakePaymentProvider({ now: () => clock });
 
 const routes = () =>
@@ -58,7 +60,7 @@ const routes = () =>
     paymentWebhookSecretFor: () => SECRET,
     publicBaseUrl: API,
     webBaseUrl: 'https://app.handy.example.invalid',
-    now: () => clock,
+    now: () => moment.at,
   });
 
 const path = (route: keyof typeof QUOTE_PAGE_ROUTES, quote: QuoteFixture) =>
@@ -77,7 +79,8 @@ const post = async (address: string, body: unknown, headers: Record<string, stri
 const page = (quote: QuoteFixture, name: 'quote_opened' | 'book_tapped') =>
   post(path('interaction', quote), { name });
 
-async function pay(quote: QuoteFixture) {
+/** Opens a checkout on the quote's first day and returns its payment reference, unpaid. */
+async function startCheckout(quote: QuoteFixture) {
   const response = await routes()(new Request(`${API}${path('view', quote)}`));
   const [date] = QuotePageView.parse(await response.json()).dates;
   const started = QuoteCheckoutStarted.parse(
@@ -87,7 +90,11 @@ async function pay(quote: QuoteFixture) {
       paymentOption: 'deposit_then_balance',
     }),
   );
-  const reference = started.payUrl.split('/').at(-1)!;
+  return started.payUrl.split('/').at(-1)!;
+}
+
+async function pay(quote: QuoteFixture) {
+  const reference = await startCheckout(quote);
   payments.settlePayment(reference, clock);
   const delivery = payments.webhookFor(reference, SECRET, clock);
   await post(`/webhooks/payments/${seeded.first.businessId}`, delivery.rawBody, {
@@ -195,6 +202,8 @@ describe('the founder’s who-books screen', () => {
     for (const quote of [landlordPaid, homeBrowsing, comparing, denied]) await page(quote, 'quote_opened');
     for (const quote of [landlordPaid, comparing]) await page(quote, 'book_tapped');
     await pay(landlordPaid);
+    // Opened and not paid: it is a checkout of the way, never a booking.
+    await startCheckout(comparing);
 
     const data = await withBusiness(t.db, seeded.first, (scope) =>
       founderBookings(scope, new Date(Date.now() + 5 * MINUTE)),
@@ -207,14 +216,16 @@ describe('the founder’s who-books screen', () => {
     expect(group(data, 'channel')).toEqual({ whatsapp: [2, 1], sms: [2, 0] });
     // The seeded property is one postcode district; every job is in it.
     expect(data.dimensions.find((d) => d.dimension === 'area')!.groups).toHaveLength(1);
+    // Two checkouts opened on the day the customer picked, one paid.
     expect(data.ways).toEqual([
-      { way: 'let_us_pick', booked: 0 },
-      { way: 'pick_a_day', booked: 1 },
-      { way: 'priority', booked: 0 },
+      { way: 'let_us_pick', ...bookedShare(0, 0) },
+      { way: 'pick_a_day', ...bookedShare(2, 1) },
+      { way: 'priority', ...bookedShare(0, 0) },
     ]);
+    // The page test was off when these links were opened, so no variant is counted.
     const page_ = data.tests.find((test) => test.test === 'page')!;
     expect(page_.running).toBe(false);
-    expect(page_.variants).toMatchObject([{ variant: 'express', opened: 4, booked: 1 }]);
+    expect(page_.variants).toEqual([]);
     // One in four booked: the range is wide, and holds the share.
     const landlords = data.dimensions
       .find((d) => d.dimension === 'property')!
@@ -246,7 +257,7 @@ describe('the founder’s who-books screen', () => {
 
 describe('what a quote link keeps of what it was shown', () => {
   // Intent: HAO-611 piece 7 asks that each link saves the versions it was shown and the way booked.
-  it('keeps the page-test variation and the closed words on quote_opened, and the way on paid', async () => {
+  it('keeps the page-test variation on quote_opened, and the way and checkout on way_chosen', async () => {
     const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Record', clock);
     const quote = await seedQuoteFixture(t.db, seeded.first, { handyman: sam, title: 'Record the link' });
     await page(quote, 'quote_opened');
@@ -268,7 +279,8 @@ describe('what a quote link keeps of what it was shown', () => {
       barTheme: 'dark',
       giftCard: 'shown',
     });
-    expect(named('paid')).toMatchObject({ way: 'pick_a_day', mode: 'deposit' });
+    expect(named('way_chosen')).toMatchObject({ way: 'pick_a_day', checkoutId: expect.any(String) });
+    expect(named('paid')).not.toHaveProperty('way');
   });
 
   it('keeps the recipe and variant words it is given, and refuses anything that is not a closed word', async () => {
@@ -304,12 +316,13 @@ describe('what a quote link keeps of what it was shown', () => {
     ).rejects.toThrow();
   });
 
-  // Intent: the way booked is read from what the checkout was charged and how the claim stands.
-  it('reads Priority from the fast-track line, Let us pick from a flexible claim, else Pick a day', () => {
-    const line = (category: string) => ({ category }) as never;
-    expect(wayBooked([line('labour'), line('fast_track_fee')], false)).toBe('priority');
-    expect(wayBooked([line('labour')], true)).toBe('let_us_pick');
-    expect(wayBooked([line('labour')], false)).toBe('pick_a_day');
+  // Intent: the way is read from what the checkout was resolved to, never from what it charged.
+  it('reads Priority from the priority tier, Let us pick from a flexible or relaxed choice, else Pick a day', () => {
+    expect(wayOfChoice({ tier: 'priority', flexible: false })).toBe('priority');
+    expect(wayOfChoice({ tier: 'relax', flexible: true })).toBe('let_us_pick');
+    expect(wayOfChoice({ tier: 'pick_a_day', flexible: true })).toBe('let_us_pick');
+    expect(wayOfChoice({ tier: 'flex', flexible: false })).toBe('pick_a_day');
+    expect(wayOfChoice({ tier: null })).toBe('pick_a_day');
   });
 });
 
@@ -336,6 +349,20 @@ describe('the switch for each page test', () => {
     });
     const running = await withBusiness(t.db, seeded.first, (scope) => founderBookings(scope, new Date()));
     expect(running.tests.find((test) => test.test === 'page')!.running).toBe(true);
+    // Only a link first opened after the switch counts under the test.
+    const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam After', clock);
+    const late = await seedQuoteFixture(t.db, seeded.first, { handyman: sam, title: 'After' });
+    moment.at = new Date();
+    await page(late, 'quote_opened');
+    moment.at = clock;
+    const after = await withBusiness(t.db, seeded.first, (scope) =>
+      founderBookings(scope, new Date(Date.now() + 5 * MINUTE)),
+    );
+    // The link is split into one of the two arms: the earlier links are not counted at all.
+    const arms = after.tests.find((test) => test.test === 'page')!.variants;
+    expect(arms.map((arm) => arm.opened)).toEqual([1]);
+    expect(['express', 'live']).toContain(arms[0]!.variant);
+    expect(after.funnel.opened).toBeGreaterThan(1);
     await withBusiness(t.db, seeded.first, async (scope) => {
       const off = { page: false, defaultDay: false, barTheme: false, giftCard: false };
       const preview = await previewSettingEdit(scope, 'quote_page_tests', off);

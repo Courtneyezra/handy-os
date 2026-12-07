@@ -83,9 +83,10 @@ export const QUOTE_PAGE_BASELINE: QuotePageVariation = {
 
 /**
  * The page interactions kept: the handoff's section 6, by its names, then the steps from Book to
- * payment and what stopped them. The server writes `paid` when the payment lands, `refused` when a
+ * payment and what stopped them. The server writes `way_chosen` when a checkout is opened (the way
+ * to book it was opened with, once per checkout), `paid` when the payment lands, `refused` when a
  * route on the way to paying answers no or fails, and `card_declined` when the provider says a card
- * attempt was declined; the page cannot send those three. `booking_rescheduled` is read later from
+ * attempt was declined; the page cannot send those four. `booking_rescheduled` is read later from
  * the booking's own events, joined by booking id, and is not recorded here.
  */
 export const QUOTE_PAGE_INTERACTIONS = [
@@ -102,6 +103,7 @@ export const QUOTE_PAGE_INTERACTIONS = [
   'book_tapped',
   'wallet_shown',
   'wallet_day_changed',
+  'way_chosen',
   'paid',
   'book_blocked',
   'review_shown',
@@ -367,8 +369,9 @@ export const QuotePageInteractionPayload = z.strictObject({
   mode: z.enum(QUOTE_PAY_MODES).optional(),
   /** On `quote_opened`: what the link was shown beyond its page tests. */
   shown: QuotePageShown.optional(),
-  /** On `paid` only: the way to book the customer paid for. */
+  /** On `way_chosen`: the way to book the checkout was opened with, and the checkout. */
   way: z.enum(QUOTE_WAYS).optional(),
+  checkoutId: z.uuid().optional(),
 });
 export type QuotePageInteractionPayload = z.infer<typeof QuotePageInteractionPayload>;
 
@@ -427,6 +430,7 @@ export function quotePageInteractionKey(
     detail.field,
     detail.at,
     detail.reason,
+    detail.checkoutId,
     detail.handyman ? 'handyman' : undefined,
   ].filter(Boolean);
   return [name, ...kinds].join(':');

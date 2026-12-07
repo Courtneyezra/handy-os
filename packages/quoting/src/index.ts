@@ -492,7 +492,7 @@ export {
   quotePageVariation,
   quotePageVariationFor,
   recordQuotePageInteraction,
-  wayBooked,
+  wayOfChoice,
 } from './quote-page';
 export {
   grantWelcomeGift,

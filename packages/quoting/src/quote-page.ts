@@ -15,13 +15,11 @@ import {
   type QuotePageInteractionDetail,
   type QuotePageInteractionName,
   type QuotePageVariation,
-  type PricedLine,
   type QuoteWay,
 } from '@handy-os/contracts';
 import { appendEvent, DuplicateEventError, type BusinessScope } from '@handy-os/db';
 import { assignVariant } from '@handy-os/domain';
 import { loadQuotePageConfig, type QuotePageConfig } from './quote-agent-settings';
-import { isFastTrackLine } from './picks';
 
 /**
  * The variation one quote link is shown: for each test that is running, the variant a stable hash
@@ -80,11 +78,12 @@ export async function recordQuotePageInteraction(
 }
 
 /**
- * The way a paid checkout booked: Priority when it was charged the fast-track line, Let us pick when
- * the job was paid as one a handyman picks the day of (`flexible`: its claim has a flexible window),
- * otherwise Pick a day. A checkout does not keep its tier, so the way is read from what it charged.
+ * The way a checkout is opened with, as the page names it: Priority, Let us pick (the date tier
+ * `relax`, or Handy's price booked with no day), otherwise Pick a day. Read from the choice the
+ * checkout was resolved to, never from what it charged: the fast-track fee is a premium on every
+ * tier of a fast-track job on Handy's price, so it does not say which way was picked.
  */
-export function wayBooked(lines: readonly Pick<PricedLine, 'category'>[], flexible: boolean): QuoteWay {
-  if (lines.some(isFastTrackLine)) return 'priority';
-  return flexible ? 'let_us_pick' : 'pick_a_day';
+export function wayOfChoice(choice: { tier: string | null; flexible?: unknown }): QuoteWay {
+  if (choice.tier === 'priority') return 'priority';
+  return choice.flexible || choice.tier === 'relax' ? 'let_us_pick' : 'pick_a_day';
 }

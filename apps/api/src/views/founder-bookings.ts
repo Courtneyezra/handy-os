@@ -4,9 +4,12 @@
  * urgency, price focus), the postcode district, the channel the customer wrote on, the way they
  * booked, and the variant of each page test their link was shown.
  *
- * Read from the event record's page interactions (`quote_opened`, `book_tapped`, `paid`) and the
- * case file's picture. The picture is read for a closed word only: a fact counts when the desk holds
- * it as supported or confirmed and not negated, otherwise the customer is in `unknown`. Nothing
+ * Read from the event record's page interactions (`quote_opened`, `book_tapped`, `way_chosen`), the
+ * paid checkouts (`checkout.paid`, which every payment writes, a handyman's price or Handy's instant
+ * price alike) and the case file's picture. The picture is read for a closed word only: a fact counts
+ * when the desk holds it as supported or confirmed and not negated, otherwise the customer is in
+ * `unknown` (`none` for price focus). A page test counts only the links first opened while it ran,
+ * from the history of the setting that switches it. Nothing
  * here writes, and nothing leaves the database: the customer's words are never read.
  */
 import {
@@ -15,6 +18,7 @@ import {
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_WAYS,
   type FounderBookings,
+  type QuotePageExperiment,
   type QuoteWay,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -23,7 +27,7 @@ import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { firstQuoteSends } from './founder';
 import { districtOf } from './home';
 
-const { caseFiles, events, jobs, properties, quoteVersions, quotes, turns } = schema;
+const { caseFiles, events, jobs, properties, quoteVersions, quotes, settingVersions, turns } = schema;
 
 const UNKNOWN = 'unknown';
 const DAY_MS = 86_400_000;
@@ -78,6 +82,25 @@ const shares = (tally: Tally) =>
     .map(([group, row]) => ({ group, ...bookedShare(row.opened, row.booked) }))
     .sort((a, b) => b.opened - a.opened || a.group.localeCompare(b.group));
 
+/**
+ * Whether a page test was running at an instant, from the history of `quoting.quote_page`: the
+ * newest version at or before it decides, and none before it means the default, off.
+ */
+async function testsRunning(scope: BusinessScope) {
+  const versions = await scope.tx
+    .select({ value: settingVersions.value, at: settingVersions.changedAt })
+    .from(settingVersions)
+    .where(
+      and(eq(settingVersions.businessId, scope.businessId), eq(settingVersions.key, 'quoting.quote_page')),
+    )
+    .orderBy(settingVersions.changedAt);
+  return (test: QuotePageExperiment, at: Date): boolean => {
+    const stood = versions.filter((v) => v.at <= at).at(-1);
+    const experiments = (stood?.value as { experiments?: Record<string, unknown> } | undefined)?.experiments;
+    return experiments?.[test] === true;
+  };
+}
+
 export async function founderBookings(scope: BusinessScope, now: Date): Promise<FounderBookings> {
   const start = new Date(now.getTime() - BOOKINGS_WINDOW_DAYS * DAY_MS);
   const name = sql<string>`${events.payload} ->> 'name'`;
@@ -106,15 +129,19 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
     )
     .orderBy(events.occurredAt);
   // The variation a job's link was first opened under: a link keeps its variant, so a later open agrees.
-  const firstOpen = new Map<string, Record<string, string> | null>();
-  for (const row of opens) if (!firstOpen.has(row.jobId)) firstOpen.set(row.jobId, row.variation);
+  const firstOpen = new Map<string, { variation: Record<string, string> | null; at: Date }>();
+  for (const row of opens)
+    if (!firstOpen.has(row.jobId)) firstOpen.set(row.jobId, { variation: row.variation, at: row.at });
   const jobIds = [...firstOpen.keys()];
 
   const tapped = new Set<string>();
-  const booked = new Map<string, QuoteWay | null>();
+  const paidJobs = new Set<string>();
+  const paidCheckouts = new Set<string>();
+  const chosen = new Map<string, QuoteWay>();
   if (jobIds.length) {
+    const checkoutId = sql<string | null>`${events.payload} ->> 'checkoutId'`;
     const later = await scope.tx
-      .select({ jobId: quotes.jobId, name, way })
+      .select({ jobId: quotes.jobId, name, way, checkoutId })
       .from(events)
       .innerJoin(
         quoteVersions,
@@ -128,18 +155,28 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
         and(
           eq(events.businessId, scope.businessId),
           eq(events.type, 'quote_page.interaction'),
-          inArray(name, ['book_tapped', 'paid']),
+          inArray(name, ['book_tapped', 'way_chosen']),
           inArray(quotes.jobId, jobIds),
         ),
       );
     for (const row of later) {
       if (row.name === 'book_tapped') tapped.add(row.jobId);
-      else {
-        const known = (QUOTE_WAYS as readonly string[]).includes(row.way ?? '')
-          ? (row.way as QuoteWay)
-          : null;
-        booked.set(row.jobId, booked.get(row.jobId) ?? known);
-      }
+      else if (row.checkoutId && (QUOTE_WAYS as readonly string[]).includes(row.way ?? ''))
+        chosen.set(row.checkoutId, row.way as QuoteWay);
+    }
+    const paid = await scope.tx
+      .select({ jobId: events.jobId, checkoutId: events.subjectId })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.type, 'checkout.paid'),
+          inArray(events.jobId, jobIds),
+        ),
+      );
+    for (const row of paid) {
+      if (row.jobId) paidJobs.add(row.jobId);
+      paidCheckouts.add(row.checkoutId);
     }
   }
 
@@ -187,9 +224,10 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
     (typeof QUOTE_PAGE_EXPERIMENT_NAMES)[number],
     Tally
   >;
-  const ways = new Map<QuoteWay, number>();
+  const ways = new Map<QuoteWay, { opened: number; booked: number }>();
+  const ran = await testsRunning(scope);
   for (const jobId of jobIds) {
-    const paid = booked.has(jobId);
+    const paid = paidJobs.has(jobId);
     const record = pictures.get(jobId);
     count(tallies.property, pictureWord(record, 'property'), paid);
     count(tallies.urgency, pictureWord(record, 'urgency'), paid);
@@ -198,11 +236,15 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
     count(tallies.channel, channels.get(jobId) ?? UNKNOWN, paid);
     const seen = firstOpen.get(jobId);
     for (const test of QUOTE_PAGE_EXPERIMENT_NAMES) {
-      const variant = seen?.[test];
-      if (variant) count(byTest[test], variant, paid);
+      const variant = seen?.variation?.[test];
+      if (variant && ran(test, seen!.at)) count(byTest[test], variant, paid);
     }
-    const chosen = booked.get(jobId);
-    if (chosen) ways.set(chosen, (ways.get(chosen) ?? 0) + 1);
+  }
+  for (const [checkoutId, chosenWay] of chosen) {
+    const row = ways.get(chosenWay) ?? { opened: 0, booked: 0 };
+    row.opened += 1;
+    if (paidCheckouts.has(checkoutId)) row.booked += 1;
+    ways.set(chosenWay, row);
   }
 
   const sent = [...(await firstQuoteSends(scope, now))].filter(([, at]) => at >= start).length;
@@ -210,9 +252,17 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
   return {
     from: start.toISOString().slice(0, 10),
     to: now.toISOString().slice(0, 10),
-    funnel: { sent, opened: jobIds.length, bookTapped: tapped.size, booked: booked.size },
+    funnel: {
+      sent,
+      opened: jobIds.length,
+      bookTapped: tapped.size,
+      booked: jobIds.filter((id) => paidJobs.has(id)).length,
+    },
     dimensions: BOOKING_DIMENSIONS.map((dimension) => ({ dimension, groups: shares(tallies[dimension]) })),
-    ways: QUOTE_WAYS.map((w) => ({ way: w, booked: ways.get(w) ?? 0 })),
+    ways: QUOTE_WAYS.map((w) => ({
+      way: w,
+      ...bookedShare(ways.get(w)?.opened ?? 0, ways.get(w)?.booked ?? 0),
+    })),
     tests: QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => ({
       test,
       running: config.experiments[test],
