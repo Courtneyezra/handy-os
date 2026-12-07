@@ -1093,6 +1093,14 @@ export function leadNudgeDue(
     const held = await withBusiness(db, context, async (scope) => {
       const stored = await loadCaseFile(scope, caseFileId);
       if (!stored) return null;
+      // A schedule outlives an erasure or a retention sweep of its conversation. A redacted record is
+      // never written again, and redaction put its placeholder words where the record kept its job
+      // id, so a nudge turn on it would read a job by those words.
+      const [row] = await scope.tx
+        .select({ redactedAt: schema.caseFiles.redactedAt })
+        .from(schema.caseFiles)
+        .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, caseFileId)));
+      if (row?.redactedAt) return null;
       // The record of turns, not the conversation's copy: a message still in its quiet window is
       // on the record before the desk has put it on the conversation.
       const [sent] = await scope.tx

@@ -21,6 +21,7 @@ import {
 } from '@handy-os/agents';
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
+import { eraseParty } from '@handy-os/compliance';
 import { addHome, addLandlord, partyForTypedPhone, recordOptOut } from '@handy-os/identity';
 import { conversationOf, receiveEmail, receiveMessage, leadOwnsQuote } from '@handy-os/comms';
 import {
@@ -1316,6 +1317,55 @@ describe('a nudge falling due', () => {
       }),
     ).toBe('skipped');
     expect(wiresTo(phone)).toHaveLength(1);
+  });
+  // The production error sweep: a nudge fell due on a conversation erased since it was scheduled, ran
+  // the nudge turn on the erased record and failed reading its job's stage by the erased job id.
+  it('is skipped on a conversation erased since it was scheduled, and leaves the erased record as it is', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      router: readsEveryTurn,
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
+    });
+    const deps = worker(client);
+    await writesIn(phone, 'My tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    const caseFileId = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    const from = stored!.file.turns.findLast((t) => t.direction === 'outbound')!;
+    expect(
+      await eraseParty(
+        t.db,
+        business,
+        {
+          partyId: stored!.partyId,
+          verifiedBy: 'call_back',
+          by: partyActor(business.parties.operator),
+          now: now(),
+        },
+        { files: { delete: async () => {} } },
+      ),
+    ).toMatchObject({ outcome: 'erased' });
+    const erased = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    later(4 * 60 * 60 * 1000);
+    const calls = client.calls.length;
+    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: from.id,
+        nudge: 1,
+        workingHoursOnly: false,
+      }),
+    ).toBe('skipped');
+    expect(client.calls).toHaveLength(calls);
+    expect(wiresTo(phone)).toHaveLength(1);
+    const after = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    expect(after!.revision).toBe(erased!.revision);
   });
   it('runs the lead agent’s nudge turn when nobody has written since, and is skipped once they have', async () => {
     const phone = mobile();
