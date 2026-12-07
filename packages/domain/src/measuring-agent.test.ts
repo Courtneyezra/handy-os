@@ -115,7 +115,8 @@ describe('planSplit', () => {
   it('gives the same split for the same counts and seed', () => {
     const input = {
       variants: VARIANTS,
-      counts: { landlord: counts({ opened: 150, booked: 15 }, { opened: 150, booked: 25 }) },
+      // Close results, so the split rests on the draws and not on a clear winner.
+      counts: { landlord: counts({ opened: 200, booked: 40 }, { opened: 200, booked: 44 }) },
       current: {},
       seed: 'w1:page',
     };
