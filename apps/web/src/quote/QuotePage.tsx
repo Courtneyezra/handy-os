@@ -76,6 +76,8 @@ export interface QuotePageProps {
   track?: Track | undefined;
   /** A paid job still without its address: the step that asks for it, until saved. */
   addressStep?: ReactNode;
+  /** The days Handy's instant price can start, which a landlord's pay sheet offers in place of a diary's. */
+  instantDays?: QuotePageView['dates'] | null;
 }
 
 export function QuotePage({
@@ -91,6 +93,7 @@ export function QuotePage({
   returning = false,
   track,
   addressStep,
+  instantDays = null,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
@@ -168,9 +171,10 @@ export function QuotePage({
           landlord={view.landlord}
           client={client}
           onChanged={() => void page.refetch()}
+          returnedFromPaying={returnedFromPaying}
           payCard={
             <QuoteCard
-              view={view}
+              view={instantDays ? { ...view, dates: instantDays } : view}
               quote={view.quote}
               client={client}
               waitingForPayment={returnedFromPaying}

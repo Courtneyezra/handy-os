@@ -4,7 +4,8 @@
  *
  * The Express page is the baseline (docs/handover/quote-express). The page that was live before it
  * stays reachable as the other arm of the first A/B test, and is still what shows a quote that is
- * accepted, expired or being revised, with a new booked overlay only for a dated booking. Which arm a link is in is the
+ * accepted, expired or being revised, with a new booked overlay only for a dated booking. A landlord's
+ * page for a tenant's repair is always the live page's landlord layout, outside the experiment. Which arm a link is in is the
  * API's answer (`express.variation`), so it is known only once the quote has loaded; until then
  * both arms show the same skeleton.
  */
@@ -97,13 +98,15 @@ export function QuoteRouter({
   const loaded = view !== undefined && ready;
   useEffect(() => {
     if (!loaded) return;
+    // A landlord's page is in no experiment, so it reports none of the page's readings.
+    if (view?.landlord) return onSeen();
     track({ name: 'quote_opened' });
     // Back from paying: it says nothing about whether the money has landed yet.
     if (returnedFromPaying) track({ name: 'payment_returned' });
     if (leftPaying) track({ name: 'payment_left' });
     track({ name: 'skeleton_ms', ms: Math.max(0, Date.now() - mountedAt.current) });
     onSeen();
-  }, [loaded, track, onSeen, returnedFromPaying, leftPaying]);
+  }, [loaded, view?.landlord, track, onSeen, returnedFromPaying, leftPaying]);
 
   // A payment that has not been confirmed in the time the page keeps asking is said plainly.
   const confirming = paidAt !== null && view?.state === 'open';
@@ -216,12 +219,13 @@ export function QuoteRouter({
       <>
         {failureNotice}
         <QuotePage
-          client={client}
+          client={view?.landlord ? payClient : client}
           returnedFromPaying={returnedFromPaying}
           leftPaying={leftPaying}
           onPay={onPay}
-          {...(express ? {} : live)}
-          track={track}
+          instantDays={instantDays}
+          {...(express || view?.landlord ? {} : live)}
+          {...(view?.landlord ? {} : { track })}
           addressStep={booked ? null : addressStep}
         />
         {booked}

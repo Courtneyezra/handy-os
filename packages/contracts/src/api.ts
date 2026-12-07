@@ -2131,6 +2131,10 @@ export const QuotePriceAdjustment = z.object({
 });
 export type QuotePriceAdjustment = z.infer<typeof QuotePriceAdjustment>;
 
+/** The price a landlord pressed Approve on: the charge is refused if another now stands. */
+export const QuoteApproveRequest = z.strictObject({ versionId: z.uuid() });
+export type QuoteApproveRequest = z.infer<typeof QuoteApproveRequest>;
+
 export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
   /** The business has asked to move this booking to another day: the customer chooses one, with no fee. */
@@ -2865,8 +2869,10 @@ export const QUOTE_PAGE_ROUTES = {
   /** POST a `QuoteChoicePriceRequest`: what the lines kept come to at a tier. Reads only. Answers `QuoteChoicePrice`. */
   price: '/public/v1/quotes/:token/price',
   /**
-   * POST, no body: a landlord approves a tenant's repair at the price shown, charged to the card on
-   * their plan. Answers the view; refused with `price_expired`, `no_saved_card` or `not_bookable`.
+   * POST a `QuoteApproveRequest`: a landlord approves a tenant's repair at the price shown, charged to
+   * the card on their plan. Answers the view; refused with `quote_changed` (the price shown is no
+   * longer the one that stands), `price_expired`, `no_saved_card`, `not_bookable` or `card_declined`
+   * (402).
    */
   approveSavedCard: '/public/v1/quotes/:token/approve',
   /** POST: the customer asks to message the business. Its WhatsApp goes to them through the gate. Answers `QuoteMessageUsSent`. */

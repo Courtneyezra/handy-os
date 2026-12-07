@@ -8,16 +8,29 @@ import { Button, Card } from '@handy-os/ui';
 import { useMutation } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { QuoteFailure, type QuoteClient } from './api';
+import { YourPhotos } from './express/YourPhotos';
 import { dayLabel, pounds, whatsappLink } from './format';
 
 type Landlord = NonNullable<QuotePageView['landlord']>;
 
 const REFUSALS: Record<string, string> = {
+  quote_changed: 'The price has just changed. Please check the new one below and approve it again.',
   price_expired: 'This price has expired. Message us and we will send a fresh one.',
   no_saved_card: 'There is no card on your plan. You can pay another way below.',
   card_declined: 'Your card was declined. You can pay another way below.',
   not_bookable: 'We could not book this one by itself. Pay another way below, or message us.',
 };
+
+function lockWords(until: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(until));
+}
 
 function daysWords(days: Landlord['tenantDays']): string {
   return days
@@ -30,6 +43,7 @@ export function LandlordApproval({
   landlord,
   client,
   onChanged,
+  returnedFromPaying,
   payCard,
   below,
 }: {
@@ -37,17 +51,22 @@ export function LandlordApproval({
   landlord: Landlord;
   client: QuoteClient;
   onChanged: () => void;
+  /** Back from paying on the card page: Approve must not start a second payment. */
+  returnedFromPaying: boolean;
   /** The pay sheet, offered where there is no saved card or the card did not go through. */
   payCard: ReactNode;
-  /** The guarantee, insurance, add-ons and videos. */
+  /** The guarantee, the handyman, videos, insurance and what is included. */
   below: ReactNode;
 }) {
   const quote = view.quote!;
   const [notNow, setNotNow] = useState(false);
   const [other, setOther] = useState(false);
   const approve = useMutation({
-    mutationFn: () => client.approveSavedCard!(),
+    mutationFn: () => client.approveSavedCard!({ versionId: quote.versionId! }),
     onSuccess: onChanged,
+    onError: (error) => {
+      if (error instanceof QuoteFailure && error.code === 'quote_changed') onChanged();
+    },
   });
   const refusal =
     approve.error instanceof QuoteFailure
@@ -56,9 +75,10 @@ export function LandlordApproval({
         ? 'We could not take that. Please try again, or pay another way.'
         : null;
   const card = landlord.savedCard;
-  const canApprove = card !== null && Boolean(client.approveSavedCard);
+  // A payment already under way is the pay sheet's to show: a second charge is never started here.
+  const paying = view.checkout !== null || returnedFromPaying;
+  const canApprove = card !== null && Boolean(client.approveSavedCard) && Boolean(quote.versionId) && !paying;
   const lapsed = approve.error instanceof QuoteFailure && approve.error.code === 'price_expired';
-  const photos = (view.customerMedia ?? []).filter((file) => file.media === 'photo');
   const who = view.handymanName ? `${view.handymanName} will come` : 'We will send a handyman';
   const cardWords = card?.last4
     ? `${card.brand ?? 'your card'} ending ${card.last4}`
@@ -77,18 +97,7 @@ export function LandlordApproval({
           </p>
         </header>
 
-        {photos.length > 0 && (
-          <section aria-label="Your tenant's photos" className="flex gap-2 overflow-x-auto">
-            {photos.map((file) => (
-              <img
-                key={file.url}
-                src={file.url}
-                alt="Photo from your tenant"
-                className="h-28 w-auto rounded-xl ring-1 ring-slate-200 object-cover"
-              />
-            ))}
-          </section>
-        )}
+        <YourPhotos media={view.customerMedia} title="From your tenant" />
 
         {quote.explanation && (
           <Card className="hs-stack">
@@ -123,7 +132,12 @@ export function LandlordApproval({
         {notNow ? (
           <div role="status">
             <Card tone="note" className="hs-stack">
-              <p>No problem. This price stays open until you decide.</p>
+              <p>
+                No problem.{' '}
+                {view.priceLockedUntil
+                  ? `This price is held until ${lockWords(view.priceLockedUntil)}.`
+                  : 'We will hold this price once you have opened it.'}
+              </p>
               <Button variant="line" onClick={() => setNotNow(false)}>
                 Look at it again
               </Button>

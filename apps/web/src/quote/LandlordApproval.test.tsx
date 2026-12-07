@@ -15,6 +15,7 @@ import { QuoteFailure, type QuoteClient } from './api';
 import { QuotePage } from './QuotePage';
 
 const NOW = new Date('2026-12-04T10:00:00.000Z');
+const VERSION = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
 
 const OPEN = QuotePageView.parse({
   state: 'open',
@@ -23,6 +24,7 @@ const OPEN = QuotePageView.parse({
   handymanName: 'Sam',
   jobTitle: 'Back door will not close',
   quote: {
+    versionId: VERSION,
     headline: null,
     message: null,
     bullets: ['Fixed price, no surprises', 'Photo report on completion'],
@@ -68,19 +70,21 @@ const asLandlord = (over: Partial<NonNullable<View['landlord']>> = {}): View =>
     landlord: { ...LANDLORD, ...over },
   });
 
-const BOOKED = QuotePageView.parse({
-  ...OPEN,
-  state: 'accepted',
-  dates: [],
-  repairHome: '14 Test Road, Beeston, NG9 2AB',
-  landlord: { ...LANDLORD, bookedUnderLimit: true },
-  booking: { days: ['2026-12-08'], slot: 'am', paidPence: 3100, balancePence: 6200, invoiceUrl: null },
-});
+/** What the API returns once Approve has booked it: the landlord pressed it, so it is not the plan's own booking. */
+const booked = (bookedUnderLimit: boolean) =>
+  QuotePageView.parse({
+    ...OPEN,
+    state: 'accepted',
+    dates: [],
+    repairHome: '14 Test Road, Beeston, NG9 2AB',
+    landlord: { ...LANDLORD, bookedUnderLimit },
+    booking: { days: ['2026-12-08'], slot: 'am', paidPence: 3100, balancePence: 6200, invoiceUrl: null },
+  });
 
 afterEach(cleanup);
 
 function show(page: View, extra: Partial<QuoteClient> = {}) {
-  const calls = { approvals: 0, checkouts: 0 };
+  const calls = { approvals: [] as string[], checkouts: 0 };
   let current = page;
   const client: QuoteClient = {
     open: async () => current,
@@ -94,9 +98,9 @@ function show(page: View, extra: Partial<QuoteClient> = {}) {
     acceptExtraWork: async () => current,
     declineExtraWork: async () => current,
     concern: async () => current,
-    approveSavedCard: async () => {
-      calls.approvals += 1;
-      current = BOOKED;
+    approveSavedCard: async ({ versionId }) => {
+      calls.approvals.push(versionId);
+      current = booked(false);
       return current;
     },
     ...extra,
@@ -132,13 +136,62 @@ describe('a landlord opening their tenant’s repair price', () => {
     expect(screen.queryByRole('button', { name: /Tue 8 Dec/ })).toBeNull();
   });
 
-  it('approves with the saved card once and then reads Booked under their limit', async () => {
+  it('approves the version it shows with the saved card, and then reads the booked page', async () => {
     const user = userEvent.setup();
     const calls = show(asLandlord());
     await user.click(await screen.findByRole('button', { name: /Approve and pay/ }));
-    expect(await screen.findByText('Booked under your £150 limit.')).toBeInTheDocument();
-    expect(calls.approvals).toBe(1);
+    expect(await screen.findByRole('heading', { name: /booked in/i })).toBeInTheDocument();
+    expect(calls.approvals).toEqual([VERSION]);
     expect(calls.checkouts).toBe(0);
+    // Pressed by the landlord, not booked by the plan: no claim of the plan's limit.
+    expect(screen.queryByText(/Booked under your/)).toBeNull();
+  });
+
+  it('reads Booked under their limit when the plan booked it without them', async () => {
+    show(booked(true));
+    expect(await screen.findByText('Booked under your £150 limit.')).toBeInTheDocument();
+  });
+
+  it('offers no Approve while a payment is under way, so none is started twice', async () => {
+    show(
+      QuotePageView.parse({
+        ...asLandlord(),
+        checkout: {
+          day: '2026-12-08',
+          slot: 'am',
+          paymentOption: 'deposit_then_balance',
+          amountPence: 3100,
+          payUrl: 'https://pay.example.invalid/x',
+          holdExpiresAt: '2026-12-04T10:20:00.000Z',
+        },
+      }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Back door will not close' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Approve and pay/ })).toBeNull();
+  });
+
+  it('shows the tenant’s videos as well as photos', async () => {
+    show(
+      QuotePageView.parse({
+        ...asLandlord(),
+        customerMedia: [
+          { url: 'https://api.example.invalid/m/1', media: 'photo' },
+          { url: 'https://api.example.invalid/m/2', media: 'video' },
+        ],
+      }),
+    );
+    expect(await screen.findByRole('button', { name: 'Video 2 of 2, view full size' })).toBeInTheDocument();
+  });
+
+  it('asks the landlord to look again when the price has changed since they opened it', async () => {
+    const user = userEvent.setup();
+    show(asLandlord(), {
+      approveSavedCard: async () => {
+        throw new QuoteFailure(409, 'quote_changed');
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: /Approve and pay/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('price has just changed');
   });
 
   it('says a lapsed price has expired and offers no way to pay it', async () => {
@@ -174,9 +227,10 @@ describe('a landlord opening their tenant’s repair price', () => {
     const user = userEvent.setup();
     const calls = show(asLandlord());
     await user.click(await screen.findByRole('button', { name: 'Not now' }));
-    expect(screen.getByRole('status')).toHaveTextContent('No problem');
+    // Held until the lock lapses, not until they decide: the page does not promise more than it keeps.
+    expect(screen.getByRole('status')).toHaveTextContent('held until Sun 6 Dec');
     expect(screen.queryByRole('button', { name: /Approve and pay/ })).toBeNull();
-    expect(calls.approvals).toBe(0);
+    expect(calls.approvals).toEqual([]);
   });
 });
 

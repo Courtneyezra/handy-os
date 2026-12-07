@@ -3,7 +3,8 @@
  * on their plan: the first day any suitable handyman can start is taken, and the deposit from the
  * saved card. The day is one the tenant gave, and the booking follows the price to the landlord, so
  * anything that stops it leaves them the price to answer as before. An emergency takes the first free
- * handyman and waits for neither.
+ * handyman and waits for neither. The same booking runs when the landlord presses Approve on the
+ * price page (`approveWithSavedCard`): then the price may be over their limit, because they chose it.
  *
  * It takes the same steps as the quote page's instant route and the payment webhook, at the standard
  * price: a tenant's repair offers no date tiers.
@@ -92,7 +93,7 @@ async function isEmergency(
   return card !== undefined;
 }
 
-/** Whether this checkout is one booking within a limit opened, rather than the customer. */
+/** Whether this checkout is one `by` opened (the automatic booking, or the landlord's Approve), rather than the customer. */
 async function openedByBooker(
   scope: BusinessScope,
   checkoutId: string,
@@ -128,19 +129,12 @@ async function ownOpenCheckout(scope: BusinessScope, jobId: string, by: Actor) {
   return { checkout: null, others: open.length > 0 };
 }
 
-/** The landlord's saved card and the checkout to charge it for, or null when they are to be asked. */
-async function prepare(
-  scope: BusinessScope,
-  input: { jobId: string; versionId: string },
-  now: Date,
-  by: Actor,
-) {
-  const [job] = await scope.tx
-    .select()
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
-    .for('update');
-  if (!job?.tenantPartyId || !job.propertyId || job.closedAt || !UNBOOKED.includes(job.stage)) return null;
+/**
+ * The plan whose saved card can be charged for this repair: active, holding a card, with no failed
+ * charge owing and the tenant's home on it. The booking and the price page's Approve share it, so
+ * the page offers Approve only where it can go through.
+ */
+async function cardPlanOf(scope: BusinessScope, job: { customerPartyId: string; propertyId: string }) {
   const [landlord] = await scope.tx
     .select({ id: landlords.id })
     .from(landlords)
@@ -160,9 +154,54 @@ async function prepare(
         sql`${landlordPlanHomes.removedAt} is null`,
       ),
     );
-  if (!home) return null;
+  return home ? { plan, card: { customerRef: plan.cardCustomer, methodRef: plan.cardMethod } } : null;
+}
 
-  const card = { customerRef: plan.cardCustomer, methodRef: plan.cardMethod };
+/**
+ * The plan's card and limit for this tenant's repair, or null when the home is not on a live plan
+ * with a card. `approvable` is whether Approve on the price page would go through now: the repair is
+ * still unbooked and priced at Handy's instant price. The page offers the card only then.
+ */
+export async function approvableCardOf(scope: BusinessScope, jobId: string) {
+  const [job] = await scope.tx
+    .select({
+      customerPartyId: jobs.customerPartyId,
+      propertyId: jobs.propertyId,
+      tenantPartyId: jobs.tenantPartyId,
+      closedAt: jobs.closedAt,
+      stage: jobs.stage,
+    })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job?.tenantPartyId || !job.propertyId) return null;
+  const held = await cardPlanOf(scope, { ...job, propertyId: job.propertyId });
+  if (!held) return null;
+  const { plan } = held;
+  const open = !job.closedAt && UNBOOKED.includes(job.stage);
+  return {
+    brand: plan.cardBrand,
+    last4: plan.cardLast4,
+    limitPence: plan.spendingLimitPence,
+    approvable: open && (await instantPriceOf(scope, jobId)).instant,
+  };
+}
+
+/** The landlord's saved card and the checkout to charge it for, or null when they are to be asked. */
+async function prepare(
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string },
+  now: Date,
+  by: Actor,
+) {
+  const [job] = await scope.tx
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+    .for('update');
+  if (!job?.tenantPartyId || !job.propertyId || job.closedAt || !UNBOOKED.includes(job.stage)) return null;
+  const held = await cardPlanOf(scope, { ...job, propertyId: job.propertyId });
+  if (!held) return null;
+  const { plan, card } = held;
   const earlier = await ownOpenCheckout(scope, job.id, by);
   if (earlier.checkout)
     return earlier.checkout.providerReference ? null : { card, checkout: earlier.checkout };

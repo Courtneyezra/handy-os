@@ -15,13 +15,19 @@ type Media = NonNullable<QuotePageView['customerMedia']>[number];
 const nameOf = (item: Media, index: number, count: number) =>
   `${item.media === 'video' ? 'Video' : 'Photo'} ${index + 1} of ${count}`;
 
-export function YourPhotos({ media }: { media: readonly Media[] | undefined }) {
+export function YourPhotos({
+  media,
+  title = 'Your photos',
+}: {
+  media: readonly Media[] | undefined;
+  title?: string;
+}) {
   const [open, setOpen] = useState<number | null>(null);
   if (!media?.length) return null;
   return (
     <section className="yp" aria-labelledby="yp-title">
       <h3 id="yp-title" className="yp-cap">
-        Your photos
+        {title}
       </h3>
       <ul className="yp-strip">
         {media.map((item, index) => (
