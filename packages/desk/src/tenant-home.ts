@@ -63,6 +63,7 @@ async function homeFileOf(scope: BusinessScope, propertyId: string): Promise<Ten
       .toSorted((a, b) => HOME_PLACE_KINDS.indexOf(a.kind) - HOME_PLACE_KINDS.indexOf(b.kind))
       .map((place) => ({ thing: HOME_PLACE_WORDS[place.kind], where: place.location, note: place.note })),
     inventory: items.slice(0, INVENTORY_MAX).map(itemWords),
+    inventoryTotal: items.length,
   };
 }
 

@@ -690,7 +690,8 @@ below names the test or journey that proves it.
 - **What a tenant is told from their home's file.** A tenant the desk has matched to a live tenancy
   on their own number (`noteTenantHome`, `@handy-os/desk`) is shown the words of that home's file in
   the case lines (`homeFileFacts`): where the stopcock, meters, fuse box, boiler, hot water heater
-  and alarms are, with each note, and the inventory. It is the home's own file and no other, so a
+  and alarms are, with each note, and the inventory (the first 30 items, and how many there are in
+  all, so that a longer list is never taken for the whole). It is the home's own file and no other, so a
   tenant who has moved out, or whose number is not proven, is shown none. Where a thing is not on file
   the agent says so and never guesses. There is no tool for it: a lead tool for it would be a tenth in
   the scoping request, which is at the provider's grammar limit. In a leak the desk does not treat
