@@ -25,6 +25,7 @@ import {
 } from '@handy-os/db/testing';
 import { holdItem, setStage, recordFact } from './case-file';
 import {
+  EXTRAS_AFTER_PAYMENT_FOR,
   EXTRAS_FOR,
   GUARANTEE_FOR,
   recordCustomerPicture,
@@ -831,6 +832,7 @@ describe("a quote version's presentation for the customer's page", () => {
       fears: payer.fears,
       guaranteeOrder: [...GUARANTEE_FOR[payer.property].guaranteeOrder],
       extrasOrder: [...EXTRAS_FOR[payer.property]],
+      extrasAfterPayment: [...EXTRAS_AFTER_PAYMENT_FOR[payer.property]],
     };
     expect(await shown(jobId, [versionId])).toEqual({ ...standardQuotePresentation(), ...theirs });
     // A version with nothing kept for it reads the same.
