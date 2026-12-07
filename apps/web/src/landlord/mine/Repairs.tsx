@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { Link } from 'wouter';
 import { useRoute } from '../../api/hooks';
 import { phoneWords } from '../../screens/DeskHandymen';
+import { visitDayWords } from '../../visits/words';
 import { whatsappLink } from '../../quote/format';
 import { Empty, Failed, Loading } from '../../ui/states';
 import { Address } from './Address';
@@ -24,8 +25,9 @@ import {
   tenantDaysWords,
 } from './words';
 
-export const REPAIRS_PATH = '/my-homes';
-export const repairPath = (jobId: string) => `${REPAIRS_PATH}/repairs/${jobId}`;
+export const HOME_PATH = '/my-homes';
+export const REPAIRS_PATH = `${HOME_PATH}/repairs`;
+export const repairPath = (jobId: string) => `${REPAIRS_PATH}/${jobId}`;
 
 function Home({ repair }: { repair: MyRepair }) {
   const { tenant } = repair;
@@ -155,31 +157,14 @@ function Content({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | nu
   );
 }
 
-function RepairCard({
-  repair,
-  whatsapp,
-  open,
-}: {
-  repair: MyRepair;
-  whatsapp: string | null;
-  /** The repair's own view: its title is the heading, not a link to itself. */
-  open?: boolean;
-}) {
+function RepairCard({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | null }) {
   const chip = STATE_CHIP[repair.state];
   return (
-    <Card className={open ? 'hs-stack hs-mine-card' : 'hs-stack hs-mine-card hs-mine-pressable'}>
+    <Card className="hs-stack hs-mine-card">
       <p>
         <Chip tone={chip.tone}>{chip.words}</Chip>
       </p>
-      {open ? (
-        <h1>{repair.title}</h1>
-      ) : (
-        <h2>
-          <Link className="hs-mine-open" href={repairPath(repair.jobId)}>
-            {repair.title}
-          </Link>
-        </h2>
-      )}
+      <h1>{repair.title}</h1>
       <Home repair={repair} />
       <Bar step={repair.step} />
       <Content repair={repair} whatsapp={whatsapp} />
@@ -187,17 +172,81 @@ function RepairCard({
   );
 }
 
+/** One line of a repair: what it is, where, where it stands, and the price when it waits for a yes. */
+export function RepairRow({ repair }: { repair: MyRepair }) {
+  const chip = STATE_CHIP[repair.state];
+  const line =
+    repair.state === 'booked' && repair.booking?.day
+      ? `Booked for ${visitDayWords(repair.booking.day)}`
+      : repair.toConfirm
+        ? 'Finished, waiting for you to confirm'
+        : repair.state === 'done' && repair.finishedAt
+          ? `Finished ${instantDate(repair.finishedAt)}`
+          : repair.state === 'with_handy'
+            ? `Reported ${instantDate(repair.reportedAt)}`
+            : repair.tenant
+              ? `${firstName(repair.tenant.name)} reported this`
+              : 'Waiting for your yes';
+  return (
+    <Card className="hs-mine-card hs-mine-pressable hs-mine-rowcard">
+      <span className="hs-mine-rowtext">
+        <Chip tone={chip.tone}>{chip.words}</Chip>
+        <h2>
+          <Link className="hs-mine-open" href={repairPath(repair.jobId)}>
+            {repair.title}
+          </Link>
+        </h2>
+        <span className="hs-mine-sub">
+          <Address address={repair.address} /> · {line}
+        </span>
+      </span>
+      {repair.price && !repair.price.lapsed && <b>{money(repair.price.totalPence)}</b>}
+      <OutlineIcon>
+        <path d="M9 5l7 7-7 7" />
+      </OutlineIcon>
+    </Card>
+  );
+}
+
 export function Repairs({ view }: { view: MyLandlordView }) {
+  const [filter, setFilter] = useState<'open' | 'done'>('open');
   if (!view.repairs.length)
     return <Empty title="No repairs yet">When a tenant reports something, you will see it here.</Empty>;
+  const open = view.repairs.filter((repair) => repair.state !== 'done');
+  const done = view.repairs.filter((repair) => repair.state === 'done');
+  const shown = filter === 'open' ? open : done;
   return (
-    <ul aria-label="Repairs" className="hs-stack">
-      {view.repairs.map((repair) => (
-        <li key={repair.jobId}>
-          <RepairCard repair={repair} whatsapp={view.whatsapp} />
-        </li>
-      ))}
-    </ul>
+    <>
+      <div role="group" aria-label="Show" className="hs-mine-filters">
+        {(
+          [
+            ['open', 'Open', open.length],
+            ['done', 'Done', done.length],
+          ] as const
+        ).map(([key, words, count]) => (
+          <button
+            key={key}
+            type="button"
+            className="hs-mine-filter"
+            aria-pressed={filter === key}
+            onClick={() => setFilter(key)}
+          >
+            {words} {count}
+          </button>
+        ))}
+      </div>
+      {shown.length ? (
+        <ul aria-label="Repairs" className="hs-stack">
+          {shown.map((repair) => (
+            <li key={repair.jobId}>
+              <RepairRow repair={repair} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hs-mine-sub">{filter === 'open' ? 'Nothing open.' : 'Nothing finished yet.'}</p>
+      )}
+    </>
   );
 }
 
@@ -268,7 +317,7 @@ export function Repair({ jobId }: { jobId: string }) {
   return (
     <div className="hs-mine-split">
       <div>
-        <RepairCard repair={detail.repair} whatsapp={detail.whatsapp} open />
+        <RepairCard repair={detail.repair} whatsapp={detail.whatsapp} />
       </div>
       <div>
         <Messages detail={detail} />

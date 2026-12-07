@@ -264,7 +264,7 @@ function ScreenRoutes({
           </Empty>
         )}
       </Route>
-      <Route path={/^\/my-homes(\/homes|\/visits|\/plan|\/repairs\/[^/]+)?$/}>
+      <Route path={/^\/my-homes(\/homes(\/[^/]+)?|\/visits|\/plan|\/repairs(\/[^/]+)?)?$/}>
         <Gate me={me} route="myLandlord">
           <MyHomesApp onSignOut={onSignOut} />
         </Gate>
