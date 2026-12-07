@@ -808,7 +808,14 @@ function toItem(
         ...(row.context.deskModel ? { deskModel: row.context.deskModel } : {}),
         ...(row.context.reviewDueAt ? { reviewDueAt: row.context.reviewDueAt } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
-        ...(row.context.quoteWait ? { quoteWait: { waitingSince: row.context.quoteWait.waitingSince } } : {}),
+        ...(row.context.quoteWait
+          ? {
+              quoteWait: {
+                waitingSince: row.context.quoteWait.waitingSince,
+                ...(row.context.quoteWait.why ? { why: row.context.quoteWait.why } : {}),
+              },
+            }
+          : {}),
         ...(row.reason === 'completion_validation_failed'
           ? {
               completionFailures: completion?.validationFailures ?? [],

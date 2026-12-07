@@ -387,7 +387,8 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     STALL_WATCH_INTERVAL_MS,
   );
-  // A draft nothing sent goes on Ben's queue, and a card whose quote has moved on is closed.
+  // Sends standing drafts, tells a customer who waits for a handyman or a day, and cards only a quote
+  // nothing will move.
   const unsentQuotes = startDeskLoop(
     () =>
       watchUnsentQuotes(handle.db, context).then(

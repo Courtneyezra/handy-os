@@ -13,10 +13,18 @@
  *                    no "within the hour" and no morning (the founder, 24 Nov 2026): the price is
  *                    on its way, with no time promised. Nothing is sent later for it: Handy's own
  *                    link still goes at once, at any hour.
- *   no_handyman      the job waits for Ben to place it (his `nobody_to_offer` card): he comes back
- *                    to the customer, and nothing more is promised.
- *   review           the price is big or complex and held for Ben's check (his `quote_review` card):
- *                    a no-promise line, whatever the hour (rulings 159 and 273).
+ *   no_handyman      no handyman fits the job yet: the customer is told we will come back to them,
+ *                    nothing more is promised, and the quote goes once somebody fits.
+ *   review           a price held for Ben's check (his `quote_review` card): one a tenant would be
+ *                    sent, a restarted draft (Ben reads it and presses Send), or one held from when
+ *                    big or complex ones were. A no-promise line, whatever
+ *                    the hour (ruling 273).
+ *
+ * A desk reply carries the no_handyman line itself; where none did, `sendAvailabilityNotice` says
+ * once that there is no handyman yet, for the unsent-quote sweep that found nobody fits. It also tells
+ * a customer whose sent quote has no free day, and tells them once when one opens. And it asks a
+ * tenant, once, for the days they are in, where the sweep approved a price that waits on them: the
+ * desk asks only on a turn of its own.
  *
  * `quoteWaitFor` makes that decision in code; no model chooses the line or writes it. Each line is a
  * setting read over its default (`QUOTE_WAIT_SETTINGS` in @handy-os/contracts).
@@ -31,19 +39,32 @@
  *                      thread is held for Ben (he has taken the conversation, or the case holds an
  *                      item for him), the customer has opted out or the job has closed.
  *   quote.wait_alert   after `alertMinutes` (90) with still no quote sent, Ben has a card naming the
- *                      job and since when the customer has waited (ruling 248). No handyman is
- *                      nudged: none has a quote to price. No second card when it is already his.
+ *                      job, since when the customer has waited (ruling 248) and why the quote cannot
+ *                      go, only where the system has no next step of its own. While it has one (a
+ *                      queued send, a message still to read, the unsent-quote sweep, a job no
+ *                      handyman fits yet) the alert is asked again later. No second card when the
+ *                      job is already his.
+ *
+ * The wait follows the version it was told about: once its link has gone, a later version replaces
+ * it or the job closes, neither clock says anything and the card closes.
  */
 import {
   exceptionKey,
   isRegisteredSettingKey,
+  QUOTE_DAY_OPEN_WORDS,
+  QUOTE_NO_DAY_NOTICE_WORDS,
+  QUOTE_NO_HANDYMAN_NOTICE_WORDS,
   QUOTE_WAIT_SETTINGS,
   QUOTE_WAIT_UPDATE_TEMPLATE,
+  TENANT_DAYS_ASK_LINE,
   quoteWaitFrom,
   systemActor,
   type Actor,
+  type QuoteAvailabilityNotice,
+  type SendRefusal,
   type QuoteWaitSettingKey,
   type QuoteWaitSettings,
+  type UnsentQuoteState,
   quoteLinkSendKeys,
 } from '@handy-os/contracts';
 import {
@@ -52,11 +73,14 @@ import {
   ENDED_JOB_STAGES,
   sendMessage,
   sendStatusesByKey,
+  sendInSlots,
+  slotKey,
   type GateDeps,
   type SendResult,
 } from '@handy-os/comms';
 import {
   enqueueJob,
+  queueSchema,
   schema,
   withBusiness,
   writeSetting,
@@ -64,19 +88,32 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { caseFileOfJob, firstNameOf, openException, raiseException } from '@handy-os/desk';
+import {
+  caseFileOfJob,
+  firstNameOf,
+  hasPendingQuoteInput,
+  openException,
+  raiseException,
+} from '@handy-os/desk';
 import { optOutsOfParty } from '@handy-os/identity';
 import {
   awaitsRelease,
+  createQuoteLink,
   jobAwaitsReview,
   lastSentQuote,
   loadQuoteVersion,
   PICKS_APPROVER,
+  publicSiteOriginOf,
+  quoteLink,
   quoteLinkWasSent,
+  quoteSendReach,
 } from '@handy-os/quoting';
 import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
-import { and, eq, gte, inArray, isNull } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { DEFAULT_OFFER_CLOCK } from './settings';
+import { dayOnOffer } from './paid-day';
+import { nobodyEligible } from './picks';
+import { readUnsentQuote } from './unsent-quotes';
 
 const { exceptions, jobs, parties, quoteVersions, quotes, settings, turns } = schema;
 
@@ -212,6 +249,9 @@ export type QuoteWaitSettled =
   | 'quote_sent'
   | 'quote_pending'
   | 'quote_unknown'
+  | 'quote_replaced'
+  | 'quote_closed'
+  | 'next_step_owned'
   | 'held_for_ben'
   | 'with_ben'
   | 'opted_out';
@@ -220,15 +260,21 @@ interface StandingWait {
   customerPartyId: string;
   conversationId: string | null;
   waitingSince: Date;
+  /** A send of the waited quote whose provider never said what became of it. */
+  unknownSend: boolean;
 }
+
+/** How long an alert is left before it is asked again, where the system still has a next step. */
+const OWNED_RECHECK_MS = 30 * 60_000;
 
 async function deferQuoteWait(
   scope: BusinessScope,
   input: { jobId: string; versionId: string; turnId: string },
   type: 'quote.wait_update' | 'quote.wait_alert',
   now: Date,
+  delayMs = 3 * 60_000,
 ): Promise<void> {
-  const runAt = new Date(now.getTime() + 3 * 60_000);
+  const runAt = new Date(now.getTime() + delayMs);
   await enqueueJob(
     scope,
     {
@@ -243,7 +289,8 @@ async function deferQuoteWait(
 
 /**
  * Where a wait stands: still waiting, or why not. The order is the order the reasons matter in: a
- * wait message that never went, a job that ended, and a quote that has gone settle it outright.
+ * wait message that never went, a job that ended, and a quote that has gone or been replaced settle
+ * it outright.
  */
 async function standingWait(
   scope: BusinessScope,
@@ -297,6 +344,7 @@ async function standingWait(
   ];
   if (statuses.some((status) => status === 'sent' || status === 'delivered'))
     return { settled: 'quote_sent' };
+  if (waited.status === 'superseded') return { settled: 'quote_replaced' };
   if (type === 'quote.wait_update' && statuses.includes('unknown')) return { settled: 'quote_unknown' };
   if (!statuses.includes('unknown') && statuses.includes('pending')) {
     await deferQuoteWait(scope, input, type, now);
@@ -306,6 +354,7 @@ async function standingWait(
     customerPartyId: job.customerPartyId,
     conversationId: message.conversationId,
     waitingSince: message.occurredAt,
+    unknownSend: statuses.includes('unknown'),
   };
 }
 
@@ -327,8 +376,51 @@ async function withBen(scope: BusinessScope, jobId: string): Promise<boolean> {
       (row.kind === 'unassigned' && row.reason !== 'awaiting_handyman_days') ||
       row.kind === 'outside_guardrails' ||
       (row.kind === 'held' &&
-        ['visit_needed', 'quote_needs_review', 'quote_economics', 'quote_review'].includes(row.reason)),
+        ['visit_needed', 'quote_needs_review', 'quote_economics', 'quote_review', 'quote_not_sent'].includes(
+          row.reason,
+        )),
   );
+}
+
+async function sendQueued(scope: BusinessScope, versionId: string): Promise<boolean> {
+  const { queueJobs } = queueSchema;
+  const [row] = await scope.tx
+    .select({ id: queueJobs.id })
+    .from(queueJobs)
+    .where(
+      and(
+        eq(queueJobs.businessId, scope.businessId),
+        eq(queueJobs.type, 'quote.send_link'),
+        eq(queueJobs.status, 'pending'),
+        sql`${queueJobs.payload}->>'versionId' = ${versionId}`,
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/**
+ * Why the waited quote cannot go, where nothing in the system will move it. `owned`: something
+ * will, or may once the world changes. `closed`: there is no longer a quote to wait for.
+ */
+async function whyUnsent(
+  scope: BusinessScope,
+  versionId: string,
+  unknownSend: boolean,
+  now: Date,
+): Promise<{ why: UnsentQuoteState } | 'owned' | 'closed'> {
+  const standing = await readUnsentQuote(scope, versionId, now);
+  if (!standing) return 'closed';
+  const { state, version } = standing;
+  if (state === 'job_ended') return 'closed';
+  // `ready`: the sweep sends it. `nobody_fits`: the sweep asks again as handymen join, and the
+  // founder's week lists the job.
+  if (state === 'ready' || state === 'nobody_fits') return 'owned';
+  if (state === 'work_changed' && (await hasPendingQuoteInput(scope, version.jobId, version.id)))
+    return 'owned';
+  // A send nobody can answer for is not repeated by any queued try.
+  if (state === 'not_gone' && !unknownSend && (await sendQueued(scope, version.id))) return 'owned';
+  return { why: state };
 }
 
 export type QuoteWaitUpdateResult =
@@ -406,10 +498,11 @@ export type QuoteWaitAlertResult =
   | { outcome: 'raised'; exceptionId: string; waitingSince: Date };
 
 /**
- * Ben's card for a customer still waiting for their price: the job, and since when. One card for a
- * job (`quote_wait:<jobId>`); none when the chain has already handed him the job or the quote is
- * already his to decide, and none once the quote has gone or the job has closed. A customer who has
- * opted out, or whose thread Ben holds, is still waiting on a price, so the card is still raised.
+ * Ben's card for a customer still waiting for their price: the job, since when, and why the quote
+ * cannot go. One card for a job (`quote_wait:<jobId>`); none when the job or its quote is already
+ * his to decide, while the system has a next step, or once the quote has gone, been replaced or
+ * closed. A customer who has opted out, or whose thread Ben holds, is still waiting on a price, so
+ * the card is still raised.
  */
 export async function raiseQuoteWaitAlert(
   scope: BusinessScope,
@@ -419,6 +512,12 @@ export async function raiseQuoteWaitAlert(
   const wait = await standingWait(scope, input, 'quote.wait_alert', now);
   if ('settled' in wait) return { outcome: 'skipped', reason: wait.settled };
   if (await withBen(scope, input.jobId)) return { outcome: 'skipped', reason: 'with_ben' };
+  const unsent = await whyUnsent(scope, input.versionId, wait.unknownSend, now);
+  if (unsent === 'closed') return { outcome: 'skipped', reason: 'quote_closed' };
+  if (unsent === 'owned') {
+    await deferQuoteWait(scope, input, 'quote.wait_alert', now, OWNED_RECHECK_MS);
+    return { outcome: 'skipped', reason: 'next_step_owned' };
+  }
   const key = exceptionKey.quoteWait(input.jobId);
   const open = await openException(scope, key);
   const raised =
@@ -428,10 +527,142 @@ export async function raiseQuoteWaitAlert(
       conversationId: wait.conversationId,
       kind: 'held',
       reason: 'quote_wait',
-      context: { quoteWait: { turnId: input.turnId, waitingSince: wait.waitingSince.toISOString() } },
+      context: {
+        quoteWait: {
+          turnId: input.turnId,
+          waitingSince: wait.waitingSince.toISOString(),
+          why: unsent.why,
+        },
+      },
       key,
       by: QUOTE_WAIT,
       at: now,
     }));
   return { outcome: 'raised', exceptionId: raised.id, waitingSince: wait.waitingSince };
+}
+
+export type AvailabilityNoticeResult =
+  | { outcome: 'skipped'; reason: 'not_waiting' | 'already_told' | 'held_for_ben' | 'opted_out' | 'no_site' }
+  | { outcome: 'sent' | 'refused' | 'retry' | 'exhausted' };
+
+/** How many keyed tries one notice can take. */
+const NOTICE_SLOTS = 4;
+
+/** WhatsApp or SMS refusals that another channel to the same customer may still get past. */
+const GOES_ANOTHER_WAY: ReadonlySet<SendRefusal> = new Set([
+  'window_shut',
+  'no_sender_identity',
+  'not_permitted',
+]);
+
+/**
+ * Tells a customer, once for the version, what the quote sweep found: no handyman fits their
+ * standing draft yet (`QUOTE_NO_HANDYMAN_NOTICE_WORDS`), their sent quote has no free day
+ * (`QUOTE_NO_DAY_NOTICE_WORDS`), or a day has opened since (`QUOTE_DAY_OPEN_WORDS`, with their link).
+ * `tenant_days` goes to the tenant instead: the desk's `TENANT_DAYS_ASK_LINE`, unless they have had it
+ * since the job began.
+ *
+ * It goes by the channel their quote link goes by. No WhatsApp template carries these lines, so with
+ * the window shut they go by email, or else by text.
+ */
+export async function sendAvailabilityNotice(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; versionId: string; about: QuoteAvailabilityNotice },
+  deps: GateDeps & { publicSiteOrigin?: string },
+): Promise<AvailabilityNoticeResult> {
+  const now = deps.now ?? (() => new Date());
+  const { jobId, versionId, about } = input;
+  const prepared = await withBusiness(db, context, async (scope) => {
+    await deps.assertCurrent?.(scope);
+    const skipped = (reason: Extract<AvailabilityNoticeResult, { outcome: 'skipped' }>['reason']) => ({
+      skipped: reason,
+    });
+    const version = await loadQuoteVersion(scope, versionId);
+    if (!version || version.jobId !== jobId) return skipped('not_waiting');
+    const [job] = await scope.tx
+      .select({
+        customerPartyId: jobs.customerPartyId,
+        tenantPartyId: jobs.tenantPartyId,
+        createdAt: jobs.createdAt,
+      })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+    const stands =
+      about === 'no_handyman'
+        ? version.status === 'draft' && (await nobodyEligible(scope, jobId, now()))
+        : about === 'tenant_days'
+          ? (await readUnsentQuote(scope, versionId, now()))?.state === 'awaiting_days'
+          : (await dayOnOffer(scope, jobId, versionId, now())) === (about === 'day_open');
+    if (!stands) return skipped('not_waiting');
+    const customerPartyId = about === 'tenant_days' ? job!.tenantPartyId! : job!.customerPartyId;
+    const conversation = await conversationOf(scope, customerPartyId);
+    if (conversation?.control === 'human' || conversation?.humanHoldsThread) return skipped('held_for_ben');
+    if ((await optOutsOfParty(scope, customerPartyId)).some((optOut) => optOut.scope === 'all'))
+      return skipped('opted_out');
+    let body = {
+      no_handyman: QUOTE_NO_HANDYMAN_NOTICE_WORDS,
+      no_day: QUOTE_NO_DAY_NOTICE_WORDS,
+      day_open: QUOTE_DAY_OPEN_WORDS,
+      tenant_days: TENANT_DAYS_ASK_LINE,
+    }[about];
+    if ((about === 'no_handyman' || about === 'tenant_days') && conversation) {
+      // A desk reply may have carried the line already.
+      const said = await scope.tx
+        .select({ body: turns.body })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.businessId, scope.businessId),
+            eq(turns.conversationId, conversation.conversationId),
+            eq(turns.direction, 'outbound'),
+            inArray(turns.status, ['sent', 'delivered']),
+            gte(turns.occurredAt, about === 'tenant_days' ? job!.createdAt : version.createdAt),
+          ),
+        );
+      const lines =
+        about === 'no_handyman' ? [body, (await readQuoteWaitSettings(scope)).noHandymanLine] : [body];
+      if (said.some((turn) => lines.some((line) => turn.body.includes(line)))) return skipped('already_told');
+    }
+    if (about === 'day_open') {
+      const origin = await publicSiteOriginOf(scope, deps.publicSiteOrigin);
+      if (!origin) return skipped('no_site');
+      const link = await createQuoteLink(scope, { quoteId: version.quoteId, by: QUOTE_WAIT });
+      body = body.replace('{{1}}', quoteLink(link.token, origin));
+    }
+    return {
+      customerPartyId,
+      body,
+      reach: await quoteSendReach(scope, customerPartyId),
+      preparedThrough: await customerInputSequence(scope, customerPartyId),
+    };
+  });
+  if ('skipped' in prepared) return { outcome: 'skipped', reason: prepared.skipped! };
+  const { reach } = prepared;
+  const send = (channel: 'whatsapp' | 'sms' | 'email', key: string) =>
+    sendMessage(
+      db,
+      context,
+      {
+        sender: 'system.quote_wait',
+        preparedThrough: prepared.preparedThrough,
+        approver: QUOTE_WAIT,
+        toPartyId: prepared.customerPartyId,
+        channel,
+        // Only a day that has opened comes with a quote to read.
+        ...(channel === 'email' ? { subject: about === 'day_open' ? 'Your quote' : 'Your job' } : {}),
+        body: prepared.body,
+        jobId,
+        idempotencyKey: `${key}:${channel}`,
+      },
+      deps,
+    );
+  const outcome = await sendInSlots(NOTICE_SLOTS, async (slot) => {
+    const key = slotKey(`quote_notice:${about}:${versionId}`, slot);
+    const first = await send(reach.channel, key);
+    if (first.outcome !== 'refused' || !GOES_ANOTHER_WAY.has(first.reason)) return first;
+    if (reach.channel !== 'email' && reach.email) return send('email', key);
+    return reach.channel === 'whatsapp' && reach.mobile ? send('sms', key) : first;
+  });
+  return { outcome };
 }

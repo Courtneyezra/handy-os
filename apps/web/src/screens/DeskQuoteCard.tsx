@@ -231,9 +231,9 @@ function ReadBack({
   );
 }
 
-const NOBODY = 'No handyman fits this job yet, so the quote waits. It is on your queue.';
+const NOBODY = 'No handyman fits this job yet, so the quote waits and goes by itself once one fits.';
 
-/** The holds a send saves the quote through, to go later by itself or from the queue. */
+/** The holds a send saves the quote through, to go later by itself. */
 const savedHold = (held: ManualQuotePreview['held']) => held === 'nobody_to_offer' || held === 'tenant_days';
 
 /** What became of a quote whose message has not gone, by what the send answered. */
@@ -625,7 +625,8 @@ function Editor({
         )}
         {ready?.held === 'nobody_to_offer' && (
           <p className="hq-notice">
-            No handyman fits this job yet. If you send it, the quote waits on your queue.
+            No handyman fits this job yet. If you send it, the quote waits, then goes to {name} by itself once
+            one fits.
           </p>
         )}
         {ready?.held === 'tenant_days' && (

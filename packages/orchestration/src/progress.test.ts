@@ -26,7 +26,7 @@ import {
   loadQuoteVersion,
   type IntakeLine,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner, holdPriceForBen } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner, draftUnsent, holdAsBefore } from '@handy-os/quoting/testing';
 import {
   bookHomeVisit,
   confirmBooking,
@@ -186,11 +186,10 @@ async function newJob(business: SeededBusiness = seeded.first): Promise<string> 
   });
 }
 
-/** Handy's price, approved as the draft lands unless it is over the line a person checks first. */
+/** Handy's price, approved as the draft lands unless it is asked to stand held for Ben's check. */
 async function quotedJob(business: SeededBusiness = seeded.first, options: { heldForBen?: boolean } = {}) {
   const jobId = await newJob(business);
-  if (options.heldForBen) await withBusiness(t.db, business, (scope) => holdPriceForBen(scope, jobId));
-  const drafted = await draftQuoteFromIntake(
+  const drafted = await (options.heldForBen ? draftUnsent : draftQuoteFromIntake)(
     t.db,
     business,
     { jobId, intakeLines: intake },
@@ -211,6 +210,7 @@ async function quotedJob(business: SeededBusiness = seeded.first, options: { hel
       retryDelayMs: 0,
     },
   );
+  if (options.heldForBen) await holdAsBefore(t.db, business, drafted.versionId);
   return { jobId, versionId: drafted.versionId };
 }
 

@@ -1,5 +1,5 @@
 /**
- * A big or complex price waiting for Ben before it goes (`quote_review`, ruling 159): why it waits,
+ * A price waiting for Ben before it goes (`quote_review`): why it waits,
  * what it prices, and his changes to its lines. A change writes a new held price and sends nothing;
  * the card's own button sends the price it names.
  */

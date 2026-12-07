@@ -529,10 +529,16 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     /**
-     * The customer was told their price was on its way and none has gone (`quote_wait`): the wait
-     * message they were sent and when, so the card can say how long they have waited.
+     * The customer was told their price was on its way, none has gone and nothing the system does will
+     * send it (`quote_wait`): the wait message they were sent, when, and why it cannot go.
      */
-    quoteWait: z.strictObject({ turnId: id, waitingSince: z.iso.datetime() }).optional(),
+    quoteWait: z
+      .strictObject({
+        turnId: id,
+        waitingSince: z.iso.datetime(),
+        why: z.enum(UNSENT_QUOTE_STATES).optional(),
+      })
+      .optional(),
     /**
      * A quote drafted and never sent (`quote_not_sent`): which version, when it was drafted, and who
      * pressed Send on the card, so a link that goes on a later retry is recorded as their decision.
@@ -547,9 +553,12 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     reviewDueAt: z.iso.datetime().optional(),
-    /** On a closed `no_bookable_dates` card: the version has had a day to offer since a person closed it. */
+    /**
+     * On a closed `no_bookable_dates` card: the version has had a day to offer since a person closed
+     * it. Written for a tenant's repair, whose card is still raised.
+     */
     daysReturned: z.literal(true).optional(),
-    /** A big or complex price waiting for Ben before it goes (`quote_review`): the draft, and why. */
+    /** A price waiting for Ben's check before it goes (`quote_review`): the draft, and why. */
     review: z
       .strictObject({ quoteVersionId: id, reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)).min(1) })
       .optional(),
@@ -639,7 +648,7 @@ export const exceptionKey = {
   visitNeeded: (jobId: string) => `visit_needed:${jobId}`,
   /** A quote drafted and never sent: one card per quote version, Ben's to send or close. */
   quoteNotSent: (versionId: string) => `quote_not_sent:${versionId}`,
-  /** A big or complex price waiting for Ben's check before it goes: one card per job. */
+  /** A price waiting for Ben's check before it goes: one card per job. */
   quoteReview: (jobId: string) => `quote_review:${jobId}`,
   /** One card per hold item (or per turn, before a case holds it). */
   escalation: (subjectId: string) => `escalation:${subjectId}`,
@@ -668,8 +677,6 @@ export const exceptionKey = {
   bookingCancelled: (jobId: string) => `booking_cancelled:${jobId}`,
   /** A complaint about work done, passed to the handyman who did it: Ben is told once per message. */
   complaintWithHandyman: (turnId: string) => `complaint_with_handyman:${turnId}`,
-  /** A job sold at once on an unsure scope was paid for: its photos are checked before a handyman goes. */
-  checkFirst: (jobId: string) => `check_first:${jobId}`,
   /** A paid job still with no full address as its visit nears, or at once on Priority: one per job. */
   addressMissing: (jobId: string) => `address_missing:${jobId}`,
   /** An address the customer gave outside the area their quote was priced for: one open per job. */

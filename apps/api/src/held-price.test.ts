@@ -1,7 +1,8 @@
 /**
- * Ben's held price on the desk's routes ("Ben checks Handy's price first, then the link goes out";
- * the founder's rulings 159 and 251): his queue shows what waits and why, he changes it and sends
- * the one he saw, and the job list badges it. A stand-in login provider, an embedded Postgres, no
+ * A price held from before, on the desk's routes ("Ben checks Handy's price first, then the link goes
+ * out"; the founder's rulings 159 and 251). Nothing new is held, and the unsent-quote sweep passes
+ * one still waiting; until it does, his queue shows what waits and why, he changes it and sends the
+ * one he saw, and the job list badges it. A stand-in login provider, an embedded Postgres, no
  * model call. Invented people only.
  */
 import { randomUUID } from 'node:crypto';
@@ -27,6 +28,7 @@ import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { feedPicksOf, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { draftAgentQuote, loadQuoteVersion } from '@handy-os/quoting';
+import { holdAsBefore } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
 
@@ -143,9 +145,11 @@ async function heldPrice({
     attemptKey: `test:${jobId}:${randomUUID()}`,
     scopeConfident: true,
     scopeNote: 'Two doors to rehang.',
-    // A survey is what holds a price: its size alone no longer does.
+    // A survey is what holds a price: its size alone does not.
     surveyNeeded: true,
+    awaitingAnswers: true,
   });
+  await holdAsBefore(t.db, business, versionId, NOW);
   return { jobId, versionId, key: exceptionKey.quoteReview(jobId) };
 }
 

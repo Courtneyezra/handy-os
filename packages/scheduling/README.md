@@ -139,8 +139,7 @@ and accreditation a job needs (`jobNeeds`: its tasks, or the trades of its newes
 with both options of an either-or pair until the job is booked)
 with the job inside the radius each works from his base. Customer picks in
 `@handy-os/orchestration` matches jobs by it, and the price writer in `@handy-os/quoting` asks it
-before Handy's price goes to a customer, holding the draft on Ben's `nobody_to_offer` card when it is
-empty. Proved by `packages/orchestration/src/picks-vetting.test.ts` and
+before Handy's price goes to a customer, leaving the draft unsent while it is empty. Proved by `packages/orchestration/src/picks-vetting.test.ts` and
 `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits).
 
 ## The customer's dated messages (`src/notices.ts`, `src/reminders.ts`)

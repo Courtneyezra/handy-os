@@ -19,6 +19,9 @@ import {
  * A payload carries ids and state, never contact details or words a person wrote: the handler reads
  * the rows the ids point at, inside the business the job belongs to.
  */
+export const QUOTE_AVAILABILITY_NOTICES = ['no_handyman', 'no_day', 'day_open', 'tenant_days'] as const;
+export type QuoteAvailabilityNotice = (typeof QUOTE_AVAILABILITY_NOTICES)[number];
+
 export interface QueueJobDefinition {
   readonly payload: z.ZodType;
   /**
@@ -189,6 +192,14 @@ export const QUEUE_REGISTRY = {
   'quote.wait_update': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
   /** The same wait, later: with still no quote sent, Ben has a card naming the job and how long they have waited. */
   'quote.wait_alert': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
+  /**
+   * The customer is told once for the version: that no handyman fits its standing draft yet, that
+   * its sent quote has no free day, or that a day has opened since. A tenant is asked once for the
+   * days they are in, where their landlord's approved price waits on them.
+   */
+  'quote.tell_availability': {
+    payload: z.strictObject({ jobId: id, versionId: id, about: z.enum(QUOTE_AVAILABILITY_NOTICES) }),
+  },
   /** Regenerate Flex suggestions after the quote's assignee changes. */
   'quote.refresh_flex': { payload: z.strictObject({ versionId: id }) },
   /** Revalidate inherited Flex days against the planner after an edit or reissue. */
@@ -294,8 +305,12 @@ export const QUEUE_REGISTRY = {
       contractorPartyId: id,
       kind: z.enum(HANDYMAN_NOTIFY_KINDS),
       subjectId: id,
-      /** A `complaint` Ben passed on from the completion check: the customer's words are on the job. */
-      about: z.literal('completion').optional(),
+      /**
+       * `completion`: a `complaint` Ben passed on from the completion check, so the customer's words
+       * are on the job. `check_photos`: a `booked` job sold on an unsure scope, whose handyman
+       * checks the work, against the customer's photos where there are any.
+       */
+      about: z.enum(['completion', 'check_photos']).optional(),
     }),
   },
   /**

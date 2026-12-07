@@ -1210,8 +1210,8 @@ export function createV1Door(
       },
     },
     // The gate journeys' NG9 address and old-stop-new-enquiry's NG11 one are placed, so a passed gate
-    // tells the customer the quote will follow (an unplaced postcode is Ben's to come back on);
-    // fresh-enquiry-unplaced-location's is not.
+    // tells the customer the quote will follow; fresh-enquiry-unplaced-location's is not placed, and its
+    // quote goes all the same.
     locatePostcode: postcodeLocations(
       JSON.stringify({ 'NG1 1AA': milesNorth(0), 'NG9 2AB': milesNorth(0), 'NG11 8DR': milesNorth(0) }),
     ),

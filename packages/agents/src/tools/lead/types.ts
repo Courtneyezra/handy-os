@@ -357,8 +357,9 @@ export interface QuoteWaitLine {
 
 /** What became of sending the quote as the turn's reply (`LeadPorts.deliverQuote`). */
 export interface QuoteDelivery {
-  outcome: 'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted';
-  sent: { turnId: string; channel: string; body: string } | null;
+  outcome: 'sent' | 'not_sendable' | 'unread' | 'refused' | 'retry' | 'exhausted';
+  /** `answered` false when the lead's answer is not in the words that went. */
+  sent: { turnId: string; channel: string; body: string; answered: boolean } | null;
 }
 
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
@@ -398,12 +399,6 @@ export interface LeadPorts {
    * this call sent it; an outcome of `sent` with no `sent` means it had gone already.
    */
   deliverQuote?(input: { answer: string | null }): Promise<QuoteDelivery | null>;
-  /**
-   * A postcode the brief has just recorded inside the service area: where the postcode directory
-   * does not place it, nobody can be offered the job, so Ben has the directory-gap card now rather
-   * than at quoting (the same card, raised once).
-   */
-  postcodeLanded?(postcode: string): Promise<void>;
   /**
    * A business question the knowledge base cannot answer yet, put on Ben's knowledge-gaps list as a
    * draft entry for him to write (ruling 277): nothing is held and the conversation carries on.

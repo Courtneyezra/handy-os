@@ -1,4 +1,18 @@
-import { and, asc, eq, exists, gt, min, inArray, isNull, notExists, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  gte,
+  min,
+  inArray,
+  isNull,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { DESK_INBOUND_TOPIC } from '@handy-os/contracts';
 import { contactOfJob, jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import { coveredByReply, SCOPE_CHANGED_HOLD, upgradeCaseFile, type CaseFile } from './case-file';
@@ -161,6 +175,39 @@ export async function quoteHeldForPerson(scope: BusinessScope, jobId: string): P
       item.reason.startsWith(SCOPE_CHANGED_HOLD),
     ),
   );
+}
+
+/**
+ * Whether a customer on this job has been asked whether to update the price approved at `approvedAt` and
+ * has not written since (`CaseFile.requoteAskedTurnId`). A price approved after what the question answers
+ * is not the one asked about.
+ */
+export async function quoteUpdateAsked(
+  scope: BusinessScope,
+  jobId: string,
+  approvedAt: Date,
+): Promise<boolean> {
+  const { caseFiles, turns } = schema;
+  const records = await scope.tx
+    .select({ record: caseFiles.record })
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)));
+  const askedAt = records.flatMap(
+    (row) => upgradeCaseFile(row.record as unknown as CaseFile).requoteAskedTurnId ?? [],
+  );
+  if (!askedAt.length) return false;
+  const since = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        inArray(turns.id, askedAt),
+        gte(turns.occurredAt, approvedAt),
+      ),
+    )
+    .limit(1);
+  return since.length > 0;
 }
 
 /**

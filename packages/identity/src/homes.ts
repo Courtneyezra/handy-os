@@ -424,7 +424,9 @@ export async function handRepairToLandlord(
   input: { jobId: string; by: Actor; at?: Date },
 ): Promise<boolean> {
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
-  const [job] = await scope.tx.select().from(jobs).where(mine).for('update');
+  // Not FOR UPDATE, which refuses the share lock an event naming the job takes: AI approval reaches
+  // here holding the job, while a send settling on it may be waiting on a row the caller holds.
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
   if (!job || job.closedAt || !job.propertyId) return false;
   const tenantPartyId = contactOfJob(job);
   const tenancy = (await liveTenanciesOf(scope, tenantPartyId)).find((t) => t.propertyId === job.propertyId);

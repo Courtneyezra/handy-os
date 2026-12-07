@@ -99,13 +99,15 @@ export async function transitionJobStage(
   if (ENDED_STAGES.includes(input.to)) {
     // A job that is over keeps its masked number relaying for the grace, then it stops (PRD 18).
     await endJobMaskedSession(scope, { jobId: input.jobId, by: input.by }, input.at ?? new Date());
-    // A price held for a check must not be sent for it, and its card has no Close of its own.
-    await resolveException(scope, {
-      key: exceptionKey.quoteReview(input.jobId),
-      resolution: 'cleared',
-      by: input.by,
-      ...(input.at ? { at: input.at } : {}),
-    });
+    // A price held for a check must not be sent for it, and its card has no Close of its own. Nor is
+    // anybody waiting for a price on a job that is over.
+    for (const key of [exceptionKey.quoteReview(input.jobId), exceptionKey.quoteWait(input.jobId)])
+      await resolveException(scope, {
+        key,
+        resolution: 'cleared',
+        by: input.by,
+        ...(input.at ? { at: input.at } : {}),
+      });
   }
   return { moved: true, from: job.stage, to: input.to };
 }

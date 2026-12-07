@@ -481,11 +481,9 @@ below names the test or journey that proves it.
   in [`tools.test.ts`](src/tools/lead/tools.test.ts).
   A quote promise requires a successful move to `ready` on that turn. Under customer picks Handy's
   own price goes out whoever is free to do the job, and picks raises its own `unassigned` cards
-  when a paid job goes unclaimed. After drafting, the worker's coverage port is false only while
-  the job waits for Ben to place it (an open `nobody_to_offer` card: an unplaced postcode, a job
-  nobody is eligible for, or a draft no vetted handyman fits): the reply then says the desk
-  will come back to the customer and promises no time, and nothing more is held for him, since
-  that card is the one signal (the founder's instruction of 23 Nov 2026). Extraction that returns the case to scoping or a draft that cannot
+  when a paid job goes unclaimed. After drafting, the worker's coverage port is false while no
+  handyman fits the job: the reply then says the desk will come back to the customer and promises no
+  time, and nothing is held for Ben. Extraction that returns the case to scoping or a draft that cannot
   proceed strips the quote promise; if nothing remains, the turn is held for Ben rather than
   silently abandoned. Proved by `src/turn/desk-turn.test.ts` and the worker's `src/lead-agent.test.ts`.
 - **The house rules.** The business's own settings for its taste and policy
@@ -866,13 +864,18 @@ back to the frozen link.
   approved, a booked job, a message not placed on one job), falls back to the hold, where Ben's card
   is `quote_frozen`.
 - **Confirmed before it is re-priced** (the founder, 26 Nov 2026; [`requote.ts`](src/requote.ts)).
-  On the turn she asks about a change, nothing is re-priced, held or frozen: the lead is told
+  On the turn she asks about a change to a quote that has reached her, nothing is re-priced, held or
+  frozen: the lead is told
   `change: confirm`, answers her question and asks once, in one line, whether to update her quote
   ("Just the floor then? Shall we update your quote?"), or says the quote stands where the change
   moves nothing (she supplies a part she already supplied, a note). The desk records the turn it
   asked about (`CaseFile.requoteAskedTurnId`); her yes to that question on her next message re-prices
   from the change's own words, and anything else lets it go. Only a change the host would re-price
-  itself is asked about (`reprice.repricesItself`); the rest is held as before. `send_message`
+  itself is asked about (`reprice.repricesItself`); the rest is held as before. A price that has not
+  reached her is not asked about on a message (`reprice.unsent`): the change is re-priced on its turn.
+  A call that changes the work is asked about either way, and an unsent price approved before the call
+  waits while that question is open
+  ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)). `send_message`
   refuses a reply that says the change was re-priced before her yes (`quoteGoneRefusal`).
 - **Work she adds after the quote is recorded, and never called unchanged** (HAO-527, 6 Dec 2026).
   The router's change reading names the jobs the turn adds (`scopeAmendment.added`); the desk keeps
@@ -927,7 +930,7 @@ back to the frozen link.
   [`tools.test.ts`](src/tools/lead/tools.test.ts) ("the state of the customer's quote link") and the
   golden conversations 217 and 218.
 - **A price a person is checking promises no time** (rulings 159 and 273). On the turn that makes a
-  [held price](../quoting/README.md#a-price-checked-before-it-goes) the reply loses its words about
+  [held price](../quoting/README.md#big-or-complex-prices) the reply loses its words about
   the quote and says the fixed `quote_wait.review_line`, and no wait clock starts. While it waits the
   lead is told so (`LeadQuoteRef.checking`) and any sentence saying when the quote is coming is taken
   out of its reply. Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts) and

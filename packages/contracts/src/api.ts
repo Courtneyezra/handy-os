@@ -686,6 +686,11 @@ export const JobSheet = z.object({
     }),
   ),
   /**
+   * A booked job sold on a scope the quote agent was unsure of: its handyman checks it, against the
+   * customer's photos where there are any. Absent for anybody the job has only been offered to.
+   */
+  checkFirst: z.literal(true).optional(),
+  /**
    * The job's photos. `url` is null when this process's store does not know the file. `taskId` is
    * set when the photo is of one task.
    */
@@ -1108,14 +1113,16 @@ export const HeldException = z.object({
   visit: z.object({ why: z.enum(VISIT_REASONS), lineDescription: z.string().optional() }).optional(),
   /** The card is about a repair a tenant reported, whose days are the tenant's (`no_bookable_dates`). */
   tenantsRepair: z.boolean().optional(),
-  /** The customer was told their price was coming and none has gone (`quote_wait`): since when they have waited. */
-  quoteWait: z.object({ waitingSince: z.iso.datetime() }).optional(),
+  /** The customer was told their price was coming and it cannot go (`quote_wait`): since when, and why. */
+  quoteWait: z
+    .object({ waitingSince: z.iso.datetime(), why: z.enum(UNSENT_QUOTE_STATES).optional() })
+    .optional(),
   /**
    * A quote drafted and never sent (`quote_not_sent`): what it holds, and whether it can still go.
    * Absent once the quote is sent or closed.
    */
   unsentQuote: UnsentQuote.optional(),
-  /** A big or complex price waiting for Ben before it goes (`quote_review`): why, and the draft. */
+  /** A price waiting for Ben before it goes (`quote_review`): why, and the draft. */
   review: z
     .object({
       versionId: id,
@@ -1740,6 +1747,10 @@ export const FounderView = z.object({
   previousWeek: FounderWeek,
   month: FounderMonth,
   previousMonth: FounderMonth,
+  /** Jobs as they stand now whose quote or booking waits on the handymen: nobody fits, or no day is free. */
+  waitingForHandyman: z.array(z.object({ job: JobRef, since: at, why: z.enum(['nobody_fits', 'no_days']) })),
+  /** Prices under the contribution floor honoured in the last seven days because they were agreed before. */
+  honouredBelowFloor: z.array(z.object({ job: JobRef, since: at })),
   founderRefunds: z.array(
     z.object({
       id: z.string().min(1),
@@ -3472,8 +3483,8 @@ export const EmergencyRate = z.object({
 });
 export type EmergencyRate = z.infer<typeof EmergencyRate>;
 /**
- * Why a quote Ben sends would not go to the customer now: `nobody_to_offer` waits until Ben places
- * the job, and `tenant_days` until the tenant of a landlord's repair says when they are in; both are
+ * Why a quote Ben sends would not go to the customer now: `nobody_to_offer` waits until a handyman
+ * fits the job or Ben places it, and `tenant_days` until the tenant of a landlord's repair says when they are in; both are
  * saved. The others cannot be sent: a message still being read, a change of the work held for his
  * decision, a message not yet put on a job, or a customer with no phone number or email address.
  */

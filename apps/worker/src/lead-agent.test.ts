@@ -1,4 +1,4 @@
-import { addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
+import { addTestHandyman, addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 /**
  * The lead agent as the worker runs it, end to end over the embedded database: a lead arrives
  * through the channel layer, the worker's desk hands the turn to the lead agent, its state config is
@@ -68,7 +68,6 @@ import {
   createCaseFile,
   openCaseFilesOf,
   openEnquiryJob,
-  raiseUnassigned,
   loadStateConfig,
   readDecisionLog,
   releaseThread,
@@ -567,9 +566,9 @@ describe('the lead agent in the worker', () => {
     expect(ctx.effects).toEqual([{ kind: 'transition', to: 'ready', autonomy: 'auto' }]);
   });
 
-  // Golden 121's branch: "Allestree, DE22 2AA" up front, inside the area but not in the postcode
-  // directory. Ben's card (nobody to offer) comes when the postcode lands, not only at quoting.
-  it('raises the directory-gap card once when an in-area postcode the directory does not place lands', async () => {
+  // Golden 121's branch: "Allestree, DE22 2AA" up front, inside the area. Under the approved plan
+  // for quotes to send themselves (December 2026) a job nobody can be offered raises no card.
+  it('raises no card as an in-area postcode lands', async () => {
     await withBusiness(t.db, areaBusiness, (scope) =>
       setServiceAreas(
         scope,
@@ -593,13 +592,10 @@ describe('the lead agent in the worker', () => {
       stored.file.parties[0]!,
       { now: now(), jobId },
     );
-    const placed = { latitude: TEST_CENTRE.latitude, longitude: TEST_CENTRE.longitude };
     const ctx: LeadToolContext = {
       leadCase: c,
       config: stateConfigMap().get('chat_scoping')!,
-      ports: leadAgentFor(t.db, areaBusiness, now, undefined, undefined, undefined, (postcode) =>
-        postcode.startsWith('NG1 ') ? placed : null,
-      ).ports(stored.file, c),
+      ports: leadAgentFor(t.db, areaBusiness, now).ports(stored.file, c),
       state: { reply: null, slots: [], quotePence: [], quoteLink: null },
       effects: [],
       now: now(),
@@ -616,25 +612,14 @@ describe('the lead agent in the worker', () => {
         ctx.config.tools,
         ctx,
       );
-    // Placed, or outside the area: no card.
-    await record('ng1 1aa');
-    expect(await cards()).toEqual([]);
-    await record('NG1 1AA');
-    await record('LE2 1AB');
-    expect(await cards()).toEqual([]);
     await record('DE22 2AA');
-    expect(await cards()).toEqual([{ kind: 'unassigned', reason: 'nobody_to_offer' }]);
-    // Once a job: the same postcode again, and the offer chain's card at quoting, are the same card.
-    await record('DE22 2AA');
-    await withBusiness(t.db, areaBusiness, (scope) =>
-      raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: systemActor('test') }),
-    );
-    expect(await cards()).toHaveLength(1);
+    expect(await cards()).toEqual([]);
   });
 
-  // The fix asked for on 30 Nov 2026: with nobody eligible the job has Ben's `nobody_to_offer` card,
-  // so the reply says the desk will come back to her and promises no price.
-  it('raises the card as a postcode lands on a job no handyman is eligible for, directory or not', async () => {
+  // The fix asked for on 30 Nov 2026: with nobody eligible the reply says the desk will come back to
+  // her and promises no price. The approved plan for quotes to send themselves (December 2026) raises
+  // no card for it.
+  it('covers a job only while a handyman is eligible for it, raising no card', async () => {
     const vet = (approved: boolean, at: Date) =>
       withBusiness(t.db, areaBusiness, (scope) =>
         vetHandyman(
@@ -692,6 +677,12 @@ describe('the lead agent in the worker', () => {
     try {
       await record();
       expect(await ports.coverage!()).toBe(false);
+      expect(
+        await t.admin('select reason from exceptions where business_id = $1 and public_key = $2', [
+          areaBusiness.businessId,
+          `unassigned:${jobId}`,
+        ]),
+      ).toEqual([]);
     } finally {
       await vet(true, now());
     }
@@ -1689,11 +1680,13 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
   });
 });
 
-it('coverage is false only while the job waits for Ben to place it: picks sends the price otherwise', async () => {
-  // Nobody has the skill, so no handyman is eligible: Handy's own price still goes (customer picks).
+// The approved plan for quotes to send themselves (December 2026): a job nobody fits is promised no
+// price until somebody does.
+it('coverage is false while no handyman fits the job, and true once one does', async () => {
+  const skill = `coverage-${randomUUID()}`;
   const jobId = await addTestJob(t.db, business, {
     customerPartyId: business.parties.customer,
-    skills: [`coverage-${randomUUID()}`],
+    skills: [skill],
     location: TEST_CENTRE,
   });
   const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
@@ -1717,9 +1710,14 @@ it('coverage is false only while the job waits for Ben to place it: picks sends 
     humanHoldsThread: false,
   };
   const coverage = leadAgentFor(t.db, business, now).ports(stored.file, c).coverage!;
-  expect(await coverage()).toBe(true);
-  await withBusiness(t.db, business, (scope) =>
-    raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: systemActor('test') }),
-  );
   expect(await coverage()).toBe(false);
+  const handyman = await addTestHandyman(t.db, business, { skills: [skill], base: TEST_CENTRE, now: now() });
+  await withBusiness(t.db, business, (scope) =>
+    vetHandyman(
+      scope,
+      { partyId: handyman, approved: true, insuredUntil: '2027-10-01', by: systemActor('test') },
+      now(),
+    ),
+  );
+  expect(await coverage()).toBe(true);
 });

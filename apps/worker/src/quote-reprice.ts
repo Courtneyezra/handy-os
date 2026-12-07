@@ -8,10 +8,11 @@
  * quote drafter again for the work as it now stands, through the one price writer, before it
  * replies (`Desk.repriceScopeChange` in @handy-os/agents). Since 26 Nov 2026 the desk first answers
  * her and asks once whether to update her quote, and re-prices only on her yes (`./requote.ts` in
- * @handy-os/agents); a change that moves nothing is told as standing and never frozen. This file is
- * the host's side of it:
+ * @handy-os/agents); a change that moves nothing is told as standing and never frozen. A price that
+ * has not reached her yet is re-priced on the turn without asking. This file is the host's side of it:
  *
  * - `repricesItself`: would the desk re-price a change on this job itself? Only then is she asked.
+ * - `unsent`: has the approved price yet to reach her? Then she is not asked.
  * - `begin`: is there a price of Handy's own to re-price, on one job? It records the router's
  *   reading of the change (`recordScopeAmendment`), and answers with the standing version and the
  *   jobs on it, with what an earlier attempt of the same turn already settled, or with null (a
@@ -40,7 +41,13 @@ import { loadCaseFile, recordAgentDecision, recordScopeAmendment } from '@handy-
 import { holdForWhichJob } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reviseJobPost } from '@handy-os/orchestration';
-import { loadQuoteVersion, priorAttempt, repriceableVersion, waitingRevision } from '@handy-os/quoting';
+import {
+  loadQuoteVersion,
+  priorAttempt,
+  repriceableVersion,
+  unsentApprovedVersion,
+  waitingRevision,
+} from '@handy-os/quoting';
 import type { RepriceOutcome } from '@handy-os/agents';
 import { and, eq } from 'drizzle-orm';
 
@@ -160,6 +167,11 @@ export function scopeReprice(
         const stored = await loadCaseFile(scope, file.id);
         if (!stored?.jobId || !(await deps.amendable(scope, stored.jobId))) return false;
         return repricesItself(scope, stored.jobId);
+      }),
+    unsent: (file: CaseFile) =>
+      withBusiness(db, context, async (scope) => {
+        const stored = await loadCaseFile(scope, file.id);
+        return !!stored?.jobId && !!(await unsentApprovedVersion(scope, stored.jobId));
       }),
     begin: (file: CaseFile, turn: Turn) =>
       withBusiness(db, context, async (scope) => {

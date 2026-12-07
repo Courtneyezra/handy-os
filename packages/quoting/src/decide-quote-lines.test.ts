@@ -33,6 +33,7 @@ import {
 import { recordQuoteOpened } from './quote-links';
 import { payOf } from './pay';
 import { loadQuoteVersion } from './quotes';
+import { holdAsBefore } from './testing';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
 
 const TEST = systemActor('test');
@@ -129,9 +130,9 @@ async function drafted(
     explanation: 'Three small jobs in one visit.',
     flexDays: {},
     attemptKey: `test:${jobId}`,
-    // A survey is a reason Ben checks a price first.
-    ...(options.heldForBen ? { surveyNeeded: true } : {}),
+    awaitingAnswers: options.heldForBen,
   });
+  if (options.heldForBen) await holdAsBefore(t.db, business, draft.versionId);
   return { jobId, versionId: draft.versionId };
 }
 

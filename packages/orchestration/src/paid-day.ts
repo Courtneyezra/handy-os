@@ -20,6 +20,7 @@ import {
   SlotUnavailableError,
   type ExtraTask,
 } from '@handy-os/scheduling';
+import { loadPriceLock, loadQuoteVersion } from '@handy-os/quoting';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import {
   bookForHolder,
@@ -31,6 +32,8 @@ import {
   paidHoldEnds,
   picksDiary,
   setClaim,
+  bookedAbout,
+  pageOffersDay,
 } from './picks';
 
 const { bookings, jobClaims, jobs } = schema;
@@ -130,6 +133,36 @@ async function waiting(scope: BusinessScope, jobId: string, now: Date) {
     ? await keptToTenantDays(scope, jobId, await quoteDiary(scope, lead, terms.minutes, now))
     : await picksDiary(scope, jobId, terms.minutes, now);
   return { ...terms, lead, dates: diary.dates as Array<{ day: string; slots: DiarySlot[] }> };
+}
+
+/** The stages before a quote is accepted. */
+const UNBOOKED: readonly string[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
+
+/**
+ * Whether a customer waiting on a sent quote's page for a day has one now: a paid job still without
+ * its date, or a quote still to book. Null when they wait for none: booked, replaced, expired or closed.
+ */
+export async function dayOnOffer(
+  scope: BusinessScope,
+  jobId: string,
+  versionId: string,
+  now: Date,
+): Promise<boolean | null> {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version || version.jobId !== jobId || version.status !== 'approved') return null;
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job || job.closedAt) return null;
+  if (job.stage === 'accepted') {
+    const open = await waiting(scope, jobId, now);
+    return open && open.dates.length > 0;
+  }
+  if (!UNBOOKED.includes(job.stage) || (await loadJobBooking(scope, jobId))?.status === 'confirmed')
+    return null;
+  if ((await loadPriceLock(scope, version.id, now)).state === 'lapsed') return null;
+  return pageOffersDay(scope, jobId, version, now);
 }
 
 /** The days a paid customer with none may pick from. Null when the job is not waiting for her to. */
@@ -238,7 +271,13 @@ async function tellHandyman(
     scope,
     {
       type: 'handyman.notify',
-      payload: { jobId, contractorPartyId, kind: 'booked', subjectId: bookingId },
+      payload: {
+        jobId,
+        contractorPartyId,
+        kind: 'booked',
+        subjectId: bookingId,
+        ...(await bookedAbout(scope, jobId)),
+      },
       dedupeKey: `handyman.booked:${bookingId}`,
     },
     now,

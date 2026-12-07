@@ -40,9 +40,10 @@ import {
   partyForTypedPhone,
   recordOptOut,
 } from '@handy-os/identity';
-import { deliveryReported, ensureConversation, receiveMessage } from '@handy-os/comms';
+import { attributeTurnToJob, deliveryReported, ensureConversation, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { takeThread } from '@handy-os/desk';
+import { createCaseFile, takeThread } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { loadV1Journeys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import {
@@ -543,7 +544,8 @@ const writes = async (phone: string, channel: 'sms' | 'whatsapp', at: Date) => {
     },
     { now: () => at },
   );
-  expect(arrived.outcome).toBe('recorded');
+  if (arrived.outcome !== 'recorded') throw new Error(`The message was not recorded: ${arrived.outcome}`);
+  return arrived;
 };
 
 /** A job a tenant reported at their landlord's home, with the tenant heard from and nothing handed over. */
@@ -762,8 +764,10 @@ it('texts Ben’s held-thread quote where WhatsApp reports later that it could n
   expect(providers.messaging.sent.map((wire) => wire.channel)).toEqual(['whatsapp', 'sms']);
 });
 
-// Intent: the approved plan's "If it cannot be delivered, the card says why and keeps Send".
-it('names a message of the customer’s that stops a later press, and claims no retry', async () => {
+// Intent: the approved plan's "If it cannot be delivered, the card says why and keeps Send", and the
+// approved plan for quotes to send themselves (December 2026): a send stopped only by an unread message
+// is tried again once it is read, and a send a person pressed still goes past the earlier refusals.
+it('names a message of the customer’s that stops a later press, and sends it once that is read', async () => {
   await vettedHandyman();
   const phone = '+447700900182';
   const { partyId, identifierId, jobId } = await customerAt('phone_e164', phone);
@@ -782,9 +786,35 @@ it('names a message of the customer’s that stops a later press, and claims no 
   const { providers, send } = await checkedSend(jobId);
   expect(await send()).toMatchObject({ delivery: 'undeliverable' });
   await withBusiness(t.db, seeded.first, (scope) => liftOptOut(scope, { consentId: stop.consentId, by }));
-  await writes(phone, 'whatsapp', NOW);
+  const asked = await writes(phone, 'whatsapp', NOW);
+  await withBusiness(t.db, seeded.first, (scope) =>
+    attributeTurnToJob(scope, { turnId: asked.turnId, jobId, by }),
+  );
   expect(await send()).toMatchObject({ held: 'message_waiting', delivery: null, link: null });
   expect(providers.messaging.sent).toEqual([]);
+
+  const { file } = openConversation(
+    { personId: partyId, text: 'Hello, any news on the shelves?' },
+    { newId: () => randomUUID(), now: () => NOW },
+  );
+  file.turns[0]!.id = asked.turnId;
+  file.turns[0]!.handledBy = 'service';
+  await withBusiness(t.db, seeded.first, (scope) =>
+    createCaseFile(scope, { file, conversationId: asked.conversationId, partyId, jobId, by }),
+  );
+  const [queued] = await t.admin<{ payload: { jobId: string; quoteId: string; versionId: string } }>(
+    "select payload from queue.jobs where payload->>'jobId' = $1 and dedupe_key like '%:unread:%'",
+    [jobId],
+  );
+  expect(
+    await retryApprovedQuoteLink(t.db, seeded.first, {
+      ...queued!.payload,
+      providers,
+      publicSiteOrigin: ORIGIN,
+      now: NOW,
+    }),
+  ).toBe('sent');
+  expect(await quoteTurns(jobId)).toHaveLength(1);
 });
 
 it('says why a quote was refused, and sends it on a later press once that has gone', async () => {

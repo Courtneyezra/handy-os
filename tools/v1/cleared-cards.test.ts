@@ -61,7 +61,9 @@ async function setUp() {
   };
 }
 
-it('a quote with no day to book: the customer opens the same page again', async () => {
+// The approved plan for quotes to send themselves (December 2026): running out of days to book is
+// no card, so there is none to clear or to come back.
+it('a quote with no day to book raises no card, however often its page is opened', async () => {
   const s = await setUp();
   const handyman = await seedFixtureHandyman(s.t.db, s.business, 'Test Handyman One', NOW);
   const { token, jobId } = await seedQuoteFixture(s.t.db, s.business, { handyman });
@@ -94,16 +96,11 @@ it('a quote with no day to book: the customer opens the same page again', async 
     ).toBe(200);
 
   await opensPage();
-  const [card] = await s.cards(jobId);
-  expect(card?.reason).toBe('no_bookable_dates');
-  await s.clear(card!.id);
   expect(await s.cards(jobId)).toEqual([]);
   s.later(5);
-  // Control: the clocks pass and nobody opens the page.
-  expect(await s.cards(jobId)).toEqual([]);
   await opensPage();
-  expect(await s.cards(jobId), 'the cleared card is back').toEqual([]);
-  // New: the handyman has days again, the customer sees them, and then they run out.
+  expect(await s.cards(jobId)).toEqual([]);
+  // The handyman has days again, the customer sees them, and then they run out.
   s.later(5);
   await works(true, 15);
   await opensPage();
@@ -111,7 +108,7 @@ it('a quote with no day to book: the customer opens the same page again', async 
   s.later(5);
   await works(false, 20);
   await opensPage();
-  expect((await s.cards(jobId)).map((c) => c.reason)).toEqual(['no_bookable_dates']);
+  expect(await s.cards(jobId)).toEqual([]);
 }, 120_000);
 
 it.each([

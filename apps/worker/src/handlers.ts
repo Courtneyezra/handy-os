@@ -48,6 +48,7 @@ import {
   sendLateNotice,
   revalidateCustomerCompletion,
   raiseQuoteWaitAlert,
+  sendAvailabilityNotice,
   sendQuoteWaitUpdate,
   postJobToFeed,
   alertUnclaimed,
@@ -430,6 +431,23 @@ export function queueHandlers({
         now: () => now,
         ...(claim ? { assertCurrent: (scope) => claim.assertCurrent(scope) } : {}),
       });
+    },
+    'quote.tell_availability': async (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the availability notice's transport is not configured");
+      const claim = work.claim;
+      const result = await sendAvailabilityNotice(db, { businessId: work.businessId }, work.payload, {
+        ...comms,
+        providers: transport,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+        ...(claim ? { assertCurrent: (scope) => claim.assertCurrent(scope) } : {}),
+      });
+      // The sweep asks once for a version, so a job that finished without an address would never be told.
+      const noAddress = result.outcome === 'skipped' && result.reason === 'no_site';
+      if (noAddress || result.outcome === 'retry' || result.outcome === 'exhausted')
+        throw new Error(`the availability notice has not gone (${noAddress ? 'no_site' : result.outcome})`);
+      return result;
     },
     'quote.wait_alert': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, async (scope) => {

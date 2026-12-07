@@ -37,8 +37,8 @@
  *                 `job_offers`; one still standing lapses at its 24 hours and frees his day
  *                 (`picks.offer_lapse`).
  *
- * Ben's alerts are his existing `unassigned` cards, with the reasons `unclaimed`, `ben_owns`,
- * `nobody_to_offer` and `dropped_claim`. Every change is a row and its event in the caller's
+ * Ben's alerts are his existing `unassigned` cards, with the reasons `unclaimed`, `ben_owns`
+ * and `dropped_claim`. Every change is a row and its event in the caller's
  * `withBusiness` transaction, with the clocks and notices that follow it queued in the same
  * transaction. Each step takes the job's row lock first, so two steps on one job run one after the
  * other.
@@ -70,7 +70,7 @@ import {
   type QuotePicksView,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { raiseCheckFirst, raisePaidWithoutDate, raiseUnassigned, transitionJobStage } from '@handy-os/desk';
+import { raisePaidWithoutDate, raiseUnassigned, transitionJobStage } from '@handy-os/desk';
 import {
   flexibleSaleAllowed,
   flexOptionsOf,
@@ -305,8 +305,9 @@ export async function jobOfPost(scope: BusinessScope, postId: string): Promise<s
 
 /**
  * The job's price page has gone out. One with nothing to book on it, sold by guide range only (Ben
- * kept it so, or its scope was never judged), is Ben's at once to price or place: as
- * `nobody_to_offer` while no handyman is eligible, else `ben_owns`. Run twice, it raises one card.
+ * kept it so, or its scope was never judged), is Ben's at once to price or place (`ben_owns`) once a
+ * handyman is eligible. While none is, there is nothing he could do and no card goes up: the
+ * founder's week lists the job. Run twice, it raises one card.
  */
 export async function raiseIfNothingToBook(
   scope: BusinessScope,
@@ -319,13 +320,8 @@ export async function raiseIfNothingToBook(
   if (await jobAwaitsReview(scope, jobId)) return 'skipped';
   if ((await leadOf(scope, jobId)) || (await liveClaimOf(scope, jobId))) return 'skipped';
   if ((await instantPriceOf(scope, jobId)).instant) return 'skipped';
-  const eligible = await eligibleForJob(scope, jobId, now);
-  await raiseUnassigned(scope, {
-    jobId,
-    reason: eligible.length ? 'ben_owns' : 'nobody_to_offer',
-    by: PICKS,
-    at: now,
-  });
+  if (!(await eligibleForJob(scope, jobId, now)).length) return 'skipped';
+  await raiseUnassigned(scope, { jobId, reason: 'ben_owns', by: PICKS, at: now });
   return 'ben';
 }
 
@@ -516,7 +512,12 @@ export async function instantDays(
  */
 async function instantPageDiary(scope: BusinessScope, jobId: string, version: QuoteVersionView, now: Date) {
   const kept = version.lines.filter((line) => line.status !== 'declined');
-  const diary = await picksDiary(scope, jobId, await diaryMinutes(scope, onSiteMinutes(kept), kept), now);
+  const minutes = await diaryMinutes(scope, onSiteMinutes(kept), kept);
+  // A job a handyman holds offers their diary, as the page does.
+  const lead = await leadOf(scope, jobId);
+  const diary = lead
+    ? await quoteDiary(scope, lead, minutes, now)
+    : await picksDiary(scope, jobId, minutes, now);
   const [job] = await scope.tx
     .select({ timeframe: jobs.customerTimeframe, tenantPartyId: jobs.tenantPartyId })
     .from(jobs)
@@ -525,6 +526,7 @@ async function instantPageDiary(scope: BusinessScope, jobId: string, version: Qu
   const window = customerWindow(job?.tenantPartyId ? null : (job?.timeframe ?? null), ukDay(now));
   const inside = (day: string | null) => day !== null && (window.whole || day <= window.through);
   const dates = diary.dates.filter((date) => inside(date.day));
+  const laterDates = diary.dates.length > dates.length;
   // Each tier as the page reads it (apps/api's `recordedQuoteChoices.tiersOf`): Pick a Day's bands
   // count only once the version has priced one.
   const tiers = (job?.tenantPartyId ? [] : (flexOptionsOf(version.flexOptions)?.tiers ?? [])).map(
@@ -543,11 +545,34 @@ async function instantPageDiary(scope: BusinessScope, jobId: string, version: Qu
   );
   return {
     dates,
+    laterDates,
     tiers,
     firstDay: addDays(ukDay(now), 1),
     nextWorkingDay: inside(diary.nextWorkingDay) ? diary.nextWorkingDay : null,
     windowEnds: window.whole ? null : window.through,
   };
+}
+
+/**
+ * Whether a sent quote's page has a day to offer now: a tier's, the diary's where there are no
+ * tiers, or one past the customer's window, which the page lets them widen to.
+ */
+export async function pageOffersDay(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<boolean> {
+  const { dates, laterDates, tiers, firstDay, nextWorkingDay } = await instantPageDiary(
+    scope,
+    jobId,
+    version,
+    now,
+  );
+  if (laterDates) return true;
+  if (!tiers.length) return dates.length > 0;
+  const priorityEnds = priorityReachEnds(tiers, firstDay, nextWorkingDay);
+  return tiers.some((tier) => tierDays(tier, dates, firstDay, priorityEnds).length > 0);
 }
 
 /** Whether Handy's price's page offers Priority now (apps/api's view): what the desk may say of it. */
@@ -1162,10 +1187,16 @@ export async function instantBookingPaid(
     if (!lead) await releaseClaimDay(scope, input.jobId, 'slot_taken', PICKS, now);
     await raisePaidWithoutDate(scope, { jobId: input.jobId, by: PICKS, at: now });
   }
-  // Sold on a scope the quote agent was unsure of: Ben checks her photos before a handyman goes.
-  if ((await instantPriceOf(scope, input.jobId)).checkFirst)
-    await raiseCheckFirst(scope, { jobId: input.jobId, by: PICKS, at: now });
   return { claimId: claim.id, dated };
+}
+
+/**
+ * What a booked handyman's notice is about beyond the day: a job sold on a scope the quote agent was
+ * unsure of is theirs to check, against the customer's photos where there are any. Nobody else
+ * checks it first.
+ */
+export async function bookedAbout(scope: BusinessScope, jobId: string) {
+  return (await instantPriceOf(scope, jobId)).checkFirst ? { about: 'check_photos' as const } : {};
 }
 
 /** A paid claim goes up for grabs, and she is told she is booked, with no name yet. */
@@ -1217,7 +1248,13 @@ export async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: 
     scope,
     {
       type: 'handyman.notify',
-      payload: { jobId, contractorPartyId, kind: 'booked', subjectId: bookingId },
+      payload: {
+        jobId,
+        contractorPartyId,
+        kind: 'booked',
+        subjectId: bookingId,
+        ...(await bookedAbout(scope, jobId)),
+      },
       dedupeKey: `handyman.booked:${bookingId}`,
     },
     now,

@@ -32,7 +32,7 @@ import {
   acceptOfferedQuote,
   approveForPicks,
 } from '@handy-os/quoting';
-import { createFakeModel, holdPriceForBen } from '@handy-os/quoting/testing';
+import { createFakeModel } from '@handy-os/quoting/testing';
 import {
   holdItem,
   releaseItem,
@@ -324,6 +324,8 @@ function model(
   options: {
     amendment?: () => string | null;
     price?: boolean;
+    /** Leaves the job with nobody to do it, so AI approval cannot send the draft and it stands. */
+    unplaced?: boolean;
     onCompose?: () => Promise<void>;
     onPrice?: () => Promise<void>;
   } = {},
@@ -409,11 +411,7 @@ function model(
         ];
         answer = candidates.find((candidate) => call.schema.safeParse(candidate).success);
         if (answer === candidates[3]) {
-          const jobId = await newestJob();
-          await holdJob(jobId);
-          // Handy's price goes as its draft lands. These tests need drafts still undelivered, so
-          // every price is one Ben checks first.
-          await withBusiness(t.db, seeded.first, (scope) => holdPriceForBen(scope, jobId));
+          if (!options.unplaced) await holdJob(await newestJob());
           await options.onPrice?.();
         }
       }
@@ -435,7 +433,7 @@ it.each([
     providers,
     now,
     quietMs: 0,
-    desk: { client: model({ price: true }) },
+    desk: { client: model({ price: true, unplaced: true }) },
   });
   const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
   const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
@@ -593,7 +591,7 @@ it.each([
   const { providers, writes } = fixture();
   const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
   let amendment: string | null = null;
-  const client = model({ price: true, amendment: () => amendment });
+  const client = model({ price: true, unplaced: true, amendment: () => amendment });
   const deps = { providers, now, quietMs: 0, desk: { client } };
   await workDeskQueue(t.db, seeded.first, deps);
   const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
@@ -833,7 +831,7 @@ it.each([
   async (text) => {
     const { providers, writes } = fixture();
     const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
-    const deps = { providers, now, quietMs: 0, desk: { client: model({ price: true }) } };
+    const deps = { providers, now, quietMs: 0, desk: { client: model({ price: true, unplaced: true }) } };
     await workDeskQueue(t.db, seeded.first, deps);
     const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
     const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
@@ -902,7 +900,7 @@ it.each([
     providers,
     now,
     quietMs: 0,
-    desk: { client: model({ price: true }) },
+    desk: { client: model({ price: true, unplaced: true }) },
   });
   const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
   const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
@@ -996,7 +994,10 @@ it.each([null, 'verifying'] as const)(
     const { providers, writes } = fixture();
     const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
     const deps = { providers, now, quietMs: 0 };
-    await workDeskQueue(t.db, seeded.first, { ...deps, desk: { client: model({ price: true }) } });
+    await workDeskQueue(t.db, seeded.first, {
+      ...deps,
+      desk: { client: model({ price: true, unplaced: true }) },
+    });
     const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
     const jobId = before!.jobId!;
     const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
@@ -1069,7 +1070,7 @@ it.each(['draft', 'approved', 'held', 'offered'] as const)(
   async (status) => {
     const { providers, writes } = fixture();
     const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
-    const deps = { providers, now, quietMs: 0, desk: { client: model({ price: true }) } };
+    const deps = { providers, now, quietMs: 0, desk: { client: model({ price: true, unplaced: true }) } };
     await workDeskQueue(t.db, seeded.first, deps);
     const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
     const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, stored!.jobId!));

@@ -1315,7 +1315,7 @@ const updateBrief: LeadToolDef<{
       ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
       ctx.state.outOfAreaLine = (await ctx.ports.outOfAreaLine?.(postcode)) ?? undefined;
       reconcileOutOfAreaReply(ctx);
-    } else if (typeof postcode === 'string') await ctx.ports.postcodeLanded?.(postcode);
+    }
     return ok({
       ...(outsideArea ? { proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) } : {}),
       dropped,
@@ -2428,7 +2428,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         paymentSentence,
         ...(cover ? { twoPricesSentence } : {}),
         ...(pageSentences ? { pageSentences } : {}),
-        note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one.${pricedNote}`,
+        note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we'll message them when one opens, and name no day, date or time frame (not even a usual lead time); this alone needs nothing from Ben.${pricedNote}`,
       });
     if (leftOut)
       return ok({

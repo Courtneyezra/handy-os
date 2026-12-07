@@ -18,6 +18,7 @@ import {
 } from '@handy-os/db/testing';
 import { createCaseFile, listOpenExceptions, loadCaseFile } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
+import { watchUnsentQuotes } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob, milesNorth } from '@handy-os/orchestration/testing';
 import { liftOptOut, optOutsOfParty } from '@handy-os/identity';
 import { loadQuoteForJob, loadQuoteVersion, releaseHeldPrice } from '@handy-os/quoting';
@@ -134,6 +135,37 @@ it('restarts a quote draft and holds it for a person: the customer is sent nothi
   expect(await queued(jobId)).toBe(1);
   const sent = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId));
   expect(sent?.current).toMatchObject({ id: result.versionId, status: 'approved' });
+});
+
+it('keeps a restarted draft held, and its card open, through the quote watch, until Ben sends it', async () => {
+  const jobId = await stalledJob();
+  const result = await restart(jobId, model());
+  if (result.outcome !== 'quote_held')
+    throw new Error(`expected a held quote, got ${JSON.stringify(result)}`);
+  const reviewCards = () =>
+    withBusiness(t.db, business, async (scope) =>
+      (await listOpenExceptions(scope)).filter(
+        (card) => card.jobId === jobId && card.kind === 'held' && card.reason === 'quote_review',
+      ),
+    );
+  expect(await reviewCards()).toHaveLength(1);
+
+  // Past the ten-minute draft grace, so the sweep reads this draft as standing.
+  const later = new Date(NOW.getTime() + 30 * 60_000);
+  await watchUnsentQuotes(t.db, business, { now: later });
+
+  expect(await reviewCards()).toHaveLength(1);
+  const version = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, result.versionId));
+  expect(version).toMatchObject({ status: 'draft' });
+  expect(await queued(jobId)).toBe(0);
+
+  await releaseHeldPrice(
+    t.db,
+    business,
+    { versionId: result.versionId, byPartyId: business.parties.operator },
+    later,
+  );
+  expect(await queued(jobId)).toBe(1);
 });
 
 it('prepares the apology as a held message when there is no work to quote, and sends it only on approval', async () => {

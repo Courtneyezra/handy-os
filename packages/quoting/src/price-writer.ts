@@ -1,5 +1,5 @@
 import { reviewSkuDraft } from './sku-auto-send';
-import { awaitsRelease, quoteReviewReasons, reviewOf, type QuoteReview } from './review';
+import { awaitsRelease, quoteReviewReasons, reviewOf, tenantWouldPay, type QuoteReview } from './review';
 import { assertCommercialSelection, monitorCommercialPricing } from './commercial-policy';
 /**
  * THE ONE PRICE WRITER. A price is stored in exactly this file. Every price it stores is one the
@@ -63,6 +63,7 @@ import {
   type ManualQuoteJob,
   type ManualQuoteMaterial,
   agentActor,
+  RETIRED_CARDS_ACTOR,
   isJobCategory,
   isUuid,
   exceptionKey,
@@ -93,12 +94,10 @@ import { sendStatusesByKey, whichJobHolds, customerInputSequence } from '@handy-
 import {
   titleUntitledJob,
   hasPendingQuoteInput,
-  openException,
   quoteHeldForPerson,
   raiseException,
   raiseOutsideGuardrails,
   raiseReceiptToCheck,
-  raiseUnassigned,
   resolveException,
 } from '@handy-os/desk';
 import {
@@ -1396,6 +1395,13 @@ async function supersede(
   // Here and not in `writeVersion`: a redraft replaces a draft without naming it as its source.
   const replaced = await loadQuoteVersion(scope, version.id);
   if (replaced && awaitsRelease(replaced)) await clearReview(scope, by.jobId, by.actor, 'cleared');
+  // The wait a customer was told about ends with the version it was told about.
+  await resolveException(scope, {
+    key: exceptionKey.quoteWait(by.jobId),
+    resolution: 'cleared',
+    by: by.actor,
+    at: by.at,
+  });
   await scope.tx
     .update(quoteVersions)
     .set({ status: 'superseded' })
@@ -3377,13 +3383,13 @@ export async function startManualQuote(
 }
 
 /**
- * A draft has landed: Handy's price goes out now. The system approves it and its link is queued
- * through the quote-link sender and the one gate. On a job nobody holds it waits for Ben while his
- * `nobody_to_offer` card is open, which this raises when no vetted handyman fits the job's trade,
- * accreditations and area (`eligibleForJob`). A job a handyman already holds needs neither: he does
- * it at that price and is asked nothing.
+ * AI approval of a standing draft: Handy's price goes out now. The system approves it and its link is
+ * queued through the quote-link sender and the one gate. On a job nobody holds it goes only while a
+ * vetted handyman fits the job's trade, accreditations and area (`eligibleForJob`): nobody is asked
+ * to place it, and the unsent-quote sweep asks again as handymen join. A job a handyman already
+ * holds needs no such check: he does it at that price and is asked nothing. True when it was sent.
  */
-async function priceDraft(
+export async function priceDraft(
   scope: BusinessScope,
   jobId: string,
   versionId: string,
@@ -3395,18 +3401,10 @@ async function priceDraft(
     // the operator its `quote_economics` card.
     const { pricing } = (await loadQuoteVersion(scope, versionId))!;
     const record = pricing as { marginCheckPassed?: boolean; economics?: { grandfathered?: boolean } };
-    if (record.marginCheckPassed === false && record.economics?.grandfathered !== true) return;
-  } else {
-    // The draft goes when Ben places the job (`sendHandyPrice`).
-    const card = await openException(scope, exceptionKey.unassigned(jobId));
-    if (card?.reason === 'nobody_to_offer') return;
+    if (record.marginCheckPassed === false && record.economics?.grandfathered !== true) return false;
     // Her page's days are the eligible handymen's: with none, it would offer no day to book.
-    if (!(await eligibleForJob(scope, jobId, now)).length) {
-      await raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: PRICING_ENGINE, at: now });
-      return;
-    }
-  }
-  await sendHandyPrice(scope, versionId, now, linkDelayMs);
+  } else if (!(await eligibleForJob(scope, jobId, now)).length) return false;
+  return sendHandyPrice(scope, versionId, now, linkDelayMs);
 }
 
 /**
@@ -4448,8 +4446,9 @@ export const PICKS_APPROVER = agentActor('picks');
  * approving it (the founder's decision, 21 Nov 2026). Whether the page offers it to book now (checked
  * first, with the fixed-price guarantee on top, on an unsure scope) or shows only the guide range and named
  * offers is `instantPriceOf`'s, read when the page is opened. A held version (outside the envelope) is not approved here: Ben decides it.
- * A big or complex draft (`quoteReviewReasons`) is held for him instead and stays a draft until he
- * passes it (`releaseHeldPrice`), changing its lines first if he likes (`reviseHeldPrice`).
+ * A big or complex draft goes like any other (the founder, December 2026: all of them are priced by the
+ * system until there is a plan for handing them over). One still held from before is passed here. A
+ * price at a tenant's home that could not become the landlord's is held for the operator instead.
  * True when the draft is approved (or already was, by this path).
  */
 export async function approveForPicks(scope: BusinessScope, versionId: string, now = new Date()) {
@@ -4468,15 +4467,14 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   if (current.status === 'approved') return current.approvedBy === PICKS_APPROVER;
   if (current.status !== 'draft' || current.clarification != null) return false;
   await assertQuoteScopeCurrent(scope, current);
-  // A held price keeps waiting even where the money line has moved since.
-  if (awaitsRelease(current)) return false;
-  if (!reviewOf(current.pricing)) {
-    const reasons = await quoteReviewReasons(scope, current);
-    if (reasons.length) {
-      await holdForReview(scope, current, reasons, now);
-      return false;
-    }
+  const { tenants, ended } = await clearForPicks(scope, current, now);
+  if (!ended && awaitsRelease(current)) return false;
+  // A tenant never pays, so a price at their home that is not the landlord's to pay waits for a person.
+  if (tenants && !reviewOf(current.pricing)) {
+    await holdForReview(scope, current, await quoteReviewReasons(scope, current), now);
+    return false;
   }
+  const priced = ended ?? current.pricing;
   const { settings } = await loadPricingSettings(scope);
   await scope.tx
     .update(quoteVersions)
@@ -4487,7 +4485,7 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
       envelopeCheck: 'inside',
       envelopeBreaches: [],
       pricing: {
-        ...(current.pricing as Record<string, unknown>),
+        ...(priced as Record<string, unknown>),
         picksSend: true,
         handymanLabourSharePercent: settings.handymanLabourSharePercent,
       },
@@ -4513,6 +4511,12 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   return true;
 }
 
+/** Whether the version's price is held and stays so, since a tenant would be sent it. */
+export async function heldForTenantsHome(scope: BusinessScope, versionId: string): Promise<boolean> {
+  const version = await loadQuoteVersion(scope, versionId);
+  return !!version && awaitsRelease(version) && tenantWouldPay(scope, version);
+}
+
 /**
  * A restarted draft waits for a person to read it and press Send (`releaseHeldPrice`), whatever its
  * size: the customer it is for has already been let down once, and nothing reaches them unseen.
@@ -4523,6 +4527,42 @@ async function holdRestartedDraft(scope: BusinessScope, versionId: string, now: 
   await holdForReview(scope, version, ['restarted'], now);
 }
 
+/**
+ * What AI approval does for a standing draft before it judges it. A draft a tenant would be sent
+ * becomes the landlord's where their home's landlord stands (`handRepairToLandlord`): one written
+ * before that could happen. And it ends the check on a price held from when big or complex ones were:
+ * no person is waited for, and its card closes. It carries no `releasedBy`, so the customer is never
+ * told a person priced it. The version's pricing after that, or null where no check was ended.
+ */
+export async function endReviewHold(scope: BusinessScope, versionId: string, now = new Date()) {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (version?.status !== 'draft') return null;
+  return (await clearForPicks(scope, version, now)).ended;
+}
+
+/** `endReviewHold` of a standing draft, saying too whether a tenant would still be sent its price. */
+async function clearForPicks(scope: BusinessScope, version: QuoteVersionView, now: Date) {
+  // A restarted draft is held on purpose for a person to read: no automatic approval passes it.
+  if (reviewOf(version.pricing)?.reasons.includes('restarted')) return { tenants: false, ended: null };
+  const tenants =
+    (await tenantWouldPay(scope, version)) &&
+    !(await handRepairToLandlord(scope, { jobId: version.jobId, by: PICKS_APPROVER, at: now }));
+  if (!awaitsRelease(version) || tenants) return { tenants, ended: null };
+  const review = { ...reviewOf(version.pricing)!, releasedAt: now.toISOString() };
+  await markReview(scope, version, review);
+  await appendEvent(scope, {
+    type: 'quote.version_review_released',
+    actor: PICKS_APPROVER,
+    subjectId: version.id,
+    jobId: version.jobId,
+    payload: { quoteId: version.quoteId, versionNo: version.versionNo },
+    idempotencyKey: `quote.version_review_released:${version.id}`,
+    occurredAt: now,
+  });
+  await clearReview(scope, version.jobId, RETIRED_CARDS_ACTOR, 'cleared');
+  return { tenants, ended: { ...(version.pricing as Record<string, unknown>), review } };
+}
+
 async function markReview(scope: BusinessScope, version: QuoteVersionView, review: QuoteReview) {
   await scope.tx
     .update(quoteVersions)
@@ -4530,7 +4570,8 @@ async function markReview(scope: BusinessScope, version: QuoteVersionView, revie
     .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
 }
 
-async function holdForReview(
+/** A price waits for the operator: a change of theirs to one already waiting is held again. */
+export async function holdForReview(
   scope: BusinessScope,
   version: QuoteVersionView,
   reasons: QuoteReview['reasons'],
@@ -6680,18 +6721,16 @@ export async function recordImportedQuote(
 export async function assertQuoteScopeCurrent(
   scope: BusinessScope,
   version: { id: string; jobId: string; scopeVersion: number },
+  options: { answering?: readonly string[] } = {},
 ): Promise<void> {
   const [job] = await scope.tx
     .select({ scopeVersion: jobs.scopeVersion })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)))
     .for('no key update');
-  if (
-    !job ||
-    job.scopeVersion !== version.scopeVersion ||
-    (await hasPendingQuoteInput(scope, version.jobId, version.id))
-  )
-    throw new StaleQuoteScopeError(version.id);
+  if (!job || job.scopeVersion !== version.scopeVersion) throw new StaleQuoteScopeError(version.id);
+  if (await hasPendingQuoteInput(scope, version.jobId, version.id, options))
+    throw new QuoteInputPendingError(version.id);
 }
 
 export class StaleQuoteScopeError extends Error {
@@ -6716,6 +6755,17 @@ export async function quoteInputHold(
   return (await whichJobHolds(scope)).some((hold) => hold.jobId === version.jobId)
     ? 'which_job'
     : 'message_waiting';
+}
+
+/**
+ * The work is still the work priced, but something the customer sent waits to be read or decided
+ * (`hasPendingQuoteInput`). Unlike a change of scope it passes, so a send it stops is tried again.
+ */
+export class QuoteInputPendingError extends StaleQuoteScopeError {
+  constructor(versionId: string) {
+    super(versionId);
+    this.name = 'QuoteInputPendingError';
+  }
 }
 
 /** A sourced amendment invalidates the priced scope, while preserving its words and price history. */

@@ -189,6 +189,7 @@ export type HomeJudgement = z.infer<typeof HomeJudgement>;
  *   notice_card_closed  the system closed a card for one undelivered notice to a handyman whose
  *                       number is not on WhatsApp
  *   call_card_closed  the system closed a call card the desk's rules would not raise
+ *   card_retired      the system closed any other card its rules would not raise
  */
 export const HOME_DONE_KINDS = [
   'scoped',
@@ -206,6 +207,7 @@ export const HOME_DONE_KINDS = [
   'offer_card_closed',
   'notice_card_closed',
   'call_card_closed',
+  'card_retired',
 ] as const;
 export type HomeDoneKind = (typeof HOME_DONE_KINDS)[number];
 
