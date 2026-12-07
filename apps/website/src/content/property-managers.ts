@@ -58,6 +58,45 @@ export const landlordOffer: { path: string; title: string; description: string; 
         ],
       },
     },
+    demo: {
+      heading: 'See a repair from start to finish',
+      lead: 'One example. Your tenant reports it, you tap yes, and the home’s record keeps what was done.',
+      steps: [
+        { title: 'Your tenant messages us', text: 'At any hour. We ask what we need, with photos.' },
+        { title: 'You see a fixed price', text: 'Before any work. Tap yes, or say no.' },
+        {
+          title: 'We do the work and keep the record',
+          text: 'We arrange access with your tenant. Photos and what it cost go on the home’s record.',
+        },
+      ],
+      // The repair is invented, and it names no price: a repair's price is its own.
+      thread: {
+        label: 'An example repair',
+        note: 'An invented example. Each repair has its own price, which you see before the work.',
+        messages: [
+          {
+            from: 'tenant',
+            who: 'Your tenant, to us',
+            text: 'The kitchen tap is leaking and it will not turn off.',
+            photo: 'The tap, as the tenant photographed it',
+          },
+          {
+            from: 'handy',
+            who: 'Us, to you',
+            text: 'Your tenant has reported a leaking kitchen tap. Here is the price, before any work.',
+            price: { job: 'Replace the kitchen tap', label: 'A fixed price', yes: 'Yes, go ahead', no: 'No' },
+          },
+          { from: 'landlord', who: 'You', text: 'Yes, go ahead' },
+          {
+            from: 'handy',
+            who: 'Us, to you',
+            text: 'Done. We arranged the visit with your tenant.',
+            photo: 'The handyman at the kitchen sink',
+            kept: 'Photos and what it cost are on the home’s record',
+          },
+        ],
+      },
+    },
     gets: {
       heading: `What you get for ${fee} a month`,
       lead: 'For each home, VAT included.',

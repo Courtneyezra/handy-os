@@ -18,6 +18,20 @@ export interface LandingConfig {
   offer?: Offer;
 }
 
+/** One message of the example repair on the landlord offer page. */
+export interface ThreadMessage {
+  from: 'tenant' | 'handy' | 'landlord';
+  /** Who is writing to whom, above the message. */
+  who: string;
+  text: string;
+  /** What the photo sent with the message shows. */
+  photo?: string;
+  /** The price a landlord is asked about: the repair, how it is priced and the two answers. */
+  price?: { job: string; label: string; yes: string; no: string };
+  /** What the message says is now kept. */
+  kept?: string;
+}
+
 /** The landlord offer page's words, written in `content/property-managers.ts`. */
 export interface OfferContent {
   eyebrow: string;
@@ -32,6 +46,13 @@ export interface OfferContent {
     lead: string;
     usual: { title: string; points: string[] };
     plan: { title: string; points: string[] };
+  };
+  /** One example repair, from the tenant's message to the home's record, beside three plain steps. */
+  demo: {
+    heading: string;
+    lead: string;
+    steps: { title: string; text: string }[];
+    thread: { label: string; note: string; messages: ThreadMessage[] };
   };
   gets: { heading: string; lead: string; items: { title: string; text: string }[] };
   facts: { heading: string; tiles: { figure: string; text: string }[]; news: string };

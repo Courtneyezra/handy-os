@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   Building2,
   CalendarCheck,
+  Check,
   CheckCircle,
   ChevronDown,
   ClipboardList,
@@ -24,11 +25,14 @@ import {
   Zap,
 } from 'lucide-react';
 import { ComparisonCell, ComparisonLabels } from './comparison';
-import type { Offer } from './config';
+import type { Offer, ThreadMessage } from './config';
 import { useCtaClick, useLanding } from './context';
 import { StepCards } from './home-sections';
 import ben from './images/ben-estimator.webp';
-import { BUTTON, HERO_BUTTON } from './parts';
+import doneJob from './images/job-sink.webp';
+import reportedTap from './images/pain-mould.webp';
+import { BUTTON, HERO_BUTTON, HandLogo } from './parts';
+import { ROSTER } from './roster';
 import { STICKY_BUTTON, StickyShell } from './sticky-bar';
 import { TeamCarousel } from './team-carousel';
 
@@ -222,6 +226,133 @@ export function OfferComparison() {
                 {point}
               </ComparisonCell>
             ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const BUBBLE: Record<ThreadMessage['from'], { row: string; bubble: string; who: string }> = {
+  tenant: {
+    row: 'items-start',
+    bubble: 'bg-slate-700 text-white rounded-2xl rounded-tl-md',
+    who: 'text-slate-400',
+  },
+  handy: {
+    row: 'items-start',
+    bubble: 'bg-white text-slate-900 rounded-2xl rounded-tl-md',
+    who: 'text-amber-400',
+  },
+  landlord: {
+    row: 'items-end',
+    bubble: 'bg-amber-400 text-slate-900 font-bold rounded-2xl rounded-tr-md',
+    who: 'text-slate-400',
+  },
+};
+
+function RepairThread() {
+  const { thread } = useOffer().content.demo;
+  const { brandName } = useLanding();
+  return (
+    <div className="w-full max-w-md mx-auto bg-slate-900/90 border border-white/10 rounded-3xl shadow-2xl overflow-hidden text-left">
+      <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10 bg-slate-800/60">
+        <HandLogo className="w-9 h-9 shrink-0" />
+        <div className="min-w-0 flex-1 leading-tight">
+          <p className="text-white font-bold text-sm truncate">{brandName}</p>
+          <p className="text-slate-400 text-xs">{thread.label}</p>
+        </div>
+        <div className="flex -space-x-2 shrink-0" aria-hidden="true">
+          {ROSTER.slice(0, 3).map((person) => (
+            <img
+              key={person.name}
+              src={person.avatar}
+              alt=""
+              className="w-8 h-8 rounded-full object-cover border-2 border-slate-900"
+            />
+          ))}
+        </div>
+      </div>
+      <ol className="p-4 sm:p-5 space-y-4">
+        {thread.messages.map((message) => {
+          const look = BUBBLE[message.from];
+          return (
+            <li key={message.who + message.text} className={`flex flex-col ${look.row}`}>
+              <span className={`text-[11px] font-bold uppercase tracking-wider mb-1.5 ${look.who}`}>
+                {message.who}
+              </span>
+              <div className={`max-w-[88%] overflow-hidden shadow-lg ${look.bubble}`}>
+                {message.photo && (
+                  <img
+                    src={message.from === 'tenant' ? reportedTap : doneJob}
+                    alt={message.photo}
+                    className="w-full h-32 object-cover"
+                  />
+                )}
+                <p className="px-4 py-2.5 text-sm leading-snug flex items-center gap-1.5">
+                  {message.from === 'landlord' && <Check className="w-4 h-4 shrink-0" strokeWidth={3} />}
+                  {message.text}
+                </p>
+                {message.price && (
+                  <div className="mx-3 mb-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="flex items-center gap-2.5 mb-3">
+                      <span className="w-9 h-9 rounded-lg bg-amber-400 flex items-center justify-center shrink-0">
+                        <Wrench className="w-4 h-4 text-slate-900" />
+                      </span>
+                      <div className="leading-tight min-w-0">
+                        <p className="text-sm font-bold text-slate-900">{message.price.job}</p>
+                        <p className="text-xs text-slate-500">{message.price.label}</p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-[2fr_1fr] gap-2 text-center text-sm font-bold">
+                      <span className="rounded-lg bg-slate-900 text-white py-2">{message.price.yes}</span>
+                      <span className="rounded-lg border border-slate-300 text-slate-500 py-2">
+                        {message.price.no}
+                      </span>
+                    </div>
+                  </div>
+                )}
+                {message.kept && (
+                  <p className="mx-3 mb-3 flex items-start gap-2 rounded-xl bg-emerald-50 text-emerald-800 px-3 py-2 text-xs font-semibold leading-snug">
+                    <CheckCircle className="w-4 h-4 shrink-0" />
+                    {message.kept}
+                  </p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="px-5 pb-5 text-xs text-slate-400 leading-relaxed">{thread.note}</p>
+    </div>
+  );
+}
+
+export function OfferDemo() {
+  const { demo } = useOffer().content;
+  return (
+    <section id="demo" className="bg-slate-800 px-4 lg:px-8 py-16 lg:py-24 scroll-mt-16">
+      <div className="max-w-6xl mx-auto">
+        <div className="text-center mb-10 lg:mb-14">
+          <h2 className={`${HEADING} text-white mb-4`}>{demo.heading}</h2>
+          <p className="text-white/70 text-lg">{demo.lead}</p>
+        </div>
+        <div className="grid lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+          <ol className="space-y-6 order-2 lg:order-1">
+            {demo.steps.map((step, n) => (
+              <li key={step.title} className="flex items-start gap-4">
+                <span className="flex items-center justify-center w-10 h-10 rounded-full bg-amber-400 text-slate-900 font-extrabold shrink-0">
+                  {n + 1}
+                </span>
+                <span className="text-white">
+                  <span className="block font-bold text-xl">{step.title}</span>
+                  <span className="block text-white/70 mt-1">{step.text}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <div className="order-1 lg:order-2">
+            <RepairThread />
           </div>
         </div>
       </div>

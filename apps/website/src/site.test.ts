@@ -64,6 +64,19 @@ it('carries the approved plan’s evidence: both sourced renter facts, the Awaab
   expect(html).toContain('A free home’s first visit is booked once its first month is paid.');
 });
 
+// The captain asked for a simple product demonstration of how easy maintenance becomes (message 583).
+it('shows one invented repair from the tenant’s message to the home’s record, with no price', async () => {
+  const html = String((await built()).get('landlords/index.html'));
+  const demo = /<section id="demo"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+  const text = demo.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+  expect(text).toContain('The kitchen tap is leaking and it will not turn off.');
+  expect(text).toContain('Yes, go ahead');
+  expect(text).toContain('Photos and what it cost are on the home’s record');
+  expect(text).toContain('An invented example.');
+  expect(text).not.toMatch(/£\s?\d/);
+});
+
 it('has no limited-time words and no WhatsApp join link', async () => {
   const html = String((await built()).get('landlords/index.html'));
   const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ');

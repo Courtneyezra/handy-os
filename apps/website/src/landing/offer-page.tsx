@@ -9,6 +9,7 @@ import heroImage from './images/hero.webp';
 import {
   JoinLink,
   OfferComparison,
+  OfferDemo,
   OfferFacts,
   OfferGets,
   OfferHero,
@@ -65,6 +66,7 @@ export function LandlordOfferPage({ config }: { config: OfferConfig }) {
             </div>
           </div>
           <OfferComparison />
+          <OfferDemo />
           <OfferGets />
           <OfferFacts />
           <OfferSteps />
