@@ -27,6 +27,7 @@ const view: HandymanVisitView = {
   fixMinutesIncluded: 60,
   checks: [],
   missing: [],
+  wishes: [],
   pay: {
     approvedPayPence: 6000,
     materialsPence: 0,

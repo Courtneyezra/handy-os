@@ -13,6 +13,8 @@ import {
   type MyHome,
   type MyLandlordView,
   type MyPaper,
+  type MySortedIssue,
+  type MyWish,
   type MyRepair,
   type MyRepairDetail,
   type MyVisit,
@@ -22,7 +24,7 @@ import { refundsOfJobs } from '@handy-os/desk';
 import { keptFromLandlord } from '@handy-os/domain';
 import { addressLine, homesOf, phonesOfParties, repairLandlordStands } from '@handy-os/identity';
 import { invoicePdfTokenOfJob } from '@handy-os/money';
-import { papersOfLandlord, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { homeIssuesOf, papersOfLandlord, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { findQuoteLinkForJob, lastSentQuote, quoteLinkStandingOf } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, asc, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
@@ -379,6 +381,49 @@ async function visitsOf(scope: BusinessScope, held: Held, now: Date): Promise<My
   return out;
 }
 
+/**
+ * What this landlord's tenants reported that needed no call-out, and the requests waiting on their
+ * homes. Only homes the landlord still holds, and no words a tenant's erasure took down.
+ */
+async function issuesOf(
+  scope: BusinessScope,
+  held: Held,
+): Promise<{ sorted: MySortedIssue[]; wishes: MyWish[] }> {
+  const sorted: MySortedIssue[] = [];
+  const wishes: MyWish[] = [];
+  for (const issue of await homeIssuesOf(scope, held.landlord.id)) {
+    const address = held.addresses.get(issue.propertyId);
+    if (!address) continue;
+    const stay = held.lived.findLast(
+      (tenancy) =>
+        tenancy.tenantPartyId === issue.tenantPartyId &&
+        tenancy.propertyId === issue.propertyId &&
+        !tenancy.endedAt,
+    );
+    const common = {
+      issueId: issue.id,
+      propertyId: issue.propertyId,
+      address,
+      title: issue.title,
+      tenant: stay?.givenName || null,
+    };
+    if (issue.kind === 'sorted')
+      sorted.push({
+        ...common,
+        sortedAt: (issue.settledAt ?? issue.createdAt).toISOString(),
+        reopened: issue.status === 'reopened',
+      });
+    else
+      wishes.push({
+        ...common,
+        askedAt: issue.createdAt.toISOString(),
+        state: issue.status === 'next_visit' ? 'next_visit' : issue.status === 'priced' ? 'priced' : 'wished',
+        jobId: issue.jobId,
+      });
+  }
+  return { sorted, wishes };
+}
+
 export async function myLandlord(
   scope: BusinessScope,
   partyId: string,
@@ -422,6 +467,7 @@ export async function myLandlord(
     homes,
     visits: await visitsOf(scope, held, now),
     costs: costs.map(({ propertyId: _, ...cost }) => cost),
+    ...(await issuesOf(scope, held)),
   };
 }
 

@@ -4618,3 +4618,120 @@ describe('check_area: the service area’s one coverage check (the founder, 26 N
     expect((await runLeadTool('check_area', { place: 'Derby' }, ALL, ctx)).refused).toMatch(/not available/);
   });
 });
+
+// Piece 3 of the approved landlord plan: "when a tenant says the safe fix worked, the desk records the
+// issue as sorted"; "when a tenant asks for something not urgent, the desk records a wish on the home
+// and says it is on their landlord's list"; checked by "sorted only on the tenant's word".
+describe('record_home_issue: what a tenant put right or asked for', () => {
+  const home = (propertyId: string) => ({
+    propertyId,
+    address: `${propertyId} Test Road`,
+    postcode: null,
+    repairs: [],
+  });
+  const tools = configFor('chat_scoping').tools;
+  // The grammar budget makes every parameter required, so the model sends these when it has nothing to say.
+  const unsaid = { property_id: '', sorted_number: 0, alone: false };
+  const run = (args: Record<string, unknown>, messages: ReturnType<typeof thread>, homes = [home('p1')]) => {
+    const context = toolContext(leadCase({ thread: messages, homes }));
+    return runLeadTool('record_home_issue', { ...unsaid, ...args }, tools, context).then((outcome) => ({
+      outcome,
+      effects: context.effects,
+    }));
+  };
+  const tried = thread(
+    ['customer', 'The tap under the sink drips.'],
+    ['agent', 'Please try turning the small valve under the sink a quarter turn.'],
+    ['customer', 'That worked, it has stopped.'],
+  );
+
+  it('keeps a sorted issue only after a fix was suggested and the tenant wrote that it worked', async () => {
+    const { outcome, effects } = await run({ issue: 'sorted', title: 'Dripping tap', evidence: 3 }, tried);
+    expect(outcome.refused).toBeUndefined();
+    expect(effects).toEqual([
+      { kind: 'home_issue', issue: 'sorted', title: 'Dripping tap', propertyId: 'p1' },
+    ]);
+  });
+
+  it('refuses a sorted issue when no fix was suggested, or the evidence is not the tenant’s word', async () => {
+    const unprompted = thread(['customer', 'The tap drips.'], ['customer', 'It is fine now.']);
+    const none = await run({ issue: 'sorted', title: 'Dripping tap', evidence: 2 }, unprompted);
+    expect(none.outcome.refused).toMatch(/nothing has been suggested/);
+    expect(none.effects).toEqual([]);
+    const ours = await run({ issue: 'sorted', title: 'Dripping tap', evidence: 2 }, tried);
+    expect(ours.outcome.refused).toMatch(/message the tenant wrote/);
+    expect(ours.effects).toEqual([]);
+  });
+
+  it('keeps a wish and gives the line that it is on the landlord’s list, with no day promised', async () => {
+    const { outcome, effects } = await run(
+      { issue: 'wish', title: 'Re-grout the bathroom', evidence: 1 },
+      thread(['customer', 'No rush, but the bathroom grout needs redoing.']),
+    );
+    expect(outcome.refused).toBeUndefined();
+    expect(outcome.result).toMatchObject({
+      kept: 'wish',
+      say: "I've put that on your landlord's list.",
+    });
+    expect(effects).toHaveLength(1);
+  });
+
+  it('keeps a returned fix only for a sorted issue they name, on a chat that already has its repair', async () => {
+    const sorted = [
+      { issueId: 'i-tap', title: 'Dripping tap' },
+      { issueId: 'i-door', title: 'Door sticks' },
+    ];
+    const said = thread(['customer', 'The door you helped me with sticks again.']);
+    const args = { issue: 'returned', title: 'Door sticks', evidence: 1 };
+    const returned = (extra: Record<string, unknown>, jobId: string | null = 'job-1') => {
+      const context = toolContext(leadCase({ thread: said, jobId, homes: [{ ...home('p1'), sorted }] }));
+      return runLeadTool('record_home_issue', { ...unsaid, ...args, ...extra }, tools, context).then(
+        (outcome) => ({
+          outcome,
+          effects: context.effects,
+        }),
+      );
+    };
+    const named = await returned({ sorted_number: 2 });
+    expect(named.outcome.refused).toBeUndefined();
+    expect(named.effects).toEqual([
+      { kind: 'home_issue', issue: 'returned', title: 'Door sticks', propertyId: 'p1', issueId: 'i-door' },
+    ]);
+    // Not named, or not in their list: nothing is reopened and the tenant is told nothing of it.
+    for (const bad of [{}, { sorted_number: 3 }]) {
+      const refused = await returned(bad);
+      expect(refused.outcome.refused).toMatch(/which of the sorted issues/);
+      expect(refused.effects).toEqual([]);
+    }
+    expect((await returned({ sorted_number: 2 }, null)).outcome.refused).toMatch(/no repair is open/);
+  });
+
+  it('closes a chat’s repair for a sorted issue only when the tenant raised nothing else', async () => {
+    const alone = await run({ issue: 'sorted', title: 'Dripping tap', evidence: 3, alone: true }, tried);
+    expect(alone.effects).toEqual([
+      { kind: 'home_issue', issue: 'sorted', title: 'Dripping tap', propertyId: 'p1', alone: true },
+    ]);
+    const shared = await run({ issue: 'sorted', title: 'Dripping tap', evidence: 3 }, tried);
+    expect(shared.effects[0]).not.toHaveProperty('alone');
+  });
+
+  it('asks which home when a tenant rents more than one, and refuses a person with no let home', async () => {
+    const said = thread(['customer', 'No rush, but the grout needs redoing.']);
+    const args = { issue: 'wish', title: 'Re-grout', evidence: 1 };
+    expect((await run(args, said, [home('p1'), home('p2')])).outcome.refused).toMatch(/property_id/);
+    const named = await run({ ...args, property_id: 'p2' }, said, [home('p1'), home('p2')]);
+    expect(named.effects).toEqual([
+      { kind: 'home_issue', issue: 'wish', title: 'Re-grout', propertyId: 'p2' },
+    ]);
+    expect((await run(args, said, [])).outcome.refused).toMatch(/only a tenant of a let home/);
+  });
+
+  it('shows the model each home’s id beside its address only when they rent more than one', () => {
+    const rendered = (homes: ReturnType<typeof home>[]) =>
+      renderCase(leadCase({ homes }), 'inbound', configFor('chat_scoping'));
+    expect(rendered([home('p1'), home('p2')])).toMatch(
+      /p1 Test Road \(property_id p1\)[\s\S]*p2 Test Road \(property_id p2\)/,
+    );
+    expect(rendered([home('p1')])).not.toContain('property_id p1');
+  });
+});

@@ -9,6 +9,7 @@ import { dateWords } from '../../visits/words';
 import { Empty } from '../../ui/states';
 import { AddHomeForm, refusalWords } from '../HomeForms';
 import { Address } from './Address';
+import { HomeIssues } from './Issues';
 import { TodoRepair, TodoVisit, needsYou } from './Home';
 import { RepairRow } from './Repairs';
 import { Visit } from './Visits';
@@ -89,6 +90,7 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
             ))}
           </section>
         )}
+        <HomeIssues view={view} propertyId={propertyId} />
         <section aria-label="Repairs here" className="hs-stack">
           <h2 className="hs-mine-heading">Repairs</h2>
           {rest.length ? (

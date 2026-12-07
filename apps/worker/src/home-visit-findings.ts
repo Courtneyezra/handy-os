@@ -7,7 +7,7 @@ import type { DescribeCall, DescribeResult } from '@handy-os/agents';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseFindingUnpriced } from '@handy-os/desk';
-import { openFindingRepair } from '@handy-os/orchestration';
+import { issueRepairToPrice, openFindingRepair } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
 import { draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 
@@ -61,6 +61,26 @@ export async function priceVisitFinding(
   return 'drafted';
 }
 
+/** Ben has a card to price a landlord's repair Handy gave up on, unless it already has a quote. */
+async function raiseUnlessQuoted(
+  scope: BusinessScope,
+  input: { jobId: string; cardKey: string; by: ReturnType<typeof systemActor>; at: Date },
+): Promise<void> {
+  const { quotes } = schema;
+  const [quoted] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)))
+    .limit(1);
+  if (quoted) return;
+  await raiseFindingUnpriced(scope, {
+    jobId: input.jobId,
+    checkId: input.cardKey,
+    by: input.by,
+    at: input.at,
+  });
+}
+
 /**
  * Handy has given up pricing a finding: its repair is opened, if no try got that far, and Ben has a
  * card to price it. A repair that already has a quote needs nobody.
@@ -72,17 +92,62 @@ export async function escalateUnpricedFinding(
 ): Promise<void> {
   const repair = await openFindingRepair(scope, input.checkId);
   if (!repair) return;
-  const { quotes } = schema;
-  const [quoted] = await scope.tx
-    .select({ id: quotes.id })
-    .from(quotes)
-    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, repair.jobId)))
-    .limit(1);
-  if (quoted) return;
-  await raiseFindingUnpriced(scope, {
+  await raiseUnlessQuoted(scope, {
     jobId: repair.jobId,
-    checkId: input.checkId,
+    cardKey: input.checkId,
     by: systemActor('home_visit'),
+    at,
+  });
+}
+
+/**
+ * A wish the landlord asked a price for, or a sorted issue whose fix did not hold, is priced the way
+ * a finding is: from the tenant's words. The price writer approves and sends it as any other quote.
+ */
+export async function priceHomeIssue(
+  db: Database,
+  context: BusinessContext,
+  input: { issueId: string },
+  now: Date,
+  deps: { quoteAgent: QuoteAgentLaneDeps },
+): Promise<'skipped' | 'drafted'> {
+  const repair = await withBusiness(db, context, (scope) => issueRepairToPrice(scope, input.issueId));
+  if (!repair) return 'skipped';
+  const result = await draftWithQuoteAgent(
+    db,
+    context,
+    {
+      jobId: repair.jobId,
+      intakeLines: [
+        {
+          lineKey: 'wish',
+          title: repair.title,
+          detail:
+            repair.kind === 'sorted'
+              ? `A tenant's own fix did not hold: ${repair.title}`
+              : `Asked for by a tenant, not urgent: ${repair.title}`,
+        },
+      ],
+    },
+    { ...deps.quoteAgent, now: () => now },
+  );
+  if (!result.drafted)
+    throw new Error(`Handy could not price the request: ${result.run.error ?? 'no draft'}`);
+  return 'drafted';
+}
+
+/** Handy gave up pricing a wish: Ben has a card to price its repair, once. */
+export async function escalateUnpricedIssue(
+  scope: BusinessScope,
+  input: { issueId: string },
+  at: Date,
+): Promise<void> {
+  const repair = await issueRepairToPrice(scope, input.issueId);
+  if (!repair) return;
+  await raiseUnlessQuoted(scope, {
+    jobId: repair.jobId,
+    cardKey: input.issueId,
+    by: systemActor('home_issue'),
     at,
   });
 }

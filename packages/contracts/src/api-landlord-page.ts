@@ -8,7 +8,13 @@
 import { z } from 'zod';
 import { LandlordBookVisitRequest, OpenVisit } from './api-home-visits';
 import { AddHomeRequest, HomeAddedView, LandlordDoneView } from './api-landlords';
-import { HOME_CHECK_KINDS, HOME_CHECK_STATES, HOME_PAPER_KINDS, HOME_VISIT_SLOTS } from './vocabulary';
+import {
+  HOME_CHECK_KINDS,
+  HOME_ISSUE_TITLE_MAX,
+  HOME_CHECK_STATES,
+  HOME_PAPER_KINDS,
+  HOME_VISIT_SLOTS,
+} from './vocabulary';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -129,6 +135,36 @@ export const MyCost = z.object({
 });
 export type MyCost = z.infer<typeof MyCost>;
 
+/**
+ * What a home's tenants reported that needed no call-out. `sorted`: the tenant put it right with a
+ * safe fix and said so. `reopened`: the fix did not hold and it became a repair. `tenant` is a first
+ * name, or null once the tenant has gone.
+ */
+export const MySortedIssue = z.object({
+  issueId: id,
+  propertyId: id,
+  address: z.string(),
+  title: z.string().max(HOME_ISSUE_TITLE_MAX),
+  tenant: z.string().nullable(),
+  sortedAt: at,
+  reopened: z.boolean(),
+});
+export type MySortedIssue = z.infer<typeof MySortedIssue>;
+
+/** A request that can wait, on a home's list: `next_visit` once it rides the home's next visit. */
+export const MyWish = z.object({
+  issueId: id,
+  propertyId: id,
+  address: z.string(),
+  title: z.string().max(HOME_ISSUE_TITLE_MAX),
+  tenant: z.string().nullable(),
+  askedAt: at,
+  state: z.enum(['wished', 'next_visit', 'priced']),
+  /** The repair a priced wish became. */
+  jobId: id.nullable(),
+});
+export type MyWish = z.infer<typeof MyWish>;
+
 export const MyLandlordView = z.object({
   name: z.string(),
   business: z.string(),
@@ -142,6 +178,10 @@ export const MyLandlordView = z.object({
   visits: z.array(MyVisit),
   /** Every payment for a repair, newest first. */
   costs: z.array(MyCost),
+  /** Issues tenants put right with a safe fix, newest first. */
+  sorted: z.array(MySortedIssue),
+  /** Requests that can wait, newest first. */
+  wishes: z.array(MyWish),
 });
 export type MyLandlordView = z.infer<typeof MyLandlordView>;
 
@@ -211,6 +251,25 @@ export const LANDLORD_PAGE_ROUTES = {
     method: 'POST',
     anyOf: ['approvals.decide_own_properties'],
     body: LandlordBookVisitRequest,
+    response: LandlordDoneView,
+  },
+  myWishNextVisit: {
+    path: '/v1/landlord/wishes/:issueId/next-visit',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
+    response: LandlordDoneView,
+  },
+  /** Get a price for a wish, or for a sorted issue whose fix did not hold. */
+  myIssueRepair: {
+    path: '/v1/landlord/issues/:issueId/repair',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
+    response: LandlordDoneView,
+  },
+  myWishDismiss: {
+    path: '/v1/landlord/wishes/:issueId/dismiss',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
     response: LandlordDoneView,
   },
   deskInviteLandlord: {

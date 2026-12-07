@@ -6,7 +6,13 @@
 import { API_ROUTES, isUuid, LANDLORD_PAGE_ROUTES, partyActor, type ApiRoute } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { can, LandlordNotFoundError, LandlordRefusedError, type Principal } from '@handy-os/identity';
-import type { ObjectStore } from '@handy-os/orchestration';
+import {
+  dismissWish,
+  HomeIssueRefused,
+  openIssueRepair,
+  wishToNextVisit,
+  type ObjectStore,
+} from '@handy-os/orchestration';
 import { HomeVisitNotFoundError, HomeVisitRefused } from '@handy-os/scheduling';
 import type { Env, Hono } from 'hono';
 import {
@@ -33,6 +39,10 @@ const refusal = (error: unknown): Response => {
     return answer(422, { error: error.refusal });
   if (error instanceof LandlordNotFoundError || error instanceof HomeVisitNotFoundError)
     return answer(404, { error: 'not_found' });
+  if (error instanceof HomeIssueRefused)
+    return error.refusal === 'not_found'
+      ? answer(404, { error: 'not_found' })
+      : answer(422, { error: error.refusal });
   if (error instanceof NoLandlordFormAddressError) return answer(409, { error: 'no_app_address' });
   throw error;
 };
@@ -112,6 +122,42 @@ export function mountLandlordPage<E extends Env & { Variables: { principal: Prin
   post('myBookVisit', async ({ principal, body }) => {
     const { landlordId, writer } = await ownRecord(principal);
     return bookOwnVisit(db, writer, landlordId, LANDLORD_PAGE_ROUTES.myBookVisit.body.parse(body), deps);
+  });
+
+  post('myWishNextVisit', async ({ principal, params }) => {
+    const { landlordId } = await ownRecord(principal);
+    await withBusiness(db, principal, (scope) =>
+      wishToNextVisit(scope, {
+        landlordId,
+        issueId: params.issueId!,
+        by: partyActor(principal.partyId),
+      }),
+    );
+    return { ok: true };
+  });
+  post('myIssueRepair', async ({ principal, params }) => {
+    const { landlordId } = await ownRecord(principal);
+    await withBusiness(db, principal, (scope) =>
+      openIssueRepair(scope, {
+        landlordId,
+        issueId: params.issueId!,
+        by: partyActor(principal.partyId),
+        now: now(),
+      }),
+    );
+    return { ok: true };
+  });
+  post('myWishDismiss', async ({ principal, params }) => {
+    const { landlordId } = await ownRecord(principal);
+    await withBusiness(db, principal, (scope) =>
+      dismissWish(scope, {
+        landlordId,
+        issueId: params.issueId!,
+        by: partyActor(principal.partyId),
+        now: now(),
+      }),
+    );
+    return { ok: true };
   });
 
   post('deskInviteLandlord', ({ principal, params }) =>

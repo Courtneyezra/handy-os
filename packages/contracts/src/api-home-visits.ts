@@ -145,6 +145,8 @@ export const HandymanVisitView = z.object({
   fixMinutesIncluded: z.number().int().positive(),
   checks: z.array(VisitCheck),
   missing: z.array(z.object({ checkId: id, name: z.string(), needs: z.array(z.enum(VISIT_GAPS)) })),
+  /** What the landlord asked for in this visit's hour of fixes, and whether he has done it. */
+  wishes: z.array(z.object({ issueId: id, title: z.string(), done: z.boolean() })),
   pay: JobPayView,
 });
 export type HandymanVisitView = z.infer<typeof HandymanVisitView>;
@@ -255,6 +257,12 @@ export const HOME_VISIT_ROUTES = {
   },
   handymanVisitFinish: {
     path: '/v1/handyman/visits/:visitId/finish',
+    method: 'POST',
+    anyOf: work,
+    response: VisitDoneView,
+  },
+  handymanVisitWishDone: {
+    path: '/v1/handyman/visits/:visitId/wishes/:issueId/done',
     method: 'POST',
     anyOf: work,
     response: VisitDoneView,

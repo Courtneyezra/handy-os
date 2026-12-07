@@ -87,6 +87,8 @@ const view: MyLandlordView = {
     },
   ],
   visits: [],
+  sorted: [],
+  wishes: [],
   costs: [
     {
       paidOn: '2026-12-04',
@@ -469,5 +471,102 @@ describe('a landlord’s plan', () => {
     await reach('Yes, leave');
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(posted(calls, '/v1/landlord/plan/leave')).toEqual([{ leave: true }]));
+  });
+});
+
+/**
+ * Change 3 of the approved landlord offer plan: Home counts the issues tenants put right with the
+ * desk's safe fix, each home's page lists them and the requests that can wait, and a wish goes in the
+ * next visit's hour or is priced. No landlord page says AI, and no figure here is money.
+ */
+const sorted = (n: number, title: string, at: string, reopened = false) => ({
+  issueId: id(970 + n),
+  propertyId: HOME,
+  address: ADDRESS,
+  title,
+  tenant: 'Maya',
+  sortedAt: at,
+  reopened,
+});
+const wish = (n: number, title: string, state: 'wished' | 'next_visit' | 'priced' = 'wished') => ({
+  issueId: id(980 + n),
+  propertyId: HOME,
+  address: ADDRESS,
+  title,
+  tenant: 'Maya',
+  askedAt: '2026-12-02T09:00:00.000Z',
+  state,
+  jobId: null,
+});
+
+describe('what tenants put right or asked for', () => {
+  const now = new Date();
+  const thisYear = `${now.getUTCFullYear()}-06-01T09:00:00.000Z`;
+  const lastYear = `${now.getUTCFullYear() - 1}-06-01T09:00:00.000Z`;
+  const withIssues = (extra: Partial<MyLandlordView>) => ({
+    ...answer('me', meAs('landlord')),
+    ...answer('myLandlord', { ...view, ...extra }),
+  });
+
+  it('counts only this year’s sorted issues that held, lists them and never says AI or a price in its panel', async () => {
+    renderApp({
+      at: '/my-homes',
+      answers: withIssues({
+        sorted: [
+          sorted(1, 'Boiler pressure low', thisYear),
+          sorted(2, 'Sink slow to drain', lastYear),
+          sorted(3, 'Window would not lock', thisYear, true),
+        ],
+      }),
+    });
+    const panel = await screen.findByRole('region', { name: 'Sorted without a call-out' });
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent(
+      '1 sorted without a call-out this year, across your 2 homes',
+    );
+    expect(panel).toHaveTextContent('Boiler pressure low');
+    expect(panel).not.toHaveTextContent('Sink slow to drain');
+    expect(panel).not.toHaveTextContent('Window would not lock');
+    expect(document.body.textContent).not.toMatch(/\bAI\b/);
+    expect(panel.textContent).not.toContain('£');
+  });
+
+  it('shows no panel while nothing was sorted', async () => {
+    renderApp({ at: '/my-homes', answers: withIssues({}) });
+    await screen.findByRole('heading', { name: /needs you|Nothing needs you/ });
+    expect(screen.queryByRole('region', { name: 'Sorted without a call-out' })).toBeNull();
+  });
+
+  it('puts a wish on the next visit from the home’s page, and says why when the hour is full', async () => {
+    const answers = {
+      ...withIssues({ wishes: [wish(1, 'Sticking bedroom window')] }),
+      ...answer('myWishNextVisit', { ok: true }, { issueId: id(981) }),
+    };
+    const { calls } = renderApp({ at: `/my-homes/homes/${HOME}`, answers });
+    const list = await screen.findByRole('region', { name: 'Wish list' });
+    expect(list).toHaveTextContent('Sticking bedroom window');
+    await userEvent.click(within(list).getByRole('button', { name: 'Next visit' }));
+    await waitFor(() => expect(posted(calls, `/v1/landlord/wishes/${id(981)}/next-visit`)).toEqual([{}]));
+  });
+
+  it('asks for a price for a wish with one tap, and shows a priced wish as priced', async () => {
+    const answers = {
+      ...withIssues({ wishes: [wish(1, 'Sticking bedroom window'), wish(2, 'Loose shelf', 'priced')] }),
+      ...answer('myIssueRepair', { ok: true }, { issueId: id(981) }),
+    };
+    const { calls } = renderApp({ at: `/my-homes/homes/${HOME}`, answers });
+    const list = await screen.findByRole('region', { name: 'Wish list' });
+    expect(list).toHaveTextContent('Priced as a repair');
+    await userEvent.click(within(list).getByRole('button', { name: 'Get a price' }));
+    await waitFor(() => expect(posted(calls, `/v1/landlord/issues/${id(981)}/repair`)).toEqual([{}]));
+  });
+
+  it('says the visit’s hour is full when the API refuses Next visit for it', async () => {
+    const answers = {
+      ...withIssues({ wishes: [wish(1, 'Sticking bedroom window')] }),
+      [`POST /v1/landlord/wishes/${id(981)}/next-visit`]: refusal(422, 'hour_full'),
+    };
+    renderApp({ at: `/my-homes/homes/${HOME}`, answers });
+    await userEvent.click(await screen.findByRole('button', { name: 'Next visit' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('hour is full');
   });
 });

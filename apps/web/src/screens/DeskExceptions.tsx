@@ -770,7 +770,11 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         };
       if (item.reason === 'visit_finding_unpriced')
         return {
-          happened: <p>A home visit found something to repair, and Handy could not price it.</p>,
+          happened: (
+            <p>
+              Handy could not price a repair for a landlord: one a home visit found, or one they asked for.
+            </p>
+          ),
           stopped: 'The landlord has no price for the repair until you send one.',
           options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
         };
