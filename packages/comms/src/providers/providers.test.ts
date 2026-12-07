@@ -72,7 +72,8 @@ describe('the Twilio adapter', () => {
     expect((calls[0]!.init.headers as Record<string, string>).authorization).toBe(
       `Basic ${Buffer.from('ACtest:token').toString('base64')}`,
     );
-    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ channel: 'whatsapp', messageId: sid });
+    // Twilio's published v3 schema (WhatsAppTypingIndicatorRequest) allows only `WHATSAPP`.
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ channel: 'WHATSAPP', messageId: sid });
     // Its own limit, apart from the send's: a fetch that never answers is cut off at it.
     await expect(
       createTwilioProvider({
@@ -86,14 +87,22 @@ describe('the Twilio adapter', () => {
     ).rejects.toThrow('aborted');
   });
 
-  it('fails the typing call when Twilio refuses it, for the caller to ignore', async () => {
-    const { fetch } = stubFetch(() => json(403, {}));
-    await expect(
-      createTwilioProvider({ ...config, fetch }).showTyping!({
+  it("fails the typing call when Twilio refuses it, naming the status and Twilio's error, for the caller to log", async () => {
+    const refuse = (status: number, body: unknown) =>
+      createTwilioProvider({ ...config, fetch: stubFetch(() => json(status, body)).fetch }).showTyping!({
         to: '+447700900401',
         messageId: `SM${'a1'.repeat(16)}`,
+      });
+    // The shape of Twilio's v3 error answer: its own code and message beside the status.
+    await expect(
+      refuse(400, {
+        code: 20422,
+        message: 'Invalid parameter',
+        more_info: 'https://www.twilio.com/docs/errors/20422',
+        status: 400,
       }),
-    ).rejects.toThrow('HTTP 403');
+    ).rejects.toThrow('Twilio typing indicator answered HTTP 400 (Twilio error 20422: Invalid parameter)');
+    await expect(refuse(403, {})).rejects.toThrow(/^Twilio typing indicator answered HTTP 403$/);
   });
 
   it('rejects symbolic ContentSids before making any provider request', () => {
