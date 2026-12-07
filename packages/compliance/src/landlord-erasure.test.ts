@@ -240,6 +240,25 @@ describe('erasing from a let home', () => {
           payload: { propertyId: each.propertyId, kind: 'stopcock' },
           idempotencyKey: `test:place:${placeId}`,
         });
+        const photoId = randomUUID();
+        await scope.tx.insert(schema.documents).values({
+          id: photoId,
+          businessId: scope.businessId,
+          kind: 'home_item_photo',
+          storageKey: `${scope.businessId}/home/${each.propertyId}/item/${photoId}`,
+          durability: 'stored',
+          contentHash: 'a'.repeat(64),
+          retentionClass: 'job_record',
+          partyId: each.partyId,
+        });
+        await appendEvent(scope, {
+          type: 'document.recorded',
+          actor: writing.by,
+          subjectId: photoId,
+          payload: { kind: 'home_item_photo' },
+          idempotencyKey: `test:photo:${photoId}`,
+          partyId: each.partyId,
+        });
         const itemId = randomUUID();
         await scope.tx.insert(schema.homeItems).values({
           id: itemId,
@@ -250,6 +269,7 @@ describe('erasing from a let home', () => {
           make: 'Vaillant',
           model: 'ecoTEC',
           year: 2018,
+          photoId,
           addedBy: writing.by,
         });
         await appendEvent(scope, {
@@ -280,6 +300,12 @@ describe('erasing from a let home', () => {
     );
     expect([item!.make, item!.model]).toEqual(['', '']);
     expect(item!.item).not.toBe('Boiler');
+    const photos = await t.admin<{ erased_at: Date | null; party_id: string }>(
+      "select erased_at, party_id from documents where kind = 'home_item_photo' and party_id in ($1, $2)",
+      [home.partyId, other.partyId],
+    );
+    expect(photos.find((photo) => photo.party_id === home.partyId)!.erased_at).not.toBeNull();
+    expect(photos.find((photo) => photo.party_id === other.partyId)!.erased_at).toBeNull();
     const [kept] = await rows<{ location: string; make: string }>(
       'select p.location, i.make from home_places p join home_items i on i.landlord_id = p.landlord_id where p.landlord_id = $1',
       other.landlordId,

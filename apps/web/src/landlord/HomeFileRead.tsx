@@ -7,15 +7,21 @@ export const homeFileEmpty = (file: HomeFileView, withAccess: boolean) =>
   !file.inventory.length &&
   !(withAccess && (file.access.getting_in || file.access.parking));
 
+/** How to get in and where to park, as the home's own notes have them; nothing when there are none. */
+export function HomeAccess({ file }: { file: HomeFileView }) {
+  if (!file.access.getting_in && !file.access.parking) return null;
+  return (
+    <ul>
+      {file.access.getting_in && <li>Getting in: {file.access.getting_in}</li>}
+      {file.access.parking && <li>Parking: {file.access.parking}</li>}
+    </ul>
+  );
+}
+
 export function HomeFileRead({ file, withAccess }: { file: HomeFileView; withAccess: boolean }) {
   return (
     <div className="hs-stack" aria-label="Home file">
-      {withAccess && (file.access.getting_in || file.access.parking) && (
-        <ul>
-          {file.access.getting_in && <li>Getting in: {file.access.getting_in}</li>}
-          {file.access.parking && <li>Parking: {file.access.parking}</li>}
-        </ul>
-      )}
+      {withAccess && <HomeAccess file={file} />}
       {file.places.length > 0 && (
         <>
           <p>

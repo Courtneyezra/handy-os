@@ -9,6 +9,7 @@ import { dateWords } from '../../visits/words';
 import { Empty } from '../../ui/states';
 import { AddHomeForm, refusalWords } from '../HomeForms';
 import { HomeFileEditor } from '../HomeFileEditor';
+import { HomeAccess } from '../HomeFileRead';
 import { Address } from './Address';
 import { HomeIssues } from './Issues';
 import { TodoRepair, TodoVisit, needsYou } from './Home';
@@ -149,12 +150,7 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
             Where things are, so a handyman, a tenant or Handy can find them quickly.
           </p>
           <Card className="hs-mine-card">
-            {(home.file.access.getting_in || home.file.access.parking) && (
-              <ul>
-                {home.file.access.getting_in && <li>Getting in: {home.file.access.getting_in}</li>}
-                {home.file.access.parking && <li>Parking: {home.file.access.parking}</li>}
-              </ul>
-            )}
+            <HomeAccess file={home.file} />
             <HomeFileEditor
               file={home.file}
               params={{ propertyId }}

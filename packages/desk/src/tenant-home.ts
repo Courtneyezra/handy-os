@@ -14,6 +14,8 @@ import type { ChannelKind, Role } from './identity';
 const HOUSEHOLD_ROLES: ReadonlySet<Role> = new Set<Role>(['tenant', 'known_customer', 'new_person']);
 const PROVING_CHANNELS: ReadonlySet<ChannelKind> = new Set<ChannelKind>(['whatsapp', 'sms', 'email']);
 const PAST_REPAIRS_MAX = 8;
+/** A furnished let's inventory can run to hundreds of lines; the desk is told the first of them. */
+const INVENTORY_MAX = 30;
 /** The `field` of the location fact a tenant's own home gives a conversation. */
 export const TENANT_HOME_FIELD = 'tenancy.home';
 
@@ -60,7 +62,7 @@ async function homeFileOf(scope: BusinessScope, propertyId: string): Promise<Ten
     places: places
       .toSorted((a, b) => HOME_PLACE_KINDS.indexOf(a.kind) - HOME_PLACE_KINDS.indexOf(b.kind))
       .map((place) => ({ thing: HOME_PLACE_WORDS[place.kind], where: place.location, note: place.note })),
-    inventory: items.map(itemWords),
+    inventory: items.slice(0, INVENTORY_MAX).map(itemWords),
   };
 }
 

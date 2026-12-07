@@ -20,9 +20,6 @@ import { documentUploaded } from './storage';
 
 const { documents, homePapers } = schema;
 
-const storageKeyOf = (businessId: string, propertyId: string, sha256: string) =>
-  `${businessId}/home/${propertyId}/certificate/${sha256}`;
-
 /** The landlord, once the home is one of theirs; otherwise nothing is found. */
 export async function requireHome(scope: BusinessScope, landlordId: string, propertyId: string) {
   const landlord = await landlordById(scope, landlordId);
@@ -32,13 +29,26 @@ export async function requireHome(scope: BusinessScope, landlordId: string, prop
   return landlord;
 }
 
-export async function preparePaper(
+/** What one kind of file kept for a home is: its document kind, key segment, allowed types and size. */
+export interface HomeUpload {
+  kind: 'certificate' | 'home_item_photo';
+  segment: string;
+  types: readonly string[];
+  maxBytes: number;
+}
+
+const keyOf = (upload: HomeUpload, businessId: string, propertyId: string, sha256: string) =>
+  `${businessId}/home/${propertyId}/${upload.segment}/${sha256}`;
+
+/** A signed upload for a file of this home, bound to the file that was named. One record per file. */
+export async function prepareHomeUpload(
   scope: BusinessScope,
-  input: PreparePaperRequest & { landlordId: string; propertyId: string; by: Actor },
+  upload: HomeUpload,
+  landlord: { partyId: string },
+  input: { propertyId: string; contentType: string; byteLength: number; sha256: string; by: Actor },
   store: ObjectStore,
 ): Promise<SignedUpload & { documentId: string }> {
-  const landlord = await requireHome(scope, input.landlordId, input.propertyId);
-  const storageKey = storageKeyOf(scope.businessId, input.propertyId, input.sha256);
+  const storageKey = keyOf(upload, scope.businessId, input.propertyId, input.sha256);
   const [held] = await scope.tx
     .select({ id: documents.id })
     .from(documents)
@@ -48,7 +58,7 @@ export async function preparePaper(
     await scope.tx.insert(documents).values({
       id: documentId,
       businessId: scope.businessId,
-      kind: 'certificate',
+      kind: upload.kind,
       storageKey,
       durability: 'local_only',
       contentHash: input.sha256,
@@ -59,7 +69,7 @@ export async function preparePaper(
       type: 'document.recorded',
       actor: input.by,
       subjectId: documentId,
-      payload: { kind: 'certificate' },
+      payload: { kind: upload.kind },
       idempotencyKey: `document.recorded:${storageKey}`,
       partyId: landlord.partyId,
     });
@@ -73,29 +83,28 @@ export async function preparePaper(
   return { documentId, ...signed };
 }
 
-/** The bytes are in the store: check they are the file that was named, and file the paper. */
-export async function addPaper(
+/** The bytes are in the store and are the file that was named: its document, or a refusal. */
+export async function checkedHomeUpload(
   scope: BusinessScope,
-  input: AddPaperRequest & { landlordId: string; propertyId: string; by: Actor },
+  upload: HomeUpload,
+  input: { propertyId: string; documentId: string; by: Actor },
   store: ObjectStore,
-  now: Date,
-): Promise<void> {
-  await requireHome(scope, input.landlordId, input.propertyId);
+) {
   const [document] = await scope.tx
     .select()
     .from(documents)
     .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, input.documentId)));
   if (
     !document ||
-    document.kind !== 'certificate' ||
-    !document.storageKey.startsWith(storageKeyOf(scope.businessId, input.propertyId, ''))
+    document.kind !== upload.kind ||
+    !document.storageKey.startsWith(keyOf(upload, scope.businessId, input.propertyId, ''))
   )
     throw new LandlordNotFoundError();
   const head = await store.head(document.storageKey);
   if (
     !head ||
-    !(HOME_PAPER_TYPES as readonly string[]).includes(head.contentType) ||
-    head.byteLength > HOME_PAPER_MAX_BYTES ||
+    !upload.types.includes(head.contentType) ||
+    head.byteLength > upload.maxBytes ||
     !(await documentUploaded({ durability: 'local_only', get: store.get.bind(store) }, document))
   )
     throw new LandlordRefusedError('paper_not_uploaded');
@@ -112,6 +121,34 @@ export async function addPaper(
       idempotencyKey: `document.stored:${document.id}`,
     });
   }
+  return document;
+}
+
+const PAPER: HomeUpload = {
+  kind: 'certificate',
+  segment: 'certificate',
+  types: HOME_PAPER_TYPES,
+  maxBytes: HOME_PAPER_MAX_BYTES,
+};
+
+export async function preparePaper(
+  scope: BusinessScope,
+  input: PreparePaperRequest & { landlordId: string; propertyId: string; by: Actor },
+  store: ObjectStore,
+): Promise<SignedUpload & { documentId: string }> {
+  const landlord = await requireHome(scope, input.landlordId, input.propertyId);
+  return prepareHomeUpload(scope, PAPER, landlord, input, store);
+}
+
+/** The bytes are in the store: check they are the file that was named, and file the paper. */
+export async function addPaper(
+  scope: BusinessScope,
+  input: AddPaperRequest & { landlordId: string; propertyId: string; by: Actor },
+  store: ObjectStore,
+  now: Date,
+): Promise<void> {
+  await requireHome(scope, input.landlordId, input.propertyId);
+  const document = await checkedHomeUpload(scope, PAPER, input, store);
   const paperId = randomUUID();
   const [added] = await scope.tx
     .insert(homePapers)

@@ -233,7 +233,7 @@ export async function redactHomePlace(
   return true;
 }
 
-/** What was typed about an item in an erased person's home goes. The photo is of an appliance and stays. */
+/** What was typed about an item in an erased person's home goes. Its photo is a `home_item_photo` document of theirs, erased with their other files. */
 export async function redactHomeItem(scope: BusinessScope, itemId: string, how: Redaction): Promise<boolean> {
   const [row] = await scope.tx
     .update(homeItems)

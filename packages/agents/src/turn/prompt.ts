@@ -360,7 +360,7 @@ function homeFileFacts(home: NonNullable<LeadCase['homes']>[number], several: bo
       : []),
     ...(file.inventory.length
       ? [
-          `what is in the home${at}, from their file: ${file.inventory.join('; ')}. Asked what they have, say it from this only`,
+          `what is in the home${at}, from their file: ${file.inventory.map((line) => JSON.stringify(line)).join('; ')}. Asked what they have, say it from this only`,
         ]
       : []),
     ...(stopcock

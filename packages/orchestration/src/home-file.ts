@@ -4,8 +4,9 @@
  * job sheet and both of their pages read it through `homeFilesOf`, and the desk reads the words of a
  * tenant's own home in @handy-os/desk `noteTenantHome`. An item's photo is
  * filed as a job photo is: ask for a signed upload URL bound to the declared type, size and sha256,
- * PUT the bytes there, then add the item with the document's id. The photo is a `certificate`
- * document, a kept record as a home's papers are: it shows an appliance, never a person.
+ * PUT the bytes there, then add the item with the document's id. The photo is a `home_item_photo`
+ * document of the landlord's, which their erasure takes with the rest of their files; it is no
+ * certificate, so no legal obligation keeps it.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -22,13 +23,9 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { LandlordNotFoundError, LandlordRefusedError } from '@handy-os/identity';
 import type { ObjectStore, SignedUpload } from '@handy-os/money';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import { requireHome } from './home-papers';
-import { documentUploaded } from './storage';
+import { checkedHomeUpload, prepareHomeUpload, requireHome, type HomeUpload } from './home-papers';
 
 const { documents, homeItems, homePlaces, properties } = schema;
-
-const photoKeyOf = (businessId: string, propertyId: string, sha256: string) =>
-  `${businessId}/home/${propertyId}/item/${sha256}`;
 
 /** Writes where a thing is. The same words again change nothing and record nothing. */
 export async function setHomePlace(
@@ -81,6 +78,13 @@ export async function setHomePlace(
   });
 }
 
+const PHOTO: HomeUpload = {
+  kind: 'home_item_photo',
+  segment: 'item',
+  types: HOME_ITEM_PHOTO_TYPES,
+  maxBytes: HOME_ITEM_PHOTO_MAX_BYTES,
+};
+
 /** A signed upload for an item's photo, bound to the file that was named. */
 export async function prepareItemPhoto(
   scope: BusinessScope,
@@ -88,81 +92,7 @@ export async function prepareItemPhoto(
   store: ObjectStore,
 ): Promise<SignedUpload & { documentId: string }> {
   const landlord = await requireHome(scope, input.landlordId, input.propertyId);
-  const storageKey = photoKeyOf(scope.businessId, input.propertyId, input.sha256);
-  const [held] = await scope.tx
-    .select({ id: documents.id })
-    .from(documents)
-    .where(and(eq(documents.businessId, scope.businessId), eq(documents.storageKey, storageKey)));
-  const documentId = held?.id ?? randomUUID();
-  if (!held) {
-    await scope.tx.insert(documents).values({
-      id: documentId,
-      businessId: scope.businessId,
-      kind: 'certificate',
-      storageKey,
-      durability: 'local_only',
-      contentHash: input.sha256,
-      retentionClass: 'job_record',
-      partyId: landlord.partyId,
-    });
-    await appendEvent(scope, {
-      type: 'document.recorded',
-      actor: input.by,
-      subjectId: documentId,
-      payload: { kind: 'certificate' },
-      idempotencyKey: `document.recorded:${storageKey}`,
-      partyId: landlord.partyId,
-    });
-  }
-  const signed = await store.signUpload({
-    storageKey,
-    contentType: input.contentType,
-    byteLength: input.byteLength,
-    sha256: input.sha256,
-  });
-  return { documentId, ...signed };
-}
-
-/** The photo's bytes are in the store and are the file that was named: its document, or a refusal. */
-async function uploadedPhoto(
-  scope: BusinessScope,
-  propertyId: string,
-  documentId: string,
-  store: ObjectStore,
-  by: Actor,
-): Promise<string> {
-  const [document] = await scope.tx
-    .select()
-    .from(documents)
-    .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)));
-  if (
-    !document ||
-    document.kind !== 'certificate' ||
-    !document.storageKey.startsWith(photoKeyOf(scope.businessId, propertyId, ''))
-  )
-    throw new LandlordNotFoundError();
-  const head = await store.head(document.storageKey);
-  if (
-    !head ||
-    !(HOME_ITEM_PHOTO_TYPES as readonly string[]).includes(head.contentType) ||
-    head.byteLength > HOME_ITEM_PHOTO_MAX_BYTES ||
-    !(await documentUploaded({ durability: 'local_only', get: store.get.bind(store) }, document))
-  )
-    throw new LandlordRefusedError('paper_not_uploaded');
-  if (store.durability === 'stored' && document.durability !== 'stored') {
-    await scope.tx
-      .update(documents)
-      .set({ durability: 'stored' })
-      .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, document.id)));
-    await appendEvent(scope, {
-      type: 'document.stored',
-      actor: by,
-      subjectId: document.id,
-      payload: { durability: 'stored' },
-      idempotencyKey: `document.stored:${document.id}`,
-    });
-  }
-  return document.id;
+  return prepareHomeUpload(scope, PHOTO, landlord, input, store);
 }
 
 export async function addHomeItem(
@@ -175,7 +105,14 @@ export async function addHomeItem(
   let photoId: string | null = null;
   if (input.photoDocumentId) {
     if (!store) throw new LandlordRefusedError('paper_not_uploaded');
-    photoId = await uploadedPhoto(scope, input.propertyId, input.photoDocumentId, store, input.by);
+    photoId = (
+      await checkedHomeUpload(
+        scope,
+        PHOTO,
+        { propertyId: input.propertyId, documentId: input.photoDocumentId, by: input.by },
+        store,
+      )
+    ).id;
   }
   const itemId = randomUUID();
   await scope.tx.insert(homeItems).values({

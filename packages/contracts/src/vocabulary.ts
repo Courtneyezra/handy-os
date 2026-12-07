@@ -255,6 +255,8 @@ export const DOCUMENT_KINDS = [
   'team_photo',
   /** A photo the handyman took on a home visit: of a room or check, or before or after a small fix. */
   'visit_photo',
+  /** A photo of an item in a let home's inventory, filed by the landlord or Ben; it goes with the landlord's files. */
+  'home_item_photo',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 

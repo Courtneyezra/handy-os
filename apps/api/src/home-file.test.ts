@@ -393,6 +393,16 @@ describe('a place note, a water heater, the access notes and an item photo', () 
       where: 'Airing cupboard',
       note: 'Switch on the left',
     });
+    await ok(
+      mine(priya.elm, 'myHomeSetPlace', {
+        kind: 'water_heater',
+        where: 'Airing cupboard',
+        note: 'Switch on the right',
+      }),
+    );
+    expect((await fileOf(priya.elm)).places.find((place) => place.kind === 'water_heater')!.note).toBe(
+      'Switch on the right',
+    );
   });
 
   it("shows the home's own access and parking notes in its file", async () => {

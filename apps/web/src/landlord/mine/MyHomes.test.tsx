@@ -77,12 +77,12 @@ const view: MyLandlordView = {
       ],
       yearPence: 4300,
       file: {
-        access: { getting_in: null, parking: null },
+        access: { getting_in: 'Key safe by the gate', parking: null },
         places: [
           {
             kind: 'stopcock',
             where: 'Under the kitchen sink',
-            note: '',
+            note: 'Turn clockwise',
             updatedAt: '2026-12-01T09:00:00.000Z',
           },
         ],
@@ -351,24 +351,31 @@ describe('a signed-in landlord’s homes', () => {
     );
   });
 
-  it('keeps a place’s note when its words are saved again, and shows the home’s access notes', async () => {
-    const withNote = {
-      ...base,
-      ...answer('myHomeSetPlace', { ok: true }),
-    };
-    const { calls } = renderApp({ answers: withNote, at: `/my-homes/homes/${HOME}` });
+  it('sends the note already held with a place when only its words change', async () => {
+    const { calls } = renderApp({
+      answers: { ...base, ...answer('myHomeSetPlace', { ok: true }) },
+      at: `/my-homes/homes/${HOME}`,
+    });
     const file = await screen.findByLabelText('Home file', { selector: 'div' });
-    const noteBox = within(file).getByLabelText('Note on stopcock (water shut-off)');
-    await userEvent.type(noteBox, 'Key on the hook');
+    expect(within(file).getByDisplayValue('Turn clockwise')).toBeInTheDocument();
+    const where = within(file).getByDisplayValue('Under the kitchen sink');
+    await userEvent.clear(where);
+    await userEvent.type(where, 'Behind the washing machine');
     await userEvent.click(within(file).getByRole('button', { name: 'Save Stopcock (water shut-off)' }));
     await waitFor(() =>
       expect(calls.filter((call) => call.method === 'POST')).toEqual([
         expect.objectContaining({
           path: `/v1/landlord/homes/${HOME}/places`,
-          body: { kind: 'stopcock', where: 'Under the kitchen sink', note: 'Key on the hook' },
+          body: { kind: 'stopcock', where: 'Behind the washing machine', note: 'Turn clockwise' },
         }),
       ]),
     );
+  });
+
+  it('shows the home’s own access notes above its file', async () => {
+    renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
+    const section = await screen.findByRole('region', { name: 'Home file' });
+    expect(section).toHaveTextContent('Getting in: Key safe by the gate');
   });
 
   it('keeps what was typed for an item when it could not be saved', async () => {

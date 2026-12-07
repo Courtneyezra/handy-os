@@ -18,7 +18,7 @@ import { useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
 import { HomeFileEditor } from '../landlord/HomeFileEditor';
-import { HomeFileRead, homeFileEmpty } from '../landlord/HomeFileRead';
+import { HomeAccess, HomeFileRead, homeFileEmpty } from '../landlord/HomeFileRead';
 import { AddHomeForm, PasteHomesForm, PersonFields, refusalWords } from '../landlord/HomeForms';
 import { PAPER_WORDS } from '../landlord/mine/words';
 import { uploadHomePaper } from '../lib/files';
@@ -287,17 +287,20 @@ function Home({ view, home, canManage }: { view: LandlordView; home: LandlordHom
       <details>
         <summary>Home file</summary>
         {canManage ? (
-          <HomeFileEditor
-            file={home.file}
-            params={{ landlordId: view.landlordId, propertyId: home.propertyId }}
-            routes={{
-              place: 'deskHomeSetPlace',
-              add: 'deskHomeAddItem',
-              remove: 'deskHomeRemoveItem',
-              photo: 'deskHomePrepareItemPhoto',
-            }}
-            changes={CHANGES}
-          />
+          <>
+            <HomeAccess file={home.file} />
+            <HomeFileEditor
+              file={home.file}
+              params={{ landlordId: view.landlordId, propertyId: home.propertyId }}
+              routes={{
+                place: 'deskHomeSetPlace',
+                add: 'deskHomeAddItem',
+                remove: 'deskHomeRemoveItem',
+                photo: 'deskHomePrepareItemPhoto',
+              }}
+              changes={CHANGES}
+            />
+          </>
         ) : homeFileEmpty(home.file, true) ? (
           <p className="hs-tiny">Nothing on file yet.</p>
         ) : (
