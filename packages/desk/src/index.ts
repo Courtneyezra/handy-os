@@ -67,6 +67,8 @@ export * from './turn-window';
 export * from './uk-clock';
 
 export * from './enquiry-projection';
+export * from './postcode-locations';
+export * from './quote-start';
 export * from './tenant-home';
 export * from './scoping';
 export {

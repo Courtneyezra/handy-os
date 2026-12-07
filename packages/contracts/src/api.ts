@@ -117,6 +117,7 @@ import {
   MESSAGE_CHANNELS,
   INSTANT_PRICE_REASONS,
   SEND_REFUSALS,
+  DESK_START_QUOTE_REFUSALS,
 } from './vocabulary';
 
 /**
@@ -3529,11 +3530,54 @@ export const ManualQuoteSent = z.object({
 });
 export type ManualQuoteSent = z.infer<typeof ManualQuoteSent>;
 
+/**
+ * Ben starts a quote for someone he names: a person typed in (`new`), who may turn out to be a
+ * customer already, or a past customer picked from the list (`past`).
+ */
+export const DeskStartQuoteRequest = z.discriminatedUnion('who', [
+  z.strictObject({
+    who: z.literal('new'),
+    name: z.string().trim().min(1).max(120),
+    phone: z.string().trim().min(1).max(40),
+    postcode: z.string().trim().min(1).max(12),
+  }),
+  z.strictObject({
+    who: z.literal('past'),
+    partyId: id,
+    /** Asked only where none of their jobs holds one. */
+    postcode: z.string().trim().min(1).max(12).optional(),
+  }),
+]);
+export type DeskStartQuoteRequest = z.infer<typeof DeskStartQuoteRequest>;
+
+/** What came of it. Only `started` writes anything. */
+export const DeskStartQuoteResult = z.discriminatedUnion('outcome', [
+  z.object({ outcome: z.literal('started'), jobId: id }),
+  /** They are a customer with a job to quote already: that one is quoted, or one of them is picked. */
+  z.object({
+    outcome: z.literal('open_jobs'),
+    name: z.string(),
+    jobs: z.array(z.object({ jobId: id, title: z.string(), stage: z.enum(JOB_STAGES) })).min(1),
+  }),
+  /** The postcode is in no area the business covers; `district` is its outward half. */
+  z.object({ outcome: z.literal('outside_area'), district: z.string() }),
+  z.object({
+    outcome: z.literal('refused'),
+    reason: z.enum(DESK_START_QUOTE_REFUSALS),
+  }),
+]);
+export type DeskStartQuoteResult = z.infer<typeof DeskStartQuoteResult>;
+
 export const ManualQuoteStartView = z.object({
   jobId: id,
   /** False once the customer has accepted, or the job is closed: its quote is not changed here. */
   available: z.boolean(),
   customer: z.object({ name: z.string(), area: z.string().nullable() }),
+  /**
+   * Present on a job Ben opened from the desk: whether it is the only job held for this customer, or
+   * a past customer's new one. Its conversation is empty until something is said about it.
+   */
+  openedFor: z.enum(['new', 'past']).optional(),
   /** The tenant who reported it, where the job is already their landlord's: the conversation is theirs. */
   tenant: z.string().nullable(),
   /** The quote the job holds: none, one not yet sent, or one the customer has been sent. */
@@ -4028,6 +4072,14 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: ManualQuoteSendRequest,
     response: ManualQuoteSent,
+  },
+  /** Open a job for Ben to quote, for someone who has not written in or a past customer. Sends nothing. */
+  deskStartQuote: {
+    path: '/v1/desk/quotes',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: DeskStartQuoteRequest,
+    response: DeskStartQuoteResult,
   },
   deskJobs: { path: '/v1/desk/jobs', anyOf: ['desk.view_all'], response: DeskJobsView },
   /** The 8am brief. Before 08:00 London it says the brief has not opened. It sends nothing. */

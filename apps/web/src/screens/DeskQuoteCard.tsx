@@ -273,14 +273,23 @@ const BLOCKED: Record<Blocked, (name: string) => string> = {
   no_address: (name) => `There is no phone number or email address for ${name}, so this cannot be sent yet.`,
 };
 
+/** What the conversation side says of a job Ben opened himself, before anything is said about it. */
+const UNSAID: Record<NonNullable<ManualQuoteStartView['openedFor']>, string> = {
+  new: 'No messages yet. The quote goes by WhatsApp, or by text if they are not on it.',
+  past: 'No messages since the last job.',
+};
+
 function Editor({
   start,
+  focusAdd = false,
   narrow,
   onClose,
   onDone,
   onAgain,
 }: {
   start: ManualQuoteStartView;
+  /** Ben has just started this job: the card opens ready for its first line. */
+  focusAdd?: boolean;
   narrow: boolean;
   onClose: () => void;
   onDone: () => void;
@@ -302,6 +311,11 @@ function Editor({
   const [talking, setTalking] = useState(false);
   const [sent, setSent] = useState<{ result: ManualQuoteSent; preview: ManualQuotePreview } | null>(null);
   const [copied, setCopied] = useState<'no' | 'yes' | 'refused'>('no');
+
+  // An effect of the card's parent, so it runs after the card has taken the focus for itself.
+  useEffect(() => {
+    if (focusAdd) addField.current?.focus();
+  }, [focusAdd]);
 
   const { jobs, emergency } = draft;
   const names = draft.partNames;
@@ -452,6 +466,7 @@ function Editor({
           : undefined
       }
       photos
+      unsaid={start.openedFor && UNSAID[start.openedFor]}
     />
   );
   if (narrow && talking) return conversation;
@@ -826,6 +841,7 @@ export function DeskQuoteCard({
   ...rest
 }: {
   jobId: string;
+  focusAdd?: boolean;
   narrow: boolean;
   onClose: () => void;
   /** Done with a sent quote: back to the next card. */

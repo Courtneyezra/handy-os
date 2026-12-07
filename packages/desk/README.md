@@ -228,6 +228,21 @@ quote's `lineKey`, so renamed work retains its detail and removed work disappear
 Most of this package was lifted from `handyservices-app`. What came from where, what changed, and
 the classification pass are in [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).
 
+## A quote started from the desk
+
+Ben quotes someone who has not written in, or starts a new job for a past customer, through
+`startDeskQuote` (`src/quote-start.ts`), which requires `approvals.decide`. One number is one person:
+a number already held opens its holder, and where they have a job that can still be quoted the answer
+is those jobs, with nothing new made. Someone new is recorded by name, number and full postcode; a
+past customer keeps their last job's own home unless Ben types another postcode. A tenant's home is
+not carried over, and a team member is refused. The [service area](#business-service-area) is asked
+before anything is written, and staging records no new number outside its allowlist.
+
+The job opens as an untitled enquiry at that postcode and is named after Ben's lines when he prices
+it (`titleUntitledJob`). No conversation or case file is made and nothing is sent. The job is marked
+`startedAtDesk`, so until it has a case file the person's first message or call is read against it
+(`deskStartedJobsOf` in `@handy-os/comms`) and joins it instead of opening another.
+
 ## Thread takeover
 
 `ThreadHolds` (`src/thread-hold.ts`) is the seam Ben's one-tap takeover and release go through

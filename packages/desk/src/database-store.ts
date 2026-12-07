@@ -589,6 +589,9 @@ export async function widenJobCustomerTimeframe(
 
 // ---------------------------------------------------------------- the job a conversation is about
 
+/** The title of a job nobody has described yet. It names nothing, so no message to a customer says it. */
+export const UNTITLED_ENQUIRY = 'New enquiry';
+
 /**
  * Open the job an enquiry is about: an objective of one job, at `enquiry`, for the person who
  * wrote in. A conversation is one per job, so this is called once, when the conversation is opened.
@@ -617,7 +620,7 @@ export async function openEnquiryJob(
     .insert(objectives)
     .values({
       businessId: scope.businessId,
-      title: 'New enquiry',
+      title: UNTITLED_ENQUIRY,
       propertyId: previous?.propertyId ?? null,
       requestedByPartyId: enquiry.customerPartyId,
     })

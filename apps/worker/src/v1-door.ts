@@ -69,6 +69,7 @@ import {
 import { appendEvent, schema, withBusiness, writeSetting, type Database } from '@handy-os/db';
 import type { TestDatabase, SeededBusiness } from '@handy-os/db/testing';
 import {
+  postcodeLocations,
   CaseFileConflictError,
   allContactStops,
   liftStop,
@@ -134,7 +135,6 @@ import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } fr
 import type { LeadNudges } from './dbos/lead-nudges';
 import { leadScopedTurn } from './lead-agent';
 import { queueHandlers } from './handlers';
-import { postcodeLocations } from './postcode-locations';
 import { draftScopedQuote } from './quote-draft';
 import { createWorker, type Worker } from './queue';
 

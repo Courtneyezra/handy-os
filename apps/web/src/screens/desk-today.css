@@ -2261,6 +2261,24 @@
   width: 100%;
   text-align: start;
 }
+.hs-bens-desk .hq-whole {
+  display: contents;
+}
+.hs-bens-desk .hq-new {
+  display: grid;
+  gap: 12px;
+}
+.hs-bens-desk .hq-elsewhere {
+  display: grid;
+  gap: 8px;
+  padding: 4px 10px 10px;
+}
+.hs-bens-desk .dv-card > .hq-notice {
+  margin: 4px 10px 10px;
+}
+.hs-bens-desk .hq-card .hq-someone {
+  min-height: 44px;
+}
 
 @media (max-width: 899.98px) {
   .hs-bens-desk .hb-table > .hq-card {

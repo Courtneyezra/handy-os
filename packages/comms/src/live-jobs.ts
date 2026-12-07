@@ -36,12 +36,13 @@ import {
   approvedScopeJobIds,
   raiseCommunicationRecovery,
   resolveCommunicationRecovery,
+  STARTED_AT_DESK,
   type StoredCaseFile,
 } from '@handy-os/desk';
-import { and, asc, eq, exists, gte, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, gte, inArray, isNull, notExists, notInArray, or, sql } from 'drizzle-orm';
 import { conversationOf } from './conversations';
 
-const { assignments, documents, events, jobs, turns } = schema;
+const { assignments, caseFiles, documents, events, jobs, turns } = schema;
 
 /** Candidate live stages; liveJobsOf also checks transfer evidence and Ben takeover. */
 export const LIVE_JOB_STAGES = [
@@ -131,6 +132,30 @@ export async function openFileOfUnendedJob(
     await saveCaseFile(scope, stored, about);
   }
   return first;
+}
+
+/**
+ * Jobs Ben opened for them from the desk that no conversation stands for yet (`startDeskQuote`): what
+ * their first message or call is about, where it is not something new.
+ */
+export async function deskStartedJobsOf(scope: BusinessScope, partyId: string): Promise<{ jobId: string }[]> {
+  return scope.tx
+    .select({ jobId: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobContactPartyId, partyId),
+        notInArray(jobs.stage, [...ENDED_JOB_STAGES]),
+        sql`${jobs.scope} @> ${JSON.stringify({ [STARTED_AT_DESK]: true })}::jsonb`,
+        notExists(
+          scope.tx
+            .select({ id: caseFiles.id })
+            .from(caseFiles)
+            .where(and(eq(caseFiles.businessId, jobs.businessId), eq(caseFiles.jobId, jobs.id))),
+        ),
+      ),
+    );
 }
 
 /**
