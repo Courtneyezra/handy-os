@@ -5,6 +5,7 @@
  */
 import { FOUNDING_OFFER, LANDLORD_PLAN, landlordOfferPath } from '@handy-os/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { showcasePath } from './pages/showcase';
 
 const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
 
@@ -28,7 +29,8 @@ it('serves the offer page at the new address and at the old one, with the join f
   const old = String(files.get('property-managers/index.html'));
 
   expect(old).toBe(fresh);
-  expect(fresh).toContain('Your tenants message us. You just say yes.');
+  const heading = /<h1[\s\S]*?<\/h1>/.exec(fresh)?.[0].replace(/<[^>]*>/g, ' ');
+  expect(heading?.split(/\s+/).join(' ').trim()).toBe('Your tenants message us. You just say yes.');
   expect(fresh).toContain('<link rel="canonical" href="https://handy.example.invalid/landlords"');
   expect(fresh).toContain('<form class="enquiry" data-landlord-offer');
   expect(fresh).toContain(JSON.stringify(landlordOfferPath(BUSINESS)));
@@ -54,8 +56,9 @@ it('carries the approved plan’s evidence: both sourced renter facts, the Awaab
   expect(html).toContain('46% were unhappy with the answer (English Housing Survey 2024–25)');
   expect(html).toContain('consultation closes on 18 December 2026');
   expect(html).toContain('£2M insured');
-  // The Google rating, reviews and the team's names and photos come from the same public read as the home page.
-  expect(html).toContain('id="showcase"');
+  // The Google rating and reviews come from the same public read as the city pages, whose team it shows.
+  expect(html).toContain(`"showcasePath":${JSON.stringify(showcasePath(BUSINESS))}`);
+  expect(html).toMatch(/<section id="team"[\s\S]*?alt="Craig, /);
   expect(html).toContain('A free home’s first visit is booked once its first month is paid.');
 });
 
@@ -66,8 +69,20 @@ it('has no limited-time words and no WhatsApp join link', async () => {
   expect(text).not.toMatch(
     /hurry|today only|limited time|offer ends|ends (today|soon|tonight)|last chance|act now|while stocks/i,
   );
-  // Only the page-wide floating button may reach WhatsApp: the hero offers the form and a call.
-  expect(html.match(/class="hero"[\s\S]*?<\/section>/)![0]).not.toContain('wa.me');
+  // Nothing on the page reaches WhatsApp: joining is the form or a call.
+  expect(html).not.toContain('wa.me');
+  expect(html).toContain('href="tel:+447700900123"');
+});
+
+it('loads its own script and stylesheet parts from the landing pages’ build', async () => {
+  const files = await built();
+  const html = String(files.get('landlords/index.html'));
+  const assets = new Set(html.match(/\/assets\/[\w.-]+/g));
+
+  expect([...assets].filter((asset) => asset.endsWith('.js'))).toEqual([
+    expect.stringMatching(/^\/assets\/offer-/),
+  ]);
+  for (const asset of assets) expect(files.has(asset.slice(1)), asset).toBe(true);
 });
 
 it('lists the new address in the sitemap and not the old one', async () => {

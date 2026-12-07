@@ -6,7 +6,7 @@
 import { site } from '../config';
 import { BRAND_FACTS, whatsappUrl } from '../facts';
 import { escapeHtml } from '../html';
-import { cancellationTermsSlot, showcaseSlot } from './showcase';
+import { cancellationTermsSlot } from './showcase';
 import { renderLayout } from '../seo/layout';
 
 export interface LandingSection {
@@ -94,12 +94,6 @@ export interface LandingOptions {
   headerCta?: string;
   /** Puts the business's cancellation terms, read from the public showcase, under the hero. */
   cancellationTerms?: boolean;
-  /** Markup placed straight after the hero, such as a join form with its script. */
-  afterHero?: string;
-  /** Puts the Google rating, reviews and the team's names and photos, read from the public showcase, before the closing call to action. */
-  showcase?: boolean;
-  /** Leaves out the hero's WhatsApp button, where a message to the desk is not what the page asks for. */
-  noWhatsApp?: boolean;
 }
 
 export function renderLanding(page: LandingPage, opts: LandingOptions = {}): string {
@@ -108,7 +102,7 @@ export function renderLanding(page: LandingPage, opts: LandingOptions = {}): str
   // A page whose own call to action is a WhatsApp link or the phone number does not repeat it beside it.
   const ownCall = cta0.href.startsWith('tel:');
   const ownWhatsApp = cta0.href.startsWith('https://wa.me/');
-  const hero = `<section class="hero"><div class="container hero-inner" style="padding:56px 20px 64px"><p class="eyebrow">${e(page.eyebrow)}</p><h1>${e(page.h1)}</h1><p class="lede">${e(page.lede)}</p><div class="hero-cta"><a class="btn btn-amber btn-arrow" href="${escapeHtml(cta0.href)}">${escapeHtml(cta0.label)}</a>${ownWhatsApp || ownCall || opts.noWhatsApp ? '' : `<a class="btn btn-wa" href="${escapeHtml(wa)}" target="_blank" rel="noopener">WhatsApp us</a>`}${ownCall ? '' : `<a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="tel:${escapeHtml(BRAND_FACTS.phoneE164)}">Call ${escapeHtml(BRAND_FACTS.phoneDisplay)}</a>`}${opts.signIn ? `<a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="${escapeHtml(site().appOrigin)}">Sign in to the app</a>` : ''}</div></div></section>`;
+  const hero = `<section class="hero"><div class="container hero-inner" style="padding:56px 20px 64px"><p class="eyebrow">${e(page.eyebrow)}</p><h1>${e(page.h1)}</h1><p class="lede">${e(page.lede)}</p><div class="hero-cta"><a class="btn btn-amber btn-arrow" href="${escapeHtml(cta0.href)}">${escapeHtml(cta0.label)}</a>${ownWhatsApp || ownCall ? '' : `<a class="btn btn-wa" href="${escapeHtml(wa)}" target="_blank" rel="noopener">WhatsApp us</a>`}${ownCall ? '' : `<a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="tel:${escapeHtml(BRAND_FACTS.phoneE164)}">Call ${escapeHtml(BRAND_FACTS.phoneDisplay)}</a>`}${opts.signIn ? `<a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="${escapeHtml(site().appOrigin)}">Sign in to the app</a>` : ''}</div></div></section>`;
   const faq = page.faq?.length
     ? `<section class="block navy faqband"><div class="container"><h2>Questions</h2><div class="faq">${page.faq.map((f) => `<details class="qa"><summary>${e(f.q)}</summary><p>${e(f.a)}</p></details>`).join('')}</div></div></section>`
     : '';
@@ -144,9 +138,7 @@ export function renderLanding(page: LandingPage, opts: LandingOptions = {}): str
     bodyHtml: [
       hero,
       opts.cancellationTerms ? cancellationTermsSlot() : '',
-      opts.afterHero ?? '',
       ...page.sections.map(section),
-      opts.showcase ? showcaseSlot() : '',
       faq,
       cta,
     ].join('\n'),

@@ -14,4 +14,41 @@ export interface LandingConfig {
   services: { slug: string; label: string }[];
   /** The year the page was built, so the page and its script write the same one. */
   year: number;
+  /** Set on the landlord offer page only: its header links home to `/` and its visits are counted as its own. */
+  offer?: Offer;
 }
+
+/** The landlord offer page's words, written in `content/property-managers.ts`. */
+export interface OfferContent {
+  eyebrow: string;
+  h1: string;
+  lede: string;
+  price: { figure: string; per: string; note: string };
+  /** `line` stands until the count of founding homes left is read. */
+  founding: { line: string; heading: string; paragraphs: string[] };
+  trust: string[];
+  compare: {
+    heading: string;
+    lead: string;
+    usual: { title: string; points: string[] };
+    plan: { title: string; points: string[] };
+  };
+  gets: { heading: string; lead: string; items: { title: string; text: string }[] };
+  facts: { heading: string; tiles: { figure: string; text: string }[]; news: string };
+  steps: { heading: string; steps: { title: string; text: string }[] };
+  who: { heading: string; lines: string[] };
+  work: { heading: string; lead: string; items: { title: string; text?: string }[] };
+  agents: { heading: string; text: string };
+  before: { heading: string; items: { title: string; text?: string }[] };
+  faq: { heading: string; items: { q: string; a: string }[] };
+  cta: { headline: string; sub: string; join: string; signIn: string };
+}
+
+export interface Offer {
+  content: OfferContent;
+  /** The route that answers how many founding homes are left. */
+  countPath: string;
+  appOrigin: string;
+}
+
+export type OfferConfig = LandingConfig & { offer: Offer };

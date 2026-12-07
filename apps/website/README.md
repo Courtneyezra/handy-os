@@ -7,13 +7,19 @@ the enquiry form, the landlord offer form (it posts to the API and reads the cou
 
 It imports only `@handy-os/contracts`, for the form route's path.
 
-## The two city pages
+## The city pages and the landlord offer page
 
 `/nottingham` and `/derby` are the old app's landing pages, kept as they looked. They are the one part
 built from React and Tailwind (`src/landing`): `src/pages/city-landing.ts` draws them into the HTML at build
 time, and one script takes them over in the browser for the form, the tabs, the carousel and the videos.
 Their pictures, fonts and script are served from `/assets`. The number, the brand, the form and the review
 figures come from the same places as on every other page.
+
+`/landlords` (and the old `/property-managers`, the same page) is drawn from the same components and
+build, with its own sections (`src/landing/offer-sections.tsx`) and its own script. Its words are in
+`src/content/property-managers.ts` and its figures are the plan's, from `@handy-os/contracts`. Its join
+form and footer are plain HTML after the part the script takes over (`src/pages/landlord-offer.ts`),
+and it has no WhatsApp link: a message reaches the AI desk, which knows nothing of the plan.
 
 ## One source for the facts
 
