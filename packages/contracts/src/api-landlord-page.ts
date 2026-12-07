@@ -218,6 +218,8 @@ export const MyVisit = z.object({
   last: z
     .object({
       finishedAt: at,
+      /** How well the tenant kept the home, 1 to 5, for the landlord; null when it was not scored. */
+      upkeep: z.number().int().min(1).max(5).nullable(),
       checks: z.array(
         z.object({
           kind: z.enum(HOME_CHECK_KINDS),

@@ -180,3 +180,20 @@ export async function uploadGasCardPhoto(client: ApiClient, file: File): Promise
   await client.put(granted.uploadUrl, file, granted.headers);
   return granted.documentId;
 }
+
+/** Upload one clip of a room on a home visit, and say which room it is of. */
+export async function uploadVisitVideo(client: ApiClient, visitId: string, checkId: string, file: File) {
+  const granted = await client.post(
+    'handymanVisitVideo',
+    { visitId },
+    { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
+  );
+  const stored =
+    'uploadUrl' in granted
+      ? await (async () => {
+          await client.put(granted.uploadUrl, file, granted.headers);
+          return client.post('handymanVisitVideoStored', { visitId, documentId: granted.documentId }, {});
+        })()
+      : granted;
+  await client.post('handymanVisitCheckVideo', { visitId, checkId }, { videoId: stored.documentId });
+}

@@ -185,6 +185,11 @@ customer payment. Finishing it earns the handyman a fixed sum
 - The checklist, what a finished one needs and the hour of fixes are the rules in
   `packages/domain/src/home-visit.ts`; `@handy-os/orchestration` holds the handyman's steps and the
   report. The report link lasts a year and only its hash is stored.
+- A handyman may film a room, up to 60 seconds and 20 MiB, and the worker's media reader drafts the
+  room (state, note, file items, upkeep 1 to 5); nothing is written until he confirms it in one tap,
+  and the clip counts as the room's photo. He sets, or accepts the suggested, upkeep score for the
+  landlord, who alone sees it, in a home someone lives in. `apps/worker/src/home-visit-room.test.ts`
+  proves it; `docs/compliance/dpia.md` entry 6 holds the privacy reasoning.
 - A line that needs work becomes a job for the landlord, priced by the worker's quote agent from the
   handyman's note and photo and sent as any quote is. Where the queue gives the pricing up, the
   repair is still opened and Ben has a `visit_finding_unpriced` card to price it.

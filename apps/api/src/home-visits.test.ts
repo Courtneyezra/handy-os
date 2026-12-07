@@ -29,7 +29,12 @@ import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore, setMoneySetting } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
-import { sendHomeVisitLateNotice, setContractorProfile, vetHandyman } from '@handy-os/orchestration';
+import {
+  recordRoomDraft,
+  sendHomeVisitLateNotice,
+  setContractorProfile,
+  vetHandyman,
+} from '@handy-os/orchestration';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
   bookDueHomeVisits,
@@ -222,6 +227,33 @@ async function photo(visitId: string): Promise<string> {
   });
   expect(put.status).toBeLessThan(300);
   await ok(post('handymanVisitPhotoStored', { visitId, documentId: granted.documentId }));
+  return granted.documentId;
+}
+
+let clipNo = 0;
+/** A clip up through the three steps the app takes: asked for, put, and put on the room. */
+async function clip(visitId: string, checkId: string, contentType = 'video/mp4'): Promise<string> {
+  const bytes = Uint8Array.from(Buffer.from(`a clip ${clipNo++}`));
+  const granted = await ok<ApiResponse<'handymanVisitVideo'>>(
+    post(
+      'handymanVisitVideo',
+      { visitId },
+      {
+        contentType,
+        byteLength: bytes.byteLength,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      },
+    ),
+  );
+  if (!('uploadUrl' in granted)) throw new Error('a new clip is not stored yet');
+  const put = await built.request(granted.uploadUrl, {
+    method: 'PUT',
+    headers: granted.headers,
+    body: bytes,
+  });
+  expect(put.status).toBeLessThan(300);
+  await ok(post('handymanVisitVideoStored', { visitId, documentId: granted.documentId }));
+  await ok(post('handymanVisitCheckVideo', { visitId, checkId }, { videoId: granted.documentId }));
   return granted.documentId;
 }
 
@@ -506,6 +538,8 @@ async function aFinishedVisit(line: string, day: string, homes?: { alsoEmpty: bo
   for (const check of (await visit(visitId)).checks) {
     const photoId = check.kind === 'room' ? await photo(visitId) : null;
     if (photoId) taken.push(photoId);
+    // The first room is filmed too: its clip goes with the rest when someone is erased.
+    if (check.name === 'Kitchen') taken.push(await clip(visitId, check.checkId));
     await ok(save(visitId, check.checkId, { note: `Seen by the handyman at ${line}`, photoId }));
   }
   await ok(post('handymanVisitFinish', { visitId }));
@@ -798,5 +832,105 @@ describe('a finished visit’s pay', () => {
       404,
       'not_found',
     ]);
+  });
+});
+
+/**
+ * Piece 5 of the approved landlord offer plan (video visit): a clip of each room up to 20 MiB,
+ * Handy's draft confirmed in one tap, and the captain's pick "the tenant's upkeep, 1 to 5, shown to the
+ * landlord". Handy's reading of a clip is the worker's (apps/worker home-visit-room.test.ts): here it
+ * is written as the worker writes it.
+ */
+describe('a room’s clip', () => {
+  it('is drafted, confirmed with one tap and shown with the tenant’s upkeep in the landlord’s report', async () => {
+    clock = NOW;
+    const home = await aLetHome('91');
+    const { visitId } = (await homeOf(home.landlordId)).visits.open!;
+    await ok(call('ben', 'POST', path('deskBookVisit', { visitId }), { day: '2026-11-17', slot: 'am' }));
+    await notices();
+    clock = new Date('2026-11-17T09:00:00Z');
+    await ok(post('handymanVisitStart', { visitId }));
+    const checks = (await visit(visitId)).checks;
+    const kitchen = checks.find((check) => check.name === 'Kitchen')!;
+
+    // Over 20 MiB, or not a video, or a clip on an alarm: refused before anything is stored.
+    expect(
+      (
+        await post(
+          'handymanVisitVideo',
+          { visitId },
+          { contentType: 'video/mp4', byteLength: 20 * 1024 * 1024 + 1, sha256: 'a'.repeat(64) },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      await refused(
+        post(
+          'handymanVisitVideo',
+          { visitId },
+          { contentType: 'image/jpeg', byteLength: 10, sha256: 'a'.repeat(64) },
+        ),
+      ),
+    ).toEqual([422, 'video_missing']);
+    const alarm = checks.find((check) => check.kind === 'smoke_alarm')!;
+    await expect(clip(visitId, alarm.checkId)).rejects.toThrow();
+
+    const videoId = await clip(visitId, kitchen.checkId);
+    // The tenant is never shown a score, and a draft is nothing until it is confirmed.
+    expect(
+      await refused(post('handymanVisitConfirmRoom', { visitId, checkId: kitchen.checkId }, {})),
+    ).toEqual([422, 'no_draft']);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordRoomDraft(
+        scope,
+        {
+          checkId: kitchen.checkId,
+          draft: {
+            videoId,
+            state: 'good',
+            note: '',
+            said: 'Said: all fine.',
+            upkeep: 4,
+            items: [{ item: 'Hob', make: 'Bosch', model: '', year: null }],
+          },
+        },
+        systemActor('home-visits-test'),
+      ),
+    );
+    expect((await visit(visitId)).checks.find((check) => check.checkId === kitchen.checkId)!).toMatchObject({
+      state: null,
+      draft: { state: 'good', upkeep: 4 },
+    });
+    await ok(post('handymanVisitConfirmRoom', { visitId, checkId: kitchen.checkId }, {}));
+    expect((await visit(visitId)).upkeep).toEqual({ score: null, suggested: 4 });
+    expect(await refused(post('handymanVisitUpkeep', { visitId }, { score: 6 }))).toEqual([400, 'invalid']);
+
+    for (const check of checks.filter((each) => each.checkId !== kitchen.checkId))
+      await ok(
+        save(visitId, check.checkId, { photoId: check.kind === 'room' ? await photo(visitId) : null }),
+      );
+    await ok(post('handymanVisitFinish', { visitId }));
+
+    await sendHomeVisitReport(
+      t.db,
+      seeded.first,
+      { visitId, attempt: 1 },
+      { providers, now: () => clock, publicSiteOrigin: APP_ORIGIN },
+    );
+    const token = /\/visit-report\/([A-Za-z0-9_-]{44})/.exec(textsTo(home.landlordPhone).at(-1)!)![1]!;
+    const report = await ok<VisitReportView>(built.request(`${ORIGIN}${VISIT_REPORT_API_PATH}/${token}`));
+    expect(report.upkeep).toBe(4);
+    const shown = report.checks.find((check) => check.name === 'Kitchen')!;
+    expect((await built.request(shown.video!)).status).toBe(200);
+    // A room with no clip has none to show.
+    expect(report.checks.find((check) => check.name === 'Bedroom')!.video).toBeNull();
+    // The tenant's own text names no score.
+    expect(textsTo(home.tenantPhone).join(' ')).not.toMatch(/upkeep|score/i);
+    expect(textsTo(home.tenantPhone).join(' ')).toContain('We film the rooms, never the people.');
+    const stored = await t.admin<{ kind: string; retention_class: string }>(
+      'select kind, retention_class from documents where id = $1',
+      [videoId],
+    );
+    expect(stored).toEqual([{ kind: 'visit_video', retention_class: 'job_record' }]);
   });
 });

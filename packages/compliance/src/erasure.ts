@@ -403,7 +403,7 @@ async function visitsReached(scope: BusinessScope, partyIds: string[]) {
   return { theirs, ids: [...new Set([...theirs, ...rented].map((visit) => visit.id))] };
 }
 
-/** The photos taken on those visits. */
+/** The photos and room clips taken on those visits. */
 async function visitPhotos(scope: BusinessScope, partyIds: string[]): Promise<string[]> {
   const { ids } = await visitsReached(scope, partyIds);
   if (!ids.length) return [];
@@ -412,11 +412,12 @@ async function visitPhotos(scope: BusinessScope, partyIds: string[]): Promise<st
       photo: homeVisitChecks.photoId,
       before: homeVisitChecks.beforeId,
       after: homeVisitChecks.afterId,
+      video: homeVisitChecks.videoId,
     })
     .from(homeVisitChecks)
     .where(and(eq(homeVisitChecks.businessId, scope.businessId), inArray(homeVisitChecks.visitId, ids)));
   return checks
-    .flatMap((check) => [check.photo, check.before, check.after])
+    .flatMap((check) => [check.photo, check.before, check.after, check.video])
     .filter((id): id is string => id !== null);
 }
 

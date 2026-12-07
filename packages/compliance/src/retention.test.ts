@@ -164,6 +164,49 @@ describe('a retention pass', () => {
     expect(new Set(reasons.map((r) => r.payload.reason))).toEqual(new Set(['retention']));
   });
 
+  // Piece 5 of the approved landlord offer plan (video visit): "clips get a retention class". A clip
+  // of a room is kept for its own period, a year, and is not swept as a customer's media or a job record.
+  it('removes a clip of a room once its own year runs out, and a visit photo not at all', async () => {
+    const clip = { id: randomUUID(), storageKey: `${seeded.first.businessId}/home-visit/v/clip` };
+    const still = { id: randomUUID(), storageKey: `${seeded.first.businessId}/home-visit/v/still` };
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const [file, kind] of [
+        [clip, 'visit_video'],
+        [still, 'visit_photo'],
+      ] as const) {
+        await scope.tx.insert(schema.documents).values({
+          id: file.id,
+          businessId: scope.businessId,
+          kind,
+          storageKey: file.storageKey,
+          durability: 'stored',
+          retentionClass: 'job_record',
+          createdAt: recorded,
+        });
+        await appendEvent(scope, {
+          type: 'document.recorded',
+          actor: systemActor('retention-test'),
+          subjectId: file.id,
+          payload: { kind },
+          idempotencyKey: `document.recorded:${file.id}`,
+        });
+        files.kept.set(file.storageKey, new Uint8Array([1]));
+      }
+    });
+    const sweep = (days: number) =>
+      sweepRetention(t.db, seeded.first, {
+        files,
+        now: new Date(recorded.getTime() + days * DAY),
+        policy: on,
+      });
+    await sweep(364);
+    expect(files.kept.has(clip.storageKey)).toBe(true);
+    await sweep(366);
+    expect(files.kept.has(clip.storageKey)).toBe(false);
+    await sweep(3000);
+    expect(files.kept.has(still.storageKey)).toBe(true);
+  });
+
   // A message intake failed on is now kept with its words, so they must age out as a conversation's
   // words do.
   it('removes a kept message that never became a turn once the conversation period runs out', async () => {

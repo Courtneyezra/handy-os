@@ -376,15 +376,23 @@ export {
 export { videoForReading } from './video-poster';
 export {
   addVisitRoom,
+  attachRoomVideo,
+  confirmRoomDraft,
   confirmVisitPhoto,
   doVisitWish,
+  confirmVisitVideo,
   finishHomeVisit,
   handymanVisitView,
   openFindingRepair,
   prepareVisitPhoto,
+  prepareVisitVideo,
+  recordRoomDraft,
+  roomClipToRead,
   saveVisitCheck,
+  setVisitUpkeep,
   startHomeVisit,
   visitReport,
+  type RoomClipToRead,
 } from './home-visits';
 export {
   addPaper,

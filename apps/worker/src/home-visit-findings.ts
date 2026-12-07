@@ -49,6 +49,7 @@ export async function priceVisitFinding(
           title: repair.title,
           detail: [
             `Found on a home visit, in the ${repair.room.toLowerCase()}: ${repair.note}`,
+            ...(repair.clipWords ? [`On the room's clip: ${repair.clipWords}`] : []),
             ...seen.flatMap((photo) => (photo?.ok ? [`Photo: ${photo.description}`] : [])),
           ].join('\n'),
         },

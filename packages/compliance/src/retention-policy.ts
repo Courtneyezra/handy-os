@@ -32,6 +32,8 @@ export const RETENTION_KINDS = [
   'conversation',
   /** Anything recorded as transient. */
   'transient',
+  /** A handyman's clip of a room on a home visit. */
+  'visit_video',
   /** An eval fixture made from a production conversation, from the day it was admitted. */
   'fixture',
 ] as const;
@@ -44,6 +46,7 @@ export const DEFAULT_RETENTION_DAYS: Readonly<Record<RetentionKind, number>> = {
   customer_media: 730,
   conversation: 730,
   transient: 30,
+  visit_video: 365,
   fixture: 365,
 };
 

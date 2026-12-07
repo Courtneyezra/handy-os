@@ -236,7 +236,7 @@ export const LANDLORD_JOIN_LATE_WORDS =
  * of a visit. {{1}} the first name, {{2}} the home, {{3}} the day, {{4}} the hours or the link.
  */
 export const HOME_VISIT_NOTICE_WORDS =
-  'Hi {{1}}, this is Handy Services. We will visit {{2}} on {{3}}, between {{4}}, to check the home for your landlord. If that does not suit, reply to this message.';
+  'Hi {{1}}, this is Handy Services. We will visit {{2}} on {{3}}, between {{4}}, to check the home for your landlord. We film the rooms, never the people. If that does not suit, reply to this message.';
 export const HOME_VISIT_OFF_WORDS =
   'Hi {{1}}, this is Handy Services. Our visit to {{2}} on {{3}} is off. We will write again with any new day.';
 export const HOME_VISIT_BOOKED_WORDS =

@@ -242,14 +242,26 @@ export interface DescribeCall {
   /**
    * `found_work`: a handyman's video of work found on site, where what he says is wanted as well as
    * what it shows. `paper`: a landlord's certificate, read for its kind, dates and number.
+   * `room_visit`: a narrated clip of one room of a let home.
    */
-  purpose?: 'found_work' | 'paper';
+  purpose?: 'found_work' | 'paper' | 'room_visit';
+}
+
+/** What a narrated clip of one room of a let home gave: the room's state, a note, its upkeep and the things in it. */
+export interface RoomReading {
+  state: 'good' | 'needs_work' | 'not_here';
+  note: string;
+  /** 1 (poor) to 5 (excellent): how well the occupant keeps the room. Null when the clip shows too little. */
+  upkeep: number | null;
+  items: { item: string; make: string; model: string; year: number | null }[];
 }
 
 export type DescribeResult =
   | {
       ok: true;
       description: string;
+      /** Only for a `room_visit` reading. */
+      room?: RoomReading;
       confidence: 'low' | 'medium' | 'high';
       model: string;
       usage: ModelUsage | null;

@@ -118,3 +118,14 @@ export function nextHomeVisitDue(visited: string): string {
 export function noticeInTime(sentAt: Date, startsAt: Date): boolean {
   return startsAt.getTime() - sentAt.getTime() >= HOME_VISIT_NOTICE_HOURS * 3_600_000;
 }
+
+/**
+ * The upkeep score a visit suggests: the rounded mean of what each confirmed room's clip showed,
+ * from 1 to 5. Null when no room gave one, so the landlord is never shown a score nobody read.
+ */
+export function suggestedUpkeep(rooms: readonly (number | null)[]): number | null {
+  const read = rooms.filter((score): score is number => score !== null);
+  if (!read.length) return null;
+  const mean = read.reduce((sum, score) => sum + score, 0) / read.length;
+  return Math.min(5, Math.max(1, Math.round(mean)));
+}

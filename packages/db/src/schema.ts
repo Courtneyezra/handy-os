@@ -152,6 +152,7 @@ import {
   type MonthlyCisStatementDocument,
   type PostalAddress,
   type PricedLine,
+  type RoomDraft,
   type WelcomeGiftGrant,
   type ArrivalTold,
   type SendLine,
@@ -628,6 +629,8 @@ export const homeVisits = pgTable(
     payPence: integer('pay_pence'),
     /** The let rooms the handyman found at this visit; null when the home has none or it was not finished. */
     letRoomsSeen: integer('let_rooms_seen'),
+    /** How well the tenant looked after the home, 1 to 5, for the landlord. Null where nobody lives or it was not scored. */
+    upkeepScore: integer('upkeep_score'),
     /** The sha256 of the live link to its report, hex. Never the token itself. */
     reportTokenHash: text('report_token_hash'),
     reportExpiresAt: at('report_expires_at'),
@@ -664,6 +667,7 @@ export const homeVisits = pgTable(
       'home_visits_pay_check',
       sql`${t.payPence} is null or (${t.status} = 'done' and ${t.payPence} > 0)`,
     ),
+    check('home_visits_upkeep_check', sql`${t.upkeepScore} is null or ${t.upkeepScore} between 1 and 5`),
     check('home_visits_report_check', sql`(${t.reportTokenHash} is null) = (${t.reportExpiresAt} is null)`),
   ],
 );
@@ -686,6 +690,11 @@ export const homeVisitChecks = pgTable(
     fixMinutes: integer('fix_minutes').notNull().default(0),
     /** The repair opened from it, for something that needs more than the visit includes. */
     repairJobId: uuid('repair_job_id'),
+    /** The narrated clip of the room. It counts as the room's photo. */
+    videoId: uuid('video_id'),
+    /** Handy's reading of that clip, for the handyman to confirm. Null until read. */
+    draft: jsonb('draft').$type<RoomDraft>(),
+    draftConfirmedAt: at('draft_confirmed_at'),
     redactedAt: at('redacted_at'),
   },
   (t) => [
@@ -694,6 +703,7 @@ export const homeVisitChecks = pgTable(
     within('home_visit_checks_photo_fk', [t.businessId, t.photoId], [documents.businessId, documents.id]),
     within('home_visit_checks_before_fk', [t.businessId, t.beforeId], [documents.businessId, documents.id]),
     within('home_visit_checks_after_fk', [t.businessId, t.afterId], [documents.businessId, documents.id]),
+    within('home_visit_checks_video_fk', [t.businessId, t.videoId], [documents.businessId, documents.id]),
     within('home_visit_checks_repair_fk', [t.businessId, t.repairJobId], [jobs.businessId, jobs.id]),
     unique('home_visit_checks_position_key').on(t.businessId, t.visitId, t.position),
     oneOf('home_visit_checks_kind_check', t.kind, HOME_CHECK_KINDS),

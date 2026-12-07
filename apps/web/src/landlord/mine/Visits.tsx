@@ -40,6 +40,7 @@ export function Visit({ visit, book }: { visit: MyVisit; book: Book }) {
       {last && (
         <p>
           <Chip tone="s">Visited {instantDate(last.finishedAt)}</Chip>
+          {last.upkeep !== null && <Chip tone="a">Upkeep {last.upkeep} of 5</Chip>}
         </p>
       )}
       <h2>

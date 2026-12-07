@@ -312,6 +312,8 @@ export async function redactHomeVisitCheck(
     .update(homeVisitChecks)
     .set({
       note: held.note ? ERASED_WORDS : '',
+      // What was said on a room's clip is the occupant's words as much as the note is.
+      draft: null,
       ...(added ? { name: ERASED_WORDS } : {}),
       redactedAt: how.now,
     })

@@ -280,6 +280,7 @@ async function visitsOf(scope: BusinessScope, held: Held, now: Date): Promise<My
       last: last
         ? {
             finishedAt: last.finishedAt!.toISOString(),
+            upkeep: last.upkeepScore,
             checks: checks.flatMap(({ kind, name, state, note }) =>
               state && state !== 'not_here' ? [{ kind, name, state, note }] : [],
             ),
