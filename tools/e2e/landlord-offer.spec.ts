@@ -1,5 +1,12 @@
 import { devices, test, expect, type Page, type TestInfo } from '@playwright/test';
 
+// The root test project has no DOM lib; describe only the browser APIs used here.
+interface BrowserElement {
+  ownerDocument: {
+    defaultView: { getComputedStyle(element: unknown): { animationName: string; opacity: string } };
+  };
+}
+
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
 }
@@ -109,14 +116,20 @@ test('the slides hold still when the browser asks for reduced motion', async ({
     await home.getByLabel('Address').fill('3 Sample Close, Nottingham, NG5 1AA');
     await home.getByRole('button', { name: 'Next' }).tap();
     await expect(page.getByRole('form', { name: 'Add the tenants' })).toBeVisible();
-    const names = await page.evaluate(() =>
-      ['.hs-ob-slide', '.hs-ob-roof', '.hs-ob-door'].map(
-        (selector) => getComputedStyle(document.querySelector(selector)!).animationName,
-      ),
-    );
-    const opacity = await page.evaluate(
-      () => getComputedStyle(document.querySelector('.hs-ob-slide')!).opacity,
-    );
+    const style = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((element) => {
+          const { ownerDocument } = element as unknown as BrowserElement;
+          const computed = ownerDocument.defaultView.getComputedStyle(element);
+          return { animationName: computed.animationName, opacity: computed.opacity };
+        });
+    const names = [];
+    for (const selector of ['.hs-ob-slide', '.hs-ob-roof', '.hs-ob-door']) {
+      names.push((await style(selector)).animationName);
+    }
+    const opacity = (await style('.hs-ob-slide')).opacity;
     if (reducedMotion === 'reduce') await shot(page, info, 'landlord-offer-reduced-motion');
     await context.close();
     return { names, opacity };
