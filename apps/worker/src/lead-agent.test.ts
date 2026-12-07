@@ -1350,7 +1350,6 @@ describe('a nudge falling due', () => {
       ),
     ).toMatchObject({ outcome: 'erased' });
     const erased = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
-    later(4 * 60 * 60 * 1000);
     const calls = client.calls.length;
     const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
     expect(
