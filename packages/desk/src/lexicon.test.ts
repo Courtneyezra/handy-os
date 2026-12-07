@@ -528,6 +528,9 @@ describe('a tenant asking where a gas place is', () => {
     'Where is the gas shut off valve?',
     "where's my boiler",
     'Where can I find the gas meter',
+    'wheres my gas meter',
+    'Do you know where my gas meter is?',
+    'Can you tell me where the boiler is',
   ])('is no statement of gas work: %s', (text) => {
     expect(regulatedMatch(text)).toBeNull();
   });
@@ -537,6 +540,12 @@ describe('a tenant asking where a gas place is', () => {
     'Where is my gas meter, the boiler is not working',
     'My gas hob is not lighting',
     'Can you move the gas meter?',
+    'Where are you based? I need a new gas hob fitted',
+    'Where is the stopcock? Also can you move the gas meter',
+    'Where are you? My boiler is making a banging noise',
+    'My boiler keeps losing pressure, where is the filling loop?',
+    'Where is my gas meter, the pilot light keeps going out',
+    'Where is the asbestos? Can you remove it',
   ])('still states gas work: %s', (text) => {
     expect(regulatedMatch(text)).not.toBeNull();
   });

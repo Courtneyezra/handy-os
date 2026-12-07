@@ -39,18 +39,32 @@ const RE_REGULATED_FINE =
   /^(?![^.!?;\n]*\b(?:but|except|apart from|although|though|until|only|when|intermittently|sometimes|mostly|on and off|not always|needs?|servic\w*|repair\w*|leak\w*|keeps?|losing pressure)\b)(?:(?:\s*['’]s|\s+(?:is|are|was|seems|looks|has been))\s+(?:(?:absolutely|totally|perfectly|completely|all|still|definitely|actually|working|running)\s+)*(?:fine|ok|okay|alright|all right|good|grand|perfect|working)|\s+(?:still\s+)?works)(?=\s*(?:$|[.!?;,\n]|and\s+(?:the|my|our)\s))/i;
 
 /**
- * A tenant asking where their gas meter, shut-off or boiler is asks about their home's file, not for gas
- * work (the captain's words on the home file: "Location of services for water gas etc"). Any word of
- * a fault, a smell or work in the text keeps it regulated.
+ * A question about where the gas meter, the gas shut-off or the boiler is asks about the home's file, not for
+ * gas work (the captain's words on the home file: "Location of services for water gas etc"). Only that match,
+ * as the object of the where, is let through: the rest of the message is read as ever, and a message that also
+ * says a fault, a smell or a job keeps it regulated whole.
  */
-const RE_WHERE_IS = /\bwhere(?:['’]s|\s+(?:is|are|can i find|do i find|would i find|do we find))\b/i;
-const RE_WHERE_IS_NOT_JUST_WHERE =
-  /\b(?:smell\w*|leak\w*|hiss\w*|fumes?|carbon monoxide|emergency|fix\w*|repair\w*|servic\w*|install\w*|replac\w*|broken|not working|won['’]?t|isn['’]?t working|stopped|no (?:heating|hot water)|quote|price|how much|cost)\b/i;
+const RE_WHERE_BEFORE = /\bwhere(?:['’]?s|\s+(?:is|are|can i find|do i find|would i find|do we find))\s+(?:(?:the|my|our|your)\s+)?$/i;
+const RE_WHERE_BEFORE_THEN_IS = /\bwhere\s+(?:the|my|our|your)\s+$/i;
+const RE_WHERE_TAIL = /^(?:\s+(?:shut[\s-]?off|shutoff|isolat\w+|stop\s*(?:cock|valve)|main|meter|valve|tap|cupboard|supply))*/i;
+const RE_WHERE_NOT_JUST_WHERE =
+  /\b(?:smell\w*|leak\w*|hiss\w*|fumes?|carbon monoxide|emergency|fix\w*|fitted|repair\w*|servic\w*|install\w*|replac\w*|mov(?:e|ed|ing)|remov\w*|disconnect\w*|broken|not working|won['’]?t|isn['’]?t working|stopped|no (?:heating|hot water)|keeps?|banging|noise|pressure|light(?:ing)?|quote|price|how much|cost)\b/i;
+
+function isWhereQuestionAbout(text: string, m: RegExpMatchArray): boolean {
+  if (RE_WHERE_NOT_JUST_WHERE.test(text)) return false;
+  const tail = RE_WHERE_TAIL.exec(text.slice(m.index! + m[0].length))![0];
+  const word = m[0].toLowerCase();
+  const isPlace = /^boilers?$/.test(word) || /^gas(?:\s|-)?meter$/.test(word) || (word === 'gas' && /shut|isolat|valve/i.test(tail));
+  if (!isPlace) return false;
+  const before = text.slice(0, m.index);
+  if (RE_WHERE_BEFORE.test(before)) return true;
+  return RE_WHERE_BEFORE_THEN_IS.test(before) && /^\s+(?:is|are)\b/i.test(text.slice(m.index! + m[0].length + tail.length));
+}
 
 /** The first regulated word the text states, a denied mention or one said to be fine aside. */
 export function regulatedMatch(text: string): string | null {
-  if (RE_WHERE_IS.test(text) && !RE_WHERE_IS_NOT_JUST_WHERE.test(text)) return null;
   for (const m of text.matchAll(new RegExp(RE_REGULATED.source, 'gi'))) {
+    if (isWhereQuestionAbout(text, m)) continue;
     const clause = text
       .slice(0, m.index)
       .split(/[.!?;,\n]|\b(?:but|and|however|just)\b/i)
