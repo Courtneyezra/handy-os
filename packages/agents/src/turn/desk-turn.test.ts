@@ -618,6 +618,8 @@ describe('the lead agent on the desk', () => {
         expect(told.received).toEqual([CALL_IN_CHAT_LINE]);
         expect(told.file.callOffer).toMatchObject({ state: 'declined' });
         expect(told.file.held).toEqual([]);
+        // Out of call hours the ask waits for Ben's ring list (the HAO-554 follow-up); in hours it does not.
+        expect(told.file.callAskedAt).toBe(canRing ? undefined : new Date(at!).toISOString());
       },
     );
 
@@ -627,6 +629,7 @@ describe('the lead agent on the desk', () => {
       const told = await door.message({ from: DRAMA_PHONE, text });
       expect(ringNow).not.toHaveBeenCalled();
       expect(told.received).toEqual(['No worries, what is the job?']);
+      expect(told.file.callAskedAt).toBe('2026-10-20T10:00:00.000Z');
     });
   });
 
