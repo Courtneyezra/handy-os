@@ -99,6 +99,7 @@ import type {
 import { linkIsUsable } from './types';
 import { pageSentenceList, quotePageSentences } from './quote-page';
 import { nameAgain, ownToAnswer, unsureOfVideo, WHO_PRICED_SENTENCE, whoPricedAsked } from './own-to-answer';
+import { namesReading } from '../../turn/reply-style';
 import { repeatedPhrasing } from './repeats';
 import { newBuildOf, scopingBriefOf } from './new-build';
 
@@ -1762,6 +1763,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       )
       .join(' ');
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
+    const reading = safety ? null : namesReading(checked);
+    if (reading)
+      return refuse(
+        `"${reading}" tells the customer how we read them: match their style in your words and never say what you read or that you are matching it`,
+      );
     const lineAmounts = sentencesOf(checked).flatMap((sentence) =>
       sentence.split(/[,;](?!\d)|\b(?:and|with|but)\b/i).flatMap((clause) => {
         if (

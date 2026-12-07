@@ -29,6 +29,7 @@ import type { LeadCase, LeadTrigger } from '../tools/lead/types';
 
 const poundsWords = (pence: number) => `£${(pence / 100).toLocaleString('en-GB')}`;
 import { renderLinkedProducts, type LinkedProduct } from './product-pages';
+import { replyStyleLine } from './reply-style';
 import { hiddenDetailWords, hiddenDetailsOpen } from '../tools/lead/hidden-details';
 import { callDue, emailedTo, nextStep, nextStepLine, photoDue, videoShots } from './next-step';
 import { newBuildOf } from '../tools/lead/new-build';
@@ -54,6 +55,7 @@ Voice. How we sound:
 - We are a small local Nottingham handyman business texting from its phone, not a corporation, and you write for it as "we" (ruling 269): we, us and our, never I, me or my, and never "the handyman" for whoever does the work.
 - Never talk about Ben in the third person ("Ben will call", "We've passed this to Ben") and never sound faceless or corporate ("the team", "the quote follows", "your enquiry has been received").
 - Plain, warm, casual British English, the way a local tradesman texts: everyday words and contractions, no forced slang or dialect, no office or process language, no jargon, no exclamation marks.
+- How formal you sound follows the reply style line in the case: fewer or more contractions, never their slang, lower case or spelling.
 - Warmth comes from paying attention to what they said, in your own words, never from a stock word or a stock welcome.
 - Vary how you open. Don't start every reply with a thanks or an acknowledgement: often the substance comes first, and a short plain acknowledgement goes in only when it helps. Never open a reply the way either of your last two opened.
 - Never send a short message you have already sent, and never say again what your last message said, in any words.
@@ -493,6 +495,7 @@ export function renderCase(
   return [
     ...(step ? [nextStepLine(step)] : []),
     `Presentation directives (validated by the desk): ${replyDirectives(c.presentation)}. Change wording and emphasis only. Keep every scope fact, term and figure. Answer concerns only from approved facts; a request for proof is not an included extra. Never infer protected traits or financial circumstances. Channel preferences do not override the outbound gate.`,
+    replyStyleLine(c.presentation?.detail ?? 'standard', c.presentation?.tone ?? 'plain', c.thread),
     `Optional context question: ${JSON.stringify(c.presentationQuestion ?? null)}. Only ask this if it changes the next useful action and has not already been answered or refused. Ask at most this one context dimension; null means no extra context question. Never ask to classify someone, collect protected traits or ask an unvolunteered deadline. Existing scoping budgets and question limits still apply. Unknown uses the standard option.`,
     'The case',
     `Individual requests to serve (report requestOutcomes by id in your closing answer, each outcome one of answered, clarification, action or human; the answer's own outcome is one of replied, silent or handed_to_person; leave genuinely unanswered asks out): ${JSON.stringify(c.requests ?? [])}`,

@@ -486,6 +486,7 @@ below names the test or journey that proves it.
   time, and nothing is held for Ben. Extraction that returns the case to scoping or a draft that cannot
   proceed strips the quote promise; if nothing remains, the turn is held for Ben rather than
   silently abandoned. Proved by `src/turn/desk-turn.test.ts` and the worker's `src/lead-agent.test.ts`.
+- **Reply style** (HAO-611 piece 9): `renderCase` adds `replyStyleLine`, which says what the picture's detail and tone, and a formality and length read from the customer's own messages, do to wording, under the house rules. `send_message` refuses a reply, outside approved sentences, that tells the customer how they were read (`namesReading`). Proof: `src/turn/reply-style.test.ts`.
 - **The house rules.** The business's own settings for its taste and policy
   (`HOUSE_RULE_SETTINGS` in `packages/contracts`, read each turn by `readHouseRules` in
   `packages/desk`, so a change holds from the next turn) are rendered as a block after the stable
