@@ -917,6 +917,32 @@ describe('input and ownership that land during the post-call read', () => {
 });
 
 describe('post-call template selection and delivery', () => {
+  it('sends the approved call-aware video ask with the job as slot 2 once configured, and the generic one before (HAO-651)', async () => {
+    const sid = 'HX0123456789abcdef0123456789abcdef';
+    const configure = (value: Record<string, unknown>) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        writeSetting(scope, { key: 'comms.approved_templates', value, by: actor }),
+      );
+    const run = async (discussion: string) => {
+      const phone = `+447700900${phoneIndex++}`;
+      const call = await inbound(phone);
+      await finish(call, transcript.replace('Send over photos here.', discussion));
+      await work();
+      return sent(call);
+    };
+    expect(await run('We will continue on WhatsApp.')).toMatchObject([
+      { template: { id: APPROVED_TEMPLATES.video_request!.id } },
+    ]);
+    await configure({ video_request_call_v1: { id: sid, approved: true } });
+    try {
+      const went = await run('We will continue on WhatsApp.');
+      expect(went).toMatchObject([
+        { template: { id: sid, variables: { '1': 'Alex', '2': 'your leaking kitchen tap' } } },
+      ]);
+    } finally {
+      await configure({});
+    }
+  });
   it.each([
     [
       'Please send a video of the tap.',
@@ -929,7 +955,7 @@ describe('post-call template selection and delivery', () => {
     [
       // The founder, 26 Nov 2026: a call that named the job gets an ask that carries it and says why.
       'We will continue on WhatsApp.',
-      'Hi Alex, thanks for calling. To price your *leaking kitchen tap* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.',
+      'Hi Alex, thanks for the call just now about your leaking kitchen tap. So we can price it without a visit, could you send us a quick video of it? Talk us through what needs doing as you film.',
     ],
   ])('delivers approved open-window copy and SMS fallback for %s', async (discussion, body) => {
     const phone = `+447700900${phoneIndex++}`;

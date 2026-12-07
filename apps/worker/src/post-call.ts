@@ -253,7 +253,7 @@ function followupWords(purpose: string, name: string, job: string): string {
   // A call that named the job: the ask carries it and says why (the founder, 26 Nov 2026).
   const title = jobTitle(job);
   if (purpose === VIDEO_REQUEST_JOB_TEMPLATE && title)
-    return `${hi}thanks for calling. To price your *${title}* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.`;
+    return `${hi}thanks for the call just now about ${jobPhrase(job)}. So we can price it without a visit, could you send us a quick video of it? Talk us through what needs doing as you film.`;
   if (purpose === '1_contact_generic')
     return `${hi}good to speak just now. As we said, could you send us a quick video of ${jobPhrase(job)}? It helps us see exactly what's needed to price it.`;
   if (purpose === 'post_call_followup_v1')
@@ -718,10 +718,10 @@ export async function handleCallTurn(
         (await withBusiness(db, context, async (scope) => {
           const resolved = await resolveApprovedTemplate(
             scope,
-            { id: VIDEO_REQUEST_JOB_TEMPLATE, variables: { '1': first, '2': title } },
+            { id: VIDEO_REQUEST_JOB_TEMPLATE, variables: { '1': first, '2': jobPhrase(about.job) } },
             held.partyId,
           );
-          return resolved?.template?.variables?.['2'] === title;
+          return resolved?.template?.variables?.['2'] === jobPhrase(about.job);
         })));
     const templatePurpose = writtenSends ? writtenId! : variant ? VIDEO_REQUEST_JOB_TEMPLATE : basePurpose;
     const body = writtenSends
@@ -736,7 +736,7 @@ export async function handleCallTurn(
         : variant
           ? PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body.replace('{{1}}', first || 'there').replace(
               '{{2}}',
-              title!,
+              jobPhrase(about.job),
             )
           : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
               '{{2}}',
@@ -761,7 +761,7 @@ export async function handleCallTurn(
                       id: templatePurpose,
                       variables: {
                         '1': first,
-                        '2': variant && !writtenSends ? title! : jobPhrase(about.job),
+                        '2': jobPhrase(about.job),
                       },
                     },
                   }),

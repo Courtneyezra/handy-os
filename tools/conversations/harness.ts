@@ -47,6 +47,8 @@ import {
 import {
   API_ROUTES,
   APPROVED_TEMPLATES,
+  APPROVED_TEMPLATE_SETTING,
+  PROPOSED_TEMPLATES,
   BUSINESS_HEADER,
   DESK_INBOUND_TOPIC,
   JOB_CATEGORIES,
@@ -167,7 +169,13 @@ const hex = (n: number) => randomBytes(n).toString('hex');
  * (`newReplies`).
  */
 const templateName = (contentId: string): string =>
-  Object.entries(APPROVED_TEMPLATES).find(([, t]) => t.id === contentId)?.[0] ?? contentId;
+  Object.entries(APPROVED_TEMPLATES).find(([, t]) => t.id === contentId)?.[0] ??
+  Object.keys(PROPOSED_TEMPLATES).find((name) => proposedSid(name) === contentId) ??
+  contentId;
+
+/** The stand-in content id a scenario's configured proposed template is sent under. */
+const proposedSid = (name: string): string =>
+  `HX${createHash('sha256').update(name).digest('hex').slice(0, 32)}`;
 
 export interface TranscriptLine {
   at: string;
@@ -1354,6 +1362,19 @@ async function preparePlay(
     );
   for (const [key, value] of Object.entries(scenario.setup.settings ?? {}))
     await setTestSetting(database.db, business, key, value, now());
+  if (scenario.setup.approved_proposed_templates)
+    await setTestSetting(
+      database.db,
+      business,
+      APPROVED_TEMPLATE_SETTING,
+      Object.fromEntries(
+        scenario.setup.approved_proposed_templates.map((name) => [
+          name,
+          { approved: true, id: proposedSid(name) },
+        ]),
+      ),
+      now(),
+    );
   const area = scenario.setup.knowledge_base?.service_area;
   if (area) await setTestSetting(database.db, business, 'area.coverage', area, now());
   const cancelling = scenario.setup.knowledge_base?.cancellation;

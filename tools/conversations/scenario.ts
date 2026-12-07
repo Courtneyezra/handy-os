@@ -434,6 +434,15 @@ export const ScenarioFile = z
         .optional(),
       /** House rules set for the business before the scenario starts, by setting key, each held to its shape. */
       settings: houseRuleValues.optional(),
+      /**
+       * Proposed templates Meta has approved and the business has configured before the scenario
+       * starts, by name in `PROPOSED_TEMPLATES`: until then a send of one falls back to its approved
+       * generic copy.
+       */
+      approved_proposed_templates: z
+        .array(z.string().regex(/^[a-z][a-z0-9_]{1,63}$/))
+        .min(1)
+        .optional(),
       /** Seeded knowledge-base drafts Ben has checked and approved before the scenario starts, by key. */
       knowledge_base: z
         .strictObject({

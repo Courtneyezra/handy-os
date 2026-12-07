@@ -257,8 +257,8 @@ export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v3';
 
 /** Retired: the copy of a handyman's price arriving (`PROPOSED_TEMPLATES`). */
 export const PRICE_ARRIVED_TEMPLATE = 'handyman_price_arrived_v1';
-/** The video ask after a call that named the job, carrying it (`PROPOSED_TEMPLATES`). */
-export const VIDEO_REQUEST_JOB_TEMPLATE = 'video_request_job_v1';
+/** The call-aware video ask after a call that named the job, carrying it (`PROPOSED_TEMPLATES`). */
+export const VIDEO_REQUEST_JOB_TEMPLATE = 'video_request_call_v1';
 /**
  * The proposed utility copy of the follow-up to a call about a quote, and to any other call that
  * needs one, for a shut window (`PROPOSED_TEMPLATES`). Inside the window the AI writes the words.
@@ -329,7 +329,8 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   quote_ready_picks_v3     the customer's quote with an instant price is ready, in service words:
  *                            Meta filed the copy that offered the price as marketing (4 Dec 2026)
  *   handyman_price_arrived_v1 retired: nothing sends it, since no handyman prices a job
- *   video_request_job_v1     the video ask after a call that named the job, carrying it
+ *   video_request_call_v1    the video ask after a call that named the job, carrying it (replaces
+ *                            the never-submitted video_request_job_v1)
  *   post_call_quote_v1       the follow-up to a call about a quote, for a shut window
  *   post_call_general_v1     the follow-up to any other call, for a shut window
  *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
@@ -494,12 +495,13 @@ export const PROPOSED_TEMPLATES: Readonly<
   /**
    * The video ask after a call that named the job (the founder, 26 Nov 2026: the generic
    * `video_request`, "could you send us a quick video of the job?", went after calls where the
-   * customer had described it). {{1}} her first name, {{2}} the call's scoped job as a short title
-   * ("TV mounting"). Needs Meta's approval: not submitted. Until it is approved and configured, the
-   * call bridge sends `video_request` as before.
+   * customer had described it). It carries on from the call, not a fresh start (HAO-651).
+   * {{1}} her first name, {{2}} the call's job as the customer's own thing ("your leaking tap").
+   * Submitted to Meta as utility; until it is approved and configured, the call bridge sends
+   * `video_request` as before. "The call just now", never "as discussed" (ruling 173).
    */
   [VIDEO_REQUEST_JOB_TEMPLATE]: {
-    body: 'Hi {{1}}, thanks for calling. To price your *{{2}}* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.',
+    body: 'Hi {{1}}, thanks for the call just now about {{2}}. So we can price it without a visit, could you send us a quick video of it? Talk us through what needs doing as you film.',
     category: 'utility',
     variables: { '1': 'name', '2': 'job' },
   },

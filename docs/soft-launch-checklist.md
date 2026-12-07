@@ -137,6 +137,11 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   **marketing**. It sends at the marketing rate; if Meta holds one back, the alarm tries again on its
   next pass. Production's `comms.approved_templates` has held it since 6 Dec 2026 (the setting's
   version 13).
+- `video_request_call_v1` (the call-aware video ask after a call that named the job: "thanks for the
+  call just now about {{1}}...") was **submitted to Meta as utility on 7 Dec 2026** (Twilio content
+  `HXbb547b4900e723f7e8c1a63fd2c5d78f`). Until it is approved and written to
+  `comms.approved_templates` as `{ "id": "<that HX>", "approved": true }`, the call bridge sends the
+  approved `video_request`. The setting is written as its own later step.
 - `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
   submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
   alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
