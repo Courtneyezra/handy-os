@@ -7,7 +7,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { ApiProvider, LIVE_REFRESH_MS, LIVE_STREAMED_REFRESH_MS, useRoute } from './hooks';
 import type { ApiClient } from './client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { followDeskLive, type LiveSource } from './live';
+import { followDeskLive, LIVE_STALE_EVERY_MS, type LiveSource } from './live';
 
 function fakeSource() {
   const handlers = new Map<string, () => void>();
@@ -54,6 +54,65 @@ describe('following the desk stream', () => {
     followDeskLive(queries, () => again);
     again.fire('open');
     expect(invalidate).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A bug seen on a slow test runner: desk reads took 3 to 6 seconds while another journey's changes
+// sent a notice every second. Each read was dropped for a new one before it landed, so Ben's card kept
+// the Refund button he had already pressed, and the dropped reads piled up on the server.
+describe('notices that come faster than the server answers', () => {
+  const READ_MS = 3_000;
+  const NOTICE_EVERY_MS = 400;
+  /** A server that reads its state at once and answers READ_MS later. */
+  const slowDesk = async () => {
+    const server = { version: 0, out: 0, mostOut: 0 };
+    const read = async () => {
+      const seen = server.version;
+      server.out += 1;
+      server.mostOut = Math.max(server.mostOut, server.out);
+      await new Promise((r) => setTimeout(r, READ_MS));
+      server.out -= 1;
+      return seen;
+    };
+    const queries = new QueryClient();
+    const desk = new QueryObserver(queries, { queryKey: ['deskHome'], queryFn: read });
+    desk.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(READ_MS);
+    expect(desk.getCurrentResult().data).toBe(0);
+    const source = fakeSource();
+    const stop = followDeskLive(queries, () => source, { now: () => Date.now() });
+    const shown = () => desk.getCurrentResult().data;
+    return { server, source, stop, shown };
+  };
+
+  it('shows a change within two reads while notices keep coming, with one read out at a time', async () => {
+    vi.useFakeTimers();
+    const { server, source, stop, shown } = await slowDesk();
+    const changes = async (ms: number) => {
+      for (let waited = 0; waited < ms; waited += NOTICE_EVERY_MS) {
+        server.version += 1;
+        source.fire('notice');
+        await vi.advanceTimersByTimeAsync(NOTICE_EVERY_MS);
+      }
+    };
+    await changes(5_000);
+    const bens = server.version + 1;
+    await changes(2 * READ_MS + LIVE_STALE_EVERY_MS);
+    expect(shown()).toBeGreaterThanOrEqual(bens);
+    expect(server.mostOut).toBe(1);
+    stop();
+  });
+
+  it('reads once more what changed while a read was out, after that read lands', async () => {
+    vi.useFakeTimers();
+    const { server, source, stop, shown } = await slowDesk();
+    source.fire('notice');
+    await vi.advanceTimersByTimeAsync(READ_MS / 2);
+    server.version = 1;
+    source.fire('notice');
+    await vi.advanceTimersByTimeAsync(3 * READ_MS);
+    expect(shown()).toBe(1);
+    stop();
   });
 });
 
