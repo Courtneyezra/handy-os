@@ -58,6 +58,7 @@ import {
   type PaymentProvider,
 } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
+import { setPlanLimits } from '@handy-os/money';
 import {
   approveWithSavedCard,
   assignLead,
@@ -257,8 +258,12 @@ async function aReportedRepair(
 }
 
 /** A reported repair that Handy has priced and whose price has gone nowhere yet. */
-async function aRepairPriceUnsent(...args: Parameters<typeof aReportedRepair>) {
-  const repair = await aReportedRepair(...args);
+async function aRepairPriceUnsent(
+  who: Parameters<typeof aReportedRepair>[0],
+  days: Parameters<typeof aReportedRepair>[1],
+  minutes = 90,
+) {
+  const repair = await aReportedRepair(who, days);
   const { jobId } = repair;
   const drafted = await draftAgentQuote(
     t.db,
@@ -271,7 +276,7 @@ async function aRepairPriceUnsent(...args: Parameters<typeof aReportedRepair>) {
           lineKey: 'line_1',
           description: 'Rehang the back door',
           category: 'door_fitting',
-          minutes: 90,
+          minutes,
           materials: [],
           confidence: 0.95,
           assumptions: [],
@@ -988,6 +993,62 @@ describe("a plan landlord's saved card that is still taking the deposit", () => 
     // The plan booked it under the limit, so the page says so.
     expect((await pageOf(link)).landlord?.bookedUnderLimit).toBe(true);
     expect(sentTo(tenantPhone).join('\n')).not.toMatch(MONEY_OR_LINK);
+  });
+});
+
+/**
+ * The £50 price step reaches the landlord's limit and their saved card: a repair a few pounds over £200
+ * is shown, and charged, as £199, so it is within a £200 limit that its unstepped total would pass.
+ */
+describe('a plan landlord’s repair priced a few pounds over a £50 step', () => {
+  it('is booked within the limit by the price shown, and the card is charged the deposit on it', async () => {
+    const [landlordPhone, tenantPhone] = ['+447700900995', '+447700900996'];
+    const repair = await aRepairPriceUnsent(
+      { landlordPhone, tenantPhone, address: '95 Test Road, Beeston, NG9 2AB' },
+      [{ day: '2026-12-23', slot: 'am' }],
+      180,
+    );
+    const [version] = await t.admin<{ total_pence: number }>(
+      'select total_pence from quote_versions where id = $1',
+      [repair.versionId],
+    );
+    expect(version!.total_pence).toBeGreaterThan(20_000);
+    expect(version!.total_pence).toBeLessThanOrEqual(20_500);
+    const [landlord] = await scoped((scope) =>
+      scope.tx
+        .select({ id: schema.landlords.id })
+        .from(schema.landlords)
+        .where(
+          and(
+            eq(schema.landlords.businessId, scope.businessId),
+            eq(schema.landlords.partyId, repair.landlordPartyId),
+          ),
+        ),
+    );
+    const { planId } = await joinedPlan(t.db, business, {
+      landlordId: landlord!.id,
+      propertyIds: [repair.propertyId],
+      at: new Date(),
+      provider: payments,
+    });
+    await scoped((scope) =>
+      setPlanLimits(scope, {
+        planId,
+        spendingLimitPence: 20_000,
+        emergencyLimitPence: 20_000,
+        by: BY,
+        now: new Date(),
+      }),
+    );
+    expect(
+      await bookWithinLandlordLimit(
+        { db: t.db, context: business, provider: payments },
+        { jobId: repair.jobId, versionId: repair.versionId },
+        new Date(),
+      ),
+    ).toBe('booked');
+    const charge = payments.cardCharges().find((c) => 'jobId' in c.about && c.about.jobId === repair.jobId);
+    expect(charge?.amountPence).toBe(6_000);
   });
 });
 
