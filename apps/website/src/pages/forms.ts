@@ -1,14 +1,14 @@
 /** The quote form on the home page. */
 import { escapeHtml } from '../html';
 
-const field = (label: string, input: string): string =>
+export const field = (label: string, input: string): string =>
   `<label class="field"><span>${escapeHtml(label)}</span>${input}</label>`;
 
 /** Hidden from people; a bot that fills in every field fills this in, and the route drops the form. */
-const HONEYPOT =
+export const HONEYPOT =
   '<div aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden"><label>Leave this empty<input type="text" name="hp" tabindex="-1" autocomplete="off"></label></div>';
 
-const PRIVACY_NOTE =
+export const PRIVACY_NOTE =
   '<p class="form-note">We use what you send only to reply and do the job. <a href="/privacy">Privacy</a></p>';
 
 export function enquiryForm(): string {

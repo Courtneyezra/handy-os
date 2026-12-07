@@ -24,6 +24,7 @@ import { addHome, addLandlord, createStubAuthProvider, linkLogin } from '@handy-
 import {
   createFakeDocumentStore,
   createFakePaymentProvider,
+  leavePlan,
   memoryObjectStore,
   runLandlordPlanClock,
   setPlanHome,
@@ -50,7 +51,12 @@ let elm: string;
 
 const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
 
-const appWith = (landlordAgreement?: { version: number; approvedOn: string | null }) =>
+/** The tests join under wording taken as approved, with no founding offer unless a test asks for one. */
+const APPROVED = { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-01-01' };
+const appWith = (
+  landlordAgreement: { version: number; approvedOn: string | null } = APPROVED,
+  foundingHomes = 0,
+) =>
   createApp({
     auth: {
       db: t.db,
@@ -58,7 +64,7 @@ const appWith = (landlordAgreement?: { version: number; approvedOn: string | nul
       clerkWebhookSigningSecret: null,
       provider: createStubAuthProvider(
         Object.fromEntries(
-          ['priya', 'handyman', 'asha', 'ravi'].map((login) => [
+          ['priya', 'handyman', 'asha', 'ravi', 'mira', 'noor'].map((login) => [
             login,
             { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date('2027-12-31T00:00:00Z') },
           ]),
@@ -66,7 +72,8 @@ const appWith = (landlordAgreement?: { version: number; approvedOn: string | nul
       ),
     },
     photos: memoryObjectStore(),
-    ...(landlordAgreement ? { landlordAgreement } : {}),
+    landlordAgreement,
+    landlordFoundingHomes: foundingHomes,
     quotePage: {
       payments,
       documents: createFakeDocumentStore(),
@@ -160,6 +167,14 @@ describe("a landlord's plan on their own page", () => {
     expect(refused.status).toBe(422);
     expect(await refused.json()).toEqual({ error: 'joining_closed' });
     expect(await plan()).toMatchObject({ open: true, status: 'none' });
+  });
+
+  it('refuses a landlord who agrees to version 1 after version 2 has shipped, and makes no plan', async () => {
+    const refused = await request('myPlanJoin', { agreementVersion: 1, propertyIds: [elm] });
+
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ error: 'agreement_changed' });
+    expect(await plan()).toMatchObject({ status: 'none' });
   });
 
   it('is refused to somebody who is not a landlord', async () => {
@@ -294,6 +309,71 @@ describe('a plan with a month passed over for having no homes', () => {
 
     const shown = await ok<ApiResponse<'myPlan'>>(request('myPlan', undefined, { as: 'ravi' }));
     expect(shown.nextCharge).toEqual({ on: '2027-02-04', pence: 3000 });
+    vi.setSystemTime(NOW);
+  });
+});
+
+describe('the founding offer on the plan view', () => {
+  const founding = () => appWith(APPROVED, 50);
+  /** A landlord with one home and a sign-in. */
+  const landlordWithHome = (login: string, phone: string, address: string) =>
+    scoped(async (scope) => {
+      const writing = { by: BY, createdFrom: 'staff' as const };
+      const landlord = await addLandlord(scope, { ...writing, name: 'Example', phone, kind: 'landlord' });
+      await linkLogin(scope, {
+        partyId: landlord.partyId,
+        provider: 'clerk',
+        subject: `user_${login}`,
+        by: BY,
+      });
+      const home = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address,
+        tenants: [],
+      });
+      return { landlordId: landlord.landlordId, propertyId: home.propertyId };
+    });
+
+  it('does not offer a second free month for a home that has had one', async () => {
+    const { landlordId, propertyId } = await landlordWithHome(
+      'noor',
+      '+447700900982',
+      '32 Test Road, Beeston, NG9 2AB',
+    );
+    const { planId } = await joinedPlan(t.db, business, {
+      landlordId,
+      propertyIds: [propertyId],
+      at: NOW,
+      provider: payments,
+      foundingHomes: 50,
+    });
+    await scoped((scope) => leavePlan(scope, { planId, leave: true, by: BY, now: NOW }));
+
+    const view = await ok<ApiResponse<'myPlan'>>(
+      request('myPlan', undefined, { as: 'noor', using: founding() }),
+    );
+
+    expect(view.status).toBe('ended');
+    expect(view.homes).toEqual([expect.objectContaining({ propertyId, freeMonthUsed: true })]);
+    expect(view.foundingHomesLeft).toBe(49);
+  });
+
+  it('shows a try left past the hold as no plan, so the landlord joins again and is counted afresh', async () => {
+    const { propertyId } = await landlordWithHome('mira', '+447700900981', '31 Test Road, Beeston, NG9 2AB');
+    const using = founding();
+    await ok(
+      request(
+        'myPlanJoin',
+        { agreementVersion: LANDLORD_AGREEMENT.version, propertyIds: [propertyId] },
+        { as: 'mira', using },
+      ),
+    );
+    const view = () => ok<ApiResponse<'myPlan'>>(request('myPlan', undefined, { as: 'mira', using }));
+
+    expect(await view()).toMatchObject({ status: 'joining', foundingHomesLeft: 48 });
+    vi.setSystemTime(new Date(NOW.getTime() + 4 * 86_400_000));
+    expect(await view()).toMatchObject({ status: 'none', foundingHomesLeft: 49 });
     vi.setSystemTime(NOW);
   });
 });

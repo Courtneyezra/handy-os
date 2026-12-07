@@ -6,10 +6,11 @@
 import type { LandlordFormView } from '@handy-os/contracts';
 import { Body, Button, Card, Screen, TopBar } from '@handy-os/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { LandlordFormFailure, type LandlordFormClient } from './api';
 import { AddHomeForm, PasteHomesForm, refusalWords } from './HomeForms';
+import { Onboarding } from './Onboarding';
 import { HomeVisitBooking } from './HomeVisitBooking';
 
 const NOT_SAVED = 'That was not saved. Check your connection and try again.';
@@ -82,6 +83,8 @@ export function LandlordPage({ client }: { client: LandlordFormClient }) {
   const form = useQuery({ queryKey: ['landlordForm'], queryFn: () => client.read() });
   const reread = () => queries.invalidateQueries({ queryKey: ['landlordForm'] });
   const home = useMutation({ mutationFn: client.addHome, onSuccess: reread });
+  // A landlord with no homes starts in the slides; one who has finished them, or has homes, sees the page.
+  const [slides, setSlides] = useState<'unknown' | 'on' | 'off'>('unknown');
   const list = useMutation({ mutationFn: client.addList, onSuccess: reread });
 
   if (form.isPending)
@@ -109,6 +112,24 @@ export function LandlordPage({ client }: { client: LandlordFormClient }) {
 
   const view = form.data;
   const manager = view.kind === 'manager';
+  // Decided once, on the first read: saving the first home must not take the slides away mid-way.
+  if (slides === 'unknown') setSlides(view.homes.length === 0 ? 'on' : 'off');
+  const onboarding = slides === 'on' || (slides === 'unknown' && view.homes.length === 0);
+  if (onboarding)
+    return (
+      <Frame>
+        <Onboarding
+          view={view}
+          save={(request) =>
+            home.mutateAsync(request).then(
+              () => ({ saved: true as const }),
+              (error: unknown) => ({ saved: false as const, said: wordsFor(error) }),
+            )
+          }
+          onFinish={() => setSlides('off')}
+        />
+      </Frame>
+    );
   return (
     <Frame>
       <header className="hs-stack">

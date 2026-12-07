@@ -290,29 +290,36 @@ export function ProcessSection() {
           <p className="text-white/60 text-lg font-medium">Skip the hassle. Here's how it works.</p>
         </div>
 
-        <div className="grid md:grid-cols-3 gap-6 lg:gap-8">
-          {STEPS.map((step, i) => (
-            <div
-              key={step.title}
-              className={`relative p-8 lg:p-10 rounded-3xl text-center ${i === 0 ? 'bg-amber-400 text-slate-900' : 'bg-white text-slate-800'}`}
-            >
-              <div
-                className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-6 text-3xl font-bold ${i === 0 ? 'bg-slate-800 text-amber-400' : 'bg-slate-100 text-slate-800'}`}
-              >
-                {i + 1}
-              </div>
-              <h3 className="text-xl lg:text-2xl font-bold mb-3">{step.title}</h3>
-              <p className={i === 0 ? 'text-slate-700' : 'text-slate-600'}>{step.text}</p>
-              {i < STEPS.length - 1 && (
-                <div className="hidden md:block absolute top-1/2 -right-4 lg:-right-6 -translate-y-1/2">
-                  <ArrowRight className="w-8 h-8 text-white/30" />
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+        <StepCards steps={STEPS} />
       </div>
     </section>
+  );
+}
+
+/** Numbered cards in a row, the first in amber, with an arrow from each to the next. */
+export function StepCards({ steps }: { steps: { title: string; text: string }[] }) {
+  return (
+    <div className="grid md:grid-cols-3 gap-6 lg:gap-8">
+      {steps.map((step, i) => (
+        <div
+          key={step.title}
+          className={`relative p-8 lg:p-10 rounded-3xl text-center ${i === 0 ? 'bg-amber-400 text-slate-900' : 'bg-white text-slate-800'}`}
+        >
+          <div
+            className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-6 text-3xl font-bold ${i === 0 ? 'bg-slate-800 text-amber-400' : 'bg-slate-100 text-slate-800'}`}
+          >
+            {i + 1}
+          </div>
+          <h3 className="text-xl lg:text-2xl font-bold mb-3">{step.title}</h3>
+          <p className={i === 0 ? 'text-slate-700' : 'text-slate-600'}>{step.text}</p>
+          {i < steps.length - 1 && (
+            <div className="hidden md:block absolute top-1/2 -right-4 lg:-right-6 -translate-y-1/2">
+              <ArrowRight className="w-8 h-8 text-white/30" />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 

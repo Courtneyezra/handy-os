@@ -64,8 +64,11 @@ export const landingTags = (city: City): Record<string, string> => ({
   city,
 });
 
+export const OFFER_TAGS: Record<string, string> = { variant: 'landlords' };
+
 /** Count a press of one of the page's contact buttons. */
 export function useCtaClick(): (source: string) => void {
-  const { city } = useLanding();
-  return (source) => visitCounter()?.capture('landing_cta_click', { ...landingTags(city), source });
+  const { city, offer } = useLanding();
+  const tags = offer ? OFFER_TAGS : landingTags(city);
+  return (source) => visitCounter()?.capture('landing_cta_click', { ...tags, source });
 }

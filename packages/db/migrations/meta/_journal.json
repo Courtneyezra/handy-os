@@ -1002,6 +1002,13 @@
       "when": 1796565939757,
       "tag": "0142_guard_landlord_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1796589201556,
+      "tag": "0143_landlord_free_months",
+      "breakpoints": true
     }
   ]
 }

@@ -186,13 +186,16 @@ tenant's number is not shown. The landlord can add a home, pick a first visit an
 certificates and invoices. A repair that is not paid for leaves the page when its tenant moves out.
 
 **Built: the monthly plan.** A signed-in landlord joins under **Plan**: they choose homes, agree the
-terms and pay the first month on the payment provider's page, which saves their card. Each home costs
+terms and pay the first month on the payment provider's page, which saves their card. The first 50 homes
+to join have their first month free: for them the card is saved with nothing taken, and the first £30 is
+taken a month later. Each home costs
 £30 a month, VAT included, for at least 12 months, with 14 days to cancel for a full refund. They add
 and take off homes, change the card and leave there. A failed payment is retried twice, then Ben has a
 card. A tenant's repair priced within the landlord's spending limit (£150 to start; £250 for an
 emergency) is booked on one of the tenant's days, the deposit is taken from the saved card and the
 landlord is told. An emergency within the emergency limit takes the first free handyman, without
-waiting for the tenant's days. Joining is open only under terms whose wording the captain has approved. Visits are
+waiting for the tenant's days. Joining is open only under terms whose wording the captain has approved (version 2, which names the free first month, is waiting for that).
+A new landlord comes in from the offer page at `/landlords` (the old `/property-managers` serves the same page): a short form makes them a landlord, or finds the one with that number, and texts their own link, which opens with slides to add a home and its tenants. "Call me first" texts nothing and leaves Ben a note. Visits are
 given only for homes on a paid plan; Ben can still book one himself.
 
 **Not built.** Certificate reminders, and one monthly bill for a manager in place of a saved card. A

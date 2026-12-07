@@ -51,3 +51,48 @@
     white-space: nowrap;
   }
 }
+
+/*
+ * The landlord offer's join form. Its markup is the plain pages' own (pages/landlord-offer.ts), and
+ * its script writes these class names, so it is dressed here by them.
+ */
+.offer-join h2 {
+  @apply mb-2 text-2xl font-bold text-slate-900 md:text-3xl;
+}
+.offer-join .section-lead {
+  @apply mb-5 text-slate-600;
+}
+.offer-join .form-status {
+  @apply mt-3 text-sm font-semibold text-slate-700;
+}
+.offer-join .form-status:empty {
+  @apply hidden;
+}
+.offer-join .form-status.bad {
+  @apply text-red-600;
+}
+.offer-join [data-founding] {
+  @apply mb-6 mt-0 rounded-2xl bg-amber-100 px-4 py-3 text-amber-900;
+}
+.offer-join .form-grid {
+  @apply mb-4 grid gap-4 sm:grid-cols-2;
+}
+.offer-join .field {
+  @apply grid gap-1.5 text-sm font-semibold text-slate-700;
+}
+.offer-join .field input:not([type='checkbox']),
+.offer-join .field select {
+  @apply h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-400/40;
+}
+.offer-join .field input[type='checkbox'] {
+  @apply h-5 w-5 shrink-0 accent-amber-500;
+}
+.offer-join .btn {
+  @apply mt-6 h-14 w-full rounded-full bg-amber-400 text-lg font-bold text-slate-900 transition-colors hover:bg-amber-500 disabled:opacity-50;
+}
+.offer-join .form-note {
+  @apply mt-4 text-center text-xs text-slate-500;
+}
+.offer-join .form-note a {
+  @apply underline;
+}

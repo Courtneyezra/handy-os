@@ -199,7 +199,12 @@ so it needs the business's CIS employer reference as any scheme payment does. Pr
 
 **A landlord on the plan pays £30 a month for each home** (`LANDLORD_PLAN` in
 `@handy-os/contracts`), by a card saved on the provider's own page. Joining is closed until the
-agreement's wording is approved (`LANDLORD_AGREEMENT.approvedOn`). Each month is one charge for the
+agreement's wording is approved (`LANDLORD_AGREEMENT.approvedOn`). The first month is one charge for
+the homes outside the founding offer: the first 50 homes to join (`FOUNDING_OFFER`) have it free, each home
+counted once and never given it twice, held in `landlord_plan_homes.free_month`. A try at joining that is
+closed, or left for three days with no card page open, gives its homes back, and a left one can no longer take a card. When every
+home is free there is no first charge: saving the card starts the plan, and the first £30 is taken a month
+later. Each later month is one charge for the
 homes on the plan as it begins, one row for each plan and month, so no home is charged twice; the
 provider also answers a repeated charge for the same row with the first. A declined card is tried
 again three and seven days after the first refusal, then goes to Ben, and no later month is raised
