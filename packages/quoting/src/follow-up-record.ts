@@ -13,7 +13,7 @@ import {
   type QuoteReach,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { upgradeCaseFile, urgencyReadingOf, type CaseFile } from '@handy-os/desk';
+import { upgradeCaseFile, urgencyReadingOf, type CaseFile, type UrgencyReading } from '@handy-os/desk';
 import { and, asc, eq, gt, gte, inArray } from 'drizzle-orm';
 
 const { bridgeCalls, caseFiles, conversations, events, turns } = schema;
@@ -202,18 +202,21 @@ export async function followUpOffersCall(
 
 /**
  * How urgent the customer's words make the job, for timing the first follow-up: the most urgent
- * reading on any case file of the job (urgent over standard over no rush), standard where none reads.
+ * reading on any of the job's case files (urgent over standard over no rush), standard where none reads.
  */
-export async function followUpUrgencyOf(
-  scope: BusinessScope,
-  jobId: string,
-): Promise<'urgent' | 'no_rush' | 'standard'> {
-  const readings = (
-    await scope.tx
-      .select({ record: caseFiles.record })
-      .from(caseFiles)
-      .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)))
-  ).map((row) => urgencyReadingOf(upgradeCaseFile(row.record as unknown as CaseFile)));
+export function urgencyOfCases(files: readonly CaseFile[]): UrgencyReading {
+  const readings = files.map(urgencyReadingOf);
   if (readings.includes('urgent')) return 'urgent';
   return readings.includes('standard') || !readings.length ? 'standard' : 'no_rush';
+}
+
+export async function followUpUrgencyOf(scope: BusinessScope, jobId: string): Promise<UrgencyReading> {
+  return urgencyOfCases(
+    (
+      await scope.tx
+        .select({ record: caseFiles.record })
+        .from(caseFiles)
+        .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)))
+    ).map((row) => upgradeCaseFile(row.record as unknown as CaseFile)),
+  );
 }

@@ -17,6 +17,12 @@ describe('what the desk may send as a follow-up', () => {
     expect(quoteFollowUpFault(words, words.includes('Sam') ? 'Sam' : 'Alex')).toBeNull();
   });
 
+  it('lets the call line offer a call and no other line', () => {
+    const offer = "Hi Alex, if it would help to talk it through, just reply and we'll ring you.";
+    expect(quoteFollowUpFault(offer, 'Alex', 'call')).toBeNull();
+    expect(quoteFollowUpFault(offer, 'Alex', 'opened')).toBe('a call offer');
+  });
+
   it.each([
     ['', 'empty'],
     ["Hi Alex, it's £120 all in. Just reply and we'll help.", 'a figure'],
@@ -24,6 +30,11 @@ describe('what the desk may send as a follow-up', () => {
     ['Hi Alex, we could come on Tuesday. Just reply here.', 'a day or time'],
     ['Hi Alex, we can fit you in tomorrow if you reply here.', 'a day or time'],
     ["Hi Alex, Dave can fix it. Just reply here and we'll help.", 'a name'],
+    ["Hi Alex, we'll help. Dave can sort it out for you.", 'a name'],
+    ['Hi Alex, we can give you a ring if you reply here.', 'a call offer'],
+    ['Hi Alex, our handyman priced it carefully. Just reply here.', 'who priced it'],
+    ["Hi Alex, we'll make sure your mum is warm again soon. Just reply here.", 'a protected detail'],
+    ["Hi Alex, if you are ill just reply here and we'll help.", 'a protected detail'],
     ["Hi Alex, I'll look after your quote. Just reply here.", 'not the we voice'],
     ['Hi Alex, any questions about the quote? Just reply here.', 'not the we voice'],
     ['Hi Alex, we noticed you opened your quote. Just reply here.', 'names the reading'],
@@ -59,10 +70,7 @@ describe('writing one', () => {
       specialist: () => ({ text: "Hi Alex, we'll help you sort the quote out. Just reply here." }),
     });
     const written = await writeQuoteFollowUp(client, input);
-    expect(written).toMatchObject({
-      text: "Hi Alex, we'll help you sort the quote out. Just reply here.",
-      fault: null,
-    });
+    expect(written).toBe("Hi Alex, we'll help you sort the quote out. Just reply here.");
     const sent = JSON.parse(client.calls[0]!.user);
     expect(sent.theirMessages).toEqual(input.theirWords);
     expect(sent.howSoonTheyNeedIt).toBe('urgent');
@@ -73,11 +81,11 @@ describe('writing one', () => {
     const client = new FakeModelClient({
       specialist: () => ({ text: 'Hi Alex, we can be with you by 4pm if you reply here.' }),
     });
-    expect(await writeQuoteFollowUp(client, input)).toMatchObject({ text: null, fault: 'a figure' });
+    expect(await writeQuoteFollowUp(client, input)).toBeNull();
   });
 
   it('returns no words when the model does not answer', async () => {
     const client = new FakeModelClient({ specialist: () => ({ error: 'provider down' }) });
-    expect(await writeQuoteFollowUp(client, input)).toMatchObject({ text: null });
+    expect(await writeQuoteFollowUp(client, input)).toBeNull();
   });
 });

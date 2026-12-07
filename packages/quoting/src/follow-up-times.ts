@@ -5,7 +5,7 @@
  * wall-clock arithmetic; the worker reads the facts and applies the skips
  * (apps/worker/src/quote-follow-up.ts).
  */
-import { SOCIABLE_HOURS } from '@handy-os/desk';
+import { SOCIABLE_HOURS, type UrgencyReading } from '@handy-os/desk';
 import { addDays, ukDay, ukInstant, ukParts } from '@handy-os/scheduling';
 
 const MINUTE_MS = 60_000;
@@ -40,7 +40,7 @@ export function nextSociable(at: Date): Date {
 }
 
 /** How soon the customer said they need the work (`urgencyReadingOf`), which times their first follow-up. */
-export type FollowUpUrgency = 'urgent' | 'no_rush' | 'standard';
+export type FollowUpUrgency = UrgencyReading;
 /** An urgent customer waits this long after the link, and (below) after their last step on the page. */
 export const URGENT_FIRST_FOLLOW_UP_AFTER_MS = HOUR_MS;
 export const URGENT_AFTER_PAGE_STEP_MS = 30 * MINUTE_MS;
@@ -48,14 +48,32 @@ export const URGENT_AFTER_PAGE_STEP_MS = 30 * MINUTE_MS;
 /**
  * The first follow-up. Urgent: the later of an hour after the link and half an hour after the last
  * step on the page. Standard: two hours and an hour. No rush: 9 AM the next day (the captain's plan
- * for follow-ups, 7 Dec 2026), moved on only for the sociable hours.
+ * for follow-ups, 7 Dec 2026), moved on only for the sociable hours. Where WhatsApp's window
+ * (`windowEndsAt`) would leave less than its margin by then, the captain's choice (7 Dec 2026): the
+ * latest sociable time still inside it, and never before the standard time.
  */
 export function firstFollowUpDue(
   anchorAt: Date,
   lastPageStepAt: Date | null,
   urgency: FollowUpUrgency = 'standard',
+  windowEndsAt: Date | null = null,
 ): Date {
-  if (urgency === 'no_rush') return nextSociable(ukInstant(addDays(ukDay(anchorAt), 1), '09:00'));
+  if (urgency === 'no_rush') {
+    const nextMorning = nextSociable(ukInstant(addDays(ukDay(anchorAt), 1), '09:00'));
+    const latest = windowEndsAt ? windowEndsAt.getTime() - FOLLOW_UP_WINDOW_MARGIN_MS : Infinity;
+    if (nextMorning.getTime() <= latest) return nextMorning;
+    // Pulled back into the sociable hours: before 8 AM, the evening before; after 8 PM, just before it.
+    const at = new Date(latest);
+    const { hour } = ukParts(at);
+    const inside =
+      hour < SOCIABLE_HOURS.startHour
+        ? ukInstant(addDays(ukDay(at), -1), '19:59')
+        : hour >= SOCIABLE_HOURS.endHour
+          ? ukInstant(ukDay(at), '19:59')
+          : at;
+    const standard = firstFollowUpDue(anchorAt, lastPageStepAt, 'standard');
+    return inside.getTime() > standard.getTime() ? inside : standard;
+  }
   const [afterLink, afterStep] =
     urgency === 'urgent'
       ? [URGENT_FIRST_FOLLOW_UP_AFTER_MS, URGENT_AFTER_PAGE_STEP_MS]

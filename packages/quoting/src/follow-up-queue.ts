@@ -67,7 +67,7 @@ export async function queueQuoteFollowUps(
   if (anchor.channel !== 'whatsapp' && anchor.channel !== 'sms' && anchor.channel !== 'email') return;
   const windowEndsAt =
     anchor.channel === 'whatsapp' ? await customerWhatsappWindowEnds(scope, anchor.partyId) : null;
-  const first = firstFollowUpDue(anchor.at, null, await followUpUrgencyOf(scope, input.jobId));
+  const first = firstFollowUpDue(anchor.at, null, await followUpUrgencyOf(scope, input.jobId), windowEndsAt);
   const times: [QuoteFollowUpStep, Date][] = [
     ['first', first],
     // With no time left for it, it still runs the next morning, and records nothing if that is so.

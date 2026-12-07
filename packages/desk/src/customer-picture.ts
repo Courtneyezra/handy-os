@@ -109,12 +109,14 @@ const SUPPORT: Record<string, RegExp> = {
   no_preference: /\b(?:no preference|either.*fine)\b/i,
 };
 
+export type UrgencyReading = 'urgent' | 'no_rush' | 'standard';
+
 /**
  * How soon the customer's own words say the job must be done, for timing a quote's follow-up: urgent
  * or danger read as urgent, a stated no rush as no_rush, anything else (or nothing read) standard.
  * Reads the picture without creating one, and takes only facts the desk would act on elsewhere.
  */
-export function urgencyReadingOf(file: CaseFile): 'urgent' | 'no_rush' | 'standard' {
+export function urgencyReadingOf(file: CaseFile): UrgencyReading {
   const urgency = (file.context?.picture?.facts ?? []).filter(
     (f) =>
       f.dimension === 'urgency' &&

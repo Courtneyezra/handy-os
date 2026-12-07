@@ -154,6 +154,7 @@ export {
   customerWroteAfter,
   followUpOffersCall,
   followUpUrgencyOf,
+  urgencyOfCases,
   houseRulesOf,
   quoteFollowUpsSent,
   quotePageStepsOf,

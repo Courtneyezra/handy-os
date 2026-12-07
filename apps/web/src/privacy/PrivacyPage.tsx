@@ -1,7 +1,7 @@
 /**
  * THE CUSTOMER PRIVACY NOTICE, as published at `/privacy`.
  *
- * Signed off by: the founder (Handy Services) · Date: 6 November 2026 · Live on the notice from: first production deploy
+ * Signed off by: the founder (Handy Services) · Date: 7 December 2026 (the quote-reminder paragraph; the rest 6 November 2026) · Live on the notice from: first production deploy
  *
  * The wording is this file's. It was made from the two signed drafts
  * (docs/compliance/privacy-notice-customer-context-draft.md, whose paragraph on tailored presentation
@@ -21,7 +21,7 @@ import type { PrivacyClient } from './api';
 /** The notice's sign-off, as recorded in the two drafts it was made from. */
 export const PRIVACY_NOTICE_SIGN_OFF = {
   by: 'the founder (Handy Services)',
-  date: '6 November 2026',
+  date: '7 December 2026',
   liveFrom: 'first production deploy',
 } as const;
 

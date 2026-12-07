@@ -57,6 +57,23 @@ describe('the first follow-up by urgency', () => {
     expect(firstFollowUpDue(at(FRI, '10:00'), null, 'no_rush')).toEqual(at(SAT, '09:00'));
   });
 
+  // The captain, 7 Dec 2026: where 9 AM next day falls outside WhatsApp's window, the latest sociable time inside it.
+  it('goes at the latest time inside WhatsApp’s window when 9 AM next day would miss it', () => {
+    // Window shuts 9:10 AM Tuesday; 30 minutes' margin makes 8:40 AM the last moment.
+    expect(firstFollowUpDue(at(MON, '10:00'), null, 'no_rush', at(TUE, '09:10'))).toEqual(at(TUE, '08:40'));
+    // Window shuts 7 AM Tuesday: the last sociable moment is the evening before, not the night.
+    expect(firstFollowUpDue(at(MON, '10:00'), null, 'no_rush', at(TUE, '07:00'))).toEqual(at(MON, '19:59'));
+    // Window shuts 9:20 PM Monday: the latest moment is 8:50 PM, brought back inside the day.
+    expect(firstFollowUpDue(at(MON, '10:00'), null, 'no_rush', at(MON, '21:20'))).toEqual(at(MON, '19:59'));
+  });
+
+  it('never goes before the standard time, and keeps 9 AM where the window allows it', () => {
+    // Window shuts 10:30 AM Monday, so the evening-before time would be earlier than two hours on.
+    expect(firstFollowUpDue(at(MON, '10:00'), null, 'no_rush', at(MON, '10:30'))).toEqual(at(MON, '12:00'));
+    expect(firstFollowUpDue(at(MON, '10:00'), null, 'no_rush', at(TUE, '09:30'))).toEqual(at(TUE, '09:00'));
+    expect(firstFollowUpDue(at(MON, '10:00'), null, 'urgent', at(TUE, '07:00'))).toEqual(at(MON, '11:00'));
+  });
+
   it('is the standard time for a standard reading', () => {
     expect(firstFollowUpDue(at(MON, '10:00'), null, 'standard')).toEqual(at(MON, '12:00'));
   });

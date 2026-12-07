@@ -8,11 +8,13 @@
  * Words that fail a check are dropped and the approved fixed words go instead.
  */
 import { z } from 'zod';
-import { BUBBLE_MAX_CHARS, type ModelCallRecord } from '@handy-os/desk';
+import { BUBBLE_MAX_CHARS, type UrgencyReading } from '@handy-os/desk';
+import type { QuoteFollowUpLine } from '@handy-os/contracts';
+import { protectedDetailIn } from '@handy-os/domain';
 import { SPECIALIST_MODEL, type ModelClient } from './models/clients';
 
-export const QUOTE_FOLLOW_UP_WRITER_LINES = ['unopened', 'opened', 'book', 'call', 'second'] as const;
-export type QuoteFollowUpWriterLine = (typeof QUOTE_FOLLOW_UP_WRITER_LINES)[number];
+/** The lines a customer can be written, which is every one but the day-3 template. */
+export type QuoteFollowUpWriterLine = Exclude<QuoteFollowUpLine, 'day_three'>;
 
 const writtenSchema = z.strictObject({ text: z.string() });
 
@@ -33,12 +35,64 @@ text is the message, one or two short sentences in plain British English, from "
 Fit it to the customer: match how long, how formal and how plain their own messages are, and where they said when they need the work done or what worries them, answer that worry in a few words. Never quote them back.
 Never state or guess a price, a figure, a date, a day, a time or how long anything takes, never name a handyman or anyone else, never promise anything, never say who priced the quote, never include a link (it is added under your words), never mention a photo, a video or a call unless the point says so. Never say we noticed, saw, can see or know anything about them or what they did on the page, and never describe them, their situation or why you wrote that way. No dashes as punctuation, no exclamation marks, no emoji, no question marks other than one.`;
 
+/** The words a follow-up may open a sentence with, or capitalise, besides the customer's own name. */
+const ALLOWED_CAPITALS: ReadonlySet<string> = new Set([
+  'Handy',
+  'Services',
+  'WhatsApp',
+  'Hi',
+  'Hello',
+  'Just',
+  'We',
+  'Your',
+  'Our',
+  'If',
+  'Any',
+  'Anything',
+  'Feel',
+  'Please',
+  'Thanks',
+  'Thank',
+  'Reply',
+  'It',
+  'That',
+  'This',
+  'There',
+  'You',
+  'Let',
+  'Happy',
+  'Still',
+  'So',
+  'And',
+  'But',
+  'Whenever',
+  'Whatever',
+  'Do',
+  'Are',
+  'Is',
+  'Can',
+  'Could',
+  'Would',
+  'Have',
+  'Has',
+  'What',
+  'How',
+  'Got',
+  'Morning',
+  'Questions',
+  'Need',
+]);
+
 /** What a reading would be called if the words gave it away; none of these may appear. */
 const GIVES_AWAY_THE_READING =
   /\b(?:segment|profile|profiling|persona|urgent customer|price[- ]sensitive|budget[- ]conscious|landlord|we (?:noticed|saw|can see|see|know|could see|spotted)|you (?:seem|look|appear|opened|viewed|clicked|visited|got as far|were looking)|our (?:records|system|data)|algorithm|\bAI\b|assistant|bot)\b/i;
 
 /** Why the words may not go, or null when they pass every check. */
-export function quoteFollowUpFault(text: string, firstName: string | null = null): string | null {
+export function quoteFollowUpFault(
+  text: string,
+  firstName: string | null = null,
+  line: QuoteFollowUpWriterLine = 'opened',
+): string | null {
   const words = text.trim();
   if (!words) return 'empty';
   if (/[\n\r]/.test(words)) return 'more than one bubble';
@@ -57,12 +111,23 @@ export function quoteFollowUpFault(text: string, firstName: string | null = null
   if (/\b(?:I|I'm|I'll|I've|my|me)\b/.test(words)) return 'not the we voice';
   if (!/\bwe\b|\bwe'|\bus\b|\bour\b|\byour quote\b/i.test(words)) return 'not the we voice';
   if (GIVES_AWAY_THE_READING.test(words)) return 'names the reading';
-  // A name given to a customer is a name of theirs; anyone else's, a handyman's included, never goes.
+  // Only the customer's own first name and these words may be capitalised: any other capital,
+  // a sentence's first word included, could be a handyman's name.
   const capitals = words
-    .replace(/(^|[.?]\s+)\p{Lu}/gu, '$1_')
-    .match(/\b\p{Lu}[\p{L}'-]+/gu)
-    ?.filter((word) => !['Handy', 'Services', 'WhatsApp', 'Hi', firstName].includes(word));
+    .match(/\b\p{Lu}[\p{L}'’-]*/gu)
+    ?.filter((word) => !ALLOWED_CAPITALS.has(word.split(/['’]/)[0]!) && word !== firstName);
   if (capitals?.length) return 'a name';
+  // The one offer of a call is the call line's, made only from the call threshold (followUpOffersCall).
+  if (line !== 'call' && /\b(?:call|calls|ring|phone|speak|talk)\b/i.test(words)) return 'a call offer';
+  // Who priced a quote is never said (the founder's rule, 30 Nov 2026).
+  if (/\bpric(?:e|ed|ing|es)\b|\bquoted\b|\bestimat/i.test(words)) return 'who priced it';
+  if (
+    protectedDetailIn(words) ||
+    /\b(?:mum|mother|dad|father|wife|husband|son|daughter|kids?|children|baby|elderly|pensioner|grandm\w+|grandf\w+|nan|grandad)\b/i.test(
+      words,
+    )
+  )
+    return 'a protected detail';
   return null;
 }
 
@@ -70,7 +135,7 @@ export interface QuoteFollowUpWriterInput {
   line: QuoteFollowUpWriterLine;
   firstName: string | null;
   /** How urgent they read; only the way the words fit them, never said. */
-  urgency: 'urgent' | 'no_rush' | 'standard';
+  urgency: UrgencyReading;
   /** The customer's own latest messages, oldest first. */
   theirWords: readonly string[];
 }
@@ -82,7 +147,7 @@ export interface QuoteFollowUpWriterInput {
 export async function writeQuoteFollowUp(
   client: ModelClient,
   input: QuoteFollowUpWriterInput,
-): Promise<{ text: string | null; fault: string | null; calls: ModelCallRecord[] }> {
+): Promise<string | null> {
   let result;
   try {
     result = await client.structured({
@@ -100,9 +165,8 @@ export async function writeQuoteFollowUp(
       maxTokens: 300,
     });
   } catch {
-    return { text: null, fault: 'the model did not answer', calls: [] };
+    return null;
   }
   const text = result.output?.text.trim() ?? '';
-  const fault = result.output ? quoteFollowUpFault(text, input.firstName) : 'no answer';
-  return { text: fault ? null : text, fault, calls: [result.record] };
+  return result.output && !quoteFollowUpFault(text, input.firstName, input.line) ? text : null;
 }

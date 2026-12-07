@@ -323,6 +323,8 @@ async function quotedCustomer(
     time?: string;
     name?: string | null;
     approve?: typeof approvedQuote;
+    /** Messages they send after the first, before the quote. */
+    also?: string[];
     compose?: Parameters<typeof deliver>[1];
   } = {},
 ) {
@@ -331,6 +333,7 @@ async function quotedCustomer(
   clock = quotedAt.getTime() - 5 * MINUTE;
   const phone = mobile();
   const arrived = await writesIn(phone, 'Can you fix a dripping tap?', options.name);
+  for (const more of options.also ?? []) await writesIn(phone, more, options.name);
   clock = quotedAt.getTime();
   const quote = await (options.approve ?? approvedQuote)(arrived.partyId);
   const sent = await deliver(quote, options.compose);
@@ -655,6 +658,11 @@ describe('a quote sent by email', () => {
 describe('a quote sent by text', () => {
   // A review of the follow-ups found a customer who texted us reached booking, then heard nothing for days.
   it('is followed up by text twice, in the approved words without the pointing hand, with no day-3 reminder', async () => {
+    // A writer is configured: by text the gate lets only the approved words go, so it is never asked.
+    const asked = new FakeModelClient({
+      specialist: () => ({ text: "Hi there, we'd love to help. Just reply here and we'll sort it." }),
+    });
+    writer = asked;
     const day = freshDay();
     clock = at(day, '09:55').getTime();
     const phone = mobile();
@@ -690,6 +698,7 @@ describe('a quote sent by text', () => {
       `Hi there, just checking your quote came through OK. It's all on the link, and you can book it there.\n\nSee your quote: ${link}`,
       `Hi there, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}`,
     ]);
+    expect(asked.calls).toEqual([]);
   });
 });
 
@@ -1572,6 +1581,20 @@ describe('a follow-up the desk writes', () => {
 });
 
 describe('the first follow-up by how urgent they read', () => {
+  // The captain, 7 Dec 2026: an early writer's window shuts before 9 AM next day, so it goes the evening before.
+  it('goes at 7:59 PM the same day for a no-rush customer whose window would shut before 9 AM', async () => {
+    const customer = await quotedCustomer({
+      time: '08:30',
+      approve: readAs('none', 'Whenever suits you is fine with us'),
+    });
+    await runUntil(at(customer.day, '19:58'));
+    expect(await followedUp(customer)).toEqual([]);
+    await runUntil(at(customer.day, '19:59'));
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
+      ['first', at(customer.day, '19:59')],
+    ]);
+  });
+
   it('goes an hour after the link for a customer who needs it soon', async () => {
     const customer = await quotedCustomer({
       approve: readAs('urgent', 'Our boiler is off and we need someone asap'),

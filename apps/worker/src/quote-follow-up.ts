@@ -28,7 +28,13 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { quoteFollowUpWords, upgradeCaseFile, withQuoteLink, type CaseFile } from '@handy-os/desk';
+import {
+  quoteFollowUpWords,
+  upgradeCaseFile,
+  withQuoteLink,
+  type CaseFile,
+  type UrgencyReading,
+} from '@handy-os/desk';
 import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
 import {
   customerWroteAfter,
@@ -37,7 +43,7 @@ import {
   loadQuoteVersion,
   firstFollowUpDue,
   followUpOffersCall,
-  followUpUrgencyOf,
+  urgencyOfCases,
   FOLLOW_UP_DEFERRAL_MS,
   FOLLOW_UP_LATE_LIMIT_MS,
   FOLLOW_UP_WINDOW_MARGIN_MS,
@@ -75,9 +81,9 @@ interface Due {
   message: Pick<OutboundMessage, 'body' | 'subject' | 'template'> & { preparedThrough: PreparedThrough };
   /** Set where the desk writes the words: what it is given, and the link that goes under them. */
   write?: {
-    line: 'unopened' | 'opened' | 'book' | 'call' | 'second';
+    line: Exclude<QuoteFollowUpLine, 'day_three'>;
     firstName: string | null;
-    urgency: 'urgent' | 'no_rush' | 'standard';
+    urgency: UrgencyReading;
     theirWords: string[];
     link: string;
     byText: boolean;
@@ -123,13 +129,15 @@ export async function sendQuoteFollowUp(
     return followUpDue(scope, work.payload, now, deps.publicSiteOrigin);
   });
   if (!due) return;
+  // A text goes only in the approved words: the gate refuses any other from this sender.
   // The model is asked outside the transaction. Words that fail a check never go: the approved
   // fixed words, already in the message, go instead.
-  let variant: 'approved' | 'desk_written' | undefined = due.write ? 'approved' : undefined;
-  if (due.write && deps.writer) {
+  let variant: 'approved' | 'desk_written' | undefined =
+    due.write || work.payload.step === 'day_three' ? 'approved' : undefined;
+  if (due.write && deps.writer && due.channel !== 'sms') {
     const written = await writeQuoteFollowUp(deps.writer, due.write);
-    if (written.text) {
-      due.message.body = withQuoteLink(written.text, due.write.link, due.write.byText);
+    if (written) {
+      due.message.body = withQuoteLink(written, due.write.link, due.write.byText);
       variant = 'desk_written';
     }
   }
@@ -316,7 +324,9 @@ async function followUpDue(
   // A held message is a person's to answer: nothing goes over the top of it.
   if (cases.some((file) => file.held.some((item) => !file.releases.some((r) => r.itemId === item.id))))
     return null;
-  if (putsOff(await latestFromCustomer(scope, anchor.conversationId), cases[0]?.job.type)) return null;
+  // Newest first, as the thread reads; the writer is given them the other way round.
+  const theirWords = await latestFromCustomer(scope, anchor.conversationId);
+  if (putsOff(theirWords, cases[0]?.job.type)) return null;
 
   const windowEndsAt = channel === 'whatsapp' ? await customerWhatsappWindowEnds(scope, partyId) : null;
   const again = async (runAt: Date, deferred: boolean, movedTo = payload.movedTo) => {
@@ -340,11 +350,11 @@ async function followUpDue(
     return null;
   };
 
-  const urgency = await followUpUrgencyOf(scope, jobId);
+  const urgency = urgencyOfCases(cases);
   let at: Date | null;
-  if (step === 'first') at = firstFollowUpDue(anchor.at, page.lastAt, urgency);
+  if (step === 'first') at = firstFollowUpDue(anchor.at, page.lastAt, urgency, windowEndsAt);
   else if (step === 'second') {
-    const first = firstFollowUpDue(anchor.at, page.lastAt, urgency);
+    const first = firstFollowUpDue(anchor.at, page.lastAt, urgency, windowEndsAt);
     // When the first went, or when it is still to go; one that never went holds nothing back.
     at = secondFollowUpDue(
       anchor.at,
@@ -444,10 +454,10 @@ async function followUpDue(
       preparedThrough,
     },
     write: {
-      line: line as 'unopened' | 'opened' | 'book' | 'call' | 'second',
+      line: line as Exclude<QuoteFollowUpLine, 'day_three'>,
       firstName,
       urgency,
-      theirWords: await latestFromCustomer(scope, anchor.conversationId),
+      theirWords: [...theirWords].reverse(),
       link: address,
       byText,
     },
