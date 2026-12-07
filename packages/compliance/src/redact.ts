@@ -31,6 +31,8 @@ const {
   feedPosts,
   inboundReceipts,
   tenancies,
+  homeItems,
+  homePlaces,
   landlordNotes,
   homeIssues,
   homeVisitChecks,
@@ -69,6 +71,8 @@ async function record(
     | 'inbound_receipt.redacted'
     | 'tenancy.redacted'
     | 'landlord_note.redacted'
+    | 'home_place.redacted'
+    | 'home_item.redacted'
     | 'home_visit_check.redacted'
     | 'home_issue.redacted'
   >,
@@ -204,6 +208,42 @@ export async function redactLandlordNote(
     .returning({ id: landlordNotes.id });
   if (!row) return false;
   await record(scope, 'landlord_note.redacted', row.id, how);
+  return true;
+}
+
+/** Where a thing is in an erased person's home goes: the words, not that it was once on file. */
+export async function redactHomePlace(
+  scope: BusinessScope,
+  placeId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(homePlaces)
+    .set({ location: ERASED_WORDS, note: '', redactedAt: how.now })
+    .where(
+      and(
+        eq(homePlaces.businessId, scope.businessId),
+        eq(homePlaces.id, placeId),
+        isNull(homePlaces.redactedAt),
+      ),
+    )
+    .returning({ id: homePlaces.id });
+  if (!row) return false;
+  await record(scope, 'home_place.redacted', row.id, how);
+  return true;
+}
+
+/** What was typed about an item in an erased person's home goes. Its photo is a `home_item_photo` document of theirs, erased with their other files. */
+export async function redactHomeItem(scope: BusinessScope, itemId: string, how: Redaction): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(homeItems)
+    .set({ item: ERASED_WORDS, make: '', model: '', year: null, redactedAt: how.now })
+    .where(
+      and(eq(homeItems.businessId, scope.businessId), eq(homeItems.id, itemId), isNull(homeItems.redactedAt)),
+    )
+    .returning({ id: homeItems.id });
+  if (!row) return false;
+  await record(scope, 'home_item.redacted', row.id, how);
   return true;
 }
 

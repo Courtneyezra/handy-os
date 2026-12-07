@@ -29,6 +29,7 @@ const view: LandlordView = {
       movedOut: [],
       visits: { open: null, done: [] },
       papers: [],
+      file: { access: { getting_in: null, parking: null }, places: [], inventory: [] },
     },
   ],
   signIn: { state: 'none', expiresAt: null },
@@ -104,5 +105,51 @@ describe('the landlords', () => {
     expect(posted()).toEqual([]);
     await userEvent.click(within(tenants).getByRole('button', { name: 'Yes, Sam Example has moved out' }));
     await waitFor(() => expect(posted()).toEqual([`/v1/desk/tenancies/${TENANCY}/move-out`]));
+  });
+
+  // Piece 4 of the approved landlord offer plan: the home's access notes show in its file, which Ben edits.
+  it('shows Ben the home’s access notes in its file and saves a place through his route', async () => {
+    const withFile: LandlordView = {
+      ...view,
+      homes: [
+        {
+          ...view.homes[0]!,
+          file: {
+            access: { getting_in: 'Key safe by the gate', parking: null },
+            places: [
+              {
+                kind: 'stopcock',
+                where: 'Under the stairs',
+                note: 'Turn clockwise',
+                updatedAt: view.joinedAt,
+              },
+            ],
+            inventory: [],
+          },
+        },
+      ],
+    };
+    const { calls } = renderApp({
+      at: `/desk/landlords/${LANDLORD}`,
+      answers: {
+        ...base,
+        ...answer('deskLandlord', withFile, { landlordId: LANDLORD }),
+        ...answer('deskHomeSetPlace', { ok: true }, { landlordId: LANDLORD, propertyId: HOME }),
+      },
+    });
+    await userEvent.click(await screen.findByText('Home file'));
+    expect(await screen.findByText('Getting in: Key safe by the gate')).toBeInTheDocument();
+    const where = screen.getByDisplayValue('Under the stairs');
+    await userEvent.clear(where);
+    await userEvent.type(where, 'Behind the boiler');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Stopcock (water shut-off)' }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === 'POST')).toEqual([
+        expect.objectContaining({
+          path: `/v1/desk/landlords/${LANDLORD}/homes/${HOME}/places`,
+          body: { kind: 'stopcock', where: 'Behind the boiler', note: 'Turn clockwise' },
+        }),
+      ]),
+    );
   });
 });

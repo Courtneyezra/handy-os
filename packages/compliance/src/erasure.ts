@@ -85,6 +85,8 @@ import {
   redactJob,
   redactJobCompletion,
   redactObjectiveTitle,
+  redactHomeItem,
+  redactHomePlace,
   redactProperty,
   redactQuoteWords,
   redactTurn,
@@ -118,6 +120,8 @@ const {
   roleAssignments,
   turns,
   landlords,
+  homeItems,
+  homePlaces,
   landlordNotes,
   tenancies,
   homeVisits,
@@ -714,6 +718,22 @@ async function completeRequest(
         )
     : [];
   await count('landlord_notes', ids(notes), (id) => redactLandlordNote(scope, id, how));
+
+  // What an erased landlord typed about their homes goes: where things are, and what is in them.
+  const filedPlaces = theirLandlords.length
+    ? await tx
+        .select({ id: homePlaces.id })
+        .from(homePlaces)
+        .where(and(eq(homePlaces.businessId, businessId), inArray(homePlaces.landlordId, theirLandlords)))
+    : [];
+  await count('home_places', ids(filedPlaces), (id) => redactHomePlace(scope, id, how));
+  const filedItems = theirLandlords.length
+    ? await tx
+        .select({ id: homeItems.id })
+        .from(homeItems)
+        .where(and(eq(homeItems.businessId, businessId), inArray(homeItems.landlordId, theirLandlords)))
+    : [];
+  await count('home_items', ids(filedItems), (id) => redactHomeItem(scope, id, how));
 
   // An erased landlord's visits leave the diary and their reports stop opening. What was written on
   // a visit goes with the landlord, or with whoever rented the home when it was made.

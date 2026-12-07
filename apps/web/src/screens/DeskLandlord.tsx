@@ -17,6 +17,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
+import { HomeFileEditor } from '../landlord/HomeFileEditor';
+import { HomeAccess, HomeFileRead, homeFileEmpty } from '../landlord/HomeFileRead';
 import { AddHomeForm, PasteHomesForm, PersonFields, refusalWords } from '../landlord/HomeForms';
 import { PAPER_WORDS } from '../landlord/mine/words';
 import { uploadHomePaper } from '../lib/files';
@@ -282,6 +284,29 @@ function Home({ view, home, canManage }: { view: LandlordView; home: LandlordHom
       {canManage && <AddTenant landlordId={view.landlordId} home={home} />}
       <DeskHomeVisits visits={home.visits} address={home.address} canManage={canManage} />
       <Papers landlordId={view.landlordId} home={home} canManage={canManage} />
+      <details>
+        <summary>Home file</summary>
+        {canManage ? (
+          <>
+            <HomeAccess file={home.file} />
+            <HomeFileEditor
+              file={home.file}
+              params={{ landlordId: view.landlordId, propertyId: home.propertyId }}
+              routes={{
+                place: 'deskHomeSetPlace',
+                add: 'deskHomeAddItem',
+                remove: 'deskHomeRemoveItem',
+                photo: 'deskHomePrepareItemPhoto',
+              }}
+              changes={CHANGES}
+            />
+          </>
+        ) : homeFileEmpty(home.file, true) ? (
+          <p className="hs-tiny">Nothing on file yet.</p>
+        ) : (
+          <HomeFileRead file={home.file} withAccess />
+        )}
+      </details>
     </li>
   );
 }

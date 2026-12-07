@@ -687,6 +687,23 @@ below names the test or journey that proves it.
   message, so a day they name ("Tuesday next week") can be recorded. Proved by
   [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts).
 
+- **What a tenant is told from their home's file.** A tenant the desk has matched to a live tenancy
+  on their own number (`noteTenantHome`, `@handy-os/desk`) is shown the words of that home's file in
+  the case lines (`homeFileFacts`): where the stopcock, meters, fuse box, boiler, hot water heater
+  and alarms are, with each note, and the inventory (the first 30 items, and how many there are in
+  all, so that a longer list is never taken for the whole). It is the home's own file and no other, so a
+  tenant who has moved out, or whose number is not proven, is shown none. Where a thing is not on file
+  the agent says so and never guesses. There is no tool for it: a lead tool for it would be a tenth in
+  the scoping request, which is at the provider's grammar limit. In a leak the desk does not treat
+  as an emergency, with a stopcock on file, the agent names it. An emergency's fixed safety line goes
+  with no model call and still says "usually under the kitchen sink", because it must go unchanged;
+  for a water emergency to a tenant whose own home file holds a stopcock, one more sentence follows it
+  (`stopcockSentence`, `@handy-os/desk`) quoting the file's words, on the desk's emergency turn, its safety return, its escalation, the lead's emergency stop and the router's own
+  reply, and is left out on a web form turn, when the tenant has two homes or when the words carry a figure, an
+  address or a link. A safety call is put on Ben's card with no automatic message. Proved by the desk, worker and
+  lead-loop tests beside
+  [`tenant-intake.test.ts`](../../apps/worker/src/tenant-intake.test.ts).
+
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
   quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and
@@ -1363,7 +1380,7 @@ attachment-review behavior. Tests use scripted descriptions and reasoning, not l
 
 The quote intake checks each named task and each returned line's title and detail with
 `regulatedMatch`; matched work stays outside the draft. The
-[lexicon](../desk/src/lexicon.ts) excludes denied mentions and unqualified positive appliance status.
+[lexicon](../desk/src/lexicon.ts) excludes denied mentions, unqualified positive appliance status, and a message that only asks where the gas meter, gas shut-off or boiler is (the home file answers it; any other sentence beside it keeps the gas line).
 Qualifications are checked only to the next sentence boundary (`. ! ? ;` or newline):
 “The boiler is fine. The radiator valve is leaking” stays plumbing, while “The boiler works but
 keeps losing pressure” remains regulated work. Proved by the desk's

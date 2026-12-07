@@ -2,9 +2,10 @@
  * Landlords, their homes and their tenants: Ben's Landlords page (`desk…Landlord…` in `API_ROUTES`),
  * and the landlord's own form, which a link opens with no sign-in (`LANDLORD_FORM_API_PATH`).
  *
- * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-home-visits and zod.
+ * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-handymen, ./api-home-file, ./api-home-visits and zod.
  */
 import { z } from 'zod';
+import { HomeFileView } from './api-home-file';
 import { DeskHomeVisits, OpenVisit } from './api-home-visits';
 import { HANDYMAN_LOGIN_STATES } from './api-handymen';
 import { HOME_PAPER_KINDS, JOB_STAGES, LANDLORD_KINDS } from './vocabulary';
@@ -147,6 +148,7 @@ export const LandlordHome = z.object({
   visits: DeskHomeVisits,
   /** Every paper kept for the home, newest first. */
   papers: z.array(z.object({ paperId: id, kind: z.enum(HOME_PAPER_KINDS), dueOn: z.iso.date() })),
+  file: HomeFileView,
 });
 export type LandlordHome = z.infer<typeof LandlordHome>;
 

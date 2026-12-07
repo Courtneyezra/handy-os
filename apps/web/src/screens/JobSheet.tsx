@@ -7,12 +7,13 @@
  * who has only been offered the job, whose job is not booked yet, or whose job is finished, is sent
  * no address, so there is none here to show.
  */
-import type { JobSheet as Sheet, OfferTrail, RefundReason } from '@handy-os/contracts';
+import { type JobSheet as Sheet, type OfferTrail, type RefundReason } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, Card, Chip, Photos } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { HomeFileRead, homeFileEmpty } from '../landlord/HomeFileRead';
 import { useNow } from '../lib/clock';
 import {
   minutesLabel,
@@ -197,6 +198,16 @@ function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
           </p>
         )}
       </div>
+    </Card>
+  );
+}
+
+/** Where things are in the home and what is in it, for whoever is standing in it. The Address card already says how to get in. */
+function HomeFile({ file }: { file: NonNullable<Sheet['homeFile']> }) {
+  if (homeFileEmpty(file, false)) return null;
+  return (
+    <Card>
+      <HomeFileRead file={file} withAccess={false} />
     </Card>
   );
 }
@@ -401,6 +412,7 @@ export function JobSheet({
       {visit && (
         <Section title="The visit">
           <Address visit={visit} />
+          {sheet.data.homeFile && <HomeFile file={sheet.data.homeFile} />}
           {viewer === 'assigned' && (
             <div className="hs-row hs-visit-actions">
               {directionsHref(visit) && (

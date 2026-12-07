@@ -22,6 +22,7 @@ export * from './api-desk-home';
 export * from './api-desk-team';
 export * from './api-feed';
 export * from './api-landlords';
+export * from './api-home-file';
 export * from './api-landlord-page';
 export * from './landlord-plan';
 export * from './api-picks';

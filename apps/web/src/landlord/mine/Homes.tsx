@@ -8,6 +8,8 @@ import { phoneWords } from '../../screens/DeskHandymen';
 import { dateWords } from '../../visits/words';
 import { Empty } from '../../ui/states';
 import { AddHomeForm, refusalWords } from '../HomeForms';
+import { HomeFileEditor } from '../HomeFileEditor';
+import { HomeAccess } from '../HomeFileRead';
 import { Address } from './Address';
 import { HomeIssues } from './Issues';
 import { TodoRepair, TodoVisit, needsYou } from './Home';
@@ -141,6 +143,26 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
           ) : (
             <p className="hs-mine-sub">No papers kept yet.</p>
           )}
+        </section>
+        <section aria-label="Home file" className="hs-stack">
+          <h2 className="hs-mine-heading">Home file</h2>
+          <p className="hs-mine-sub">
+            Where things are, so a handyman, a tenant or Handy can find them quickly.
+          </p>
+          <Card className="hs-mine-card">
+            <HomeAccess file={home.file} />
+            <HomeFileEditor
+              file={home.file}
+              params={{ propertyId }}
+              routes={{
+                place: 'myHomeSetPlace',
+                add: 'myHomeAddItem',
+                remove: 'myHomeRemoveItem',
+                photo: 'myHomePrepareItemPhoto',
+              }}
+              changes={['myLandlord']}
+            />
+          </Card>
         </section>
         <section aria-label="Costs and plan" className="hs-stack">
           <h2 className="hs-mine-heading">Costs and plan</h2>
