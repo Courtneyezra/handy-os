@@ -24,7 +24,7 @@ const WHAT_EACH_SAYS: Record<QuoteFollowUpWriterLine, string> = {
   opened:
     'they opened their quote and did not book: ask whether they have any questions, and say they can reply here for help',
   book: 'they started to book and stopped: say that if anything got in the way of booking they can reply here for help',
-  call: 'they opened their quote and did not book, and it is a bigger job: offer to talk it through, and say that if they reply here we will give them a ring',
+  call: 'they opened their quote and did not book: offer to talk it through, and say that if they reply here we will give them a ring',
   second:
     'this is the second reminder, sent the next day: say the quote is still there whenever they are ready and they can reply if they need us',
 };
