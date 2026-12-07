@@ -318,13 +318,24 @@ describe('a link under a moved split', () => {
     expect(await shown(opened_)).toBe('live');
     expect(await shown(fresh)).toBe('express');
 
-    // Adverse case: a test switched off shows every link its standard page, opened or not.
+    // Adverse case: a test switched off shows every link its standard page, opened or not, even while
+    // another test still has a split, which is when the recorded variation is read.
     await withBusiness(t.db, seeded.first, async (scope) => {
       const stored = await loadQuotePageConfig(scope);
+      const config = await loadQuoteAgentConfig(scope);
+      await writeSetting(scope, {
+        key: 'quoting.quote_agent',
+        value: {
+          ...config,
+          weights: { ...config.weights, giftCard: { unknown: { shown: 60, hidden: 40 } } },
+        },
+        by: agentActor('quote_measuring'),
+        reason: 'seed: another test has a split',
+      });
       await setQuotingSetting(
         scope,
         'quoting.quote_page',
-        { ...stored, experiments: { ...stored.experiments, page: false } },
+        { ...stored, experiments: { ...stored.experiments, page: false, giftCard: true } },
         founder,
         'test: switch the test off',
       );
