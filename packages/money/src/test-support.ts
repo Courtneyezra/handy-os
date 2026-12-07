@@ -203,6 +203,8 @@ export async function joinedPlan(
     propertyIds: readonly string[];
     at: Date;
     provider?: FakePaymentProvider;
+    /** The founding offer's size in homes; none unless a test asks for it. */
+    foundingHomes?: number;
   },
 ): Promise<{ planId: string; provider: FakePaymentProvider }> {
   const provider = input.provider ?? createFakePaymentProvider({ now: () => input.at });
@@ -214,6 +216,7 @@ export async function joinedPlan(
       by: TEST,
       now: input.at,
       agreement: { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-01-01' },
+      ...(input.foundingHomes === undefined ? {} : { foundingHomes: input.foundingHomes }),
     }),
   );
   const money = { db, context, provider };

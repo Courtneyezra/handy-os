@@ -21,6 +21,12 @@ export const LANDLORD_PLAN = {
   reminderEveryMonths: 6,
 } as const;
 
+/**
+ * The founding offer: the first `homes` homes to join the plan have their first month free, each home
+ * counted once. It is a count, not a clock: nothing about it ends on a date.
+ */
+export const FOUNDING_OFFER = { homes: 50 } as const;
+
 /** The most either limit can be set to. */
 export const LANDLORD_LIMIT_MAX_PENCE = 100_000;
 
@@ -38,13 +44,20 @@ export const LANDLORD_AGREEMENT: {
     readonly points?: readonly string[];
   }[];
 } = {
-  version: 1,
-  approvedOn: '2026-12-06',
+  version: 2,
+  // Version 2 adds the founding offer's words: joining stays closed until the captain approves them.
+  approvedOn: null,
   sections: [
     {
       title: 'The price',
       paragraphs: [
-        '£30 a month for each home on your plan, VAT included. Today you pay the first month, then the same date each month, by the card you save.',
+        '£30 a month for each home on your plan, VAT included, by the card you save. You pay the first month today, then the same date each month.',
+      ],
+    },
+    {
+      title: 'Your first month free',
+      paragraphs: [
+        'The first 50 homes to join the plan have their first month free: nothing is taken for them today, and their first £30 is taken a month after you join. A free home’s first visit is booked once its first month is paid. If only some of your homes are among the first 50, you pay today for the others. When 50 homes have joined, the offer is over; nothing else about it changes with the date.',
       ],
     },
     {
@@ -137,7 +150,7 @@ export type LandlordPlanNotice = (typeof LANDLORD_PLAN_NOTICES)[number];
  */
 export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> = {
   joined:
-    'Hi {{1}}, you are on the Handy Services landlord plan. Your first payment has arrived. You can cancel within 14 days for a full refund, and see or change your plan here: {{2}}',
+    'Hi {{1}}, you are on the Handy Services landlord plan. Your card is saved. You can cancel within 14 days for a full refund, and see or change your plan here: {{2}}',
   payment_failed:
     'Hi {{1}}, the monthly payment for your landlord plan did not go through. We will try again. You can change your card here: {{2}} Until it is paid we will ask you before booking any repair.',
   payment_gave_up:
@@ -185,6 +198,8 @@ export const MyPlan = z.object({
   /** Whether a landlord without a plan may join. */
   open: z.boolean(),
   monthlyFeePence: pence,
+  /** Founding homes still to be given their first month free: a joining landlord's homes that have not had it are free up to this. */
+  foundingHomesLeft: z.number().int().nonnegative(),
   agreementVersion: z.number().int(),
   status: z.enum(['none', ...LANDLORD_PLAN_STATUSES]),
   joinedOn: day.nullable(),
@@ -207,7 +222,15 @@ export const MyPlan = z.object({
     .nullable(),
   spendingLimitPence: pence,
   emergencyLimitPence: pence,
-  homes: z.array(z.object({ propertyId: id, address: z.string(), onPlan: z.boolean() })),
+  homes: z.array(
+    z.object({
+      propertyId: id,
+      address: z.string(),
+      onPlan: z.boolean(),
+      /** The home has had its free month, or holds one: joining does not give it another. */
+      freeMonthUsed: z.boolean(),
+    }),
+  ),
   /** What leaving today would do. Null without an active plan that is not already leaving. */
   leaving: z.object({ endsOn: day, refundPence: pence }).nullable(),
   payments: z.array(

@@ -113,6 +113,25 @@ export async function addLandlord(
   return { landlordId, partyId };
 }
 
+/**
+ * The landlord who has this number, or a new one. A number that is a landlord already never makes a
+ * second person: the same landlord comes back, so a public form gives away nothing by its answer.
+ */
+export async function landlordForPhone(
+  scope: BusinessScope,
+  input: Writing & { name: string; phone: string; kind: LandlordKind },
+): Promise<{ landlordId: string; partyId: string; created: boolean; linkExpiresAt: Date | null }> {
+  const name = typedName(input.name);
+  const phone = typedPhone(input.phone, input.allowedPhones);
+  const { partyId } = await partyForTypedPhone(scope, { ...input, name, phone });
+  const [held] = await scope.tx
+    .select({ id: landlords.id, linkExpiresAt: landlords.linkExpiresAt })
+    .from(landlords)
+    .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.partyId, partyId)));
+  if (held) return { landlordId: held.id, partyId, created: false, linkExpiresAt: held.linkExpiresAt };
+  return { ...(await addLandlord(scope, input)), created: true, linkExpiresAt: null };
+}
+
 /** The properties that are this landlord's homes, as a condition. */
 const homeOf = (partyId: string) =>
   or(

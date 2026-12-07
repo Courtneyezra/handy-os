@@ -1,0 +1,142 @@
+/* The landlord's first slides. Motion is a short slide-in and a house that builds itself; a landlord who
+   prefers less motion gets none of it. */
+.hs-ob {
+  --ob-dur: var(--dur-med, 320ms);
+}
+
+.hs-ob-dots {
+  display: flex;
+  gap: 8px;
+}
+
+.hs-ob-dot {
+  height: 6px;
+  flex: 1;
+  border-radius: 3px;
+  background: var(--slate-200, #e2e8f0);
+  transition: background var(--ob-dur) ease;
+}
+
+.hs-ob-dot-on {
+  background: var(--amber-500);
+}
+
+.hs-ob-slide {
+  animation: hs-ob-in var(--ob-dur) ease both;
+}
+
+.hs-ob-from-back {
+  --ob-from: -28px;
+}
+
+.hs-ob-from-forward {
+  --ob-from: 28px;
+}
+
+@keyframes hs-ob-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--ob-from, 28px));
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.hs-ob-house {
+  width: 132px;
+  height: auto;
+  align-self: center;
+}
+
+.hs-ob-wall {
+  fill: var(--slate-200, #e2e8f0);
+}
+
+.hs-ob-roof {
+  fill: var(--navy);
+  animation: hs-ob-roof calc(var(--ob-dur) * 1.6) cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+
+.hs-ob-window {
+  fill: var(--amber-400);
+  animation: hs-ob-light calc(var(--ob-dur) * 2) ease both;
+  animation-delay: calc(var(--ob-dur) * 1.2);
+}
+
+.hs-ob-window-b {
+  animation-delay: calc(var(--ob-dur) * 1.6);
+}
+
+.hs-ob-door {
+  fill: var(--amber-700);
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: hs-ob-door calc(var(--ob-dur) * 2) ease both;
+  animation-delay: calc(var(--ob-dur) * 0.8);
+}
+
+.hs-ob-person {
+  fill: var(--navy);
+  animation: hs-ob-pop var(--ob-dur) cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+@keyframes hs-ob-roof {
+  from {
+    opacity: 0;
+    transform: translateY(-22px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hs-ob-light {
+  from {
+    fill: var(--slate-300, #cbd5e1);
+  }
+
+  to {
+    fill: var(--amber-400);
+  }
+}
+
+@keyframes hs-ob-door {
+  from {
+    transform: scaleX(0.2);
+  }
+
+  to {
+    transform: none;
+  }
+}
+
+@keyframes hs-ob-pop {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-ob-slide,
+  .hs-ob-roof,
+  .hs-ob-window,
+  .hs-ob-door,
+  .hs-ob-person {
+    animation: none;
+  }
+
+  .hs-ob-dot {
+    transition: none;
+  }
+}

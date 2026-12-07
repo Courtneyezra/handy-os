@@ -24,7 +24,7 @@ export interface LandingSection {
 }
 
 export interface LandingPage {
-  /** The path without the leading slash, e.g. `property-managers`. */
+  /** The path without the leading slash, e.g. `landlords`. */
   path: string;
   title: string;
   description: string;

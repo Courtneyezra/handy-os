@@ -304,12 +304,13 @@ describe('a signed-in landlord’s homes', () => {
 });
 
 const homes = [
-  { propertyId: HOME, address: ADDRESS, onPlan: false },
-  { propertyId: EMPTY_HOME, address: '8 Test Close, Beeston, NG9 2AB', onPlan: false },
+  { propertyId: HOME, address: ADDRESS, onPlan: false, freeMonthUsed: false },
+  { propertyId: EMPTY_HOME, address: '8 Test Close, Beeston, NG9 2AB', onPlan: false, freeMonthUsed: false },
 ];
 const notJoined: MyPlan = {
   open: true,
   monthlyFeePence: 3000,
+  foundingHomesLeft: 0,
   agreementVersion: 1,
   status: 'none',
   joinedOn: null,
@@ -329,7 +330,7 @@ const onPlan: MyPlan = {
   joinedOn: '2026-12-04',
   nextCharge: { on: '2027-01-04', pence: 6000 },
   card: { brand: 'visa', last4: '4242' },
-  homes: homes.map((home) => ({ ...home, onPlan: true })),
+  homes: homes.map((home) => ({ ...home, onPlan: true, freeMonthUsed: false })),
   leaving: { endsOn: '2026-12-04', refundPence: 6000 },
 };
 const planPage = (plan: MyPlan) =>
@@ -362,6 +363,38 @@ describe('a landlord’s plan', () => {
     await waitFor(() =>
       expect(posted(calls, '/v1/landlord/plan')).toEqual([{ agreementVersion: 1, propertyIds: [HOME] }]),
     );
+  });
+
+  it('says which homes have their first month free and takes only the rest today', async () => {
+    renderApp({
+      at: '/my-homes/plan',
+      answers: { ...base, ...answer('myPlan', { ...notJoined, foundingHomesLeft: 1 }) },
+    });
+    const form = await screen.findByRole('form', { name: 'Join the plan' });
+
+    expect(form).toHaveTextContent('One home has their first month free');
+    expect(form).toHaveTextContent('its first visit is booked once that month is paid');
+    expect(form).toHaveTextContent('£30 today');
+    await userEvent.click(within(form).getByRole('checkbox', { name: /8 Test Close/ }));
+    expect(form).toHaveTextContent('£0 today');
+  });
+
+  it('promises no free month for homes that have had theirs, however many are left', async () => {
+    renderApp({
+      at: '/my-homes/plan',
+      answers: {
+        ...base,
+        ...answer('myPlan', {
+          ...notJoined,
+          foundingHomesLeft: 5,
+          homes: notJoined.homes.map((home) => ({ ...home, freeMonthUsed: true })),
+        }),
+      },
+    });
+    const form = await screen.findByRole('form', { name: 'Join the plan' });
+
+    expect(form).not.toHaveTextContent(/homes? ha(s|ve) their first month free/);
+    expect(form).toHaveTextContent('£60 today');
   });
 
   it('says joining is not open while the terms are not approved', async () => {

@@ -6,11 +6,12 @@ import { VIDEO_PAGES } from './content/video';
 import { cancellationPolicy } from './content/cancellation-policy';
 import { businesses } from './content/businesses';
 import { cleaning } from './content/cleaning';
-import { propertyManagers } from './content/property-managers';
+import { landlordOffer } from './content/property-managers';
 import { seasonalGuide } from './content/seasonal-guide';
 import { renderCityLandings } from './pages/city-landing';
 import { renderHome } from './pages/home';
 import { renderLanding } from './pages/landing';
+import { renderLandlordOffer } from './pages/landlord-offer';
 import { renderNotFound } from './pages/not-found';
 import { renderPrivacy } from './pages/privacy';
 import { siteRoutes } from './routes';
@@ -32,19 +33,10 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
   page('', renderHome());
   page('privacy', renderPrivacy());
   for (const landing of [businesses, cleaning, seasonalGuide]) page(landing.path, renderLanding(landing));
-  // A call, not WhatsApp: a message goes to the AI desk, which knows nothing of the plan, and a call
-  // rings the office, where Ben sets the landlord up.
-  page(
-    propertyManagers.path,
-    renderLanding(propertyManagers, {
-      cta: {
-        href: `tel:${BRAND_FACTS.phoneE164}`,
-        label: `Call ${BRAND_FACTS.phoneDisplay} to join the plan`,
-      },
-      headerCta: '/#quote',
-      signIn: true,
-    }),
-  );
+  // The offer page is at its own address for referrals, and the old address serves the same page.
+  const offer = await renderLandlordOffer();
+  page(landlordOffer.path, offer);
+  page('property-managers', offer);
   const cancelText = 'Hi, I need to move or cancel my booking';
   page(
     cancellationPolicy.path,

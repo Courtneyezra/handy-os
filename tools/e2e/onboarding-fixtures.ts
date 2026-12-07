@@ -105,6 +105,13 @@ export function onboardingDoors(deps: {
       const link = /https?:\/\/\S+\/join\/[A-Za-z0-9_-]{44}/.exec(sent?.body ?? '')?.[0] ?? null;
       return Response.json({ channel: sent?.channel ?? null, path: link ? new URL(link).pathname : null });
     }
+    // The landlord link a number was texted, and how many texts that number has had.
+    if (url.pathname === '/__e2e/landlord-link') {
+      const to = parsePhone(url.searchParams.get('to') ?? '');
+      const sent = deps.providers.messaging.sent.filter((message) => message.to === to);
+      const link = /https?:\/\/\S+\/landlord\/[A-Za-z0-9_-]+/.exec(sent.at(-1)?.body ?? '')?.[0] ?? null;
+      return Response.json({ texts: sent.length, path: link ? new URL(link).pathname : null });
+    }
     if (url.pathname === '/__e2e/onboarding/offer' && request.method === 'POST') {
       const { mobile, skill } = (await request.json()) as { mobile: string; skill: string };
       const phone = parsePhone(mobile);
