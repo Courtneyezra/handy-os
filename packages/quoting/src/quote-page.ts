@@ -12,8 +12,8 @@ import {
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QuotePageVariation as QuotePageVariationSchema,
   isSplitOf,
-  type QuoteAgentConfig,
-  type QuoteAgentGroup,
+  type MeasuringAgentConfig,
+  type MeasuringAgentGroup,
   quotePageInteractionKey,
   type Actor,
   type QuotePageExperiment,
@@ -25,7 +25,7 @@ import {
 import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
 import { assignVariant, assignWeightedVariant } from '@handy-os/domain';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
-import { loadQuoteAgentConfig, loadQuotePageConfig, type QuotePageConfig } from './quote-agent-settings';
+import { loadMeasuringAgentConfig, loadQuotePageConfig, type QuotePageConfig } from './quote-agent-settings';
 import { agentGroupOf } from './quote-outcomes';
 
 const { caseFiles, events, quoteLinks, quoteVersions, quotes } = schema;
@@ -40,7 +40,7 @@ const { caseFiles, events, quoteLinks, quoteVersions, quotes } = schema;
 export function quotePageVariation(
   config: QuotePageConfig,
   linkToken: string,
-  agent?: { weights: QuoteAgentConfig['weights']; group: QuoteAgentGroup },
+  agent?: { weights: MeasuringAgentConfig['weights']; group: MeasuringAgentGroup },
 ): QuotePageVariation {
   const pick = <K extends QuotePageExperiment>(test: K) => {
     const split = agent?.weights[test]?.[agent.group];
@@ -66,7 +66,7 @@ async function linkRecord(scope: BusinessScope, token: string) {
     .from(quoteLinks)
     .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)));
-  if (!link) return { frozen: null, group: 'unknown' as QuoteAgentGroup };
+  if (!link) return { frozen: null, group: 'unknown' as MeasuringAgentGroup };
   const [opened] = await scope.tx
     .select({ variation: sql<unknown>`${events.payload} -> 'variation'` })
     .from(events)
@@ -98,7 +98,7 @@ async function linkRecord(scope: BusinessScope, token: string) {
 /** The variation a link is shown under the business's settings as they stand. */
 export async function quotePageVariationFor(scope: BusinessScope, linkToken: string) {
   const config = await loadQuotePageConfig(scope);
-  const agent = await loadQuoteAgentConfig(scope);
+  const agent = await loadMeasuringAgentConfig(scope);
   const shifted = QUOTE_PAGE_EXPERIMENT_NAMES.some((test) => config.experiments[test] && agent.weights[test]);
   // With no split set, nothing moved and no record is read: the page answers as it always has.
   if (!shifted) return { config, variation: quotePageVariation(config, linkToken) };

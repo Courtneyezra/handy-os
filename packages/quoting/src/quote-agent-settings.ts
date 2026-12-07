@@ -30,7 +30,7 @@
  *   quoting.fixed_price_cover_percent  the fixed-price guarantee on an unsure scope, in whole percent
  *                        of Handy's price. 15 when unset
 
- *   quoting.quote_agent  the measuring agent (`quote-agent.ts`): its mode, locked tests, the split of
+ *   quoting.measuring_agent  the measuring agent (`measuring-agent.ts`): its mode, locked tests, the split of
  *                        links it set for each running page test and its last weekly report
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
@@ -52,8 +52,8 @@ import {
   SERVICE_OPTIONS,
   WorkGallery,
   type Actor,
-  QuoteAgentConfig,
-  DEFAULT_QUOTE_AGENT,
+  MeasuringAgentConfig,
+  DEFAULT_MEASURING_AGENT,
   QuoteCheckoutSettings,
 } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
@@ -238,7 +238,7 @@ const DEFAULT_CHECKOUT: QuoteCheckoutSettings = {
  *
  * `experiments` names each test of `QUOTE_PAGE_EXPERIMENTS` that is running: a running test splits
  * quote links over its variants by a stable hash of the link, evenly until the measuring agent
- * (`quoting.quote_agent`) sets a split for the link's group, and a link already opened keeps its
+ * (`quoting.measuring_agent`) sets a split for the link's group, and a link already opened keeps its
  * variant; one that is not running shows every link its baseline. `walletVisitDays` offers the visit day as the wallet's delivery options, which
  * makes the wallet ask for a delivery address too; it stays off until that has been tried on a phone.
  */
@@ -668,7 +668,7 @@ const QUOTING_SETTINGS = {
   'quoting.drafter': z.enum(QUOTE_DRAFTERS),
   'quoting.welcome_gift': WelcomeGiftConfigSchema,
   'quoting.quote_page': QuotePageConfigSchema,
-  'quoting.quote_agent': QuoteAgentConfig,
+  'quoting.measuring_agent': MeasuringAgentConfig,
   // `false` once the business clears them: a setting always holds a value.
   'quoting.reviews': z.union([BusinessReviews, z.literal(false)]),
   'quoting.work_gallery': WorkGallery,
@@ -734,8 +734,8 @@ export const loadQuotePageConfig = async (scope: BusinessScope): Promise<QuotePa
   (await read(scope, 'quoting.quote_page')) ?? DEFAULT_QUOTE_PAGE;
 
 /** The measuring agent's record: its mode, the tests locked against it, the splits it set and its last report. */
-export const loadQuoteAgentConfig = async (scope: BusinessScope): Promise<QuoteAgentConfig> =>
-  (await read(scope, 'quoting.quote_agent')) ?? DEFAULT_QUOTE_AGENT;
+export const loadMeasuringAgentConfig = async (scope: BusinessScope): Promise<MeasuringAgentConfig> =>
+  (await read(scope, 'quoting.measuring_agent')) ?? DEFAULT_MEASURING_AGENT;
 
 /** The business's Google rating and reviews for the quote page, or null while it has set none. */
 export const loadBusinessReviews = async (scope: BusinessScope): Promise<BusinessReviews | null> =>

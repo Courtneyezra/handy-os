@@ -1,10 +1,10 @@
 /**
- * The measuring agent's weekly run on the queue. The clock is the queue row: a `quote_agent.weekly`
+ * The measuring agent's weekly run on the queue. The clock is the queue row: a `measuring_agent.weekly`
  * job named for its Monday, which puts the next Monday's on the queue before it reads. A week where the run fails
  * is retried by the queue and, past its attempts, the next Monday's run reads the same links.
  */
 import { enqueueJob, withBusiness, type Database } from '@handy-os/db';
-import { runQuoteAgent } from '@handy-os/quoting';
+import { runMeasuringAgent } from '@handy-os/quoting';
 
 const RUN_HOUR_UTC = 6;
 const DAY_MS = 86_400_000;
@@ -17,17 +17,17 @@ export function nextAgentRun(now: Date): { runOn: string; at: Date } {
   return { runOn: at.toISOString().slice(0, 10), at };
 }
 
-export const QUOTE_AGENT_DEDUPE = (runOn: string) => `quote_agent.weekly:${runOn}`;
+export const MEASURING_AGENT_DEDUPE = (runOn: string) => `measuring_agent.weekly:${runOn}`;
 
-export async function scheduleQuoteAgent(db: Database, business: { businessId: string }, now: Date) {
+export async function scheduleMeasuringAgent(db: Database, business: { businessId: string }, now: Date) {
   return withBusiness(db, business, async (scope) => {
     const { runOn, at } = nextAgentRun(now);
     const { enqueued } = await enqueueJob(
       scope,
       {
-        type: 'quote_agent.weekly',
+        type: 'measuring_agent.weekly',
         payload: { runOn },
-        dedupeKey: QUOTE_AGENT_DEDUPE(runOn),
+        dedupeKey: MEASURING_AGENT_DEDUPE(runOn),
         runAt: at,
       },
       now,
@@ -37,14 +37,14 @@ export async function scheduleQuoteAgent(db: Database, business: { businessId: s
 }
 
 /** The handler: put the next Monday on the clock, then run this week's, which a second delivery does not repeat. */
-export async function weeklyQuoteAgent(
+export async function weeklyMeasuringAgent(
   db: Database,
   business: { businessId: string },
   now: Date,
   runOn: string,
 ) {
   // The next Monday goes on the clock first, so a run that fails past its attempts does not stop the weeks after it.
-  const { runOn: next } = await scheduleQuoteAgent(db, business, now);
-  const report = await withBusiness(db, business, (scope) => runQuoteAgent(scope, now, runOn));
+  const { runOn: next } = await scheduleMeasuringAgent(db, business, now);
+  const report = await withBusiness(db, business, (scope) => runMeasuringAgent(scope, now, runOn));
   return { report, next };
 }

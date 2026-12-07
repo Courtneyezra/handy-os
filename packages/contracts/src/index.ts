@@ -43,7 +43,7 @@ export * from './image-variants';
 export * from './public-error';
 export * from './queue';
 export * from './quote-express';
-export * from './quote-agent';
+export * from './measuring-agent';
 export * from './quote-refusals';
 export * from './roles';
 export * from './router';

@@ -126,7 +126,7 @@ kept on `way_chosen`, read from the choice the checkout opened with and joined t
 ### The measuring agent
 
 A running test splits links evenly until the measuring agent moves the split. Once a week (Monday,
-six in the morning UTC, the `quote_agent.weekly` job) it reads the links first opened in the four
+six in the morning UTC, the `measuring_agent.weekly` job) it reads the links first opened in the four
 weeks before the last three days, by the desk's reading of whose property it is, and for each running
 test that is not locked sets how many of every hundred links each variant is shown to. It learns across
 the groups together: a group with few links follows what every group booked, one with many follows its
@@ -144,7 +144,7 @@ What bounds it, each held by a test:
 - a link keeps the variant it was first opened under, so a split moves only links not yet opened.
 
 Its mode is `shift` or `propose` (reports the move, sets none). Each run is a version of
-`quoting.quote_agent`, written as `agent:quote_measuring`, holding what it read, so the setting's history
+`quoting.measuring_agent`, written as `agent:quote_measuring`, holding what it read, so the setting's history
 is the agent's log. The Who books screen shows the last run, the split in force and the log, and the
 founder can lock a test or undo the agent's changes to it, one per press and newest first (which locks it too).
 

@@ -11,33 +11,33 @@
  *     variant by at most 20 points, and a variant booking clearly below the baseline is stopped
  *     (`planSplit` in @handy-os/domain);
  *   - it acts only on a test that is running and not locked, and in `propose` mode only reports;
- *   - every run is a version of `quoting.quote_agent`, written as the agent, whose value holds what
+ *   - every run is a version of `quoting.measuring_agent`, written as the agent, whose value holds what
  *     it read, so the setting's history is the agent's log. The founder can lock a test or undo a
  *     change, both written as the founder.
  */
 import {
-  DEFAULT_QUOTE_AGENT,
-  QUOTE_AGENT_GROUPS,
-  QUOTE_AGENT_NAME,
+  DEFAULT_MEASURING_AGENT,
+  MEASURING_AGENT_GROUPS,
+  MEASURING_AGENT_NAME,
   QUOTE_PAGE_EXPERIMENTS,
   QUOTE_PAGE_EXPERIMENT_NAMES,
-  QuoteAgentConfig,
+  MeasuringAgentConfig,
   agentActor,
   isSplitOf,
   type Actor,
-  type QuoteAgentEdit,
-  type QuoteAgentLogEntry,
-  type QuoteAgentReport,
-  type QuoteAgentSplit,
-  type QuoteAgentTestReport,
+  type MeasuringAgentEdit,
+  type MeasuringAgentLogEntry,
+  type MeasuringAgentReport,
+  type MeasuringAgentSplit,
+  type MeasuringAgentTestReport,
   type QuotePageExperiment,
 } from '@handy-os/contracts';
 import { readSettingHistory, writeSetting, type BusinessScope } from '@handy-os/db';
 import { evenSplit, planSplit, type AgentCount } from '@handy-os/domain';
-import { loadQuoteAgentConfig, loadQuotePageConfig } from './quote-agent-settings';
+import { loadMeasuringAgentConfig, loadQuotePageConfig } from './quote-agent-settings';
 import { readQuoteOutcomes, testsRunning, type QuoteOutcome } from './quote-outcomes';
 
-const KEY = 'quoting.quote_agent';
+const KEY = 'quoting.measuring_agent';
 const DAY_MS = 86_400_000;
 /** The links read: first opened in the four weeks before the last three days. */
 export const AGENT_WINDOW_DAYS = 28;
@@ -45,10 +45,10 @@ export const AGENT_WINDOW_DAYS = 28;
 export const AGENT_MATURE_DAYS = 3;
 const LOG_LENGTH = 12;
 
-export class QuoteAgentEditRefused extends Error {
+export class MeasuringAgentEditRefused extends Error {
   constructor(message: string) {
     super(message);
-    this.name = 'QuoteAgentEditRefused';
+    this.name = 'MeasuringAgentEditRefused';
   }
 }
 
@@ -58,20 +58,20 @@ export class QuoteAgentEditRefused extends Error {
  */
 const sameSplit = (
   test: QuotePageExperiment,
-  a: QuoteAgentSplit | undefined,
-  b: QuoteAgentSplit | undefined,
+  a: MeasuringAgentSplit | undefined,
+  b: MeasuringAgentSplit | undefined,
 ) => (!a || !b ? !a && !b : QUOTE_PAGE_EXPERIMENTS[test].every((v) => a[v] === b[v]));
 
 /** Whether two sets of splits for a test, one per group, agree for every group. */
 const sameWeights = (
   test: QuotePageExperiment,
-  a: QuoteAgentConfig['weights'][QuotePageExperiment],
-  b: QuoteAgentConfig['weights'][QuotePageExperiment],
-) => QUOTE_AGENT_GROUPS.every((g) => sameSplit(test, a?.[g], b?.[g]));
+  a: MeasuringAgentConfig['weights'][QuotePageExperiment],
+  b: MeasuringAgentConfig['weights'][QuotePageExperiment],
+) => MEASURING_AGENT_GROUPS.every((g) => sameSplit(test, a?.[g], b?.[g]));
 
 /** The split in force for a test and group: the agent's when valid, otherwise an even one. */
-const splitInForce = (config: QuoteAgentConfig, test: QuotePageExperiment, group: string) => {
-  const set = config.weights[test]?.[group as (typeof QUOTE_AGENT_GROUPS)[number]];
+const splitInForce = (config: MeasuringAgentConfig, test: QuotePageExperiment, group: string) => {
+  const set = config.weights[test]?.[group as (typeof MEASURING_AGENT_GROUPS)[number]];
   return set && isSplitOf(test, set) ? set : undefined;
 };
 
@@ -79,17 +79,17 @@ const splitInForce = (config: QuoteAgentConfig, test: QuotePageExperiment, group
  * What a run decides, with no database: the report and the splits in force after it. In `shift` mode
  * a test with enough links and a move gets its new split; otherwise the splits stand.
  */
-export function planQuoteAgent(input: {
-  config: QuoteAgentConfig;
+export function planMeasuringAgent(input: {
+  config: MeasuringAgentConfig;
   running: Record<QuotePageExperiment, boolean>;
   outcomes: readonly QuoteOutcome[];
   ranAt: (test: QuotePageExperiment, at: Date) => boolean;
   now: Date;
   window: { from: Date; to: Date };
-}): { report: QuoteAgentReport; weights: QuoteAgentConfig['weights'] } {
+}): { report: MeasuringAgentReport; weights: MeasuringAgentConfig['weights'] } {
   const { config, now } = input;
-  const weights: QuoteAgentConfig['weights'] = { ...config.weights };
-  const tests: QuoteAgentTestReport[] = [];
+  const weights: MeasuringAgentConfig['weights'] = { ...config.weights };
+  const tests: MeasuringAgentTestReport[] = [];
   for (const test of QUOTE_PAGE_EXPERIMENT_NAMES) {
     if (!input.running[test]) continue;
     const variants = QUOTE_PAGE_EXPERIMENTS[test];
@@ -109,7 +109,7 @@ export function planQuoteAgent(input: {
     const plan = planSplit({
       variants,
       counts,
-      current: Object.fromEntries(QUOTE_AGENT_GROUPS.map((g) => [g, splitInForce(config, test, g)])),
+      current: Object.fromEntries(MEASURING_AGENT_GROUPS.map((g) => [g, splitInForce(config, test, g)])),
       seed: `${now.toISOString().slice(0, 10)}:${test}`,
     });
     const moves = plan.groups.some((g) => !sameSplit(test, g.from, g.to));
@@ -126,7 +126,7 @@ export function planQuoteAgent(input: {
             : 'proposed',
       pooled: plan.pooled,
       groups: plan.groups.map((g) => ({
-        group: g.group as (typeof QUOTE_AGENT_GROUPS)[number],
+        group: g.group as (typeof MEASURING_AGENT_GROUPS)[number],
         from: g.from,
         to: g.to,
         stopped: g.stopped,
@@ -150,19 +150,19 @@ export function planQuoteAgent(input: {
  * One weekly run. Reads the running tests, writes the agent's record with what it read, and, in
  * `shift` mode, the new splits. A run that reads too little still writes its report.
  */
-export async function runQuoteAgent(
+export async function runMeasuringAgent(
   scope: BusinessScope,
   now: Date,
   runOn?: string,
-): Promise<QuoteAgentReport> {
-  const config = await loadQuoteAgentConfig(scope);
+): Promise<MeasuringAgentReport> {
+  const config = await loadMeasuringAgentConfig(scope);
   // The queue delivers a job at least once. A second delivery of the same Monday's run would plan
   // from the split the first already moved, so a run that is already on record is answered as it was.
   if (runOn && config.report?.runOn === runOn) return config.report;
   const page = await loadQuotePageConfig(scope);
   const to = new Date(now.getTime() - AGENT_MATURE_DAYS * DAY_MS);
   const from = new Date(to.getTime() - AGENT_WINDOW_DAYS * DAY_MS);
-  const planned = planQuoteAgent({
+  const planned = planMeasuringAgent({
     config,
     running: page.experiments,
     outcomes: await readQuoteOutcomes(scope, { from, to }),
@@ -178,7 +178,7 @@ export async function runQuoteAgent(
   await write(
     scope,
     { ...config, weights, report },
-    agentActor(QUOTE_AGENT_NAME),
+    agentActor(MEASURING_AGENT_NAME),
     `Weekly run: ${words}`,
     now,
   );
@@ -187,12 +187,12 @@ export async function runQuoteAgent(
 
 async function write(
   scope: BusinessScope,
-  value: QuoteAgentConfig,
+  value: MeasuringAgentConfig,
   by: Actor,
   reason: string,
   at: Date = new Date(),
 ) {
-  const parsed = QuoteAgentConfig.parse(value);
+  const parsed = MeasuringAgentConfig.parse(value);
   await writeSetting(scope, { key: KEY, value: parsed, by, reason, at });
 }
 
@@ -202,13 +202,13 @@ async function write(
  * the test, so the next run does not make the same change again; pressed again, it goes one agent
  * change further back.
  */
-export async function editQuoteAgent(
+export async function editMeasuringAgent(
   scope: BusinessScope,
-  edit: QuoteAgentEdit,
+  edit: MeasuringAgentEdit,
   by: Actor,
   at: Date = new Date(),
 ): Promise<void> {
-  const config = await loadQuoteAgentConfig(scope);
+  const config = await loadMeasuringAgentConfig(scope);
   if (edit.action === 'mode')
     return write(scope, { ...config, mode: edit.mode }, by, `Mode set to ${edit.mode}`, at);
   const { test } = edit;
@@ -230,7 +230,7 @@ export async function editQuoteAgent(
     );
 
   const next = nextUndo(await readSettingHistory(scope, KEY), test);
-  if (!next) throw new QuoteAgentEditRefused(`the agent has not changed ${test}: nothing to undo`);
+  if (!next) throw new MeasuringAgentEditRefused(`the agent has not changed ${test}: nothing to undo`);
   const weights = { ...config.weights };
   if (next.earlier) weights[test] = next.earlier;
   else delete weights[test];
@@ -252,7 +252,7 @@ const undoReason = (test: string, version: number) =>
  * each press reaches one agent change further back however many runs came after it.
  */
 function nextUndo(history: Awaited<ReturnType<typeof readSettingHistory>>, test: QuotePageExperiment) {
-  const parsed = history.map((h) => QuoteAgentConfig.safeParse(h.value));
+  const parsed = history.map((h) => MeasuringAgentConfig.safeParse(h.value));
   const undone = new Set(history.filter((h) => !h.changedBy.startsWith('agent:')).map((h) => h.reason ?? ''));
   for (let i = 0; i < history.length; i++) {
     const now = parsed[i];
@@ -267,16 +267,16 @@ function nextUndo(history: Awaited<ReturnType<typeof readSettingHistory>>, test:
 }
 
 /** The agent's log, newest first: each version of its record, who wrote it and the tests it moved. */
-export async function readQuoteAgentLog(scope: BusinessScope): Promise<QuoteAgentLogEntry[]> {
+export async function readMeasuringAgentLog(scope: BusinessScope): Promise<MeasuringAgentLogEntry[]> {
   const history = await readSettingHistory(scope, KEY);
-  const parsed = history.map((h) => QuoteAgentConfig.safeParse(h.value));
-  const entries: QuoteAgentLogEntry[] = [];
+  const parsed = history.map((h) => MeasuringAgentConfig.safeParse(h.value));
+  const entries: MeasuringAgentLogEntry[] = [];
   for (let i = 0; i < Math.min(history.length, LOG_LENGTH); i++) {
     const h = history[i]!;
     const now = parsed[i];
     if (!now?.success) continue;
     const before = parsed[i + 1];
-    const earlier = before?.success ? before.data : DEFAULT_QUOTE_AGENT;
+    const earlier = before?.success ? before.data : DEFAULT_MEASURING_AGENT;
     entries.push({
       version: h.version,
       at: h.changedAt.toISOString(),
@@ -292,8 +292,8 @@ export async function readQuoteAgentLog(scope: BusinessScope): Promise<QuoteAgen
 }
 
 /** The agent as the founder's screen shows it: mode, locks, the split in force for each test, and its log. */
-export async function quoteAgentView(scope: BusinessScope) {
-  const config = await loadQuoteAgentConfig(scope);
+export async function measuringAgentView(scope: BusinessScope) {
+  const config = await loadMeasuringAgentConfig(scope);
   const page = await loadQuotePageConfig(scope);
   const history = await readSettingHistory(scope, KEY);
   return {
@@ -305,12 +305,12 @@ export async function quoteAgentView(scope: BusinessScope) {
       locked: config.locked.includes(test),
       canUndo: nextUndo(history, test) !== null,
       split: Object.fromEntries(
-        QUOTE_AGENT_GROUPS.map((g) => [
+        MEASURING_AGENT_GROUPS.map((g) => [
           g,
           splitInForce(config, test, g) ?? evenSplit(QUOTE_PAGE_EXPERIMENTS[test]),
         ]),
       ),
     })),
-    log: await readQuoteAgentLog(scope),
+    log: await readMeasuringAgentLog(scope),
   };
 }

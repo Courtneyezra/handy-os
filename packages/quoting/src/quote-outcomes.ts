@@ -6,7 +6,11 @@
  *
  * Read only. Ids and closed words; the customer's words are never read.
  */
-import { QUOTE_AGENT_GROUPS, type QuoteAgentGroup, type QuotePageExperiment } from '@handy-os/contracts';
+import {
+  MEASURING_AGENT_GROUPS,
+  type MeasuringAgentGroup,
+  type QuotePageExperiment,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
@@ -41,9 +45,11 @@ export function pictureWord(record: unknown, dimension: string, otherwise = 'unk
 }
 
 /** The group the measuring agent files a customer in: the desk's reading of whose property it is. */
-export function agentGroupOf(record: unknown): QuoteAgentGroup {
+export function agentGroupOf(record: unknown): MeasuringAgentGroup {
   const word = pictureWord(record, 'property');
-  return (QUOTE_AGENT_GROUPS as readonly string[]).includes(word) ? (word as QuoteAgentGroup) : 'unknown';
+  return (MEASURING_AGENT_GROUPS as readonly string[]).includes(word)
+    ? (word as MeasuringAgentGroup)
+    : 'unknown';
 }
 
 /**
@@ -70,7 +76,7 @@ export interface QuoteOutcome {
   openedAt: Date;
   variation: Record<string, string> | null;
   paid: boolean;
-  group: QuoteAgentGroup;
+  group: MeasuringAgentGroup;
 }
 
 /** The jobs whose quote link was first opened in [from, to), each with the variation it was shown. */

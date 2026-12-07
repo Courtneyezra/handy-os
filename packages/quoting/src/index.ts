@@ -475,7 +475,7 @@ export {
   QUOTE_DRAFTERS,
   DEFAULT_QUOTE_PAGE,
   loadQuotePageConfig,
-  loadQuoteAgentConfig,
+  loadMeasuringAgentConfig,
   loadBusinessReviews,
   loadWorkGallery,
   loadHeroImage,
@@ -620,11 +620,11 @@ export { closeRingItem, raiseRingItems, ringContext, ringList, ringWeek } from '
 export {
   AGENT_MATURE_DAYS,
   AGENT_WINDOW_DAYS,
-  QuoteAgentEditRefused,
-  editQuoteAgent,
-  quoteAgentView,
-  planQuoteAgent,
-  readQuoteAgentLog,
-  runQuoteAgent,
-} from './quote-agent';
+  MeasuringAgentEditRefused,
+  editMeasuringAgent,
+  measuringAgentView,
+  planMeasuringAgent,
+  readMeasuringAgentLog,
+  runMeasuringAgent,
+} from './measuring-agent';
 export { agentGroupOf, pictureWord, readQuoteOutcomes, testsRunning } from './quote-outcomes';

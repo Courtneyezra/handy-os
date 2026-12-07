@@ -111,7 +111,7 @@ import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
-import { weeklyQuoteAgent } from './quote-agent-run';
+import { weeklyMeasuringAgent } from './measuring-agent-run';
 import { materialsImportRun } from './materials-import';
 import { restartQuoteDraft } from './restart-quote';
 import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
@@ -683,8 +683,8 @@ export function queueHandlers({
     },
     'materials.import': (work, now) =>
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
-    'quote_agent.weekly': (work, now) =>
-      weeklyQuoteAgent(db, { businessId: work.businessId }, now, work.payload.runOn),
+    'measuring_agent.weekly': (work, now) =>
+      weeklyMeasuringAgent(db, { businessId: work.businessId }, now, work.payload.runOn),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
     // A quoted job's post is made as its price page goes out: one with nothing to book there is Ben's.

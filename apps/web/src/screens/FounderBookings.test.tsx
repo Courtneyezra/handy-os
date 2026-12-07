@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Who books (HAO-611 piece 7): the founder's read of bookings by customer group, way and page test. */
-import type { FounderBookings as BookingsView, QuoteAgentView } from '@handy-os/contracts';
+import type { FounderBookings as BookingsView, MeasuringAgentView } from '@handy-os/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
@@ -139,7 +139,7 @@ describe('who books', () => {
 
 describe('the measuring agent on the who-books screen', () => {
   // Intent: HAO-611 piece 8, the agent reports weekly with its evidence, and the founder can lock or undo.
-  const agent = (over: Partial<QuoteAgentView> = {}): QuoteAgentView => ({
+  const agent = (over: Partial<MeasuringAgentView> = {}): MeasuringAgentView => ({
     mode: 'shift',
     locked: [],
     tests: [
@@ -190,7 +190,7 @@ describe('the measuring agent on the who-books screen', () => {
   it('shows what the last run read and moved, and the split in force', async () => {
     renderApp({
       at: '/founder/bookings',
-      answers: { ...owner, ...answer('founderBookings', bookings()), ...answer('quoteAgent', agent()) },
+      answers: { ...owner, ...answer('founderBookings', bookings()), ...answer('measuringAgent', agent()) },
     });
     const panel = await screen.findByRole('region', { name: 'Measuring agent' });
     expect(
@@ -215,8 +215,8 @@ describe('the measuring agent on the who-books screen', () => {
       answers: {
         ...owner,
         ...answer('founderBookings', bookings()),
-        ...answer('quoteAgent', agent({ log: [] })),
-        ...answer('quoteAgentEdit', agent()),
+        ...answer('measuringAgent', agent({ log: [] })),
+        ...answer('measuringAgentEdit', agent()),
       },
     });
     const panel = await screen.findByRole('region', { name: 'Measuring agent' });
@@ -230,7 +230,7 @@ describe('the measuring agent on the who-books screen', () => {
   it('offers an undo only for a test the agent changed', async () => {
     renderApp({
       at: '/founder/bookings',
-      answers: { ...owner, ...answer('founderBookings', bookings()), ...answer('quoteAgent', agent()) },
+      answers: { ...owner, ...answer('founderBookings', bookings()), ...answer('measuringAgent', agent()) },
     });
     const panel = await screen.findByRole('region', { name: 'Measuring agent' });
     expect(
@@ -252,7 +252,7 @@ describe('the measuring agent on the who-books screen', () => {
       answers: {
         ...owner,
         ...answer('founderBookings', bookings()),
-        ...answer('quoteAgent', {
+        ...answer('measuringAgent', {
           ...base,
           log: [],
           tests: base.tests.map((t) =>

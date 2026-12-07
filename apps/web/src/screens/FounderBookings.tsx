@@ -19,7 +19,7 @@ import { percentLabel } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { FounderSettingEditor } from './FounderSettingEditor';
-import { QuoteAgentPanel } from './QuoteAgentPanel';
+import { MeasuringAgentPanel } from './MeasuringAgentPanel';
 
 const DIMENSION_LABEL: Record<FounderBookingsView['dimensions'][number]['dimension'], string> = {
   property: 'Whose property',
@@ -224,7 +224,7 @@ export function FounderBookings() {
         </>
       )}
       <Tests tests={data.tests} />
-      <QuoteAgentPanel />
+      <MeasuringAgentPanel />
     </div>
   );
 }

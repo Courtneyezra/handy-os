@@ -267,9 +267,9 @@ describe('every route under /v1', () => {
       ['founderBookings', 'handyman'],
       ['founderBookings', 'operator'],
       ['founderBookings', 'customer'],
-      ['quoteAgent', 'handyman'],
-      ['quoteAgent', 'operator'],
-      ['quoteAgent', 'customer'],
+      ['measuringAgent', 'handyman'],
+      ['measuringAgent', 'operator'],
+      ['measuringAgent', 'customer'],
       ['founderSettings', 'handyman'],
       ['founderSettings', 'operator'],
       ['founderSettings', 'customer'],
@@ -3314,7 +3314,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
   // Intent: HAO-611 piece 8, the founder reads the measuring agent, locks a test and is refused an
   // undo where the agent changed nothing; Ben may not.
   it('lets the owner read the agent, lock a test and be refused an undo of nothing, and refuses Ben', async () => {
-    const view = await read('quoteAgent', { as: 'owner' });
+    const view = await read('measuringAgent', { as: 'owner' });
     expect(view).toMatchObject({ mode: 'shift', locked: [], log: [] });
     expect(view.tests.map((test) => [test.test, test.running])).toEqual([
       ['page', false],
@@ -3322,20 +3322,20 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       ['barTheme', false],
       ['giftCard', false],
     ]);
-    const lock = await ask('/v1/founder/quote-agent', {
+    const lock = await ask('/v1/founder/measuring-agent', {
       as: 'owner',
       method: 'POST',
       body: { action: 'lock', test: 'barTheme' },
     });
     expect(lock.status).toBe(200);
-    expect(API_ROUTES.quoteAgentEdit.response.parse(await lock.json()).locked).toEqual(['barTheme']);
-    const undo = await ask('/v1/founder/quote-agent', {
+    expect(API_ROUTES.measuringAgentEdit.response.parse(await lock.json()).locked).toEqual(['barTheme']);
+    const undo = await ask('/v1/founder/measuring-agent', {
       as: 'owner',
       method: 'POST',
       body: { action: 'undo', test: 'page' },
     });
     expect(undo.status).toBe(409);
-    const ben = await ask('/v1/founder/quote-agent', {
+    const ben = await ask('/v1/founder/measuring-agent', {
       as: 'operator',
       method: 'POST',
       body: { action: 'unlock', test: 'barTheme' },

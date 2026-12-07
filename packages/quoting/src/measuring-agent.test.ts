@@ -1,9 +1,9 @@
 // Intent: HAO-611 piece 8 — what a weekly run decides from what it read: it shifts a running test's
 // split in shift mode, only proposes in propose mode, leaves a locked or switched-off test alone, and
 // counts only the links first opened while the test ran.
-import { DEFAULT_QUOTE_AGENT, type QuoteAgentConfig } from '@handy-os/contracts';
+import { DEFAULT_MEASURING_AGENT, type MeasuringAgentConfig } from '@handy-os/contracts';
 import { describe, expect, it } from 'vitest';
-import { planQuoteAgent } from './quote-agent';
+import { planMeasuringAgent } from './measuring-agent';
 import type { QuoteOutcome } from './quote-outcomes';
 
 const now = new Date('2026-12-07T06:00:00.000Z');
@@ -28,13 +28,13 @@ function links(
 }
 
 const plan = (over: {
-  config?: Partial<QuoteAgentConfig>;
+  config?: Partial<MeasuringAgentConfig>;
   running?: Partial<typeof off>;
   outcomes?: QuoteOutcome[];
   ranAt?: (test: string, at: Date) => boolean;
 }) =>
-  planQuoteAgent({
-    config: { ...DEFAULT_QUOTE_AGENT, ...over.config },
+  planMeasuringAgent({
+    config: { ...DEFAULT_MEASURING_AGENT, ...over.config },
     running: { ...off, page: true, ...over.running },
     outcomes: over.outcomes ?? [...links('express', 100, 10), ...links('live', 100, 30)],
     ranAt: over.ranAt ?? (() => true),
@@ -42,7 +42,7 @@ const plan = (over: {
     window,
   });
 
-describe('planQuoteAgent', () => {
+describe('planMeasuringAgent', () => {
   it('shifts a running test toward the version that books more, and reports what it read', () => {
     const { report, weights } = plan({});
     expect(report.tests).toHaveLength(1);

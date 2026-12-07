@@ -6,9 +6,9 @@
 import {
   QUOTE_PAGE_EXPERIMENTS,
   QUOTE_PAGE_TEST_WORDS,
-  type QuoteAgentEdit,
-  type QuoteAgentLogEntry,
-  type QuoteAgentView,
+  type MeasuringAgentEdit,
+  type MeasuringAgentLogEntry,
+  type MeasuringAgentView,
   type QuotePageExperiment,
 } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
@@ -47,7 +47,7 @@ const variantWord = (v: string) => VARIANT_WORDS[v] ?? v;
 const splitWords = (test: QuotePageExperiment, split: Record<string, number>) =>
   QUOTE_PAGE_EXPERIMENTS[test].map((v) => `${variantWord(v)} ${split[v] ?? 0}%`).join(', ');
 
-function Latest({ entry }: { entry: QuoteAgentLogEntry | undefined }) {
+function Latest({ entry }: { entry: MeasuringAgentLogEntry | undefined }) {
   const report = entry?.report;
   if (!report) return <Muted>The agent has not run yet. It runs once a week, on Monday morning.</Muted>;
   return (
@@ -86,13 +86,13 @@ function Latest({ entry }: { entry: QuoteAgentLogEntry | undefined }) {
   );
 }
 
-export function QuoteAgentPanel() {
-  const view = useRoute('quoteAgent');
-  const edit = usePost('quoteAgentEdit', {}, ['quoteAgent']);
+export function MeasuringAgentPanel() {
+  const view = useRoute('measuringAgent');
+  const edit = usePost('measuringAgentEdit', {}, ['measuringAgent']);
   if (view.isPending) return <Loading label="Loading the measuring agent" />;
   if (view.isError) return <Failed what="the measuring agent" onRetry={() => void view.refetch()} />;
-  const data: QuoteAgentView = view.data;
-  const send = (body: QuoteAgentEdit) => edit.mutate(body);
+  const data: MeasuringAgentView = view.data;
+  const send = (body: MeasuringAgentEdit) => edit.mutate(body);
   const latest = data.log.find((l) => l.by === 'agent' && l.report);
 
   return (

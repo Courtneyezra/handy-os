@@ -24,15 +24,15 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import {
-  QuoteAgentEditRefused,
-  editQuoteAgent,
-  loadQuoteAgentConfig,
+  MeasuringAgentEditRefused,
+  editMeasuringAgent,
+  loadMeasuringAgentConfig,
   loadQuotePageConfig,
-  quoteAgentView,
+  measuringAgentView,
   quotePageVariationFor,
   readQuoteOutcomes,
   recordQuotePageInteraction,
-  runQuoteAgent,
+  runMeasuringAgent,
   setQuotingSetting,
 } from '@handy-os/quoting';
 import { count, gt, max } from 'drizzle-orm';
@@ -41,7 +41,7 @@ import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '../quote-page';
 
 const DAY = 86_400_000;
 const API = 'https://api.handy.example.invalid';
-const SECRET = 'whsec_quote_agent_test_only';
+const SECRET = 'whsec_measuring_agent_test_only';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -161,12 +161,12 @@ describe('the measuring agent', () => {
       ['live', false],
     ]);
 
-    const report = await withBusiness(t.db, seeded.first, (scope) => runQuoteAgent(scope, new Date()));
+    const report = await withBusiness(t.db, seeded.first, (scope) => runMeasuringAgent(scope, new Date()));
     expect(report.tests.map((x) => [x.test, x.outcome])).toEqual([['page', 'too_little_data']]);
-    const config = await withBusiness(t.db, seeded.first, loadQuoteAgentConfig);
+    const config = await withBusiness(t.db, seeded.first, loadMeasuringAgentConfig);
     expect(config.weights).toEqual({});
     const history = await withBusiness(t.db, seeded.first, (scope) =>
-      readSettingHistory(scope, 'quoting.quote_agent'),
+      readSettingHistory(scope, 'quoting.measuring_agent'),
     );
     expect(history[0]!.changedBy).toBe('agent:quote_measuring');
     expect(history[0]!.reason).toBe('Weekly run: page too little data');
@@ -184,7 +184,7 @@ describe('the measuring agent', () => {
       const [row] = await scope.tx.select({ n: max(schema.events.seq) }).from(schema.events);
       return row!.n!;
     });
-    await withBusiness(t.db, seeded.first, (scope) => runQuoteAgent(scope, new Date()));
+    await withBusiness(t.db, seeded.first, (scope) => runMeasuringAgent(scope, new Date()));
     expect(await countVersions()).toBe(before);
     const added = await withBusiness(t.db, seeded.first, (scope) =>
       scope.tx.select({ type: schema.events.type }).from(schema.events).where(gt(schema.events.seq, lastSeq)),
@@ -199,10 +199,10 @@ describe('the measuring agent', () => {
     const baseline = { express: 50, live: 50 };
     const shifted = { express: 30, live: 70 };
     await withBusiness(t.db, seeded.first, async (scope) => {
-      const config = await loadQuoteAgentConfig(scope);
+      const config = await loadMeasuringAgentConfig(scope);
       const write = (weights: object, reason: string) =>
         writeSetting(scope, {
-          key: 'quoting.quote_agent',
+          key: 'quoting.measuring_agent',
           value: { ...config, weights },
           by: agentActor('quote_measuring'),
           reason,
@@ -212,9 +212,9 @@ describe('the measuring agent', () => {
     });
 
     await withBusiness(t.db, seeded.first, (scope) =>
-      editQuoteAgent(scope, { action: 'undo', test: 'page' }, founder),
+      editMeasuringAgent(scope, { action: 'undo', test: 'page' }, founder),
     );
-    const view = await withBusiness(t.db, seeded.first, quoteAgentView);
+    const view = await withBusiness(t.db, seeded.first, measuringAgentView);
     expect(view.tests.find((x) => x.test === 'page')).toMatchObject({
       locked: true,
       split: { landlord: baseline },
@@ -222,20 +222,20 @@ describe('the measuring agent', () => {
     expect(view.log[0]).toMatchObject({ by: 'founder', changed: ['page'] });
 
     // A locked test is not read: the run says so and leaves the split.
-    const report = await withBusiness(t.db, seeded.first, (scope) => runQuoteAgent(scope, new Date()));
+    const report = await withBusiness(t.db, seeded.first, (scope) => runMeasuringAgent(scope, new Date()));
     expect(report.tests.find((x) => x.test === 'page')).toMatchObject({ outcome: 'locked', groups: [] });
     await withBusiness(t.db, seeded.first, (scope) =>
-      editQuoteAgent(scope, { action: 'unlock', test: 'page' }, founder),
+      editMeasuringAgent(scope, { action: 'unlock', test: 'page' }, founder),
     );
-    expect((await withBusiness(t.db, seeded.first, loadQuoteAgentConfig)).locked).toEqual([]);
+    expect((await withBusiness(t.db, seeded.first, loadMeasuringAgentConfig)).locked).toEqual([]);
   });
 
   it('refuses an undo of a test the agent never changed', async () => {
     await expect(
       withBusiness(t.db, seeded.first, (scope) =>
-        editQuoteAgent(scope, { action: 'undo', test: 'giftCard' }, founder),
+        editMeasuringAgent(scope, { action: 'undo', test: 'giftCard' }, founder),
       ),
-    ).rejects.toBeInstanceOf(QuoteAgentEditRefused);
+    ).rejects.toBeInstanceOf(MeasuringAgentEditRefused);
   });
 
   // Intent: the captain's ruling that a stop "stays stopped until you undo the stop" needs Undo to
@@ -245,10 +245,10 @@ describe('the measuring agent', () => {
     const stop = { express: 0, live: 100 };
     const moved = { express: 30, live: 70 };
     await withBusiness(t.db, seeded.first, async (scope) => {
-      const config = await loadQuoteAgentConfig(scope);
+      const config = await loadMeasuringAgentConfig(scope);
       const write = (weights: object, reason: string) =>
         writeSetting(scope, {
-          key: 'quoting.quote_agent',
+          key: 'quoting.measuring_agent',
           value: { ...config, weights },
           by: agentActor('quote_measuring'),
           reason,
@@ -269,12 +269,14 @@ describe('the measuring agent', () => {
     });
     const undo = () =>
       withBusiness(t.db, seeded.first, (scope) =>
-        editQuoteAgent(scope, { action: 'undo', test: 'page' }, founder),
+        editMeasuringAgent(scope, { action: 'undo', test: 'page' }, founder),
       );
-    const splitOf = async () => (await withBusiness(t.db, seeded.first, loadQuoteAgentConfig)).weights.page;
+    const splitOf = async () =>
+      (await withBusiness(t.db, seeded.first, loadMeasuringAgentConfig)).weights.page;
 
     const canUndo = async () =>
-      (await withBusiness(t.db, seeded.first, quoteAgentView)).tests.find((x) => x.test === 'page')?.canUndo;
+      (await withBusiness(t.db, seeded.first, measuringAgentView)).tests.find((x) => x.test === 'page')
+        ?.canUndo;
     expect(await canUndo()).toBe(true);
     await undo();
     expect(await splitOf()).toEqual({ landlord: stop, own_home: moved });
@@ -292,9 +294,9 @@ describe('a link under a moved split', () => {
     const fresh = await link('Rehang the door');
     const setSplit = (live: number) =>
       withBusiness(t.db, seeded.first, async (scope) => {
-        const config = await loadQuoteAgentConfig(scope);
+        const config = await loadMeasuringAgentConfig(scope);
         await writeSetting(scope, {
-          key: 'quoting.quote_agent',
+          key: 'quoting.measuring_agent',
           value: {
             ...config,
             weights: { ...config.weights, page: { unknown: { express: 100 - live, live } } },
@@ -322,9 +324,9 @@ describe('a link under a moved split', () => {
     // another test still has a split, which is when the recorded variation is read.
     await withBusiness(t.db, seeded.first, async (scope) => {
       const stored = await loadQuotePageConfig(scope);
-      const config = await loadQuoteAgentConfig(scope);
+      const config = await loadMeasuringAgentConfig(scope);
       await writeSetting(scope, {
-        key: 'quoting.quote_agent',
+        key: 'quoting.measuring_agent',
         value: {
           ...config,
           weights: { ...config.weights, giftCard: { unknown: { shown: 60, hidden: 40 } } },
@@ -350,11 +352,15 @@ describe('a link under a moved split', () => {
       withBusiness(
         t.db,
         seeded.first,
-        async (scope) => (await readSettingHistory(scope, 'quoting.quote_agent')).length,
+        async (scope) => (await readSettingHistory(scope, 'quoting.measuring_agent')).length,
       );
-    const first = await withBusiness(t.db, seeded.first, (scope) => runQuoteAgent(scope, at, '2026-12-14'));
+    const first = await withBusiness(t.db, seeded.first, (scope) =>
+      runMeasuringAgent(scope, at, '2026-12-14'),
+    );
     const versions = await history();
-    const second = await withBusiness(t.db, seeded.first, (scope) => runQuoteAgent(scope, at, '2026-12-14'));
+    const second = await withBusiness(t.db, seeded.first, (scope) =>
+      runMeasuringAgent(scope, at, '2026-12-14'),
+    );
     expect(second).toEqual(first);
     expect(await history()).toBe(versions);
   });
