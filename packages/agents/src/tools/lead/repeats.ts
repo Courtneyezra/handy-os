@@ -6,7 +6,7 @@
  *
  * Pure: words in, a reason or null out.
  */
-import { DEFAULT_FIXED_LINES, sentencesOf } from '@handy-os/desk';
+import { DEFAULT_FIXED_LINES, sentencesOf, writtenWords } from '@handy-os/desk';
 import { QUOTE_MESSAGE_SIGN_OFF, quoteLinkLine } from '../../quote-message';
 import type { LeadMessage } from './types';
 
@@ -126,7 +126,14 @@ export function repeatedPhrasing(
   const bubbles = bubblesIn(text);
   // The record keeps a sent reply's bubbles on single line breaks, so each line of ours is a message
   // sent (a live run of scenario 204, 6 Dec 2026: the quote link sent again as a bubble of its own).
-  const sent = new Set(ours.flatMap((m) => [...bubblesIn(m.text), ...m.text.split('\n')]).map(plain));
+  // Ben's "Thanks / Ben" sign-off is no message: its "Thanks" is not ours to avoid (golden scenario
+  // 151, where a later "Thanks." was refused as sent already).
+  const sent = new Set(
+    ours
+      .flatMap((m) => bubblesIn(m.text).map(writtenWords).filter(Boolean))
+      .flatMap((bubble) => [bubble, ...bubble.split('\n')])
+      .map(plain),
+  );
   const again = bubbles.find(
     (bubble) => bubble.length <= SHORT_MESSAGE_CHARS && !isFixed(bubble) && sent.has(plain(bubble)),
   );

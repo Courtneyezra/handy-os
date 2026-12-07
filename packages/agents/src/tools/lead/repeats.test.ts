@@ -70,6 +70,14 @@ describe('a reply that repeats ours', () => {
     ).toBe(`"${link}" is a message you have sent already in this conversation`);
   });
 
+  // Golden scenario 151: Ben's complaint line went with his "Thanks / Ben" sign-off, and a later
+  // "Thanks." was refused as a message sent already.
+  it('never counts the "Thanks" of Ben\'s sign-off as a message of ours', () => {
+    const complaint = `${DEFAULT_FIXED_LINES.complaint}\n\nThanks\nBen`;
+    for (const earlier of [complaint, complaint.replace('\n\n', '\n')])
+      expect(repeatedPhrasing([{ from: 'agent', text: earlier }], 'Thanks.', [])).toBeNull();
+  });
+
   // A live run of scenario 220, 6 Dec 2026: the reply after her quote opened "Yes" as the reply before
   // the one before the quote did, and the conversation check, which reads replies alone, failed it.
   it('reads our last two replies past the message that took her quote', () => {
