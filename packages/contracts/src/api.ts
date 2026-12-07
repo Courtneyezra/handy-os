@@ -2181,6 +2181,8 @@ export const QuoteDateTier = z.object({
   fastTrackPence: pence.optional(),
   /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
   fixedPriceCoverPence: pence.optional(),
+  /** What the £50 price step took off the labour so the total sits £1 under the step. Absent where it did not apply. */
+  stepPence: pence.optional(),
   /** Pick a Day where every date carries a route charge: the cheapest date's, which the tier's total holds. */
   routeBandPence: pence.optional(),
   /** The pay-in-full amount and saving at this tier with every line in it. */
@@ -2345,6 +2347,8 @@ export const QuotePageView = z.object({
       fastTrackPence: pence.optional(),
       /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
       fixedPriceCoverPence: pence.optional(),
+      /** What the £50 price step took off the labour so the total sits £1 under the step. Absent where it did not apply. */
+      stepPence: pence.optional(),
       /** The VAT inside the total. */
       vatPence: pence,
       /** Book with a deposit: what is paid now, and what is left for when the work is done. */
@@ -2790,6 +2794,8 @@ export const QuoteChoicePrice = z.object({
   fastTrackPence: pence.optional(),
   /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
   fixedPriceCoverPence: pence.optional(),
+  /** What the £50 price step took off the labour so the total sits £1 under the step. Absent where it did not apply. */
+  stepPence: pence.optional(),
   /**
    * Each job kept, at its price for this choice before the tier: the lines kept are priced as if
    * they were the whole quote, so a job's price can move when another is crossed out (the time

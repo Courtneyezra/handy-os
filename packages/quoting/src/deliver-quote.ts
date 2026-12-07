@@ -1,3 +1,4 @@
+import { totalAfterPriceStep } from '@handy-os/domain';
 import { assessSkuAutoSend } from './sku-auto-send';
 import { assertQuoteScopeCurrent, QuoteInputPendingError, StaleQuoteScopeError } from './price-writer';
 import { houseRulesOf, spokeToUs } from './follow-up-record';
@@ -823,7 +824,8 @@ async function tryQuoteLink(
           : null,
       // Someone who has spoken to us has had their call: the message picks up from it instead.
       spoke,
-      callLine: !spoke && rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
+      callLine:
+        !spoke && rules.quoteCallLine && totalAfterPriceStep(version.totalPence) >= rules.callThresholdPence,
       customerPartyId: job.customerPartyId,
       token: link.token,
       origin,

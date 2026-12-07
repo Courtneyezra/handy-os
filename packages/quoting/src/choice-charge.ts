@@ -4,6 +4,7 @@
  */
 import type { FlexTier, PricedLine } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
+import { priceStepDropPence } from '@handy-os/domain';
 import { allocate, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import { assertCommercialSelection } from './commercial-policy';
 import { emergencyChargeLines } from './emergency-charge';
@@ -17,6 +18,7 @@ import {
   type FlexOption,
 } from './flex-options';
 import { instantFeeLinesOf, isFastTrackLine, isFixedPriceCoverLine } from './picks';
+import { customerContribution, QuoteEconomicsError } from './economics';
 import { keptLinesPriced } from './price-writer';
 import { loadFlexConfig } from './quote-agent-settings';
 import type { QuoteVersionView } from './quotes';
@@ -34,6 +36,8 @@ export interface ChargedChoice {
   fastTrackPence?: number;
   /** The fixed-price guarantee's own line, on Handy's instant price sold checked first; absent or 0 otherwise. */
   fixedPriceCoverPence?: number;
+  /** What the £50 price step took off the labour so the total sits £1 under the step; absent or 0 where it did not apply. */
+  stepPence?: number;
 }
 
 /** The tier is not one the quote offers. */
@@ -97,12 +101,51 @@ export async function chargeQuoteChoice(
   const fees = await instantFeeLinesOf(scope, version, charged.lines);
   const fastTrack = fees.find(isFastTrackLine);
   const cover = fees.find(isFixedPriceCoverLine);
-  return {
+  const whole = {
     ...charged,
     lines: [...charged.lines, ...added, ...fees],
     ...(fastTrack ? { fastTrackPence: fastTrack.grossPence } : {}),
     ...(cover ? { fixedPriceCoverPence: cover.grossPence } : {}),
   };
+  return steppedDown(scope, version, accepted, whole, charged.lines.length);
+}
+
+/**
+ * The price card's £50 step on the whole charge: a total from a step to £4 over it comes down to £1
+ * under, off the work's labour so the lines still add up. Where the labour cannot carry it, or the
+ * contribution floor would fail at the lower price, the price stays exact.
+ */
+async function steppedDown(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  accepted: readonly string[],
+  charge: ChargedChoice,
+  workCount: number,
+): Promise<ChargedChoice> {
+  const dropPence = priceStepDropPence(sumPence(charge.lines.map((line) => line.grossPence)));
+  if (dropPence === 0) return charge;
+  const work = charge.lines.slice(0, workCount);
+  const labourPence = sumPence(work.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
+  if (labourPence < dropPence) return charge;
+  const off = allocate(
+    dropPence,
+    work.map((line) => (line.kind === 'labour' ? line.grossPence : 0)),
+  );
+  const lines = [
+    ...work.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),
+    ...charge.lines.slice(workCount),
+  ];
+  try {
+    for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
+      await customerContribution(scope, version, accepted, lines, {
+        paymentOption,
+        routeBandPence: charge.routeBandPence,
+      });
+  } catch (error) {
+    if (error instanceof QuoteEconomicsError) return charge;
+    throw error;
+  }
+  return { ...charge, lines, stepPence: dropPence };
 }
 
 /** A sum added to the labour: shared over the labour lines, or every line where none is labour. */

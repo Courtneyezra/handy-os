@@ -353,6 +353,11 @@ export function useExpressChoice({
     ? ((priceTier ? priceTier.fixedPriceCoverPence : quote.fixedPriceCoverPence) ?? 0)
     : (priced?.fixedPriceCoverPence ?? 0);
 
+  // The £50 step the price took off the labour, as the API priced it.
+  const stepPence = exact
+    ? ((priceTier ? priceTier.stepPence : quote.stepPence) ?? 0)
+    : (priced?.stepPence ?? 0);
+
   const optionPrices = priced?.serviceOptions;
   const linePrices = useMemo(
     () => (!exact && priced?.lines ? new Map(priced.lines.map((line) => [line.key, line.pricePence])) : null),
@@ -376,6 +381,7 @@ export function useExpressChoice({
     routeBandPence,
     fastTrackPence,
     fixedPriceCoverPence,
+    stepPence,
     tierLabel: paying ? paying.label : (priceTier?.label ?? null),
     giftLabel: activeGift && giftOption ? giftOption.label : null,
   };

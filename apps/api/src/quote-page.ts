@@ -761,7 +761,8 @@ async function quoteOnPage(
 ): Promise<QuoteOnPage> {
   const { answers, answerable, accepted } = await answersOf(scope, choices, version);
   const terms = await quotePaymentTerms(scope, version.pricing);
-  const lines = options.charged ?? (await chargeFor(scope, choices, version, accepted, null)).lines;
+  const base = options.charged ? null : await chargeFor(scope, choices, version, accepted, null);
+  const lines = options.charged ?? base!.lines;
   const totals = await totalsOf(scope, lines, terms, {
     version,
     accepted,
@@ -811,6 +812,7 @@ async function quoteOnPage(
     totalPence: totals.totalPence,
     ...(fastTrackPence ? { fastTrackPence } : {}),
     ...(fixedPriceCoverPence ? { fixedPriceCoverPence } : {}),
+    ...(base?.stepPence ? { stepPence: base.stepPence } : {}),
     vatPence: totals.vatPence,
     deposit: totals.deposit,
     payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
@@ -3309,6 +3311,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
           ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
           ...(charged.fixedPriceCoverPence ? { fixedPriceCoverPence: charged.fixedPriceCoverPence } : {}),
+          ...(charged.stepPence ? { stepPence: charged.stepPence } : {}),
           // The jobs kept at their own price for this choice, as the price writer prices them.
           lines: keptLinesPriced(version, accepted).map((line) => ({
             key: line.lineKey,

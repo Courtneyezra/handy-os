@@ -463,6 +463,7 @@ export async function tiersOnPage(
       ...(rule.premium ? { premiumPence: priced.premiumPence, premiumLabel: rule.premiumLabel } : {}),
       ...(priced.fastTrackPence ? { fastTrackPence: priced.fastTrackPence } : {}),
       ...(priced.fixedPriceCoverPence ? { fixedPriceCoverPence: priced.fixedPriceCoverPence } : {}),
+      ...(priced.stepPence ? { stepPence: priced.stepPence } : {}),
       ...(cheapestDay && priced.routeBandPence ? { routeBandPence: priced.routeBandPence } : {}),
       payInFull: totals.payInFull,
       depositPence: totals.deposit.duePence,

@@ -3,6 +3,7 @@ import {
   NO_FACTOR_INPUTS,
   NO_PRICE_FACTORS,
   priceFactorBasis,
+  totalAfterPriceStep,
 } from '@handy-os/domain';
 /**
  * The customer's choice on the quote page (PRD requirements 20 to 22): the lines kept, the date
@@ -206,12 +207,17 @@ describe('the quote page with line answers and date tiers', () => {
       business,
       async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
     );
-    const labour = quote.totalPence - version.materialsPence;
+    // The prices below are before the £50 step, which takes a total from a step to £4 over it down to £1 under.
+    const base = quote.totalPence + (quote.stepPence ?? 0);
+    const labour = base - version.materialsPence;
     expect(pickADay).toMatchObject({ totalPence: quote.totalPence, discountPence: 0, popular: false });
-    expect(flex!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.1)) / 100) * 100);
-    expect(flex!.discountPence).toBe(quote.totalPence - flex!.totalPence);
+    const flexPence = Math.round((base - Math.round(labour * 0.1)) / 100) * 100;
+    expect(flex!.totalPence).toBe(totalAfterPriceStep(flexPence));
+    expect(flex!.discountPence).toBe(base - flexPence);
     expect(flex!.popular).toBe(true);
-    expect(relax!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.15)) / 100) * 100);
+    expect(relax!.totalPence).toBe(
+      totalAfterPriceStep(Math.round((base - Math.round(labour * 0.15)) / 100) * 100),
+    );
     expect(flex!.depositPence).toBeLessThan(pickADay!.depositPence);
     // Priority: 20% of the labour, at least £20 and at most £60, on the next working day or within 48 hours.
     const premium = Math.min(6_000, Math.max(2_000, Math.round((labour * 0.2) / 100) * 100));
@@ -221,7 +227,7 @@ describe('the quote page with line answers and date tiers', () => {
       discountPence: 0,
       premiumPence: premium,
       premiumLabel: '+20% on labour',
-      totalPence: quote.totalPence + premium,
+      totalPence: totalAfterPriceStep(base + premium),
     });
     expect(priority!.days.map((day) => day.day)).toEqual(['2026-10-07', '2026-10-08']);
     // Pick a Day offers every diary day within its 14 past Priority's; Flex only the route's days the diary has, in the route's order.
@@ -264,7 +270,9 @@ describe('the quote page with line answers and date tiers', () => {
         tier: 'flex',
       });
       expect(all.discountPence).toBe(10_600);
-      expect(all.lines.map((line) => line.grossPence)).toEqual([2_700, 45_000, 2_700, 45_000]);
+      // £954 is £4 over a £50 step: the £5 the step takes is off the labour, so the lines still add up.
+      expect(all.stepPence).toBe(500);
+      expect(all.lines.map((line) => line.grossPence)).toEqual([2_450, 45_000, 2_450, 45_000]);
       const partial = await recordedQuoteChoices.charge(scope, version, {
         accepted: [version.lines[0]!.lineKey],
         tier: 'flex',
@@ -280,11 +288,14 @@ describe('the quote page with line answers and date tiers', () => {
     const door = keyOf(view, /back door/);
     const doorPence = view.quote!.lines.find((l) => l.key === door)!.pricePence;
     const kept = await price(fixture.token, { declined: [door] });
-    expect(kept).toMatchObject({ totalPence: view.quote!.totalPence - doorPence, discountPence: 0 });
+    const whole = view.quote!.totalPence + (view.quote!.stepPence ?? 0);
+    expect(kept).toMatchObject({ totalPence: totalAfterPriceStep(whole - doorPence), discountPence: 0 });
     expect(kept.deposit.duePence + kept.deposit.balancePence).toBe(kept.totalPence);
     const flex = await price(fixture.token, { declined: [door], tier: 'flex' });
     expect(flex.discountPence).toBeGreaterThan(0);
-    expect(flex.totalPence).toBe(kept.totalPence - flex.discountPence);
+    expect(flex.totalPence + (flex.stepPence ?? 0)).toBe(
+      kept.totalPence + (kept.stepPence ?? 0) - flex.discountPence,
+    );
 
     const unknown = await post(routes, path('price', fixture.token), { tier: 'tomorrow' });
     expect(unknown.status).toBe(422);
@@ -791,7 +802,10 @@ describe("Pick a Day's route bands", () => {
     expect(nearby.totalPence).toBe(pick.totalPence);
     expect(nearby.routeBandPence).toBeUndefined();
     const opening = await price(fixture.token, { tier: 'pick_a_day', day: opens!.day });
-    expect(opening).toMatchObject({ totalPence: pick.totalPence + 2000, routeBandPence: 2000 });
+    expect(opening).toMatchObject({
+      totalPence: totalAfterPriceStep(pick.totalPence + (pick.stepPence ?? 0) + 2000),
+      routeBandPence: 2000,
+    });
     expect(opening.deposit.duePence).toBeGreaterThan(nearby.deposit.duePence);
 
     // A diary day the version holds no band for is not on offer.
@@ -1147,13 +1161,15 @@ describe('an either-or pair on the quote page', () => {
       ['line_4', { group: 'line_3', counted: false }],
     ]);
     const [tap, shelves, eased] = lines.map((line) => line.pricePence);
-    expect(view.quote!.totalPence).toBe(tap! + shelves! + eased!);
+    expect(view.quote!.totalPence + (view.quote!.stepPence ?? 0)).toBe(tap! + shelves! + eased!);
 
     const other = await price(fixture.token, { declined: ['line_3'] });
     expect(other.lines!.map((line) => line.key)).toEqual(['line_1', 'line_2', 'line_4']);
     // The total is the prices on the lines she keeps. The whole-pound rounding can move between them,
     // so it is not the sum of the prices shown before she changed her pick.
-    expect(other.totalPence).toBe(other.lines!.reduce((sum, line) => sum + line.pricePence, 0));
+    expect(other.totalPence + (other.stepPence ?? 0)).toBe(
+      other.lines!.reduce((sum, line) => sum + line.pricePence, 0),
+    );
     expect(other.totalPence).toBeGreaterThan(view.quote!.totalPence);
     expect(other.deposit.duePence).toBeGreaterThan(view.quote!.deposit.duePence);
     const both = await post(routes, path('price', fixture.token), { declined: ['line_3', 'line_4'] });

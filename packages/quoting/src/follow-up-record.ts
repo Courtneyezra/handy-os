@@ -3,6 +3,7 @@
  * follow-ups that have gone, and whether they have written since. The worker's follow-ups and the
  * desk's quiet-quote watch both read these here, so they cannot disagree on them.
  */
+import { totalAfterPriceStep } from '@handy-os/domain';
 import { unrecordedInboundSince } from '@handy-os/comms';
 import {
   HOUSE_RULE_SETTINGS,
@@ -196,7 +197,7 @@ export async function followUpOffersCall(
 ): Promise<boolean> {
   if (input.declinedCall) return false;
   const rules = await houseRulesOf(scope);
-  if (!rules.quoteCallLine || input.totalPence < rules.callThresholdPence) return false;
+  if (!rules.quoteCallLine || totalAfterPriceStep(input.totalPence) < rules.callThresholdPence) return false;
   return !(await spokeToUs(scope, input.partyId));
 }
 

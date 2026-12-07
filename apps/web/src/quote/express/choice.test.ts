@@ -260,6 +260,24 @@ describe('the words and rows for a choice', () => {
     ]);
   });
 
+  it('reads the £50 step back as its own row, so the rows add up to the total', () => {
+    const rows = priceRows(
+      {
+        jobs: { count: 1, pence: 20_300 },
+        options: [],
+        discountPence: 0,
+        premiumPence: 0,
+        routeBandPence: 0,
+        stepPence: 400,
+        tierLabel: null,
+        giftLabel: null,
+      },
+      { kind: 'day', day: '2026-10-14', slot: 'am' },
+    );
+    expect(rows.at(-1)).toEqual({ label: 'Rounded down for you', pence: -400, good: true });
+    expect(rows.reduce((sum, row) => sum + row.pence, 0)).toBe(19_900);
+  });
+
   it('reads the fast-track booking back as its own row, so the rows add up to the total', () => {
     expect(
       priceRows(
