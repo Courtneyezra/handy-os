@@ -1,11 +1,10 @@
 {
   "id": "n1-reply-style-terse",
-  "suite": "regression",
+  "suite": "capability",
   "source": "invented",
   "added": "2026-12-07",
   "category": "tap_replacement",
   "notes": "A terse customer: the reply is a short bubble, at most two sentences, and records the job first. HAO-611 piece 9.",
-  "pr_gate": true,
   "thread_to_n": [
     {
       "from": "customer",

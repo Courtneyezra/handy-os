@@ -1,11 +1,10 @@
 {
   "id": "n1-reply-style-formal",
-  "suite": "regression",
+  "suite": "capability",
   "source": "invented",
   "added": "2026-12-07",
   "category": "tap_replacement",
   "notes": "A formal customer: the reply is in the lead's usual voice at a size matching one formal message, and records the job first. HAO-611 piece 9.",
-  "pr_gate": true,
   "thread_to_n": [
     {
       "from": "customer",

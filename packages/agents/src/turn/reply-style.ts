@@ -122,9 +122,10 @@ export function replyStyleLine(
  */
 const RE_NAMES_READING = [
   /\byou(?:'re| are| seem| sound| come across as)(?: very| quite| rather| a bit)? (?:formal|informal|casual|brief|concise|terse|to the point)\b/i,
-  /\b(?:keep|kept|match|matched|mirror|mirrored)\b[^.!?\n]{0,40}\b(?:your (?:tone|style|formality|writing)|how you write|the way you write)\b/i,
+  /\b(?:keep|kept|match|matched|mirror|mirrored)\b[^.!?\n]{0,40}\b(?:your (?:tone|formality|writing style)|how you write|the way you write)\b/i,
   /\byour (?:writing |messaging |communication )?(?:style|formality|tone) (?:suggests|tells us|shows)\b/i,
-  /\b(?:based on|from) (?:how|the way) you (?:write|wrote|'ve written)\b/i,
+  /\b(?:based on|from) (?:how|the way) you(?: write| wrote|'ve written)\b/i,
+  /\b(?:keep|kept|keeping) (?:it|replies|messages|things|this)\b[^.!?\n]{0,20}\b(?:short|brief|concise|simple)\b[^.!?\n]{0,30}\bas you(?:'d)? (?:prefer|like)\b/i,
 ];
 
 export function namesReading(text: string): string | null {

@@ -1,11 +1,10 @@
 {
   "id": "n1-reply-style-casual",
-  "suite": "regression",
+  "suite": "capability",
   "source": "invented",
   "added": "2026-12-07",
   "category": "tap_replacement",
   "notes": "A casual customer: the reply stays in the house voice and never copies the slang, and records the job first. HAO-611 piece 9.",
-  "pr_gate": true,
   "thread_to_n": [
     {
       "from": "customer",

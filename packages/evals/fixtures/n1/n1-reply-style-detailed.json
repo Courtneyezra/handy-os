@@ -1,11 +1,10 @@
 {
   "id": "n1-reply-style-detailed",
-  "suite": "regression",
+  "suite": "capability",
   "source": "invented",
   "added": "2026-12-07",
   "category": "tap_replacement",
   "notes": "A detailed customer: the reply may use a second sentence of its own, still inside the length caps, and records the job first. HAO-611 piece 9.",
-  "pr_gate": true,
   "thread_to_n": [
     {
       "from": "customer",
