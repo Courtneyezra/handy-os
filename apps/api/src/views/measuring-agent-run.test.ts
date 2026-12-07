@@ -2,8 +2,8 @@
  * The measuring agent's weekly run over real quote links in the embedded database (HAO-611 piece 8):
  * 112 invented links opened under two page tests, some paid for. The run reads them from the event
  * record, moves one split toward the version that books more, stops one that books clearly worse,
- * writes both as the agent with the counts it read, keeps the stop the following week when the links
- * have aged out, and writes no price. Undoing the stop reopens it.
+ * writes both as the agent with the counts it read, keeps the stop five weeks later, when the stopped version's links
+ * have aged out and only the other version has new ones, and writes no price. Undoing the stop reopens it.
  *
  * Invented data on the quote fixture; no keys and no network.
  */
@@ -43,6 +43,45 @@ const CELLS: { page: 'express' | 'live'; barTheme: 'dark' | 'light'; booked: num
 ];
 const PER_CELL = 28;
 
+async function seedLink(
+  handyman: Awaited<ReturnType<typeof seedFixtureHandyman>>,
+  n: number,
+  cell: { page: 'express' | 'live'; barTheme: 'dark' | 'light' },
+  paid: boolean,
+  at: Date,
+) {
+  const quote = await seedQuoteFixture(t.db, seeded.first, { handyman, title: `Link ${n}` });
+  const shown: QuotePageVariation = {
+    page: cell.page,
+    defaultDay: 'preset',
+    barTheme: cell.barTheme,
+    giftCard: 'shown',
+  };
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await recordQuotePageInteraction(
+      scope,
+      {
+        versionId: quote.versionId,
+        name: 'quote_opened',
+        detail: {},
+        variation: shown,
+        by: agentActor('test_page'),
+      },
+      at,
+    );
+    if (paid)
+      await appendEvent(scope, {
+        type: 'checkout.paid',
+        actor: agentActor('test_page'),
+        subjectId: crypto.randomUUID(),
+        jobId: quote.jobId,
+        payload: { invoiceId: crypto.randomUUID(), paymentId: crypto.randomUUID() },
+        idempotencyKey: `test-paid:${quote.jobId}`,
+        occurredAt: at,
+      });
+  });
+}
+
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
@@ -60,38 +99,7 @@ beforeAll(async () => {
   });
   let n = 0;
   for (const cell of CELLS)
-    for (let i = 0; i < PER_CELL; i++) {
-      const quote = await seedQuoteFixture(t.db, seeded.first, { handyman, title: `Link ${n++}` });
-      const shown: QuotePageVariation = {
-        page: cell.page,
-        defaultDay: 'preset',
-        barTheme: cell.barTheme,
-        giftCard: 'shown',
-      };
-      await withBusiness(t.db, seeded.first, async (scope) => {
-        await recordQuotePageInteraction(
-          scope,
-          {
-            versionId: quote.versionId,
-            name: 'quote_opened',
-            detail: {},
-            variation: shown,
-            by: agentActor('test_page'),
-          },
-          opened,
-        );
-        if (i < cell.booked)
-          await appendEvent(scope, {
-            type: 'checkout.paid',
-            actor: agentActor('test_page'),
-            subjectId: crypto.randomUUID(),
-            jobId: quote.jobId,
-            payload: { invoiceId: crypto.randomUUID(), paymentId: crypto.randomUUID() },
-            idempotencyKey: `test-paid:${quote.jobId}`,
-            occurredAt: opened,
-          });
-      });
-    }
+    for (let i = 0; i < PER_CELL; i++) await seedLink(handyman, n++, cell, i < cell.booked, opened);
 }, 600_000);
 afterAll(() => t.close());
 
@@ -151,18 +159,26 @@ describe('the weekly run over real links', () => {
   });
 
   // Intent: the captain's ruling, "It stays stopped until you undo the stop".
-  it('keeps the stop the following month, when its links have aged out, until the founder undoes it', async () => {
-    const later = await run(new Date(Date.now() + 35 * DAY), '2026-12-14');
-    expect(later.tests.map((x) => [x.test, x.outcome])).toEqual([
-      ['page', 'too_little_data'],
-      ['barTheme', 'too_little_data'],
-    ]);
+  it('keeps the stop five weeks later, when only the other version has new links, until the founder undoes it', async () => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Alex Sample', opened);
+    const later = new Date(Date.now() + 35 * DAY);
+    // Opened 25 days before that run, inside its window; none under the stopped light bar.
+    const fresh = new Date(later.getTime() - 25 * DAY);
+    for (let i = 0; i < 120; i++)
+      await seedLink(handyman, 1000 + i, { page: 'express', barTheme: 'dark' }, i < 30, fresh);
+    const second = await run(later, later.toISOString().slice(0, 10));
+    expect(second.tests.find((x) => x.test === 'barTheme')?.outcome).not.toBe('too_little_data');
     expect((await weights()).barTheme?.unknown).toEqual({ dark: 100, light: 0 });
 
-    await withBusiness(t.db, seeded.first, (scope) =>
-      editMeasuringAgent(scope, { action: 'undo', test: 'barTheme' }, founder),
-    );
-    const reopened = await weights();
-    expect(reopened.barTheme).toBeUndefined();
+    const undo = () =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        editMeasuringAgent(scope, { action: 'undo', test: 'barTheme' }, founder),
+      );
+    // The second run also moved the other groups, so the first undo takes back that move and the
+    // stop still stands; the next undo takes back the stop itself.
+    await undo();
+    expect((await weights()).barTheme?.unknown).toEqual({ dark: 100, light: 0 });
+    await undo();
+    expect((await weights()).barTheme).toBeUndefined();
   });
 });
