@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { HOME_VISIT_WALK } from '@handy-os/domain';
 import { eraseParty } from '@handy-os/compliance';
 import {
   API_ROUTES,
@@ -31,6 +32,7 @@ import { memoryObjectStore, setMoneySetting } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import {
   recordRoomDraft,
+  setUpkeepScoreEnabled,
   sendHomeVisitLateNotice,
   setContractorProfile,
   vetHandyman,
@@ -345,6 +347,8 @@ describe('a home’s visits', () => {
       'Bedroom',
       'Hall and stairs',
       'Outside',
+      // The first visit adds a walk that films where the stopcock, meters, fuse box and boiler are.
+      HOME_VISIT_WALK,
       'Smoke alarms',
       'Carbon monoxide alarm',
       'Signs of damp',
@@ -454,6 +458,7 @@ describe('a home’s visits', () => {
 
     expect(missingNames(await visit(visitId))).toEqual({
       Kitchen: ['answer'],
+      [HOME_VISIT_WALK]: ['answer'],
       Bathroom: ['after_photo'],
       'Signs of damp': ['answer'],
     });
@@ -476,6 +481,7 @@ describe('a home’s visits', () => {
       }),
     );
     await ok(save(visitId, at('Signs of damp'), {}));
+    await ok(save(visitId, at(HOME_VISIT_WALK), { state: 'not_here' }));
     await ok(post('handymanVisitFinish', { visitId }));
 
     const after = await homeOf(home.landlordId);
@@ -526,7 +532,7 @@ describe('a home’s visits', () => {
 });
 
 /** A first visit on the morning of `day`, finished with every room photographed and all found good. */
-async function aFinishedVisit(line: string, day: string, homes?: { alsoEmpty: boolean }) {
+async function aFinishedVisit(line: string, day: string, homes?: { alsoEmpty?: boolean; scored?: boolean }) {
   clock = NOW;
   const home = await aLetHome(line, homes);
   const { visitId } = (await homeOf(home.landlordId)).visits.open!;
@@ -538,9 +544,38 @@ async function aFinishedVisit(line: string, day: string, homes?: { alsoEmpty: bo
   for (const check of (await visit(visitId)).checks) {
     const photoId = check.kind === 'room' ? await photo(visitId) : null;
     if (photoId) taken.push(photoId);
-    // The first room is filmed too: its clip goes with the rest when someone is erased.
-    if (check.name === 'Kitchen') taken.push(await clip(visitId, check.checkId));
+    // The first room is filmed twice: both clips go when someone is erased, the replaced one too, and so
+    // does Handy's reading of the second.
+    if (check.name === 'Kitchen') {
+      taken.push(await clip(visitId, check.checkId));
+      const second = await clip(visitId, check.checkId);
+      taken.push(second);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        recordRoomDraft(
+          scope,
+          {
+            checkId: check.checkId,
+            draft: {
+              videoId: second,
+              state: 'good',
+              note: '',
+              said: 'Said: all fine.',
+              upkeep: 4,
+              items: [],
+              places: [],
+            },
+          },
+          systemActor('home-visits-test'),
+        ),
+      );
+    }
     await ok(save(visitId, check.checkId, { note: `Seen by the handyman at ${line}`, photoId }));
+  }
+  if (homes?.scored) {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setUpkeepScoreEnabled(scope, true, systemActor('home-visits-test')),
+    );
+    await ok(post('handymanVisitUpkeep', { visitId }, { score: 3 }));
   }
   await ok(post('handymanVisitFinish', { visitId }));
   return { ...home, visitId, taken };
@@ -671,7 +706,7 @@ describe('erasing someone whose home was visited', () => {
   ])(
     'removes the photos and words of a visit when its $who is erased',
     async ({ who, line, day, next: nextDay }) => {
-      const done = await aFinishedVisit(line, day, { alsoEmpty: who === 'landlord' });
+      const done = await aFinishedVisit(line, day, { alsoEmpty: who === 'landlord', scored: true });
       const dueLater = (await homeOf(done.landlordId)).visits.open!.visitId;
       // Booked ahead: the landlord's second home's first visit, or the visited home's next one.
       let booked = dueLater;
@@ -687,6 +722,17 @@ describe('erasing someone whose home was visited', () => {
       );
       const report = `${ORIGIN}${VISIT_REPORT_API_PATH}/${link.url.split('/').at(-1)}`;
       expect(await storedFiles(done.taken)).toBe(done.taken.length);
+      const drafts = () =>
+        t.admin<{ draft: unknown }>(
+          'select draft from home_visit_checks where visit_id = $1 and draft is not null',
+          [done.visitId],
+        );
+      expect(await drafts()).toHaveLength(1);
+      const scores = () =>
+        t.admin<{ upkeep_score: number | null }>('select upkeep_score from home_visits where id = $1', [
+          done.visitId,
+        ]);
+      expect(await scores()).toEqual([{ upkeep_score: 3 }]);
 
       const [person] = await t.admin<{ id: string }>(
         "select party_id as id from party_identifiers where kind = 'phone_e164' and value = $1",
@@ -702,6 +748,9 @@ describe('erasing someone whose home was visited', () => {
       ).toMatchObject({ outcome: 'erased' });
 
       expect(await storedFiles(done.taken)).toBe(0);
+      expect(await drafts()).toEqual([]);
+      // The tenant's upkeep score goes with them, and a landlord's visit keeps none of it either.
+      expect(await scores()).toEqual([{ upkeep_score: null }]);
       expect(await notesOn(done.visitId)).toEqual([]);
       const statusOf = async (visitId: string) =>
         (await t.admin<{ status: string }>('select status from home_visits where id = $1', [visitId]))[0]!
@@ -844,6 +893,10 @@ describe('a finished visit’s pay', () => {
 describe('a room’s clip', () => {
   it('is drafted, confirmed with one tap and shown with the tenant’s upkeep in the landlord’s report', async () => {
     clock = NOW;
+    // Off is how a business starts: an earlier test here switched it on.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setUpkeepScoreEnabled(scope, false, systemActor('home-visits-test')),
+    );
     const home = await aLetHome('91');
     const { visitId } = (await homeOf(home.landlordId)).visits.open!;
     await ok(call('ben', 'POST', path('deskBookVisit', { visitId }), { day: '2026-11-17', slot: 'am' }));
@@ -853,7 +906,7 @@ describe('a room’s clip', () => {
     const checks = (await visit(visitId)).checks;
     const kitchen = checks.find((check) => check.name === 'Kitchen')!;
 
-    // Over 20 MiB, or not a video, or a clip on an alarm: refused before anything is stored.
+    // A clip over 20 MiB or not a video is refused before anything is stored; one on an alarm, when attached.
     expect(
       (
         await post(
@@ -876,7 +929,7 @@ describe('a room’s clip', () => {
     await expect(clip(visitId, alarm.checkId)).rejects.toThrow();
 
     const videoId = await clip(visitId, kitchen.checkId);
-    // The tenant is never shown a score, and a draft is nothing until it is confirmed.
+    // A draft is nothing until Handy has read the clip, and nothing is filed until it is confirmed.
     expect(
       await refused(post('handymanVisitConfirmRoom', { visitId, checkId: kitchen.checkId }, {})),
     ).toEqual([422, 'no_draft']);
@@ -892,6 +945,7 @@ describe('a room’s clip', () => {
             said: 'Said: all fine.',
             upkeep: 4,
             items: [{ item: 'Hob', make: 'Bosch', model: '', year: null }],
+            places: [],
           },
         },
         systemActor('home-visits-test'),
@@ -902,7 +956,16 @@ describe('a room’s clip', () => {
       draft: { state: 'good', upkeep: 4 },
     });
     await ok(post('handymanVisitConfirmRoom', { visitId, checkId: kitchen.checkId }, {}));
-    expect((await visit(visitId)).upkeep).toEqual({ score: null, suggested: 4 });
+    // The business has not switched the score on: nothing is suggested and none can be set.
+    expect((await visit(visitId)).upkeep).toEqual({ enabled: false, score: null, suggested: null });
+    expect(await refused(post('handymanVisitUpkeep', { visitId }, { score: 3 }))).toEqual([
+      422,
+      'upkeep_off',
+    ]);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setUpkeepScoreEnabled(scope, true, systemActor('home-visits-test')),
+    );
+    expect((await visit(visitId)).upkeep).toEqual({ enabled: true, score: null, suggested: 4 });
     expect(await refused(post('handymanVisitUpkeep', { visitId }, { score: 6 }))).toEqual([400, 'invalid']);
 
     for (const check of checks.filter((each) => each.checkId !== kitchen.checkId))
@@ -920,6 +983,16 @@ describe('a room’s clip', () => {
     const token = /\/visit-report\/([A-Za-z0-9_-]{44})/.exec(textsTo(home.landlordPhone).at(-1)!)![1]!;
     const report = await ok<VisitReportView>(built.request(`${ORIGIN}${VISIT_REPORT_API_PATH}/${token}`));
     expect(report.upkeep).toBe(4);
+    // Switched off again, the landlord is shown no score, though one was kept.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setUpkeepScoreEnabled(scope, false, systemActor('home-visits-test')),
+    );
+    expect(
+      (await ok<VisitReportView>(built.request(`${ORIGIN}${VISIT_REPORT_API_PATH}/${token}`))).upkeep,
+    ).toBeNull();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setUpkeepScoreEnabled(scope, true, systemActor('home-visits-test')),
+    );
     const shown = report.checks.find((check) => check.name === 'Kitchen')!;
     expect((await built.request(shown.video!)).status).toBe(200);
     // A room with no clip has none to show.

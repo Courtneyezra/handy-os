@@ -12,6 +12,7 @@ import {
   HOME_VISIT_VIDEO_TYPES,
   HOME_CHECK_KINDS,
   HOME_CHECK_STATES,
+  HOME_PLACE_KINDS,
   HOME_VISIT_SLOTS,
   HOME_VISIT_STATUSES,
 } from './vocabulary';
@@ -21,15 +22,11 @@ const at = z.iso.datetime();
 const day = z.iso.date();
 const slot = z.enum(HOME_VISIT_SLOTS);
 
-/** What Handy read in a room's clip: for the handyman to confirm, never written to the checklist unasked. */
-export const RoomDraft = z.object({
-  /** The clip this was read from; a newer clip leaves it behind. */
-  videoId: id,
+/** What a narrated clip of one room gave: its state, a note, how it is kept and the things in it. */
+export const RoomReading = z.object({
   /** A fix is the handyman's to record, so a reading is only good, needs work or not here. */
   state: z.enum(['good', 'needs_work', 'not_here']),
   note: z.string().max(1000),
-  /** What was said on the clip, word for word, kept with a find as the record it was priced from. */
-  said: z.string().max(6000),
   /** How well the room is looked after, 1 to 5, or null when the clip shows too little to say. */
   upkeep: z.number().int().min(1).max(5).nullable(),
   /** Things the room showed that belong in the home's inventory. */
@@ -43,6 +40,25 @@ export const RoomDraft = z.object({
       }),
     )
     .max(8),
+  /** Where the clip says the stopcock, meters, fuse box, boiler and the like are, for the home's file. */
+  places: z
+    .array(
+      z.object({
+        kind: z.enum(HOME_PLACE_KINDS),
+        where: z.string().trim().min(1).max(300),
+        note: z.string().trim().max(300),
+      }),
+    )
+    .max(HOME_PLACE_KINDS.length),
+});
+export type RoomReading = z.infer<typeof RoomReading>;
+
+/** Handy's reading of a room's clip: for the handyman to confirm, never written to the checklist unasked. */
+export const RoomDraft = RoomReading.extend({
+  /** The clip this was read from; a newer clip leaves it behind. */
+  videoId: id,
+  /** What was said on the clip, word for word, kept with a find as the record it was priced from. */
+  said: z.string().max(6000),
 });
 export type RoomDraft = z.infer<typeof RoomDraft>;
 
@@ -61,6 +77,7 @@ export type RoomDraft = z.infer<typeof RoomDraft>;
  *   video_missing       a clip that was named is not uploaded, or is not of this visit
  *   no_draft            the room has no reading of its clip to confirm, or it is of an older clip
  *   no_tenant           the home has no tenant to score
+ *   upkeep_off          the business has not switched the upkeep score on
  */
 export const HOME_VISIT_REFUSALS = [
   'day_taken',
@@ -75,6 +92,7 @@ export const HOME_VISIT_REFUSALS = [
   'video_missing',
   'no_draft',
   'no_tenant',
+  'upkeep_off',
 ] as const;
 export type HomeVisitRefusal = (typeof HOME_VISIT_REFUSALS)[number];
 
@@ -182,6 +200,8 @@ export const HandymanVisitView = z.object({
   checks: z.array(VisitCheck),
   /** The tenant's upkeep for the landlord: the score set, or the one Handy suggests from the clips. Null in a home nobody lives in. */
   upkeep: z.object({
+    /** Whether the business has switched the score on: until it has, nothing is set, suggested or shown. */
+    enabled: z.boolean(),
     score: z.number().int().min(1).max(5).nullable(),
     suggested: z.number().int().min(1).max(5).nullable(),
   }),
@@ -222,12 +242,8 @@ export type VisitVideoRequest = z.infer<typeof VisitVideoRequest>;
 export const isVisitVideoType = (type: string) =>
   HOME_VISIT_VIDEO_TYPES.some((allowed) => allowed === type.toLowerCase().split(';')[0]!.trim());
 
-/** Confirms Handy's reading of a room, with the words the handyman changed, if any. */
-export const ConfirmRoomDraftRequest = z.strictObject({
-  state: z.enum(['good', 'needs_work', 'not_here']).optional(),
-  note: z.string().trim().max(1000).optional(),
-});
-export type ConfirmRoomDraftRequest = z.infer<typeof ConfirmRoomDraftRequest>;
+/** Confirms Handy's reading of a room as it stands: the handyman changes a room by answering it himself. */
+export const ConfirmRoomDraftRequest = z.strictObject({});
 
 export const SetUpkeepRequest = z.strictObject({ score: z.number().int().min(1).max(5) });
 export type SetUpkeepRequest = z.infer<typeof SetUpkeepRequest>;
@@ -337,7 +353,8 @@ export const HOME_VISIT_ROUTES = {
     path: '/v1/handyman/visits/:visitId/checks/:checkId/video',
     method: 'POST',
     anyOf: work,
-    body: z.strictObject({ videoId: id }),
+    // A still of the clip, taken on the phone, is the room's photo and the photo of each item filed from it.
+    body: z.strictObject({ videoId: id, stillId: id.optional() }),
     response: VisitDoneView,
   },
   handymanVisitConfirmRoom: {

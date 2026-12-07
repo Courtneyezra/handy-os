@@ -565,10 +565,16 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ visitId: id, items: z.number().int().min(0) }),
   },
   /** How well the tenant looked after the home, as the handyman scored it for the landlord. */
+  'home_visit.upkeep_cleared': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({}),
+  },
   'home_visit.upkeep_scored': {
     subject: 'home_visits',
     version: 1,
-    payload: z.strictObject({ score: z.number().int().min(1).max(5) }),
+    // The score is personal data about a tenant: it stays in home_visits.upkeep_score, never in the record.
+    payload: z.strictObject({}),
   },
   /** Something that needs more than the visit includes became a repair job to be priced. */
   'home_visit_check.repair_opened': {

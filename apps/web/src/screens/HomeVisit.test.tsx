@@ -9,7 +9,7 @@
 import type { HandymanVisitView } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
 
@@ -29,7 +29,7 @@ const view: HandymanVisitView = {
   fixMinutesUsed: 0,
   fixMinutesIncluded: 60,
   checks: [],
-  upkeep: { score: null, suggested: null },
+  upkeep: { enabled: true, score: null, suggested: null },
   missing: [],
   wishes: [],
   pay: {
@@ -89,13 +89,14 @@ describe('a room filmed on a visit', () => {
       said: 'Said: the seal is split.',
       upkeep: 4,
       items: [{ item: 'Oven', make: 'Bosch', model: '', year: null }],
+      places: [{ kind: 'stopcock' as const, where: 'Under the sink', note: '' }],
     },
   };
   const walking: HandymanVisitView = {
     ...view,
     started: true,
     checks: [kitchen],
-    upkeep: { score: null, suggested: 4 },
+    upkeep: { enabled: true, score: null, suggested: 4 },
     missing: [{ checkId: CHECK, name: 'Kitchen', needs: ['answer'] }],
   };
 
@@ -132,5 +133,26 @@ describe('a room filmed on a visit', () => {
     expect(
       calls.filter((call) => call.path === `/v1/handyman/visits/${VISIT}/upkeep`).map((call) => call.body),
     ).toEqual([{ score: 2 }]);
+  });
+
+  it('offers no upkeep score while the business has it switched off', async () => {
+    renderApp({
+      at: `/visits/${VISIT}`,
+      answers: answers({ ...walking, upkeep: { enabled: false, score: null, suggested: null } }),
+    });
+    expect(await screen.findByRole('region', { name: 'Handy’s reading of Kitchen' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Tenant upkeep' })).not.toBeInTheDocument();
+  });
+
+  it('looks at the visit again while a clip waits for Handy’s reading, so the reading appears by itself', async () => {
+    const waiting: HandymanVisitView = {
+      ...walking,
+      checks: [{ ...kitchen, draft: null }],
+    };
+    const { calls } = renderApp({ at: `/visits/${VISIT}`, answers: answers(waiting) });
+    expect(await screen.findByText('Handy is reading the clip.')).toBeInTheDocument();
+    const reads = () => calls.filter((call) => call.path === `/v1/handyman/visits/${VISIT}`).length;
+    const before = reads();
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 8000 });
   });
 });

@@ -23,6 +23,7 @@ import {
   setRetentionDays,
   setRetentionEnabled,
   type RetentionPolicy,
+  RETENTION_KINDS,
 } from './retention-policy';
 import { seedCustomerHistory } from './testing';
 
@@ -419,6 +420,14 @@ describe('a retention pass', () => {
     });
     expect(report).toEqual({ ran: true, documents: 1, turns: 0, caseFiles: 0 });
     expect(files.kept.has(history.documents.recording.storageKey)).toBe(false);
+  });
+
+  it('takes a period for every kind the policy names, the clip of a room included', async () => {
+    const by = systemActor('test');
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      for (const kind of RETENTION_KINDS)
+        expect(await setRetentionDays(scope, kind, 30, by), kind).toEqual({ changed: true });
+    });
   });
 
   it('refuses a retention value the policy reader would ignore', async () => {

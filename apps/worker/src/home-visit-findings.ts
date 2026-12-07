@@ -6,7 +6,7 @@
 import type { DescribeCall, DescribeResult } from '@handy-os/agents';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { raiseFindingUnpriced } from '@handy-os/desk';
+import { namesAsbestos, namesGasWork, raiseFindingUnpriced } from '@handy-os/desk';
 import { issueRepairToPrice, openFindingRepair } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
 import { draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
@@ -26,6 +26,11 @@ export async function priceVisitFinding(
 ): Promise<'skipped' | 'drafted'> {
   const repair = await withBusiness(db, context, (scope) => openFindingRepair(scope, input.checkId));
   if (!repair) return 'skipped';
+  // As in work found on a job, gas work and asbestos are never priced by Handy: Ben has the card.
+  if (namesGasWork(repair.note) || namesAsbestos(`${repair.note}\n${repair.clipWords ?? ''}`)) {
+    await withBusiness(db, context, (scope) => escalateUnpricedFinding(scope, input, now));
+    return 'skipped';
+  }
   const seen = await Promise.all(
     repair.photos.map((photo) =>
       deps.describe?.({

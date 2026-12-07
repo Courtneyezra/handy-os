@@ -187,8 +187,11 @@ customer payment. Finishing it earns the handyman a fixed sum
   report. The report link lasts a year and only its hash is stored.
 - A handyman may film a room, up to 60 seconds and 20 MiB, and the worker's media reader drafts the
   room (state, note, file items, upkeep 1 to 5); nothing is written until he confirms it in one tap,
-  and the clip counts as the room's photo. He sets, or accepts the suggested, upkeep score for the
-  landlord, who alone sees it, in a home someone lives in. `apps/worker/src/home-visit-room.test.ts`
+  and the clip counts as the room's photo. The first visit adds a walk, filmed the same way, whose
+  reading drafts where the stopcock, meters, fuse box and boiler are for the home's file; a still of
+  the clip is the photo of each item filed from it. He sets, or accepts the suggested, upkeep score
+  for the landlord, who alone sees it, in a home someone lives in and only once the business has
+  switched `visits.upkeep_score_enabled` on; a tenant's erasure clears it. `apps/worker/src/home-visit-room.test.ts`
   proves it; `docs/compliance/dpia.md` entry 6 holds the privacy reasoning.
 - A line that needs work becomes a job for the landlord, priced by the worker's quote agent from the
   handyman's note and photo and sent as any quote is. Where the queue gives the pricing up, the

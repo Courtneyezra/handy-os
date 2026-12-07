@@ -356,7 +356,6 @@ export const HOME_VISIT_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/we
 
 /** How well a tenant looked after the home over a visit: 1 is poor, 5 is excellent. Seen by the landlord only. */
 export const UPKEEP_SCORES = [1, 2, 3, 4, 5] as const;
-export type UpkeepScore = (typeof UPKEEP_SCORES)[number];
 
 /** A paper kept for a let home, each with the date it runs out. `licence` is a council licence. */
 export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy', 'licence'] as const;

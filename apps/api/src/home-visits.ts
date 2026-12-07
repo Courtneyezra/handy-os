@@ -209,7 +209,7 @@ export function mountHomeVisits<E extends Env & { Variables: { principal: Princi
       await inScope(ask.principal, (scope) =>
         attachRoomVideo(
           scope,
-          { ...mine(ask), checkId: ask.params.checkId!, videoId: body.videoId },
+          { ...mine(ask), checkId: ask.params.checkId!, videoId: body.videoId, stillId: body.stillId },
           store(),
         ),
       );

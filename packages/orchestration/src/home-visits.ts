@@ -11,7 +11,6 @@ import {
   isVisitVideoType,
   partyActor,
   type Actor,
-  type ConfirmRoomDraftRequest,
   type HandymanVisitView,
   type RoomDraft,
   type SaveVisitCheckRequest,
@@ -31,6 +30,7 @@ import {
   HOME_VISIT_FIX_MINUTES,
   HOME_VISIT_PAY_PENCE,
   HOME_VISIT_ROOMS,
+  HOME_VISIT_WALK,
   HOME_VISIT_SAFETY_CHECKS,
   isLetRoomLine,
   mayBeNotHere,
@@ -42,7 +42,8 @@ import {
 } from '@handy-os/domain';
 import { addressLine, homesOf, landlordById } from '@handy-os/identity';
 import { openLandlordRepair } from './landlord-repair';
-import { addHomeItem, homeFileOf } from './home-file';
+import { addHomeItem, homeFileOf, setHomePlace } from './home-file';
+import { readUpkeepScoreEnabled } from './settings';
 import {
   HomeVisitNotFoundError,
   HomeVisitRefused,
@@ -182,9 +183,9 @@ async function roomsOfLastVisit(scope: BusinessScope, visit: HomeVisitRow): Prom
     )
     .orderBy(desc(homeVisits.finishedAt))
     .limit(1);
-  if (!before) return HOME_VISIT_ROOMS;
+  if (!before) return [...HOME_VISIT_ROOMS, HOME_VISIT_WALK];
   const rooms = (await checksOf(scope, before.id))
-    .filter((check) => check.kind === 'room' && check.state !== 'not_here')
+    .filter((check) => check.kind === 'room' && check.state !== 'not_here' && check.name !== HOME_VISIT_WALK)
     .map((check) => check.name);
   return rooms.length ? rooms : HOME_VISIT_ROOMS;
 }
@@ -237,7 +238,7 @@ export async function addVisitRoom(
 /** Puts a clip on a room: Handy reads it for the handyman to confirm. A new clip replaces the old and its reading. */
 export async function attachRoomVideo(
   scope: BusinessScope,
-  input: { visitId: string; partyId: string; checkId: string; videoId: string },
+  input: { visitId: string; partyId: string; checkId: string; videoId: string; stillId?: string },
   store: ObjectStore,
 ): Promise<void> {
   await underWay(scope, input.visitId, input.partyId);
@@ -246,9 +247,15 @@ export async function attachRoomVideo(
   if (check.kind !== 'room') throw new HomeVisitRefused('video_missing');
   if (check.videoId === input.videoId) return;
   await assertVisitPhotos(scope, input.visitId, [input.videoId], store, 'visit_video');
+  if (input.stillId) await assertVisitPhotos(scope, input.visitId, [input.stillId], store);
   await scope.tx
     .update(homeVisitChecks)
-    .set({ videoId: input.videoId, draft: null, draftConfirmedAt: null })
+    .set({
+      videoId: input.videoId,
+      draft: null,
+      draftConfirmedAt: null,
+      ...(input.stillId ? { photoId: input.stillId } : {}),
+    })
     .where(and(eq(homeVisitChecks.businessId, scope.businessId), eq(homeVisitChecks.id, check.id)));
   await appendEvent(scope, {
     type: 'home_visit_check.video_added',
@@ -265,6 +272,8 @@ export async function attachRoomVideo(
 }
 
 export interface RoomClipToRead {
+  /** Whether the business has the upkeep score switched on, so a reading of it is kept. */
+  scoring: boolean;
   checkId: string;
   room: string;
   video: { documentId: string; storageKey: string };
@@ -290,6 +299,7 @@ export async function roomClipToRead(
     .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, input.videoId)));
   if (!video || video.erasedAt) return null;
   return {
+    scoring: await readUpkeepScoreEnabled(scope),
     checkId: check.id,
     room: check.name,
     video: { documentId: video.id, storageKey: video.storageKey },
@@ -327,13 +337,14 @@ const sameItem = (a: { item: string; make: string; model: string }, b: typeof a)
   [a.item, a.make, a.model].join('|').toLowerCase() === [b.item, b.make, b.model].join('|').toLowerCase();
 
 /**
- * One tap on a drafted room: the check takes the reading's state and note, as the handyman may have
- * changed them, and the things the clip showed join the home's inventory unless the file has them.
- * Confirming again changes nothing.
+ * One tap on a drafted room: the check takes the reading's state and note, and the things the clip
+ * showed join the home's inventory unless the file has them, each with the room's photo from the visit, and the
+ * places it named fill those the file does not have. A room he has already recorded as fixed
+ * stays fixed: a fix is his to record, so only the items are filed. Confirming again changes nothing.
  */
 export async function confirmRoomDraft(
   scope: BusinessScope,
-  input: { visitId: string; partyId: string; checkId: string } & ConfirmRoomDraftRequest,
+  input: { visitId: string; partyId: string; checkId: string },
   now: Date,
 ): Promise<void> {
   const visit = await underWay(scope, input.visitId, input.partyId);
@@ -342,27 +353,46 @@ export async function confirmRoomDraft(
   if (check.draftConfirmedAt) return;
   const draft = check.draft;
   if (!draft || draft.videoId !== check.videoId) throw new HomeVisitRefused('no_draft');
-  const state = input.state ?? draft.state;
-  const note = (input.note ?? draft.note).trim();
+  const fixed = check.state === 'fixed';
+  const state = fixed ? check.state! : draft.state;
+  const note = fixed ? check.note : draft.note.trim();
   if (state === 'not_here' && !mayBeNotHere(check.kind)) throw new HomeVisitRefused('not_finished');
   if (state === 'needs_work' && !note) throw new HomeVisitRefused('not_finished');
   const by = partyActor(input.partyId);
-  const held = (await homeFileOf(scope, visit.propertyId)).inventory;
+  const file = await homeFileOf(scope, visit.propertyId);
+  const held = file.inventory;
   const added: typeof draft.items = [];
-  // Nothing is added to a home that is no longer the landlord's to file.
   const landlord = await landlordById(scope, visit.landlordId);
   for (const found of state === 'not_here' || !landlord ? [] : draft.items)
     if (![...held, ...added].some((have) => sameItem(have, found))) {
       await addHomeItem(
         scope,
-        { ...found, photoDocumentId: null, landlordId: visit.landlordId, propertyId: visit.propertyId, by },
+        {
+          ...found,
+          photoDocumentId: null,
+          visitPhotoId: check.photoId,
+          landlordId: visit.landlordId,
+          propertyId: visit.propertyId,
+          by,
+        },
         now,
       );
       added.push(found);
     }
+  // What the landlord or Ben already wrote of where a thing is stands: the clip only fills what is missing.
+  const placed = new Set(file.places.map((place) => place.kind));
+  for (const place of state === 'not_here' ? [] : draft.places)
+    if (!placed.has(place.kind)) {
+      await setHomePlace(
+        scope,
+        { ...place, landlordId: visit.landlordId, propertyId: visit.propertyId, by },
+        now,
+      );
+      placed.add(place.kind);
+    }
   await scope.tx
     .update(homeVisitChecks)
-    .set({ state, note, draftConfirmedAt: now })
+    .set(fixed ? { draftConfirmedAt: now } : { state, note, fixMinutes: 0, draftConfirmedAt: now })
     .where(and(eq(homeVisitChecks.businessId, scope.businessId), eq(homeVisitChecks.id, check.id)));
   await appendEvent(scope, {
     type: 'home_visit_check.draft_confirmed',
@@ -381,6 +411,7 @@ export async function setVisitUpkeep(
   now: Date,
 ): Promise<void> {
   const visit = await underWay(scope, input.visitId, input.partyId);
+  if (!(await readUpkeepScoreEnabled(scope))) throw new HomeVisitRefused('upkeep_off');
   if (!(await livingAt(scope, visit.propertyId)).length) throw new HomeVisitRefused('no_tenant');
   if (visit.upkeepScore === input.score) return;
   await scope.tx
@@ -391,8 +422,8 @@ export async function setVisitUpkeep(
     type: 'home_visit.upkeep_scored',
     actor: partyActor(input.partyId),
     subjectId: visit.id,
-    payload: { score: input.score },
-    idempotencyKey: `home_visit.upkeep_scored:${visit.id}:${input.score}:${now.toISOString()}`,
+    payload: {},
+    idempotencyKey: `home_visit.upkeep_scored:${visit.id}:${now.toISOString()}`,
     occurredAt: now,
   });
 }
@@ -459,9 +490,13 @@ export async function saveVisitCheck(
   });
 }
 
-/** The score the confirmed rooms' clips suggest. */
+/** The score the confirmed rooms' clips suggest; the walk for the file shows no room's upkeep. */
 const suggestedUpkeepOf = (checks: CheckRow[]) =>
-  suggestedUpkeep(checks.map((check) => (check.draftConfirmedAt && check.draft ? check.draft.upkeep : null)));
+  suggestedUpkeep(
+    checks.map((check) =>
+      check.draftConfirmedAt && check.draft && check.name !== HOME_VISIT_WALK ? check.draft.upkeep : null,
+    ),
+  );
 
 const gapsOf = (checks: CheckRow[]) =>
   inWalkingOrder(checks).flatMap((check) => {
@@ -489,17 +524,20 @@ export async function finishHomeVisit(
   const checks = await checksOf(scope, visit.id);
   if (gapsOf(checks).length) throw new HomeVisitRefused('not_finished');
   const by = partyActor(input.partyId);
-  // What the clips suggest stands when he has not set a score himself, in a home someone lives in.
-  const upkeep =
-    visit.upkeepScore ??
-    ((await livingAt(scope, visit.propertyId)).length ? suggestedUpkeepOf(checks) : null);
+  // What the clips suggest stands when he has not set a score himself, in a home someone lives in,
+  // and only while the business has the score switched on.
+  const scoring = await readUpkeepScoreEnabled(scope);
+  const upkeep = !scoring
+    ? null
+    : (visit.upkeepScore ??
+      ((await livingAt(scope, visit.propertyId)).length ? suggestedUpkeepOf(checks) : null));
   if (upkeep !== null && visit.upkeepScore === null)
     await appendEvent(scope, {
       type: 'home_visit.upkeep_scored',
       actor: by,
       subjectId: visit.id,
-      payload: { score: upkeep },
-      idempotencyKey: `home_visit.upkeep_scored:${visit.id}:${upkeep}`,
+      payload: {},
+      idempotencyKey: `home_visit.upkeep_scored:${visit.id}:suggested`,
       occurredAt: now,
     });
   await scope.tx
@@ -595,6 +633,7 @@ export async function handymanVisitView(
   const checks = await checksOf(scope, visit.id);
   const photo = await photoLinks(scope, checks, store);
   const living = visit.status === 'done' ? [] : await livingAt(scope, visit.propertyId);
+  const scoring = await readUpkeepScoreEnabled(scope);
   return {
     visitId: visit.id,
     address: await homeOf(scope, visit.propertyId),
@@ -621,8 +660,9 @@ export async function handymanVisitView(
         check.draft && !check.draftConfirmedAt && check.draft.videoId === check.videoId ? check.draft : null,
     })),
     upkeep: {
-      score: visit.upkeepScore,
-      suggested: living.length ? suggestedUpkeepOf(checks) : null,
+      enabled: scoring,
+      score: scoring ? visit.upkeepScore : null,
+      suggested: scoring && living.length ? suggestedUpkeepOf(checks) : null,
     },
     missing: visit.status === 'done' ? [] : gapsOf(checks),
     wishes: await visitWishes(scope, visit.id),
@@ -671,7 +711,7 @@ export async function visitReport(
       }),
       video: photo(check.videoId)?.url ?? null,
     })),
-    upkeep: visit.upkeepScore,
+    upkeep: (await readUpkeepScoreEnabled(scope)) ? visit.upkeepScore : null,
   };
 }
 
@@ -755,7 +795,7 @@ async function prepareVisitMedia(
   });
 }
 
-/** The photo's bytes are in the store and are the file that was named. */
+/** The clip's bytes are in the store and are the file that was named. */
 export const confirmVisitVideo = (
   db: Database,
   context: BusinessContext,

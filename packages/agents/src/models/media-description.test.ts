@@ -89,6 +89,43 @@ describe('the stored-media description route', () => {
     },
   );
 
+  it('reads a room from a handyman’s clip, taking null for a make or model and at most eight items', async () => {
+    const reading = {
+      description: 'Said: the seal is split. Shown: a kitchen.',
+      confidence: 'high',
+      state: 'needs_work',
+      note: 'The oven door seal is split',
+      upkeep: 4,
+      items: Array.from({ length: 9 }, (_, index) => ({
+        item: `Appliance ${index}`,
+        make: index === 0 ? null : 'Bosch',
+        model: null,
+        year: null,
+      })),
+    };
+    const http = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reading) } }] })),
+    );
+    const result = await createMediaDescriber({
+      read: async () => ({ ...stored, contentType: 'video/quicktime' }),
+      env: { OPENROUTER_API_KEY: 'test-key' },
+      fetch: http,
+      shrinkVideo: async () => new Uint8Array([4, 5]),
+    })({ ...call, kind: 'video', mimeType: '', purpose: 'room_visit' });
+    expect(JSON.parse(String(http.mock.calls[0]![1]?.body)).messages[0].content).toContain(
+      'filmed one room of a let home',
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      description: reading.description,
+      room: { state: 'needs_work', upkeep: 4 },
+    });
+    if (!result.ok) throw new Error('read');
+    expect(result.room!.items).toHaveLength(8);
+    expect(result.room!.items[0]).toEqual({ item: 'Appliance 0', make: '', model: '', year: null });
+  });
+
   it.each(['image', 'video'] as const)(
     'describes a stored %s through the direct route and records billed thinking tokens',
     async (kind) => {

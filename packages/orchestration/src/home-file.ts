@@ -97,12 +97,18 @@ export async function prepareItemPhoto(
 
 export async function addHomeItem(
   scope: BusinessScope,
-  input: AddItemRequest & { landlordId: string; propertyId: string; by: Actor },
+  input: AddItemRequest & {
+    landlordId: string;
+    propertyId: string;
+    by: Actor;
+    /** A photo taken on a visit to this home, kept as the item's photo, from the visit's own checks. */
+    visitPhotoId?: string | null;
+  },
   now: Date,
   store?: ObjectStore,
 ): Promise<string> {
   await requireHome(scope, input.landlordId, input.propertyId);
-  let photoId: string | null = null;
+  let photoId: string | null = input.visitPhotoId ?? null;
   if (input.photoDocumentId) {
     if (!store) throw new LandlordRefusedError('paper_not_uploaded');
     photoId = (

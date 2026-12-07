@@ -3,6 +3,7 @@
  * finish. The finish button stays shut while anything is missing, and the page says what.
  */
 import {
+  HOME_PLACE_WORDS,
   HOME_VISIT_REFUSALS,
   HOME_VISIT_VIDEO_MAX_SECONDS,
   UPKEEP_SCORES,
@@ -14,7 +15,7 @@ import {
 import { formatPence } from '@handy-os/domain';
 import { Button, Chip } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
@@ -42,6 +43,7 @@ const REFUSED: Readonly<Record<HomeVisitRefusal, string>> = {
   video_missing: 'The clip did not upload. Film the room again.',
   no_draft: 'Handy has not finished reading the clip yet.',
   no_tenant: 'Nobody lives there, so there is no upkeep to score.',
+  upkeep_off: 'Scoring how a home is kept is not switched on.',
 };
 
 const refusedWords = (error: unknown): string => {
@@ -182,6 +184,12 @@ function RoomClip({ view, check }: { view: HandymanVisitView; check: VisitCheck 
             {stateWords('room', draft.state)}
             {draft.note && `: ${draft.note}`}
           </p>
+          {draft.places.length > 0 && (
+            <p className="hs-tiny">
+              Where things are:{' '}
+              {draft.places.map((place) => `${HOME_PLACE_WORDS[place.kind]}, ${place.where}`).join('; ')}
+            </p>
+          )}
           {draft.items.length > 0 && (
             <p className="hs-tiny">
               For the home’s file:{' '}
@@ -199,6 +207,9 @@ function RoomClip({ view, check }: { view: HandymanVisitView; check: VisitCheck 
     </div>
   );
 }
+
+/** How often a clip's reading is looked for while it is awaited. */
+const CLIP_READING_POLL_MS = 4000;
 
 const MINUTE_CHOICES = [5, 10, 15, 20, 30, 45, 60] as const;
 
@@ -414,7 +425,7 @@ function Checklist({ view }: { view: HandymanVisitView }) {
           </ul>
         </section>
       )}
-      {view.tenants.length > 0 && <Upkeep view={view} />}
+      {view.tenants.length > 0 && view.upkeep.enabled && <Upkeep view={view} />}
       <details className="hs-card">
         <summary>Add a room</summary>
         <div className="hs-stack">
@@ -541,6 +552,14 @@ function VisitRunningLate({ visitId }: { visitId: string }) {
 export function HomeVisit({ visitId }: { visitId: string }) {
   const now = useNow();
   const read = useRoute('handymanVisit', { visitId });
+  const reading = read.data?.checks.some((check) => check.video && !check.draft && !check.state) ?? false;
+  const { refetch } = read;
+  // Handy's reading arrives from the worker, so a clip with no reading and no answer is looked at again.
+  useEffect(() => {
+    if (!reading) return;
+    const timer = setInterval(() => void refetch(), CLIP_READING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [reading, refetch]);
   if (read.isPending) return <Loading label="Loading the visit" />;
   if (read.isError) return <Failed what="this visit" onRetry={() => void read.refetch()} />;
   const view = read.data;

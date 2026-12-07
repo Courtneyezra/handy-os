@@ -14,8 +14,8 @@ import { minutesAndSeconds } from '../lib/format';
 const TYPES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
 
 /** Bits a second. At these the longest recording stays well under the largest video taken. */
-const VIDEO_BITRATE = 2_500_000;
-const AUDIO_BITRATE = 96_000;
+export const VIDEO_BITRATE = 2_500_000;
+export const AUDIO_BITRATE = 96_000;
 
 const CAMERA: MediaStreamConstraints = {
   video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },

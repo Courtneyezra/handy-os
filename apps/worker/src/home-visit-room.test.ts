@@ -23,19 +23,25 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { HOME_VISIT_WALK } from '@handy-os/domain';
 import { addHome, addLandlord } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import {
+  addHomeItem,
   attachRoomVideo,
+  setHomePlace,
+  confirmVisitPhoto,
   confirmRoomDraft,
   confirmVisitVideo,
   finishHomeVisit,
   handymanVisitView,
   prepareVisitVideo,
   recordRoomDraft,
+  prepareVisitPhoto,
   saveVisitCheck,
   setContractorProfile,
+  setUpkeepScoreEnabled,
   setVisitUpkeep,
   startHomeVisit,
   vetHandyman,
@@ -87,6 +93,14 @@ const HALF_DAYS = [
   ['2026-10-12', 'pm'],
   ['2026-10-13', 'am'],
   ['2026-10-13', 'pm'],
+  ['2026-10-14', 'am'],
+  ['2026-10-14', 'pm'],
+  ['2026-10-15', 'am'],
+  ['2026-10-15', 'pm'],
+  ['2026-10-16', 'am'],
+  ['2026-10-16', 'pm'],
+  ['2026-10-19', 'am'],
+  ['2026-10-19', 'pm'],
 ] as const;
 let booked = 0;
 
@@ -106,6 +120,7 @@ beforeAll(async () => {
       { partyId: handyman(), approved: true, insuredUntil: '2028-12-31', by: TEST },
       DAY,
     );
+    await setUpkeepScoreEnabled(scope, true, TEST);
     for (const dayOfWeek of [1, 2, 3, 4, 5])
       await setStandingDay(
         scope,
@@ -165,7 +180,11 @@ const view = (mine: { visitId: string; partyId: string }) =>
 
 let clips = 0;
 /** A clip up through the two steps the app takes, then put on the room. */
-async function clip(mine: { visitId: string; partyId: string }, checkId: string): Promise<string> {
+async function clip(
+  mine: { visitId: string; partyId: string },
+  checkId: string,
+  stillId?: string,
+): Promise<string> {
   const bytes = Uint8Array.from(Buffer.from(`a clip ${clips++}`));
   const prepared = await prepareVisitVideo(
     t.db,
@@ -182,8 +201,28 @@ async function clip(mine: { visitId: string; partyId: string }, checkId: string)
   await store.receive(prepared.uploadUrl.slice('/object-uploads/'.length), bytes, 'video/mp4');
   await confirmVisitVideo(t.db, business, { ...mine, documentId: prepared.documentId }, store);
   await withBusiness(t.db, business, (scope) =>
-    attachRoomVideo(scope, { ...mine, checkId, videoId: prepared.documentId }, store),
+    attachRoomVideo(scope, { ...mine, checkId, videoId: prepared.documentId, stillId }, store),
   );
+  return prepared.documentId;
+}
+
+/** A photo up through the two steps the app takes. */
+async function photo(mine: { visitId: string; partyId: string }): Promise<string> {
+  const bytes = Uint8Array.from(Buffer.from(`a photo ${clips++}`));
+  const prepared = await prepareVisitPhoto(
+    t.db,
+    business,
+    {
+      ...mine,
+      contentType: 'image/jpeg',
+      byteLength: bytes.byteLength,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    },
+    store,
+  );
+  if (!('uploadUrl' in prepared)) throw new Error('a new photo is not stored yet');
+  await store.receive(prepared.uploadUrl.slice('/object-uploads/'.length), bytes, 'image/jpeg');
+  await confirmVisitPhoto(t.db, business, { ...mine, documentId: prepared.documentId }, store);
   return prepared.documentId;
 }
 
@@ -198,6 +237,10 @@ const reading = (upkeep: number | null): Extract<DescribeResult, { ok: true }> =
     items: [
       { item: 'Oven', make: 'Bosch', model: 'HBS534', year: 2019 },
       { item: 'Hob', make: '', model: '', year: null },
+    ],
+    places: [
+      { kind: 'stopcock', where: 'Under the kitchen sink', note: '' },
+      { kind: 'boiler', where: 'In the airing cupboard', note: 'Combi' },
     ],
   },
   model: 'vision-test',
@@ -265,6 +308,7 @@ describe('a drafted room', () => {
       said: SAID,
       upkeep: 3,
       items: [],
+      places: [],
     };
     // The reading of the first clip arrives after the second replaced it: it is dropped.
     expect(
@@ -292,12 +336,154 @@ describe('a drafted room', () => {
     const alarm = checks.find((check) => check.kind === 'smoke_alarm')!;
     const room = checks.find((check) => check.kind === 'room')!;
     await expect(clip(mine, alarm.checkId)).rejects.toBeInstanceOf(HomeVisitRefused);
-    const [someone] = await t.admin<{ id: string }>('select id from documents limit 1');
+    // A photo taken on this very visit is stored and under its prefix, but is not a clip.
+    const photoId = await photo(mine);
     await expect(
       withBusiness(t.db, business, (scope) =>
-        attachRoomVideo(scope, { ...mine, checkId: room.checkId, videoId: someone!.id }, store),
+        attachRoomVideo(scope, { ...mine, checkId: room.checkId, videoId: photoId }, store),
       ),
     ).rejects.toMatchObject({ refusal: 'video_missing' });
+  });
+});
+
+describe('confirming a drafted room', () => {
+  it('files only what the home’s file does not already hold, whatever the letter case', async () => {
+    const mine = await startedVisit(true);
+    const room = await kitchen(mine);
+    await withBusiness(t.db, business, (scope) =>
+      addHomeItem(
+        scope,
+        {
+          item: 'OVEN',
+          make: 'bosch',
+          model: 'hbs534',
+          year: null,
+          photoDocumentId: null,
+          landlordId: mine.landlordId,
+          propertyId: mine.propertyId,
+          by: TEST,
+        },
+        DAY,
+      ),
+    );
+    const videoId = await clip(mine, room.checkId);
+    await readRoomClip(
+      t.db,
+      business,
+      { checkId: room.checkId, videoId },
+      { describe: async () => reading(4) },
+    );
+    await withBusiness(t.db, business, (scope) =>
+      confirmRoomDraft(scope, { ...mine, checkId: room.checkId }, DAY),
+    );
+    expect(await inventory(mine.propertyId)).toEqual([{ item: 'Hob' }, { item: 'OVEN' }]);
+  });
+
+  it('keeps a room he already recorded as fixed, with its minutes, and files only the items', async () => {
+    const mine = await startedVisit(true);
+    const room = await kitchen(mine);
+    const videoId = await clip(mine, room.checkId);
+    const before = await photo(mine);
+    const afterFix = await photo(mine);
+    await withBusiness(t.db, business, (scope) =>
+      saveVisitCheck(
+        scope,
+        {
+          ...mine,
+          checkId: room.checkId,
+          state: 'fixed',
+          note: 'Replaced the door seal',
+          fixMinutes: 20,
+          photoId: null,
+          beforeId: before,
+          afterId: afterFix,
+        },
+        store,
+      ),
+    );
+    // Handy's reading arrives after the fix was recorded.
+    await readRoomClip(
+      t.db,
+      business,
+      { checkId: room.checkId, videoId },
+      { describe: async () => reading(4) },
+    );
+    await withBusiness(t.db, business, (scope) =>
+      confirmRoomDraft(scope, { ...mine, checkId: room.checkId }, DAY),
+    );
+    const after = await kitchen(mine);
+    expect([after.state, after.note, after.fixMinutes]).toEqual(['fixed', 'Replaced the door seal', 20]);
+    expect(await inventory(mine.propertyId)).toEqual([{ item: 'Hob' }, { item: 'Oven' }]);
+  });
+});
+
+describe('the first visit’s walk for the file', () => {
+  const places = (propertyId: string) =>
+    t.admin<{ kind: string; location: string }>(
+      'select kind, location from home_places where property_id = $1 order by kind',
+      [propertyId],
+    );
+
+  it('is a line of the first visit only, and its clip fills the places the file lacks', async () => {
+    const mine = await startedVisit(true);
+    const walk = (await view(mine)).checks.find((check) => check.name === HOME_VISIT_WALK)!;
+    expect(walk.kind).toBe('room');
+    const videoId = await clip(mine, walk.checkId);
+    await readRoomClip(
+      t.db,
+      business,
+      { checkId: walk.checkId, videoId },
+      { describe: async () => reading(5) },
+    );
+    // Where the landlord already wrote a thing stands; Handy fills the rest only once he confirms.
+    await withBusiness(t.db, business, (scope) =>
+      setHomePlace(
+        scope,
+        {
+          kind: 'stopcock',
+          where: 'Under the stairs',
+          note: '',
+          landlordId: mine.landlordId,
+          propertyId: mine.propertyId,
+          by: TEST,
+        },
+        DAY,
+      ),
+    );
+    expect(await places(mine.propertyId)).toEqual([{ kind: 'stopcock', location: 'Under the stairs' }]);
+    await withBusiness(t.db, business, (scope) =>
+      confirmRoomDraft(scope, { ...mine, checkId: walk.checkId }, DAY),
+    );
+    expect(await places(mine.propertyId)).toEqual([
+      { kind: 'boiler', location: 'In the airing cupboard' },
+      { kind: 'stopcock', location: 'Under the stairs' },
+    ]);
+    // The walk shows no room's upkeep.
+    expect((await view(mine)).upkeep.suggested).toBeNull();
+  });
+
+  it('files each item with the still of the clip it came from, as its photo', async () => {
+    const mine = await startedVisit(true);
+    const room = await kitchen(mine);
+    const still = await photo(mine);
+    const videoId = await clip(mine, room.checkId, still);
+    await readRoomClip(
+      t.db,
+      business,
+      { checkId: room.checkId, videoId },
+      { describe: async () => reading(4) },
+    );
+    await withBusiness(t.db, business, (scope) =>
+      confirmRoomDraft(scope, { ...mine, checkId: room.checkId }, DAY),
+    );
+    const filed = await t.admin<{ item: string; photo_id: string | null }>(
+      'select item, photo_id from home_items where property_id = $1 order by item',
+      [mine.propertyId],
+    );
+    expect(filed).toEqual([
+      { item: 'Hob', photo_id: still },
+      { item: 'Oven', photo_id: still },
+    ]);
   });
 });
 
@@ -317,19 +503,47 @@ describe('the tenant’s upkeep', () => {
         confirmRoomDraft(scope, { ...mine, checkId: room.checkId }, DAY),
       );
     }
-    expect((await view(mine)).upkeep).toEqual({ score: null, suggested: 4 });
+    expect((await view(mine)).upkeep).toEqual({ enabled: true, score: null, suggested: 4 });
 
     await withBusiness(t.db, business, (scope) => setVisitUpkeep(scope, { ...mine, score: 2 }, DAY));
-    expect((await view(mine)).upkeep).toEqual({ score: 2, suggested: 4 });
+    expect((await view(mine)).upkeep).toEqual({ enabled: true, score: 2, suggested: 4 });
+    // The event record can never be erased, so the score stays in the visit's row and out of it.
+    const scored = await t.admin<{ payload: unknown; idempotency_key: string }>(
+      "select payload, idempotency_key from events where type = 'home_visit.upkeep_scored' and subject_id = $1",
+      [mine.visitId],
+    );
+    expect(scored.map((event) => event.payload)).toEqual([{}]);
     await expect(
       withBusiness(t.db, business, (scope) => setVisitUpkeep(scope, { ...mine, score: 6 }, DAY)),
     ).rejects.toThrow();
+
+    // Switched off, nothing is suggested, none can be set, and a reading keeps no score.
+    await withBusiness(t.db, business, (scope) => setUpkeepScoreEnabled(scope, false, TEST));
+    try {
+      expect((await view(mine)).upkeep).toEqual({ enabled: false, score: null, suggested: null });
+      await expect(
+        withBusiness(t.db, business, (scope) => setVisitUpkeep(scope, { ...mine, score: 3 }, DAY)),
+      ).rejects.toMatchObject({ refusal: 'upkeep_off' });
+      const room = rooms[2]!;
+      const videoId = await clip(mine, room.checkId);
+      await readRoomClip(
+        t.db,
+        business,
+        { checkId: room.checkId, videoId },
+        { describe: async () => reading(4) },
+      );
+      expect(
+        (await view(mine)).checks.find((check) => check.checkId === room.checkId)!.draft?.upkeep,
+      ).toBeNull();
+    } finally {
+      await withBusiness(t.db, business, (scope) => setUpkeepScoreEnabled(scope, true, TEST));
+    }
 
     const empty = await startedVisit(false);
     await expect(
       withBusiness(t.db, business, (scope) => setVisitUpkeep(scope, { ...empty, score: 3 }, DAY)),
     ).rejects.toMatchObject({ refusal: 'no_tenant' });
-    expect((await view(empty)).upkeep).toEqual({ score: null, suggested: null });
+    expect((await view(empty)).upkeep).toEqual({ enabled: true, score: null, suggested: null });
   });
 
   it('takes the suggestion at finish when the handyman set none', async () => {
@@ -380,62 +594,81 @@ describe('the tenant’s upkeep', () => {
   });
 });
 
-describe('a find on a clip', () => {
-  it('is priced from what was said and shown on the clip', async () => {
-    const mine = await startedVisit(true);
-    const { checks } = await view(mine);
-    for (const check of checks) {
-      if (check.name === 'Kitchen') {
-        const videoId = await clip(mine, check.checkId);
+/** A finished first visit whose kitchen clip was read as `kitchenReading` and confirmed, and every other room found good. */
+async function aVisitWithAFinding(
+  kitchenReading: Extract<DescribeResult, { ok: true }>,
+  { confirmKitchen = true } = {},
+) {
+  const mine = await startedVisit(true);
+  const { checks } = await view(mine);
+  for (const check of checks) {
+    if (check.name === 'Kitchen') {
+      const videoId = await clip(mine, check.checkId);
+      await readRoomClip(
+        t.db,
+        business,
+        { checkId: check.checkId, videoId },
+        { describe: async () => kitchenReading },
+      );
+      if (confirmKitchen)
+        await withBusiness(t.db, business, (scope) =>
+          confirmRoomDraft(scope, { ...mine, checkId: check.checkId }, DAY),
+        );
+    } else {
+      const room = check.kind === 'room';
+      const videoId = room ? await clip(mine, check.checkId) : null;
+      if (videoId) {
         await readRoomClip(
           t.db,
           business,
           { checkId: check.checkId, videoId },
-          { describe: async () => reading(4) },
+          {
+            describe: async () =>
+              ({
+                ...reading(3),
+                room: { ...reading(3).room!, state: 'good', note: '', items: [] },
+              }) as DescribeResult,
+          },
         );
         await withBusiness(t.db, business, (scope) =>
           confirmRoomDraft(scope, { ...mine, checkId: check.checkId }, DAY),
         );
-      } else {
-        const room = check.kind === 'room';
-        const videoId = room ? await clip(mine, check.checkId) : null;
-        if (videoId) {
-          await readRoomClip(
-            t.db,
-            business,
-            { checkId: check.checkId, videoId },
+      } else
+        await withBusiness(t.db, business, (scope) =>
+          saveVisitCheck(
+            scope,
             {
-              describe: async () =>
-                ({
-                  ...reading(3),
-                  room: { ...reading(3).room!, state: 'good', note: '', items: [] },
-                }) as DescribeResult,
+              ...mine,
+              checkId: check.checkId,
+              state: 'good',
+              note: '',
+              fixMinutes: 0,
+              photoId: null,
+              beforeId: null,
+              afterId: null,
             },
-          );
-          await withBusiness(t.db, business, (scope) =>
-            confirmRoomDraft(scope, { ...mine, checkId: check.checkId }, DAY),
-          );
-        } else
-          await withBusiness(t.db, business, (scope) =>
-            saveVisitCheck(
-              scope,
-              {
-                ...mine,
-                checkId: check.checkId,
-                state: 'good',
-                note: '',
-                fixMinutes: 0,
-                photoId: null,
-                beforeId: null,
-                afterId: null,
-              },
-              store,
-            ),
-          );
-      }
+            store,
+          ),
+        );
     }
-    await withBusiness(t.db, business, (scope) => finishHomeVisit(scope, mine, DAY));
-    const findingId = (await kitchen(mine)).checkId;
+  }
+  if (confirmKitchen) await withBusiness(t.db, business, (scope) => finishHomeVisit(scope, mine, DAY));
+  return { mine, findingId: (await kitchen(mine)).checkId };
+}
+
+describe('a find on a clip', () => {
+  it('cannot be finished while a room’s reading is not confirmed', async () => {
+    const { mine } = await aVisitWithAFinding(reading(4), { confirmKitchen: false });
+    expect((await view(mine)).missing).toEqual([
+      { checkId: expect.any(String), name: 'Kitchen', needs: ['answer'] },
+    ]);
+    await expect(
+      withBusiness(t.db, business, (scope) => finishHomeVisit(scope, mine, DAY)),
+    ).rejects.toMatchObject({ refusal: 'not_finished' });
+  });
+
+  it('is priced from what was said and shown on the clip', async () => {
+    const { findingId } = await aVisitWithAFinding(reading(4));
     const client = new FakeModelClient({ specialist: () => ANSWER });
     expect(
       await priceVisitFinding(t.db, business, { checkId: findingId }, DAY, {
@@ -452,5 +685,34 @@ describe('a find on a clip', () => {
       [findingId],
     );
     expect(quoted).toEqual({ description: 'Replace the oven door seal', approved_by: 'agent:picks' });
+  });
+
+  it.each([
+    ['gas', 'Said: the hob smells of gas. Shown: a kitchen.', 'The hob smells of gas'],
+    [
+      'asbestos',
+      'Said: this ceiling looks like asbestos. Shown: a kitchen.',
+      'The textured ceiling is cracked',
+    ],
+  ])('leaves a find of %s to Ben, and drafts no quote', async (_kind, said, note) => {
+    const { findingId } = await aVisitWithAFinding({
+      ...reading(3),
+      description: said,
+      room: { ...reading(3).room!, note, items: [], places: [] },
+    });
+    const client = new FakeModelClient({ specialist: () => ANSWER });
+    expect(
+      await priceVisitFinding(t.db, business, { checkId: findingId }, DAY, {
+        quoteAgent: { client, vroom: null, now: () => DAY },
+      }),
+    ).toBe('skipped');
+    expect(client.calls).toEqual([]);
+    expect(
+      await t.admin(
+        `select 1 from exceptions e join home_visit_checks c on c.repair_job_id = e.job_id
+          where c.id = $1 and e.reason = 'visit_finding_unpriced' and e.resolved_at is null`,
+        [findingId],
+      ),
+    ).toHaveLength(1);
   });
 });

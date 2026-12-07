@@ -76,8 +76,8 @@ import {
 } from '@handy-os/db';
 import { endTenancy, revokeLandlordLink } from '@handy-os/identity';
 import { endPlansForErasure } from '@handy-os/money';
-import { revokeVisitReportLink, unbookHomeVisit } from '@handy-os/scheduling';
-import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { clearVisitUpkeep, revokeVisitReportLink, unbookHomeVisit } from '@handy-os/scheduling';
+import { and, desc, eq, inArray, isNotNull, isNull, like, notInArray, or, sql } from 'drizzle-orm';
 import {
   redactHomeIssue,
   redactHomeVisitCheck,
@@ -403,7 +403,7 @@ async function visitsReached(scope: BusinessScope, partyIds: string[]) {
   return { theirs, ids: [...new Set([...theirs, ...rented].map((visit) => visit.id))] };
 }
 
-/** The photos and room clips taken on those visits. */
+/** The photos and room clips taken on those visits, attached to a room or not. */
 async function visitPhotos(scope: BusinessScope, partyIds: string[]): Promise<string[]> {
   const { ids } = await visitsReached(scope, partyIds);
   if (!ids.length) return [];
@@ -416,9 +416,21 @@ async function visitPhotos(scope: BusinessScope, partyIds: string[]): Promise<st
     })
     .from(homeVisitChecks)
     .where(and(eq(homeVisitChecks.businessId, scope.businessId), inArray(homeVisitChecks.visitId, ids)));
-  return checks
-    .flatMap((check) => [check.photo, check.before, check.after, check.video])
-    .filter((id): id is string => id !== null);
+  // A clip replaced after someone walked into shot, or uploaded and never attached, is no longer on a
+  // check, so every document under each visit's storage prefix goes too.
+  const stored = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        or(...ids.map((id) => like(documents.storageKey, `${scope.businessId}/home-visit/${id}/%`))),
+      ),
+    );
+  return [
+    ...checks.flatMap((check) => [check.photo, check.before, check.after, check.video]),
+    ...stored.map((row) => row.id),
+  ].filter((id): id is string => id !== null);
 }
 
 /** Their stored files still to delete: what they sent, and the recordings and transcripts of their calls. */
@@ -837,6 +849,8 @@ async function completeRequest(
       await unbookHomeVisit(scope, { visitId: visit.id, by: ask.by }, ask.now);
     await revokeVisitReportLink(scope, { visitId: visit.id, by: ask.by });
   }
+  // The tenant's upkeep score is an evaluation of them: it goes with them, whichever visit it was set on.
+  for (const visitId of reached.ids) await clearVisitUpkeep(scope, { visitId, by: ask.by }, ask.now);
   const written = reached.ids.length
     ? await tx
         .select({ id: homeVisitChecks.id })

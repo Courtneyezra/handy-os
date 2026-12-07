@@ -1,3 +1,4 @@
+import type { RoomReading } from '@handy-os/contracts';
 import { transcriptionCall } from '@handy-os/desk';
 /**
  * The one shape every model call in the product is made in.
@@ -245,15 +246,6 @@ export interface DescribeCall {
    * `room_visit`: a narrated clip of one room of a let home.
    */
   purpose?: 'found_work' | 'paper' | 'room_visit';
-}
-
-/** What a narrated clip of one room of a let home gave: the room's state, a note, its upkeep and the things in it. */
-export interface RoomReading {
-  state: 'good' | 'needs_work' | 'not_here';
-  note: string;
-  /** 1 (poor) to 5 (excellent): how well the occupant keeps the room. Null when the clip shows too little. */
-  upkeep: number | null;
-  items: { item: string; make: string; model: string; year: number | null }[];
 }
 
 export type DescribeResult =

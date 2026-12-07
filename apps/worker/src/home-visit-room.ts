@@ -1,6 +1,6 @@
 /**
  * Handy reads a handyman's narrated clip of one room on a home visit and drafts the room: its state,
- * a note, how well it is kept (1 to 5) and the things in it for the home's file. The draft is only
+ * a note, how well it is kept (1 to 5), the things in it and the places it names for the home's file. The draft is only
  * kept on the check; the handyman confirms it in one tap. The model is called outside every
  * transaction. A clip that cannot be read throws so the job is tried again, and once it is given
  * up on the room is left for the handyman to fill in himself.
@@ -45,9 +45,10 @@ export async function readRoomClip(
           state: room.state,
           note: room.state === 'good' ? '' : room.note,
           said: read.description,
-          // An empty home has no tenant to score.
-          upkeep: clip.occupied ? room.upkeep : null,
+          // An empty home has no tenant to score, and nobody is scored while the business has it off.
+          upkeep: clip.occupied && clip.scoring ? room.upkeep : null,
           items: room.items,
+          places: room.places,
         },
       },
       systemActor('home_visit'),

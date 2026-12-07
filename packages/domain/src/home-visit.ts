@@ -63,6 +63,12 @@ export function roomsForLetRooms(rooms: readonly string[], letRooms: number | nu
   return [...rest.slice(0, place), ...lines, ...rest.slice(place)];
 }
 
+/**
+ * The first visit adds one short walk, filmed like a room, that shows and names where the stopcock,
+ * meters, fuse box and boiler are, for the home's file. It is a room line that gives no upkeep.
+ */
+export const HOME_VISIT_WALK = 'Stopcock, meters, fuse box and boiler';
+
 /** The checks every visit makes beside its rooms, in the order they are walked. */
 export const HOME_VISIT_SAFETY_CHECKS = [
   { kind: 'smoke_alarm', name: 'Smoke alarms' },
