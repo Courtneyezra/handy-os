@@ -2214,6 +2214,22 @@ export type QuotePriceAdjustment = z.infer<typeof QuotePriceAdjustment>;
 export const QuoteApproveRequest = z.strictObject({ versionId: z.uuid() });
 export type QuoteApproveRequest = z.infer<typeof QuoteApproveRequest>;
 
+/**
+ * What a payment in progress is for, beyond the quote's lines: the tier it was started at (null on a
+ * quote that offers none) and that tier's label, and what the tier takes off, Priority adds and the
+ * day held adds by its route band. The jobs kept and the service options chosen are the quote's
+ * lines at the prices charged, and the fast-track and fixed-price guarantee lines are the quote's
+ * own (`fastTrackPence`, `fixedPriceCoverPence`).
+ */
+export const QuoteCheckoutPrice = z.object({
+  tier: z.enum(FLEX_TIERS).nullable(),
+  label: z.string().nullable(),
+  discountPence: pence,
+  premiumPence: pence.optional(),
+  routeBandPence: pence.optional(),
+});
+export type QuoteCheckoutPrice = z.infer<typeof QuoteCheckoutPrice>;
+
 export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
   /** The business has asked to move this booking to another day: the customer chooses one, with no fee. */
@@ -2384,6 +2400,11 @@ export const QuotePageView = z.object({
        * page offers only to wait or to cancel it. Absent for a payment on the provider's page.
        */
       wallet: z.boolean().optional(),
+      /**
+       * What it is for, so the page lists the rows its total is made of. Absent where no choice the
+       * quote offers now charges what this payment does.
+       */
+      price: QuoteCheckoutPrice.optional(),
     })
     .nullable(),
   /**

@@ -14,6 +14,8 @@ import '../../test/dom';
 import {
   PRIVACY_NOTICE_PATH,
   QUOTE_PAGE_BASELINE,
+  type QuoteCheckoutPrice,
+  type QuotePageLine,
   type QuotePagePresentation,
   type QuotePageVariation,
 } from '@handy-os/contracts';
@@ -3303,6 +3305,95 @@ describe('the list adds up to the total', () => {
     await user.click(screen.getByRole('button', { name: /Cross off Ease the sticking back door/ }));
     await waitFor(() => expect(screen.getByText('This visit')).toBeInTheDocument());
     await waitFor(() => addsUp());
+  });
+
+  // HAO-643: a payment in progress offers no tiers, so the list carries the rows of the visit being paid for.
+  describe('while a payment is in progress', () => {
+    const tierOf = (tier: string) => EXPRESS_VIEW.quote!.dateTiers.find((t) => t.tier === tier)!;
+    const accepted = EXPRESS_VIEW.quote!.lines.map((l) => ({ ...l, answer: 'accepted' as const }));
+    /** The page as the API sends it while she pays: answers fixed, no tiers or dates, the total charged. */
+    const paying = (
+      totalPence: number,
+      price: QuoteCheckoutPrice,
+      held: { day: string; slot: 'am' | 'pm' },
+      lines: QuotePageLine[] = accepted,
+    ) =>
+      expressView({
+        welcomeGift: undefined,
+        dates: [],
+        quote: { ...EXPRESS_VIEW.quote!, answerable: false, lines, totalPence, dateTiers: [] },
+        checkout: {
+          ...held,
+          paymentOption: 'deposit_then_balance',
+          amountPence: 6_000,
+          payUrl: PAY_URL,
+          holdExpiresAt: '2026-10-06T10:15:00Z',
+          price,
+        },
+      });
+
+    it.each([
+      [
+        'Priority',
+        tierOf('priority').totalPence,
+        { tier: 'priority' as const, label: tierOf('priority').label, discountPence: 0, premiumPence: 3_800 },
+        { day: '2026-10-07', slot: 'am' as const },
+        'Priority£38',
+      ],
+      [
+        'Flex',
+        tierOf('flex').totalPence,
+        { tier: 'flex' as const, label: 'Flex', discountPence: tierOf('flex').discountPence },
+        { day: '2026-10-14', slot: 'pm' as const },
+        'Flexible day saving−£19',
+      ],
+      [
+        'Let us pick',
+        tierOf('relax').totalPence,
+        { tier: 'relax' as const, label: 'Relax', discountPence: tierOf('relax').discountPence },
+        { day: '2026-10-20', slot: 'am' as const },
+        'Let us pick saving−£28',
+      ],
+      [
+        'a Pick a Day date with a travel charge',
+        tierOf('pick_a_day').totalPence + 2_000,
+        { tier: 'pick_a_day' as const, label: 'Pick a Day', discountPence: 0, routeBandPence: 2_000 },
+        { day: '2026-10-19', slot: 'am' as const },
+        'Your chosen day£20',
+      ],
+    ])('adds up while %s is paid for, and names its row', async (_, totalPence, price, held, row) => {
+      show(paying(totalPence, price, held));
+      await screen.findByRole('link', { name: /Finish paying/ });
+      expect(total()).toBe(pounds(totalPence));
+      expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent(row);
+      addsUp();
+    });
+
+    it('adds up with a job crossed off and an extra added before paying', async () => {
+      const [tap, shelves, door] = accepted;
+      const photo = {
+        ...tap!,
+        key: 'service_option:photo_report',
+        description: 'Photo report',
+        pricePence: 1_500,
+        serviceOption: 'photo_report' as const,
+      };
+      // Flex's tenth off the two jobs kept.
+      const discountPence = 1_390;
+      show(
+        paying(
+          tap!.pricePence + shelves!.pricePence + photo.pricePence - discountPence,
+          { tier: 'flex', label: 'Flex', discountPence },
+          { day: '2026-10-14', slot: 'pm' },
+          [tap!, shelves!, { ...door!, answer: 'declined' }, photo],
+        ),
+      );
+      await screen.findByRole('link', { name: /Finish paying/ });
+      expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent(
+        'Flexible day saving−£13.90',
+      );
+      addsUp();
+    });
   });
 
   it('shows materials as included in each job, and no Materials sum of its own', async () => {

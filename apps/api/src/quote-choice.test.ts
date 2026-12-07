@@ -1007,6 +1007,127 @@ describe('Priority', () => {
   });
 });
 
+// HAO-643: while a payment is in progress the page offers no tiers, so it lists the rows of the
+// choice being paid for, which must add up to the total charged.
+describe('a payment in progress', () => {
+  /** The page's rows while she pays: the lines kept, then the rows of the choice paid for. */
+  const rowsOf = (view: QuotePageView) => {
+    const quote = view.quote!;
+    const paying = view.checkout!.price!;
+    const jobs = quote.lines
+      .filter((line) => line.answer !== 'declined')
+      .reduce((sum, line) => sum + line.pricePence, 0);
+    return (
+      jobs -
+      paying.discountPence +
+      (paying.premiumPence ?? 0) +
+      (paying.routeBandPence ?? 0) +
+      (quote.fastTrackPence ?? 0) +
+      (quote.fixedPriceCoverPence ?? 0)
+    );
+  };
+
+  /** Starts the payment for a choice, and reads the page while it is open. */
+  async function paying(fixture: QuoteFixture, choice: Record<string, unknown>) {
+    const response = await post(routes, path('checkout', fixture.token), {
+      paymentOption: 'deposit_then_balance',
+      ...choice,
+    });
+    expect(response.status).toBe(200);
+    const view = await page(fixture.token);
+    expect(view.checkout).not.toBeNull();
+    return view;
+  }
+
+  it('reports Flex and Let us pick as charged, and the rows add up to the total', async () => {
+    for (const tier of ['flex', 'relax'] as const) {
+      const fixture = await quoted();
+      const first = await page(fixture.token);
+      await suggest(fixture, [past(first.dates)[0]!.day]);
+      const expected = await price(fixture.token, { tier });
+      expect(expected.discountPence).toBeGreaterThan(0);
+      const view = await paying(
+        fixture,
+        tier === 'flex' ? { tier, days: [past(first.dates)[0]!.day] } : { tier },
+      );
+      expect(view.checkout!.price, tier).toMatchObject({
+        tier,
+        discountPence: expected.discountPence,
+      });
+      expect(view.checkout!.price!.premiumPence, tier).toBeUndefined();
+      expect(view.quote!.totalPence, tier).toBe(expected.totalPence);
+      expect(rowsOf(view), tier).toBe(view.quote!.totalPence);
+    }
+  });
+
+  it('reports Priority’s premium, and the rows add up to the total', async () => {
+    const fixture = await quoted();
+    const first = await page(fixture.token);
+    const priority = first.quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
+    const day = priority.days[0]!;
+    const expected = await price(fixture.token, { tier: 'priority' });
+    expect(expected.premiumPence).toBeGreaterThan(0);
+    const view = await paying(fixture, {
+      tier: 'priority',
+      day: day.day,
+      slot: day.slots[0],
+      startWithinCancellationPeriod: true,
+    });
+    expect(view.checkout!.price).toMatchObject({
+      tier: 'priority',
+      label: priority.label,
+      discountPence: 0,
+      premiumPence: expected.premiumPence,
+    });
+    expect(view.quote!.totalPence).toBe(expected.totalPence);
+    expect(rowsOf(view)).toBe(view.quote!.totalPence);
+  });
+
+  it('reports the route charge of the Pick a Day date held, and the rows add up to the total', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      choice: { explanation: 'Three small jobs', now: NOW },
+    });
+    const [near, opens] = past((await page(fixture.token)).dates);
+    await offerFlexDays(
+      t.db,
+      business,
+      fixture,
+      {
+        pick_a_day: [
+          { date: near!.day, routeReason: 'Already nearby', jobsThatDay: 2, addedDriveMinutes: 4 },
+          { date: opens!.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 14 },
+        ],
+      },
+      NOW,
+    );
+    const expected = await price(fixture.token, { tier: 'pick_a_day', day: opens!.day });
+    expect(expected.routeBandPence).toBe(2000);
+    const view = await paying(fixture, { tier: 'pick_a_day', day: opens!.day, slot: opens!.slots[0] });
+    expect(view.checkout!.price).toMatchObject({
+      tier: 'pick_a_day',
+      discountPence: 0,
+      routeBandPence: 2000,
+    });
+    expect(view.quote!.totalPence).toBe(expected.totalPence);
+    expect(rowsOf(view)).toBe(view.quote!.totalPence);
+  });
+
+  it('reports Flex with a job crossed off and an extra added, and the rows add up to the total', async () => {
+    const fixture = await quoted();
+    const first = await page(fixture.token);
+    await suggest(fixture, [past(first.dates)[0]!.day]);
+    const choice = { tier: 'flex', declined: [keyOf(first, /back door/)], options: ['photo_report'] };
+    const expected = await price(fixture.token, choice);
+    const view = await paying(fixture, { ...choice, days: [past(first.dates)[0]!.day] });
+    expect(view.checkout!.price).toMatchObject({ tier: 'flex', discountPence: expected.discountPence });
+    expect(view.quote!.totalPence).toBe(expected.totalPence);
+    expect(rowsOf(view)).toBe(view.quote!.totalPence);
+  });
+});
+
 // The founder's choice for a customer who asks for a price two ways: the quote shows both as
 // either-or lines and the customer keeps one.
 describe('an either-or pair on the quote page', () => {

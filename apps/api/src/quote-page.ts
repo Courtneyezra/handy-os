@@ -321,6 +321,7 @@ import {
   ChoiceRefused,
   chargeChoice,
   chargedDue,
+  checkoutPriceOf,
   declinedOptions,
   optionEconomicsLines,
   pickedFor,
@@ -330,6 +331,7 @@ import {
   recordAnswers,
   recordOptions,
   resolveChoice,
+  sameCharge,
   tiersOnPage,
   totalsOf,
   type DiaryDate,
@@ -1461,7 +1463,11 @@ async function pageBody(
 
   // A payment in progress is the page until it ends: no other date or way to pay is offered.
   const open = await loadOpenCheckout(scope, standing.jobId);
-  if (open?.payUrl && open.expiresAt > now && booking?.id === open.bookingId)
+  if (open?.payUrl && open.expiresAt > now && booking?.id === open.bookingId) {
+    const price = await checkoutPriceOf(scope, choices, version, {
+      lines: open.lines as PricedLine[],
+      day: booking.firstDay,
+    });
     return {
       ...base,
       state: 'open',
@@ -1479,8 +1485,10 @@ async function pageBody(
         payUrl: open.payUrl,
         holdExpiresAt: open.expiresAt.toISOString(),
         ...(open.providerReference && wallet?.owns(open.providerReference) ? { wallet: true } : {}),
+        ...(price ? { price } : {}),
       },
     };
+  }
 
   // The customer's own hold is theirs to pick again: it is read past, so their date stays on offer.
   const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
@@ -1701,17 +1709,6 @@ async function refusalIn(response: Response): Promise<QuoteRefusalReason | null>
   const reason = QuoteRefusalReason.safeParse(body?.error);
   return reason.success ? reason.data : null;
 }
-
-/** Whether two lists of charged lines charge the same: the same lines, in order, at the same price and rate. */
-const sameCharge = (a: readonly PricedLine[], b: readonly PricedLine[]): boolean =>
-  a.length === b.length &&
-  a.every(
-    (line, i) =>
-      line.category === b[i]!.category &&
-      line.kind === b[i]!.kind &&
-      line.grossPence === b[i]!.grossPence &&
-      line.vatRateBps === b[i]!.vatRateBps,
-  );
 
 const NOT_YET_ACCEPTED: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
 
