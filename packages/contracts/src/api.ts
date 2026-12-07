@@ -7,6 +7,7 @@ import {
   ServiceOptionSet,
   standardQuotePresentation,
 } from './customer-picture';
+import { QuoteAgentEdit, QuoteAgentView } from './quote-agent';
 import {
   QUOTE_PAGE_EXPERIMENTS,
   QUOTE_WAYS,
@@ -4301,6 +4302,16 @@ export const API_ROUTES = {
     path: '/v1/founder/bookings',
     anyOf: ['business.manage'],
     response: FounderBookings,
+  },
+  /** The measuring agent: its mode, locks, the split in force for each page test, and its log. The owner. */
+  quoteAgent: { path: '/v1/founder/quote-agent', anyOf: ['business.manage'], response: QuoteAgentView },
+  /** Set the agent's mode, lock or unlock a test, or undo its last change to one. */
+  quoteAgentEdit: {
+    path: '/v1/founder/quote-agent',
+    method: 'POST',
+    anyOf: ['settings.manage'],
+    body: QuoteAgentEdit,
+    response: QuoteAgentView,
   },
   /** The evaluation harness's latest run per tier, read only: the founder and Ben. */
   founderEvals: {

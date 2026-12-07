@@ -157,7 +157,8 @@ export {
   type ReissueKind,
 } from './price-lock';
 export { allocateAllowance, labourBandFromMinutes, scaleLabourToMinutes } from './time-allowance';
-export { assignVariant, stableBucket } from './variation';
+export { assignVariant, assignWeightedVariant, stableBucket } from './variation';
+export * from './measuring-agent';
 export { VAT_STANDARD_RATE_BPS, vatWithin } from './vat';
 export { validateCompletion } from './completion-validation';
 export {

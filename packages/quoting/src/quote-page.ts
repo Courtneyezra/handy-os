@@ -9,6 +9,11 @@
  */
 import {
   QUOTE_PAGE_EXPERIMENTS,
+  QUOTE_PAGE_EXPERIMENT_NAMES,
+  QuotePageVariation as QuotePageVariationSchema,
+  isSplitOf,
+  type QuoteAgentConfig,
+  type QuoteAgentGroup,
   quotePageInteractionKey,
   type Actor,
   type QuotePageExperiment,
@@ -17,17 +22,32 @@ import {
   type QuotePageVariation,
   type QuoteWay,
 } from '@handy-os/contracts';
-import { appendEvent, DuplicateEventError, type BusinessScope } from '@handy-os/db';
-import { assignVariant } from '@handy-os/domain';
-import { loadQuotePageConfig, type QuotePageConfig } from './quote-agent-settings';
+import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
+import { assignVariant, assignWeightedVariant } from '@handy-os/domain';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { loadQuoteAgentConfig, loadQuotePageConfig, type QuotePageConfig } from './quote-agent-settings';
+import { agentGroupOf } from './quote-outcomes';
+
+const { caseFiles, events, quoteLinks, quoteVersions, quotes } = schema;
 
 /**
  * The variation one quote link is shown: for each test that is running, the variant a stable hash
  * of the link picks; for every other, its baseline. The same link always answers the same.
+ *
+ * Where the measuring agent has set a split for the link's group, the hash picks within that split
+ * instead of evenly. The agent changes only how many links each approved variant is shown to.
  */
-export function quotePageVariation(config: QuotePageConfig, linkToken: string): QuotePageVariation {
-  const pick = <K extends QuotePageExperiment>(test: K) =>
-    assignVariant(linkToken, test, QUOTE_PAGE_EXPERIMENTS[test], config.experiments[test]);
+export function quotePageVariation(
+  config: QuotePageConfig,
+  linkToken: string,
+  agent?: { weights: QuoteAgentConfig['weights']; group: QuoteAgentGroup },
+): QuotePageVariation {
+  const pick = <K extends QuotePageExperiment>(test: K) => {
+    const split = agent?.weights[test]?.[agent.group];
+    if (config.experiments[test] && split && isSplitOf(test, split))
+      return assignWeightedVariant(linkToken, test, QUOTE_PAGE_EXPERIMENTS[test], split);
+    return assignVariant(linkToken, test, QUOTE_PAGE_EXPERIMENTS[test], config.experiments[test]);
+  };
   return {
     page: pick('page'),
     defaultDay: pick('defaultDay'),
@@ -36,10 +56,56 @@ export function quotePageVariation(config: QuotePageConfig, linkToken: string): 
   };
 }
 
+/**
+ * What a link already has on record: the variation it was first opened under, which it keeps however
+ * the agent moves a split afterwards, and the group the desk reads its customer to be in.
+ */
+async function linkRecord(scope: BusinessScope, token: string) {
+  const [link] = await scope.tx
+    .select({ quoteId: quoteLinks.quoteId, jobId: quotes.jobId })
+    .from(quoteLinks)
+    .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
+    .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)));
+  if (!link) return { frozen: null, group: 'unknown' as QuoteAgentGroup };
+  const [opened] = await scope.tx
+    .select({ variation: sql<unknown>`${events.payload} -> 'variation'` })
+    .from(events)
+    .innerJoin(
+      quoteVersions,
+      and(eq(quoteVersions.businessId, events.businessId), eq(quoteVersions.id, events.subjectId)),
+    )
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote_page.interaction'),
+        sql`${events.payload} ->> 'name' = 'quote_opened'`,
+        eq(quoteVersions.quoteId, link.quoteId),
+      ),
+    )
+    .orderBy(asc(events.occurredAt))
+    .limit(1);
+  const [file] = await scope.tx
+    .select({ record: caseFiles.record })
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, link.jobId)))
+    .orderBy(desc(caseFiles.openedAt))
+    .limit(1);
+  const frozen = QuotePageVariationSchema.safeParse(opened?.variation);
+  return { frozen: frozen.success ? frozen.data : null, group: agentGroupOf(file?.record) };
+}
+
 /** The variation a link is shown under the business's settings as they stand. */
 export async function quotePageVariationFor(scope: BusinessScope, linkToken: string) {
   const config = await loadQuotePageConfig(scope);
-  return { config, variation: quotePageVariation(config, linkToken) };
+  const agent = await loadQuoteAgentConfig(scope);
+  const shifted = QUOTE_PAGE_EXPERIMENT_NAMES.some((test) => config.experiments[test] && agent.weights[test]);
+  // With no split set, nothing moved and no record is read: the page answers as it always has.
+  if (!shifted) return { config, variation: quotePageVariation(config, linkToken) };
+  const { frozen, group } = await linkRecord(scope, linkToken);
+  return {
+    config,
+    variation: frozen ?? quotePageVariation(config, linkToken, { weights: agent.weights, group }),
+  };
 }
 
 /**

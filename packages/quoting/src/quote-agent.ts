@@ -1,0 +1,281 @@
+/**
+ * The measuring agent (HAO-611 piece 8): once a week it reads how each running page test has booked,
+ * by the desk's reading of whose property it is, and shifts how many links each approved variant is
+ * shown to.
+ *
+ * What it may do is narrow on purpose:
+ *   - it moves a split between variants an owner already approved (`QUOTE_PAGE_EXPERIMENTS`); it
+ *     writes no words and no price, and holds no price capability. The bounds on a price that follows
+ *     the customer belong to a later piece, and until it lands nothing here reaches a price;
+ *   - the baseline keeps a fifth of links, a variant not stopped keeps a tenth, one run moves a
+ *     variant by at most 20 points, and a variant booking clearly below the baseline is stopped
+ *     (`planSplit` in @handy-os/domain);
+ *   - it acts only on a test that is running and not locked, and in `propose` mode only reports;
+ *   - every run is a version of `quoting.quote_agent`, written as the agent, whose value holds what
+ *     it read, so the setting's history is the agent's log. The founder can lock a test or undo a
+ *     change, both written as the founder.
+ */
+import {
+  DEFAULT_QUOTE_AGENT,
+  QUOTE_AGENT_GROUPS,
+  QUOTE_AGENT_NAME,
+  QUOTE_PAGE_EXPERIMENTS,
+  QUOTE_PAGE_EXPERIMENT_NAMES,
+  QuoteAgentConfig,
+  agentActor,
+  isSplitOf,
+  type Actor,
+  type QuoteAgentEdit,
+  type QuoteAgentLogEntry,
+  type QuoteAgentReport,
+  type QuoteAgentSplit,
+  type QuoteAgentTestReport,
+  type QuotePageExperiment,
+} from '@handy-os/contracts';
+import { readSettingHistory, writeSetting, type BusinessScope } from '@handy-os/db';
+import { evenSplit, planSplit, type AgentCount } from '@handy-os/domain';
+import { loadQuoteAgentConfig, loadQuotePageConfig } from './quote-agent-settings';
+import { readQuoteOutcomes, testsRunning, type QuoteOutcome } from './quote-outcomes';
+
+const KEY = 'quoting.quote_agent';
+const DAY_MS = 86_400_000;
+/** The links read: first opened in the four weeks before the last three days. */
+export const AGENT_WINDOW_DAYS = 28;
+/** A link opened more recently than this has not had time to book, and counts as neither way. */
+export const AGENT_MATURE_DAYS = 3;
+const LOG_LENGTH = 12;
+
+export class QuoteAgentEditRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'QuoteAgentEditRefused';
+  }
+}
+
+const sameSplit = (a: QuoteAgentSplit | undefined, b: QuoteAgentSplit | undefined) =>
+  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** The split in force for a test and group: the agent's when valid, otherwise an even one. */
+const splitInForce = (config: QuoteAgentConfig, test: QuotePageExperiment, group: string) => {
+  const set = config.weights[test]?.[group as (typeof QUOTE_AGENT_GROUPS)[number]];
+  return set && isSplitOf(test, set) ? set : undefined;
+};
+
+/**
+ * What a run decides, with no database: the report and the splits in force after it. In `shift` mode
+ * a test with enough links and a move gets its new split; otherwise the splits stand.
+ */
+export function planQuoteAgent(input: {
+  config: QuoteAgentConfig;
+  running: Record<QuotePageExperiment, boolean>;
+  outcomes: readonly QuoteOutcome[];
+  ranAt: (test: QuotePageExperiment, at: Date) => boolean;
+  now: Date;
+  window: { from: Date; to: Date };
+}): { report: QuoteAgentReport; weights: QuoteAgentConfig['weights'] } {
+  const { config, now } = input;
+  const weights: QuoteAgentConfig['weights'] = { ...config.weights };
+  const tests: QuoteAgentTestReport[] = [];
+  for (const test of QUOTE_PAGE_EXPERIMENT_NAMES) {
+    if (!input.running[test]) continue;
+    const variants = QUOTE_PAGE_EXPERIMENTS[test];
+    if (config.locked.includes(test)) {
+      tests.push({ test, outcome: 'locked', pooled: {}, groups: [] });
+      continue;
+    }
+    const counts: Record<string, Record<string, AgentCount>> = {};
+    for (const o of input.outcomes) {
+      const variant = o.variation?.[test];
+      if (!variant || !(variants as readonly string[]).includes(variant) || !input.ranAt(test, o.openedAt))
+        continue;
+      const row = ((counts[o.group] ??= {})[variant] ??= { opened: 0, booked: 0 });
+      row.opened += 1;
+      if (o.paid) row.booked += 1;
+    }
+    const plan = planSplit({
+      variants,
+      counts,
+      current: Object.fromEntries(QUOTE_AGENT_GROUPS.map((g) => [g, splitInForce(config, test, g)])),
+      seed: `${now.toISOString().slice(0, 10)}:${test}`,
+    });
+    const moves = plan.groups.some((g) => !sameSplit(g.from, g.to));
+    if (config.mode === 'shift' && plan.enough && moves)
+      weights[test] = Object.fromEntries(plan.groups.map((g) => [g.group, g.to]));
+    tests.push({
+      test,
+      outcome: !plan.enough
+        ? 'too_little_data'
+        : !moves
+          ? 'unchanged'
+          : config.mode === 'shift'
+            ? 'moved'
+            : 'proposed',
+      pooled: plan.pooled,
+      groups: plan.groups.map((g) => ({
+        group: g.group as (typeof QUOTE_AGENT_GROUPS)[number],
+        from: g.from,
+        to: g.to,
+        stopped: g.stopped,
+        evidence: g.evidence,
+      })),
+    });
+  }
+  return {
+    report: {
+      at: now.toISOString(),
+      from: input.window.from.toISOString().slice(0, 10),
+      to: input.window.to.toISOString().slice(0, 10),
+      mode: config.mode,
+      tests,
+    },
+    weights,
+  };
+}
+
+/**
+ * One weekly run. Reads the running tests, writes the agent's record with what it read, and, in
+ * `shift` mode, the new splits. A run that reads too little still writes its report.
+ */
+export async function runQuoteAgent(scope: BusinessScope, now: Date): Promise<QuoteAgentReport> {
+  const config = await loadQuoteAgentConfig(scope);
+  const page = await loadQuotePageConfig(scope);
+  const to = new Date(now.getTime() - AGENT_MATURE_DAYS * DAY_MS);
+  const from = new Date(to.getTime() - AGENT_WINDOW_DAYS * DAY_MS);
+  const { report, weights } = planQuoteAgent({
+    config,
+    running: page.experiments,
+    outcomes: await readQuoteOutcomes(scope, { from, to }),
+    ranAt: await testsRunning(scope),
+    now,
+    window: { from, to },
+  });
+  const words = report.tests.length
+    ? report.tests.map((t) => `${t.test} ${t.outcome.replace(/_/g, ' ')}`).join(', ')
+    : 'no page test is running';
+  await write(
+    scope,
+    { ...config, weights, report },
+    agentActor(QUOTE_AGENT_NAME),
+    `Weekly run: ${words}`,
+    now,
+  );
+  return report;
+}
+
+async function write(
+  scope: BusinessScope,
+  value: QuoteAgentConfig,
+  by: Actor,
+  reason: string,
+  at: Date = new Date(),
+) {
+  const parsed = QuoteAgentConfig.parse(value);
+  await writeSetting(scope, { key: KEY, value: parsed, by, reason, at });
+}
+
+/**
+ * The founder's say over the agent: its mode, a lock on a test, and undo. Undo puts a test's split
+ * back as it stood before the agent last changed it and locks the test, so the next run does not
+ * make the same change again.
+ */
+export async function editQuoteAgent(
+  scope: BusinessScope,
+  edit: QuoteAgentEdit,
+  by: Actor,
+  at: Date = new Date(),
+): Promise<void> {
+  const config = await loadQuoteAgentConfig(scope);
+  if (edit.action === 'mode')
+    return write(scope, { ...config, mode: edit.mode }, by, `Mode set to ${edit.mode}`, at);
+  const { test } = edit;
+  if (edit.action === 'lock')
+    return write(
+      scope,
+      { ...config, locked: [...new Set([...config.locked, test])] },
+      by,
+      `Locked ${test}`,
+      at,
+    );
+  if (edit.action === 'unlock')
+    return write(
+      scope,
+      { ...config, locked: config.locked.filter((t) => t !== test) },
+      by,
+      `Unlocked ${test}`,
+      at,
+    );
+
+  const history = await readSettingHistory(scope, KEY); // newest first
+  const parsed = history.map((h) => QuoteAgentConfig.safeParse(h.value));
+  for (let i = 0; i < history.length; i++) {
+    const now = parsed[i];
+    const before = parsed[i + 1];
+    if (!now?.success || !history[i]!.changedBy.startsWith('agent:')) continue;
+    if (sameSplitOf(now.data.weights[test], before?.success ? before.data.weights[test] : undefined))
+      continue;
+    const weights = { ...config.weights };
+    const earlier = before?.success ? before.data.weights[test] : undefined;
+    if (earlier) weights[test] = earlier;
+    else delete weights[test];
+    return write(
+      scope,
+      { ...config, weights, locked: [...new Set([...config.locked, test])] },
+      by,
+      `Undid the change to ${test} made by version ${history[i]!.version}, and locked it`,
+      at,
+    );
+  }
+  throw new QuoteAgentEditRefused(`the agent has not changed ${test}: nothing to undo`);
+}
+
+const sameSplitOf = (
+  a: QuoteAgentConfig['weights'][QuotePageExperiment],
+  b: QuoteAgentConfig['weights'][QuotePageExperiment],
+) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** The agent's log, newest first: each version of its record, who wrote it and the tests it moved. */
+export async function readQuoteAgentLog(scope: BusinessScope): Promise<QuoteAgentLogEntry[]> {
+  const history = await readSettingHistory(scope, KEY);
+  const parsed = history.map((h) => QuoteAgentConfig.safeParse(h.value));
+  const entries: QuoteAgentLogEntry[] = [];
+  for (let i = 0; i < Math.min(history.length, LOG_LENGTH); i++) {
+    const h = history[i]!;
+    const now = parsed[i];
+    if (!now?.success) continue;
+    const before = parsed[i + 1];
+    const earlier = before?.success ? before.data : DEFAULT_QUOTE_AGENT;
+    entries.push({
+      version: h.version,
+      at: h.changedAt.toISOString(),
+      by: h.changedBy.startsWith('agent:') ? 'agent' : 'founder',
+      reason: h.reason,
+      report: now.data.report,
+      changed: QUOTE_PAGE_EXPERIMENT_NAMES.filter(
+        (t) => !sameSplitOf(now.data.weights[t], earlier.weights[t]),
+      ),
+    });
+  }
+  return entries;
+}
+
+/** The agent as the founder's screen shows it: mode, locks, the split in force for each test, and its log. */
+export async function quoteAgentView(scope: BusinessScope) {
+  const config = await loadQuoteAgentConfig(scope);
+  const page = await loadQuotePageConfig(scope);
+  return {
+    mode: config.mode,
+    locked: config.locked,
+    tests: QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => ({
+      test,
+      running: page.experiments[test],
+      locked: config.locked.includes(test),
+      split: Object.fromEntries(
+        QUOTE_AGENT_GROUPS.map((g) => [
+          g,
+          splitInForce(config, test, g) ?? evenSplit(QUOTE_PAGE_EXPERIMENTS[test]),
+        ]),
+      ),
+    })),
+    log: await readQuoteAgentLog(scope),
+  };
+}

@@ -131,6 +131,9 @@ import {
   QuoteNotLapsedError,
   reissueQuote,
   ReissueSpentError,
+  QuoteAgentEditRefused,
+  editQuoteAgent,
+  quoteAgentView,
 } from '@handy-os/quoting';
 import { Hono } from 'hono';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
@@ -1275,6 +1278,25 @@ export function createApp(options: AppOptions): Hono<Env> {
   }
   serve('founderView', ({ scope, now }) => founderView(scope, now));
   serve('founderBookings', ({ scope, now }) => founderBookings(scope, now));
+  serve('quoteAgent', ({ scope }) => quoteAgentView(scope));
+  app.post(API_ROUTES.quoteAgentEdit.path, async (c) => {
+    const principal = c.get('principal');
+    const route = API_ROUTES.quoteAgentEdit;
+    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const body = route.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    try {
+      const view = await withBusiness(auth.db, principal, async (scope) => {
+        await editQuoteAgent(scope, body.data, partyActor(principal.partyId));
+        return quoteAgentView(scope);
+      });
+      return c.json(route.response.parse(view));
+    } catch (error) {
+      if (error instanceof QuoteAgentEditRefused)
+        return c.json({ error: 'refused', reason: error.message }, 409);
+      throw error;
+    }
+  });
   serve('founderSettings', ({ scope, principal }) => founderSettings(scope, viewerOf(principal)));
   serve('founderEvals', () => scoreboardView(evalScoreboards));
   serve('deskHeldTurn', async ({ scope, params }) => {

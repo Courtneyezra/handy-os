@@ -29,6 +29,9 @@
  *                        Handy's instant price. Off with 1000 when unset
  *   quoting.fixed_price_cover_percent  the fixed-price guarantee on an unsure scope, in whole percent
  *                        of Handy's price. 15 when unset
+
+ *   quoting.quote_agent  the measuring agent (`quote-agent.ts`): its mode, locked tests, the split of
+ *                        links it set for each running page test and its last weekly report
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
  *   quoting.team         the people the price card shows (`team_photo` documents), in order, each a
@@ -49,6 +52,8 @@ import {
   SERVICE_OPTIONS,
   WorkGallery,
   type Actor,
+  QuoteAgentConfig,
+  DEFAULT_QUOTE_AGENT,
   QuoteCheckoutSettings,
 } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
@@ -662,6 +667,7 @@ const QUOTING_SETTINGS = {
   'quoting.drafter': z.enum(QUOTE_DRAFTERS),
   'quoting.welcome_gift': WelcomeGiftConfigSchema,
   'quoting.quote_page': QuotePageConfigSchema,
+  'quoting.quote_agent': QuoteAgentConfig,
   // `false` once the business clears them: a setting always holds a value.
   'quoting.reviews': z.union([BusinessReviews, z.literal(false)]),
   'quoting.work_gallery': WorkGallery,
@@ -725,6 +731,10 @@ export const loadWelcomeGiftConfig = async (scope: BusinessScope): Promise<Welco
 
 export const loadQuotePageConfig = async (scope: BusinessScope): Promise<QuotePageConfig> =>
   (await read(scope, 'quoting.quote_page')) ?? DEFAULT_QUOTE_PAGE;
+
+/** The measuring agent's record: its mode, the tests locked against it, the splits it set and its last report. */
+export const loadQuoteAgentConfig = async (scope: BusinessScope): Promise<QuoteAgentConfig> =>
+  (await read(scope, 'quoting.quote_agent')) ?? DEFAULT_QUOTE_AGENT;
 
 /** The business's Google rating and reviews for the quote page, or null while it has set none. */
 export const loadBusinessReviews = async (scope: BusinessScope): Promise<BusinessReviews | null> =>

@@ -19,6 +19,7 @@ import { percentLabel } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { FounderSettingEditor } from './FounderSettingEditor';
+import { QuoteAgentPanel } from './QuoteAgentPanel';
 
 const DIMENSION_LABEL: Record<FounderBookingsView['dimensions'][number]['dimension'], string> = {
   property: 'Whose property',
@@ -130,7 +131,8 @@ function Tests({ tests }: { tests: FounderBookingsView['tests'] }) {
   return (
     <Section title="Page tests">
       <Muted>
-        A running test splits links evenly and a link keeps its variant. No price changes under a test.
+        A running test splits links by a stable hash of the link, evenly until the measuring agent below moves
+        the split, and a link keeps its variant. No price changes under a test.
       </Muted>
       {tests.map((test) => (
         <div key={test.test} className="hs-stack">
@@ -222,6 +224,7 @@ export function FounderBookings() {
         </>
       )}
       <Tests tests={data.tests} />
+      <QuoteAgentPanel />
     </div>
   );
 }

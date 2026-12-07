@@ -68,6 +68,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.auto_send.review_every': value('desk'),
   'quoting.welcome_gift': value('quoting'),
   'quoting.quote_page': value('quoting'),
+  'quoting.quote_agent': value('quoting'),
   'quoting.reviews': value('quoting'),
   'quoting.work_gallery': value('quoting'),
   'quoting.hero_image': value('quoting'),
