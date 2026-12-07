@@ -981,6 +981,8 @@ describe("a plan landlord's saved card that is still taking the deposit", () => 
     expect(told[0]).toContain('deposit from your saved card');
     const link = told[0]!.match(/\/q\/([^\s]+)/)![1]!;
     expect((await pageOf(link)).repairHome).toContain('93 Test Road');
+    // The plan booked it under the limit, so the page says so.
+    expect((await pageOf(link)).landlord?.bookedUnderLimit).toBe(true);
     expect(sentTo(tenantPhone).join('\n')).not.toMatch(MONEY_OR_LINK);
   });
 });
@@ -1256,6 +1258,32 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
     expect(refused.status).toBe(409);
     expect(await refused.json()).toEqual({ error: 'payment_in_progress' });
     expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
+  });
+
+  it('answers a declined card with card_declined, closes the checkout and books nothing', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(47, { day: '2026-12-11' });
+    const opened = await openedView(repair.token);
+    payments.declineCards('insufficient_funds');
+    try {
+      const refused = await approve(repair.token, opened.quote!.versionId!);
+      expect(refused.status).toBe(402);
+      expect(await refused.json()).toEqual({ error: 'card_declined' });
+    } finally {
+      payments.declineCards(null);
+    }
+    const checkouts = await t.admin<{ status: string }>(
+      'select status from checkouts where business_id = $1 and job_id = $2',
+      [business.businessId, repair.jobId],
+    );
+    expect(checkouts).toEqual([{ status: 'abandoned' }]);
+    expect(chargesFor(repair.jobId)).toEqual([]);
+    const booked = await t.admin<{ n: string }>(
+      "select count(*)::text as n from bookings where business_id = $1 and job_id = $2 and status = 'confirmed'",
+      [business.businessId, repair.jobId],
+    );
+    expect(booked).toEqual([{ n: '0' }]);
+    expect((await pageOf(repair.token)).state).toBe('open');
   });
 
   it('records no A/B reading for a landlord on a tenant repair', async () => {
