@@ -32,6 +32,62 @@ export interface ThreadMessage {
   kept?: string;
 }
 
+/** One message of the usual way: who sent it to whom, when, and what it said. */
+export interface StoryMessage {
+  from: 'tenant' | 'you' | 'trade';
+  /** Who receives it; for a message from "you" it names the other party. */
+  to: 'tenant' | 'you' | 'trade';
+  /** `Mon`, then the 24-hour time. */
+  day: string;
+  time: string;
+  text: string;
+  /** What the photo sent with the message shows. */
+  photo?: string;
+  /** The line under the phone while this message lands. */
+  caption?: string;
+}
+
+/**
+ * The lock-screen story under the landlord page's hero: one invented repair, the usual way and then
+ * with the plan. Every word the section shows is here, including the words the phone's script writes.
+ */
+export interface Story {
+  eyebrow: string;
+  heading: string;
+  lead: string;
+  /** The people in the usual way, as the phone names them. */
+  people: Record<'tenant' | 'you' | 'trade', { name: string; toName: string }>;
+  /** The date the lock screen shows in each phone style, keyed by the three-letter day a message carries. */
+  days: Record<string, { ios: string; android: string }>;
+  usual: { heading: string; messages: StoryMessage[]; over: string };
+  handy: {
+    heading: string;
+    /** Shown when the usual way ends and Handy takes over. */
+    turn: { caption: string; quiet: string };
+    /** The badge on the phone: `before` then the bold `name`. */
+    plan: { before: string; name: string };
+    name: string;
+    priceText: string;
+    price: { job: string; label: string; yes: string; no: string };
+    yesSaid: string;
+    yesSaidLong: string;
+    doneText: string;
+    doneAlt: string;
+    kept: string;
+    /** One line under the phone for each step of the fix. */
+    captions: string[];
+    part: { heading: string; items: string[] };
+  };
+  tapPhoto: string;
+  /** The running count's labels: messages while they pile up, then the taps from you. */
+  count: { messages: string; tap: string; taps: string };
+  tiles: { messages: { figure: string; label: string }; tap: { figure: string; label: string } };
+  note: string;
+  weekKey: string;
+  phoneLabel: string;
+  controls: { watch: string; replay: string; soundOn: string; soundOff: string };
+}
+
 /** The landlord offer page's words, written in `content/property-managers.ts`. */
 export interface OfferContent {
   eyebrow: string;
@@ -41,12 +97,7 @@ export interface OfferContent {
   /** `line` stands until the count of founding homes left is read. */
   founding: { line: string; heading: string; paragraphs: string[] };
   trust: string[];
-  compare: {
-    heading: string;
-    lead: string;
-    usual: { title: string; points: string[] };
-    plan: { title: string; points: string[] };
-  };
+  story: Story;
   /** One example repair, from the tenant's message to the home's record, beside three plain steps. */
   demo: {
     heading: string;
