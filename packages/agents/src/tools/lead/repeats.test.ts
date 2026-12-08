@@ -224,10 +224,11 @@ describe('a turn whose reply was refused for repeating ours', () => {
     ]);
   });
 
-  it('keeps the whole reply when a later bubble of the same round breaks another rule', async () => {
+  // HAO-681 fault 1: a price refused beside staged bubbles withdraws them, so the reply is written whole.
+  it('withdraws the staged bubbles when a later bubble of the same round names a price we may not give', async () => {
     const result = await turn([[say(REPEATED), say(SECOND), say("It'll be £50.")]]);
-    expect(result.reply?.text).toBe(`${REPEATED}\n\n${SECOND}`);
-    expect(result.toolCalls.map((c) => !!c.refused)).toEqual([false, false, true]);
+    expect(result.reply?.text).toBeUndefined();
+    expect(result.toolCalls.map((c) => !!c.refused)).toEqual([true, false, true]);
   });
 
   it('leaves the reply locked after the round in which it could be replaced', async () => {
