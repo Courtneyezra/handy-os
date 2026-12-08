@@ -1,3 +1,5 @@
+import type { LiveOffer } from './offer';
+
 export type City = 'nottingham' | 'derby';
 
 /** What the build writes into the page for its script; nothing here is typed into the code. */
@@ -11,6 +13,10 @@ export interface LandingConfig {
   whatsappDigits: string;
   enquiryPath: string;
   showcasePath: string;
+  /** The public read of the offer that is live, which the page asks when it opens. */
+  offerPath: string;
+  /** The offer live when the page was built, so the first paint and a page with no script show it. */
+  liveOffer?: LiveOffer;
   services: { slug: string; label: string }[];
   /** The year the page was built, so the page and its script write the same one. */
   year: number;
