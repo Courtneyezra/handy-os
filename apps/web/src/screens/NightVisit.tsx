@@ -136,7 +136,7 @@ function PhotoButton({ view, kind }: { view: NightVisitView; kind: 'before' | 'a
   );
 }
 
-/** An optional video of whatever is still to fix: Ben prices the repair from it, in working hours. */
+/** An optional video of whatever is still to fix: Handy prices the repair from it, to be booked in working hours. */
 function MoreVideo({ view }: { view: NightVisitView }) {
   const client = useApiClient();
   const [said, setSaid] = useState<string | null>(null);
@@ -155,7 +155,7 @@ function MoreVideo({ view }: { view: NightVisitView }) {
           if (!file.type.startsWith('video/')) return setSaid('Add a video.');
           setSaid('Uploading the video');
           void uploadJobFile(client, view.visitJobId, file, 'extra_work_video').then(
-            () => setSaid('Video filed. Ben will price what is left from it.'),
+            () => setSaid('Video filed. Handy will price what is left from it.'),
             () => setSaid('That video could not be filed. Try again.'),
           );
         }}

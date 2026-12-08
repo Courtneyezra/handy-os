@@ -943,8 +943,9 @@ export async function reachNightVisit(
 /**
  * The handyman has made the home safe: his before and after photos are on the visit's job. The tenant
  * and the landlord are told, and the repair is booked in working hours by its own booking step, on its
- * own price, never on this visit's charge, unless he filed a video of what is left: Ben prices that from
- * the video instead. Marked again, it changes nothing.
+ * own price, never on this visit's charge, unless he filed a video of what is left: Handy prices that
+ * from the video as a new price on the repair (`night_visit.price_rest`), and Ben only when it cannot.
+ * Marked again, it changes nothing.
  */
 export async function makeNightVisitSafe(
   scope: BusinessScope,

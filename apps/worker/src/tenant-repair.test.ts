@@ -110,6 +110,7 @@ import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import { leadScopedTurn } from './lead-agent';
 import { deadQueueHandlers, queueHandlers } from './handlers';
 import { priceNightVisitRest } from './night-visit-rest';
+import { draftWithQuoteAgent } from './quote-agent-lane';
 import { createWorker } from './queue';
 import { draftScopedQuote, quotingLane } from './quote-draft';
 
@@ -1499,6 +1500,24 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
  * clock, bank holidays included" and "if nobody accepts, today's path"). The journey
  * night-make-safe plays the same visit beat by beat at the end.
  */
+const DESK_ANSWER: QuoteAgentOutput = {
+  lines: [
+    {
+      line_key: null,
+      description: 'Rehang the back door',
+      hours: 1,
+      materials: [],
+      confidence: 0.9,
+      category: 'door_fitting',
+      not_included: [],
+      assumptions: [],
+    },
+  ],
+  open_questions: [{ question: 'Is the frame rotten?', impact: 'high', field: null }],
+  no_catalogue_match: [],
+  explanation: 'We will rehang the door.',
+};
+
 const REST_ANSWER: QuoteAgentOutput = {
   lines: [
     {
@@ -2064,8 +2083,8 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       await makeNightVisitSafe(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now());
     });
     const queued = (type: string) =>
-      t.admin<{ payload: Record<string, unknown> }>(
-        'select payload from queue.jobs where business_id = $1 and type = $2',
+      t.admin<{ payload: Record<string, unknown>; dedupe_key: string }>(
+        'select payload, dedupe_key from queue.jobs where business_id = $1 and type = $2',
         [business.businessId, type],
       );
     // What is left is Handy's to price, not booked at the standing price and not yet Ben's.
@@ -2074,11 +2093,20 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
     ]);
     expect(
       (await queued('landlord_plan.auto_book')).filter((job) =>
-        JSON.stringify(job.payload).includes('night_safe'),
+        job.dedupe_key.endsWith(`night_safe:${visit.id}`),
       ),
     ).toEqual([]);
     expect(await cardsOf('night_visit_more')).toEqual([]);
 
+    // The desk drafts the repair meanwhile under the default attempt key: that draft is not Handy's price of what is left.
+    const deskRedraft = await draftWithQuoteAgent(
+      t.db,
+      business,
+      { jobId: repair.jobId, holdForAnswers: true },
+      { client: new FakeModelClient({ specialist: () => DESK_ANSWER }), vroom: null, now },
+    );
+    // Held for the customer's answers, so it stores nothing Handy could take for the price of what is left.
+    expect(deskRedraft.awaitingAnswers).toBe(true);
     const standing = await versionsOf(repair.jobId);
     const client = new FakeModelClient({ specialist: () => REST_ANSWER });
     const seen: string[] = [];

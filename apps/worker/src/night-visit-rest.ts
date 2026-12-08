@@ -44,6 +44,8 @@ export async function priceNightVisitRest(
     context,
     {
       jobId: rest.jobId,
+      // Its own attempt, so a desk draft of the same job never stands in for it.
+      attemptKey: `${rest.jobId}:night-rest:${input.visitId}`,
       // A redraft from the price that stands, so what was already agreed stays and what is left is added.
       ...(rest.standingVersionId ? { sourceVersionId: rest.standingVersionId } : {}),
       intakeLines: [
