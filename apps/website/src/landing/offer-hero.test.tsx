@@ -3,12 +3,13 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { CHRISTMAS_OFFER } from '../content/christmas-offer';
+import { CHRISTMAS_READ } from '../content/christmas-offer';
 import { LandingContext, useLiveOffer } from './context';
 import { Hero } from './hero';
-import type { LiveOffer } from './offer';
+import { type LiveOffer, toLiveOffer } from './offer';
 import { startSnow } from './snow';
 
+const CHRISTMAS_OFFER = toLiveOffer(CHRISTMAS_READ);
 const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
 const LATER = Date.parse('2026-12-08T10:00:00Z');
 
@@ -84,7 +85,7 @@ it('sends the offer’s own words on the phone’s WhatsApp button', () => {
   stubMotion(false);
   render(page(CHRISTMAS_OFFER));
   const href = screen.getByRole('link', { name: /WhatsApp Us/ }).getAttribute('href');
-  expect(href).toBe(`https://wa.me/447700900123?text=${encodeURIComponent(CHRISTMAS_OFFER.whatsapp)}`);
+  expect(href).toBe(`https://wa.me/447700900123?text=${encodeURIComponent(CHRISTMAS_READ.whatsappWords)}`);
 });
 
 it('posts the offer key with the form and counts the press under it', async () => {
@@ -157,7 +158,7 @@ function Probe({ built }: { built?: LiveOffer }) {
 
 it('shows an offer that started after the build and hides one that ended', async () => {
   stubMotion(false);
-  vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify({ offer: CHRISTMAS_OFFER }))));
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify({ offer: CHRISTMAS_READ }))));
   render(<Probe />);
   expect(screen.getByText('no offer')).toBeTruthy();
   expect(await screen.findByText('Christmas offer')).toBeTruthy();

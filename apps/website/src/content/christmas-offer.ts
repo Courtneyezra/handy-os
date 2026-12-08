@@ -1,29 +1,24 @@
-import type { LiveOffer } from '../landing/offer';
+import { type LiveOffer, type PublicOffer, toLiveOffer } from '../landing/offer';
 
 /**
- * The words the build writes into a page while the Christmas offer is on. The public read is the
- * truth the page's script follows once it is open; these words are only what the page shows before
- * that answer, so a page with no script still shows the offer and its closing date.
+ * What the public read answers while the Christmas offer is on, as the desk's Offers setting holds it by
+ * default. A page shows it before its script has the read's answer, so the first screen has the offer
+ * without waiting; the read is the truth once it answers.
  */
-export const CHRISTMAS_OFFER: LiveOffer = {
+export const CHRISTMAS_READ: PublicOffer = {
   key: 'christmas-2026',
   name: 'Christmas offer',
-  eyebrow: 'Christmas offer · book by 20 Dec',
-  figure: '+1',
-  per: 'small job on us',
-  note: 'On the same visit',
-  headline: 'Send us your list. One more small job is on us.',
-  lede: 'Book a job over £100 and pick one small job, like hanging a mirror, done free on the same visit.',
-  datePill: 'Book by Sunday 20 December',
-  terms:
-    'A job over £100, booked with its deposit paid by 11:59 pm on Sunday 20 December. Pick one job of up to 45 minutes from our small-jobs list, done on the same visit. One per booking.',
-  strip: '❄ Christmas offer: book a job over £100 by Sun 20 Dec and pick one small job on us.',
-  whatsapp: 'Hi, I would like the Christmas offer: one small job on us with a job over £100',
-  endsAt: '2026-12-20T23:59:00Z',
+  pageWords: 'Book a job over £100 and get one small job on us, done on the same visit.',
+  whatsappWords: 'Hi Handy, I’d like the Christmas offer: one small job on us',
+  start: '2026-12-01T00:00:00.000Z',
+  end: '2026-12-20T23:59:59.999Z',
   snow: true,
+  minQuotePence: 10_000,
+  maxMinutes: 45,
 };
 
-/** The offer the build writes, or none once its closing moment has passed. */
+/** The offer the build writes, or none outside its dates. */
 export function offerAtBuild(now: number = Date.now()): LiveOffer | null {
-  return now < Date.parse(CHRISTMAS_OFFER.endsAt) ? CHRISTMAS_OFFER : null;
+  const inside = now >= Date.parse(CHRISTMAS_READ.start) && now < Date.parse(CHRISTMAS_READ.end);
+  return inside ? toLiveOffer(CHRISTMAS_READ) : null;
 }
