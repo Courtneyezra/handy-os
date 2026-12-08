@@ -136,6 +136,8 @@ export function briefProviderSchema(category: string | null, reopened: readonly 
     // Plain required values, empty or 0 when the customer gave no name: a nullable object is another union (`tools.ts` reads them back into `customer_name`).
     customer_name: z.string(),
     customer_name_message: z.number().int(),
+    // The number of a customer message that names the live offer in their own words, 0 when none: a plain value, so the grammar gains no union.
+    offer_mention_message: z.number().int(),
     fields: z.array(
       z.strictObject({
         key: z

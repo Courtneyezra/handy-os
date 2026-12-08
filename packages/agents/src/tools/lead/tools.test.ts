@@ -2768,6 +2768,7 @@ it('emits typed taxonomy scalars and notes and preserves them through update_bri
       settled_questions: [],
       customer_name: '',
       customer_name_message: 0,
+      offer_mention_message: 0,
       fields: [{ key, value, confidence: 0.95, evidence_message: 1 }],
       typed_notes: [
         { fact: 'urgent', value: false, confidence: 0.95, evidence_message: 1 },

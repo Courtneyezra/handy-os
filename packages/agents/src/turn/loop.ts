@@ -388,7 +388,8 @@ function emptyBrief(input: Record<string, unknown>, category: string | null): bo
       'customer_timeframe',
       'customer_name',
       'settled_questions',
-    ].every((key) => none(input[key]))
+    ].every((key) => none(input[key])) &&
+    !(typeof input.offer_mention_message === 'number' && input.offer_mention_message > 0)
   );
 }
 

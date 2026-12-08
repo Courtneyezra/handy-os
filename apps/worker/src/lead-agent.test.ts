@@ -503,6 +503,35 @@ describe('the lead agent in the worker', () => {
     for (const { key } of keys) expect(key).not.toMatch(/karen|doyle/i);
   });
 
+  // HAO-723: the lead's tag goes through the one writer, only while the offer is live, once per job.
+  it('tags the case’s job with the live offer once, and not when no offer is live', async () => {
+    const phone = mobile();
+    await writesIn(phone, 'My kitchen tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(scriptedLead(['Is it a mixer tap?'])));
+    const caseFileId = await openCaseOf(phone);
+    const [{ job_id: jobId } = { job_id: '' }] = await t.admin<{ job_id: string }>(
+      'select job_id from case_files where business_id = $1 and id = $2',
+      [business.businessId, caseFileId],
+    );
+    const file = { id: caseFileId } as Parameters<
+      NonNullable<ReturnType<typeof leadAgentFor>['tagOffer']>
+    >[0];
+    const read = () =>
+      t.admin<{ offer_key: string | null; events: string }>(
+        `select j.offer_key, (select count(*) from events e where e.subject_id = j.id and e.type = 'job.offer_tagged')::text as events
+           from jobs j where j.business_id = $1 and j.id = $2`,
+        [business.businessId, jobId],
+      );
+    const closed = leadAgentFor(t.db, business, () => new Date('2027-01-05T10:00:00Z'));
+    await closed.tagOffer!(file, jobId, randomUUID());
+    expect(await read()).toEqual([{ offer_key: null, events: '0' }]);
+    const open = leadAgentFor(t.db, business, () => new Date('2026-12-10T10:00:00Z'));
+    await open.tagOffer!(file, jobId, randomUUID());
+    await open.tagOffer!(file, jobId, randomUUID());
+    expect(await read()).toEqual([{ offer_key: 'christmas-2026', events: '1' }]);
+  });
+
   // The owner's approved plan: quote questions are no hand-off, to Ben or to the handyman.
   it('hands no quote question to the handyman, and answers the customer itself', async () => {
     const phone = mobile();

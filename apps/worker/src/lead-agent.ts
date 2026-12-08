@@ -101,6 +101,8 @@ import {
   type QuoteMessageComposer,
   requeueQuoteFollowUps,
   shownPrice,
+  loadLiveOffer,
+  tagJobWithOffer,
 } from '@handy-os/quoting';
 import {
   diaryMinutes,
@@ -538,6 +540,20 @@ export function leadAgentFor(
           idempotencyKey: `party.name_confirmed:lead:${turnId}:${randomUUID()}`,
         }),
       ),
+    tagOffer: (_file, jobId) =>
+      withBusiness(db, context, async (scope) => {
+        const at = now();
+        const live = await loadLiveOffer(scope, at);
+        if (!live) return;
+        await tagJobWithOffer(scope, {
+          jobId,
+          offerKey: live.key,
+          source: 'lead',
+          by: systemActor('lead'),
+          at,
+          whileLive: true,
+        });
+      }),
     async earlierLocation(file) {
       return withBusiness(db, context, async (scope) => {
         const [owner] = await scope.tx

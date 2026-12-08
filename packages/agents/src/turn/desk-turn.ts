@@ -134,6 +134,8 @@ export interface LeadDeskDeps {
   openCase?(file: CaseFile, turn: Turn, note: string): Promise<void>;
   /** Keeps the name the customer gave on their party, as typed (the one writer is `confirmPartyName`). */
   nameCustomer?(file: CaseFile, partyId: string, name: string, turnId: string): Promise<void>;
+  /** Tags the job with the offer the customer named, if one is live now (the one writer is `tagJobWithOffer`). */
+  tagOffer?(file: CaseFile, jobId: string, turnId: string): Promise<void>;
   /** The services the tools read through, for this conversation. */
   ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
   /**
@@ -606,6 +608,7 @@ function applyEffect(
     }
     // Already kept on the party before any effect moves (`apply`).
     case 'customer_name':
+    case 'offer_mention':
       return false;
     case 'context': {
       const said = effect.signals.flatMap((signal) => {
@@ -1372,6 +1375,12 @@ async function leadTurn(
       await lead.nameCustomer?.(file, turn.partyId, effect.name, turn.id);
       const named = file.parties.find((p) => p.personId === turn.partyId);
       if (named) named.name = effect.name;
+    }
+    // The offer a customer named in their own words tags the job before the quote is made.
+    for (const effect of r.effects) {
+      if (effect.kind !== 'offer_mention' || !hooks.jobId) continue;
+      const said = turnsAsRead(file)[effect.turnN - 1]?.id;
+      if (said) await lead.tagOffer?.(file, hooks.jobId, said);
     }
     // What a tenant said of their home is kept on it before anything else moves.
     for (const effect of r.effects) {

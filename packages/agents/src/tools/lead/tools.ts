@@ -1156,11 +1156,12 @@ const updateBrief: LeadToolDef<{
   service_address?: { value: string; confidence: number; evidence_message: number } | null;
   customer_timeframe?: { value: string; confidence: number; evidence_message: number } | null;
   customer_name?: { value: string; confidence: number; evidence_message: number } | null;
+  offer_mention?: { evidence_message: number } | null;
   settled_questions?: string[] | null;
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. When the latest customer message explicitly says they cannot answer and an earlier question was asked, record the missing field as "not known", citing that latest customer message; use your reading of their answer, without matching field names to question words. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly. customer_name and customer_name_message: the name the customer gave for themselves, exactly as they typed it, and the number of the message that contains it; leave them empty (an empty string and 0) unless that message gives a new name; never a guess, never a name taken from anyone else (a landlord, a tenant they name).',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. When the latest customer message explicitly says they cannot answer and an earlier question was asked, record the missing field as "not known", citing that latest customer message; use your reading of their answer, without matching field names to question words. offer_mention_message: the number of a customer message that says they came for, saw or want the current offer (the Christmas offer, a free small job with a booking) in their own words, otherwise 0; never for a message that only asks what offers there are. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly. customer_name and customer_name_message: the name the customer gave for themselves, exactly as they typed it, and the number of the message that contains it; leave them empty (an empty string and 0) unless that message gives a new name; never a guess, never a name taken from anyone else (a landlord, a tenant they name).',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -1188,7 +1189,9 @@ const updateBrief: LeadToolDef<{
           })
         : fields;
       // The provider schema carries the name as two plain values (`briefProviderSchema`).
-      const { customer_name_message: nameMessage, ...rest } = input;
+      const { customer_name_message: nameMessage, offer_mention_message: offerMessage, ...rest } = input;
+      const offerMention =
+        typeof offerMessage === 'number' && offerMessage > 0 ? { evidence_message: offerMessage } : null;
       const customerName =
         typeof input.customer_name === 'string'
           ? input.customer_name.trim()
@@ -1199,7 +1202,13 @@ const updateBrief: LeadToolDef<{
               }
             : null
           : input.customer_name;
-      return { ...rest, fields: scopedFields, notes, customer_name: customerName };
+      return {
+        ...rest,
+        fields: scopedFields,
+        notes,
+        customer_name: customerName,
+        offer_mention: offerMention,
+      };
     },
     z.strictObject({
       category: z.string().nullable(),
@@ -1250,6 +1259,7 @@ const updateBrief: LeadToolDef<{
         })
         .nullable()
         .optional(),
+      offer_mention: z.strictObject({ evidence_message: z.number().int() }).nullable().optional(),
       settled_questions: z.array(z.string()).nullable().optional(),
     }),
   ),
@@ -1268,6 +1278,13 @@ const updateBrief: LeadToolDef<{
       // case, or one taken from elsewhere, must never overwrite what the customer typed.
       if (!source.text.toLowerCase().includes(customerName.toLowerCase()))
         return refuse('customer_name: the cited message must contain the name exactly as typed');
+    }
+    if (args.offer_mention) {
+      const source = ctx.leadCase.thread.find((m) => m.n === args.offer_mention!.evidence_message);
+      if (!source || (source.from !== 'customer' && source.from !== 'call'))
+        return refuse(
+          'offer_mention_message: cite a message the customer said or a call heard, never one of ours',
+        );
     }
     if (args.category !== null && !RE_KEY.test(args.category))
       return refuse('a category is a lower-case slug such as tap_replacement');
@@ -1445,6 +1462,8 @@ const updateBrief: LeadToolDef<{
       ctx.effects.push({ kind: 'customer_name', name: customerName });
       ctx.leadCase.customerName = customerName;
     }
+    if (args.offer_mention)
+      ctx.effects.push({ kind: 'offer_mention', turnN: args.offer_mention.evidence_message });
     if (settled.length) (ctx.leadCase.settledQuestions ??= []).push(...settled);
     for (const key of invalidated) {
       delete ctx.leadCase.brief.fields[key];

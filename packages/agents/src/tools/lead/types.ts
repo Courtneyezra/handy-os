@@ -522,6 +522,8 @@ export type LeadEffect =
     }
   /** The name the customer gave for themselves, as typed: the desk keeps it on the party (`LeadDeskDeps.nameCustomer`). */
   | { kind: 'customer_name'; name: string }
+  /** The customer named the live offer in their own words, in the message numbered `turnN`: the desk tags the job (`LeadDeskDeps.tagOffer`). */
+  | { kind: 'offer_mention'; turnN: number }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
   | { kind: 'offer_call'; when: 'now' }

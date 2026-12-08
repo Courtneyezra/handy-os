@@ -428,3 +428,41 @@ describe('the name through the provider schema', () => {
     expect(none.ctx.effects.some((e) => e.kind === 'customer_name')).toBe(false);
   });
 });
+
+describe('the customer naming the offer in their own words (HAO-723)', () => {
+  const mention = async (message: number, from: 'customer' | 'agent' = 'customer') => {
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'Hi, I saw the Christmas offer, can you hang shelves?'],
+        [from, 'Sure thing'],
+      ),
+    });
+    const ctx = toolContext(c);
+    const result = await runLeadTool(
+      'update_brief',
+      {
+        category: null,
+        fields: [],
+        notes: '',
+        customer_name: '',
+        customer_name_message: 0,
+        offer_mention_message: message,
+      },
+      LEAD_TOOLS,
+      ctx,
+    );
+    return { ctx, result };
+  };
+
+  it('records the mention when the plain field cites a customer message', async () => {
+    const { ctx, result } = await mention(1);
+    expect(result.refused).toBeUndefined();
+    expect(ctx.effects).toContainEqual({ kind: 'offer_mention', turnN: 1 });
+  });
+
+  it('records nothing for 0, and refuses a message of ours', async () => {
+    const none = await mention(0);
+    expect(none.ctx.effects.some((e) => e.kind === 'offer_mention')).toBe(false);
+    expect((await mention(2, 'agent')).result.refused).toMatch(/never one of ours/);
+  });
+});
