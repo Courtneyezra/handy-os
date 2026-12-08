@@ -12,11 +12,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   conversationOf,
   deliveryReported,
+  ProviderSendError,
   reconcilePendingSends,
   receiveMessage,
   sendMessage,
   setApprovedTemplates,
   setConversationControl,
+  type Providers,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
@@ -33,9 +35,17 @@ import {
   QUOTE_WAIT_REVIEW_LINE,
   QUOTE_WAIT_UPDATE_LINE,
   QUOTE_WAIT_UPDATE_TEMPLATE,
+  queueMaxAttempts,
   systemActor,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type Database, type BusinessScope } from '@handy-os/db';
+import {
+  appendEvent,
+  enqueueJob,
+  schema,
+  withBusiness,
+  type Database,
+  type BusinessScope,
+} from '@handy-os/db';
 import {
   realPostgres,
   seedTestBusinesses,
@@ -406,6 +416,90 @@ describe('the notice that no handyman fits yet', () => {
       await workingWeek(false);
     }
     expect(sentTo(job.phone).at(-1)).toMatch(/https:\/\/worker\.invalid\/\S+$/);
+  });
+
+  /**
+   * A no-handyman notice, queued as the unsent-quote sweep queues it, run on each try the queue's own
+   * backoff brings round while Twilio is suspended for `minutes` from the first: Twilio refuses every
+   * send from an account at zero balance with 20005 until it is topped up.
+   */
+  async function toldThroughSuspension(startsAt: number, minutes: number) {
+    clock = startsAt;
+    const job = await scoped({ unsent: true, category: 'electrical_minor' });
+    const toppedUpAt = clock + minutes * MINUTE;
+    const suspended =
+      <M>(send: (message: M) => Promise<{ id: string }>) =>
+      async (message: M) => {
+        if (clock < toppedUpAt) throw new ProviderSendError('Account not active', 20005, 401);
+        return send(message);
+      };
+    const twilio: Providers = {
+      ...providers,
+      messaging: {
+        ...providers.messaging,
+        sendWhatsApp: suspended(providers.messaging.sendWhatsApp),
+        sendSms: suspended(providers.messaging.sendSms),
+      },
+    };
+    const worker = createWorker({
+      db: t.db,
+      clock: now,
+      handlers: queueHandlers({
+        db: t.db,
+        providers: twilio,
+        comms: { providers: twilio, now },
+        payments: createFakePaymentProvider(),
+      }),
+    });
+    const dedupeKey = `quote.tell_availability:no_handyman:${job.versionId}`;
+    await within((scope) =>
+      enqueueJob(
+        scope,
+        {
+          type: 'quote.tell_availability',
+          payload: { jobId: job.jobId, versionId: job.versionId, about: 'no_handyman' },
+          dedupeKey,
+          runAt: now(),
+        },
+        now(),
+      ),
+    );
+    const queued = async () =>
+      (
+        await t.admin<{ status: string; run_at: Date; last_error: string | null }>(
+          'select status, run_at, last_error from queue.jobs where dedupe_key = $1',
+          [dedupeKey],
+        )
+      )[0]!;
+    for (let tries = 0; tries < queueMaxAttempts('quote.tell_availability'); tries++) {
+      const row = await queued();
+      if (row.status !== 'pending') break;
+      clock = Math.max(clock, row.run_at.getTime());
+      await worker.runDue();
+    }
+    const { status, last_error } = await queued();
+    return { status, lastError: last_error, sent: sentTo(job.phone) };
+  }
+
+  // Intent (a reported defect: a notice whose first tries fell while Twilio was suspended was never
+  // sent once it was topped up, and its job died): the queue's later tries still send it. On
+  // 8 Dec 2026 Twilio was topped up about 26 minutes after the notice's first try.
+  it('goes once a suspended account is topped up, on a later try of its queued job', async () => {
+    expect(await toldThroughSuspension(tomorrowMorning() + 2 * 60 * MINUTE, 26)).toEqual({
+      status: 'done',
+      lastError: null,
+      sent: [QUOTE_NO_HANDYMAN_NOTICE_WORDS],
+    });
+  });
+
+  // Intent (docs/error-sweep.md: the same error keeps one tag, and a fix never makes an error quieter):
+  // a suspension that outlasts every try still kills the job, saying every key is spent.
+  it('dies saying every key is spent when the suspension outlasts every try', async () => {
+    expect(await toldThroughSuspension(tomorrowMorning() + 4 * 60 * MINUTE, 3 * 60)).toEqual({
+      status: 'dead',
+      lastError: 'Error: the availability notice has not gone (exhausted)',
+      sent: [],
+    });
   });
 });
 

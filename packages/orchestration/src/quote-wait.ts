@@ -57,6 +57,7 @@ import {
   QUOTE_WAIT_SETTINGS,
   QUOTE_WAIT_UPDATE_TEMPLATE,
   TENANT_DAYS_ASK_LINE,
+  queueMaxAttempts,
   quoteWaitFrom,
   systemActor,
   type Actor,
@@ -71,6 +72,7 @@ import {
   conversationOf,
   customerInputSequence,
   ENDED_JOB_STAGES,
+  sendDisposition,
   sendMessage,
   sendStatusesByKey,
   sendInSlots,
@@ -545,8 +547,12 @@ export type AvailabilityNoticeResult =
   | { outcome: 'skipped'; reason: 'not_waiting' | 'already_told' | 'held_for_ben' | 'opted_out' | 'no_site' }
   | { outcome: 'sent' | 'refused' | 'retry' | 'exhausted' };
 
-/** How many keyed tries one notice can take. */
-const NOTICE_SLOTS = 4;
+/**
+ * How many keyed tries one notice can take: one for each try its queue job is given. With fewer, a
+ * provider refusing sends for a few minutes used every key on the first tries, and the later ones the
+ * backoff spaces out, after the provider was back, had nothing left to send with.
+ */
+const NOTICE_SLOTS = queueMaxAttempts('quote.tell_availability');
 
 /** WhatsApp or SMS refusals that another channel to the same customer may still get past. */
 const GOES_ANOTHER_WAY: ReadonlySet<SendRefusal> = new Set([
@@ -657,12 +663,21 @@ export async function sendAvailabilityNotice(
       },
       deps,
     );
-  const outcome = await sendInSlots(NOTICE_SLOTS, async (slot) => {
-    const key = slotKey(`quote_notice:${about}:${versionId}`, slot);
+  const tryKey = async (key: string) => {
     const first = await send(reach.channel, key);
     if (first.outcome !== 'refused' || !GOES_ANOTHER_WAY.has(first.reason)) return first;
     if (reach.channel !== 'email' && reach.email) return send('email', key);
     return reach.channel === 'whatsapp' && reach.mobile ? send('sms', key) : first;
+  };
+  const lastKey: { result?: SendResult } = {};
+  const outcome = await sendInSlots(NOTICE_SLOTS, async (slot) => {
+    const result = await tryKey(slotKey(`quote_notice:${about}:${versionId}`, slot));
+    if (slot === NOTICE_SLOTS - 1) lastKey.result = result;
+    return result;
   });
-  return { outcome };
+  // `sendInSlots` answers `retry` when the last key's own try fails, though no key is left. With a key
+  // for each try of the job, that was its last try: it ends `exhausted`, as any notice out of keys
+  // does, so the error sweep keeps one tag for one failure.
+  const spent = outcome === 'retry' && !!lastKey.result && sendDisposition(lastKey.result) === 'failed';
+  return { outcome: spent ? 'exhausted' : outcome };
 }
