@@ -7,6 +7,7 @@
  *                           the notice gives the desk's own numbers and says the desk passes it on
  *   how long records last   the retention policy, and only while its sweep is switched on: a period
  *                           the sweep does not apply is not promised
+ *   how prices are set      whether prices follow the customer, so the notice describes it only while on
  *   who else handles it     the processors the register records as in use, in the register's words,
  *                           so the notice changes with the register and holds no list of its own
  *
@@ -14,6 +15,7 @@
  */
 import { PrivacyContact, type Actor, type PrivacyNoticeView } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
+import { loadCustomerPriceConfig } from '@handy-os/quoting';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { PROCESSORS } from './processors';
 import { loadRetentionPolicy } from './retention-policy';
@@ -44,6 +46,11 @@ export async function setPrivacyContact(
   const value = PrivacyContact.parse(contact);
   const { changed } = await writeSetting(scope, { key: PRIVACY_CONTACT_SETTING, value, by });
   return { changed };
+}
+
+/** Whether prices follow the customer for this business: the setting is on. Off when unset or unreadable. */
+async function pricesFollowCustomer(scope: BusinessScope): Promise<boolean> {
+  return (await loadCustomerPriceConfig(scope)).mode === 'apply';
 }
 
 /** The notice's facts for this business, or null when the business is not one this database holds. */
@@ -78,6 +85,7 @@ export async function loadPrivacyNotice(scope: BusinessScope): Promise<PrivacyNo
           conversationDays: policy.days.conversation,
         }
       : null,
+    customerPrice: await pricesFollowCustomer(scope),
     processors: PROCESSORS.filter((processor) => processor.status === 'in_use').map((processor) => ({
       name: processor.name,
       purpose: processor.purpose,

@@ -49,7 +49,7 @@ export interface AgentPlan {
   groups: AgentGroupPlan[];
 }
 
-function hashSeed(text: string): number {
+export function hashSeed(text: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -59,7 +59,7 @@ function hashSeed(text: string): number {
 }
 
 /** mulberry32: a small seeded generator, enough for drawing from a posterior. */
-function generator(seed: number): () => number {
+export function generator(seed: number): () => number {
   let a = seed;
   return () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -88,7 +88,7 @@ function gamma(shape: number, random: () => number): number {
   }
 }
 
-function beta(a: number, b: number, random: () => number): number {
+export function beta(a: number, b: number, random: () => number): number {
   const x = gamma(a, random);
   return x / (x + gamma(b, random));
 }

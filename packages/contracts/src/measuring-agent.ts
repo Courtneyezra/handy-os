@@ -3,8 +3,8 @@
  * tests are booking and shifts how links are split between each test's approved variants.
  *
  * It sets out the page only. It writes no price and no words of its own: a variant is one an owner
- * already approved in `QUOTE_PAGE_EXPERIMENTS`. The bounds on a price that follows the customer are
- * a separate piece, and until it lands nothing here reaches one.
+ * already approved in `QUOTE_PAGE_EXPERIMENTS`. A price that follows the customer is a separate record
+ * (`customer-price.ts`).
  */
 import { z } from 'zod';
 import {

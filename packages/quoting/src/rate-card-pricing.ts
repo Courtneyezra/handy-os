@@ -125,7 +125,10 @@ export function priceLinesAtPriceCard(
     ...entry,
     settingsVersion: CARD_ENTRIES.has(entry.name)
       ? cardVersion
-      : `${entry.name}:${settingsVersionOf(factors.config[entry.name.startsWith('commercial_') ? 'commercial' : (entry.name as keyof PriceFactorsConfig)])}`,
+      : entry.name === 'customer_factor'
+        ? // The factor is the agent's choice for a cell, frozen in the inputs; no price factor config holds it.
+          `customer_factor:${settingsVersionOf(entry.inputs)}`
+        : `${entry.name}:${settingsVersionOf(factors.config[entry.name.startsWith('commercial_') ? 'commercial' : (entry.name as keyof PriceFactorsConfig)])}`,
   }));
   const lineItems: PricedLine[] = lines.map((line, i) => {
     const priced = price.lines[i]!;

@@ -32,6 +32,8 @@
 
  *   quoting.measuring_agent  the measuring agent (`measuring-agent.ts`): its mode, locked tests, the split of
  *                        links it set for each running page test and its last weekly report
+ *   quoting.customer_price  prices that follow the customer (`customer-price.ts`): off, the centre of each
+ *                        customer cell's factor on labour, its reach and the agent's last report
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
  *   quoting.team         the people the price card shows (`team_photo` documents), in order, each a
@@ -54,6 +56,8 @@ import {
   type Actor,
   MeasuringAgentConfig,
   DEFAULT_MEASURING_AGENT,
+  CustomerPriceConfig,
+  DEFAULT_CUSTOMER_PRICE,
   QuoteCheckoutSettings,
 } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
@@ -510,6 +514,13 @@ export const PriceFactorsSettingSchema = z
 /** The inputs a version records for its rules, so an edit prices under the same conditions. */
 export const PriceFactorInputsSchema: z.ZodType<PriceFactorInputs> = z.strictObject({
   commercial: CommercialSnapshotSchema.optional(),
+  customerPrice: z
+    .strictObject({
+      cell: z.string().min(1).max(80),
+      bps: z.number().int(),
+      reachBps: z.number().int().min(0),
+    })
+    .optional(),
   area: z.string().min(1).max(40).nullable(),
   visitCount: z.number().int().min(1).max(20),
   travelDistanceMiles: z.number().min(0).nullable(),
@@ -669,6 +680,7 @@ const QUOTING_SETTINGS = {
   'quoting.welcome_gift': WelcomeGiftConfigSchema,
   'quoting.quote_page': QuotePageConfigSchema,
   'quoting.measuring_agent': MeasuringAgentConfig,
+  'quoting.customer_price': CustomerPriceConfig,
   // `false` once the business clears them: a setting always holds a value.
   'quoting.reviews': z.union([BusinessReviews, z.literal(false)]),
   'quoting.work_gallery': WorkGallery,
@@ -736,6 +748,10 @@ export const loadQuotePageConfig = async (scope: BusinessScope): Promise<QuotePa
 /** The measuring agent's record: its mode, the tests locked against it, the splits it set and its last report. */
 export const loadMeasuringAgentConfig = async (scope: BusinessScope): Promise<MeasuringAgentConfig> =>
   (await read(scope, 'quoting.measuring_agent')) ?? DEFAULT_MEASURING_AGENT;
+
+/** The customer price record: off, the centre of each cell's factor, its reach and the agent's last report. */
+export const loadCustomerPriceConfig = async (scope: BusinessScope): Promise<CustomerPriceConfig> =>
+  (await read(scope, 'quoting.customer_price')) ?? DEFAULT_CUSTOMER_PRICE;
 
 /** The business's Google rating and reviews for the quote page, or null while it has set none. */
 export const loadBusinessReviews = async (scope: BusinessScope): Promise<BusinessReviews | null> =>
