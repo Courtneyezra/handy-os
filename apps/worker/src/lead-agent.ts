@@ -83,7 +83,6 @@ import {
 import {
   flexOptionsOf,
   quotePaymentTerms,
-  instantFastTrackPrice,
   quotePricedBy,
   longestPickMinutes,
   loadPriceLock,
@@ -101,6 +100,7 @@ import {
   unsentApprovedVersion,
   type QuoteMessageComposer,
   requeueQuoteFollowUps,
+  shownPrice,
 } from '@handy-os/quoting';
 import {
   diaryMinutes,
@@ -221,7 +221,8 @@ async function readQuote(
       );
     // Handy's price as the quote page sells it: with the Fixed-price guarantee line where the scope
     // was unsure, so the desk can say both prices the customer sees (the standard one and the total).
-    const instant = await instantFastTrackPrice(scope, version);
+    // The total and deposit the page opens at, with the £50 step, so the desk never says a different price.
+    const shown = await shownPrice(scope, version);
     const page = await quotePageFacts(scope, quote.jobId, version, now);
     const booking = await loadJobBooking(scope, quote.jobId);
     const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
@@ -288,14 +289,16 @@ async function readQuote(
             : [];
         }),
       ],
-      totalPence: version.totalPence,
-      depositPence: version.depositPence,
-      ...(instant.coverPence
+      // With the guarantee line the page's standard price row is the version's own figures; otherwise
+      // the total and deposit are the page's, step included.
+      totalPence: shown.coverPence ? version.totalPence : shown.totalPence,
+      depositPence: shown.coverPence ? version.depositPence : shown.depositPence,
+      ...(shown.coverPence
         ? {
             fixedPriceCover: {
-              coverPence: instant.coverPence,
-              totalWithCoverPence: instant.totalPence,
-              depositWithCoverPence: instant.depositPence,
+              coverPence: shown.coverPence,
+              totalWithCoverPence: shown.totalPence,
+              depositWithCoverPence: shown.depositPence,
             },
           }
         : {}),

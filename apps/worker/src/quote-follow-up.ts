@@ -59,6 +59,7 @@ import {
   RECENT_PAGE_STEP_MS,
   waitingRevision,
   secondFollowUpDue,
+  shownPrice,
 } from '@handy-os/quoting';
 import { ukDay, ukInstant, ukParts } from '@handy-os/scheduling';
 import { LostQueueClaimError } from './claim';
@@ -432,7 +433,7 @@ async function followUpDue(
       version &&
       (await followUpOffersCall(scope, {
         partyId,
-        totalPence: version.totalPence,
+        totalPence: (await shownPrice(scope, version)).totalPence,
         declinedCall: cases.some((file) => file.callOffer?.state === 'declined'),
       }))
     )

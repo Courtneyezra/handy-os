@@ -18,6 +18,9 @@ writer.
 - **One price writer.** A price is stored only by `src/price-writer.ts`. The lint refuses a write to
   `quote_versions`, `quote_lines` or `quote_line_materials` from any other file, and the database
   refuses a quote row written without its event.
+- **One price step.** A total £1 to £5 over a £50 step is shown £1 under it, off labour, never below the
+  contribution floor: `steppedCharge` in `src/choice-charge.ts` applies it once over the final lines, and
+  `shownPrice` gives the same figure to the preview, the desk and the £300 call offer.
 - **One SKU table, one vocabulary.** `skus` holds services (a list price) and materials (a list
   cost). Every line, SKU and reference rate is in one of the 24 `JOB_CATEGORIES`.
 - **Materials come from the price list, or from photo-backed costs.** A price-list material is a row

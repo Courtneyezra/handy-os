@@ -567,7 +567,7 @@ describe('the words a card’s button puts ready', () => {
     await tellOfPayment(reference);
 
     expect(await readyWords(job.jobId, 'pay_again')).toEqual({
-      words: `Hi Cara, your £69 deposit did not go through. You can pay it here: ${API}${quoteLinkPath(job.token)}`,
+      words: `Hi Cara, your £67 deposit did not go through. You can pay it here: ${API}${quoteLinkPath(job.token)}`,
       why: null,
     });
   });

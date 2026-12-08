@@ -619,7 +619,7 @@ test('first-time customer: loading, the welcome gift, one tap to book, then the 
   ).toBeGreaterThanOrEqual(28);
   const gift = page.getByRole('listitem', { name: 'Your welcome gift' });
   await expect(gift).toContainText('FREE');
-  await expect(page.getByRole('region', { name: 'Your price' })).toContainText('£204');
+  await expect(page.getByRole('region', { name: 'Your price' })).toContainText('£199');
   // A first visit is welcomed once, above the bar.
   await expect(bookBar(page).getByRole('status')).toContainText('Welcome gift added');
   const [scrollWidth, viewWidth] = await page.locator('html').evaluate((element) => {
@@ -632,7 +632,7 @@ test('first-time customer: loading, the welcome gift, one tap to book, then the 
   // "No thanks" takes it off and "Add it back" returns it; the price does not move.
   await card.getByRole('button', { name: 'No thanks' }).tap();
   await expect(gift).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Your price' })).toContainText('£204');
+  await expect(page.getByRole('region', { name: 'Your price' })).toContainText('£199');
   await card.getByRole('button', { name: 'Add it back' }).tap();
   await expect(gift).toContainText('FREE');
   await shot(page, info, 'welcome-04-quote');

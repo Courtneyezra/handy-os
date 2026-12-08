@@ -435,6 +435,8 @@ export {
 } from './flex-options';
 export {
   chargeQuoteChoice,
+  shownPrice,
+  steppedCharge,
   DayUnpricedError,
   TierUnavailableError,
   type ChargedChoice,
