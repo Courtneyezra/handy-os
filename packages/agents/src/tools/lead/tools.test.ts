@@ -4244,6 +4244,29 @@ describe('payment terms stand only on the approved entry or the case’s own quo
     expect((await send(context(scoping()), text)).refused).toBeUndefined();
   });
 
+  // HAO-681 fault 1: the customer's own £600 was refused as an unread price, and the part already
+  // staged then went alone (twice "Paying in full on your link takes 3% off." and nothing else).
+  it('lets the desk repeat a figure the customer typed, and refuses one they did not', async () => {
+    const ctx = context(quoted());
+    ctx.leadCase.thread = thread(['customer', "I can't go above £600 for this."]);
+    expect((await send(ctx, 'We hear you on the £600.')).refused).toBeUndefined();
+    const other = context(quoted());
+    other.leadCase.thread = thread(['customer', "I can't go above £600 for this."]);
+    expect((await send(other, 'We can do it for £450.')).refused).toMatch(/no price/);
+  });
+
+  it('withdraws the part already staged when a later part is refused, so the whole reply is rewritten', async () => {
+    const ctx = context(quoted());
+    expect((await send(ctx, 'Thanks for the message.')).refused).toBeUndefined();
+    const refused = await send(ctx, 'We can do it for £450.');
+    expect(refused.refused).toMatch(/no price/);
+    expect(refused.refused).toMatch(/whole reply/);
+    expect(ctx.state.reply).toBeNull();
+    expect(ctx.effects.some((e) => e.kind === 'reply')).toBe(false);
+    expect((await send(ctx, 'Thanks for the message. The price is on your quote.')).refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe('Thanks for the message. The price is on your quote.');
+  });
+
   it('matches a line price to its named current quote line, including the golden 142 tap price', async () => {
     const ctx = context(quoted());
     const tools = configFor('quoted').tools;
