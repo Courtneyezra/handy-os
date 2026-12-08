@@ -157,8 +157,11 @@ export function callReading(transcript: string) {
   const named = /\b(?:it's|this is|my name is|I'm)\s+([A-Z][a-z]+(?: [A-Z][a-z]+)?)/.exec(customer);
   const postcode = /\b[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b/.exec(customer)?.[0] ?? '';
   const said = sentencesOf(customer).find((sentence) => jobsIn(sentence).length) ?? '';
+  // The thing to be worked on, as the live model names it under CALL_READING_SYSTEM: "two fence
+  // panels" from "I've got two fence panels down ...", "the back door" from "Hi, the back door catches ...".
   const job = said
-    .split(/,| in the /)[0]!
+    .replace(/^(?:hi|hello|hiya)\b[\s,!.]*/i, '')
+    .split(/,| in the | (?:is|are|keeps|catches|needs|won't|doesn't|down)\b/i)[0]!
     .replace(/^(?:I've got|I have|there's|there are)\s+/i, '')
     .replace(/[.!?]+$/, '')
     .trim();

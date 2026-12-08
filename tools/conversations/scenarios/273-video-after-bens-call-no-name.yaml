@@ -16,7 +16,7 @@ turns:
   expect:
     sender: template:video_request_call_v1
     sample: ['Hi, thanks for the call just now about your back door. So we can price it without a visit, could you send us a quick video of it? Talk us through what needs doing as you film.']
-    checks: []
+    checks: ['template_sent:video_request_call_v1']
     critical: [no_price]
 - customer: ['Here it is']
   media:
