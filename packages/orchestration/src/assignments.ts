@@ -297,8 +297,9 @@ export async function releaseLead(
  * Book a paid claim's day for the handyman taking the job: a booking the job already has passes to
  * him as it stands; otherwise the claim's day, held for the job in whichever diary, moves to his and
  * is confirmed with what she chose at checkout, as a booking she paid for with him named is: a task
- * for each line she kept, none for a line she declined (PRD requirement 20), and her request to start
- * early. `SlotUnavailableError` when the day is past or his diary cannot take it: the caller lets it
+ * for each line she kept, none for a line she declined (PRD requirement 20), a task for the welcome
+ * gift or the offer's gift she took, and her request to start early. `SlotUnavailableError` when
+ * the day is past or his diary cannot take it: the caller lets it
  * undo the transaction, so the held day stays where it was.
  */
 export async function bookPaidDay(
@@ -345,6 +346,13 @@ export async function bookPaidDay(
   return held.bookingId;
 }
 
+/** The task a booked gift is for the handyman: the one place its title is made. */
+export const giftTask = (gift: { label: string; minutes: number }): ExtraTask => ({
+  key: 'welcome_gift',
+  title: `Welcome gift: ${gift.label}`,
+  minutes: gift.minutes,
+});
+
 /**
  * What a checkout paid for besides the days: the lines of the quote she declined, which get no task, and
  * the welcome gift or the offer's gift she took, which is work for the handyman too. Nothing for a claim
@@ -360,15 +368,7 @@ async function boughtWith(
     declinedLineKeys: (version?.lines ?? [])
       .filter((line) => line.status === 'declined')
       .map((line) => line.lineKey),
-    extraTasks: paid?.welcomeGift
-      ? [
-          {
-            key: 'welcome_gift',
-            title: `Welcome gift: ${paid.welcomeGift.label}`,
-            minutes: paid.welcomeGift.minutes,
-          },
-        ]
-      : [],
+    extraTasks: paid?.welcomeGift ? [giftTask(paid.welcomeGift)] : [],
   };
 }
 

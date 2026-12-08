@@ -4119,6 +4119,20 @@ describe('the seasonal offer’s gift', () => {
     expect([response.status, await response.json()]).toEqual([409, { error: 'gift_unavailable' }]);
   });
 
+  it('refuses the gift when the jobs the customer keeps come to less than the offer’s minimum, and holds nothing', async () => {
+    const { token, jobId, versionId } = await quoted();
+    await setOffer(around({}, { minQuotePence: await total(versionId) }));
+    await tag(jobId);
+    const gift = (await page(token)).welcomeGift!.options[0]!.id;
+    const priced = await post(path('price', token), { gift, declined: ['line_2'] });
+    expect([priced.status, await priced.json()]).toEqual([409, { error: 'gift_unavailable' }]);
+    const under = await post(path('checkout', token), { ...DEPOSIT, gift, declined: ['line_2'] });
+    expect([under.status, await under.json()]).toEqual([409, { error: 'gift_unavailable' }]);
+    expect(await t.admin(`select id from bookings where job_id = $1`, [jobId])).toEqual([]);
+    // Keeping every job, the same gift is taken.
+    expect((await post(path('price', token), { gift })).status).toBe(200);
+  });
+
   it('keeps the gift on a quote made while the offer was live after End now, and gives none to one made after it', async () => {
     const earlier = await quoted();
     await setOffer(around({}, { minQuotePence: await total(earlier.versionId) }));

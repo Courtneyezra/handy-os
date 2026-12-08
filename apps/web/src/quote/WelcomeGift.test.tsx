@@ -287,6 +287,19 @@ describe('the gift on the quote', () => {
     ]);
   });
 
+  it('names the gift on the quote for the seasonal offer when the API sends its name (HAO-723)', async () => {
+    const user = userEvent.setup();
+    const seasonal = QuotePageView.parse({
+      ...OFFERED,
+      welcomeGift: { options: GIFTS, minQuotePence: 10_000, offerName: 'Christmas offer' },
+    });
+    render(<Page page={seasonal} asked={fresh()} intro />);
+    await user.click(await screen.findByRole('button', { name: /Claim my free task/ }));
+    const gift = await screen.findByRole('listitem', { name: 'Christmas offer' });
+    expect(gift).toHaveTextContent('Reseal the bath');
+    expect(screen.queryByRole('listitem', { name: 'Your welcome gift' })).not.toBeInTheDocument();
+  });
+
   it('includes only an active gift in every displayed visit duration', async () => {
     const user = userEvent.setup();
     render(<Page page={OFFERED} asked={fresh()} start={SEALANT} />);

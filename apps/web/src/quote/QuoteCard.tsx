@@ -1219,7 +1219,7 @@ export function Lines({
           );
         })}
         {gift && (
-          <li aria-label="Your welcome gift">
+          <li aria-label={gift.name ?? 'Your welcome gift'}>
             <GiftRow {...gift} onRemove={onRemoveGift} />
           </li>
         )}

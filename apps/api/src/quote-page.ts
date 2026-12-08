@@ -184,6 +184,7 @@ import {
   closeInstantCheckout,
   approvableCardOf,
   approveWithSavedCard,
+  giftTask,
   instantCheckoutTakes,
   instantPageFlexible,
   startInstantBooking,
@@ -2186,13 +2187,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       // A line the customer declined is no work for the handyman: it gets no task (PRD requirement 20).
       declinedLineKeys: [...answers].filter(([, answer]) => answer === 'declined').map(([key]) => key),
       // The welcome gift booked with the visit is work for the handyman too.
-      ...(gift
-        ? {
-            extraTasks: [
-              { key: 'welcome_gift', title: `Welcome gift: ${gift.label}`, minutes: gift.minutes },
-            ],
-          }
-        : {}),
+      ...(gift ? { extraTasks: [giftTask(gift)] } : {}),
     };
   }
 
