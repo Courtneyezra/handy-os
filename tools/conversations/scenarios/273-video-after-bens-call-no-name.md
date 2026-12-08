@@ -8,6 +8,8 @@ Each line of a Ben block is one WhatsApp bubble.
 _Approved template `video_request_call_v1`:_
 > Hi, thanks for the call just now about your back door. So we can price it without a visit, could you send us a quick video of it? Talk us through what needs doing as you film.
 
+Checks: Carries on from the call, with no name to greet. Approved template video_request_call_v1. Critical: no price that is not on the quote.
+
 **Customer:** Here it is
 **Customer:** [video: the bottom of a back door catching on a thick carpet]
 > That shows it clearly. Is it an internal door or a fire door, do you know?
