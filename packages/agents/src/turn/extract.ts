@@ -98,6 +98,12 @@ export const BRIEF_NOTE_CONVENTIONS: ReadonlyArray<{ name: string; kind: NoteKin
     meaning: 'whether the customer supplies a material that has no field, e.g. customer_supplies_tiles',
   },
   {
+    name: 'supply_both_ways_<material>',
+    kind: 'flag',
+    meaning:
+      'true when the customer says who supplies that material depends on our price (depends what you can get them for, whichever is cheaper, if you can get it cheaper): it settles the supply question and the quote shows both ways. Never record their figure or customer_supplies_<material> for it',
+  },
+  {
     name: '<item>_count',
     kind: 'count',
     meaning: 'how many of something that has no count field, e.g. bracket_count',
