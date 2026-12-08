@@ -32,7 +32,7 @@ turns:
   media: []
   expect:
     sample: ['Thanks Karen, that is everything we need.']
-    checks: [quote_message_only, quote_drafted, has_quote_link, no_call_offer, 'says_any:"Karen"', 'no_phrase:"Doyle"']
+    checks: [quote_message_only, quote_drafted, has_quote_link, no_call_offer, 'no_phrase:"Doyle"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. The name is asked once, beside the postcode; once given it is used by first name only.

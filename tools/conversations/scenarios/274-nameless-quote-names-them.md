@@ -1,6 +1,6 @@
 # Golden conversation 274: No name known, the quote names them
 
-HAO-651 piece 2. The customer's WhatsApp shows no name. The desk asks for the postcode and the name in one question, saves the name as typed, and greets them by first name only. Clock: Monday 7 Dec 2026, 10:15.
+HAO-651 piece 2. The customer's WhatsApp shows no name. The desk asks for the postcode and the name in one question, saves the name as typed, and never uses the surname; the quote message in a chat already going carries no greeting, so the first name shows only where a greeting is sent. Clock: Monday 7 Dec 2026, 10:15.
 
 Each line of a Ben block is one WhatsApp bubble.
 
