@@ -9,7 +9,7 @@
  *
  * Twilio carries every WhatsApp, so a Twilio that is out cannot carry its own warning. A service is
  * out when its balance is 0 or less, when its read is refused as a suspended account (Twilio 20005
- * or 10001), or, for Twilio, when a send in the last 5 minutes failed with 20005, 10001 or 30002 and no WhatsApp or text has gone through since.
+ * or 10001, or for Twilio any 401 or 403), or, for Twilio, when in the last 5 minutes a send failed with 20005, 10001 or 30002, or three sends failed with no provider code, and no WhatsApp or text has gone through since.
  * When one is out, or when no WhatsApp could be sent, a push goes to the call alert's keys through
  * its one push door (`sendBalanceAlert`), once per service, level and day. A service that cannot be
  * read is reported and never stops the other.
@@ -34,6 +34,10 @@ export type WatchedService = keyof typeof LEVELS;
 const SUSPENDED_CODES = [20005, 10001, 30002];
 /** The watch's own clock: a send that failed this recently still counts. */
 const RECENT_SEND_MS = 5 * 60_000;
+/** Failed sends with no provider code that count as Twilio being down. */
+const CODELESS_FAILURES = 3;
+/** Twilio answers its own balance read with these when the account's credentials stop working at zero (8 Dec 2026: 401 to every read). */
+const REFUSED_STATUSES = [401, 403];
 
 export interface ServiceBalanceDeps extends GateDeps, Pick<CallAlertDeps, 'push'> {
   readers: Partial<Record<WatchedService, () => Promise<ServiceBalance>>>;
@@ -64,20 +68,17 @@ export async function alarmServiceBalances(
 }
 
 /**
- * Whether the gate recorded a send that Twilio refused as a suspended account in the 5 minutes up to
- * `now`, with no WhatsApp or text going through after it. The alarm's own failed WhatsApp is such a
- * send, so without that last condition the first pass after a top-up would warn about a balance that
- * is already fixed.
+ * Whether the gate recorded, in the 5 minutes up to `now`, a send Twilio refused as a suspended
+ * account, or three or more failed sends with no provider code at all (the shape of 8 Dec 2026,
+ * when production's failures carried none of Twilio's suspension codes), with no WhatsApp or text
+ * going through after the newest of them. The alarm's own failed WhatsApp is such a send, so without
+ * that last condition the first pass after a top-up would warn about a balance that is already fixed.
  */
 async function twilioRefusedSends(db: Database, context: BusinessContext, now: Date): Promise<boolean> {
   const since = new Date(now.getTime() - RECENT_SEND_MS);
-  const codes = sql.join(
-    SUSPENDED_CODES.map((code) => sql`${String(code)}`),
-    sql`, `,
-  );
   return withBusiness(db, context, async (scope) => {
-    const [refused] = await scope.tx
-      .select({ at: events.occurredAt })
+    const failed = await scope.tx
+      .select({ at: events.occurredAt, codes: sql<unknown>`${events.payload}->'providerCodes'` })
       .from(events)
       .where(
         and(
@@ -85,11 +86,17 @@ async function twilioRefusedSends(db: Database, context: BusinessContext, now: D
           eq(events.type, 'turn.send_failed'),
           gte(events.occurredAt, since),
           lte(events.occurredAt, now),
-          sql`exists (select 1 from jsonb_array_elements_text(${events.payload}->'providerCodes') as code where code in (${codes}))`,
         ),
       )
-      .orderBy(desc(events.occurredAt))
-      .limit(1);
+      .orderBy(desc(events.occurredAt));
+    const codesOf = (value: unknown) => (Array.isArray(value) ? value : []);
+    const suspended = failed.filter((row) =>
+      codesOf(row.codes).some((code) => SUSPENDED_CODES.includes(code)),
+    );
+    const codeless = failed.filter((row) => codesOf(row.codes).length === 0);
+    const refused = [...(codeless.length >= CODELESS_FAILURES ? codeless : []), ...suspended].sort(
+      (a, b) => b.at.getTime() - a.at.getTime(),
+    )[0];
     if (!refused) return false;
     const [carried] = await scope.tx
       .select({ id: events.id })
@@ -121,7 +128,11 @@ async function watchOne(
   try {
     balance = await read();
   } catch (error) {
-    if (error instanceof BalanceReadError && error.code !== null && SUSPENDED_CODES.includes(error.code))
+    if (
+      error instanceof BalanceReadError &&
+      ((error.code !== null && SUSPENDED_CODES.includes(error.code)) ||
+        (service === 'Twilio' && error.status !== null && REFUSED_STATUSES.includes(error.status)))
+    )
       suspended = true;
     else unreadable = error;
   }

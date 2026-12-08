@@ -304,12 +304,12 @@ to read billing). Twilio warns below 20 and below 5 in the currency it reports, 
 $3, by WhatsApp to the same two people and with the same morning repeat, on the
 `service_balance_alarm_v1` template (`SERVICE_BALANCE_ALARM_TEMPLATE`, filed as utility; its entry
 goes in `comms.approved_templates` once Meta approves it). Twilio carries every WhatsApp, so when its
-balance is 0 or below, its balance read is refused as a suspended account (codes 20005, 10001), or no
+balance is 0 or below, its balance read is refused as a suspended account (codes 20005, 10001, or any 401 or 403; a 429 or 5xx is only an error), or no
 WhatsApp could be sent at all, a push goes to `call.alert_pushover_keys` through the call alert's push
 door (`sendBalanceAlert`), once per service, level and day; the `service.balance_alert_sent` event
 records it, so a deploy does not repeat it. A send counts as refused when the gate recorded a failed
 send (`turn.send_failed`, whose code comes from the send itself or from Twilio's later message-status
-callback) with 20005, 10001 or 30002 in the last 5 minutes and no WhatsApp or text has gone through
+callback) with 20005, 10001 or 30002, or three failed sends with no code at all, in the last 5 minutes and no WhatsApp or text has gone through
 since, so a suspended Twilio whose balance still reads fine is caught, and a topped-up one is not
 warned about. The OpenRouter alarm uses the same backup when no WhatsApp reaches
 anyone. A service that cannot be read logs an error about `credit alarm` naming it and does not stop

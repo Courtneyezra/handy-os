@@ -128,6 +128,25 @@ it('treats a balance read refused as a suspended account as out, and pushes', as
   expect(values()[0]).toEqual({ '1': 'Twilio', '2': 'empty' });
 });
 
+it('treats a Twilio balance read answered 401 or 403 as out, but not 429 or 5xx', async () => {
+  now = new Date('2026-12-17T17:00:00Z');
+  const refused =
+    (status: number): Reader =>
+    async () => {
+      throw new BalanceReadError('refused', null, status);
+    };
+  await watch({ Twilio: refused(429) });
+  await watch({ Twilio: refused(500) });
+  expect(errors.map(([service]) => service)).toEqual(['Twilio', 'Twilio']);
+  expect(push.sent).toEqual([]);
+  await watch({ Twilio: refused(401) });
+  expect(push.sent).toMatchObject([{ title: 'Twilio is out of credit', urgent: true }]);
+  now = new Date('2026-12-18T17:00:00Z');
+  await watch({ Twilio: refused(403) });
+  expect(push.sent).toHaveLength(2);
+  expect(errors).toHaveLength(2);
+});
+
 it('does not push again after a restart: the backup is recorded once per service, level and day', async () => {
   now = new Date('2026-12-15T17:00:00Z');
   await watch({ Twilio: gbp(0) });
@@ -168,6 +187,42 @@ it('treats a send Twilio refused as a suspended account, just now, as out though
   expect(twilioWarnings()).toHaveLength(2);
 });
 
+it('treats three sends failed with no provider code in 5 minutes as Twilio down, but not two', async () => {
+  // A database of its own: today's Twilio-out push is already recorded in the shared two by the tests above.
+  const own = await createTestDatabase();
+  try {
+    const { first } = await seedTestBusinesses(own.db);
+    await setTestSetting(own.db, first, 'call.ben_e164', BEN);
+    await setTestSetting(own.db, first, 'call.alert_pushover_keys', [KEY]);
+    await setTestSetting(own.db, first, 'comms.approved_templates', {
+      service_balance_alarm_v1: { id: SID, approved: true },
+    });
+    await withBusiness(own.db, first, (scope) =>
+      setWaitingNoticeSetting(scope, 'desk.waiting_notice.owner_e164', OWNER, systemActor('test')),
+    );
+    const run = (readers: { Twilio?: Reader; Deepgram?: Reader }) =>
+      alarmServiceBalances(own.db, first, {
+        providers,
+        readers,
+        push,
+        now: () => new Date(),
+        onError: (service, error) => errors.push([service, error]),
+      });
+    providers.messaging.failNext('whatsapp', OWNER, null);
+    providers.messaging.failNext('whatsapp', BEN, null);
+    await run({ Deepgram: usd(5) });
+    await run({ Twilio: gbp(50) });
+    expect(push.sent.filter((sent) => sent.title.startsWith('Twilio'))).toEqual([]);
+    await run({ Deepgram: usd(5) });
+    await run({ Twilio: gbp(50) });
+    expect(push.sent.filter((sent) => sent.title.startsWith('Twilio'))).toMatchObject([
+      { title: 'Twilio is out of credit', urgent: true },
+    ]);
+  } finally {
+    await own.close();
+  }
+}, 120_000);
+
 it('pushes when no WhatsApp could be sent for a low balance, and retries the push if it fails', async () => {
   now = new Date('2026-12-12T17:00:00Z');
   providers.messaging.failNext('whatsapp', OWNER, 63018);
@@ -190,7 +245,7 @@ it('reports a service that cannot be read and still checks the other', async () 
   now = new Date('2026-12-13T17:00:00Z');
   await watch({
     Twilio: async () => {
-      throw new BalanceReadError('Deepgram refused', null, 403);
+      throw new BalanceReadError('Twilio unavailable', null, 503);
     },
     Deepgram: usd(2),
   });
