@@ -138,9 +138,9 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `credit_alarm_v2` (the low-credit alarm to the owner and Ben) was approved by Meta as utility on
   7 Dec 2026. It replaces `credit_alarm_v1`, which Meta approved as marketing and then refused to
   deliver to the owner (Twilio error 63049, every send on 7 Dec 2026). Nothing sends v1, and the
-  setter still accepts its entry. Production's setting needs `credit_alarm_v2` added once the release
-  that sends it is live, since an older release refuses the purpose. Until both are done, the alarm
-  reaches nobody whose 24-hour window has shut.
+  setter still accepts its entry. Production's `comms.approved_templates` has held `credit_alarm_v2`
+  since 7 Dec 2026 (the setting's version 14), and its first alarm was delivered to the owner on
+  8 Dec 2026. A map without it tells nobody whose 24-hour window has shut.
 - `video_request_call_v1` (the call-aware video ask after a call that named the job: "thanks for the
   call just now about {{1}}...") was **submitted to Meta as utility on 7 Dec 2026** (Twilio content
   `HXbb547b4900e723f7e8c1a63fd2c5d78f`). Until it is approved and written to
