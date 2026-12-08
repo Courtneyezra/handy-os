@@ -425,8 +425,9 @@ plan's emergency limit.
   lead and tells the tenant and the landlord who is coming and the time he gave. No arrival is promised.
 - **Safe needs a before and an after photo.** The visit, its times and photos are the home's record
   (`nightVisitsOfHome`). Marking it safe writes the handyman's call-out pay. With no video of what is left, the repair's booking
-  runs in working hours, priced as it always was and charged separately; with one, Ben gets a card with the
-  video and prices the rest by hand.
+  runs in working hours, priced as it always was and charged separately; with one, Handy prices what is left from the
+  video as a new price on the repair (never on the visit's job), and Ben gets a card with the video only when
+  Handy cannot.
 - The notices are fixed words (`NIGHT_VISIT_*_WORDS`) so they can go by text outside WhatsApp's window.
 
 Proved in `apps/worker/src/tenant-repair.test.ts` (the night make-safe describe).

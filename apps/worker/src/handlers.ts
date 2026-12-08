@@ -65,6 +65,7 @@ import {
   sendGapAsk,
   raiseIfNothingToBook,
   bookWithinLandlordLimit,
+  escalateNightVisitRest,
   openNightMakeSafe,
   runNightTick,
   sendNightVisitNotices,
@@ -122,6 +123,7 @@ import { weeklyPayoutRun } from './payout-run';
 import { weeklyMeasuringAgent } from './measuring-agent-run';
 import { materialsImportRun } from './materials-import';
 import { restartQuoteDraft } from './restart-quote';
+import { priceNightVisitRest } from './night-visit-rest';
 import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 import type { DeadHandlers, QueueHandlers, QueueWork } from './queue';
 
@@ -335,6 +337,13 @@ export function queueHandlers({
     'home_visit.finding': (work, now) => {
       if (!quoteAgent) throw new Error('the quote agent is not configured');
       return priceVisitFinding(db, { businessId: work.businessId }, work.payload, now, {
+        quoteAgent,
+        describe: describeMedia,
+      });
+    },
+    'night_visit.price_rest': (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      return priceNightVisitRest(db, { businessId: work.businessId }, work.payload, now, {
         quoteAgent,
         describe: describeMedia,
       });
@@ -832,6 +841,7 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
     'case.draft_retry': (work, scope, at) => deadRetry('case.draft_retry', work, scope, at),
     'home_visit.finding': (work, scope, at) => escalateUnpricedFinding(scope, work.payload, at),
     'home_issue.price': (work, scope, at) => escalateUnpricedIssue(scope, work.payload, at),
+    'night_visit.price_rest': (work, scope, at) => escalateNightVisitRest(scope, work.payload, at),
     'home_visit.late_notice': async (work, scope, at) => {
       const { visitId, day, fits } = work.payload;
       const by = systemActor('running_late');

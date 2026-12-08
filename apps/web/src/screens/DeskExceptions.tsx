@@ -779,7 +779,10 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
       if (item.reason === 'night_visit_more')
         return {
           happened: (
-            <p>A night visit made the home safe, and the handyman filed a video of what is left to fix.</p>
+            <p>
+              A night visit made the home safe, and the handyman filed a video of what is left to fix. Handy
+              could not price it from the video.
+            </p>
           ),
           stopped: 'The repair is not booked until you price it from the video and book it in working hours.',
           options: ['Price it by hand from the job', 'Mark it done once its price has gone'],

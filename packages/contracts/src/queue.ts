@@ -471,6 +471,8 @@ export const QUEUE_REGISTRY = {
   'landlord_plan.auto_book': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** A night make-safe offer's ten minutes ran out, or its alert is due again (orchestration `night-make-safe.ts`). */
   'night_visit.tick': { payload: z.strictObject({ visitId: id, offeredTo: id }) },
+  /** A night visit's handyman filed a video of what is left to fix: Handy prices it on the repair (worker `night-visit-rest.ts`). */
+  'night_visit.price_rest': { payload: z.strictObject({ visitId: id }), maxAttempts: 3 },
   /** Tell the tenant and the landlord who is coming to make the home safe, and when. */
   'night_visit.told': { payload: z.strictObject({ visitId: id, phase: z.enum(['accepted', 'safe']) }) },
   /** Push Ben: nobody on call took a night make-safe visit. */

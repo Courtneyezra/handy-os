@@ -71,6 +71,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'night_visit.tick': note,
     'night_visit.told': note,
     'night_visit.alert_ben': note,
+    'night_visit.price_rest': note,
     'landlord_plan.auto_book': note,
     'landlord_plan.booked_notice': note,
     'quote.follow_up': note,

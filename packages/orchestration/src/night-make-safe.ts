@@ -18,7 +18,9 @@
  *   off        nobody accepted, or the card was declined: the visit job is cancelled and the repair's
  *              own booking runs as it always did.
  *   follow-on  once the home is safe, the repair is booked in working hours by its own booking step,
- *              on its own price and charge, never on the make-safe visit's.
+ *              on its own price and charge, never on the make-safe visit's. Where the handyman filed a
+ *              video of what is left, Handy prices it as a new price on the repair first
+ *              (`night_visit.price_rest`), and Ben has a card only when it cannot.
  *
  * Proved by the night describe of apps/worker/src/tenant-repair.test.ts, which also plays the journey night-make-safe.
  */
@@ -65,7 +67,7 @@ import {
   writeMakeSafeQuote,
 } from '@handy-os/quoting';
 import { onCallCoverAt, isOutOfHours } from '@handy-os/scheduling';
-import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { assignLead } from './assignments';
 import type { PhotoSigner } from './home-file';
 import { cardPlanOf, emergencyReadingOf } from './landlord-booking';
@@ -1010,27 +1012,93 @@ export async function makeNightVisitSafe(
     },
     now,
   );
-  // A video of what is left to fix means the repair is priced from it by Ben, not booked at its standing price.
+  // A video of what is left to fix means Handy prices the repair from it, not that it is booked at its standing price.
+  if (await restVideoOf(scope, visit.visitJobId))
+    await enqueueJob(
+      scope,
+      {
+        type: 'night_visit.price_rest',
+        payload: { visitId: visit.id },
+        dedupeKey: `night_visit.price_rest:${visit.id}`,
+        runAt: now,
+      },
+      now,
+    );
+  else await runRepairBooking(scope, visit.jobId, `night_safe:${visit.id}`, now);
+}
+
+/** The video of what is left to fix that the visit's handyman filed on the visit's job, if he did. */
+async function restVideoOf(scope: BusinessScope, visitJobId: string) {
   const [video] = await scope.tx
-    .select({ id: documents.id })
+    .select({ id: documents.id, storageKey: documents.storageKey })
     .from(documents)
     .where(
       and(
         eq(documents.businessId, scope.businessId),
-        eq(documents.jobId, visit.visitJobId),
+        eq(documents.jobId, visitJobId),
         eq(documents.kind, 'extra_work_video'),
+        isNull(documents.erasedAt),
       ),
     )
+    .orderBy(asc(documents.createdAt))
     .limit(1);
-  if (video)
-    await raiseNightVisitMore(scope, {
-      jobId: visit.jobId,
-      visitId: visit.id,
-      videoId: video.id,
-      by: NIGHT,
-      at: now,
-    });
-  else await runRepairBooking(scope, visit.jobId, `night_safe:${visit.id}`, now);
+  return video ?? null;
+}
+
+/**
+ * What Handy needs to price what a made-safe home still needs: the repair, the version that stands on
+ * it and the handyman's video. Null once the visit is not safe, or filed no video.
+ */
+export async function nightVisitRestToPrice(scope: BusinessScope, visitId: string) {
+  const [visit] = await scope.tx
+    .select()
+    .from(nightVisits)
+    .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visitId)));
+  if (visit?.status !== 'safe') return null;
+  const video = await restVideoOf(scope, visit.visitJobId);
+  if (!video) return null;
+  const [standing] = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .innerJoin(
+      schema.quotes,
+      and(
+        eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+        eq(schema.quotes.id, schema.quoteVersions.quoteId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quotes.jobId, visit.jobId),
+        eq(schema.quoteVersions.status, 'approved'),
+      ),
+    )
+    .orderBy(desc(schema.quoteVersions.versionNo))
+    .limit(1);
+  const [job] = await scope.tx
+    .select({ scope: schema.jobs.scope })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, visit.jobId)));
+  return {
+    jobId: visit.jobId,
+    video,
+    standingVersionId: standing?.id ?? null,
+    scopeLines: ((job?.scope as { lines?: unknown } | null)?.lines ?? []) as unknown[],
+  };
+}
+
+/** Handy could not price what is left from the video: Ben prices it from his card, which shows the video. */
+export async function escalateNightVisitRest(scope: BusinessScope, input: { visitId: string }, at: Date) {
+  const rest = await nightVisitRestToPrice(scope, input.visitId);
+  if (!rest) return;
+  await raiseNightVisitMore(scope, {
+    jobId: rest.jobId,
+    visitId: input.visitId,
+    videoId: rest.video.id,
+    by: NIGHT,
+    at,
+  });
 }
 
 /**

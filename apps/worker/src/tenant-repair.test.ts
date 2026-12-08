@@ -12,6 +12,7 @@
  * drama numbers.
  */
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
+
 import {
   COMMUNICATION_SYSTEM,
   QUOTING_INTAKE_SYSTEM,
@@ -50,7 +51,7 @@ import {
   raiseNoBookableDates,
   saveCaseFile,
 } from '@handy-os/desk';
-import { emergencyNote } from '@handy-os/agents';
+import { emergencyNote, type QuoteAgentOutput } from '@handy-os/agents';
 import { noteEmergency } from './call-case-routing';
 import {
   addHome,
@@ -81,6 +82,7 @@ import { joinedPlan } from '@handy-os/money/testing';
 import {
   acceptNightVisit,
   assignLead,
+  escalateNightVisitRest,
   makeNightVisitSafe,
   nightVisitForHandyman,
   nightVisitsOfHome,
@@ -107,6 +109,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import { leadScopedTurn } from './lead-agent';
 import { deadQueueHandlers, queueHandlers } from './handlers';
+import { priceNightVisitRest } from './night-visit-rest';
 import { createWorker } from './queue';
 import { draftScopedQuote, quotingLane } from './quote-draft';
 
@@ -1496,6 +1499,24 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
  * clock, bank holidays included" and "if nobody accepts, today's path"). The journey
  * night-make-safe plays the same visit beat by beat at the end.
  */
+const REST_ANSWER: QuoteAgentOutput = {
+  lines: [
+    {
+      line_key: null,
+      description: 'Replace the cracked cast iron stack behind the bath',
+      hours: 3,
+      materials: [],
+      confidence: 0.8,
+      category: 'plumbing',
+      not_included: [],
+      assumptions: [],
+    },
+  ],
+  open_questions: [],
+  no_catalogue_match: [],
+  explanation: 'We will replace the cracked stack.',
+};
+
 describe('a night make-safe visit for a tenant’s emergency', () => {
   const MIN = 60_000;
   const NIGHT_PAY_PENCE = 3_800;
@@ -1647,6 +1668,18 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
         });
       }
     });
+
+  const cardsOf = (reason: string) =>
+    t.admin<{ id: string }>(
+      'select id from exceptions where business_id = $1 and reason = $2 and resolved_at is null',
+      [business.businessId, reason],
+    );
+  const versionsOf = (jobId: string) =>
+    t.admin<{ id: string }>(
+      `select v.id from quote_versions v join quotes q on q.id = v.quote_id and q.business_id = v.business_id
+        where v.business_id = $1 and q.job_id = $2`,
+      [business.businessId, jobId],
+    );
 
   const visitOf = async (repairJobId: string) => {
     const [row] = await t.admin<{
@@ -1991,6 +2024,96 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
     expect(chargesFor(repair.jobId)).toHaveLength(1);
     expect(await liveDaysOf(repair.jobId)).toHaveLength(1);
   }, 120_000);
+  it('has Handy price what is left from the handyman’s video on the repair, and gives Ben a card with the video when it cannot', async () => {
+    goTo(Date.parse('2027-06-08T21:30:00Z'));
+    await mark('2027-06-08');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const handyman = visit.offered_to!;
+    await acceptNightVisit(
+      plan(),
+      { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: new Date(Date.now() + 30 * MIN) },
+      now(),
+    );
+    pass(40 * MIN);
+    await withBusiness(t.db, business, (scope) =>
+      reachNightVisit(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
+    );
+    await filePhotos(visit.visit_job_id, handyman);
+    const videoId = randomUUID();
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx.insert(schema.documents).values({
+        id: videoId,
+        businessId: scope.businessId,
+        kind: 'extra_work_video',
+        storageKey: `night-visit-test/${videoId}.mp4`,
+        durability: 'stored',
+        retentionClass: 'job_record',
+        jobId: visit.visit_job_id,
+        partyId: handyman,
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: by,
+        subjectId: videoId,
+        payload: { kind: 'extra_work_video' },
+        idempotencyKey: `night-visit-test:video:${videoId}`,
+        jobId: visit.visit_job_id,
+      });
+      await makeNightVisitSafe(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now());
+    });
+    const queued = (type: string) =>
+      t.admin<{ payload: Record<string, unknown> }>(
+        'select payload from queue.jobs where business_id = $1 and type = $2',
+        [business.businessId, type],
+      );
+    // What is left is Handy's to price, not booked at the standing price and not yet Ben's.
+    expect((await queued('night_visit.price_rest')).map((job) => job.payload)).toEqual([
+      { visitId: visit.id },
+    ]);
+    expect(
+      (await queued('landlord_plan.auto_book')).filter((job) =>
+        JSON.stringify(job.payload).includes('night_safe'),
+      ),
+    ).toEqual([]);
+    expect(await cardsOf('night_visit_more')).toEqual([]);
+
+    const standing = await versionsOf(repair.jobId);
+    const client = new FakeModelClient({ specialist: () => REST_ANSWER });
+    const seen: string[] = [];
+    const drafted = await priceNightVisitRest(t.db, business, { visitId: visit.id }, now(), {
+      quoteAgent: { client, vroom: null, now },
+      describe: async (call) => {
+        seen.push(call.kind);
+        return {
+          ok: true as const,
+          description: 'A cracked cast iron stack behind the bath that needs a plumber.',
+          confidence: 'high' as const,
+          model: 'vision-test',
+          usage: null,
+          durationMs: 1,
+        };
+      },
+    });
+    expect(drafted).toBe('drafted');
+    expect(seen).toEqual(['video']);
+    expect(client.calls[0]!.user).toContain('A cracked cast iron stack behind the bath');
+    // A new price on the repair, never on the visit's job, so it cannot join the night charge.
+    expect((await versionsOf(repair.jobId)).length).toBeGreaterThan(standing.length);
+    expect(await versionsOf(visit.visit_job_id)).toHaveLength(1);
+
+    // Handy gives up: Ben has a card, and it carries the video.
+    await withBusiness(t.db, business, (scope) =>
+      escalateNightVisitRest(scope, { visitId: visit.id }, now()),
+    );
+    const [card] = await t.admin<{ context: { nightVisitVideoId: string } }>(
+      "select context from exceptions where business_id = $1 and reason = 'night_visit_more' and resolved_at is null",
+      [business.businessId],
+    );
+    expect(card?.context).toEqual({ nightVisitVideoId: videoId });
+  }, 120_000);
+
   it('plays the night-make-safe journey from the report to the home made safe', async () => {
     const journey = loadJourneys().journeys.find((item) => item.id === 'night-make-safe')!;
     const [ada, bo] = onCall as [string, string];
