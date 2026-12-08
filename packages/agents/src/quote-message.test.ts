@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { KNOWLEDGE_BASE_SEED, QUOTE_CALL_LINE, QUOTE_SPOKE_LINE } from '@handy-os/contracts';
 import { quoteFallbackWords, type QuoteMessageFacts } from '@handy-os/quoting';
-import { composeQuoteMessage, quoteMessageProblems, QUOTE_MESSAGE_SYSTEM } from './quote-message';
+import {
+  composeQuoteMessage,
+  firstNameUses,
+  quoteMessageProblems,
+  QUOTE_MESSAGE_SYSTEM,
+} from './quote-message';
 import { FakeModelClient } from './models/clients';
 
 const link = 'https://quotes.example.invalid/q/a7f3k2m9';
@@ -231,6 +236,98 @@ describe('a quote message inside a chat already going', () => {
     const out = await composeQuoteMessage(client, chatting);
     expect(out).toMatchObject({ text: own, composed: true });
     expect(handed).toMatchObject({ greeted: true, chat: chatting.chat });
+  });
+
+  // HAO-702: a chat already going names her once, in a line, as a person carrying on would.
+  it('needs a first name we have, once, inside a line and never as a greeting', () => {
+    const nameless = own.replace("That's all we need, Mira.", "That's all we need.");
+    expect(quoteMessageProblems(nameless, chatting)).toEqual([
+      'use their first name, Mira, once inside a line, the way a chat carries on (never as a greeting)',
+    ]);
+    expect(quoteMessageProblems(own.replace('Any questions,', 'Any questions Mira,'), chatting)).toEqual([
+      'use their first name, Mira, only once',
+    ]);
+    expect(quoteMessageProblems(`Mira 👋\n\n${nameless}`, chatting)).toEqual([
+      'we are already chatting: no greeting and no 👋, carry on from the chat',
+    ]);
+    expect(quoteMessageProblems(nameless, { ...chatting, firstName: null })).toEqual([]);
+  });
+
+  it('counts a name that is also a word only where it is written as the name', () => {
+    expect(firstNameUses('Will, your quote is ready. We will be glad to help.', 'Will')).toBe(1);
+    expect(firstNameUses("karen, here's karen's quote", 'karen')).toBe(2);
+  });
+});
+
+// HAO-702: live scenario 273 at HAO-656's version. Ben took the call, our follow-up asked for the
+// video, two messages went back and forth, then the quote went as a new letter: a greeting, the
+// call's line and the sign-off, in the middle of the chat.
+describe('a quote message after a call, in the chat that followed it', () => {
+  const ASK = 'What name should we put it under?';
+  const afterCall: QuoteMessageFacts = {
+    firstName: null,
+    job: 'back door',
+    instant: true,
+    start: { day: '2026-12-10' },
+    link,
+    callLine: null,
+    spoke: true,
+    updated: false,
+    answer: `Easing it so it clears the carpet is fine, and no tools needed from you. ${ASK}`,
+    greeted: true,
+    chat: [
+      {
+        from: 'handy',
+        text: 'Got the video, that shows it clearly. Is the back door a fire door, do you know?',
+      },
+      {
+        from: 'customer',
+        text: "It's a normal internal door, not a fire door. It just needs easing so it clears the carpet",
+      },
+    ],
+  };
+  const seen = [
+    'Hi there 👋',
+    'Easing it so it clears the carpet is fine, and no tools needed from you.',
+    'It was good to speak with you.',
+    "Your quote for the job is ready. It's a *fixed price*, no visit needed, and you can book it now with the earliest start Thu 10 Dec.",
+    `👉 See your quote: ${link}`,
+    ASK,
+    'Handy Services',
+  ].join('\n');
+  const carriedOn = [
+    'Easing it so it clears the carpet is fine, and no tools needed from you.',
+    "Your quote for the job is ready. It's a *fixed price*, no visit needed, and you can book it now with the earliest start Thu 10 Dec.",
+    `👉 See your quote: ${link}`,
+    ASK,
+  ].join('\n');
+
+  it("refuses the greeting, the call's line and the sign-off 273 saw, and lets the message carry on without them", () => {
+    expect(quoteMessageProblems(seen, afterCall)).toEqual([
+      'we are already chatting: no greeting and no 👋, carry on from the chat',
+      'we are already chatting: no sign-off "Handy Services"',
+      'we are already chatting: say nothing of how good it was to speak with them',
+    ]);
+    expect(quoteMessageProblems(carriedOn, afterCall)).toEqual([]);
+  });
+
+  it("names a caller we know once, and never hands the writer the call's line in a chat already going", async () => {
+    const named = { ...afterCall, firstName: 'Karen' };
+    expect(quoteMessageProblems(carriedOn, named)).toEqual([
+      'use their first name, Karen, once inside a line, the way a chat carries on (never as a greeting)',
+    ]);
+    const withName = carriedOn.replace('Your quote for the job', 'Karen, your quote for the job');
+    expect(quoteMessageProblems(withName, named)).toEqual([]);
+    let handed: { spoke?: unknown; firstName?: unknown } = {};
+    const client = new FakeModelClient({
+      composer: (call) => {
+        handed = JSON.parse(call.user);
+        return { message: withName };
+      },
+    });
+    expect(await composeQuoteMessage(client, named)).toMatchObject({ text: withName, composed: true });
+    expect(handed.firstName).toBe('Karen');
+    expect(handed.spoke).toBeUndefined();
   });
 });
 
