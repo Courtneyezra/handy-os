@@ -54,16 +54,16 @@ Checks: the customer's leg carries background answering-machine detection, so th
 customer's miss, not a completed call: the greeting is never read as a conversation, and no "good to
 speak" follow-up goes.
 
-## Branch: The customer writes before Ben answers
+## Branch: The customer adds job detail before Ben answers
 
 _After turn 3 above._
 
 **Customer:** Oh and the door is upstairs
 > Noted, upstairs it is.
 
-**Event:** Ben answers the call-now leg, but the customer has written since.
-> (the same message)
+**Event:** Ben answers the call-now leg, and the customer answers.
+> (nothing is sent)
 
-Checks: the leg is refused as superseded, and the customer is still told the chat carries on.
+Checks: a message that only adds job detail keeps the call, so the customer is dialled and their phone ringing is the confirmation. Only a message that withdraws or moves the call cancels it.
 
 Ruling 289 (7 Dec 2026): the desk offers a call unprompted only when the chat cannot get what the price needs, so this scenario's YAML now expects no call offer on a job the chat can price (or, for 03 and 216, a customer who says the job is hard to explain). The YAML is the oracle.

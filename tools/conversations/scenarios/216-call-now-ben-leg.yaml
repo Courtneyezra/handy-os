@@ -60,7 +60,7 @@ branches:
       # A greeting is not a conversation: never "good to speak", only the missed-call line.
       checks: [one_reply, 'says_any:"tried to give you a ring"', 'no_phrase:"good to speak"', no_call_placed]
       sender: system
-- name: The customer writes before Ben answers
+- name: The customer adds job detail before Ben answers
   from_turn: 3
   turns:
   - customer: ['Oh and the door is upstairs']
@@ -68,7 +68,7 @@ branches:
     expect:
       sample: ['Noted, upstairs it is.']
       checks: [no_call_placed]
-  - event: Ben answers the call-now leg, but the customer has written since
+  - event: Ben answers the call-now leg, and the customer answers
     expect:
-      sample: ["Sorry, we couldn't get to the phone just then. We can carry on here: tell us what needs doing, or send a few photos."]
-      checks: [one_reply, 'says_any:"carry on here"', 'no_phrase:"booked you in"', no_call_placed]
+      # The captain, 7 Dec 2026: a message that only adds detail keeps the call; only a withdrawal or a move cancels it.
+      checks: [silent, no_call_placed]
