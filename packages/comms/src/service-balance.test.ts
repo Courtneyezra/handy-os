@@ -5,7 +5,7 @@
  * People are invented, on Ofcom's drama numbers.
  */
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import { addIdentifier, createParty } from '@handy-os/identity';
 import { randomUUID } from 'node:crypto';
@@ -244,7 +244,7 @@ it('does not count three texts the gate withheld from landlines as Twilio down',
   try {
     // The gate records such a send as failed with no provider code and no WhatsApp failure: Twilio was never asked.
     for (const n of [1, 2, 3]) {
-      const phone = `+44163296${String(100 + n)}`;
+      const phone = `+441632960${100 + n}`;
       const arrived = await receiveMessage(
         own.db,
         first,
@@ -277,6 +277,54 @@ it('does not count three texts the gate withheld from landlines as Twilio down',
       );
       expect(result).toMatchObject({ outcome: 'failed' });
     }
+    await run({ Twilio: gbp(50) });
+    expect(twilioPushes()).toEqual([]);
+  } finally {
+    await own.close();
+  }
+}, 120_000);
+
+it('does not count three sends to a number known not to be on WhatsApp as Twilio down', async () => {
+  const { own, first, run } = await ownBusiness();
+  try {
+    const phone = '+441632960150';
+    const arrived = await receiveMessage(
+      own.db,
+      first,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${first.businessPhone}`,
+        body: 'Hi, can you fix my tap?',
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now: () => new Date() },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+    providers.messaging.lineTypes.set(phone, 'landline');
+    providers.messaging.failNext('whatsapp', phone, 63003);
+    // The first send learns the number is not on WhatsApp; the next three never reach Twilio.
+    const results = [];
+    for (const n of [0, 1, 2, 3]) {
+      results.push(
+        await sendMessage(
+          own.db,
+          first,
+          {
+            sender: 'desk.human_reply',
+            preparedThrough: await withBusiness(own.db, first, (scope) =>
+              customerInputSequence(scope, arrived.partyId),
+            ),
+            approver: partyActor(first.parties.operator),
+            toPartyId: arrived.partyId,
+            body: 'Thanks for getting in touch. Is it dripping from the spout or the base?',
+            idempotencyKey: `not-on-whatsapp:${serial}:${n}`,
+          },
+          { providers },
+        ),
+      );
+    }
+    expect(results.map((r) => r.outcome)).toEqual(['failed', 'failed', 'failed', 'failed']);
     await run({ Twilio: gbp(50) });
     expect(twilioPushes()).toEqual([]);
   } finally {

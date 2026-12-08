@@ -9,7 +9,7 @@
  *
  * Twilio carries every WhatsApp, so a Twilio that is out cannot carry its own warning. A service is
  * out when its balance is 0 or less, when its read is refused as a suspended account (Twilio 20005
- * or 10001, or for Twilio any 401 or 403), or, for Twilio, when in the last 5 minutes a send failed with 20005, 10001 or 30002, or three sends failed with no provider code, and no WhatsApp or text has gone through since.
+ * or 10001, or for Twilio any 401 or 403), or, for Twilio, when in the last 5 minutes a send failed with 20005, 10001 or 30002, or three WhatsApps Twilio failed with no provider code, and no WhatsApp or text has gone through since.
  * When one is out, or when no WhatsApp could be sent, a push goes to the call alert's keys through
  * its one push door (`sendBalanceAlert`), once per service, level and day. A service that cannot be
  * read is reported and never stops the other.
@@ -34,7 +34,7 @@ export type WatchedService = keyof typeof LEVELS;
 const SUSPENDED_CODES = [20005, 10001, 30002];
 /** The watch's own clock: a send that failed this recently still counts. */
 const RECENT_SEND_MS = 5 * 60_000;
-/** Failed sends with no provider code that count as Twilio being down. */
+/** WhatsApps Twilio failed with no provider code that count as Twilio being down. */
 const CODELESS_FAILURES = 3;
 /** Twilio answers its own balance read with these when its credentials stop working: a suspended account or a replaced auth token. */
 const REFUSED_STATUSES = [401, 403];
@@ -69,8 +69,7 @@ export async function alarmServiceBalances(
 
 /**
  * Whether the gate recorded, in the 5 minutes up to `now`, a send Twilio refused as a suspended
- * account, or three or more WhatsApps Twilio failed with no provider code at all (Twilio's own
- * failures often carry none), with no WhatsApp or text going through after the newest of them. The alarm's own failed WhatsApp is such a send, so without
+ * account, or three or more WhatsApps Twilio failed with no provider code at all, with no WhatsApp or text going through after the newest of them. The alarm's own failed WhatsApp is such a send, so without
  * that last condition the first pass after a top-up would warn about a balance that is already fixed.
  */
 async function twilioRefusedSends(db: Database, context: BusinessContext, now: Date): Promise<boolean> {
