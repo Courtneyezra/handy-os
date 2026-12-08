@@ -69,16 +69,19 @@ export async function alarmServiceBalances(
 
 /**
  * Whether the gate recorded, in the 5 minutes up to `now`, a send Twilio refused as a suspended
- * account, or three or more failed WhatsApps or texts with no provider code at all (production's
- * failures during the 8 Dec 2026 outage carried none of Twilio's suspension codes), with no WhatsApp or text
- * going through after the newest of them. The alarm's own failed WhatsApp is such a send, so without
+ * account, or three or more WhatsApps Twilio failed with no provider code at all (Twilio's own
+ * failures often carry none), with no WhatsApp or text going through after the newest of them. The alarm's own failed WhatsApp is such a send, so without
  * that last condition the first pass after a top-up would warn about a balance that is already fixed.
  */
 async function twilioRefusedSends(db: Database, context: BusinessContext, now: Date): Promise<boolean> {
   const since = new Date(now.getTime() - RECENT_SEND_MS);
   return withBusiness(db, context, async (scope) => {
     const failed = await scope.tx
-      .select({ at: events.occurredAt, codes: sql<unknown>`${events.payload}->'providerCodes'` })
+      .select({
+        at: events.occurredAt,
+        codes: sql<unknown>`${events.payload}->'providerCodes'`,
+        why: sql<string | null>`${events.payload}->>'whatsappFailure'`,
+      })
       .from(events)
       .where(
         and(
@@ -94,7 +97,9 @@ async function twilioRefusedSends(db: Database, context: BusinessContext, now: D
     const suspended = failed.filter((row) =>
       codesOf(row.codes).some((code) => SUSPENDED_CODES.includes(code)),
     );
-    const codeless = failed.filter((row) => codesOf(row.codes).length === 0);
+    // Only a WhatsApp the gate sent to Twilio and Twilio failed carries 'provider_error'. A send the gate
+    // withheld, a number known not to be on WhatsApp and a text to a landline never reached Twilio.
+    const codeless = failed.filter((row) => codesOf(row.codes).length === 0 && row.why === 'provider_error');
     const refused = [...(codeless.length >= CODELESS_FAILURES ? codeless : []), ...suspended].sort(
       (a, b) => b.at.getTime() - a.at.getTime(),
     )[0];

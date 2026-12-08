@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import { addIdentifier, createParty } from '@handy-os/identity';
+import { randomUUID } from 'node:crypto';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -17,7 +18,10 @@ import {
 import { BalanceReadError, type ServiceBalance } from './providers/balances';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import { createFakePushProvider, type FakePushProvider } from './providers/pushover';
+import { DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import { sendMessage } from './gate';
+import { receiveMessage } from './inbound';
+import { customerInputSequence } from './inbound-currentness';
 import { alarmServiceBalances, type WatchedService } from './service-balance';
 import { setTestSetting } from './test-settings';
 import { setWaitingNoticeSetting } from './waiting-notice';
@@ -230,6 +234,51 @@ it('treats three sends failed with no provider code in 5 minutes as Twilio down,
     await run({ Deepgram: usd(5) });
     await run({ Twilio: gbp(50) });
     expect(twilioPushes()).toMatchObject([{ title: 'Twilio is out of credit', urgent: true }]);
+  } finally {
+    await own.close();
+  }
+}, 120_000);
+
+it('does not count three texts the gate withheld from landlines as Twilio down', async () => {
+  const { own, first, run } = await ownBusiness();
+  try {
+    // The gate records such a send as failed with no provider code and no WhatsApp failure: Twilio was never asked.
+    for (const n of [1, 2, 3]) {
+      const phone = `+44163296${String(100 + n)}`;
+      const arrived = await receiveMessage(
+        own.db,
+        first,
+        {
+          channel: 'sms',
+          from: phone,
+          to: first.businessPhone,
+          body: 'Hello by SMS',
+          providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+        },
+        { now: () => new Date() },
+      );
+      if (arrived.outcome !== 'recorded') throw new Error(`the text was ${arrived.outcome}`);
+      providers.messaging.lineTypes.set(phone, 'landline');
+      const result = await sendMessage(
+        own.db,
+        first,
+        {
+          sender: 'system.call_bridge',
+          preparedThrough: await withBusiness(own.db, first, (scope) =>
+            customerInputSequence(scope, arrived.partyId),
+          ),
+          approver: systemActor('call_bridge'),
+          toPartyId: arrived.partyId,
+          channel: 'sms',
+          body: DEFAULT_MISSED_CALL_TEXT,
+          idempotencyKey: `landline-withheld:${serial}:${n}`,
+        },
+        { providers },
+      );
+      expect(result).toMatchObject({ outcome: 'failed' });
+    }
+    await run({ Twilio: gbp(50) });
+    expect(twilioPushes()).toEqual([]);
   } finally {
     await own.close();
   }
