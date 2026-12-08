@@ -285,16 +285,17 @@ export function instantPriceLine(when: string | null): string {
 /**
  * The short fixed quote message (the founder, 26 Nov 2026): the greeting, the link and the sign-off,
  * for when the model fails or its words are refused after its retries. The call line rides after the
- * link where the house rules say so (D4).
+ * link where the house rules say so (D4); the name question the desk asked on the turn rides last.
  */
 export function quoteFallbackWords(
-  facts: Pick<QuoteMessageFacts, 'firstName' | 'link' | 'callLine' | 'spoke'>,
+  facts: Pick<QuoteMessageFacts, 'firstName' | 'link' | 'callLine' | 'spoke' | 'nameAsk'>,
 ): string {
   return [
     `Hi ${facts.firstName ?? 'there'} 👋`,
     ...(facts.spoke ? [QUOTE_SPOKE_LINE] : []),
     `👉 See your quote: ${facts.link}`,
     ...(facts.callLine ? [facts.callLine] : []),
+    ...(facts.nameAsk ? [facts.nameAsk] : []),
     CUSTOMER_SIGN_OFF,
   ].join('\n\n');
 }

@@ -234,6 +234,41 @@ describe('a quote message inside a chat already going', () => {
   });
 });
 
+describe("the name question the desk asked on the turn (HAO-656, the captain's answer to F9)", () => {
+  const ASK = 'What name should we put it under?';
+  const unnamed: QuoteMessageFacts = {
+    ...facts,
+    firstName: null,
+    answer: `Easing it so it clears the carpet is fine. We'll get your price over shortly. ${ASK}`,
+  };
+  const greeted = good.replace('Hi Mira 👋', 'Hi there 👋');
+  const withAsk = greeted.replace('\n\nHandy Services', `\n\n${ASK}\n\nHandy Services`);
+
+  it('refuses a message that drops the question, and lets one that keeps it go', () => {
+    expect(quoteMessageProblems(greeted, unnamed).join()).toMatch(/first name in one short question/);
+    expect(quoteMessageProblems(withAsk, unnamed)).toEqual([]);
+  });
+
+  it('asks nothing of a message when the answer asked no name', () => {
+    expect(quoteMessageProblems(greeted, { ...unnamed, answer: 'Easing it is fine.' })).toEqual([]);
+    expect(quoteMessageProblems(greeted, { ...unnamed, answer: null })).toEqual([]);
+  });
+
+  it('hands the model the question, and sends it in the fixed message when the words are refused', async () => {
+    const users: string[] = [];
+    const client = new FakeModelClient({
+      composer: (call) => {
+        users.push(call.user);
+        return { message: greeted };
+      },
+    });
+    const out = await composeQuoteMessage(client, unnamed);
+    expect(JSON.parse(users[0]!).nameQuestion).toBe(ASK);
+    expect(out.composed).toBe(false);
+    expect(out.text).toBe(['Hi there 👋', `👉 See your quote: ${link}`, ASK, 'Handy Services'].join('\n\n'));
+  });
+});
+
 describe('composeQuoteMessage', () => {
   it("sends the model's words when they meet the framework", async () => {
     const client = new FakeModelClient({ composer: () => ({ message: good }) });
