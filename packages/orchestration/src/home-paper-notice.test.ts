@@ -18,7 +18,7 @@ import {
 import { addHome, addLandlord } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addPaper, markEntryUpdated, preparePaper } from './home-papers';
@@ -114,6 +114,14 @@ describe('a paper that runs out within 60 days', () => {
     const home = await aLandlord(true);
     const gas = await file(home, { kind: 'gas_safety', issuedOn: '2026-02-02', dueOn: '2027-02-01' }, TODAY);
     expect(await queue(TODAY)).toContain(gas);
+    expect(await queue(TODAY)).toContain(gas);
+    const jobs = await withBusiness(t.db, business, (scope) =>
+      scope.tx.execute<{ n: number }>(
+        sql`select count(*)::int as n from queue.jobs
+          where type = 'home_paper.notice' and payload->>'paperId' = ${gas} and payload->>'notice' = 'expiring'`,
+      ),
+    );
+    expect((jobs as unknown as { rows: Array<{ n: number }> }).rows[0]!.n).toBe(1);
 
     expect(await send(gas, 'expiring', TODAY)).toBe('sent');
     // A retried job is the same send: the gate answers it from its record and sends nothing more.
