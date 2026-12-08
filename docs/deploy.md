@@ -568,7 +568,9 @@ In this order, after the release that carries it is deployed:
 
 3. **Pushover.** Create the application at pushover.net, add `PUSHOVER_APP_TOKEN` as a shared
    variable in Railway, name it in `OPTIONAL_SHARED` in `deploy/railway/production/railway.ts`, apply,
-   and let the worker restart. Then list who is told (Ben's and the founder's user keys):
+   and let the worker restart. On staging the token is a variable on the worker, kept by
+   `KEPT_OPTIONAL` in `deploy/railway/staging/railway.ts`; place a test call there first and check the
+   alert arrives, then do the same on production. Then list who is told (Ben's and the founder's user keys):
 
    ```bash
    node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
