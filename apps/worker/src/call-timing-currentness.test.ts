@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  withdrawCallNow,
   onAssigneeAnswered,
   onAssigneeStatus,
   placeBenCall,
@@ -108,8 +109,11 @@ const status = async (bridgeId: string) =>
 describe('while Ben’s leg rings', () => {
   it.each(
     each.flatMap((what) => [
-      [what, 'the desk’s call-now', `desk:${randomUUID()}:call_now`],
-      [what, 'a booked callback', `callback:${randomUUID()}`],
+      // A message during a call-now stops it only through the desk's reading (below), not at the answer.
+      ...(what === 'a do-not-call message'
+        ? []
+        : [[what, 'the desk’s call-now', `desk:${randomUUID()}:call_now`] as const]),
+      [what, 'a booked callback', `callback:${randomUUID()}`] as const,
     ]),
   )('%s stops the customer dial on %s', async (what, _kind, runId) => {
     const ben = await ringBen(runId);
@@ -125,6 +129,36 @@ describe('while Ben’s leg rings', () => {
     expect(answer).toContain('<Hangup/>');
     expect(answer).not.toContain(business.customerPhone);
     expect(await status(ben.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
+  });
+
+  it('a do-not-call message stops the desk’s call-now only once the desk withdraws it (the captain, HAO-717)', async () => {
+    const ben = await ringBen(`desk:${randomUUID()}:call_now`);
+    await interruptions['a do-not-call message']();
+    await withdrawCallNow(t.db, business, ben.bridgeId, at, voice);
+    const answer = await onAssigneeAnswered(
+      t.db,
+      business,
+      ben.bridgeId,
+      { answeredBy: 'human', callSid: ben.callSid },
+      deps(),
+    );
+    expect(answer).toContain('<Hangup/>');
+    expect(answer).not.toContain(business.customerPhone);
+    expect(await status(ben.bridgeId)).toEqual({ status: 'refused', error: 'withdrawn' });
+  });
+
+  it('a message does not stop the customer dial on the desk’s call-now before the desk reads it', async () => {
+    const ben = await ringBen(`desk:${randomUUID()}:call_now`);
+    await interruptions['a do-not-call message']();
+    expect(
+      await onAssigneeAnswered(
+        t.db,
+        business,
+        ben.bridgeId,
+        { answeredBy: 'human', callSid: ben.callSid },
+        deps(),
+      ),
+    ).toContain(business.customerPhone);
   });
 
   it('a message does not stop the customer dial on Ben’s own call', async () => {

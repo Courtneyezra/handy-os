@@ -291,6 +291,7 @@ describe('setting-set', () => {
       'call.min_talk_seconds': ['30', 30],
       'call.office_ring_seconds': ['45', 45],
       'call.heads_up_seconds': ['90', 90],
+      'call.line_wait_minutes': ['12', 12],
       'call.alert_pushover_keys': [
         JSON.stringify(['b'.repeat(30), 'f'.repeat(30)]),
         ['b'.repeat(30), 'f'.repeat(30)],
