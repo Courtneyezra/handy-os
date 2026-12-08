@@ -276,7 +276,9 @@ Desk's existing `handledBy`/reply coverage as processing receipts. It locks the 
 and then takes the customer lock used by inbound recording, so a writer's answer holds
 until it commits. `pendingQuoteInputs` is the same predicate for many versions at once
 and locks nothing: screens read it (`loadCurrentQuoteVersions`, `readUnsentQuotes`),
-because screens that locked these rows deadlocked with each other. Job relevance and routing holds follow the
+because screens that locked these rows deadlocked with each other. A quote link and its
+preview picture read it too (`readQuoteForJob`): a link that locked them deadlocked with a
+step that had touched the customer before the job. Job relevance and routing holds follow the
 [arrival-attribution rules below](#arrival-attribution-and-staged-legacy-readiness),
 including their legacy evidence limits and cutover prerequisite; this is not
 language interpretation.
@@ -291,7 +293,7 @@ available. A missing version event cannot certify freshness.
 | Current single/batch quote reads; historical version reads | `desk-currentness.test.ts`: pending inbound matrix and preserved history                                                                                                                                                                                                                                       |
 | Unresolved material review after processing                | `scope-review-currentness.test.ts`: human takeover, real Desk handling, preserved approved history, named-owner release, unrelated resolution and normal-question controls, signed payment and duplicate receipts; shared predicate covers quote mutation/current-read/delivery/notice/offer/payment consumers |
 | Payment settlement                                         | `quote-page.test.ts`: signed withdrawal-before-payment, duplicates, completed-booking replay and healthy/superseded-price controls                                                                                                                                                                             |
-| Job/contact lock ordering                                  | `quote-currentness-contention.test.ts`: private real PostgreSQL sessions, a checkout behind a blocked single or bulk read, and a multi-job read that neither waits for a held job nor holds one                                                                                                                |
+| Job/contact lock ordering                                  | `quote-currentness-contention.test.ts`: private real PostgreSQL sessions, a checkout behind a blocked single or bulk read, a multi-job read that neither waits for a held job nor holds one, and a quote link or its preview picture opened while a step that touched the customer locks the job               |
 | New offer acceptance and accepted replay                   | `routes.test.ts`: pending withdrawal, reconciled scope, repriced scope, replacement acceptance, accepted replay and legacy proof controls; `offers.test.ts`: normal acceptance, decline and expiry                                                                                                             |
 | Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                                                                                                                                                                                                                  |
 | Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives                                                                                                                                                                                         |

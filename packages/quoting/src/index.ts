@@ -279,6 +279,7 @@ export {
   listHeldQuoteVersions,
   loadCurrentQuoteVersions,
   loadQuoteForJob,
+  readQuoteForJob,
   loadQuoteVersion,
   loadQuoteVersions,
   scopeReviewLineTitles,
