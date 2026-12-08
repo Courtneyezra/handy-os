@@ -1035,7 +1035,8 @@ describe('a payment in progress', () => {
       jobs -
       paying.discountPence +
       (paying.premiumPence ?? 0) +
-      (paying.routeBandPence ?? 0) +
+      (paying.routeBandPence ?? 0) -
+      (paying.stepPence ?? 0) +
       (quote.fastTrackPence ?? 0) +
       (quote.fixedPriceCoverPence ?? 0)
     );

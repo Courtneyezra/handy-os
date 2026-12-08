@@ -1452,7 +1452,8 @@ describe('book and pay in one step', () => {
       day: WED,
       slot: 'am',
       paymentOption: 'deposit_then_balance',
-      price: { tier: null, label: null, discountPence: 0 },
+      // The fixture's total sits £4 over a £50 step, so the payment is the £5 step under it.
+      price: { tier: null, label: null, discountPence: 0, stepPence: 500 },
     });
     expect(waiting.dates).toEqual([]);
     // Once the window has passed, the page offers the dates again, at the price still held.

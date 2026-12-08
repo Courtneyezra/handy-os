@@ -2230,6 +2230,8 @@ export const QuoteCheckoutPrice = z.object({
   discountPence: pence,
   premiumPence: pence.optional(),
   routeBandPence: pence.optional(),
+  /** What the £50 price step took off the labour, so the rows add up to the total. */
+  stepPence: pence.optional(),
 });
 export type QuoteCheckoutPrice = z.infer<typeof QuoteCheckoutPrice>;
 

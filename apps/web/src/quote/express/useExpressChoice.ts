@@ -355,9 +355,11 @@ export function useExpressChoice({
     : (priced?.fixedPriceCoverPence ?? 0);
 
   // The £50 step the price took off the labour, as the API priced it.
-  const pricedStepPence = exact
-    ? ((priceTier ? priceTier.stepPence : quote.stepPence) ?? 0)
-    : (priced?.stepPence ?? 0);
+  const pricedStepPence = paying
+    ? (paying.stepPence ?? 0)
+    : exact
+      ? ((priceTier ? priceTier.stepPence : quote.stepPence) ?? 0)
+      : (priced?.stepPence ?? 0);
 
   const optionPrices = priced?.serviceOptions;
   const linePrices = useMemo(

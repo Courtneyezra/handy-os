@@ -626,13 +626,16 @@ export async function checkoutPriceOf(
       if (error instanceof ChoiceRefused) continue;
       throw error;
     }
-    if (!sameCharge(charged.lines, checkout.lines)) continue;
+    // The checkout charges the lines with the £50 step taken, so they are read back the same way.
+    const stepped = await stepWhole(scope, version, accepted, charged, { priced: [], lines: [] });
+    if (!sameCharge(stepped.lines, checkout.lines)) continue;
     return {
       tier,
       label: rule?.label ?? null,
       discountPence: charged.discountPence,
       ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
       ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
+      ...(stepped.stepPence ? { stepPence: stepped.stepPence } : {}),
     };
   }
   return null;
