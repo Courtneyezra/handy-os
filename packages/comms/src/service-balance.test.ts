@@ -239,10 +239,10 @@ it('treats three sends failed with no provider code in 5 minutes as Twilio down,
   }
 }, 120_000);
 
-it('does not count three texts the gate withheld from landlines as Twilio down', async () => {
+it('counts three texts that failed with no code and no reason as Twilio down, and two as nothing', async () => {
   const { own, first, run } = await ownBusiness();
   try {
-    // The gate records such a send as failed with no provider code and no WhatsApp failure: Twilio was never asked.
+    // The gate records such a send as failed with no provider code and no WhatsApp failure; the captain chose to count three.
     for (const n of [1, 2, 3]) {
       const phone = `+441632960${100 + n}`;
       const arrived = await receiveMessage(
@@ -276,9 +276,13 @@ it('does not count three texts the gate withheld from landlines as Twilio down',
         { providers },
       );
       expect(result).toMatchObject({ outcome: 'failed' });
+      if (n === 2) {
+        await run({ Twilio: gbp(50) });
+        expect(twilioPushes()).toEqual([]);
+      }
     }
     await run({ Twilio: gbp(50) });
-    expect(twilioPushes()).toEqual([]);
+    expect(twilioPushes()).toMatchObject([{ title: 'Twilio is out of credit', urgent: true }]);
   } finally {
     await own.close();
   }
