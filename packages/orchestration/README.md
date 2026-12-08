@@ -417,14 +417,16 @@ plan's emergency limit.
 - **The visit is its own job.** Its price (`writeMakeSafeQuote`, one "Make-safe visit" line of
   `night.make_safe_minutes`, default 60, at the emergency rate) and its card charge belong to that job,
   never to the tenant's repair. Nothing is charged until a handyman accepts.
-- **The ask runs on the queue.** The first two on call are asked in turn for `night.accept_minutes`
-  (default 10) each, then Ben is alerted for the same time. When nobody accepts, the visit is `off`, its
+- **The ask runs on the queue.** The first two on call who could be paid (tax profile, agreement and HMRC check) are asked in turn for `night.accept_minutes`
+  (default 10) each, then Ben is alerted for the same time. With nobody payable on call no visit opens and
+  the repair's own booking runs as it always did. When nobody accepts, the visit is `off`, its
   job is cancelled, nothing was charged and the repair's own booking runs as it always did.
 - **Accepting charges the saved card** at the quoted price (no pay-in-full discount), then makes him the
   lead and tells the tenant and the landlord who is coming and the time he gave. No arrival is promised.
 - **Safe needs a before and an after photo.** The visit, its times and photos are the home's record
-  (`nightVisitsOfHome`). Marking it safe lets the repair's booking run in working hours, priced as it
-  always was and charged separately.
+  (`nightVisitsOfHome`). Marking it safe writes the handyman's call-out pay. With no video of what is left, the repair's booking
+  runs in working hours, priced as it always was and charged separately; with one, Ben gets a card with the
+  video and prices the rest by hand.
 - The notices are fixed words (`NIGHT_VISIT_*_WORDS`) so they can go by text outside WhatsApp's window.
 
 Proved in `apps/worker/src/tenant-repair.test.ts` (the night make-safe describe).
