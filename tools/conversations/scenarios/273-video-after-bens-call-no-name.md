@@ -10,7 +10,10 @@ _Approved template `video_request_call_v1`:_
 
 **Customer:** Here it is
 **Customer:** [video: the bottom of a back door catching on a thick carpet]
-> That shows it clearly. We'll get your price over shortly.
+> That shows it clearly. Is it an internal door or a fire door, do you know?
+
+**Customer:** It's a normal internal door, not a fire door
+> Thanks, we'll get your price over shortly.
 > What name should we put it under?
 
-Checks: the reply carries on from the call and our follow-up (no "Hi there", no "get in touch", no summing the job up); the postcode the call gave is not asked again; the postcode is in, so the reply that says the price is on its way asks the name once, in one short question, and the quote is drafted without waiting for it; no call offer.
+Checks: the replies carry on from the call and our follow-up (no "Hi there", no "get in touch", no summing the job up); the postcode the call gave is not asked again; a job detail still open is asked first, and once nothing is left to scope the reply that says the price is on its way asks the name once, in one short question, and the quote is drafted without waiting for it; no call offer.
