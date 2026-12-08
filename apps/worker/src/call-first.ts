@@ -101,7 +101,7 @@ export function callFirst(
         return result.ok ? { ok: true, bridgeId: result.bridgeId } : { ok: false, detail: result.reason };
       },
       callLive: (bridgeId) => callNowLive(db, context, bridgeId),
-      withdraw: (bridgeId) => withdrawCallNow(db, context, bridgeId, now()),
+      withdraw: (bridgeId) => withdrawCallNow(db, context, bridgeId, now(), bridge?.voice),
     },
   };
 }

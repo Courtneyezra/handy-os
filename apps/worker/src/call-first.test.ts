@@ -52,6 +52,7 @@ import {
   openEnquiryJob,
   resolveException,
   ringUsLineText,
+  CALL_ELSEWHERE_LINE,
   CALL_IN_CHAT_LINE,
   CALL_LINE_WAIT_LINE,
   CALL_UNCONNECTED_LINE,
@@ -121,6 +122,9 @@ const models = () =>
         'Actually not now, I am driving': 'later',
         'Can you ring me tomorrow at 9?': { answer: 'at_time', time: 'tomorrow at 9' },
         'No thanks, text me instead': 'declined',
+        "Please don't call, I'll send photos on WhatsApp": 'declined',
+        "Please don't call me on WhatsApp": 'declined',
+        "I can't answer my mobile while driving, ring me in 10": { answer: 'at_time', time: 'in 10' },
         'Yes, ring me on this number': 'now',
         "The tap won't stop, please ring me when you can": 'now',
       },
@@ -1085,27 +1089,39 @@ describe('production call-first', () => {
       },
     );
 
+    // [said, the call line the customer is sent beside the turn's own reply, whether the offer records a no, waiting (no tap yet)]
     it.each([
-      ['Actually not now, I am driving', CALL_IN_CHAT_LINE, false],
-      ['Can you ring me tomorrow at 9?', CALL_IN_CHAT_LINE, true],
-      ['No thanks, text me instead', CALL_IN_CHAT_LINE, false],
+      ['Actually not now, I am driving', CALL_IN_CHAT_LINE, false, false],
+      ['Can you ring me tomorrow at 9?', CALL_IN_CHAT_LINE, false, true],
+      ["I can't answer my mobile while driving, ring me in 10", CALL_IN_CHAT_LINE, false, false],
+      ['No thanks, text me instead', null, true, false],
+      ["Please don't call, I'll send photos on WhatsApp", null, true, true],
+      ["Please don't call me on WhatsApp", null, true, false],
+      ['Ring me on WhatsApp please', CALL_ELSEWHERE_LINE, false, false],
+      ['Call my other number 07700900123', CALL_ELSEWHERE_LINE, false, true],
     ])(
-      'takes a call-now back when the customer writes "%s": answered in the chat, recorded on the offer, no unconnected line',
-      async (said, line, waiting) => {
+      'takes a call-now back when the customer writes "%s": the turn carries on, the offer records it, no unconnected line',
+      async (said, line, refused, waiting) => {
         const call = await callNowRinging(!waiting);
+        const ended = voice.ended.length;
         await write(call.phone, said);
         await work(call.client);
         expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'refused', error: 'withdrawn' });
-        expect(
+        const told = () =>
           call
             .sentTo()
             .slice(call.before)
-            .map((m) => m.body),
-        ).toEqual([line]);
-        expect(
-          (await call.read()).callOffer!.history.find((h) => h.event === 'call_now_failed')?.detail,
-        ).toContain('the customer took the call back');
+            .map((m) => m.body);
+        // The turn's own reply is sent as ever: job words are still read, not swallowed by a fixed line.
+        expect(told()).toContain('We need a quick check before we can price this.');
+        for (const other of [CALL_IN_CHAT_LINE, CALL_ELSEWHERE_LINE, CALL_UNCONNECTED_LINE])
+          expect(told().includes(other)).toBe(other === line);
+        const offer = (await call.read()).callOffer!;
+        expect(offer.history.some((h) => h.event === 'call_now_failed')).toBe(true);
+        expect(!!offer.refused).toBe(refused);
         expect(await queuedMissed(call.bridgeId)).toEqual([]);
+        // An office leg already ringing is hung up; one still waiting has none to end.
+        expect(voice.ended.length - ended).toBe(waiting ? 0 : 1);
         // Nothing rings later: a Ready tap finds nothing, and an answer does not dial the customer.
         if (waiting) expect(await tapReady(call.bridgeId)).toBe('gone');
         else {
@@ -1118,13 +1134,9 @@ describe('production call-first', () => {
           );
           expect(dial).not.toContain(call.phone);
         }
+        const before = told();
         await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
-        expect(
-          call
-            .sentTo()
-            .slice(call.before)
-            .map((m) => m.body),
-        ).toEqual([line]);
+        expect(told()).toEqual(before);
       },
     );
 

@@ -633,11 +633,17 @@ export function asksRingElsewhere(text: string): boolean {
   );
 }
 
-/** A ring-elsewhere ask that takes the call back from the number we hold ("on WhatsApp instead"); a mere mention of a number is not one. */
+/**
+ * A direct ask to be rung on another number, a landline or WhatsApp ("Ring me on WhatsApp please",
+ * "Call my other number 0770…"), which takes a call-now back from the number we hold. A mere mention of
+ * a number or app ("I'll send photos on WhatsApp") is not one, and neither is a refusal to be rung,
+ * which the reply reader's decline answers.
+ */
 export function asksRingInstead(text: string): boolean {
-  return (
-    asksRingElsewhere(text) &&
-    /\b(?:instead|rather|not (?:on )?(?:this|that)|can'?t (?:take|answer)|don'?t (?:call|ring))\b/i.test(text)
+  if (!asksRingElsewhere(text)) return false;
+  if (/\b(?:don'?t|do not|no need to|never)\s+(?:\w+\s+)?(?:call|ring|phone)\b/i.test(text)) return false;
+  return /\b(?:ring|call|phone|dial)\s+(?:me\s+|us\s+)?(?:on|at|via|through)\s+(?:my\s+|the\s+)?(?:whats\s?app|landline|(?:other|another|different)\s+number)\b|\b(?:ring|call|phone|dial)\s+my\s+(?:whats\s?app|landline|(?:other|another|different)\s+(?:number|phone))\b/i.test(
+    text,
   );
 }
 

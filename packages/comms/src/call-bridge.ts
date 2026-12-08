@@ -468,20 +468,27 @@ export const WITHDRAWN = 'withdrawn';
  * message (`readCallReply`), and this ends the call as `refused` (`withdrawn`) while it still waits or
  * rings and the customer has not been dialled. Unlike any other refusal no unconnected line follows,
  * since the desk answers their own message. The heads-up is cancelled by its next read
- * (`checkReady`). True when the call was ended.
+ * (`checkReady`). An office leg already ringing is hung up through the voice provider, so the handset
+ * stops and the line is free for the next caller. True when the call was ended.
  */
 export async function withdrawCallNow(
   db: Database,
   context: BusinessContext,
   bridgeId: string,
   now: Date,
+  voice?: VoiceProvider,
 ): Promise<boolean> {
-  return withBusiness(db, context, async (scope) => {
+  const leg = await withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, bridgeId);
-    if (!row || !isBen(row) || !isCallNowRun(row.runId) || row.status !== 'ringing_assignee') return false;
+    if (!row || !isBen(row) || !isCallNowRun(row.runId) || row.status !== 'ringing_assignee') return null;
     await advance(scope, row, ['ringing_assignee'], 'refused', { error: WITHDRAWN }, now);
-    return true;
+    return { sid: row.parentCallSid };
   });
+  if (!leg) return false;
+  // The row is already refused, so a failed hang-up leaves a handset that rings out and is then
+  // answered with a hang-up; it cannot dial the customer.
+  if (leg.sid && voice) await voice.endCall(leg.sid).catch(() => undefined);
+  return true;
 }
 
 /** Whether a call-now still waits for Ready or rings the office, so the customer's next message can still withdraw it. */
@@ -503,9 +510,10 @@ export async function callNowLive(
  * The desk's currentness rule for a call the system placed for Ben: a takeover, or customer input
  * recorded after authorization, supersedes it, so the customer is not dialled on it. Callbacks
  * retain the booking exception's boundary through retries; call-now uses the bridge opening.
- * `afterReady` is set where a call-now is waiting or ringing: later input then does not count,
- * because the desk has read it already and withdraws the call itself (`withdrawCallNow`) when it
- * takes the call back; only a takeover supersedes it there.
+ * `afterReady` is set where a call-now is waiting or ringing: later input then does not count, because
+ * the desk's own reading of it decides (`withdrawCallNow` ends the call when it takes the call back),
+ * and only a takeover supersedes it here. A message the desk is still reading when the office taps
+ * Ready or answers does not stop that ring.
  */
 export async function benCallSuperseded(
   scope: BusinessScope,

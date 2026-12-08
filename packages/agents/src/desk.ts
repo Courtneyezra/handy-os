@@ -2601,6 +2601,7 @@ export class Desk implements DeskLike {
         return result;
       }
     }
+    let takenBackRead: CallReply | null = null;
     // A call-now still waiting or ringing is kept for a thanks, an ok or job detail, and taken back
     // only by a reply that defers, moves or declines it (the captain, HAO-717 review).
     if (
@@ -2611,26 +2612,23 @@ export class Desk implements DeskLike {
       file.callOffer.bridgeId &&
       (await offerDeps.acts.callLive(file.callOffer.bridgeId))
     ) {
-      const read = (await this.callReply(file, turn, client, calls, ctx, 'now')) ?? null;
       const elsewhere = asksRingInstead(turn.body);
+      const read = elsewhere
+        ? ({ kind: 'now', time: '' } as const)
+        : ((await this.callReply(file, turn, client, calls, ctx, 'now')) ?? null);
       if (elsewhere || (read && read.kind !== 'now' && read.kind !== 'not_an_answer')) {
         if (await offerDeps.acts.withdraw(file.callOffer.bridgeId)) {
-          const at = this.now();
-          recordCallNowFailed(file.callOffer, at, {
+          // The turn then carries on as it does for a standing offer: the reopened offer takes the
+          // reader's answer, so a decline is the customer's no, a deferral is answered in the chat, a
+          // move to another number gets the elsewhere line, and job detail is still scoped.
+          recordCallNowFailed(file.callOffer, this.now(), {
             bridgeId: file.callOffer.bridgeId,
             why: elsewhere
               ? 'the customer asked to be rung where we cannot ring'
               : 'the customer took the call back',
             turnId: turn.id,
           });
-          return this.offerLineAlone(
-            file,
-            party,
-            turn,
-            ctx,
-            callOfferLine('call_offer_pick', elsewhere ? CALL_ELSEWHERE_LINE : CALL_IN_CHAT_LINE),
-            this.nothing(file, party.personId, runId, calls, 'the customer took the waiting call back'),
-          );
+          takenBackRead = read;
         }
       }
     }
@@ -2642,7 +2640,8 @@ export class Desk implements DeskLike {
       ? pricedInstead
         ? { kind: 'declined', why: 'they asked for a price with the basic job and location supplied' }
         : offerAnswerOf(
-            await this.callReply(file, turn, client, calls, ctx, callOfferedAs(standingOffer)),
+            takenBackRead ??
+              (await this.callReply(file, turn, client, calls, ctx, callOfferedAs(standingOffer))),
             turn.body,
           )
       : null;
