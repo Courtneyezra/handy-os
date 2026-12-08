@@ -21,15 +21,13 @@ const handyman = (
 ) =>
   withBusiness(t.db, business, async (scope) => {
     const partyId = randomUUID();
-    await scope.tx
-      .insert(schema.parties)
-      .values({
-        id: partyId,
-        businessId: scope.businessId,
-        kind: 'person',
-        displayName: name,
-        createdFrom: 'staff',
-      });
+    await scope.tx.insert(schema.parties).values({
+      id: partyId,
+      businessId: scope.businessId,
+      kind: 'person',
+      displayName: name,
+      createdFrom: 'staff',
+    });
     await appendEvent(scope, {
       type: 'party.created',
       actor: by,
