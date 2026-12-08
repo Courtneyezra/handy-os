@@ -808,7 +808,7 @@ export class Desk implements DeskLike {
     client: ModelClient,
     calls: ModelCallRecord[],
     ctx: RunContext,
-    deps: (CallOfferDeps & { acts?: CallOfferActs }) | undefined,
+    deps: (CallOfferDeps & { acts?: CallOfferActs }) | null | undefined,
   ): Promise<{ read: CallReply | null; live: boolean }> {
     const none = { read: null, live: false };
     const offer = file.callOffer;
