@@ -132,8 +132,8 @@ describe("the brief's line on who is told that a customer is waiting", () => {
 });
 
 describe('the brief on tonight’s cover (HAO-765, the on-call rota)', () => {
-  const mark = (partyId: string, night: string) =>
-    withBusiness(t.db, business, (scope) => setOnCallNight(scope, { partyId, night, by: BY }, NOW));
+  const mark = (partyId: string, night: string, at = NOW) =>
+    withBusiness(t.db, business, (scope) => setOnCallNight(scope, { partyId, night, by: BY }, at));
 
   it('says nothing before any night has been marked', async () => {
     expect(await cover()).toEqual([]);
@@ -150,7 +150,9 @@ describe('the brief on tonight’s cover (HAO-765, the on-call rota)', () => {
       now: NOW,
       displayName: 'Bo Sample',
     });
-    await mark(bo, '2026-10-06');
+    // The rota lists a night's handymen by when they marked it. Marks at one instant would tie, and
+    // the tie falls to the party ids, which are random here: so Bo marks the evening before.
+    await mark(bo, '2026-10-06', new Date('2026-10-05T19:00:00Z'));
     await mark(ana, '2026-10-06');
     await mark(ana, '2026-10-07');
     expect(await cover()).toEqual(['On call tonight: Bo Sample and Ana Sample.']);
