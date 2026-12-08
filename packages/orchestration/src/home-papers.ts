@@ -7,18 +7,31 @@
 import { randomUUID } from 'node:crypto';
 import {
   HOME_PAPER_MAX_BYTES,
+  RENTAL_UPDATE_REMINDER_DAY,
   HOME_PAPER_TYPES,
   type Actor,
   type AddPaperRequest,
   type PreparePaperRequest,
+  type SetHomeFactsRequest,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { homesOf, landlordById, LandlordNotFoundError, LandlordRefusedError } from '@handy-os/identity';
-import type { ObjectStore, SignedUpload } from '@handy-os/money';
+import { activePlanHomeIds, type ObjectStore, type SignedUpload } from '@handy-os/money';
 import { and, desc, eq } from 'drizzle-orm';
 import { documentUploaded } from './storage';
 
-const { documents, homePapers } = schema;
+const { documents, homePapers, properties } = schema;
+
+/**
+ * The rental-database pack is part of the landlord plan: a landlord's own filing, their answers and
+ * their reminders cover the homes on their running plan only.
+ */
+export async function requirePlanHome(scope: BusinessScope, landlordId: string, propertyId: string) {
+  const landlord = await requireHome(scope, landlordId, propertyId);
+  if (!(await activePlanHomeIds(scope, landlordId)).includes(propertyId))
+    throw new LandlordRefusedError('not_on_plan');
+  return landlord;
+}
 
 /** The landlord, once the home is one of theirs; otherwise nothing is found. */
 export async function requireHome(scope: BusinessScope, landlordId: string, propertyId: string) {
@@ -133,21 +146,24 @@ const PAPER: HomeUpload = {
 
 export async function preparePaper(
   scope: BusinessScope,
-  input: PreparePaperRequest & { landlordId: string; propertyId: string; by: Actor },
+  input: PreparePaperRequest & { landlordId: string; propertyId: string; by: Actor; planOnly?: boolean },
   store: ObjectStore,
 ): Promise<SignedUpload & { documentId: string }> {
-  const landlord = await requireHome(scope, input.landlordId, input.propertyId);
+  const landlord = input.planOnly
+    ? await requirePlanHome(scope, input.landlordId, input.propertyId)
+    : await requireHome(scope, input.landlordId, input.propertyId);
   return prepareHomeUpload(scope, PAPER, landlord, input, store);
 }
 
 /** The bytes are in the store: check they are the file that was named, and file the paper. */
 export async function addPaper(
   scope: BusinessScope,
-  input: AddPaperRequest & { landlordId: string; propertyId: string; by: Actor },
+  input: AddPaperRequest & { landlordId: string; propertyId: string; by: Actor; planOnly?: boolean },
   store: ObjectStore,
   now: Date,
 ): Promise<void> {
-  await requireHome(scope, input.landlordId, input.propertyId);
+  if (input.planOnly) await requirePlanHome(scope, input.landlordId, input.propertyId);
+  else await requireHome(scope, input.landlordId, input.propertyId);
   const document = await checkedHomeUpload(scope, PAPER, input, store);
   const paperId = randomUUID();
   const [added] = await scope.tx
@@ -159,6 +175,9 @@ export async function addPaper(
       propertyId: input.propertyId,
       kind: input.kind,
       dueOn: input.dueOn,
+      issuedOn: input.issuedOn ?? null,
+      reference: input.reference ?? null,
+      givenToTenant: input.givenToTenant ?? null,
       documentId: document.id,
       addedBy: input.by,
       createdAt: now,
@@ -174,6 +193,58 @@ export async function addPaper(
     idempotencyKey: `home_paper.added:${paperId}`,
     occurredAt: now,
   });
+  // Told at once that the entry needs updating, and again if it has not been by day 21. Whether the
+  // home is on the plan is checked when each is due, so a home put on the plan later is not told.
+  await enqueueJob(
+    scope,
+    {
+      type: 'home_paper.notice',
+      payload: { paperId, notice: 'filed' },
+      dedupeKey: `home_paper.filed:${paperId}`,
+      runAt: now,
+    },
+    now,
+  );
+  await enqueueJob(
+    scope,
+    {
+      type: 'home_paper.notice',
+      payload: { paperId, notice: 'update_due' },
+      dedupeKey: `home_paper.update_due:${paperId}`,
+      runAt: new Date(now.getTime() + RENTAL_UPDATE_REMINDER_DAY * 86_400_000),
+    },
+    now,
+  );
+}
+
+/**
+ * The landlord's word of how many bedrooms a home has and whether it has no gas supply: the two
+ * answers no paper gives. The same words again change nothing and record nothing.
+ */
+export async function setHomeFacts(
+  scope: BusinessScope,
+  input: SetHomeFactsRequest & { landlordId: string; propertyId: string; by: Actor },
+  now: Date,
+): Promise<void> {
+  await requirePlanHome(scope, input.landlordId, input.propertyId);
+  const [held] = await scope.tx
+    .select({ bedrooms: properties.bedrooms, noGas: properties.noGas })
+    .from(properties)
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
+  if (held && held.bedrooms === input.bedrooms && held.noGas === input.noGas) return;
+  await scope.tx
+    .update(properties)
+    .set({ bedrooms: input.bedrooms, noGas: input.noGas })
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
+  await appendEvent(scope, {
+    type: 'home_facts.set',
+    actor: input.by,
+    subjectId: input.propertyId,
+    payload: { propertyId: input.propertyId },
+    // Each change is its own event; a repeat of the held values returns before this point.
+    idempotencyKey: `home_facts.set:${input.propertyId}:${randomUUID()}`,
+    occurredAt: now,
+  });
 }
 
 /** A landlord's papers, newest first, each with the file it points at. */
@@ -184,6 +255,9 @@ export async function papersOfLandlord(scope: BusinessScope, landlordId: string)
       propertyId: homePapers.propertyId,
       kind: homePapers.kind,
       dueOn: homePapers.dueOn,
+      issuedOn: homePapers.issuedOn,
+      reference: homePapers.reference,
+      givenToTenant: homePapers.givenToTenant,
       storageKey: documents.storageKey,
       durability: documents.durability,
       erasedAt: documents.erasedAt,

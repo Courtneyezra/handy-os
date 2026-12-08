@@ -21,6 +21,7 @@ import {
   HOME_CHECK_STATES,
   HOME_PAPER_KINDS,
   HOME_VISIT_SLOTS,
+  type HomePaperNotice,
 } from './vocabulary';
 
 const id = z.uuid();
@@ -32,8 +33,48 @@ const pence = z.number().int();
 export const LANDLORD_INVITATION_WORDS =
   'Hi {{1}}, your homes page with Handy Services is ready: repairs, visits, costs and papers in one place. Sign in here: {{2}}';
 
+/**
+ * What a landlord is told about a paper on the plan: `expiring` once it is within `HOME_PAPER_DUE_DAYS`
+ * of running out, `filed` when a new one is kept, and `update_due` on day `RENTAL_UPDATE_REMINDER_DAY`
+ * after that. The rental database wants an entry updated within `RENTAL_UPDATE_DAYS` of its information
+ * changing (regulation 9(4) of the Private Rented Sector Database Regulations 2026).
+ */
+export const RENTAL_UPDATE_DAYS = 28;
+export const RENTAL_UPDATE_REMINDER_DAY = 21;
+
+/** `{{1}}` first name, `{{2}}` the home's page, `{{3}}` the paper, `{{4}}` the address, `{{5}}` the date it runs out. */
+export const HOME_PAPER_WORDS: Readonly<Record<HomePaperNotice, string>> = {
+  expiring:
+    'Hi {{1}}, the {{3}} for {{4}} runs out on {{5}}. Once you have the new one, add it on your page: {{2}}',
+  filed:
+    'Hi {{1}}, we have kept the new {{3}} for {{4}}. If this home is on the rental database, update its entry within 28 days. Your answers are here: {{2}}',
+  update_due:
+    'Hi {{1}}, a reminder: the {{3}} for {{4}} was added 21 days ago, and a rental database entry must be updated within 28 days. Your answers are here: {{2}}',
+};
+
 /** How long before a paper's date the page calls it due: a gas check can be done two months early. */
 export const HOME_PAPER_DUE_DAYS = 60;
+
+/** The longest reference or licence number kept for a paper. */
+export const HOME_PAPER_REFERENCE_MAX = 40;
+export const HOME_BEDROOMS_MAX = 30;
+
+/**
+ * The questions the rental database asks of each home that Handy's record can answer
+ * (Schedule 3 of the Private Rented Sector Database Regulations 2026), in the order they are asked.
+ */
+export const RENTAL_QUESTION_IDS = [
+  'address',
+  'dwelling_type',
+  'bedrooms',
+  'let',
+  'gas',
+  'electrical',
+  'epc_reference',
+  'epc_given',
+  'licence',
+] as const;
+export type RentalQuestionId = (typeof RENTAL_QUESTION_IDS)[number];
 
 /** The largest paper taken. */
 export const HOME_PAPER_MAX_BYTES = 10 * 1024 * 1024;
@@ -90,6 +131,12 @@ export const MyPaper = z.object({
   paperId: id,
   kind: z.enum(HOME_PAPER_KINDS),
   dueOn: day,
+  /** The gas safety record's issue date, as the landlord typed it. */
+  issuedOn: day.nullable(),
+  /** An energy certificate's reference number, or a licence's number. */
+  reference: z.string().nullable(),
+  /** Whether the tenant was given the energy certificate. */
+  givenToTenant: z.boolean().nullable(),
   /** Within `HOME_PAPER_DUE_DAYS` of its date, or past it. */
   due: z.boolean(),
   overdue: z.boolean(),
@@ -98,9 +145,28 @@ export const MyPaper = z.object({
 });
 export type MyPaper = z.infer<typeof MyPaper>;
 
+/**
+ * One question of the rental database, as the landlord's page answers it from Handy's record.
+ * `answer` is null while the record cannot answer yet, and `missing` then says what to add. `source`
+ * names the paper the answer came from.
+ */
+export const RentalAnswer = z.object({
+  id: z.enum(RENTAL_QUESTION_IDS),
+  question: z.string(),
+  answer: z.string().nullable(),
+  missing: z.string().nullable(),
+  source: z.string().nullable(),
+});
+export type RentalAnswer = z.infer<typeof RentalAnswer>;
+
 export const MyHome = z.object({
   propertyId: id,
   address: z.string(),
+  /** Written by the landlord; null until they have. */
+  bedrooms: z.number().int().nullable(),
+  noGas: z.boolean(),
+  /** The answers for the rental database; null while the home is not on the landlord plan. */
+  rental: z.array(RentalAnswer).nullable(),
   tenants: z.array(z.object({ name: z.string(), mobile: z.string().nullable() })),
   openRepairs: z.number().int().nonnegative(),
   /** Of each kind, the one that runs out last; soonest date first. */
@@ -229,8 +295,43 @@ export const PreparedPaperView = z.object({
 });
 export type PreparedPaperView = z.infer<typeof PreparedPaperView>;
 
-export const AddPaperRequest = z.strictObject({ documentId: id, kind: z.enum(HOME_PAPER_KINDS), dueOn: day });
+/** The reference every energy certificate carries: five groups of four digits. */
+const EPC_REFERENCE = /^\d{4}(-\d{4}){4}$/;
+
+export const AddPaperRequest = z
+  .strictObject({
+    documentId: id,
+    kind: z.enum(HOME_PAPER_KINDS),
+    dueOn: day,
+    issuedOn: day.optional(),
+    reference: z.string().trim().min(1).max(HOME_PAPER_REFERENCE_MAX).optional(),
+    givenToTenant: z.boolean().optional(),
+  })
+  .superRefine((paper, context) => {
+    const refuse = (path: string, message: string) =>
+      context.addIssue({ code: 'custom', path: [path], message });
+    if (paper.issuedOn && paper.kind !== 'gas_safety')
+      refuse('issuedOn', 'only a gas safety record has an issue date');
+    if (paper.givenToTenant !== undefined && paper.kind !== 'energy')
+      refuse('givenToTenant', 'only an energy certificate is given to a tenant');
+    if (paper.kind === 'licence' && !paper.reference) refuse('reference', 'a licence has a number');
+    if (paper.reference && paper.kind !== 'energy' && paper.kind !== 'licence')
+      refuse('reference', 'only an energy certificate or a licence has a reference');
+    if (paper.kind === 'energy' && paper.reference && !EPC_REFERENCE.test(paper.reference))
+      refuse('reference', 'an energy certificate reference is five groups of four digits');
+  });
 export type AddPaperRequest = z.infer<typeof AddPaperRequest>;
+
+/** What the landlord knows about a home that Handy cannot read from a paper. `bedrooms` null clears it. */
+export const SetHomeFactsRequest = z.strictObject({
+  bedrooms: z.number().int().min(0).max(HOME_BEDROOMS_MAX).nullable(),
+  noGas: z.boolean(),
+});
+export type SetHomeFactsRequest = z.infer<typeof SetHomeFactsRequest>;
+
+/** A home's record as a PDF: the file's bytes in base64. */
+export const HomeRecordView = z.object({ filename: z.string(), pdfBase64: z.string() });
+export type HomeRecordView = z.infer<typeof HomeRecordView>;
 
 export const LandlordInviteView = z.object({
   /** Whether the invitation's message left. */
@@ -299,6 +400,32 @@ export const LANDLORD_PAGE_ROUTES = {
     anyOf: ['landlords.manage'],
     body: AddPaperRequest,
     response: LandlordDoneView,
+  },
+  myPreparePaper: {
+    path: '/v1/landlord/homes/:propertyId/papers/upload',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
+    body: PreparePaperRequest,
+    response: PreparedPaperView,
+  },
+  myAddPaper: {
+    path: '/v1/landlord/homes/:propertyId/papers',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
+    body: AddPaperRequest,
+    response: LandlordDoneView,
+  },
+  myHomeSetFacts: {
+    path: '/v1/landlord/homes/:propertyId/facts',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
+    body: SetHomeFactsRequest,
+    response: LandlordDoneView,
+  },
+  myHomeRecord: {
+    path: '/v1/landlord/homes/:propertyId/record',
+    anyOf: ['approvals.decide_own_properties'],
+    response: HomeRecordView,
   },
   myHomeSetPlace: {
     path: '/v1/landlord/homes/:propertyId/places',

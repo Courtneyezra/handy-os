@@ -3,6 +3,7 @@ import { LANDLORD_PLAN_NOTICES } from './landlord-plan';
 import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import {
   CALL_ALERT_KINDS,
+  HOME_PAPER_NOTICES,
   PICKS_ALERT_KINDS,
   PICKS_CUSTOMER_NOTICE_KINDS,
   QUOTE_FOLLOW_UP_STEPS,
@@ -455,6 +456,10 @@ export const QUEUE_REGISTRY = {
   'landlord_plan.notice': {
     /** `key` names the occasion, so each is told once. */
     payload: z.strictObject({ planId: id, notice: z.enum(LANDLORD_PLAN_NOTICES), key: z.string().min(1) }),
+  },
+  /** Tell a landlord about one of their home's papers: it runs out soon, or was kept and its entry needs updating. */
+  'home_paper.notice': {
+    payload: z.strictObject({ paperId: id, notice: z.enum(HOME_PAPER_NOTICES) }),
   },
   /** Book a tenant's repair within its landlord's limit (orchestration `landlord-booking.ts`). */
   'landlord_plan.auto_book': { payload: z.strictObject({ jobId: id, versionId: id }) },

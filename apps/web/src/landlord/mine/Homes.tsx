@@ -14,6 +14,7 @@ import { Address } from './Address';
 import { HomeIssues } from './Issues';
 import { TodoRepair, TodoVisit, needsYou } from './Home';
 import { RepairRow } from './Repairs';
+import { RentalPanel } from './Rental';
 import { Visit } from './Visits';
 import { money } from './money';
 import { costsCsv, openWords, PAPER_WORDS, papersLine } from './words';
@@ -143,6 +144,10 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
           ) : (
             <p className="hs-mine-sub">No papers kept yet.</p>
           )}
+        </section>
+        <section aria-label="Rental database" className="hs-stack">
+          <h2 className="hs-mine-heading">Rental database</h2>
+          <RentalPanel home={home} />
         </section>
         <section aria-label="Home file" className="hs-stack">
           <h2 className="hs-mine-heading">Home file</h2>

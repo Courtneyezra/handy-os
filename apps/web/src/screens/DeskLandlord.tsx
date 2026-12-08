@@ -169,7 +169,7 @@ function Papers({
                 value={kind}
                 onChange={(event) => setKind(event.target.value as HomePaperKind)}
               >
-                {HOME_PAPER_KINDS.map((each) => (
+                {HOME_PAPER_KINDS.filter((each) => each !== 'licence').map((each) => (
                   <option key={each} value={each}>
                     {PAPER_WORDS[each]}
                   </option>

@@ -63,6 +63,26 @@ const view: MyLandlordView = {
     {
       propertyId: HOME,
       address: ADDRESS,
+      bedrooms: 3,
+      noGas: false,
+      rental: [
+        { id: 'address', question: 'Address of the dwelling', answer: ADDRESS, missing: null, source: null },
+        { id: 'bedrooms', question: 'Number of bedrooms', answer: '3', missing: null, source: null },
+        {
+          id: 'gas',
+          question: 'Gas safety record issue date',
+          answer: '16 January 2026',
+          missing: null,
+          source: 'Gas safety record',
+        },
+        {
+          id: 'epc_reference',
+          question: 'Energy certificate reference',
+          answer: null,
+          missing: 'Add the energy certificate.',
+          source: null,
+        },
+      ],
       tenants: [{ name: tenant.name, mobile: tenant.mobile }],
       openRepairs: 2,
       papers: [
@@ -70,6 +90,9 @@ const view: MyLandlordView = {
           paperId: id(966),
           kind: 'gas_safety',
           dueOn: '2027-01-15',
+          issuedOn: '2026-01-16',
+          reference: null,
+          givenToTenant: null,
           due: true,
           overdue: false,
           url: 'https://files.invalid/gas.pdf',
@@ -101,6 +124,9 @@ const view: MyLandlordView = {
     {
       propertyId: EMPTY_HOME,
       address: '8 Test Close, Beeston, NG9 2AB',
+      bedrooms: null,
+      noGas: false,
+      rental: null,
       tenants: [],
       openRepairs: 0,
       papers: [],
@@ -271,10 +297,44 @@ describe('a signed-in landlord’s homes', () => {
     );
   });
 
+  it('gives a plan home its rental database answers to copy, and says what is still missing', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: (text: string) => (written.push(text), Promise.resolve()) },
+    });
+    onTestFinished(() => void vi.unstubAllGlobals());
+    renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
+    const panel = await screen.findByRole('region', { name: 'Rental database' });
+    const answers = within(panel).getByRole('list', { name: 'Rental database answers' });
+    expect(answers).toHaveTextContent('Gas safety record issue date');
+    expect(answers).toHaveTextContent('16 January 2026');
+    expect(answers).toHaveTextContent('Add the energy certificate.');
+    expect(within(answers).queryByRole('button', { name: 'Copy Energy certificate reference' })).toBeNull();
+    await userEvent.click(within(answers).getByRole('button', { name: 'Copy Gas safety record issue date' }));
+    expect(written).toEqual(['16 January 2026']);
+    expect(
+      await within(answers).findByRole('button', { name: 'Copy Gas safety record issue date' }),
+    ).toHaveTextContent('Copied');
+  });
+
+  it('offers the rental database pack, with no answers, to a home that is not on the plan', async () => {
+    renderApp({ answers: base, at: `/my-homes/homes/${EMPTY_HOME}` });
+    const panel = await screen.findByRole('region', { name: 'Rental database' });
+    expect(panel).toHaveTextContent('is part of the landlord plan');
+    expect(within(panel).queryByRole('list', { name: 'Rental database answers' })).toBeNull();
+    expect(within(panel).getByRole('link', { name: 'See the plan' })).toHaveAttribute(
+      'href',
+      '/my-homes/plan',
+    );
+  });
+
   it('adds a home with its tenant and marks it new', async () => {
     const added = {
       propertyId: NEW_HOME,
       address: '3 Test Street, Beeston, NG9 2AB',
+      bedrooms: null,
+      noGas: false,
+      rental: null,
       tenants: [{ name: 'Tom Example', mobile: '+447700900963' }],
       openRepairs: 0,
       papers: [],

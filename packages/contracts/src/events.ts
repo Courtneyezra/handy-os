@@ -407,6 +407,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ propertyId: id, kind: z.enum(HOME_PAPER_KINDS) }),
   },
+  /** The bedrooms of a home, or that it has no gas supply, were written by its landlord. */
+  'home_facts.set': { subject: 'properties', version: 1, payload: z.strictObject({ propertyId: id }) },
   /** A tenant's issue was put right with a safe fix, or a request that can wait was put on the home's list. */
   'home_issue.recorded': {
     subject: 'home_issues',

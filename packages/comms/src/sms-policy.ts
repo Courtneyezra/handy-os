@@ -18,6 +18,7 @@ import {
   LANDLORD_FINISHED_WORDS,
   LANDLORD_INVITATION_WORDS,
   LANDLORD_LINK_WORDS,
+  HOME_PAPER_WORDS,
   LANDLORD_PLAN_WORDS,
   LANDLORD_REMINDER_WORDS,
   LANDLORD_VISIT_WORDS,
@@ -160,6 +161,11 @@ export const APPROVED_SMS_TEMPLATES = {
   landlord_plan: {
     sender: 'system.notification',
     matches: (body: string) => Object.values(LANDLORD_PLAN_WORDS).some((words) => renderedFrom(words, body)),
+  },
+  /** A paper kept for a plan home runs out, or its rental-database entry needs updating. */
+  landlord_paper: {
+    sender: 'system.notification',
+    matches: (body: string) => Object.values(HOME_PAPER_WORDS).some((words) => renderedFrom(words, body)),
   },
   landlord_booked: {
     sender: 'system.notification',

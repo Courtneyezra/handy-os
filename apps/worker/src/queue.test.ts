@@ -126,6 +126,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'payout.weekly_run': note,
     'measuring_agent.weekly': note,
     'materials.import': note,
+    'home_paper.notice': note,
     'home_visit.report': note,
     'home_visit.called_off': note,
     'home_visit.finding': note,

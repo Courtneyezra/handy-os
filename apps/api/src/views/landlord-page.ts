@@ -18,12 +18,13 @@ import {
   type MyRepair,
   type MyRepairDetail,
   type MyVisit,
+  type HomeRecordView,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { refundsOfJobs } from '@handy-os/desk';
-import { keptFromLandlord } from '@handy-os/domain';
+import { keptFromLandlord, rentalAnswers } from '@handy-os/domain';
 import { addressLine, homesOf, phonesOfParties, repairLandlordStands } from '@handy-os/identity';
-import { invoicePdfTokenOfJob } from '@handy-os/money';
+import { activePlanHomeIds, invoicePdfTokenOfJob, renderHomeRecordPdf } from '@handy-os/money';
 import {
   homeFilesOf,
   homeIssuesOf,
@@ -52,6 +53,7 @@ const {
   objectives,
   parties,
   payments,
+  properties,
   senderIdentities,
   tenancies,
   turns,
@@ -310,6 +312,83 @@ async function costsOf(scope: BusinessScope, held: Held): Promise<(MyCost & { pr
 const daysAfter = (day: string, days: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
+interface HomeFacts {
+  bedrooms: number | null;
+  noGas: boolean;
+  dwellingType: string | null;
+}
+
+async function factsOf(scope: BusinessScope, propertyIds: string[]): Promise<Map<string, HomeFacts>> {
+  const rows = propertyIds.length
+    ? await scope.tx
+        .select({
+          id: properties.id,
+          bedrooms: properties.bedrooms,
+          noGas: properties.noGas,
+          dwellingType: properties.propertyType,
+        })
+        .from(properties)
+        .where(and(eq(properties.businessId, scope.businessId), inArray(properties.id, propertyIds)))
+    : [];
+  return new Map(rows.map(({ id, ...facts }) => [id, facts]));
+}
+
+/** The rental database's questions Handy's record answers for one home. */
+function rentalOf(
+  held: Held,
+  propertyId: string,
+  address: string,
+  papers: Parameters<typeof rentalAnswers>[0]['papers'],
+  facts: HomeFacts,
+) {
+  return rentalAnswers({
+    address,
+    dwellingType: facts.dwellingType,
+    bedrooms: facts.bedrooms,
+    noGas: facts.noGas,
+    let: held.lived.some((tenancy) => tenancy.propertyId === propertyId && !tenancy.endedAt),
+    papers,
+  });
+}
+
+/** A plan home's record as a PDF; null when the home is not the landlord's or not on their plan. */
+export async function myHomeRecord(
+  scope: BusinessScope,
+  partyId: string,
+  propertyId: string,
+  now: Date,
+): Promise<HomeRecordView | null> {
+  const landlord = await landlordOfParty(scope, partyId);
+  if (!landlord) return null;
+  const held = await heldBy(scope, landlord);
+  const address = held.addresses.get(propertyId);
+  if (!address || !(await activePlanHomeIds(scope, landlord.id)).includes(propertyId)) return null;
+  const papers = (await papersOfLandlord(scope, landlord.id)).filter(
+    (paper) => paper.propertyId === propertyId,
+  );
+  const current = [
+    ...new Map(
+      papers.toSorted((a, b) => a.dueOn.localeCompare(b.dueOn)).map((paper) => [paper.kind, paper]),
+    ).values(),
+  ];
+  const facts = (await factsOf(scope, [propertyId])).get(propertyId)!;
+  const rows = rentalOf(held, propertyId, address, current, facts);
+  const [business] = await scope.tx
+    .select({ name: businesses.tradingName })
+    .from(businesses)
+    .where(eq(businesses.id, scope.businessId));
+  const bytes = await renderHomeRecordPdf({
+    business: business!.name,
+    address,
+    producedOn: ukDay(now),
+    rows,
+  });
+  return {
+    filename: 'home-record.pdf',
+    pdfBase64: Buffer.from(bytes).toString('base64'),
+  };
+}
+
 /** The paper of each kind that runs out last, for each home: an old one filed late replaces nothing. */
 async function currentPapers(
   scope: BusinessScope,
@@ -333,6 +412,9 @@ async function currentPapers(
         paperId: paper.paperId,
         kind: paper.kind,
         dueOn: paper.dueOn,
+        issuedOn: paper.issuedOn,
+        reference: paper.reference,
+        givenToTenant: paper.givenToTenant,
         due: paper.dueOn <= daysAfter(today, HOME_PAPER_DUE_DAYS),
         overdue: paper.dueOn < today,
         url: signed ? absoluteObjectUrl(requestUrl, signed) : null,
@@ -450,10 +532,17 @@ export async function myLandlord(
   const thisYear = ukDay(now).slice(0, 4);
   const files = await homeFilesOf(scope, [...held.addresses.keys()], photoSigner(store, requestUrl));
   const homes: MyHome[] = [];
+  const onPlan = new Set(await activePlanHomeIds(scope, landlord.id));
+  const facts = await factsOf(scope, [...held.addresses.keys()]);
   for (const [propertyId, address] of held.addresses)
     homes.push({
       propertyId,
       address,
+      bedrooms: facts.get(propertyId)!.bedrooms,
+      noGas: facts.get(propertyId)!.noGas,
+      rental: onPlan.has(propertyId)
+        ? rentalOf(held, propertyId, address, papers.get(propertyId) ?? [], facts.get(propertyId)!)
+        : null,
       tenants: held.lived
         .filter((tenancy) => tenancy.propertyId === propertyId && !tenancy.endedAt)
         .map((tenancy) => ({

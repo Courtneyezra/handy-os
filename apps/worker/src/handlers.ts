@@ -66,6 +66,7 @@ import {
   bookWithinLandlordLimit,
   sendLandlordBookedNotice,
   sendLandlordFinishedNotice,
+  sendHomePaperNotice,
   sendLandlordPlanNotice,
 } from '@handy-os/orchestration';
 import {
@@ -378,6 +379,15 @@ export function queueHandlers({
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the landlord plan's notice has no transport configured");
       return sendLandlordPlanNotice(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'home_paper.notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the home paper's notice has no transport configured");
+      return sendHomePaperNotice(db, { businessId: work.businessId }, work.payload, {
         ...gate,
         now: () => now,
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),

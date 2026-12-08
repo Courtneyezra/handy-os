@@ -3,7 +3,12 @@
  * The phone's bytes never go on the JSON command. A file already confirmed comes back as stored,
  * with nothing to PUT.
  */
-import type { HandymanPictureSlot, HomePaperKind, TeamPhotoUploadRequest } from '@handy-os/contracts';
+import type {
+  AddPaperRequest,
+  HandymanPictureSlot,
+  PreparePaperRequest,
+  TeamPhotoUploadRequest,
+} from '@handy-os/contracts';
 import type { ApiClient } from '../api/client';
 import { sha256Hex } from './photo';
 
@@ -52,20 +57,32 @@ export async function uploadItemPhoto(
   return granted.documentId;
 }
 
-/** File one of a home's certificates as Ben: the same three steps, then the date it runs out. */
+/**
+ * File one of a home's certificates: the same three steps, then the date it runs out and whatever the
+ * paper gives the rental database. Ben files for a landlord's home by `landlordId`; a landlord files
+ * for their own, on their own routes.
+ */
 export async function uploadHomePaper(
   client: ApiClient,
-  home: { landlordId: string; propertyId: string },
+  home: { landlordId?: string; propertyId: string },
   file: File,
-  paper: { kind: HomePaperKind; dueOn: string },
+  paper: Omit<AddPaperRequest, 'documentId'>,
 ) {
-  const granted = await client.post('deskPreparePaper', home, {
-    contentType: file.type.toLowerCase(),
+  const own = home.landlordId === undefined;
+  const params: Record<string, string> = own
+    ? { propertyId: home.propertyId }
+    : { landlordId: home.landlordId!, propertyId: home.propertyId };
+  const prepared = {
+    contentType: file.type.toLowerCase() as PreparePaperRequest['contentType'],
     byteLength: file.size,
     sha256: await sha256Hex(file),
-  });
+  };
+  const granted = own
+    ? await client.post('myPreparePaper', params, prepared)
+    : await client.post('deskPreparePaper', params, prepared);
   await client.put(granted.url, file, granted.headers);
-  return client.post('deskAddPaper', home, { ...paper, documentId: granted.documentId });
+  const added = { ...paper, documentId: granted.documentId };
+  return own ? client.post('myAddPaper', params, added) : client.post('deskAddPaper', params, added);
 }
 
 /**

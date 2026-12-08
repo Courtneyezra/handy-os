@@ -432,6 +432,10 @@ export const properties = pgTable(
     accessNotes: text('access_notes'),
     parkingNotes: text('parking_notes'),
     propertyType: text('property_type'),
+    /** What the landlord said, for the rental database; null until they have. */
+    bedrooms: integer('bedrooms'),
+    /** The landlord said the home has no gas supply, so there is no gas safety record to keep. */
+    noGas: boolean('no_gas').notNull().default(false),
     ownerPartyId: uuid('owner_party_id'),
     /** The agent or manager, when it is not the owner. */
     managingPartyId: uuid('managing_party_id'),
@@ -657,6 +661,12 @@ export const homePapers = pgTable(
     kind: text('kind', { enum: HOME_PAPER_KINDS }).notNull(),
     /** When it runs out. */
     dueOn: date('due_on').notNull(),
+    /** A gas safety record's issue date, which the rental database asks for; typed by the landlord. */
+    issuedOn: date('issued_on'),
+    /** An energy certificate's reference number, or a licence's number. */
+    reference: text('reference'),
+    /** For an energy certificate: whether the tenant was given it. */
+    givenToTenant: boolean('given_to_tenant'),
     documentId: uuid('document_id').notNull(),
     addedBy: text('added_by').notNull(),
     createdAt: createdAt(),

@@ -10,6 +10,7 @@ import {
   dismissWish,
   HomeIssueRefused,
   openIssueRepair,
+  setHomeFacts,
   wishToNextVisit,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -28,7 +29,7 @@ import {
   writeHomeFile,
 } from './landlords';
 import { absoluteObjectUrl } from './object-url';
-import { landlordOfParty, myLandlord, myRepair } from './views/landlord-page';
+import { landlordOfParty, myHomeRecord, myLandlord, myRepair } from './views/landlord-page';
 
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -68,7 +69,7 @@ export function mountLandlordPage<E extends Env & { Variables: { principal: Prin
     route.anyOf.some((capability) => can(principal, capability));
 
   const read = (
-    key: 'myLandlord' | 'myRepair',
+    key: 'myLandlord' | 'myRepair' | 'myHomeRecord',
     view: (scope: BusinessScope, ask: Omit<Ask, 'body'>) => Promise<unknown>,
   ) => {
     const route: ApiRoute = API_ROUTES[key];
@@ -84,6 +85,9 @@ export function mountLandlordPage<E extends Env & { Variables: { principal: Prin
     });
   };
   read('myLandlord', (scope, { principal, url }) => myLandlord(scope, principal.partyId, store, url, now()));
+  read('myHomeRecord', (scope, { principal, params }) =>
+    myHomeRecord(scope, principal.partyId, params.propertyId!, now()),
+  );
   read('myRepair', (scope, { principal, params, url }) =>
     myRepair(scope, principal.partyId, params.jobId!, store, url, now()),
   );
@@ -158,6 +162,49 @@ export function mountLandlordPage<E extends Env & { Variables: { principal: Prin
         by: partyActor(principal.partyId),
         now: now(),
       }),
+    );
+    return { ok: true };
+  });
+
+  post('myPreparePaper', async (ask) => {
+    const { landlordId } = await ownRecord(ask.principal);
+    const asked = await askPaper(
+      db,
+      ask.principal,
+      landlordId,
+      ask.params.propertyId!,
+      LANDLORD_PAGE_ROUTES.myPreparePaper.body.parse(ask.body),
+      store,
+      true,
+    );
+    return { ...asked, url: absoluteObjectUrl(ask.url, asked.url) };
+  });
+  post('myAddPaper', async (ask) => {
+    const { landlordId } = await ownRecord(ask.principal);
+    return filePaper(
+      db,
+      ask.principal,
+      landlordId,
+      ask.params.propertyId!,
+      LANDLORD_PAGE_ROUTES.myAddPaper.body.parse(ask.body),
+      store,
+      deps,
+      true,
+    );
+  });
+  post('myHomeSetFacts', async ({ principal, params, body }) => {
+    const { landlordId } = await ownRecord(principal);
+    await withBusiness(db, principal, (scope) =>
+      setHomeFacts(
+        scope,
+        {
+          ...LANDLORD_PAGE_ROUTES.myHomeSetFacts.body.parse(body),
+          landlordId,
+          propertyId: params.propertyId!,
+          by: partyActor(principal.partyId),
+        },
+        now(),
+      ),
     );
     return { ok: true };
   });

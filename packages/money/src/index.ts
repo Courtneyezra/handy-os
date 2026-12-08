@@ -52,3 +52,4 @@ export * from './stripe';
 export * from './balance-notice';
 
 export { addLateDateChangeFee, invoiceFeePence } from './invoices';
+export * from './home-record-pdf';
