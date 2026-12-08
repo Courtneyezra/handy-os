@@ -75,7 +75,8 @@ import { namesAsbestos, type ApprovedKnowledge, type ModelCallRecord } from '@ha
 import { knowledgeReference } from '../tools/lead/business-facts';
 import {
   findProductPrice,
-  isNamedProduct,
+  isPriceSourceNote,
+  priceQueryFor,
   PRICE_SEARCHES_PER_DRAFT,
   priceSourceNote,
   type FoundPrice,
@@ -264,7 +265,7 @@ export interface DraftLine {
   /** A line of the prior attempt whose work nothing said since changes. */
   unchanged?: boolean;
   materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
-  /** Parts no catalogue item matches: an allowance each, at the model's estimate of the trade cost. */
+  /** Parts no catalogue item matches: an allowance each, at the price a web search found or else the model's estimate of the trade cost. */
   allowances: DraftAllowance[];
   /** A part the line needs that has neither a catalogue item nor an estimate. Null when every part is priced. */
   unresolved: string | null;
@@ -277,7 +278,7 @@ export interface DraftLine {
 export interface DraftAllowance {
   name: string;
   quantity: number;
-  /** The estimated trade cost of one, before VAT and before the mark-up. 0 only when the customer supplies it. */
+  /** The cost of one before the mark-up: the model's estimate before VAT, or a found shop price with VAT included. 0 only when the customer supplies it. */
   unitCostPence: number;
   customerSupplies?: boolean;
 }
@@ -606,8 +607,10 @@ function userPrompt(
     parts.push(
       `Prior attempt (version ${prior.versionNo}):\n${standing.map((l) => JSON.stringify(l)).join('\n')}`,
     );
-    if (prior.openQuestions.length)
-      parts.push(`Its open questions:\n${prior.openQuestions.map((q) => `- ${q.question}`).join('\n')}`);
+    // A price source note is for the desk: the model is shown no money, so a redraft never reads it back.
+    const priorQuestions = prior.openQuestions.filter((q) => !isPriceSourceNote(q.question));
+    if (priorQuestions.length)
+      parts.push(`Its open questions:\n${priorQuestions.map((q) => `- ${q.question}`).join('\n')}`);
     if (prior.clarification) parts.push(`The handyman's clarification:\n${prior.clarification}`);
     // Said before the first answer: a reading can name one job's work in another's detail too, and
     // the rule that a TV mount is one line then draws a quoted cable job into the mount.
@@ -1067,7 +1070,8 @@ function assumeTradeDetails(draft: Pick<QuoteAgentDraft, 'lines' | 'openQuestion
 }
 
 /**
- * Draft the quote: read the tools, make the one call, settle the answer. Never throws for the
+ * Draft the quote: read the tools, make the one call, search the price of any branded part it allows
+ * for, settle the answer. Never throws for the
  * model's sake: a failed call comes back as `error` with the tool calls it made, for the caller to
  * fall back on (the worker leaves the job for the engine's draft or Ben).
  */
@@ -1252,11 +1256,11 @@ export async function runQuoteAgent(
     // replaces the estimate in the answer itself, so no later step can cost the part at another figure.
     const found = new Map<string, FoundPrice>();
     const priced = new Set<string>();
-    if (!input.foundWork && !asbestos)
+    if (!input.foundWork)
       for (const gap of res.output.no_catalogue_match) {
         const name = clamp(gap.material, 80);
         if (!name || gap.customer_supplies || priced.size >= PRICE_SEARCHES_PER_DRAFT) continue;
-        if (priced.has(name.toLowerCase()) || !isNamedProduct(name)) continue;
+        if (priced.has(name.toLowerCase()) || !priceQueryFor(name)) continue;
         priced.add(name.toLowerCase());
         const price = await findProductPrice(client, name, MAX_ALLOWANCE_UNIT_PENCE);
         if (price) found.set(name, price);

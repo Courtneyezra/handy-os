@@ -12,7 +12,7 @@ import { cleanProductQuery, productQueryWords } from '../models/search-query';
 import { SEARCH_MODEL, type ModelClient } from '../models/clients';
 import { namedProductsIn } from '../turn/product-pages';
 
-/** Part names one draft searches the price of: the same cap as the turn's web searches. */
+/** Part names one draft searches the price of. Its own budget: the turn's two searches (`WEB_SEARCHES_PER_TURN`) are for fitting facts. */
 export const PRICE_SEARCHES_PER_DRAFT = 2;
 
 export interface FoundPrice {
@@ -54,8 +54,26 @@ export function readPriceAnswer(
   return shop ? { pence, shop, url } : null;
 }
 
-/** Whether a part name is a product we can look up by name (a brand and what it makes), never a generic material. */
-export const isNamedProduct = (name: string): boolean => namedProductsIn(name).length > 0;
+/**
+ * The query that prices a named part, or null when it may not be searched. Every word of the product
+ * the name reads as (its brand and model) must survive the privacy vocabulary into the query:
+ * otherwise a search for "Eufy video doorbell" would price any video doorbell, so the estimate stands.
+ */
+export function priceQueryFor(name: string): string | null {
+  const named = namedProductsIn(name)[0];
+  if (!named) return null;
+  const words = productQueryWords(name);
+  const kept = new Set(words.toLowerCase().split(' '));
+  if (
+    !named
+      .toLowerCase()
+      .split(' ')
+      .every((w) => kept.has(w))
+  )
+    return null;
+  const query = `${words} price uk in stock lowest`;
+  return words.split(' ').filter(Boolean).length >= 2 && cleanProductQuery(query) ? query : null;
+}
 
 /** The search for one named part's price; null when it may not be searched, failed or found none. */
 export async function findProductPrice(
@@ -63,18 +81,25 @@ export async function findProductPrice(
   name: string,
   ceilingPence: number,
 ): Promise<FoundPrice | null> {
-  if (!client.search || !isNamedProduct(name)) return null;
-  const words = productQueryWords(name);
-  const query = `${words} price uk in stock lowest`;
-  if (words.split(' ').filter(Boolean).length < 2 || !cleanProductQuery(query)) return null;
-  const found = await client
-    .search({ role: 'lead', model: SEARCH_MODEL, query, maxSearches: 1, purpose: 'price' })
-    .catch(() => null);
+  const query = client.search ? priceQueryFor(name) : null;
+  if (!query) return null;
+  const found = await client.search!({
+    role: 'lead',
+    model: SEARCH_MODEL,
+    query,
+    maxSearches: 1,
+    purpose: 'price',
+  }).catch(() => null);
   return found && !found.error ? readPriceAnswer(found.answer, found.sources, ceilingPence) : null;
 }
+
+const PRICE_SOURCE_MARK = 'the lowest in-stock UK price a web search found today';
 
 const poundsOf = (pence: number): string => `£${(pence / 100).toFixed(2)}`;
 
 /** What Ben's card says of a price found online: the source, which the customer never sees. */
 export const priceSourceNote = (name: string, price: FoundPrice): string =>
-  `${name} is costed at ${poundsOf(price.pence)}, VAT included, the lowest in-stock UK price a web search found today: ${price.shop}, ${price.url}. Confirm the real part and its price.`;
+  `${name} is costed at ${poundsOf(price.pence)}, VAT included, ${PRICE_SOURCE_MARK}: ${price.shop}, ${price.url}. Confirm the real part and its price.`;
+
+/** A stored open question that is a price source note: kept off the quote model's prompt, which is shown no money. */
+export const isPriceSourceNote = (question: string): boolean => question.includes(PRICE_SOURCE_MARK);

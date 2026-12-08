@@ -99,7 +99,7 @@ function wordsOf(draft: RunDraft): ManualQuoteDraft['words'] {
   return words.success && !findMoneyInText(words.data).length ? words.data : null;
 }
 
-/** The whole quote drafted from the customer's messages, photos and calls. One paid model request, or two. */
+/** The whole quote drafted from the customer's messages, photos and calls. One paid model request, or two, and up to two price searches. */
 export async function draftQuoteForOperator(
   db: Database,
   context: BusinessContext,

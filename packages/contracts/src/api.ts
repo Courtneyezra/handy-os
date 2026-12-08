@@ -4240,7 +4240,7 @@ export const API_ROUTES = {
       totalPence: z.number().int().nonnegative(),
     }),
   },
-  /** One paid model request: Handy drafts the whole quote from the customer's conversation. */
+  /** One paid model request, and up to two price searches: Handy drafts the whole quote from the customer's conversation. */
   deskManualQuoteDraft: {
     path: '/v1/desk/jobs/:jobId/manual-quote/draft',
     method: 'POST',

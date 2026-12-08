@@ -6,9 +6,10 @@
 import { describe, expect, it } from 'vitest';
 import { FakeModelClient } from '../models/clients';
 import { searchBody } from '../models/gateway';
+import { AnthropicModelClient } from '../models/layer';
 import { SEARCH_PRICE_SYSTEM, SEARCH_SYSTEM, type SearchCall, type SearchResult } from '../models/shape';
-import { readPriceAnswer } from './product-price';
-import { runQuoteAgent, type QuoteAgentOutput, type QuoteAgentTools } from './quote-agent';
+import { priceQueryFor, readPriceAnswer } from './product-price';
+import { runQuoteAgent, type PriorAttempt, type QuoteAgentOutput, type QuoteAgentTools } from './quote-agent';
 
 const SHOP_PAGE = 'https://www.brightwire-lighting.example/govee-permanent-outdoor-lights-30m';
 const SHOP_ANSWER = `PRICE: £259.00 | SHOP: Brightwire Lighting | URL: ${SHOP_PAGE}`;
@@ -146,7 +147,47 @@ describe('a named product is costed at the price a search found', () => {
     expect(draft.lines[0]!.allowances[0]!.unitCostPence).toBe(12000);
   });
 
-  it('searches only a branded part, never a customer-supplied one, and at most twice a draft', async () => {
+  it('never searches a branded part the customer supplies', async () => {
+    const supplied = answerFor({ material: LIGHTS, cost: 0 });
+    supplied.no_catalogue_match[0]!.customer_supplies = true;
+    const { client, searches } = clientAnswering(supplied, () => ({
+      answer: SHOP_ANSWER,
+      sources: [{ title: 's', url: SHOP_PAGE }],
+    }));
+    const draft = await draftOf(client as unknown as FakeModelClient);
+    expect(searches).toHaveLength(0);
+    expect(draft.lines[0]!.allowances).toEqual([
+      { name: LIGHTS, quantity: 1, unitCostPence: 0, customerSupplies: true },
+    ]);
+  });
+
+  it('keeps the estimate when a word of the product would not reach the search', async () => {
+    const { client, searches } = clientAnswering(
+      answerFor(
+        { material: 'Eufy video doorbell', cost: 8000 },
+        { material: 'Govee Pro lights', cost: 7000 },
+      ),
+      () => ({ answer: SHOP_ANSWER, sources: [{ title: 's', url: SHOP_PAGE }] }),
+    );
+    const draft = await draftOf(client as unknown as FakeModelClient);
+    expect(searches).toHaveLength(0);
+    expect(draft.lines[0]!.allowances.map((a) => a.unitCostPence)).toEqual([8000, 7000]);
+  });
+
+  it('counts only parts that can be searched against the cap of two', async () => {
+    const { client, searches } = clientAnswering(
+      answerFor(
+        { material: 'Eufy video doorbell', cost: 8000 },
+        { material: 'Govee permanent outdoor lights 15m', cost: 9000 },
+        { material: 'Ring video doorbell', cost: 6000 },
+      ),
+      () => ({ answer: 'PRICE: none', sources: [] }),
+    );
+    await draftOf(client as unknown as FakeModelClient);
+    expect(searches).toHaveLength(2);
+  });
+
+  it('searches only a branded part, and at most twice a draft', async () => {
     const { client, searches } = clientAnswering(
       {
         ...answerFor(
@@ -176,6 +217,50 @@ describe('a named product is costed at the price a search found', () => {
   });
 });
 
+describe('a redraft', () => {
+  it('is never shown the price, the shop or the link of the draft before it', async () => {
+    const first = clientAnswering(answerFor({ material: LIGHTS, cost: 12000 }), () => ({
+      answer: SHOP_ANSWER,
+      sources: [{ title: 's', url: SHOP_PAGE }],
+    }));
+    const stored = (await draftOf(first.client as unknown as FakeModelClient)).openQuestions;
+    expect(stored.some((q) => q.question.includes('Brightwire'))).toBe(true);
+    const prior: PriorAttempt = {
+      versionNo: 1,
+      lines: [
+        {
+          lineKey: 'line-1',
+          description: 'Fit permanent outdoor lights under the soffit',
+          hours: 3,
+          materials: [],
+        },
+      ],
+      openQuestions: stored,
+      clarification: null,
+    };
+    const again = clientAnswering(answerFor({ material: LIGHTS, cost: 12000 }), () => ({
+      answer: 'PRICE: none',
+      sources: [],
+    }));
+    await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      { ...tools, prior_attempt: async () => prior },
+      again.client as unknown as FakeModelClient,
+    );
+    const shown = (again.client as unknown as FakeModelClient).calls.map((c) => c.user).join('\n');
+    expect(shown).not.toMatch(/brightwire|£\d|https?:/i);
+  });
+});
+
+describe('what may be searched', () => {
+  it.each([
+    ['Govee permanent outdoor lights 30m', 'Govee permanent outdoor lights 30m price uk in stock lowest'],
+    ['Eufy video doorbell', null],
+    ['tap washer', null],
+    ['Govee lights for NG9 1AA', null],
+  ])('%s', (name, query) => expect(priceQueryFor(name)).toBe(query));
+});
+
 describe('reading a price answer', () => {
   const sources = [{ url: SHOP_PAGE }];
   it('reads pounds with thousands and pence into whole pence', () => {
@@ -199,6 +284,35 @@ describe('reading a price answer', () => {
         200_000,
       ),
     ).toBeNull();
+  });
+});
+
+describe('the direct route’s price search', () => {
+  it('sends the price instructions, and the fitting ones otherwise', async () => {
+    const sent: Array<{ system: string }> = [];
+    const client = new AnthropicModelClient();
+    Object.assign(client, {
+      client: {
+        messages: {
+          create: async (body: { system: string }) => {
+            sent.push(body);
+            return {
+              content: [{ type: 'text', text: 'PRICE: none' }],
+              usage: { input_tokens: 1, output_tokens: 1 },
+            };
+          },
+        },
+      },
+    });
+    const base: SearchCall = {
+      role: 'lead',
+      model: 'claude-haiku-5-5',
+      query: 'govee lights',
+      maxSearches: 1,
+    };
+    await client.search({ ...base, purpose: 'price' });
+    await client.search(base);
+    expect(sent.map((b) => b.system)).toEqual([SEARCH_PRICE_SYSTEM, SEARCH_SYSTEM]);
   });
 });
 
