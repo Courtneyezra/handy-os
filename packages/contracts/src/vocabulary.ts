@@ -1000,6 +1000,16 @@ export type PicksCustomerNoticeKind = (typeof PICKS_CUSTOMER_NOTICE_KINDS)[numbe
  *   office_ringing   the office leg of a call has started ringing: who it is, in place of a whisper
  *   handyman_missed  a customer rang the handyman on their job and he did not take it, or was on another call
  *   office_busy      a caller rang while the office was on another call, and was told we will ring back
+ *   office_heads_up  a call the system will place for the office: asks for Ready before the phone rings
+ *   office_missed    the office did not take a call: no Ready in time, or the ring went unanswered
+ *   customer_no_answer  the customer did not answer a call the office was connected for
  */
-export const CALL_ALERT_KINDS = ['office_ringing', 'handyman_missed', 'office_busy'] as const;
+export const CALL_ALERT_KINDS = [
+  'office_ringing',
+  'handyman_missed',
+  'office_busy',
+  'office_heads_up',
+  'office_missed',
+  'customer_no_answer',
+] as const;
 export type CallAlertKind = (typeof CALL_ALERT_KINDS)[number];

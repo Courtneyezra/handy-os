@@ -4,7 +4,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { onAssigneeAnswered, onAssigneeStatus, placeBenCall, receiveMessage } from '@handy-os/comms';
+import {
+  onAssigneeAnswered,
+  onAssigneeStatus,
+  placeBenCall,
+  receiveMessage,
+  ringWaitingCall,
+} from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider, setTestSetting } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -81,7 +87,7 @@ async function ringBen(runId: string) {
   const placed = await placeBenCall(
     t.db,
     business,
-    { conversationId: business.conversationId, runId },
+    { conversationId: business.conversationId, runId, immediate: true },
     deps(),
   );
   if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
@@ -177,6 +183,15 @@ describe('before Ben is rung again', () => {
         deps(),
       );
       await benMissed(t.db, business, ben.bridgeId, deps(), now);
+      // The retry is a call we place: it waits for Ready, so nothing rings until the claim runs.
+      expect(voice.placed).toHaveLength(1);
+      const [waiting] = await t.admin<{ id: string }>(
+        'select id from bridge_calls where business_id = $1 and run_id like $2',
+        [business.businessId, '%:retry'],
+      );
+      expect(await ringWaitingCall(t.db, business, { bridgeId: waiting!.id, via: 'ready' }, deps())).toBe(
+        'rang',
+      );
       expect(voice.placed).toHaveLength(2);
       const [retry] = await t.admin<{ id: string; parent_call_sid: string }>(
         'select id, parent_call_sid from bridge_calls where business_id = $1 and run_id like $2',
@@ -209,7 +224,17 @@ describe('before Ben is rung again', () => {
     if (what) await interruptions[what]();
     const due = () => new Date(slot!.startsAt);
     await ringCallback(t.db, business, booked.exceptionId, deps(), due);
-    expect(voice.placed).toHaveLength(what ? 0 : 1);
+    // A due callback is a call we place: it waits for Ready, and rings only then.
+    expect(voice.placed).toHaveLength(0);
+    const [waiting] = await t.admin<{ id: string }>(
+      'select id from bridge_calls where business_id = $1 and run_id = $2',
+      [business.businessId, `ben:callback:${booked.exceptionId}`],
+    );
+    expect(!!waiting).toBe(!what);
+    if (waiting) {
+      await ringWaitingCall(t.db, business, { bridgeId: waiting.id, via: 'ready' }, deps());
+      expect(voice.placed).toHaveLength(1);
+    }
     const reminders = (await withBusiness(t.db, business, listOpenExceptions)).filter(
       (row) => row.key === `call.remind:${booked.exceptionId}`,
     );

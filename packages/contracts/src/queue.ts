@@ -181,6 +181,30 @@ export const QUEUE_REGISTRY = {
    * words are built when it is sent.
    */
   'call.alert': { payload: z.strictObject({ bridgeId: id, kind: z.enum(CALL_ALERT_KINDS) }) },
+  /**
+   * A call the system places waits for the office's Ready (the Pushover heads-up acknowledged, or the
+   * desk's Ring me now). This reads the heads-up's receipts every few seconds and, once nobody has
+   * tapped Ready for the heads-up's length, makes the call a miss. `round` numbers the reads;
+   * receipts are Pushover's opaque ids for the heads-up.
+   */
+  'call.ready_check': {
+    payload: z.strictObject({
+      bridgeId: id,
+      receipts: z.array(z.string().regex(/^[A-Za-z0-9]{1,64}$/)).max(10),
+      round: z.number().int().min(0).max(2000),
+    }),
+  },
+  /**
+   * The one claim to ring the office for a waiting call: whichever of Ready, Ring me now, an unsent
+   * heads-up or the end of the wait enqueues it first (its dedupe key is the bridge) decides whether
+   * the phone rings or the call is a miss.
+   */
+  'call.ring': {
+    payload: z.strictObject({
+      bridgeId: id,
+      via: z.enum(['ready', 'button', 'direct', 'expired']),
+    }),
+  },
   'call.recording.store': { payload: z.strictObject({ documentId: id }) },
   /** A call turn's transcript is stored: write its short summary. Dead after three tries, and the call reads without one. */
   'call.summarise': { payload: z.strictObject({ turnId: id }), maxAttempts: 3 },

@@ -128,6 +128,20 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     write: call('minTalkSeconds'),
   },
   {
+    key: 'call.office_ring_seconds',
+    kind: 'integer',
+    about:
+      'seconds the office rings for a live caller or a call we place after Ready, 15 to 60 (40); a handset with a voicemail rings no longer than 25',
+    write: call('officeRingSeconds'),
+  },
+  {
+    key: 'call.heads_up_seconds',
+    kind: 'integer',
+    about:
+      'seconds the office has to tap Ready on a call we place before it counts as a miss, 30 to 150 (120)',
+    write: call('headsUpSeconds'),
+  },
+  {
     key: 'call.alert_pushover_keys',
     kind: 'json',
     about:

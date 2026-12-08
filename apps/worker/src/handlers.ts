@@ -17,6 +17,8 @@ import {
   sendPicksCustomerNotice,
   relayMaskedTurn,
   sendCallAlert,
+  checkReady,
+  ringWaitingCall,
   sendWaitingNotice,
   tellCustomerOfNewHandyman,
   type BridgeDeps,
@@ -266,6 +268,13 @@ export function queueHandlers({
       checkMissedCall(db, { businessId: work.businessId }, work.payload.bridgeId, { now: () => now }),
     'call.alert': (work, now) =>
       sendCallAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'call.ready_check': (work, now) =>
+      checkReady(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'call.ring': async (work, now) => {
+      // Without a voice provider nothing can ring: the call is the miss it would have been.
+      if (!bridge?.voice) throw new Error('no voice provider to ring the office');
+      await ringWaitingCall(db, { businessId: work.businessId }, work.payload, { ...bridge, now: () => now });
+    },
     'home_visit.report': (work, now) => {
       const transport = providers ?? comms?.providers;
       if (!transport) throw new Error("the visit report's transport is not configured");

@@ -117,6 +117,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'call.ringback_minutes': value('comms'),
   'call.min_talk_seconds': value('comms'),
   'call.alert_pushover_keys': value('comms'),
+  'call.office_ring_seconds': value('comms'),
+  'call.heads_up_seconds': value('comms'),
   'calls.offer_policy': value('desk'),
   'calls.offer_threshold_pence': value('desk'),
   'calls.quote_call_line': flag('desk'),

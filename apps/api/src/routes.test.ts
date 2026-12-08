@@ -56,6 +56,8 @@ import {
   beginInboundCall,
   onAssigneeStatus,
   openJobMaskedSession,
+  placeBenCall,
+  ringWaitingCall,
   setMaskedNumber,
 } from '@handy-os/comms';
 import {
@@ -1687,6 +1689,79 @@ describe('POST /v1/jobs/:jobId/calls', () => {
     expect(voice.placed.at(-1)?.to).toBe('+441632960811');
     const result = API_ROUTES.deskLeadCall.response.parse(await response.json());
     await release(result.bridgeId);
+  });
+
+  it('lets only the desk say Ready for a call waiting on it, which claims the one ring for the queue', async () => {
+    const [conversation] = await t.admin<{ id: string }>(
+      'select id from conversations where business_id=$1 limit 1',
+      [seeded.first.businessId],
+    );
+    await setTestSetting(t.db, seeded.first, 'call.ben_e164', '+441632960811', NOW);
+    await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900995', '+447700900996'], NOW);
+    const placed = await placeBenCall(
+      t.db,
+      seeded.first,
+      { conversationId: conversation!.id, runId: randomUUID() },
+      { voice, publicBaseUrl: ORIGIN, now: () => NOW },
+    );
+    if (!placed.ok) throw new Error(placed.reason);
+    const rang = voice.placed.length;
+    const ready = (person: Person, bridgeId = placed.bridgeId) =>
+      createApp({ auth }).request(`${ORIGIN}/v1/desk/calls/${bridgeId}/ready`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${person}`, [BUSINESS_HEADER]: seeded.first.businessId },
+      });
+    expect((await ready('customer')).status).toBe(403);
+    expect((await ready('operator', 'not-an-id')).status).toBe(404);
+    expect(await (await ready('operator')).json()).toEqual({ outcome: 'rang' });
+    // Ready twice is one ring; the route only claims it, and the worker's `call.ring` places the call.
+    expect(await (await ready('operator')).json()).toEqual({ outcome: 'not_waiting' });
+    expect(voice.placed).toHaveLength(rang);
+    const claims = await t.admin<{ payload: { via: string } }>(
+      `select payload from queue.jobs where type = 'call.ring' and payload->>'bridgeId' = $1`,
+      [placed.bridgeId],
+    );
+    expect(claims.map((job) => job.payload.via)).toEqual(['button']);
+    await release(placed.bridgeId);
+  });
+
+  it('offers Ring me now on a call-thread card only while its call waits for Ready', async () => {
+    await isolatedRouteFixtures(async () => {
+      const [conversation] = await t.admin<{ id: string }>(
+        'select id from conversations where business_id = $1 limit 1',
+        [seeded.first.businessId],
+      );
+      await setTestSetting(t.db, seeded.first, 'call.ben_e164', '+441632960811', NOW);
+      await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900995', '+447700900996'], NOW);
+      const placed = await placeBenCall(
+        t.db,
+        seeded.first,
+        { conversationId: conversation!.id, runId: randomUUID() },
+        { voice, publicBaseUrl: ORIGIN, now: () => NOW },
+      );
+      if (!placed.ok) throw new Error(placed.reason);
+      const key = `call_thread:${placed.bridgeId}`;
+      const card = async () =>
+        (await read('deskExceptions', { as: 'operator' })).items.find((i) => i.id === key);
+      // No chat before the call, and still a card: it is where the button is.
+      expect(await card()).toMatchObject({
+        reason: 'call_thread',
+        callWaiting: { bridgeId: placed.bridgeId },
+      });
+
+      const deps = { voice, publicBaseUrl: ORIGIN, now: () => NOW };
+      expect(
+        await ringWaitingCall(t.db, seeded.first, { bridgeId: placed.bridgeId, via: 'ready' }, deps),
+      ).toBe('rang');
+      expect(await card()).not.toHaveProperty('callWaiting');
+      await onAssigneeStatus(
+        t.db,
+        seeded.first,
+        placed.bridgeId,
+        { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+        deps,
+      );
+    });
   });
 
   it('is still 401 when nobody asks, including with GET', async () => {

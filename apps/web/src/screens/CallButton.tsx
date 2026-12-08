@@ -28,6 +28,25 @@ export function useRing(
   };
 }
 
+/**
+ * Ready for a call we placed: the office's phone rings now. The same as tapping Acknowledge on the
+ * heads-up push, for when the push did not arrive or the phone is in hand at the desk.
+ */
+export function RingMeNow({ bridgeId }: { bridgeId: string }) {
+  const ready = usePost('deskReadyCall', { bridgeId }, ['deskExceptions']);
+  return (
+    <div className="hs-stack">
+      <p className="hs-tiny hs-mut">This call rings your phone only once you are ready.</p>
+      <Button onClick={() => ready.mutate({})} busy={ready.isPending}>
+        Ring me now
+      </Button>
+      {ready.isError && <p role="alert">That did not go through. Try again.</p>}
+      {ready.data?.outcome === 'rang' && <p role="status">Ringing you now.</p>}
+      {ready.data?.outcome === 'not_waiting' && <p role="status">This call is not waiting any more.</p>}
+    </div>
+  );
+}
+
 export function CallButton({
   jobId,
   label = 'Call',

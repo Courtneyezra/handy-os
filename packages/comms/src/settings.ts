@@ -22,6 +22,10 @@ import {
   parseInboundHours,
   parseOfficeSip,
   parsePushoverKeys,
+  MAX_HEADS_UP_SECONDS,
+  MAX_OFFICE_RING_SECONDS,
+  MIN_HEADS_UP_SECONDS,
+  MIN_OFFICE_RING_SECONDS,
 } from './call-settings';
 import { lockMasking } from './masked-sessions';
 import { isSwitchable, senderEntry, senderSwitchKey, type SenderKey } from './sender-registry';
@@ -137,6 +141,8 @@ const WRITABLE_CALL_SETTINGS = {
   ringbackMinutes: CALL_SETTING_KEYS.ringbackMinutes,
   minTalkSeconds: CALL_SETTING_KEYS.minTalkSeconds,
   alertPushoverKeys: CALL_SETTING_KEYS.alertPushoverKeys,
+  officeRingSeconds: CALL_SETTING_KEYS.officeRingSeconds,
+  headsUpSeconds: CALL_SETTING_KEYS.headsUpSeconds,
   poolNumbers: CALL_SETTING_KEYS.poolNumbers,
   recordingNotice: CALL_SETTING_KEYS.recordingNotice,
   callTaskOnNewLead: CALL_SETTING_KEYS.callTaskOnNewLead,
@@ -239,6 +245,12 @@ export async function setCallSetting(
       break;
     case 'minTalkSeconds':
       checked = wholeNumber(key, value, 0, 600);
+      break;
+    case 'officeRingSeconds':
+      checked = wholeNumber(key, value, MIN_OFFICE_RING_SECONDS, MAX_OFFICE_RING_SECONDS);
+      break;
+    case 'headsUpSeconds':
+      checked = wholeNumber(key, value, MIN_HEADS_UP_SECONDS, MAX_HEADS_UP_SECONDS);
       break;
     case 'alertPushoverKeys':
       checked = parsePushoverKeys(value);

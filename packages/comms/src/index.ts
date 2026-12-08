@@ -27,6 +27,7 @@ export {
   checkMissedCall,
   benMissedMessage,
   placeBenCall,
+  ringWaitingCall,
   beginOfficeDial,
   NOT_A_NUMBER_LINE,
   NOT_OFFICE_LINE,
@@ -60,6 +61,7 @@ export {
   loadCallSettings,
   type CallSettings,
 } from './call-settings';
+export { checkReady, readyCall, type ReadyCheckResult } from './call-ready';
 export {
   callAlertWords,
   queueCallAlert,

@@ -83,7 +83,13 @@ export function callFirst(
         const result = await placeBenCall(
           db,
           context,
-          { conversationId: stored.conversationId, runId: key, jobId: stored.jobId },
+          {
+            conversationId: stored.conversationId,
+            runId: key,
+            jobId: stored.jobId,
+            // An emergency rings at once: the office is not asked for Ready first.
+            immediate: !!file.callOffer?.emergency,
+          },
           { ...bridge, now, assertCurrent },
         );
         return result.ok ? { ok: true, bridgeId: result.bridgeId } : { ok: false, detail: result.reason };

@@ -8,6 +8,11 @@
  *                    on another call; the call does not go on to the office, so this is how the
  *                    office knows
  *   office_busy      a caller rang while the office was on another call and was told we will ring back
+ *   office_heads_up  a call the system will place for the office: it rings only after Ready (the
+ *                    emergency-priority push acknowledged, or the desk's Ring me now), and a heads-up
+ *                    nobody taps in `call.heads_up_seconds` is a miss (the captain, HAO-711)
+ *   office_missed    the office did not take a call: no Ready in time, or the ring went unanswered
+ *   customer_no_answer  the customer did not answer a call we placed for the office
  *
  * The alert says who is calling (their name, or "New caller"), the job in one line, where the job
  * has got to, the chat so far (their last message for the kinds where no call is starting at the
@@ -56,6 +61,11 @@ const { bridgeCalls, conversations, events, exceptions, jobs, objectives, partie
 
 const ALERT = systemActor('call_alert');
 
+/** Pushover repeats an unacknowledged heads-up this often; 30 s is the least it allows. */
+const HEADS_UP_REPEAT_SECONDS = 30;
+/** How often a waiting call's heads-up is read for its acknowledgement. */
+export const READY_POLL_SECONDS = 5;
+
 /** The longest quote of the customer's last message an alert carries. */
 const LAST_MESSAGE_MAX = 240;
 
@@ -100,7 +110,10 @@ export interface CallAlertDeps {
 
 export type CallAlertResult =
   | { outcome: 'sent'; recipients: number; delivered: number }
-  | { outcome: 'skipped'; reason: 'no_provider' | 'no_recipients' | 'no_bridge' | 'already_sent' };
+  | {
+      outcome: 'skipped';
+      reason: 'no_provider' | 'no_recipients' | 'no_bridge' | 'already_sent' | 'unreachable';
+    };
 
 const alertKey = (bridgeId: string, kind: CallAlertKind) => `call.alert:${bridgeId}:${kind}`;
 
@@ -116,14 +129,39 @@ export async function queueCallAlert(
     { type: 'call.alert', payload: { bridgeId, kind }, dedupeKey: alertKey(bridgeId, kind) },
     now,
   );
-  if (kind === 'office_ringing') await raiseCallThreadCard(scope, bridgeId, now);
+  // A heads-up's card carries the Ring me now button, so it goes up even when there is no chat.
+  if (kind === 'office_ringing' || kind === 'office_heads_up')
+    await raiseCallThreadCard(scope, bridgeId, now, kind === 'office_heads_up');
+}
+
+/**
+ * Claim the one ring of a call that waits for Ready. The first to enqueue it decides: the phone
+ * rings, or the call is a miss (`expired`). A later claim finds the key taken and returns false.
+ */
+export async function claimRing(
+  scope: BusinessScope,
+  bridgeId: string,
+  via: 'ready' | 'button' | 'direct' | 'expired',
+  now: Date,
+): Promise<boolean> {
+  const { enqueued } = await enqueueJob(
+    scope,
+    { type: 'call.ring', payload: { bridgeId, via }, dedupeKey: `call.ring:${bridgeId}` },
+    now,
+  );
+  return enqueued;
 }
 
 /**
  * Ben's card for a call that is starting: the chat so far, on his desk beside the push. A call with
  * no chat before it has nothing to show, so no card. One call is one card (its key names the bridge).
  */
-async function raiseCallThreadCard(scope: BusinessScope, bridgeId: string, now: Date): Promise<void> {
+async function raiseCallThreadCard(
+  scope: BusinessScope,
+  bridgeId: string,
+  now: Date,
+  always: boolean,
+): Promise<void> {
   const [bridge] = await scope.tx
     .select({
       conversationId: bridgeCalls.conversationId,
@@ -133,7 +171,7 @@ async function raiseCallThreadCard(scope: BusinessScope, bridgeId: string, now: 
     .from(bridgeCalls)
     .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, bridgeId)));
   if (!bridge?.conversationId) return;
-  if (!(await chatSoFar(scope, bridge.conversationId, bridge.occurredAt, 1)).length) return;
+  if (!always && !(await chatSoFar(scope, bridge.conversationId, bridge.occurredAt, 1)).length) return;
   await raiseException(scope, {
     kind: 'held',
     reason: 'call_thread',
@@ -235,7 +273,7 @@ export async function callAlertWords(
     : [];
   // A call starting is the moment Ben most needs the chat before it; the others keep the last line.
   const thread =
-    kind === 'office_ringing' && bridge.conversationId
+    (kind === 'office_ringing' || kind === 'office_heads_up') && bridge.conversationId
       ? await chatSoFar(scope, bridge.conversationId, bridge.occurredAt)
       : [];
   const [card] =
@@ -256,17 +294,29 @@ export async function callAlertWords(
   const origin = await originOf(scope);
   const path = jobId ? `/jobs/${jobId}` : card ? `/desk/item/${card.id}` : '/desk';
 
+  const settings = await loadCallSettings(scope);
   const title =
     kind === 'office_ringing'
       ? bridge.direction === 'inbound'
         ? `Call: ${caller}`
         : `Calling: ${caller}`
-      : kind === 'handyman_missed'
-        ? `${greetingFirstName(handyman?.name) ?? 'The handyman'} missed a call: ${caller}`
-        : `Line busy: ${caller} rang`;
+      : kind === 'office_heads_up'
+        ? `Ready to call ${caller}?`
+        : kind === 'office_missed'
+          ? `Missed: ${caller}`
+          : kind === 'customer_no_answer'
+            ? `No answer: ${caller}`
+            : kind === 'handyman_missed'
+              ? `${greetingFirstName(handyman?.name) ?? 'The handyman'} missed a call: ${caller}`
+              : `Line busy: ${caller} rang`;
   const jobTitle = job?.title.trim();
   const area = job ? areaOf(job.address, job.postcode) : null;
   const lines = [
+    ...(kind === 'office_heads_up'
+      ? [
+          `Tap Acknowledge when you are ready. Your phone rings then. No tap in ${settings.headsUpSeconds} seconds and the call is missed.`,
+        ]
+      : []),
     job
       ? oneLine(
           [jobTitle && !/^new enquiry$/i.test(jobTitle) ? jobTitle : null, area].filter(Boolean).join(', ') ||
@@ -281,13 +331,19 @@ export async function callAlertWords(
         ? [`Last message: "${oneLine(last.body, LAST_MESSAGE_MAX)}"`]
         : []),
     ...(kind === 'office_busy' ? ['They were told we will ring back.'] : []),
+    ...(kind === 'office_missed' ? ['Nobody took the call. The customer has been told.'] : []),
+    ...(kind === 'customer_no_answer' ? ['Their phone rang out. They have been told.'] : []),
     ...(kind === 'handyman_missed' ? ['The call did not come to the office.'] : []),
   ];
   return {
     title: oneLine(title, 120),
     body: lines.join('\n'),
     ...(origin ? { url: `${origin}${path}`, urlTitle: 'Open on the desk' } : {}),
-    urgent: kind !== 'office_ringing',
+    // A live caller is ringing now, so it sounds through quiet hours too.
+    urgent: kind !== 'customer_no_answer',
+    ...(kind === 'office_heads_up'
+      ? { emergency: { retrySeconds: HEADS_UP_REPEAT_SECONDS, expireSeconds: settings.headsUpSeconds } }
+      : {}),
   };
 }
 
@@ -302,7 +358,15 @@ export async function sendCallAlert(
   alert: { bridgeId: string; kind: CallAlertKind },
   deps: CallAlertDeps,
 ): Promise<CallAlertResult> {
-  if (!deps.push) return { outcome: 'skipped', reason: 'no_provider' };
+  const headsUp = alert.kind === 'office_heads_up';
+  // A heads-up nobody can be sent rings the office at once: Ready is only asked for where it can be given.
+  const ringAtOnce = async (reason: 'no_provider' | 'no_recipients' | 'unreachable') => {
+    await withBusiness(db, context, async (scope) => {
+      await claimRing(scope, alert.bridgeId, 'direct', (deps.now ?? (() => new Date()))());
+    });
+    return { outcome: 'skipped' as const, reason };
+  };
+  if (!deps.push) return headsUp ? ringAtOnce('no_provider') : { outcome: 'skipped', reason: 'no_provider' };
   const push = deps.push;
   const key = `call.alert_sent:${alert.bridgeId}:${alert.kind}`;
   const prepared = await withBusiness(db, context, async (scope) => {
@@ -326,11 +390,18 @@ export async function sendCallAlert(
       ? { ok: true as const, recipients, words }
       : { ok: false as const, reason: 'no_bridge' as const };
   });
-  if (!prepared.ok) return { outcome: 'skipped', reason: prepared.reason };
+  if (!prepared.ok) {
+    if (headsUp && prepared.reason === 'no_recipients') return ringAtOnce('no_recipients');
+    return { outcome: 'skipped', reason: prepared.reason };
+  }
   const results = await Promise.allSettled(
     prepared.recipients.map((userKey) => push.sendPush({ ...prepared.words, userKey })),
   );
   const delivered = results.filter((result) => result.status === 'fulfilled').length;
+  const receipts = results.flatMap((result) =>
+    result.status === 'fulfilled' && result.value.receipt ? [result.value.receipt] : [],
+  );
+  if (headsUp && !receipts.length) return ringAtOnce('unreachable');
   if (!delivered) {
     const failed = results.find((result) => result.status === 'rejected');
     throw new Error('the call alert reached nobody', { cause: failed?.reason });
@@ -352,6 +423,18 @@ export async function sendCallAlert(
       ...(bridge?.jobId ? { jobId: bridge.jobId } : {}),
       ...(bridge?.customerPartyId ? { partyId: bridge.customerPartyId } : {}),
     });
+    // The wait for Ready starts here: the receipts are read until one is acknowledged or time is up.
+    if (headsUp)
+      await enqueueJob(
+        scope,
+        {
+          type: 'call.ready_check',
+          payload: { bridgeId: alert.bridgeId, receipts, round: 0 },
+          dedupeKey: `call.ready_check:${alert.bridgeId}:0`,
+          runAt: new Date(now.getTime() + READY_POLL_SECONDS * 1000),
+        },
+        now,
+      );
   });
   return { outcome: 'sent', recipients: prepared.recipients.length, delivered };
 }

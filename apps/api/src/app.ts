@@ -19,6 +19,7 @@ import {
   readBenCalls,
   confirmBenCallFacts,
   placeAssignedCall,
+  readyCall,
   placeBenCall,
   readHandymanThread,
   routeHeldTurn,
@@ -1641,7 +1642,8 @@ export function createApp(options: AppOptions): Hono<Env> {
     const result = await placeBenCall(
       auth.db,
       principal,
-      { conversationId, runId: key ?? crypto.randomUUID() },
+      // Ben clicked Call himself: he is ready, so the office is rung at once.
+      { conversationId, runId: key ?? crypto.randomUUID(), immediate: true },
       {
         voice: calls.voice,
         publicBaseUrl: calls.publicBaseUrl,
@@ -1651,6 +1653,16 @@ export function createApp(options: AppOptions): Hono<Env> {
     );
     if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
     return c.json(leadCall.response.parse({ bridgeId: result.bridgeId, status: result.status }));
+  });
+
+  const ready = API_ROUTES.deskReadyCall;
+  app.post(ready.path, async (c) => {
+    const principal = c.get('principal');
+    if (!ready.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { bridgeId } = c.req.param();
+    if (!isUuid(bridgeId)) return refuse(404, 'not_found');
+    const outcome = await readyCall(auth.db, principal, bridgeId, auth.now?.() ?? new Date());
+    return c.json(ready.response.parse({ outcome }));
   });
 
   const place = API_ROUTES.placeCall;
