@@ -3,7 +3,7 @@
 Production, 17 and 18 Nov 2026: three call-now attempts, none connected. Ben answered and never pressed
 1; his voicemail took it twice; a newer message superseded the leg. Each time the customer had been
 told "OK, we'll give you a ring now." The founder, 19 Nov 2026: never tell the customer "now" until a
-person has accepted the leg. Ben's leg is rung at once and gets one attempt. The captain, 5 Dec 2026,
+person has accepted the leg. Ben's leg is rung once the office taps Ready, and gets one attempt. The captain, 5 Dec 2026,
 unticked callbacks: when nobody takes it, nothing is booked and one message carries the chat on. Since
 23 Nov 2026 his answering is his acceptance: he hears no whisper and presses no key, and a handset's
 leg is placed with answering-machine detection so its voicemail is a miss.

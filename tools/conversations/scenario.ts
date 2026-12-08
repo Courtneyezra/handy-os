@@ -229,17 +229,11 @@ export type Turn =
 
 /**
  * What happens on Ben's office leg of a call-now. His answering is his acceptance (the founder,
- * 23 Nov 2026): he answers (and the customer, or their voicemail, answers), he answers after the
- * customer has written again (the leg is superseded), his phone rings out, or his handset's voicemail
- * takes it. Every Ben leg rung while the event plays (a retry included) goes the same way.
+ * 23 Nov 2026): he answers (and the customer, or their voicemail, answers), his phone rings out, or
+ * his handset's voicemail takes it. Every Ben leg rung while the event plays (a retry included) goes
+ * the same way.
  */
-export const BEN_LEGS = [
-  'answers',
-  'answers_customer_voicemail',
-  'answers_superseded',
-  'no_answer',
-  'voicemail',
-] as const;
+export const BEN_LEGS = ['answers', 'answers_customer_voicemail', 'no_answer', 'voicemail'] as const;
 export type BenLeg = (typeof BEN_LEGS)[number];
 
 const UNITS: Record<string, number> = { minute: 60_000, hour: 3_600_000, day: 86_400_000 };
@@ -276,7 +270,6 @@ export function readEvent(
     );
   if (talked) return { benLeg: 'answers', transcript: talked[1]!.trim() };
   const leg: [RegExp, BenLeg][] = [
-    [/^Ben answers the call-now leg, but the customer has written since\b/i, 'answers_superseded'],
     [/^Ben answers the call-now leg, and the customer's voicemail answers\b/i, 'answers_customer_voicemail'],
     [/^Ben does not answer the call-now leg\b/i, 'no_answer'],
     [/^Ben answers the call-now leg\b/i, 'answers'],

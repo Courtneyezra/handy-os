@@ -184,8 +184,7 @@ nothing open).
     writes it, which wakes the desk's post-call path. Its `expect` is checked against the follow-up.
   - Ben's office leg of a call-now, as Twilio reports it (`benLegPlayed`). His answering is his
     acceptance: `Ben answers the call-now leg` (the customer is dialled and answers, which must
-    happen), `Ben answers the call-now leg, and the customer's voicemail answers`, `Ben answers the
-call-now leg, but the customer has written since` (the leg is refused as superseded),
+    happen), `Ben answers the call-now leg, and the customer's voicemail answers`,
     `Ben does not answer the call-now leg`, and `Ben's voicemail answers the call-now leg` (a
     handset's, whose leg is placed with detection). Every further Ben leg rung while it settles (a
     retry) goes the same way. Its `expect` is checked against what the customer is sent meanwhile.
