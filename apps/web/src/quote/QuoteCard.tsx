@@ -50,6 +50,7 @@ import { useNow } from '../lib/clock';
 import { AxaMark, isAxa } from './AxaMark';
 import { QuoteFailure, type QuoteClient } from './api';
 import { trackFailure, useTrackedFailure, type Track } from './express/track';
+import { impliedStepPence } from './express/choice';
 import { TeamStrip } from './TeamStrip';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
@@ -292,6 +293,13 @@ export function QuoteCard({
         : null
       : depositDue;
   const discount = exact ? (tier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
+  // The API's own step where this total is its price; a charged or paid read carries none, so the list infers it.
+  const apiStepPence =
+    view.checkout || paymentOption === 'pay_in_full'
+      ? undefined
+      : exact
+        ? ((tier ? tier.stepPence : quote.stepPence) ?? 0)
+        : (priced?.stepPence ?? 0);
   const priority = tier?.premiumPence !== undefined;
   const premium = exact ? (tier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
   const routeBand = banded ? (dayPrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
@@ -442,6 +450,7 @@ export function QuoteCard({
         ) : null
       }
       totalPence={due ? due.totalPence : null}
+      stepPence={apiStepPence}
     />
   );
 
@@ -1098,6 +1107,8 @@ export function Lines({
   options,
   totalPence,
   afterTotal = null,
+  alsoPence = 0,
+  stepPence: knownStepPence,
   keptPrices = null,
   label = 'The jobs on your quote',
   tags,
@@ -1111,6 +1122,10 @@ export function Lines({
   keptPrices?: ReadonlyMap<string, number> | null;
   /** What sits straight under the total: the Express page puts the card marks there. */
   afterTotal?: ReactNode;
+  /** What `options` lists as charged on top of the jobs, so the list adds up to the total. */
+  alsoPence?: number;
+  /** What the step took off the total, where the API says; otherwise it is inferred from the gap. */
+  stepPence?: number;
   declined: readonly string[];
   onCross: (key: string) => void;
   /** Keep this option of an either-or pair. */
@@ -1129,7 +1144,6 @@ export function Lines({
   const crossedOff = quote.lines.filter((line) => !line.eitherOr && leftOff(line));
   const saved = crossedOff.length;
   const materials = kept.flatMap((line) => line.materials ?? []);
-  const materialsTotalPence = kept.reduce((sum, line) => sum + (line.materialsPence ?? 0), 0);
   // Only a job is crossed: a welcome gift and a chosen service option have their own controls, and
   // the last job kept stays, so the visit is never empty (the API refuses it too).
   const isJob = (line: QuotePageLine) => line.giftListPricePence === undefined && !line.serviceOption;
@@ -1137,6 +1151,15 @@ export function Lines({
   const crossable = quote.answerable && keptJobs + crossedOff.filter(isJob).length >= 2;
   const priced = (line: QuotePageLine) =>
     !leftOff(line) && keptPrices?.has(line.key) ? { ...line, pricePence: keptPrices.get(line.key)! } : line;
+  // The £50 step is the gap the listed jobs leave to the total, where it is exactly the step's.
+  const stepPence =
+    totalPence === null
+      ? 0
+      : (knownStepPence ??
+        impliedStepPence(
+          kept.reduce((sum, line) => sum + priced(line).pricePence, 0) + alsoPence,
+          totalPence,
+        ));
   // The two options of a pair arrive one after the other and share one place in the list.
   const rows: QuotePageLine[][] = [];
   for (const line of quote.lines) {
@@ -1235,14 +1258,17 @@ export function Lines({
             ask you first.
           </p>
         )}
-        <p className="mt-2 text-[12px] font-medium tabular-nums text-slate-300">
-          Materials {pounds(materialsTotalPence)}
-        </p>
       </section>
       {options}
       {quote.included && (
         <p className="mt-2 text-[12px] font-medium text-slate-300">
           Arranging access and a photo report are included.
+        </p>
+      )}
+      {stepPence > 0 && (
+        <p className="mt-2 flex justify-between text-[12px] font-medium tabular-nums text-[#7DB00E]">
+          <span>Rounded down for you</span>
+          <span>−{pounds(stepPence)}</span>
         </p>
       )}
       <div className="mt-2 pt-2 border-t flex justify-between items-center font-bold border-white/10">
@@ -1354,7 +1380,7 @@ function LineRow({
           </span>
           {isWork && !crossed && (
             <p className="text-[11px] font-medium tabular-nums mt-0.5 text-slate-300">
-              Labour {pounds(labourPence)} · Materials {pounds(materialsPence)}
+              Labour {pounds(labourPence)} · Materials {pounds(materialsPence)} included
             </p>
           )}
           {line.answer && !isGift && (

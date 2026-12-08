@@ -18,6 +18,9 @@ writer.
 - **One price writer.** A price is stored only by `src/price-writer.ts`. The lint refuses a write to
   `quote_versions`, `quote_lines` or `quote_line_materials` from any other file, and the database
   refuses a quote row written without its event.
+- **One price step.** A total £1 to £5 over a £50 step is shown £1 under it, off labour, never below the
+  contribution floor: `steppedCharge` in `src/choice-charge.ts` applies it once over the final lines, and
+  `shownPrice` gives the same figure to the preview, the desk and the £300 call offer.
 - **One SKU table, one vocabulary.** `skus` holds services (a list price) and materials (a list
   cost). Every line, SKU and reference rate is in one of the 24 `JOB_CATEGORIES`.
 - **Materials come from the price list, or from photo-backed costs.** A price-list material is a row
@@ -607,7 +610,7 @@ a business can override them through `quoting.flex_tiers`.
 ## The quote message
 
 The founder, 26 Nov 2026: the WhatsApp words that take a customer her quote are composed by the desk's
-model to a framework, not fixed. `deliverQuoteNow` and `deliverApprovedQuote` take a `compose`
+model to a framework, not fixed. The writer is handed the recent WhatsApp chat (`QuoteMessageFacts.chat`, up to 8 messages inside her 24 hours, read by `recentChat`) and whether we have already written to her (`greeted`); in a going chat it carries on with no fresh greeting or sign-off (the captain, 4 Dec 2026), no line about an earlier call (`QUOTE_SPOKE_LINE`, which only a first message carries), and her first name, where we have it, said once inside a line. `deliverQuoteNow` and `deliverApprovedQuote` take a `compose`
 (`quoteMessageComposer` in @handy-os/agents), and every delivery passes one: the lead's own turn when
 the quote goes on it (the message is that turn's reply), the queued `quote.send_link`, and the
 handyman's or Ben's approval through the API. Where the composer fails, its words are refused after
@@ -845,6 +848,32 @@ read for the actor's input and output shape only. No file, item, price or creden
 none of what was read names a person. The old app scraped live on every search and refreshed nothing
 on a schedule. Here the scrape runs only on the clock.
 
+## Prices that follow the customer
+
+`quoting.customer_price` (off by default; HAO-611 piece 12, the captain's "contextual, no fixed cap")
+holds a centre for each customer cell and the reach the factors may move within. A cell is three
+readings of the desk's picture and the job history, nothing else (`cellOf` in `src/customer-price.ts`):
+whose property, whether the customer said they are comparing or watching cost, and whether they have
+paid for a job before. Urgency, concerns, words, area and protected traits are never read, and
+`src/customer-price.test.ts` holds that. While the setting is on, `priceFactorInputsFor` puts the
+cell, a factor (the centre or one 1% step either side, by a hash of the customer) and the reach into
+the price inputs. The `customer_factor` rule in `@handy-os/domain` then moves labour by that factor,
+before the minimum charge, the returning cap and rounding. The inputs are frozen on the version's
+price basis, and a redraft carries the prior version's factor, or its absence, so a quote that was
+sent keeps its price (`picks.test.ts`). The economics check on the total runs as for any price; a
+draft that fails it is held for Ben.
+
+The weekly measuring job also calls `runCustomerPrice`, as `agent:customer_price`. It reads the
+quotes first opened in the four weeks before the last three days, values each price offered
+at its booking rate times its price (an arm's own average paid amount is left out: one job's size is
+noise next to a 1% step), and moves a cell's centre one step only where Thompson sampling puts
+that price ahead in 90% of draws, with at least 100 links opened and 30 at each price compared. The
+reach starts at 2% and grows by one step, at most once a run, only when a proven move arrives at its
+edge. There is no fixed cap. Every run is a version of the setting with the counts it read.
+`editCustomerPrice` is the founder's switch, lock and undo; switching on needs the privacy notice's
+price paragraph signed off. Proved by `src/customer-price.test.ts`, `src/picks.test.ts`,
+`apps/api/src/views/customer-price.test.ts` and `packages/domain/src/customer-price.test.ts`.
+
 ## Settings
 
 Typed rows in `settings` under `pricing.<name>`, validated when read (`src/settings.ts`). A row that
@@ -863,8 +892,10 @@ the day already chosen (`dayPreset`) and whether Priority has its own row (`prio
 on, with one extra, the soonest cheaper day and the row, and the founder changes it from the settings
 page. The tests and the visit day are off by default, so every link sees the Express baseline. A
 running test
-splits quote links evenly over its variants by a stable hash of the link (`quotePageVariation`, over
-`assignVariant` in domain), and two tests split the same links independently. `src/quote-page.ts`
+splits quote links over its variants by a stable hash of the link (`quotePageVariation`): evenly
+(`assignVariant` in domain) until the measuring agent (`measuring-agent.ts`) sets a split for the link's
+group (`assignWeightedVariant`), and two tests split the same links independently. A link already
+opened keeps the variant it was first shown for a test that is running with a split. `src/quote-page.ts`
 also keeps the page's interactions (`recordQuotePageInteraction`): events of type
 `quote_page.interaction` on the one event record, each kind once for a quote version, with the
 variation the link was shown. An interaction names its quote version and no job, so it is never on
@@ -921,8 +952,9 @@ uses booked-only utilisation starting tomorrow.
 
 Only `confirmCommercialFact` can project bundle/portfolio eligibility. It checks the staff member's
 `approvals.decide` capability and records a business/job/customer-scoped confirmation event. This
-verifies a fact, rather than approving a non-standard price. Neither inferred customer context nor
-protected traits/proxies are price inputs. A bundle names at least two scope lines on one visit;
+verifies a fact, rather than approving a non-standard price. Inferred customer context reaches a price only
+through the customer price cell (see "Prices that follow the customer" above), three closed
+readings, and only while `quoting.customer_price` is on; protected traits and proxies never do. A bundle names at least two scope lines on one visit;
 declining a confirmed member needs a replacement quote, rather than retaining a vanished bundle
 discount. Confirmation events retain the exact member keys; legacy count-only events fall back to
 the current scope keys.

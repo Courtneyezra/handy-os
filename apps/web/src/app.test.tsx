@@ -183,6 +183,7 @@ describe('the founder', () => {
     expect(path()).toBe('/founder');
     expect(navLabels()).toEqual([
       'The week',
+      'Who books',
       'Desk',
       'Owed money',
       'Erasure',

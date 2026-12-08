@@ -73,6 +73,7 @@ version attribution and deduplication. The event meanings from section 6 are:
 | `wallet_shown`       | The wallet's button is shown, ready, on the sheet or Review and pay           | `apple` or `google`. `card` is no longer sent  |
 | `wallet_day_changed` | Not sent while the wallet offers no visit day                                 |                                                |
 | `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`              |
+| `way_chosen`         | A checkout opens. Written by the API, never accepted from the page            | `way` and `checkoutId`                         |
 
 ### From Book to payment
 
@@ -109,8 +110,11 @@ events, joined by booking id.
 ## A/B tests (section 7)
 
 Each is a switch in the `quoting.quote_page` setting, off by default, so every link sees the
-baseline until one is switched on through the one settings writer. There is no settings screen for
-the tests yet; the founder's settings page changes only the same setting's checkout choices.
+baseline until one is switched on through the one settings writer. The founder's Who books screen
+switches each one, after a preview, and shows how each arm booked, counting only the links first
+opened while the test ran. A link's page tests, and its reply style, screen and follow-up variant when
+it is shown them, are kept on `quote_opened`; the way booked (Let us pick, Pick a day or Priority) is
+kept on `way_chosen`, read from the choice the checkout opened with and joined to the paid checkout.
 
 | Test                                       | Switch                   | Baseline                | Other arm                 |
 | ------------------------------------------ | ------------------------ | ----------------------- | ------------------------- |
@@ -118,6 +122,31 @@ the tests yet; the founder's settings page changes only the same setting's check
 | Default day vs "pick your day" before Book | `experiments.defaultDay` | A day chosen on arrival | No day: Book asks for one |
 | Dark vs light sticky bar                   | `experiments.barTheme`   | Dark                    | Light                     |
 | Gift promo card vs no gift                 | `experiments.giftCard`   | The card                | No gift offered or booked |
+
+### The measuring agent
+
+A running test splits links evenly until the measuring agent moves the split. Once a week (Monday,
+six in the morning UTC, the `measuring_agent.weekly` job) it reads the links first opened in the four
+weeks before the last three days, by the desk's reading of whose property it is, and for each running
+test that is not locked sets how many of every hundred links each variant is shown to. It learns across
+the groups together: a group with few links follows what every group booked, one with many follows its
+own, and each variant is chosen by Thompson sampling (`planSplit` in `@handy-os/domain`).
+
+What bounds it, each held by a test:
+
+- it moves a split between variants already approved; it writes no words and no price, and holds no
+  price capability. The bounds on a price that follows the customer are a later piece, and until it
+  lands nothing in the agent reaches a price;
+- the standard variant keeps at least 20% of links, a variant not stopped at least 10%, and one run
+  moves a variant by at most 20 points, unless it stops one;
+- a variant opened at least 50 times that books below the standard with 95% confidence is stopped (0%), and a stop holds until the founder undoes it;
+- below 100 opened links in all it moves nothing and says so;
+- a link keeps the variant it was first opened under, so a split moves only links not yet opened.
+
+Its mode is `shift` or `propose` (reports the move, sets none). Each run is a version of
+`quoting.measuring_agent`, written as `agent:quote_measuring`, holding what it read, so the setting's history
+is the agent's log. The Who books screen shows the last run, the split in force and the log, and the
+founder can lock a test or undo the agent's changes to it, one per press and newest first (which locks it too).
 
 ## Placeholders (section 8)
 

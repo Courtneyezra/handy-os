@@ -15,6 +15,7 @@ import type {
   QuotePageView,
   ServiceOption,
 } from '@handy-os/contracts';
+import { priceStepDropPence } from '@handy-os/domain';
 import { SLOT_LABELS } from '../format';
 
 export type Quote = NonNullable<QuotePageView['quote']>;
@@ -340,12 +341,14 @@ export interface PriceRow {
   /** A saving or a free item: shown in green. */
   good?: boolean;
   free?: boolean;
+  /** Already a row of the job list (a job, a service option, the gift): the receipt does not repeat it. */
+  listed?: boolean;
 }
 
 export interface PriceParts {
   /** The jobs the customer keeps, at the prices on their lines. */
   jobs: { count: number; pence: number };
-  options: { label: string; pence: number; option?: ServiceOption }[];
+  options: { label: string; pence: number; option?: ServiceOption; listed?: boolean }[];
   /** What the tier takes off, what Priority adds, and what the day's route band adds. */
   discountPence: number;
   premiumPence: number;
@@ -354,15 +357,42 @@ export interface PriceParts {
   fastTrackPence?: number;
   /** What the fixed-price guarantee adds as its own line, on the instant price for an unsure scope. */
   fixedPriceCoverPence?: number;
+  /** What the £50 price step took off, so the total sits just under it. */
+  stepPence?: number;
   tierLabel: string | null;
   giftLabel: string | null;
 }
 
-/** The rows that are not work: charged on top of the jobs, so the job list shows them above its total. */
+/**
+ * The £50 step where the API did not say it (a paid job, or a payment in progress whose price could not be read back): the rows add up to
+ * a total exactly the step's drop below them. Any other gap is not the step, so it is none.
+ */
+export function impliedStepPence(rowsPence: number, totalPence: number): number {
+  const drop = priceStepDropPence(rowsPence);
+  return drop > 0 && rowsPence - totalPence === drop ? drop : 0;
+}
+
 export const FAST_TRACK_ROW = 'Fast-track booking';
 export const FIXED_PRICE_COVER_ROW = 'Fixed-price guarantee';
-export const isFeeRow = (row: PriceRow) =>
-  row.label === FAST_TRACK_ROW || row.label === FIXED_PRICE_COVER_ROW;
+/** The rows the job list does not hold: the receipt shows them between the jobs and its total. */
+export const receiptRows = (rows: readonly PriceRow[]): PriceRow[] => rows.filter((row) => !row.listed);
+
+/**
+ * The visit a payment in progress is for, as its rows are worded: its tier on the day held. The page
+ * offers no choice while it is paid for, so this is never chosen, only read back.
+ */
+export function payingChoice(tier: FlexTier | null, held: { day: string; slot: DiarySlot }): VisitChoice {
+  switch (tier) {
+    case 'relax':
+      return { kind: 'relax' };
+    case 'flex':
+      return { kind: 'nearby', days: [held.day] };
+    case 'priority':
+      return { kind: 'priority', day: held.day, slot: held.slot };
+    default:
+      return { kind: 'day', day: held.day, slot: held.slot };
+  }
+}
 
 /** The rows the price is read back in, on the review sheet and in the wallet. Every amount is the API's. */
 export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
@@ -370,8 +400,13 @@ export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
     {
       label: `${parts.jobs.count} job${parts.jobs.count === 1 ? '' : 's'}, standard price`,
       pence: parts.jobs.pence,
+      listed: true,
     },
-    ...parts.options.map((option) => ({ label: option.label, pence: option.pence })),
+    ...parts.options.map((option) => ({
+      label: option.label,
+      pence: option.pence,
+      ...(option.listed ? { listed: true } : {}),
+    })),
   ];
   if (parts.discountPence > 0)
     rows.push({
@@ -380,11 +415,17 @@ export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
       good: true,
     });
   if (parts.premiumPence > 0) rows.push({ label: parts.tierLabel ?? 'Priority', pence: parts.premiumPence });
-  if (parts.routeBandPence > 0) rows.push({ label: 'Your chosen day', pence: parts.routeBandPence });
+  if (parts.routeBandPence > 0)
+    rows.push({
+      label: choice.kind === 'day' ? 'Your chosen day' : 'Travel charge on the cheapest day',
+      pence: parts.routeBandPence,
+    });
   if ((parts.fastTrackPence ?? 0) > 0) rows.push({ label: FAST_TRACK_ROW, pence: parts.fastTrackPence! });
   if ((parts.fixedPriceCoverPence ?? 0) > 0)
     rows.push({ label: FIXED_PRICE_COVER_ROW, pence: parts.fixedPriceCoverPence! });
+  if ((parts.stepPence ?? 0) > 0)
+    rows.push({ label: 'Rounded down for you', pence: -parts.stepPence!, good: true });
   if (parts.giftLabel)
-    rows.push({ label: `${parts.giftLabel} · welcome gift`, pence: 0, good: true, free: true });
+    rows.push({ label: `${parts.giftLabel} · welcome gift`, pence: 0, good: true, free: true, listed: true });
   return rows;
 }

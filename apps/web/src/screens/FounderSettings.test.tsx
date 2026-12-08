@@ -211,7 +211,7 @@ describe('the founder’s settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change call offer' }));
     const form = screen.getByRole('form', { name: 'Change call offer' });
     await userEvent.selectOptions(within(form).getByLabelText('Offer a call'), 'on_request');
-    const threshold = within(form).getByLabelText('A big job is one likely to cost more than (pounds)');
+    const threshold = within(form).getByLabelText('A quote from this amount offers a call (pounds)');
     await userEvent.clear(threshold);
     await userEvent.type(threshold, '500');
     await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));

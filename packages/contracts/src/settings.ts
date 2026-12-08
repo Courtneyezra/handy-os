@@ -68,6 +68,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.auto_send.review_every': value('desk'),
   'quoting.welcome_gift': value('quoting'),
   'quoting.quote_page': value('quoting'),
+  'quoting.measuring_agent': value('quoting'),
+  'quoting.customer_price': value('quoting'),
   'quoting.reviews': value('quoting'),
   'quoting.work_gallery': value('quoting'),
   'quoting.hero_image': value('quoting'),
@@ -265,6 +267,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     id: 'quote_page',
     group: 'prices',
     label: 'Quote page checkout',
+    keys: ['quoting.quote_page'],
+    signer: 'founder',
+  },
+  {
+    id: 'quote_page_tests',
+    group: 'prices',
+    label: 'Quote page tests',
     keys: ['quoting.quote_page'],
     signer: 'founder',
   },
@@ -567,12 +576,11 @@ export function areaSummaryWords(areas: readonly ServiceAreaEntry[]): string {
  *
  *   emoji        `friendly`: a wave, a smile or a laugh where it fits, at most one a reply and none in
  *                a serious message (ruling 264); `none`: no emoji at all.
- *   callOffer    when the desk offers a call unprompted: `selective`, only where it helps (several jobs,
- *                a job hard to judge, work likely over the threshold, a customer struggling to explain;
- *                ruling 270); `every_new_job`, once every new job is described (ruling 266); or
+ *   callOffer    when the desk offers a call unprompted: `selective`, only when the chat cannot get what the price needs: a customer struggling to explain, or a
+ *                job still unnamed after a question and a video ask; ruling 289); `every_new_job`, once every new job is described (ruling 266); or
  *                `on_request`, only when the customer asks. A customer who asks is always rung, and the
  *                emergency call is untouched, whatever the choice.
- *   callThresholdPence  "work likely over about £300" in the call rule, and the quote total from which
+ *   callThresholdPence  the quote total from which
  *                the quote message offers a call (D4): one number, one meaning.
  *   quoteCallLine  whether a quote at or over the threshold offers a call.
  */
@@ -631,7 +639,7 @@ export function callRuleWords(rules: Pick<HouseRules, 'callOffer' | 'callThresho
     return 'Offer a call only when the customer asks for one; never offer it unprompted.';
   if (rules.callOffer === 'every_new_job')
     return 'Offer a call on every new job enquiry, once the customer has described every job they want done.';
-  return `Offer a call only where it helps: several jobs, a job hard to judge from a description and photos, work likely to come to more than about ${poundsOf(rules.callThresholdPence)}, or a customer struggling to explain. A small, clear single job gets no offer.`;
+  return "Offer a call only when the chat can't get there: the customer is struggling to explain the job, or it stays unclear after we ask what it is and ask for a video. Never once a photo or video is in. A customer who asks is always rung.";
 }
 
 /** The emoji rule in the words of the agent's instructions. */
@@ -696,7 +704,10 @@ export const QUOTE_NO_DAY_NOTICE_WORDS =
 /** What a customer told no day was free hears once one opens. */
 export const QUOTE_DAY_OPEN_WORDS = 'A day has opened for your job. You can pick it on your quote: {{1}}';
 export const QUOTE_WAIT_UPDATE_LINE = "We're still working on your price. It's nearly there.";
-export const QUOTE_WAIT_REVIEW_LINE = 'Let us have a look at it.';
+// Says what is being checked (the scope against what they sent, and the price) rather than a bare
+// "looking at it" the customer cannot act on; it carries no time and no figure, by ruling 273.
+export const QUOTE_WAIT_REVIEW_LINE =
+  "We're checking the job details and the price against what you've sent. We'll message you here once that's done.";
 
 /** One customer line: a sentence or two, on one line, short enough to be a single bubble. */
 const waitLine = z

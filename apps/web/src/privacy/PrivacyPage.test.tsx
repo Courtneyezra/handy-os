@@ -83,6 +83,16 @@ describe('the privacy notice', () => {
       expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
   });
 
+  // The captain's sign-off of the quote-reminder line (HAO-611 piece 11): reminders are written from
+  // what the customer said and their page stage, and timed by urgency.
+  it('says how quote reminders are written and timed, and that no reminder goes to one not ready', async () => {
+    show(VIEW);
+    const article = await screen.findByRole('article');
+    expect(article).toHaveTextContent(
+      'When we send you a reminder about a quote, we write it from what you have told us about the job and how far you got on your quote page, and we choose when to send it from how urgent the job seems. We send no reminder if you tell us you are not ready, and you can ask us to stop at any time.',
+    );
+  });
+
   it('carries the signed presentation paragraph, and says nothing of pricing that is switched off', async () => {
     show(VIEW);
     const article = await screen.findByRole('article');
@@ -183,6 +193,20 @@ describe('the privacy notice', () => {
     expect(on).toHaveTextContent('a closed conversation after 400 days');
     expect(on).not.toHaveTextContent('We do not remove it automatically');
     expect(periodWords(1)).toBe('one day');
+  });
+
+  it('describes prices that follow the customer only while they do', async () => {
+    show(VIEW);
+    const off = await screen.findByRole('region', { name: 'How your price is worked out' });
+    expect(off).not.toHaveTextContent('Your price can also depend');
+    expect(off).toHaveTextContent('what you might be willing to pay');
+    cleanup();
+    show({ ...VIEW, customerPrice: true });
+    const on = await screen.findByRole('region', { name: 'How your price is worked out' });
+    expect(on).toHaveTextContent('Your price can also depend');
+    expect(on).toHaveTextContent('or at business premises');
+    expect(on).toHaveTextContent('can add a travel charge');
+    expect(on).not.toHaveTextContent('what you might be willing to pay');
   });
 
   it('keeps the complaint line to the ICO', async () => {

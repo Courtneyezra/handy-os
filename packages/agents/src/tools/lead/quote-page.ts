@@ -41,13 +41,17 @@ const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
 });
 
+/** The earliest start an instant page names ("Tue 27 Oct"), or null where it names none. */
+export const pageStartDay = (page: QuotePageFacts): string | null =>
+  page.kind === 'instant' && page.firstDay ? DAY_WORDS.format(new Date(`${page.firstDay}T12:00:00Z`)) : null;
+
 const datesOf = (page: QuotePageFacts): string => {
   // The instant page offers its days to pick, so it is the first of them that is named.
   // express/choice.ts words a page with no day: "We have no dates to show online just
   // now. Message us and we will find you one."
   if (page.kind === 'instant') {
-    if (page.firstDay)
-      return `Book it on your link and pick your day there: the earliest start is ${DAY_WORDS.format(new Date(`${page.firstDay}T12:00:00Z`))}.`;
+    const start = pageStartDay(page);
+    if (start) return `Book it on your link and pick your day there: the earliest start is ${start}.`;
     return 'Your link has no dates to show online just now, so we will find you one here.';
   }
   if (page.kind === 'guide')

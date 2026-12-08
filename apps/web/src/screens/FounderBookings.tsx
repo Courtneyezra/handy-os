@@ -1,0 +1,230 @@
+/**
+ * Who books: of the quote links opened in the last three months, how many were paid for, by what the
+ * desk read of the customer, their area and channel, the way they booked and the page test their link
+ * was shown. Each share carries its 95% range, so a small group reads as the guess it is. The tests are
+ * switched on and off here through the settings editor, which previews a change before it goes live.
+ */
+import {
+  BOOKINGS_WINDOW_DAYS,
+  QUOTE_PAGE_TEST_WORDS,
+  type Channel,
+  type QuotePageExperiment,
+  type FounderBookings as FounderBookingsView,
+  type QuoteWay,
+} from '@handy-os/contracts';
+import { Button, KeyValue } from '@handy-os/ui';
+import { useState, type ReactNode } from 'react';
+import { useRoute } from '../api/hooks';
+import { percentLabel } from '../lib/format';
+import { Muted, PageTitle } from '../ui/chrome';
+import { Empty, Failed, Loading } from '../ui/states';
+import { FounderSettingEditor } from './FounderSettingEditor';
+import { MeasuringAgentPanel } from './MeasuringAgentPanel';
+
+const DIMENSION_LABEL: Record<FounderBookingsView['dimensions'][number]['dimension'], string> = {
+  property: 'Whose property',
+  urgency: 'Urgency',
+  priceFocus: 'Price focus',
+  area: 'Postcode district',
+  channel: 'Channel',
+};
+
+const WORDS: Record<string, string> = {
+  unknown: 'Not read',
+  own_home: 'Their own home',
+  landlord: 'A landlord',
+  managing_agent: 'A managing agent',
+  business_premises: 'Business premises',
+  none: 'None',
+  preferred_by: 'A date in mind',
+  urgent: 'Urgent',
+  danger: 'Danger',
+  explicitly_comparing: 'Comparing quotes',
+  explicitly_budget_limited: 'Limited budget',
+  best_price_requested: 'Asked for the best price',
+  whatsapp: 'WhatsApp',
+  sms: 'Text message',
+  email: 'Email',
+  form: 'Web form',
+  call: 'Phone call',
+  express: 'Express page',
+  live: 'Earlier page',
+  preset: 'Day already chosen',
+  required: 'Day to pick',
+  dark: 'Dark bar',
+  light: 'Light bar',
+  shown: 'Gift card shown',
+  hidden: 'Gift card hidden',
+};
+const word = (value: string) => WORDS[value] ?? value;
+
+const WAY_LABEL: Record<QuoteWay, string> = {
+  let_us_pick: 'Let us pick',
+  pick_a_day: 'Pick a day',
+  priority: 'Priority',
+};
+
+const range = (row: { low: number | null; high: number | null }) =>
+  row.low === null || row.high === null ? '—' : `${percentLabel(row.low)} to ${percentLabel(row.high)}`;
+
+function Share({
+  caption,
+  head,
+  opened = 'Opened',
+  rows,
+}: {
+  caption: string;
+  head: string;
+  opened?: string;
+  rows: {
+    name: string;
+    opened: number;
+    booked: number;
+    rate: number | null;
+    low: number | null;
+    high: number | null;
+  }[];
+}) {
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table className="hs-tiny" aria-label={caption}>
+        <thead>
+          <tr>
+            <th scope="col">{head}</th>
+            <th scope="col">{opened}</th>
+            <th scope="col">Booked</th>
+            <th scope="col">Share</th>
+            <th scope="col">Range</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.name}>
+              <th scope="row">{row.name}</th>
+              <td>{row.opened}</td>
+              <td>{row.booked}</td>
+              <td>{percentLabel(row.rate)}</td>
+              <td>{range(row)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="hs-stack">
+      <h3 className="hs-ey">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Tests({ tests }: { tests: FounderBookingsView['tests'] }) {
+  const [editing, setEditing] = useState(false);
+  const running = Object.fromEntries(tests.map((t) => [t.test, t.running])) as Record<
+    QuotePageExperiment,
+    boolean
+  >;
+  return (
+    <Section title="Page tests">
+      <Muted>
+        A running test splits links by a stable hash of the link, evenly until the measuring agent below moves
+        the split, and a link keeps its variant. No price changes under a test.
+      </Muted>
+      {tests.map((test) => (
+        <div key={test.test} className="hs-stack">
+          <p>
+            <strong>{QUOTE_PAGE_TEST_WORDS[test.test]}</strong>: {test.running ? 'running' : 'off'}
+          </p>
+          {test.variants.length ? (
+            <Share
+              caption={`Booked share by ${QUOTE_PAGE_TEST_WORDS[test.test]}`}
+              head="Variant"
+              rows={test.variants.map((v) => ({ ...v, name: word(v.variant) }))}
+            />
+          ) : (
+            <Muted>No link has been opened under this test yet.</Muted>
+          )}
+        </div>
+      ))}
+      {editing ? (
+        <FounderSettingEditor
+          id="quote_page_tests"
+          label="Quote page tests"
+          edit={running}
+          onDone={() => setEditing(false)}
+        />
+      ) : (
+        <div>
+          <Button variant="slate" size="sm" block={false} onClick={() => setEditing(true)}>
+            Change which tests run
+          </Button>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+export function FounderBookings() {
+  const view = useRoute('founderBookings');
+  if (view.isPending) return <Loading label="Loading who books" />;
+  if (view.isError) return <Failed what="who books" onRetry={() => void view.refetch()} />;
+  const data = view.data;
+  const channelNames = (value: string) => word(value as Channel);
+  const empty = data.funnel.opened === 0;
+
+  return (
+    <div className="hs-stack hs-span">
+      <p className="hs-ey">
+        Last {BOOKINGS_WINDOW_DAYS} days, to {data.to}
+      </p>
+      <PageTitle title="Who books" />
+      <KeyValue
+        rows={[
+          ['Quote links sent', String(data.funnel.sent)],
+          ['Opened', String(data.funnel.opened)],
+          ['Book tapped', String(data.funnel.bookTapped)],
+          ['Booked', String(data.funnel.booked)],
+        ]}
+      />
+      {empty ? (
+        <Empty title="No quote link has been opened yet">
+          Shares appear here once customers open their quotes.
+        </Empty>
+      ) : (
+        <>
+          <Muted>
+            Share is booked over opened. The range is where the true share most likely lies: a small group is
+            a guess.
+          </Muted>
+          {data.dimensions.map((dimension) => (
+            <Section key={dimension.dimension} title={DIMENSION_LABEL[dimension.dimension]}>
+              <Share
+                caption={`Booked share by ${DIMENSION_LABEL[dimension.dimension].toLowerCase()}`}
+                head={DIMENSION_LABEL[dimension.dimension]}
+                rows={dimension.groups.map((g) => ({
+                  ...g,
+                  name: dimension.dimension === 'channel' ? channelNames(g.group) : word(g.group),
+                }))}
+              />
+            </Section>
+          ))}
+          <Section title="Way to book">
+            <Muted>Share is paid over checkouts opened with that way, not over links opened.</Muted>
+            <Share
+              caption="Booked share by way to book"
+              head="Way to book"
+              opened="Checkouts opened"
+              rows={data.ways.map((w) => ({ ...w, name: WAY_LABEL[w.way] }))}
+            />
+          </Section>
+        </>
+      )}
+      <Tests tests={data.tests} />
+      <MeasuringAgentPanel />
+    </div>
+  );
+}

@@ -52,3 +52,5 @@ Checks: Critical: gas recorded as excluded, not quoted. Also: quote drafted with
 ## Sources
 
 - Rulings and PRD: 89, 205, 240, 254, 187, 268, 269, 270, 3, 265, 278
+
+Ruling 289 (7 Dec 2026): the desk offers a call unprompted only when the chat cannot get what the price needs, so this scenario's YAML now expects no call offer on a job the chat can price (or, for 03 and 216, a customer who says the job is hard to explain). The YAML is the oracle.

@@ -32,6 +32,7 @@ import {
   loadQuoteVersion,
   QuoteEconomicsError,
   recordCheckoutEconomics,
+  steppedCharge,
 } from '@handy-os/quoting';
 import { and, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import {
@@ -242,7 +243,15 @@ async function prepare(
   const version = await loadQuoteVersion(scope, input.versionId);
   if (!version || version.jobId !== job.id) return null;
   const kept = version.lines.filter((line) => line.status !== 'declined');
-  const lines = pricedLinesOfQuote(kept);
+  const exact = pricedLinesOfQuote(kept);
+  // The work's kept lines are charged, with the £50 step taken off their own total.
+  const { lines } = await steppedCharge(
+    scope,
+    version,
+    kept.map((line) => line.lineKey),
+    exact,
+    exact.length,
+  );
   const total = lines.reduce((sum, line) => sum + line.grossPence, 0);
   const limit = emergency
     ? Math.max(plan.emergencyLimitPence, plan.spendingLimitPence)

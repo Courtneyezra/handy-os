@@ -119,6 +119,7 @@ export {
   type DeliveredQuote,
   type QuoteMessageComposer,
   type QuoteMessageFacts,
+  type QuoteChatLine,
   retryApprovedQuoteLink,
   sendQuoteLinkAgain,
   QUOTE_LINK_RETRY_DELAY_MS,
@@ -153,6 +154,8 @@ export {
 export {
   customerWroteAfter,
   followUpOffersCall,
+  followUpUrgencyOf,
+  urgencyOfCases,
   houseRulesOf,
   quoteFollowUpsSent,
   quotePageStepsOf,
@@ -165,6 +168,7 @@ export {
   AFTER_PAGE_STEP_MS,
   dayThreeFollowUpDue,
   firstFollowUpDue,
+  type FollowUpUrgency,
   FOLLOW_UP_DEFERRAL_MS,
   FOLLOW_UP_LATE_LIMIT_MS,
   FOLLOW_UP_WINDOW_MARGIN_MS,
@@ -276,6 +280,7 @@ export {
   listHeldQuoteVersions,
   loadCurrentQuoteVersions,
   loadQuoteForJob,
+  readQuoteForJob,
   loadQuoteVersion,
   loadQuoteVersions,
   scopeReviewLineTitles,
@@ -430,6 +435,8 @@ export {
 } from './flex-options';
 export {
   chargeQuoteChoice,
+  shownPrice,
+  steppedCharge,
   DayUnpricedError,
   TierUnavailableError,
   type ChargedChoice,
@@ -472,6 +479,8 @@ export {
   QUOTE_DRAFTERS,
   DEFAULT_QUOTE_PAGE,
   loadQuotePageConfig,
+  loadMeasuringAgentConfig,
+  loadCustomerPriceConfig,
   loadBusinessReviews,
   loadWorkGallery,
   loadHeroImage,
@@ -488,7 +497,12 @@ export {
   type QuotingSettingKey,
   type WelcomeGiftConfig,
 } from './quote-agent-settings';
-export { quotePageVariation, quotePageVariationFor, recordQuotePageInteraction } from './quote-page';
+export {
+  quotePageVariation,
+  quotePageVariationFor,
+  recordQuotePageInteraction,
+  wayOfChoice,
+} from './quote-page';
 export {
   grantWelcomeGift,
   hadWelcomeOrPaidJob,
@@ -608,3 +622,22 @@ export {
 } from './job-materials';
 export { materialSourceOf } from './engine-types';
 export { closeRingItem, raiseRingItems, ringContext, ringList, ringWeek } from './ring-list';
+export {
+  AGENT_MATURE_DAYS,
+  AGENT_WINDOW_DAYS,
+  MeasuringAgentEditRefused,
+  editMeasuringAgent,
+  measuringAgentView,
+  planMeasuringAgent,
+  readMeasuringAgentLog,
+  runMeasuringAgent,
+} from './measuring-agent';
+export {
+  CustomerPriceEditRefused,
+  cellOf,
+  customerPriceInput,
+  customerPriceView,
+  editCustomerPrice,
+  runCustomerPrice,
+} from './customer-price';
+export { agentGroupOf, pictureWord, readQuoteOutcomes, testsRunning } from './quote-outcomes';

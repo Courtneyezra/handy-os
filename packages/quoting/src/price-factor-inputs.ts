@@ -28,6 +28,7 @@ import {
 } from '@handy-os/domain';
 import { addDays, ukDay, capacityOverDays } from '@handy-os/scheduling';
 import { and, eq, inArray, ne } from 'drizzle-orm';
+import { customerPriceInput } from './customer-price';
 import { commercialCohort, commercialProjectionFor, snapshotProfile } from './commercial-policy';
 
 const { jobs, properties, quotes, quoteVersions } = schema;
@@ -177,6 +178,7 @@ export async function priceFactorInputsFor(
 ): Promise<PriceFactorInputs> {
   const { card, config, job, context } = args;
   const policy = config.commercial;
+  const customerPrice = await customerPriceInput(scope, job);
   const demand = policy?.enabled ? await demandMeasurementFor(scope, args.handyman, args.now) : null;
   const comparison = args.comparison ?? {
     treatment: { viewed: 0, paid: 0 },
@@ -197,6 +199,7 @@ export async function priceFactorInputsFor(
           },
         }
       : {}),
+    ...(customerPrice ? { customerPrice } : {}),
     // Only the area's name is kept: never the postcode itself.
     area: card.areas.enabled ? areaOf(card, await postcodeOf(scope, job.propertyId)) : null,
     visitCount: Math.max(1, Math.round(context?.visitCount ?? 1)),

@@ -129,7 +129,7 @@ export {
   type OfferRankScore,
   type OfferRankWeights,
 } from './offer-rank';
-export { formatPence, roundToWholePounds } from './money';
+export { formatPence, priceStepDropPence, roundToWholePounds, totalAfterPriceStep } from './money';
 export { handymanPayPence, welcomeGiftPayPence } from './pay';
 export {
   DEFAULT_PAY_TIERS,
@@ -157,7 +157,9 @@ export {
   type ReissueKind,
 } from './price-lock';
 export { allocateAllowance, labourBandFromMinutes, scaleLabourToMinutes } from './time-allowance';
-export { assignVariant, stableBucket } from './variation';
+export { assignVariant, assignWeightedVariant, stableBucket } from './variation';
+export * from './measuring-agent';
+export * from './customer-price';
 export { VAT_STANDARD_RATE_BPS, vatWithin } from './vat';
 export { validateCompletion } from './completion-validation';
 export {

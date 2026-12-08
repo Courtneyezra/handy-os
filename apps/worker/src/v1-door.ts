@@ -569,7 +569,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         tools: [
           oddJobsBrief(n, { job_type: 'replace toilet seat; hang picture' }),
           leadSend(
-            'Happy to do both on one visit. Have you got the new toilet seat already?\n\nFancy a quick call?',
+            "Happy to do both on one visit. If you can send a quick video of the wall the picture's going on, talking us through it, that helps us price it.",
           ),
         ],
       };
@@ -593,7 +593,6 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return {
       tools: [
         { name: 'flag_human', input: { reason: 'new_job', note: 'Hang a picture' } },
-        { name: 'offer_call', input: { when: 'now' } },
         // The seat is still unanswered: asked again, as a reminder. The postcode waits for scoping.
         leadSend(
           'Yes, both on one visit and one quote. Just checking, have you got the new toilet seat already?',
@@ -749,7 +748,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ['job_type', 'clear overflowing front gutters'],
           ['postcode', 'NG10 3PQ'],
         ]),
-        leadSend('Thanks Karen. Is it a two-storey house, and is the downpipe blocked too?'),
+        leadSend('Thanks Karen. Is it a two-storey house?'),
       ],
     };
   // Boxing in pipework is everyday work no other category names (odd_jobs), never a tap job.
@@ -757,9 +756,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return {
       tools: [
         oddJobsBrief(n, { job_type: 'box in exposed bathroom pipework', postcode: 'NG11 8DR' }),
-        leadSend(
-          'Thanks Nadia. Roughly how long is the run of pipe, and would you like it painted to match?',
-        ),
+        leadSend('Thanks Nadia. Roughly how long is the run of pipe?'),
       ],
     };
   // Her answer to the one question (ruling 268): the brief is settled, the case ready, the quote to follow.
@@ -791,7 +788,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ['job_type', 'refelt shed roof'],
           ['postcode', 'NG12 5GH'],
         ]),
-        leadSend('Thanks Fiona. Roughly what size is the shed, and is the boarding underneath still sound?'),
+        leadSend('Thanks Fiona. Roughly what size is the shed?'),
       ],
     };
   if (/about 8 by 6/i.test(text))

@@ -257,7 +257,7 @@ has to price the job (`quote-wait.ts`). Under customer picks Handy's price goes 
 with nobody approving it, so that wait is rare.
 
 A price still [held for a check](../quoting/README.md#big-or-complex-prices) from before says
-`quote_wait.review_line` ("Let us have a look at it.") at any hour, promises no time, starts no clock
+`quote_wait.review_line` ("We're checking the job details and the price against what you've sent. We'll message you here once that's done.") at any hour, promises no time, starts no clock
 and, being held, silences an earlier wait's update. Proved by
 `apps/worker/src/quote-wait.test.ts` ("the wait line, decided in code").
 

@@ -273,7 +273,7 @@ Migrations run once per API deploy, in the API's pre-deploy command, through the
 
 Stripe's keys are required at boot. The API and worker use the live card adapter for deposits, balances and refunds. For manual contractor payments, see [the money guide](../packages/money/README.md#not-built). See the Stripe card payments section below.
 
-`DEEPGRAM_API_KEY` is required at boot. A signed completed-recording callback queues the audio copy by its RecordingSid. The worker fetches dual-channel WAV audio (`RequestedChannels=2`, preserving both legs) with the account credentials from the fixed [Twilio Recordings API](https://www.twilio.com/docs/voice/api/recording), puts it in the configured document store, and verifies its SHA-256 by reading it back before marking the document stored. The worker then runs Deepgram transcription onto the job after bridge completion; an early recording callback keeps the queued work retryable until that completion arrives. Copy and transcription errors retry on the durable queue (eight attempts); a final failure, or a worker dying on the last attempt, raises a call-to-reconcile desk exception atomically with marking the work dead. If escalation fails, the lease remains retryable while other claimed jobs continue. Bridge completion can raise an untranscribed-call exception while the recording work is pending; a successful transcript resolves it. Duplicate RecordingSid callbacks queue only one copy. Twilio's original recording is retained; no deletion is enabled.
+`DEEPGRAM_API_KEY` is required at boot. A signed completed-recording callback queues the audio copy by its RecordingSid. The worker fetches the WAV audio as it was recorded (no `RequestedChannels`: a joined call's two legs stay on their own channels, and a voicemail, which `<Record>` makes with one channel, is not refused as it is when two are asked for) with the account credentials from the fixed [Twilio Recordings API](https://www.twilio.com/docs/voice/api/recording), puts it in the configured document store, and verifies its SHA-256 by reading it back before marking the document stored. The worker then runs Deepgram transcription onto the job after bridge completion; an early recording callback keeps the queued work retryable until that completion arrives. Copy and transcription errors retry on the durable queue (eight attempts); a final failure, or a worker dying on the last attempt, raises a call-to-reconcile desk exception atomically with marking the work dead. If escalation fails, the lease remains retryable while other claimed jobs continue. Bridge completion can raise an untranscribed-call exception while the recording work is pending; a successful transcript resolves it. Duplicate RecordingSid callbacks queue only one copy. Twilio's original recording is retained; no deletion is enabled.
 
 `OPENROUTER_API_KEY` is required at boot, including on a direct-route deploy. Leave
 `HANDY_MODELS_DIRECT` unset for normal running. For rollback, set it to `1` and supply
@@ -290,12 +290,12 @@ for routing, optional standby, per-role model settings and their boot-time compa
 Every five minutes the worker reads what is left on the OpenRouter account. Below $10, and again below
 $3, it sends a WhatsApp to `desk.waiting_notice.owner_e164` and `call.ben_e164`, then both again each
 morning until the account is topped up. It never goes as a text message. Outside a person's window it
-needs the `credit_alarm_v1` template (`CREDIT_ALARM_TEMPLATE`), which Meta approved as marketing on
-6 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
-[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows, and
-production's setting has held it since 6 Dec 2026. Without that entry, only someone who has written on
-WhatsApp in the last day is told. No setting switches it
-off. If neither can be told, or the balance cannot be read, the worker logs an error about
+needs the `credit_alarm_v2` template (`CREDIT_ALARM_TEMPLATE`), which Meta approved as utility on
+7 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows. Without that
+entry, only someone who has written on WhatsApp in the last day is told. The alarm template must stay
+one Meta files as utility: Meta refused to deliver the marketing-filed `credit_alarm_v1`. No setting
+switches it off. If neither can be told, or the balance cannot be read, the worker logs an error about
 `credit alarm`. A spend limit on the key itself is not watched.
 
 ### The desk's mailbox
@@ -568,7 +568,9 @@ In this order, after the release that carries it is deployed:
 
 3. **Pushover.** Create the application at pushover.net, add `PUSHOVER_APP_TOKEN` as a shared
    variable in Railway, name it in `OPTIONAL_SHARED` in `deploy/railway/production/railway.ts`, apply,
-   and let the worker restart. Then list who is told (Ben's and the founder's user keys):
+   and let the worker restart. On staging the token is a variable on the worker, kept by
+   `KEPT_OPTIONAL` in `deploy/railway/staging/railway.ts`; place a test call there first and check the
+   alert arrives, then do the same on production. Then list who is told (Ben's and the founder's user keys):
 
    ```bash
    node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \

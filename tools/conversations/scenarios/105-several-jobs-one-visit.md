@@ -55,3 +55,5 @@ Checks: the one extra question after the postcode is answered, so nothing more i
 
 - Rulings and PRD: 2, 89, 167, 187, 3, captain-23oct, PRD-R9, 265, 266, 268, 269, 270, 278
 - Also: data:hos-multijob-one-visit/captain-transcript.md; v1:two-small-jobs-one-visit
+
+Ruling 289 (7 Dec 2026): the desk offers a call unprompted only when the chat cannot get what the price needs, so this scenario's YAML now expects no call offer on a job the chat can price (or, for 03 and 216, a customer who says the job is hard to explain). The YAML is the oracle.

@@ -1071,13 +1071,13 @@ describe('the quote behind a link', () => {
     expect(view.quote).toMatchObject({
       headline: 'Taps Fixed, Shelves Up',
       bullets: ['Fixed price — no surprises', 'Photo report on completion', 'Full cleanup included'],
-      totalPence: 20_400,
+      totalPence: 19_900,
       // VAT on every line: a sixth of the price.
-      vatPence: 3_400,
-      // All £11 of materials and 30% of £193 of labour, to the pound.
-      deposit: { duePence: 6_900, balancePence: 13_500 },
+      vatPence: 3_316,
+      // All £11 of materials and 30% of £188 of labour, to the pound.
+      deposit: { duePence: 6_700, balancePence: 13_200 },
       // 3% off for paying it all now.
-      payInFull: { duePence: 19_788, discountPence: 612 },
+      payInFull: { duePence: 19_303, discountPence: 597 },
       estimatedMinutes: 180,
     });
     expect(view.quote?.lines).toEqual([
@@ -1217,7 +1217,7 @@ describe('the price lock', () => {
     const lapsed = await page(token, 'open');
     expect(lapsed).toMatchObject({ state: 'expired', dates: [], checkout: null });
     // It still shows what the price was.
-    expect(lapsed.quote?.totalPence).toBe(20_400);
+    expect(lapsed.quote?.totalPence).toBe(19_900);
     const refused = await post(path('checkout', token), { ...DEPOSIT, day: '2026-10-09' });
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'quote_expired' }]);
     expect(
@@ -1403,14 +1403,14 @@ describe('book and pay in one step', () => {
     const started = await checkout(token, DEPOSIT);
     expect(started).toEqual({
       payUrl: expect.stringMatching(/^https:\/\/pay\.example\.invalid\/fake_pay_\d+$/) as string,
-      amountPence: 6_900,
+      amountPence: 6_700,
       // Twenty minutes to pay.
       holdExpiresAt: minutesOn(20).toISOString(),
     });
     const asked = await payments.getPayment(referenceOf(started.payUrl));
     // The provider takes it only while the price is held.
     // The provider takes it only while the date is held for it: its window.
-    expect(asked).toMatchObject({ status: 'pending', amountPence: 6_900, expiresAt: minutesOn(20) });
+    expect(asked).toMatchObject({ status: 'pending', amountPence: 6_700, expiresAt: minutesOn(20) });
 
     expect(
       await one(
@@ -1434,7 +1434,7 @@ describe('book and pay in one step', () => {
     ).toEqual({
       status: 'open',
       payment_option: 'deposit_then_balance',
-      amount_pence: 6_900,
+      amount_pence: 6_700,
       provider: 'fake',
       provider_reference: referenceOf(started.payUrl),
     });
@@ -1444,13 +1444,16 @@ describe('book and pay in one step', () => {
     // Pressing pay opened the quote, if nothing else had.
     expect((await page(token)).priceLockedUntil).toBe(hoursOn(48).toISOString());
 
-    // The page shows the payment in progress, and nothing else to choose.
+    // The page shows the payment in progress, and nothing else to choose: what it is for is the
+    // quote at its own price, since it offers no tiers.
     const waiting = await page(token);
     expect(waiting.checkout).toEqual({
       ...started,
       day: WED,
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      // The fixture's total sits £4 over a £50 step, so the payment is the £5 step under it.
+      price: { tier: null, label: null, discountPence: 0, stepPence: 500 },
     });
     expect(waiting.dates).toEqual([]);
     // Once the window has passed, the page offers the dates again, at the price still held.
@@ -1502,7 +1505,7 @@ describe('book and pay in one step', () => {
     payments.failPayment(referenceOf(first.payUrl));
     expect(await (await webhook(referenceOf(first.payUrl))).json()).toEqual({ ok: true, outcome: 'failed' });
     const second = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
-    expect(second).toMatchObject({ amountPence: 19_788, holdExpiresAt: minutesOn(35).toISOString() });
+    expect(second).toMatchObject({ amountPence: 19_303, holdExpiresAt: minutesOn(35).toISOString() });
     expect(second.payUrl).not.toBe(first.payUrl);
   });
 
@@ -1549,8 +1552,8 @@ describe('book and pay in one step', () => {
     });
 
     const second = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
-    expect(second).toMatchObject({ amountPence: 19_788 });
-    expect((await page(token)).quote?.totalPence).toBe(20_400);
+    expect(second).toMatchObject({ amountPence: 19_303 });
+    expect((await page(token)).quote?.totalPence).toBe(19_900);
   });
 
   it('gives the same date a full window again when it is chosen after a cancel', async () => {
@@ -1745,7 +1748,7 @@ describe('the payment provider’s webhook', () => {
 
     expect((await webhook(reference, { secret: null })).status).toBe(403);
     expect((await webhook(reference, { secret: 'whsec_somebody_elses' })).status).toBe(403);
-    expect((await webhook(reference, { tamper: (body) => body.replace('6900', '1') })).status).toBe(403);
+    expect((await webhook(reference, { tamper: (body) => body.replace('6700', '1') })).status).toBe(403);
     // The second business has no secret: its address accepts nothing, signed or not.
     const unset = await webhook(reference, { businessId: seeded.second.businessId });
     expect([unset.status, await unset.json()]).toEqual([503, { error: 'webhook_not_configured' }]);
@@ -1819,7 +1822,7 @@ describe('the payment provider’s webhook', () => {
       now = minutesOn(5);
       expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'unallocated' });
       expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'already_settled' });
-      expect(await ledger(jobId, 'unallocated_receipts')).toBe(6900);
+      expect(await ledger(jobId, 'unallocated_receipts')).toBe(6700);
       expect(await t.admin('select id from invoices where job_id=$1', [jobId])).toEqual([]);
       expect(await one('select stage from jobs where id=$1', [jobId])).toEqual({ stage: 'quoted' });
       expect(await one('select status from bookings where job_id=$1', [jobId])).toEqual({ status: 'held' });
@@ -1829,7 +1832,7 @@ describe('the payment provider’s webhook', () => {
       );
       expect(recovery).toHaveLength(1);
       expect(recovery[0]!.context).toMatchObject({
-        amountPence: 6900,
+        amountPence: 6700,
         quoteVersionId: versionId,
         needsScopeReview: true,
       });
@@ -1892,9 +1895,9 @@ describe('the payment provider’s webhook', () => {
     ).toEqual({
       status: 'open',
       payment_option: 'deposit_then_balance',
-      total_gross_pence: 20_400,
-      vat_pence: 3_400,
-      due_on_acceptance_pence: 6_900,
+      total_gross_pence: 19_900,
+      vat_pence: 3_316,
+      due_on_acceptance_pence: 6_700,
       issued_at: paidAt,
     });
     expect(
@@ -1904,17 +1907,17 @@ describe('the payment provider’s webhook', () => {
       ),
     ).toEqual({
       kind: 'deposit',
-      amount_pence: 6_900,
+      amount_pence: 6_700,
       // The receipt is the tax point.
       tax_point: '2026-10-06',
-      vat_pence: 1_150,
+      vat_pence: 1_116,
       provider: 'fake',
       provider_reference: reference,
     });
     // The one ledger: the money at the provider, the VAT in it owed, the rest income.
-    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
-    expect(await ledger(jobId, 'vat_control')).toBe(1_150);
-    expect(await ledger(jobId, 'sales')).toBe(5_750);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_700);
+    expect(await ledger(jobId, 'vat_control')).toBe(1_116);
+    expect(await ledger(jobId, 'sales')).toBe(5_584);
     expect(await one(`select status, days::text[] as days from bookings where job_id = $1`, [jobId])).toEqual(
       {
         status: 'confirmed',
@@ -1943,8 +1946,8 @@ describe('the payment provider’s webhook', () => {
     expect(accepted).toMatchObject({
       state: 'accepted',
       checkout: null,
-      booking: { days: [WED], slot: 'am', paidPence: 6_900, balancePence: 13_500 },
-      quote: { totalPence: 20_400 },
+      booking: { days: [WED], slot: 'am', paidPence: 6_700, balancePence: 13_200 },
+      quote: { totalPence: 19_900 },
       visit: 'booked',
       photos: [],
     });
@@ -2100,13 +2103,13 @@ describe('the payment provider’s webhook', () => {
     expect(await t.admin(`select count(*)::int as n from events where job_id = $1`, [jobId])).toEqual(before);
     expect(await t.admin(`select 1 from payments where job_id = $1`, [jobId])).toHaveLength(1);
     expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toHaveLength(1);
-    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_700);
   });
 
   it('takes it all at once for the discount, and the invoice is paid', async () => {
     const { token, jobId } = await quoted();
     const started = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
-    expect(started.amountPence).toBe(19_788);
+    expect(started.amountPence).toBe(19_303);
     payments.settlePayment(referenceOf(started.payUrl), minutesOn(1));
     now = minutesOn(2);
     expect(await (await webhook(referenceOf(started.payUrl))).json()).toEqual({
@@ -2117,13 +2120,13 @@ describe('the payment provider’s webhook', () => {
       await one(`select status, total_gross_pence, discount_pence from invoices where job_id = $1`, [jobId]),
     ).toEqual({
       status: 'paid',
-      total_gross_pence: 19_788,
-      discount_pence: 612,
+      total_gross_pence: 19_303,
+      discount_pence: 597,
     });
-    expect(await ledger(jobId, 'provider_clearing')).toBe(19_788);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(19_303);
     expect(await page(token)).toMatchObject({
       state: 'accepted',
-      booking: { days: [THU], slot: 'pm', paidPence: 19_788, balancePence: 0 },
+      booking: { days: [THU], slot: 'pm', paidPence: 19_303, balancePence: 0 },
     });
   });
 
@@ -2144,7 +2147,7 @@ describe('the payment provider’s webhook', () => {
     const late = await webhook(reference);
     expect([late.status, await late.json()]).toEqual([200, { ok: true, outcome: 'paid_without_date' }]);
     // The money is in the books and the job is accepted, with no date: a person arranges one.
-    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_700);
     expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'accepted' });
     expect(await one(`select status, released_reason from bookings where job_id = $1`, [jobId])).toEqual({
       status: 'released',
@@ -2152,7 +2155,7 @@ describe('the payment provider’s webhook', () => {
     });
     expect(await page(token)).toMatchObject({
       state: 'accepted',
-      booking: { days: [], slot: null, paidPence: 6_900, balancePence: 13_500 },
+      booking: { days: [], slot: null, paidPence: 6_700, balancePence: 13_200 },
     });
     expect(await one(`select status from bookings where job_id = $1`, [other.jobId])).toEqual({
       status: 'confirmed',
@@ -2233,10 +2236,10 @@ describe('the payment provider’s webhook', () => {
     const view = QuotePageView.parse(await picked.json());
     expect(view).toMatchObject({
       state: 'accepted',
-      booking: { days: [THU], slot: 'pm', paidPence: 6_900, balancePence: 13_500 },
+      booking: { days: [THU], slot: 'pm', paidPence: 6_700, balancePence: 13_200 },
     });
     expect(view.pickDay).toBeUndefined();
-    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_700);
     expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'scheduled' });
     expect(await exceptionsOf(jobId)).toEqual([]);
     expect(
@@ -2311,7 +2314,7 @@ describe('the payment provider’s webhook', () => {
 
     // One that got through all the same.
     now = minutesOn(1, hoursOn(48));
-    const late = await delivered(reference, 6_900, now);
+    const late = await delivered(reference, 6_700, now);
     expect([late.status, await late.json()]).toEqual([200, { ok: true, outcome: 'unallocated' }]);
     expect(await one(`select status from checkouts where job_id = $1`, [jobId])).toEqual({
       status: 'expired',
@@ -2319,7 +2322,7 @@ describe('the payment provider’s webhook', () => {
     expect(await one(`select status from bookings where job_id = $1`, [jobId])).toEqual({ status: 'held' });
     expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'quoted' });
     expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
-    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_700);
     expect(await ledger(jobId, 'sales')).toBe(0);
     expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'unallocated_payment' }]);
     expect(await page(token)).toMatchObject({ state: 'expired', booking: null });
@@ -2349,7 +2352,7 @@ describe('the payment provider’s webhook', () => {
     expect(await one(`select status from bookings where job_id = $1`, [jobId])).toEqual({ status: 'held' });
     expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'quoted' });
     expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
-    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_700);
     const [held] = await exceptionsOf(jobId);
     expect(held).toMatchObject({
       kind: 'unallocated_payment',
@@ -2358,7 +2361,7 @@ describe('the payment provider’s webhook', () => {
     // Told again, nothing more.
     const again = await webhook(reference);
     expect([again.status, await again.json()]).toEqual([200, { ok: true, outcome: 'already_settled' }]);
-    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_700);
     // The page shows the changed quote, open to book at its own price.
     expect(await page(token)).toMatchObject({ state: 'open', checkout: null });
   });
@@ -2388,11 +2391,11 @@ describe('the payment provider’s webhook', () => {
       quote_version_id: versionId,
     });
     expect(await one(`select total_gross_pence from invoices where job_id = $1`, [jobId])).toEqual({
-      total_gross_pence: 20_400,
+      total_gross_pence: 19_900,
     });
     expect(await ledger(jobId, 'unallocated_receipts')).toBe(0);
     expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'scheduled' });
-    expect(await page(token)).toMatchObject({ state: 'accepted', quote: { totalPence: 20_400 } });
+    expect(await page(token)).toMatchObject({ state: 'accepted', quote: { totalPence: 19_900 } });
     // The desk settles the difference with the customer.
     expect(await exceptionsOf(jobId)).toMatchObject([
       { kind: 'held', reason: 'paid_version_replaced', since: minutesOn(1).toISOString() },
@@ -2444,11 +2447,11 @@ describe('the payment provider’s webhook', () => {
     const again = await webhook(second);
     expect([again.status, await again.json()]).toEqual([200, { ok: true, outcome: 'unallocated' }]);
     expect(errors).toEqual([]);
-    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900 + 19_788);
-    expect(await ledger(jobId, 'unallocated_receipts')).toBe(19_788);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_700 + 19_303);
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(19_303);
     expect(await one(`select status, total_gross_pence from invoices where job_id = $1`, [jobId])).toEqual({
       status: 'open',
-      total_gross_pence: 20_400,
+      total_gross_pence: 19_900,
     });
     // Everything a person must settle with the customer is on the desk's list.
     expect((await exceptionsOf(jobId)).map((item) => item.kind).sort()).toEqual([
@@ -2581,7 +2584,7 @@ describe('the quote link and its preview', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
     const html = await response.text();
-    expect(html).toContain('<meta property="og:title" content="Your quote from Handy Services: £204">');
+    expect(html).toContain('<meta property="og:title" content="Your quote from Handy Services: £199">');
     expect(html).toContain(
       '<meta property="og:description" content="Fix the dripping kitchen tap, Put up three shelves. With Sam. Pick your date and book online.">',
     );
@@ -3029,7 +3032,7 @@ describe('extra work found on site, answered on the quote page', () => {
     );
     expect(done.visit).toBe('done');
     expect(done.booking?.balancePence).toBe(Math.max(0, edited.totalPence - done.booking!.paidPence));
-    expect(done.booking?.balancePence).not.toBe(13_500);
+    expect(done.booking?.balancePence).not.toBe(13_200);
     expect(done.booking?.balancePayUrl).toBe(presented.payUrl);
     expect(
       await one<{ total: number }>(
@@ -3642,7 +3645,7 @@ describe('the welcome gift', () => {
 
     const started = await checkout(token, { ...DEPOSIT, gift });
     // The customer pays the quote's deposit: the gift adds nothing to it.
-    expect(started.amountPence).toBe(6_900);
+    expect(started.amountPence).toBe(6_700);
     expect(await one(`select minutes from bookings where job_id = $1`, [jobId])).toEqual({
       // The work's 180, the gift's 45 and the materials trip, which stops at the half day.
       minutes: 240,
@@ -3661,11 +3664,11 @@ describe('the welcome gift', () => {
     // Sold at its list price and given as a discount the business funds, net of VAT: nothing was paid for it.
     const giftValue = list!.price_pence - Math.round(list!.price_pence / 6);
     expect(await ledger(jobId, 'welcome_gifts')).toBe(giftValue);
-    expect(await ledger(jobId, 'sales')).toBe(5_750 + giftValue);
-    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
+    expect(await ledger(jobId, 'sales')).toBe(5_584 + giftValue);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_700);
     // The invoice is the quote's: nothing for the gift.
     expect(await one(`select total_gross_pence from invoices where job_id = $1`, [jobId])).toEqual({
-      total_gross_pence: 20_400,
+      total_gross_pence: 19_900,
     });
     expect(
       await t.admin(
@@ -3681,7 +3684,7 @@ describe('the welcome gift', () => {
       giftListPricePence: list!.price_pence,
       category: 'silicone_sealant',
     });
-    expect(accepted.quote?.totalPence).toBe(20_400);
+    expect(accepted.quote?.totalPence).toBe(19_900);
     expect(accepted.quote?.estimatedMinutes).toBe(225);
     expect(accepted.welcomeGift).toBeUndefined();
 

@@ -2,7 +2,7 @@
  * The runaway guard, in place of a daily reply cap (ruling 278, the captain, 26 Oct 2026: "We need to remove
  * this mimit all togther i think? what if the replies are needed?"). A genuine conversation is
  * answered however long it runs; the guard trips only on an automated loop or abuse: a known
- * auto-responder, our own words echoed back, the same message again and again, or a burst of our
+ * auto-responder, our own words echoed back inside the window (one customer pasting an old message of ours is not a loop), the same message again and again, or a burst of our
  * replies to messages that bring nothing new. Read from the case's own turns, with no model.
  */
 import type { CaseFile, Turn } from '@handy-os/desk';
@@ -37,11 +37,10 @@ export function runawayIn(file: CaseFile, turn: Turn, now: Date): string | null 
   if (RE_AUTO_RESPONDER.test(turn.body)) return 'an automatic reply';
   const since = now.getTime() - RUNAWAY_WINDOW_MS;
   const recent = file.turns.filter((t) => Date.parse(t.at) >= since);
-  const ours = file.turns.filter((t) => t.direction === 'outbound');
   if (
     !turn.media.length &&
     latest.length >= RUNAWAY_ECHO_MIN_LENGTH &&
-    ours.some((t) => plain(t.body) === latest)
+    recent.some((t) => t.direction === 'outbound' && plain(t.body) === latest)
   )
     return 'our own words echoed back';
   const theirs = recent.filter((t) => t.direction === 'inbound' && t.partyId === turn.partyId);

@@ -6,7 +6,7 @@
  * the case's segment, read afresh on every turn; a product link a customer sent, through the safe fetcher); and its decisions written to the decision log, the gate's pass and
  * the quoter's reopen among them.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { gate } from '@handy-os/domain';
 import {
   gateBriefOf,
@@ -83,7 +83,6 @@ import {
 import {
   flexOptionsOf,
   quotePaymentTerms,
-  instantFastTrackPrice,
   quotePricedBy,
   longestPickMinutes,
   loadPriceLock,
@@ -101,6 +100,7 @@ import {
   unsentApprovedVersion,
   type QuoteMessageComposer,
   requeueQuoteFollowUps,
+  shownPrice,
 } from '@handy-os/quoting';
 import {
   diaryMinutes,
@@ -111,6 +111,7 @@ import {
   addDays,
   weekdayOf,
 } from '@handy-os/scheduling';
+import { confirmPartyName } from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
@@ -221,7 +222,8 @@ async function readQuote(
       );
     // Handy's price as the quote page sells it: with the Fixed-price guarantee line where the scope
     // was unsure, so the desk can say both prices the customer sees (the standard one and the total).
-    const instant = await instantFastTrackPrice(scope, version);
+    // The total and deposit the page opens at, with the £50 step, so the desk never says a different price.
+    const shown = await shownPrice(scope, version);
     const page = await quotePageFacts(scope, quote.jobId, version, now);
     const booking = await loadJobBooking(scope, quote.jobId);
     const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
@@ -288,19 +290,22 @@ async function readQuote(
             : [];
         }),
       ],
-      totalPence: version.totalPence,
-      depositPence: version.depositPence,
-      ...(instant.coverPence
+      // With the guarantee line the page's standard price row is the version's own figures; otherwise
+      // the total and deposit are the page's, step included.
+      totalPence: shown.coverPence ? version.totalPence : shown.totalPence,
+      depositPence: shown.coverPence ? version.depositPence : shown.depositPence,
+      ...(shown.coverPence
         ? {
             fixedPriceCover: {
-              coverPence: instant.coverPence,
-              totalWithCoverPence: instant.totalPence,
-              depositWithCoverPence: instant.depositPence,
+              coverPence: shown.coverPence,
+              totalWithCoverPence: shown.totalPence,
+              depositWithCoverPence: shown.depositPence,
             },
           }
         : {}),
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
+      ...(lock.state === 'live' && lock.lockedUntil ? { heldUntil: lock.lockedUntil.toISOString() } : {}),
       page,
       pricedBy: quotePricedBy(version),
     };
@@ -522,6 +527,17 @@ export function leadAgentFor(
       return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
     },
     refusedMobile: (partyId) => withBusiness(db, context, (scope) => refusedMobile(scope, partyId)),
+    nameCustomer: (_file, partyId, name, turnId) =>
+      withBusiness(db, context, (scope) =>
+        confirmPartyName(scope, {
+          partyId,
+          name,
+          by: systemActor('lead'),
+          // The key is kept in the event record, which cannot be erased, so it never holds the name.
+          // A random part makes a change back to an earlier name a new event, not a replay.
+          idempotencyKey: `party.name_confirmed:lead:${turnId}:${randomUUID()}`,
+        }),
+      ),
     async earlierLocation(file) {
       return withBusiness(db, context, async (scope) => {
         const [owner] = await scope.tx

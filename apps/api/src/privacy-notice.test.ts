@@ -12,6 +12,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { editCustomerPrice } from '@handy-os/quoting';
 import { createApp } from './app';
 
 const BY = systemActor('privacy_test');
@@ -72,6 +73,15 @@ describe('the privacy notice route', () => {
   it('states the retention periods once the sweep is switched on', async () => {
     await withBusiness(t.db, seeded.first, (scope) => setRetentionEnabled(scope, true, BY));
     expect((await read(seeded.first)).retention).toMatchObject({ callRecordingDays: 90 });
+  });
+
+  it('says prices follow the customer only while that setting is on', async () => {
+    expect((await read(seeded.first)).customerPrice).toBe(false);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      editCustomerPrice(scope, { action: 'mode', mode: 'apply', noticeLive: true }, BY),
+    );
+    expect((await read(seeded.first)).customerPrice).toBe(true);
+    expect((await read(seeded.second)).customerPrice).toBe(false);
   });
 
   it('is not served where no business is named, and refuses an unknown one', async () => {

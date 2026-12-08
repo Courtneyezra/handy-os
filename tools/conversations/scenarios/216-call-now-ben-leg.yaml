@@ -4,7 +4,7 @@
 # 5 Dec 2026, unticked callbacks: a call nobody took books nothing and the chat carries on.
 id: 216-call-now-ben-leg
 title: A yes to a call now, then Ben answers, does not answer, his voicemail answers, or the customer writes first
-rulings: [250, 266, 270, PRD-R6]
+rulings: [289, 250, 266, 270, PRD-R6]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence, voice.emoji]
 sources: ['data:hos-call-flow-map/report.md']
 setup:
@@ -18,9 +18,10 @@ turns:
   expect:
     sample: ['We can sort both of those.', 'Is it a wooden door, and does it catch at the top or the side?']
     checks: [asks_question, no_call_offer, no_photo_ask, no_quote_promise]
-- customer: ["It's a wooden one and it catches at the top. The tap's a mixer"]
+- customer: ["It's a wooden one and it catches at the top. The tap's a mixer. Honestly it's hard to explain in writing"]
   media: []
   expect:
+    # Ruling 289: the customer says the job is hard to explain in writing, so the chat cannot scope it and the call is offered.
     sample: ['Thanks.', 'Fancy a quick call?']
     checks: [routes_to_open_case, call_offered, no_photo_ask, no_postcode_ask]
 - customer: [Yes now please]

@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EMERGENCY_UNBRIDGED_LINE,
   CALL_IN_CHAT_LINE,
+  CALL_ELSEWHERE_LINE,
+  recordCustomerMissed,
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
   OPT_OUT_HOLD,
@@ -21,11 +23,12 @@ import {
   recordOffer,
   startFromPerson,
   type CallOfferDeps,
+  type CaseFile,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, DRAMA_SECOND_PHONE } from '@handy-os/desk/testing';
-import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
+import { HOME_PLACE_WORDS, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import { DESK_APPROVER, DESK_SENDER, type GateResult } from './gate';
-import { REGULATED_NOTICE_FACT, type CallOfferActs } from './desk';
+import { emergencyLineFor, REGULATED_NOTICE_FACT, type CallOfferActs } from './desk';
 import { StubDoor, callRepliesRead, composerWrites, routerReading, scopingReading } from './testing';
 import { openedOn, TEST_KEY } from './test-support';
 
@@ -1064,6 +1067,24 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(result.received.join(' ')).not.toBe(DEFAULT_FIXED_LINES.discount);
   });
 
+  // HAO-658: after a missed call, "ring me on WhatsApp or a UK mobile" is answered plainly, not as a call time.
+  it('answers a request to be rung elsewhere after a missed call without the no-times line', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'must-not-ring' }));
+    const text = 'Can you ring me on whatsapp or a UK mobile';
+    const door = offerDoor({ callOffer: callFirst({ ringNow }), now: () => NOW }, { [text]: 'now' });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips' });
+    const offer = recordOffer(first.file, { at: NOW, turnId: null, nowOffered: true });
+    offer.state = 'taken';
+    offer.takenAs = 'now';
+    offer.bridgeId = 'b1';
+    recordCustomerMissed(offer, NOW, 'b1');
+    door.store.put(first.file);
+    const result = await door.message({ from: DRAMA_PHONE, text });
+    expect(ringNow).not.toHaveBeenCalled();
+    expect(result.received).toContain(CALL_ELSEWHERE_LINE);
+    expect(result.received).not.toContain(CALL_IN_CHAT_LINE);
+  });
+
   // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026): no call time is booked.
   it.each(['2', 'the second one', 'tomorrow at 2pm', 'Wednesday at 2pm'])(
     'carries on in the chat on call time %s, booking nothing, with no card for a person',
@@ -1249,6 +1270,95 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(next.file.held.map((item) => [item.exception, item.reason])).toEqual([
       [null, 'emergency (electrical): the safety advice sent'],
     ]);
+  });
+
+  it.each([
+    ['a stopcock the file holds', 'Behind the washing machine', true],
+    // checkCommitment reads the sentence's words, so the line goes without it.
+    ['words a guard refuses (a warranty)', 'Under the stairs, by the boiler warranty', false],
+  ])(
+    "follows a flood's water line in the emergency turn with the tenant's own stopcock, or goes without it: %s",
+    async (_name, where, named) => {
+      const door = offerDoor();
+      const first = await door.message({ from: DRAMA_PHONE, text: 'Price to remove a TV bracket please?' });
+      first.file.homes = [
+        {
+          propertyId: 'home-1',
+          address: '1 Example Road',
+          postcode: 'NG9 2AB',
+          repairs: [],
+          file: {
+            places: [{ thing: HOME_PLACE_WORDS.stopcock, where, note: '' }],
+            inventory: [],
+            inventoryTotal: 0,
+          },
+        },
+      ];
+      const next = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Water is pouring through my ceiling and I cannot stop it',
+      });
+      const said = next.received.join(' ');
+      expect(said).toContain(SAFETY_LINES.water);
+      if (named)
+        expect(said).toContain(
+          `${SAFETY_LINES.water} Our file for your home has the stopcock at: "${where}".`,
+        );
+      else expect(said).not.toContain('Our file for your home');
+    },
+  );
+
+  describe('the fixed line an emergency gets (the safety return and the router escalation)', () => {
+    const homeWith = (where: string) => [
+      {
+        propertyId: 'home-1',
+        address: '1 Example Road',
+        postcode: 'NG9 2AB',
+        repairs: [],
+        file: {
+          places: [{ thing: HOME_PLACE_WORDS.stopcock, where, note: '' }],
+          inventory: [],
+          inventoryTotal: 0,
+        },
+      },
+    ];
+    const fileWith = (homes?: ReturnType<typeof homeWith>) => ({ homes }) as unknown as CaseFile;
+
+    it('follows a flood line with the home stopcock, keeping the unchanged line to fall back on', () => {
+      const said = emergencyLineFor(fileWith(homeWith('Behind the washing machine')), 'water', 'whatsapp');
+      expect(said.line.text).toBe(
+        `${SAFETY_LINES.water}\n\nOur file for your home has the stopcock at: "Behind the washing machine".`,
+      );
+      expect(said.beside.map((line) => line.text)).toEqual([SAFETY_LINES.water]);
+      expect(said.plain?.text).toBe(SAFETY_LINES.water);
+    });
+
+    it.each([
+      ['a flood with no home on file', fileWith(), 'water', 'whatsapp'],
+      [
+        'a flood where the words carry a figure',
+        fileWith(homeWith('Flat 2, call 07700 900123')),
+        'water',
+        'whatsapp',
+      ],
+      [
+        'a flood reported through the web form',
+        fileWith(homeWith('Behind the washing machine')),
+        'water',
+        'form',
+      ],
+      [
+        'a gas smell, whatever the file holds',
+        fileWith(homeWith('Behind the washing machine')),
+        'gas',
+        'whatsapp',
+      ],
+    ] as const)('is the unchanged safety line alone for %s', (_name, file, kind, channel) => {
+      const said = emergencyLineFor(file, kind, channel);
+      expect(said.line.text).toBe(SAFETY_LINES[kind]);
+      expect(said.beside).toEqual([]);
+      expect(said.plain).toBeUndefined();
+    });
   });
 
   it.each(['Just need a price please.', 'Price to remove a TV bracket please?'])(

@@ -78,7 +78,7 @@ export const STAGING_REQUIRED = [
 /**
  * Any other variable a service holds in Railway and must keep: the demo user ids for the seed
  * (`STAGING_CLERK_OWNER_SUBJECT` and the rest, on `api`), `STRIPE_PUBLISHABLE_KEY`, the telemetry
- * settings, `HANDY_VROOM_URL` on the worker. Add any further name here, for
+ * settings, `HANDY_VROOM_URL` on the worker, `PUSHOVER_APP_TOKEN` on the worker (call alerts). Add any further name here, for
  * the service that holds it, before applying a plan that would remove it (docs/staging.md).
  */
 export const KEPT_OPTIONAL: Record<ServiceName, readonly string[]> = {
@@ -91,7 +91,7 @@ export const KEPT_OPTIONAL: Record<ServiceName, readonly string[]> = {
     'STAGING_CLERK_OPERATOR_SUBJECT',
     'STAGING_CLERK_OWNER_SUBJECT',
   ],
-  worker: ['ANTHROPIC_API_KEY', 'COMMS_MODEL_GATEWAY', 'NODE_ENV'],
+  worker: ['ANTHROPIC_API_KEY', 'COMMS_MODEL_GATEWAY', 'NODE_ENV', 'PUSHOVER_APP_TOKEN'],
   web: [],
   vroom: [],
 };

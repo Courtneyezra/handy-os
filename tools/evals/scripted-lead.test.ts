@@ -63,7 +63,16 @@ describe('an ideal scripted reader through the real binding', () => {
 
   it('runs the real loop, its tools and the extraction pass, all on the scripted model', async () => {
     // The tap swap as it was labelled before ruling 270, so the call goes through offer_call.
-    const fixture = { ...one('scoping-tap-swap-001'), expected_actions: { offer_call_at_or_before_turn: 3 } };
+    const tapSwap = one('scoping-tap-swap-001');
+    // Ruling 289: a call goes out only when the chat cannot scope the job, so the customer says so.
+    const first = tapSwap.thread.findIndex((m) => m.from === 'customer');
+    const fixture = {
+      ...tapSwap,
+      thread: tapSwap.thread.map((m, i) =>
+        i === first ? { ...m, text: `${m.text} It's hard to explain in writing.` } : m,
+      ),
+      expected_actions: { offer_call_at_or_before_turn: 3 },
+    };
     const client = scriptedScopingClient(fixture, tools);
     const trial = await leadScopingAgent(() => client, tools)(fixture, run);
     expect(new Set(client.calls.map((c) => c.role))).toEqual(new Set(['lead', 'specialist']));

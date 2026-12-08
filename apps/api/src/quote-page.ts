@@ -234,6 +234,7 @@ import {
   findQuoteLinkForJob,
   loadPriceLock,
   loadQuoteForJob,
+  readQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,
   priorityPlaces,
@@ -251,6 +252,7 @@ import {
   loadQuoteVideos,
   recordQuoteOpened,
   recordQuotePageInteraction,
+  wayOfChoice,
   reissueQuote,
   ReissueSpentError,
   StaleQuoteVersionError,
@@ -265,6 +267,8 @@ import {
   optionsAddedAfterBooking,
   optionWorkPence,
   priceServiceOptions,
+  shownPrice,
+  steppedCharge,
   QuoteLinesFixedError,
   SERVICE_OPTION_CATEGORY,
   ServiceOptionUnavailableError,
@@ -320,6 +324,7 @@ import {
   ChoiceRefused,
   chargeChoice,
   chargedDue,
+  checkoutPriceOf,
   declinedOptions,
   optionEconomicsLines,
   pickedFor,
@@ -329,6 +334,8 @@ import {
   recordAnswers,
   recordOptions,
   resolveChoice,
+  sameCharge,
+  stepWhole,
   tiersOnPage,
   totalsOf,
   type DiaryDate,
@@ -443,8 +450,16 @@ interface Standing {
   version: QuoteVersionView | null;
 }
 
-/** Everything a quote link stands for, or null for a token this business never issued. */
-async function standingOf(scope: BusinessScope, token: string): Promise<Standing | null> {
+/**
+ * Everything a quote link stands for, or null for a token this business never issued. By default it
+ * reads the quote under the job and customer locks (`loadQuoteForJob`), as a request that writes on
+ * it needs; a request that only shows it passes `readQuoteForJob`, which locks nothing.
+ */
+async function standingOf(
+  scope: BusinessScope,
+  token: string,
+  quoteOf: typeof loadQuoteForJob = loadQuoteForJob,
+): Promise<Standing | null> {
   const link = await findQuoteLink(scope, token);
   if (!link) return null;
   const { tx, businessId } = scope;
@@ -546,7 +561,7 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
             ),
           )
       : [];
-  const current = (await loadQuoteForJob(scope, link.jobId))?.current ?? null;
+  const current = (await quoteOf(scope, link.jobId))?.current ?? null;
   return {
     token,
     jobId: link.jobId,
@@ -749,7 +764,12 @@ async function quoteOnPage(
 ): Promise<QuoteOnPage> {
   const { answers, answerable, accepted } = await answersOf(scope, choices, version);
   const terms = await quotePaymentTerms(scope, version.pricing);
-  const lines = options.charged ?? (await chargeFor(scope, choices, version, accepted, null)).lines;
+  // What they were charged, and an agreed job's re-read, is never stepped again.
+  const charge =
+    options.charged || options.paid ? null : await chargeFor(scope, choices, version, accepted, null);
+  const base = charge ? await stepWhole(scope, version, accepted, charge, { priced: [], lines: [] }) : null;
+  const lines =
+    options.charged ?? base?.lines ?? (await chargeFor(scope, choices, version, accepted, null)).lines;
   const totals = await totalsOf(scope, lines, terms, {
     version,
     accepted,
@@ -799,6 +819,7 @@ async function quoteOnPage(
     totalPence: totals.totalPence,
     ...(fastTrackPence ? { fastTrackPence } : {}),
     ...(fixedPriceCoverPence ? { fixedPriceCoverPence } : {}),
+    ...(base?.stepPence ? { stepPence: base.stepPence } : {}),
     vatPence: totals.vatPence,
     deposit: totals.deposit,
     payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
@@ -1030,7 +1051,18 @@ async function repairHomeOnPage(
   if (!quote) return {};
   const card = await approvableCardOf(scope, jobId);
   const kept = (standing.version?.lines ?? []).filter((line) => line.status !== 'declined');
-  const total = sumPence(pricedLinesOfQuote(kept).map((line) => line.grossPence));
+  const exact = pricedLinesOfQuote(kept);
+  // The limit is judged on the price the plan would book, which has the £50 step taken off.
+  const { lines } = standing.version
+    ? await steppedCharge(
+        scope,
+        standing.version,
+        kept.map((line) => line.lineKey),
+        exact,
+        exact.length,
+      )
+    : { lines: exact };
+  const total = sumPence(lines.map((line) => line.grossPence));
   const [booked] = await scope.tx
     .select({ id: schema.events.id })
     .from(schema.events)
@@ -1460,7 +1492,11 @@ async function pageBody(
 
   // A payment in progress is the page until it ends: no other date or way to pay is offered.
   const open = await loadOpenCheckout(scope, standing.jobId);
-  if (open?.payUrl && open.expiresAt > now && booking?.id === open.bookingId)
+  if (open?.payUrl && open.expiresAt > now && booking?.id === open.bookingId) {
+    const price = await checkoutPriceOf(scope, choices, version, {
+      lines: open.lines as PricedLine[],
+      day: booking.firstDay,
+    });
     return {
       ...base,
       state: 'open',
@@ -1478,8 +1514,10 @@ async function pageBody(
         payUrl: open.payUrl,
         holdExpiresAt: open.expiresAt.toISOString(),
         ...(open.providerReference && wallet?.owns(open.providerReference) ? { wallet: true } : {}),
+        ...(price ? { price } : {}),
       },
     };
+  }
 
   // The customer's own hold is theirs to pick again: it is read past, so their date stays on offer.
   const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
@@ -1701,17 +1739,6 @@ async function refusalIn(response: Response): Promise<QuoteRefusalReason | null>
   return reason.success ? reason.data : null;
 }
 
-/** Whether two lists of charged lines charge the same: the same lines, in order, at the same price and rate. */
-const sameCharge = (a: readonly PricedLine[], b: readonly PricedLine[]): boolean =>
-  a.length === b.length &&
-  a.every(
-    (line, i) =>
-      line.category === b[i]!.category &&
-      line.kind === b[i]!.kind &&
-      line.grossPence === b[i]!.grossPence &&
-      line.vatRateBps === b[i]!.vatRateBps,
-  );
-
 const NOT_YET_ACCEPTED: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
 
 /**
@@ -1802,6 +1829,10 @@ async function startCheckout(
           },
         }
       : null,
+    {
+      gift,
+      commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
+    },
   );
   // Priority starts inside the 14-day cancellation period: only at the customer's express request
   // (CCR reg 36), which the booking keeps with the words they were shown.
@@ -1934,6 +1965,19 @@ async function startCheckout(
       now,
     );
     if (claimId) await attachClaimCheckout(scope, { claimId, checkoutId: opened.checkout.id, by }, now);
+    // The way it was opened with, for the founder's who-books screen: the checkout keeps no tier, and
+    // both paths (a handyman's price and Handy's instant price) open it here.
+    await recordQuotePageInteraction(
+      scope,
+      {
+        versionId: version.id,
+        name: 'way_chosen',
+        detail: { way: wayOfChoice(choice), checkoutId: opened.checkout.id },
+        variation: (await quotePageVariationFor(scope, token)).variation,
+        by,
+      },
+      now,
+    );
     await recordCheckoutEconomics(scope, {
       versionId: version.id,
       jobId: standing.jobId,
@@ -3222,19 +3266,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const open = await loadOpenCheckout(scope, standing.jobId);
         const commitment = open?.payUrl && open.expiresAt > now ? open : null;
         const gift = await giftFor(scope, standing, version, giftId, accepted, commitment);
-        const totals = await totalsOf(
-          scope,
-          [...charged.lines, ...added.lines],
-          await quotePaymentTerms(scope, version.pricing),
-          {
-            version,
-            accepted,
-            options: added.priced,
-            routeBandPence: charged.routeBandPence,
-            gift,
-            commitment,
-          },
-        );
+        const whole = await stepWhole(scope, version, accepted, charged, added, { gift, commitment });
+        const totals = await totalsOf(scope, whole.lines, await quotePaymentTerms(scope, version.pricing), {
+          version,
+          accepted,
+          options: added.priced,
+          routeBandPence: charged.routeBandPence,
+          gift,
+          commitment,
+        });
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
         const keptLines = version.lines.filter((line) => accepted.includes(line.lineKey));
@@ -3289,6 +3329,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
           ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
           ...(charged.fixedPriceCoverPence ? { fixedPriceCoverPence: charged.fixedPriceCoverPence } : {}),
+          ...(whole.stepPence ? { stepPence: whole.stepPence } : {}),
           // The jobs kept at their own price for this choice, as the price writer prices them.
           lines: keptLinesPriced(version, accepted).map((line) => ({
             key: line.lineKey,
@@ -3711,10 +3752,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return view(token, false);
   }
 
-  /** What the link's preview says, or null for a link with no approved quote behind it. */
+  /**
+   * What the link's preview says, or null for a link with no approved quote behind it. A messaging
+   * app fetches the link and its picture as soon as a message carrying it is sent, often while other
+   * steps are still working on the same job and customer, so it reads without taking their locks.
+   */
   const previewOf = (token: string): Promise<{ preview: QuotePreview; versionNo: number } | null> =>
     inBusinessOf(token, async (scope) => {
-      const standing = await standingOf(scope, token);
+      const standing = await standingOf(scope, token, readQuoteForJob);
       const paid = standing ? await loadPaidCheckout(scope, standing.jobId) : null;
       const version = paid ? await loadQuoteVersion(scope, paid.quoteVersionId) : standing?.version;
       if (!standing || !version) return null;
@@ -3722,7 +3767,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         versionNo: version.versionNo,
         preview: {
           businessName: standing.business.name,
-          totalPence: version.totalPence,
+          totalPence: (await shownPrice(scope, version)).totalPence,
           jobs: version.lines.map((line) => line.description),
           handymanName: standing.handyman ? firstNameOf(standing.handyman.name) : null,
         },
@@ -3734,7 +3779,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const pageUrl = `${webBase}${quotePagePath(token)}`;
     // A link with nothing to preview still leads to the page, which says what there is to say.
     if (!found) {
-      const known = await inBusinessOf(token, (scope) => standingOf(scope, token));
+      const known = await inBusinessOf(token, (scope) => standingOf(scope, token, readQuoteForJob));
       return known
         ? new Response(null, { status: 302, headers: { location: pageUrl, 'cache-control': 'no-store' } })
         : new Response('Not found', {

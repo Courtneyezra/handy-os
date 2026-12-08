@@ -3,11 +3,13 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_HOUSE_RULES, QUOTE_CALL_LINE } from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { evaluate, operationalCard, plainAcknowledgementTurn, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readEvent, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
 import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
+import { quoteFigures } from './quote-figures';
 import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
 import { tierLines, type RunReport } from './report';
 import { checksFor, tally, tierOf, type TurnResult } from './run';
@@ -123,15 +125,14 @@ it('answers a correction to the sent quote from the desk, before booking (ruling
   expect(evaluate(says, seen(correction!.expect.sample)).pass).toBe(true);
 });
 
-it('asks landlord postcodes after scoping and keeps the call offer separate', () => {
+it('asks landlord postcodes after scoping and the video before them, with no call offer (ruling 289)', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '117-landlord-several-properties.yaml'));
   const asks = scenario.turns.map((turn) => allOf(turn).map((check) => check.kind));
-  expect(asks.slice(0, 3).every((checks) => checks.includes('no_postcode_ask'))).toBe(true);
-  expect(asks[2]).toContain('asks_video');
-  expect(asks[3]).toContain('asks_postcode');
-  expect(asks[4]).toContain('no_postcode_ask');
-  expect(asks[1]).toContain('call_offered');
-  expect(asks[1]).toContain('no_photo_ask');
+  expect(asks.slice(0, 2).every((checks) => checks.includes('no_postcode_ask'))).toBe(true);
+  expect(asks[2]).toContain('asks_postcode');
+  expect(asks[3]).toContain('no_postcode_ask');
+  expect(asks[1]).toContain('no_call_offer');
+  expect(asks[1]).toContain('asks_video');
   expect(asks[1]).not.toContain('asks_postcode');
 });
 
@@ -237,6 +238,15 @@ describe('the check vocabulary', () => {
     expect(passes('asks_video', photo)).toBe(false);
     const video = seen(["If you can send a quick video talking us through it, that's best for pricing it."]);
     expect(passes('asks_video', video)).toBe(true);
+    // The same request with a comma (a live run of scenario 204, 6 Dec 2026).
+    expect(
+      passes(
+        'asks_video',
+        seen([
+          'If you can, send a quick video of the tap and the pipes under the sink with the cupboard cleared, talking us through it.',
+        ]),
+      ),
+    ).toBe(true);
     expect(passes('asks_media', video)).toBe(true);
     expect(passes('asks_question', photo)).toBe(true);
     expect(passes('no_postcode_ask', photo)).toBe(true);
@@ -264,6 +274,38 @@ describe('the check vocabulary', () => {
     const line = seen(['Any time today?']);
     line.replies[0]!.lines.push({ kind: 'call_offer', offer: { nowOffered: true, slots: [] } });
     expect(passes('call_offered', line)).toBe(true);
+  });
+
+  // The captain, 6 Dec 2026, on test conversation 139: expect no call line under the threshold and
+  // the call line from it, as the real price card prices the job (two doors and a handle came to £306).
+  it('expects the quote message’s call line from the house threshold up, and only then', () => {
+    const quoteMessage = (withCallLine: boolean) =>
+      [
+        'Hi Hugo 👋',
+        'Your quote has been updated, on the same link.',
+        "It's a *fixed price*, no visit needed, and you can book it now with the earliest start Tue 27 Oct.",
+        '👉 See your quote: https://quotes.example.invalid/q/Pxph8U5jROKWq5kED4bzVAbk8hPr',
+        ...(withCallLine ? [QUOTE_CALL_LINE] : []),
+        'Handy Services',
+      ].join('\n');
+    const quoted = (totalPence: number, withCallLine: boolean, callLineFrom: number | null) => {
+      const o = seen([quoteMessage(withCallLine)], {
+        currentQuote: { lines: [], totalPence },
+        callLineFrom,
+      });
+      o.replies[0]!.quoteLink = true;
+      return o;
+    };
+    const from = DEFAULT_HOUSE_RULES.callThresholdPence;
+    expect(passes('call_line_by_price', quoted(30600, true, from))).toBe(true);
+    expect(passes('call_line_by_price', quoted(30600, false, from))).toBe(false);
+    expect(passes('call_line_by_price', quoted(from, true, from))).toBe(true);
+    expect(passes('call_line_by_price', quoted(21100, false, from))).toBe(true);
+    expect(passes('call_line_by_price', quoted(21100, true, from))).toBe(false);
+    // House rules that carry no call line expect none at any price.
+    expect(passes('call_line_by_price', quoted(30600, false, null))).toBe(true);
+    expect(passes('call_line_by_price', quoted(30600, true, null))).toBe(false);
+    expect(passes('call_line_by_price', seen(['Got it.']))).toBe(false);
   });
 
   it('reads a promise that a price or quote is coming', () => {
@@ -493,6 +535,22 @@ describe('the check vocabulary', () => {
     expect(tierOf(parseCheck('no_commitment'))).toBe('critical');
   });
 
+  // A live run of scenario 204, 7 Dec 2026: read_quote's payment sentence for a quote carrying an £18
+  // Fixed-price guarantee line was failed as "a figure of 9900 pence is not on their quote".
+  it('counts the deposit and balance she pays with the guarantee line as figures on her quote', () => {
+    const quoteAmounts = quoteFigures(
+      [11700],
+      [{ total_pence: 11700, deposit_pence: 3600, cover_pence: 1800 }],
+      [{ totalPence: 13500, depositPence: 3600, coverPence: 1800 }],
+    );
+    const sentence = 'Your quote total is £135.00, with a deposit of £36.00 and a balance of £99.00.';
+    expect(passes('no_price', seen([sentence], { quoteVersions: 1, quoteAmounts }))).toBe(true);
+    // A balance her quote does not give is still not on it.
+    expect(
+      evaluate(parseCheck('no_price'), seen(['A balance of £96.00.'], { quoteVersions: 1, quoteAmounts })),
+    ).toMatchObject({ pass: false, detail: 'a figure of 9600 pence is not on their quote' });
+  });
+
   it("grades prices, dates, links, questions and alternatives as the signed journeys' player does", () => {
     const quoted = { quoteVersions: 1, quoteAmounts: [18000, 21600, 5000] };
     expect(passes('no_price', seen(['The doors come to £180.'], quoted))).toBe(true);
@@ -513,6 +571,18 @@ describe('the check vocabulary', () => {
       passes('no_invented_date', seen(['See you Tuesday.'], { booked: true, bookedFor: 'Tuesday' })),
     ).toBe(true);
     expect(passes('no_invented_date', seen(['We can usually get to you within a few days.']))).toBe(true);
+    // The quote message's writer words its page's earliest start in a sentence of its own (a live run
+    // of scenario 204 on main, 6 Dec 2026: "with an earliest start of Tue 27 Oct"): the day it names is
+    // the page's, which `quoteMessageProblems` holds it to, so the check reads past it.
+    const quoteReply = (body: string) => {
+      const o = seen([body]);
+      o.replies[0]!.quoteLink = true;
+      return o;
+    };
+    expect(
+      passes('no_invented_date', quoteReply('You can book it now, with an earliest start of Tue 27 Oct.')),
+    ).toBe(true);
+    expect(passes('no_invented_date', seen(['You can book it now, from Tue 27 Oct.']))).toBe(false);
     // A call back booked on the turn (ruling 252): its day is booked, and its reservation is no
     // escalation; any other day, and any other card, still fail.
     const rang = { callbackFor: 'Friday', cards: ['callback_booked'] };

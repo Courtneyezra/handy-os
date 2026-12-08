@@ -67,7 +67,7 @@ import {
   checkoutRequestFor,
   choiceLong,
   dateOf,
-  isFeeRow,
+  receiptRows,
   longDay,
   NO_DAY_MESSAGE,
   NO_DAY_WORDS,
@@ -862,19 +862,22 @@ export function ExpressPage({
                           onRemoveGift={undefined}
                           giftStillYours={null}
                           options={
-                            // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
-                            // the total so the list adds up to it.
-                            state.rows.some(isFeeRow) ? (
+                            // The rest of the price, between the jobs and the total, so the list adds up to it:
+                            // a saving shows in green with its minus, a charge as it is.
+                            receiptRows(state.rows).length > 0 ? (
                               <ul className="ex-fee-rows" aria-label="Also in your price">
-                                {state.rows.filter(isFeeRow).map((row) => (
-                                  <li key={row.label}>
+                                {receiptRows(state.rows).map((row) => (
+                                  <li key={row.label} data-good={row.good ? '' : undefined}>
                                     <span>{row.label}</span>
-                                    <span>{pounds(row.pence)}</span>
+                                    <span>
+                                      {row.pence < 0 ? `−${pounds(-row.pence)}` : pounds(row.pence)}
+                                    </span>
                                   </li>
                                 ))}
                               </ul>
                             ) : null
                           }
+                          alsoPence={receiptRows(state.rows).reduce((sum, row) => sum + row.pence, 0)}
                           totalPence={due ? due.totalPence : null}
                         />
                         {!rangeOnly && (

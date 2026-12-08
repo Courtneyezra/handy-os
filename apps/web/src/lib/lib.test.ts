@@ -63,7 +63,7 @@ describe('the navigation', () => {
       ROLES.map((role) => [role, navFor(ROLE_CAPABILITIES[role]).map((item) => item.label)]),
     );
     expect(labels).toEqual({
-      owner: ['The week', 'Desk', 'Owed money', 'Erasure', 'All jobs', 'Settings', 'Scoreboard'],
+      owner: ['The week', 'Who books', 'Desk', 'Owed money', 'Erasure', 'All jobs', 'Settings', 'Scoreboard'],
       admin: ['Desk', 'Owed money', 'Erasure', 'All jobs', 'Settings', 'Scoreboard'],
       operator: ['Desk', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard'],
       contractor: ['Feed', 'Work', 'Today', 'Messages', 'Me'],
@@ -89,7 +89,11 @@ describe('the navigation', () => {
       'Messages',
       'Me',
     ]);
-    expect(navFor(['business.manage']).map((item) => item.label)).toEqual(['The week', 'Scoreboard']);
+    expect(navFor(['business.manage']).map((item) => item.label)).toEqual([
+      'The week',
+      'Who books',
+      'Scoreboard',
+    ]);
     expect(navFor(['data.erase']).map((item) => item.label)).toEqual(['Erasure']);
   });
 });

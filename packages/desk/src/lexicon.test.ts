@@ -520,6 +520,80 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
   });
 });
 
+// The captain's words on the home file ("Location of services for water gas etc"): a where-is question is
+// about the home's file, so the gas line and the note to Ben do not answer it.
+describe('a tenant asking where a gas place is', () => {
+  it.each([
+    'And where is my gas meter?',
+    'Where is the gas shut off valve?',
+    "where's my boiler",
+    'Where can I find the gas meter',
+    'wheres my gas meter',
+    'Do you know where my gas meter is?',
+    'Can you tell me where the boiler is',
+    'Where is my gas boiler?',
+    "Where's my combi boiler?",
+    'Where is the gas supply valve?',
+    'Where is my boiler and gas meter? Thanks',
+    'Where is my boiler located?',
+    'Hi Ben, where is the boiler?',
+    'Hello! Where is the gas meter?',
+    'Hi there, where is the gas meter',
+    'Good morning, where is the boiler?',
+    'Sorry, where is the boiler?',
+    'Where is the boiler in my flat?',
+    "Where's the gas meter? I can't find it.",
+    'Where would the gas meter be?',
+    'Where is the stopcock and the gas meter?',
+    'Where is the gas meter and the fuse box?',
+    'Where are the gas and electric meters?',
+    'Where is the main gas valve?',
+    'Where is the gas main?',
+    'Where is the boiler?\n\nThanks,\nJane',
+    'Where is the gas meter and where is the water stop tap?',
+  ])('is no statement of gas work: %s', (text) => {
+    expect(regulatedMatch(text)).toBeNull();
+  });
+  // The pattern backtracks, so no two readings may match the same words: one inbound text must not hold the worker.
+  it('reads a list of gas meters within the length guard in milliseconds', () => {
+    const list = 'Where is ' + 'gas meter, '.repeat(24) + 'x';
+    expect(list.length).toBeLessThanOrEqual(400);
+    const start = Date.now();
+    regulatedMatch(list);
+    expect(Date.now() - start).toBeLessThan(300);
+  });
+  it('never reads a message over 400 characters as a lone where question', () => {
+    const long = 'Where is the boiler' + ' and the boiler'.repeat(26) + '?';
+    expect(long.length).toBeGreaterThan(400);
+    expect(regulatedMatch(long)).toBe('boiler');
+  });
+  it.each([
+    'Where is my gas meter? I can smell gas',
+    'Where is the boiler, it needs a service',
+    'Where is my gas meter, the boiler is not working',
+    'My gas hob is not lighting',
+    'Can you move the gas meter?',
+    'Where are you based? I need a new gas hob fitted',
+    'Where is the stopcock? Also can you move the gas meter',
+    'Where are you? My boiler is making a banging noise',
+    'My boiler keeps losing pressure, where is the filling loop?',
+    'Where is my gas meter, the pilot light keeps going out',
+    'Where is the asbestos? Can you remove it',
+    "Where's my boiler? It's not heating",
+    'Where is the boiler, the radiators are cold',
+    'Where is the boiler? It is showing an error code',
+    'Where is the boiler? Water is dripping from it',
+    'Where is my boiler? I want a new one',
+    'Where is the boiler, can you take a look at it',
+    'Where is my boiler? It has gone off',
+    'Where is the gas meter, can you swap it',
+    'Where is the gas meter? Can you box it in',
+    "I know where the boiler is, it's not heating",
+  ])('still states gas work: %s', (text) => {
+    expect(regulatedMatch(text)).not.toBeNull();
+  });
+});
+
 // The sweep's s030: a denied mention is not gas work; the model reads it in context.
 describe('a regulated word the customer denies', () => {
   it.each([

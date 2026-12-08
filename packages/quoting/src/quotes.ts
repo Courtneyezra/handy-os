@@ -238,13 +238,32 @@ export async function scopeReviewLineTitles(
   return rows.map((row) => row.title);
 }
 
-/** A job's quote as it stands. Null when the job has none. */
+/**
+ * A job's quote as it stands. Null when the job has none. It locks the job and then its customer
+ * (`hasPendingQuoteInput`), so the answer holds until the caller's transaction ends: a caller that
+ * writes on it needs this one, and a request that only shows it reads `readQuoteForJob`.
+ */
 export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Promise<JobQuote | null> {
-  const [job] = await scope.tx
-    .select({ scopeVersion: jobs.scopeVersion })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
-    .for('no key update');
+  return quoteForJob(scope, jobId, 'locking');
+}
+
+/**
+ * `loadQuoteForJob` as a reading that locks nothing, for a request that only shows the quote. A
+ * quote link's preview that took the job and customer locks deadlocked with a step that had touched
+ * the customer before it reached the job.
+ */
+export async function readQuoteForJob(scope: BusinessScope, jobId: string): Promise<JobQuote | null> {
+  return quoteForJob(scope, jobId, 'reading');
+}
+
+async function quoteForJob(
+  scope: BusinessScope,
+  jobId: string,
+  how: 'locking' | 'reading',
+): Promise<JobQuote | null> {
+  const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId));
+  const jobRead = scope.tx.select({ scopeVersion: jobs.scopeVersion }).from(jobs).where(mine);
+  const [job] = how === 'locking' ? await jobRead.for('no key update') : await jobRead;
   const [quote] = await scope.tx
     .select({ id: quotes.id })
     .from(quotes)
@@ -258,10 +277,17 @@ export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Prom
     ),
   );
 
+  const ofScope = (await viewsOf(scope, rows)).filter((view) => view.scopeVersion === job?.scopeVersion);
   const views = [];
-  for (const view of await viewsOf(scope, rows))
-    if (view.scopeVersion === job?.scopeVersion && !(await hasPendingQuoteInput(scope, jobId, view.id)))
-      views.push(view);
+  if (how === 'locking') {
+    for (const view of ofScope) if (!(await hasPendingQuoteInput(scope, jobId, view.id))) views.push(view);
+  } else {
+    const pending = await pendingQuoteInputs(
+      scope,
+      ofScope.map((view) => ({ jobId, versionId: view.id })),
+    );
+    views.push(...ofScope.filter((view) => !pending.has(view.id)));
+  }
   return {
     quoteId: quote.id,
     current: views.find((v) => v.status === 'draft' || v.status === 'approved') ?? null,

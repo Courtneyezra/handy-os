@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -24,6 +24,8 @@ import {
   sameCharge,
   draftAgentQuote,
   PICKS_APPROVER,
+  priceManualQuote,
+  startManualQuote,
   type AgentDraftInput,
 } from './price-writer';
 import {
@@ -39,10 +41,12 @@ import {
   overrideInstantPrice,
 } from './picks';
 import { quotePaymentTerms } from './economics';
+import { shownPrice } from './choice-charge';
 import { addSeedHandymanTrades } from './testing';
 import {
   DEFAULT_FAST_TRACK_CONFIG,
   DEFAULT_FIXED_PRICE_COVER_PERCENT,
+  loadCustomerPriceConfig,
   loadFastTrackConfig,
   loadFixedPriceCoverPercent,
   loadPriceBandPercent,
@@ -290,6 +294,23 @@ describe('the fixed-price guarantee', () => {
       ).rejects.toThrow(QuotingSettingError);
   });
 
+  it('shows the stepped total with the guarantee line in it, and the guarantee as its own price', async () => {
+    // At 12% the £271 base takes a £33 line: £304 in all, £4 over a step, shown as £299.
+    await at(business())((scope) => setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', 12, TEST));
+    try {
+      const jobId = await newJob(business());
+      await draftAgentQuote(t.db, business(), unclearDraft(jobId));
+      const version = await handyVersion(jobId);
+      const shown = await at(business())((scope) => shownPrice(scope, version));
+      expect(shown.coverPence).toBe(3_300);
+      expect(shown.totalPence).toBe(29_900);
+    } finally {
+      await at(business())((scope) =>
+        setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', 15, TEST),
+      );
+    }
+  });
+
   it('prices an unsure job with the guarantee on top: its own fee line, pay and band on the base', async () => {
     const jobId = await newJob(business());
     await draftAgentQuote(t.db, business(), unclearDraft(jobId));
@@ -318,7 +339,6 @@ describe('the fixed-price guarantee', () => {
       premiumPence: null,
       coverPence: cover,
     });
-
     // His pay stays his share of the base price: the guarantee is Handy's fee, never his labour.
     const { settings } = await at(business())(loadPricingSettings);
     expect(range.handyPricePence).toBe(version.totalPence);
@@ -640,6 +660,106 @@ describe('a re-price after the customer changed the work (the founder, 24 Nov 20
       standing: 'open',
       versionId: first.versionId,
     });
+  });
+
+  // HAO-611 piece 12: "a sent quote keeps its price". A re-price where nothing changed must not pick
+  // up a factor the agent, the founder or the customer's reading has moved since the quote was sent.
+  it.each([
+    ['the agent moves the cell’s centre', { centres: { 'unknown:other:new': -300 } }],
+    ['the founder switches it off', { mode: 'off' }],
+  ])(
+    'keeps a quote priced at a customer factor when %s and the redraft charges the same',
+    async (_, change) => {
+      const set = (patch: Record<string, unknown>) =>
+        at(business())(async (scope) => {
+          const stored = await loadCustomerPriceConfig(scope);
+          await writeSetting(scope, {
+            key: 'quoting.customer_price',
+            value: { ...stored, ...patch },
+            by: systemActor('test'),
+            reason: 'test',
+          });
+        });
+      await set({ mode: 'apply', noticeLive: true, reachBps: 500, centres: { 'unknown:other:new': 300 } });
+      const jobId = await newJob(business());
+      const first = await draftAgentQuote(t.db, business(), draftInput(jobId));
+      const standing = (await at(business())((scope) => loadQuoteVersion(scope, first.versionId)))!;
+      const factor = (standing.pricing as { factorBasis: { inputs: { customerPrice?: { bps: number } } } })
+        .factorBasis.inputs.customerPrice;
+      expect(factor?.bps).toBeGreaterThan(0);
+
+      await set(change);
+      const input = draftInput(jobId);
+      const again = await draftAgentQuote(t.db, business(), {
+        ...input,
+        lines: input.lines.map((line) => ({
+          ...line,
+          description: `${line.description} (customer supplies)`,
+        })),
+        attemptKey: `${jobId}:redraft:${first.versionId}`,
+        sourceVersionId: first.versionId,
+        keepIfUnchanged: true,
+      });
+
+      expect(again).toMatchObject({ versionId: first.versionId, created: false, unchanged: true });
+      await set({ mode: 'off', centres: {} });
+    },
+  );
+
+  // The same guardrail through Ben's own edit (`startManualQuote`), which prices through the same carry.
+  it.each([
+    ['the agent moves the cell’s centre', { centres: { 'unknown:other:new': -300 } }],
+    ['the founder switches it off', { mode: 'off' }],
+  ])('keeps the customer factor on Ben’s edit of a sent quote when %s', async (_, change) => {
+    const set = (patch: Record<string, unknown>) =>
+      at(business())(async (scope) => {
+        const stored = await loadCustomerPriceConfig(scope);
+        await writeSetting(scope, {
+          key: 'quoting.customer_price',
+          value: { ...stored, ...patch },
+          by: systemActor('test'),
+          reason: 'test',
+        });
+      });
+    await set({ mode: 'apply', noticeLive: true, reachBps: 500, centres: { 'unknown:other:new': 300 } });
+    const jobId = await newJob(business());
+    const first = await draftAgentQuote(t.db, business(), draftInput(jobId));
+    const factorOf = async (versionId: string) =>
+      (
+        (await at(business())((scope) => loadQuoteVersion(scope, versionId)))!.pricing as {
+          factorBasis: { inputs: { customerPrice?: { bps: number } } };
+        }
+      ).factorBasis.inputs.customerPrice;
+    const kept = await factorOf(first.versionId);
+    expect(kept?.bps).toBeGreaterThan(0);
+
+    await set(change);
+    const request = {
+      jobs: [
+        {
+          lineKey: 'work',
+          title: 'Fix the dripping tap',
+          category: 'plumbing_minor',
+          minutes: 300,
+          materials: [],
+          steps: [],
+          assumptions: [],
+          notIncluded: [],
+        },
+      ],
+    };
+    const byPartyId = business().parties.operator;
+    const preview = await priceManualQuote(t.db, business(), { jobId, byPartyId, request });
+    const edited = await startManualQuote(t.db, business(), {
+      jobId,
+      byPartyId,
+      request,
+      previewKey: preview.previewKey,
+    });
+
+    expect(edited.versionId).not.toBe(first.versionId);
+    expect(await factorOf(edited.versionId)).toEqual(kept);
+    await set({ mode: 'off', centres: {} });
   });
 
   it('replaces the standing version, approved as Handy’s price is, when the redraft charges differently', async () => {

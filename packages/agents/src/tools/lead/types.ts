@@ -208,6 +208,22 @@ export interface LeadCase {
   settledQuestions?: string[];
   callOffered: boolean;
   /**
+   * The chat began with a call (a call transcript is its first turn), and our after-call follow-up
+   * has already greeted them and said what we need (the system's own message, sent as the call
+   * bridge). Neither greets again nor sums the job up again; the follow-up counts as our first
+   * reply for every first-reply rule (HAO-651).
+   */
+  callBegan?: boolean;
+  followedUp?: boolean;
+  /** Their places on the thread, for the case line. */
+  callMessage?: number;
+  followUpMessage?: number;
+  /**
+   * The customer's name as the party holds it, null while nobody has given one. Whatever the
+   * customer typed, spelled as typed; greetings take its first word only.
+   */
+  customerName?: string | null;
+  /**
    * Call-first is switched on for the business (`call.first_enabled`): the call is offered before
    * any photo or video ask (ruling 266). Absent where no call can be offered at all.
    */
@@ -280,6 +296,8 @@ export interface QuoteSummary {
   link: string | null;
   /** Its price lock has lapsed, so the link shows it expired; whether its refresh button still works. */
   expired?: { canRefresh: boolean };
+  /** When the quote's price lock ends (ISO instant): the price is held until then. Absent before she opens the link, and once it lapsed. */
+  heldUntil?: string | null;
   picker?: 'no_days';
   /**
    * The quote's own Fixed-price guarantee line, when Handy's price carries one (a scope the quote
@@ -502,6 +520,8 @@ export type LeadEffect =
       kind: 'context';
       signals: { kind: string; quote: string; confidence: number; evidence_message: number }[];
     }
+  /** The name the customer gave for themselves, as typed: the desk keeps it on the party (`LeadDeskDeps.nameCustomer`). */
+  | { kind: 'customer_name'; name: string }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
   | { kind: 'offer_call'; when: 'now' }
@@ -545,6 +565,10 @@ export interface LeadToolState {
    * pay-in-full saving and what the Fixed-price guarantee line gives. Empty until read this turn.
    */
   quotePageSentences?: string[];
+  /** The one sentence `read_quote` wrote to say until when the price is held: a reply may say it verbatim, date included. */
+  heldUntilSentence?: string | null;
+  /** The earliest start her page names ("Tue 27 Oct"), where `read_quote` read one this turn. */
+  quotePageStart?: string | null;
   /**
    * The sentence that says who priced the quote, where `read_quote` ran on this turn and they asked.
    * Null once it ran with none to give; undefined while the quote is unread, which holds the reply to
@@ -567,6 +591,11 @@ export interface LeadToolState {
   rephrase?: 'asked' | 'open' | 'closed';
   /** The words refused for repeating ours are still in the staged reply: nothing was staged in their place. */
   refusedWordsStaged?: boolean;
+  /**
+   * Set once a flag for Ben was refused because this turn's change to her quote is ours, which
+   * happens once a turn: a later flag is about something else Ben must decide.
+   */
+  changeFlagRefused?: boolean;
   /**
    * The honest line for an address outside the business's service area, once a tool found it outside
    * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.

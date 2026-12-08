@@ -23,6 +23,8 @@ import {
   calendarDays,
   checkoutRequestFor,
   defaultChoice,
+  payingChoice,
+  impliedStepPence,
   priceRows,
   priceTierOf,
   tierNamed,
@@ -325,9 +327,24 @@ export function useExpressChoice({
       setPaymentOption('deposit_then_balance');
   }, [chosenPaymentOption, fullPrice, pricing, failed, exact, priced, view.checkout]);
 
-  const discountPence = exact ? (priceTier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
-  const premiumPence = exact ? (priceTier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
-  const routeBandPence = priced?.routeBandPence ?? 0;
+  // A payment in progress offers no tiers: what it is for is the API's reading of what it charged.
+  const paying = view.checkout?.price ?? null;
+  const discountPence = paying
+    ? paying.discountPence
+    : exact
+      ? (priceTier?.discountPence ?? 0)
+      : (priced?.discountPence ?? 0);
+  const premiumPence = paying
+    ? (paying.premiumPence ?? 0)
+    : exact
+      ? (priceTier?.premiumPence ?? 0)
+      : (priced?.premiumPence ?? 0);
+  // Where every date of Pick a Day carries a route charge, the tier's own price is its cheapest date's.
+  const routeBandPence = paying
+    ? (paying.routeBandPence ?? 0)
+    : exact
+      ? (priceTier?.routeBandPence ?? 0)
+      : (priced?.routeBandPence ?? 0);
   // The fast-track booking's own line on Handy's instant price, as the API priced it.
   const fastTrackPence = exact
     ? ((priceTier ? priceTier.fastTrackPence : quote.fastTrackPence) ?? 0)
@@ -337,6 +354,13 @@ export function useExpressChoice({
     ? ((priceTier ? priceTier.fixedPriceCoverPence : quote.fixedPriceCoverPence) ?? 0)
     : (priced?.fixedPriceCoverPence ?? 0);
 
+  // The £50 step the price took off the labour, as the API priced it.
+  const pricedStepPence = paying
+    ? (paying.stepPence ?? 0)
+    : exact
+      ? ((priceTier ? priceTier.stepPence : quote.stepPence) ?? 0)
+      : (priced?.stepPence ?? 0);
+
   const optionPrices = priced?.serviceOptions;
   const linePrices = useMemo(
     () => (!exact && priced?.lines ? new Map(priced.lines.map((line) => [line.key, line.pricePence])) : null),
@@ -344,12 +368,12 @@ export function useExpressChoice({
   );
   const priceOfLine = (line: Quote['lines'][number]) => linePrices?.get(line.key) ?? line.pricePence;
   const jobLines = keptLines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined);
-  const parts: PriceParts = {
+  const unstepped: PriceParts = {
     jobs: { count: jobLines.length, pence: jobLines.reduce((sum, line) => sum + priceOfLine(line), 0) },
     options: recorded.length
       ? keptLines
           .filter((line) => line.serviceOption)
-          .map((line) => ({ label: line.description, pence: line.pricePence }))
+          .map((line) => ({ label: line.description, pence: line.pricePence, listed: true }))
       : adding.map((option) => ({
           option,
           label: offeredOptions.find((o) => o.option === option)?.label ?? option,
@@ -360,10 +384,22 @@ export function useExpressChoice({
     routeBandPence,
     fastTrackPence,
     fixedPriceCoverPence,
-    tierLabel: priceTier?.label ?? null,
+    stepPence: pricedStepPence,
+    tierLabel: paying ? paying.label : (priceTier?.label ?? null),
     giftLabel: activeGift && giftOption ? giftOption.label : null,
   };
-  const rows = priceRows(parts, choice);
+  const shownChoice = paying && view.checkout ? payingChoice(paying.tier, view.checkout) : choice;
+  // A paid job, or a payment in progress whose price could not be read back, carries no priced step: it is the gap the rows leave to the total.
+  const stepPence =
+    pricedStepPence ||
+    (due
+      ? impliedStepPence(
+          priceRows({ ...unstepped, stepPence: 0 }, shownChoice).reduce((sum, row) => sum + row.pence, 0),
+          due.totalPence,
+        )
+      : 0);
+  const parts: PriceParts = { ...unstepped, stepPence };
+  const rows = priceRows(parts, shownChoice);
   const extras: ChoiceExtras = { paymentOption, declined, gift: activeGift, options };
 
   const blocker: ExpressChoice['blocker'] =

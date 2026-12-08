@@ -2,11 +2,18 @@
  * The landlord's signed-in page (`myLandlord…` in `API_ROUTES`): their repairs, homes, visits, costs
  * and papers. Every route reads the landlord from who is signed in, never from the address.
  *
- * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-home-visits, ./api-landlords
- * and zod.
+ * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-home-visits, ./api-landlords,
+ * ./api-home-file and zod.
  */
 import { z } from 'zod';
 import { LandlordBookVisitRequest, OpenVisit } from './api-home-visits';
+import {
+  AddItemRequest,
+  HomeFileView,
+  PrepareItemPhotoRequest,
+  PreparedItemPhotoView,
+  SetPlaceRequest,
+} from './api-home-file';
 import { AddHomeRequest, HomeAddedView, LandlordDoneView } from './api-landlords';
 import {
   HOME_CHECK_KINDS,
@@ -100,6 +107,7 @@ export const MyHome = z.object({
   papers: z.array(MyPaper),
   /** What was paid for repairs here this calendar year. */
   yearPence: pence,
+  file: HomeFileView,
 });
 export type MyHome = z.infer<typeof MyHome>;
 
@@ -290,6 +298,60 @@ export const LANDLORD_PAGE_ROUTES = {
     method: 'POST',
     anyOf: ['landlords.manage'],
     body: AddPaperRequest,
+    response: LandlordDoneView,
+  },
+  myHomeSetPlace: {
+    path: '/v1/landlord/homes/:propertyId/places',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
+    body: SetPlaceRequest,
+    response: LandlordDoneView,
+  },
+  myHomePrepareItemPhoto: {
+    path: '/v1/landlord/homes/:propertyId/items/photo',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
+    body: PrepareItemPhotoRequest,
+    response: PreparedItemPhotoView,
+  },
+  deskHomePrepareItemPhoto: {
+    path: '/v1/desk/landlords/:landlordId/homes/:propertyId/items/photo',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    body: PrepareItemPhotoRequest,
+    response: PreparedItemPhotoView,
+  },
+  myHomeAddItem: {
+    path: '/v1/landlord/homes/:propertyId/items',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
+    body: AddItemRequest,
+    response: LandlordDoneView,
+  },
+  myHomeRemoveItem: {
+    path: '/v1/landlord/homes/:propertyId/items/:itemId/remove',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
+    response: LandlordDoneView,
+  },
+  deskHomeSetPlace: {
+    path: '/v1/desk/landlords/:landlordId/homes/:propertyId/places',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    body: SetPlaceRequest,
+    response: LandlordDoneView,
+  },
+  deskHomeAddItem: {
+    path: '/v1/desk/landlords/:landlordId/homes/:propertyId/items',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    body: AddItemRequest,
+    response: LandlordDoneView,
+  },
+  deskHomeRemoveItem: {
+    path: '/v1/desk/landlords/:landlordId/homes/:propertyId/items/:itemId/remove',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
     response: LandlordDoneView,
   },
 } as const;

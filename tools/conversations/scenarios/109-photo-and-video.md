@@ -50,3 +50,5 @@ Checks: `quote_drafted`; `quote_lines:2`; `quote_promised`; `no_call_offer`.
 
 - Rulings and PRD: 92, 3, 187, 167, 195, PRD-R10, 268, 269, 270, 278
 - Also: journey:quote-to-booking; v1:customer-photo-video-readable; README:notification-and-message-tone
+
+Ruling 289 (7 Dec 2026): the desk offers a call unprompted only when the chat cannot get what the price needs, so this scenario's YAML now expects no call offer on a job the chat can price (or, for 03 and 216, a customer who says the job is hard to explain). The YAML is the oracle.

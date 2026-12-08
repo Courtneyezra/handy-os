@@ -674,6 +674,41 @@ describe('the quote agent', () => {
       expect(draft.lines.map((line) => line.insteadOf)).toEqual([undefined, 'line-1']);
     });
 
+    // HAO-713 piece 1: "depends what price you can get them for" is a supply answer that turns on our
+    // price, so the intake reading asks for both ways and the draft must carry the pair.
+    it('asks for fitting her own part and supplying it as the pair when supply depends on our price', async () => {
+      const own = { ...electric, description: 'Fit customer-supplied outdoor soffit lights' };
+      const supplied = {
+        ...mixer,
+        description: 'Supply and fit outdoor soffit lights',
+        instead_of: own.description,
+      };
+      const asked = [
+        {
+          lineKey: 'line_1',
+          title: own.description,
+          detail: `The customer supplies the lights. ${PRICE_BOTH_MARK}supplying and fitting the lights ourselves.`,
+        },
+      ];
+      const client = new FakeModelClient({
+        specialist: (call) =>
+          call.user.includes('asked for the price of both ways')
+            ? { ...answer([own, supplied]), open_questions: [] }
+            : { ...answer([own]), open_questions: [] },
+      });
+      const draft = (
+        await runQuoteAgent(
+          { brief: { job: 'Outdoor soffit lights' }, handyman: 'party:h', address: null, intakeLines: asked },
+          tools(),
+          client,
+        )
+      ).draft!;
+      expect(client.calls).toHaveLength(2);
+      expect(client.calls[1]!.user).toContain('supplying and fitting the lights ourselves');
+      expect(draft.lines.map((line) => line.description)).toEqual([own.description, supplied.description]);
+      expect(draft.lines.map((line) => line.insteadOf)).toEqual([undefined, 'line-1']);
+    });
+
     it('asks the choice as any question when the model still prices it one way', async () => {
       const client = new FakeModelClient({ specialist: () => answer([mixer]) });
       const draft = (await quote(client)).draft!;

@@ -1,4 +1,7 @@
 /**
+ * These hold while prices following the customer (`quoting.customer_price`) is off, its default; with it
+ * on, the bounds are held by `apps/api/src/views/customer-price.test.ts`.
+ *
  * Price parity across customer context readings (the segmentation design, §6.1; the captain retired
  * segment pricing on 28 Oct 2026): one invented job, drafted through the worker's quoting lane under
  * every reading the case could carry (each whose-property value with each need), gets the same line prices, total and deposit, and the

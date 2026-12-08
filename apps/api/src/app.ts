@@ -126,6 +126,17 @@ import {
   NoQuoteToOverrideError,
   overrideInstantPrice,
   closeRingItem,
+  loadQuoteForJob,
+  QuoteAlreadyAcceptedError,
+  QuoteNotLapsedError,
+  reissueQuote,
+  ReissueSpentError,
+  MeasuringAgentEditRefused,
+  CustomerPriceEditRefused,
+  customerPriceView,
+  editCustomerPrice,
+  editMeasuringAgent,
+  measuringAgentView,
 } from '@handy-os/quoting';
 import { Hono } from 'hono';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
@@ -212,6 +223,7 @@ import { deskBrief } from './views/brief';
 import { deskCustomer, deskJobCustomer } from './views/customer';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
+import { founderBookings } from './views/founder-bookings';
 import {
   founderSetting,
   founderSettings,
@@ -646,8 +658,10 @@ export function createApp(options: AppOptions): Hono<Env> {
     ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
   });
   serve('deskLandlords', ({ scope, now }) => deskLandlords(scope, now));
-  serve('deskLandlord', ({ scope, params, now }) =>
-    isUuid(params.landlordId) ? deskLandlord(scope, params.landlordId, now) : Promise.resolve(null),
+  serve('deskLandlord', ({ scope, params, now, requestUrl }) =>
+    isUuid(params.landlordId)
+      ? deskLandlord(scope, params.landlordId, now, photos, requestUrl)
+      : Promise.resolve(null),
   );
   {
     // Ben's landlords: add one, their homes and tenants, move a tenant out, notes and the link.
@@ -1266,6 +1280,45 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   serve('founderView', ({ scope, now }) => founderView(scope, now));
+  serve('founderBookings', ({ scope, now }) => founderBookings(scope, now));
+  serve('measuringAgent', ({ scope }) => measuringAgentView(scope));
+  app.post(API_ROUTES.measuringAgentEdit.path, async (c) => {
+    const principal = c.get('principal');
+    const route = API_ROUTES.measuringAgentEdit;
+    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const body = route.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    try {
+      const view = await withBusiness(auth.db, principal, async (scope) => {
+        await editMeasuringAgent(scope, body.data, partyActor(principal.partyId));
+        return measuringAgentView(scope);
+      });
+      return c.json(route.response.parse(view));
+    } catch (error) {
+      if (error instanceof MeasuringAgentEditRefused)
+        return c.json({ error: 'refused', reason: error.message }, 409);
+      throw error;
+    }
+  });
+  serve('customerPrice', ({ scope }) => customerPriceView(scope));
+  app.post(API_ROUTES.customerPriceEdit.path, async (c) => {
+    const principal = c.get('principal');
+    const route = API_ROUTES.customerPriceEdit;
+    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const body = route.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    try {
+      const view = await withBusiness(auth.db, principal, async (scope) => {
+        await editCustomerPrice(scope, body.data, partyActor(principal.partyId));
+        return customerPriceView(scope);
+      });
+      return c.json(route.response.parse(view));
+    } catch (error) {
+      if (error instanceof CustomerPriceEditRefused)
+        return c.json({ error: 'refused', reason: error.message }, 409);
+      throw error;
+    }
+  });
   serve('founderSettings', ({ scope, principal }) => founderSettings(scope, viewerOf(principal)));
   serve('founderEvals', () => scoreboardView(evalScoreboards));
   serve('deskHeldTurn', async ({ scope, params }) => {
@@ -1333,6 +1386,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'openingBalances'
       | 'deskCallFacts'
       | 'deskInstantPriceOverride'
+      | 'deskReissueQuoteHeld'
       | 'deskNudgeHandyman',
   >(
     key: K,
@@ -1382,6 +1436,39 @@ export function createApp(options: AppOptions): Hono<Env> {
       return { jobId: params.jobId!, ...answer };
     } catch (error) {
       if (error instanceof NoQuoteToOverrideError) throw new DeskActionError(404, 'not_found');
+      throw error;
+    }
+  });
+  servePost('deskReissueQuoteHeld', async ({ principal, params, now }) => {
+    const jobId = params.jobId ?? '';
+    if (!isUuid(jobId)) throw new DeskActionError(404, 'not_found');
+    const current = await withBusiness(
+      auth.db,
+      principal,
+      async (scope) => (await loadQuoteForJob(scope, jobId))?.current,
+    );
+    if (!current || current.status !== 'approved') throw new DeskActionError(404, 'not_found');
+    try {
+      const made = await reissueQuote(
+        auth.db,
+        principal,
+        { versionId: current.id, by: partyActor(principal.partyId), ourDelay: true },
+        now,
+      );
+      return {
+        jobId,
+        versionId: made.versionId,
+        kind: made.kind,
+        previousTotalPence: made.previousTotalPence,
+        totalPence: made.totalPence,
+      };
+    } catch (error) {
+      if (
+        error instanceof QuoteNotLapsedError ||
+        error instanceof ReissueSpentError ||
+        error instanceof QuoteAlreadyAcceptedError
+      )
+        throw new DeskActionError(409, 'stale');
       throw error;
     }
   });

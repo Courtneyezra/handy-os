@@ -21,11 +21,9 @@ Checks: one case; asks a question; at most 1 question; no postcode ask; no price
 Checks: attached to the open case; not the generic acknowledgement; asks for a video; no postcode ask.
 
 **Customer:** [photo: under-sink cupboard, two isolation valves on the tap pipes]
-> Hi Tamsin 👋
 > Your quote for the *kitchen tap* is ready.
 > It's a *fixed price* you can book now, earliest start Fri 27 Nov. No visit needed.
 > 👉 See your quote: [link]
-> Handy Services
 
 [quote drafted and approved; the quote message is the reply]
 

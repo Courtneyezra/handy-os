@@ -73,6 +73,14 @@ import { z } from 'zod';
 import { QUOTE_MODEL, type ModelClient } from '../models/clients';
 import { namesAsbestos, type ApprovedKnowledge, type ModelCallRecord } from '@handy-os/desk';
 import { knowledgeReference } from '../tools/lead/business-facts';
+import {
+  findProductPrice,
+  isPriceSourceNote,
+  priceQueryFor,
+  PRICE_SEARCHES_PER_DRAFT,
+  priceSourceNote,
+  type FoundPrice,
+} from './product-price';
 
 // ---------------------------------------------------------------- what the tools answer
 
@@ -257,7 +265,7 @@ export interface DraftLine {
   /** A line of the prior attempt whose work nothing said since changes. */
   unchanged?: boolean;
   materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
-  /** Parts no catalogue item matches: an allowance each, at the model's estimate of the trade cost. */
+  /** Parts no catalogue item matches: an allowance each, at the price a web search found or else the model's estimate of the trade cost. */
   allowances: DraftAllowance[];
   /** A part the line needs that has neither a catalogue item nor an estimate. Null when every part is priced. */
   unresolved: string | null;
@@ -270,7 +278,7 @@ export interface DraftLine {
 export interface DraftAllowance {
   name: string;
   quantity: number;
-  /** The estimated trade cost of one, before VAT and before the mark-up. 0 only when the customer supplies it. */
+  /** The cost of one before the mark-up: the model's estimate before VAT, or a found shop price with VAT included. 0 only when the customer supplies it. */
   unitCostPence: number;
   customerSupplies?: boolean;
 }
@@ -421,7 +429,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'You are the quote agent for a handyman business. You draft the quote for one scoped job; the assigned handyman approves or edits it before the customer sees it.',
   'You never set a price. You are shown no money, and you write none: no figures in pounds, no discounts, no dates. Prices and dates are worked out after you, by the business’s own rules. The one figure you give is the estimated trade cost of a part the catalogue does not hold (no_catalogue_match).',
   'lines: one per kind of work the brief supports. Two different jobs are two lines even on one visit (fence panels and a fence post; patching a wall and repainting it). Write each description as a handyman writes a quote line: a verb, how many, and the thing, in at most eight words ("Replace two fence panels", "Replace kitchen mixer tap"). Name the work by what is fitted, as the catalogue names it ("Replace one concrete fence post"), not by what is wrong with the old one; a repaint of a repaired patch is "Repaint patched area to match". When a new part is fitted the verb is Replace, not Repair. When the customer supplies the item, the description says so ("Fit three customer-supplied shelves"). No sizes, brands or method in the description; they belong in assumptions.',
-  'instead_of: when the customer asks for the price of the same work two ways, only one of which will be done (with or without something, one method or the other), write each way as a complete line of its own, and on the second give the first line’s description, word for word. The customer keeps one of the two. Do the same when the brief leaves open which of two ways the work is done, either could be done and they differ in time or materials (an electric or a mixer shower; a bath panel or tiles), or the customer asked which is cheaper: price both ways as an either-or pair rather than assume one, so the customer picks on their quote. Work that would be done as well as another line is never an option: set null.',
+  'instead_of: when the customer asks for the price of the same work two ways, only one of which will be done (with or without something, one method or the other), write each way as a complete line of its own, and on the second give the first line’s description, word for word. The customer keeps one of the two. Do the same when the brief leaves open which of two ways the work is done, either could be done and they differ in time or materials (an electric or a mixer shower; a bath panel or tiles), or the customer asked which is cheaper or said who supplies a part depends on our price: price both ways as an either-or pair rather than assume one, so the customer picks on their quote. Supply either way is the pair: the first line fits the part the customer supplies (the part listed with customer_supplies true, no charge), the second, with instead_of naming it, supplies and fits it (the part priced from the catalogue or as an allowance). Work that would be done as well as another line is never an option: set null.',
   'hours: time on site for that line, in quarter hours, as an experienced handyman would quote it, setting up and clearing away included; touching up a small repaired area is about an hour. When a similar past quote has a line for the same work, use its description and its time unless the brief says the job is bigger or smaller.',
   'A TV mount is one line, though its brief names more than one kind of work: fitting its bracket and hiding or tidying its cables are part of that line’s time, materials and steps and never a line of their own; carry any assumption or exclusion of theirs onto it. The one exception: cable or bracket work the prior attempt holds as a line of its own stays a line of its own, under its line_key. On that line set extra_minutes to the minutes of its hours spent on cable work or on taking down an old mount or bracket, 0 when there is none; hanging the TV and fitting its bracket are not extra. On every other line it is null. A new socket, aerial or network cable is separate work.',
   'Identical items (chairs, flat-pack pieces, shelves, doors): when one line covers two or more, set item_count to how many and minutes_each to the minutes one of them takes, setting up included; hours is then item_count times minutes_each. Otherwise both are null.',
@@ -599,8 +607,10 @@ function userPrompt(
     parts.push(
       `Prior attempt (version ${prior.versionNo}):\n${standing.map((l) => JSON.stringify(l)).join('\n')}`,
     );
-    if (prior.openQuestions.length)
-      parts.push(`Its open questions:\n${prior.openQuestions.map((q) => `- ${q.question}`).join('\n')}`);
+    // A price source note is for the desk: the model is shown no money, so a redraft never reads it back.
+    const priorQuestions = prior.openQuestions.filter((q) => !isPriceSourceNote(q.question));
+    if (priorQuestions.length)
+      parts.push(`Its open questions:\n${priorQuestions.map((q) => `- ${q.question}`).join('\n')}`);
     if (prior.clarification) parts.push(`The handyman's clarification:\n${prior.clarification}`);
     // Said before the first answer: a reading can name one job's work in another's detail too, and
     // the rule that a TV mount is one line then draws a quoted cable job into the mount.
@@ -1060,7 +1070,8 @@ function assumeTradeDetails(draft: Pick<QuoteAgentDraft, 'lines' | 'openQuestion
 }
 
 /**
- * Draft the quote: read the tools, make the one call, settle the answer. Never throws for the
+ * Draft the quote: read the tools, make the one call, search the price of any branded part it allows
+ * for, settle the answer. Never throws for the
  * model's sake: a failed call comes back as `error` with the tool calls it made, for the caller to
  * fall back on (the worker leaves the job for the engine's draft or Ben).
  */
@@ -1241,6 +1252,23 @@ export async function runQuoteAgent(
         (!input.foundWork.replies && res.output.open_questions.some((q) => q.impact === 'high')));
     if (!res.output.lines.length && !mayDraftNothing)
       return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
+    // A branded part the model allows for is priced from the web, not from its guess: the found price
+    // replaces the estimate in the answer itself, so no later step can cost the part at another figure.
+    const found = new Map<string, FoundPrice>();
+    const priced = new Set<string>();
+    if (!input.foundWork)
+      for (const gap of res.output.no_catalogue_match) {
+        const name = clamp(gap.material, 80);
+        if (!name || gap.customer_supplies || priced.size >= PRICE_SEARCHES_PER_DRAFT) continue;
+        if (priced.has(name.toLowerCase()) || !priceQueryFor(name)) continue;
+        priced.add(name.toLowerCase());
+        const price = await findProductPrice(client, name, MAX_ALLOWANCE_UNIT_PENCE);
+        if (price) found.set(name, price);
+      }
+    for (const gap of res.output.no_catalogue_match) {
+      const price = [...found].find(([name]) => name.toLowerCase() === clamp(gap.material, 80).toLowerCase());
+      if (price && !gap.customer_supplies) gap.estimated_unit_cost_pence = price[1].pence;
+    }
     const settled = settleDraft(
       res.output,
       catalogue,
@@ -1249,6 +1277,14 @@ export async function runQuoteAgent(
       input.foundWork?.agreed,
       input.standingKeys,
     );
+    // Ben reads where each figure came from; the customer's page never carries a line of it.
+    for (const [name, price] of found)
+      if (
+        settled.lines.some((line) =>
+          line.allowances.some((a) => a.name.toLowerCase() === name.toLowerCase() && !a.customerSupplies),
+        )
+      )
+        settled.openQuestions.push({ question: priceSourceNote(name, price), impact: 'low', field: null });
     // The days come after the time is known: each tier's days for the whole job's time on site.
     // They have to fit whichever either-or option the customer keeps.
     const minutes = settled.lines.reduce((sum, line) => {

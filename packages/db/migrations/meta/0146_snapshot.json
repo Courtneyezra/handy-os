@@ -1,5 +1,5 @@
 {
-  "id": "5e2780f7-624a-4365-932a-780bdc82446c",
+  "id": "8f3df947-a707-4af3-80c8-cde8fcfeac15",
   "prevId": "8514b551-85f8-499c-9dd1-f6eae450fa1a",
   "version": "7",
   "dialect": "postgresql",
@@ -3932,7 +3932,7 @@
       "checkConstraints": {
         "documents_kind_check": {
           "name": "documents_kind_check",
-          "value": "\"documents\".\"kind\" in ('customer_photo', 'customer_video', 'before', 'after', 'signature', 'invoice_pdf', 'certificate', 'quote_pdf', 'call_recording', 'voice_note_transcript', 'receipt', 'price_photo', 'extra_work_photo', 'extra_work_video', 'profile_photo', 'work_example', 'team_photo', 'visit_photo')"
+          "value": "\"documents\".\"kind\" in ('customer_photo', 'customer_video', 'before', 'after', 'signature', 'invoice_pdf', 'certificate', 'quote_pdf', 'call_recording', 'voice_note_transcript', 'receipt', 'price_photo', 'extra_work_photo', 'extra_work_video', 'profile_photo', 'work_example', 'team_photo', 'visit_photo', 'home_item_photo')"
         },
         "documents_durability_check": {
           "name": "documents_durability_check",
@@ -4654,7 +4654,7 @@
       "checkConstraints": {
         "events_subject_table_check": {
           "name": "events_subject_table_check",
-          "value": "\"events\".\"subject_table\" in ('businesses', 'parties', 'party_identifiers', 'memberships', 'role_assignments', 'login_identities', 'properties', 'objectives', 'jobs', 'tasks', 'task_dependencies', 'offers', 'assignments', 'contractor_profiles', 'contractor_rate_cards', 'availability_patterns', 'availability_exceptions', 'blocked_dates', 'settings', 'travel_times', 'consents', 'documents', 'conversations', 'turns', 'case_files', 'exceptions', 'sender_identities', 'calls', 'bridge_calls', 'ledger_entries', 'ledger_postings', 'invoices', 'payments', 'payouts', 'payout_runs', 'payout_recipients', 'cis_verifications', 'cis_statements', 'contractor_tax_profiles', 'self_billing_agreements', 'contractor_agreements', 'skus', 'quotes', 'quote_versions', 'quote_lines', 'quote_line_materials', 'quote_links', 'quote_price_locks', 'bookings', 'checkouts', 'job_completions', 'extra_work', 'estimate_adjustments', 'erasure_requests', 'decision_rationales', 'state_config', 'masked_sessions', 'material_imports', 'knowledge_base_entries', 'knowledge_base_versions', 'setting_versions', 'setting_proposals', 'feed_posts', 'feed_guesses', 'feed_reactions', 'feed_passes', 'feed_comments', 'job_offers', 'job_claims', 'picks_alerts', 'gap_offers', 'inbound_receipts', 'landlords', 'landlord_notes', 'tenancies', 'home_papers', 'home_issues', 'home_visits', 'home_visit_checks', 'landlord_plans', 'landlord_plan_homes', 'landlord_charges')"
+          "value": "\"events\".\"subject_table\" in ('businesses', 'parties', 'party_identifiers', 'memberships', 'role_assignments', 'login_identities', 'properties', 'objectives', 'jobs', 'tasks', 'task_dependencies', 'offers', 'assignments', 'contractor_profiles', 'contractor_rate_cards', 'availability_patterns', 'availability_exceptions', 'blocked_dates', 'settings', 'travel_times', 'consents', 'documents', 'conversations', 'turns', 'case_files', 'exceptions', 'sender_identities', 'calls', 'bridge_calls', 'ledger_entries', 'ledger_postings', 'invoices', 'payments', 'payouts', 'payout_runs', 'payout_recipients', 'cis_verifications', 'cis_statements', 'contractor_tax_profiles', 'self_billing_agreements', 'contractor_agreements', 'skus', 'quotes', 'quote_versions', 'quote_lines', 'quote_line_materials', 'quote_links', 'quote_price_locks', 'bookings', 'checkouts', 'job_completions', 'extra_work', 'estimate_adjustments', 'erasure_requests', 'decision_rationales', 'state_config', 'masked_sessions', 'material_imports', 'knowledge_base_entries', 'knowledge_base_versions', 'setting_versions', 'setting_proposals', 'feed_posts', 'feed_guesses', 'feed_reactions', 'feed_comments', 'job_offers', 'job_claims', 'picks_alerts', 'gap_offers', 'inbound_receipts', 'landlords', 'landlord_notes', 'tenancies', 'home_papers', 'home_issues', 'home_places', 'home_items', 'home_visits', 'home_visit_checks', 'landlord_plans', 'landlord_plan_homes', 'landlord_charges')"
         },
         "events_channel_check": {
           "name": "events_channel_check",
@@ -5521,131 +5521,6 @@
         "feed_guesses_minutes_check": {
           "name": "feed_guesses_minutes_check",
           "value": "\"feed_guesses\".\"minutes\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.feed_passes": {
-      "name": "feed_passes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "post_id": {
-          "name": "post_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "party_id": {
-          "name": "party_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "passed": {
-          "name": "passed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "changed_at": {
-          "name": "changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "feed_passes_business_id_businesses_id_fk": {
-          "name": "feed_passes_business_id_businesses_id_fk",
-          "tableFrom": "feed_passes",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "feed_passes_post_fk": {
-          "name": "feed_passes_post_fk",
-          "tableFrom": "feed_passes",
-          "tableTo": "feed_posts",
-          "columnsFrom": [
-            "business_id",
-            "post_id"
-          ],
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "feed_passes_party_fk": {
-          "name": "feed_passes_party_fk",
-          "tableFrom": "feed_passes",
-          "tableTo": "parties",
-          "columnsFrom": [
-            "business_id",
-            "party_id"
-          ],
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "feed_passes_business_id_id_pk": {
-          "name": "feed_passes_business_id_id_pk",
-          "columns": [
-            "business_id",
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {
-        "feed_passes_one_key": {
-          "name": "feed_passes_one_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "business_id",
-            "post_id",
-            "party_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "feed_passes_reason_check": {
-          "name": "feed_passes_reason_check",
-          "value": "\"feed_passes\".\"reason\" in ('too_far', 'too_small', 'not_my_trade', 'no_time')"
         }
       },
       "isRLSEnabled": false
@@ -6612,6 +6487,213 @@
       },
       "isRLSEnabled": false
     },
+    "public.home_items": {
+      "name": "home_items",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "landlord_id": {
+          "name": "landlord_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "property_id": {
+          "name": "property_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "make": {
+          "name": "make",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "added_by": {
+          "name": "added_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "photo_id": {
+          "name": "photo_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "removed_at": {
+          "name": "removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "removed_by": {
+          "name": "removed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "redacted_at": {
+          "name": "redacted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "home_items_home_idx": {
+          "name": "home_items_home_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "property_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "home_items_business_id_businesses_id_fk": {
+          "name": "home_items_business_id_businesses_id_fk",
+          "tableFrom": "home_items",
+          "tableTo": "businesses",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "home_items_landlord_fk": {
+          "name": "home_items_landlord_fk",
+          "tableFrom": "home_items",
+          "tableTo": "landlords",
+          "columnsFrom": [
+            "business_id",
+            "landlord_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "home_items_property_fk": {
+          "name": "home_items_property_fk",
+          "tableFrom": "home_items",
+          "tableTo": "properties",
+          "columnsFrom": [
+            "business_id",
+            "property_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "home_items_photo_fk": {
+          "name": "home_items_photo_fk",
+          "tableFrom": "home_items",
+          "tableTo": "documents",
+          "columnsFrom": [
+            "business_id",
+            "photo_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "home_items_business_id_id_pk": {
+          "name": "home_items_business_id_id_pk",
+          "columns": [
+            "business_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "home_items_added_by_check": {
+          "name": "home_items_added_by_check",
+          "value": "\"home_items\".\"added_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
+        },
+        "home_items_removed_by_check": {
+          "name": "home_items_removed_by_check",
+          "value": "\"home_items\".\"removed_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
+        },
+        "home_items_removed_check": {
+          "name": "home_items_removed_check",
+          "value": "(\"home_items\".\"removed_at\" is null) = (\"home_items\".\"removed_by\" is null)"
+        },
+        "home_items_year_check": {
+          "name": "home_items_year_check",
+          "value": "\"home_items\".\"year\" is null or \"home_items\".\"year\" between 1900 and 2100"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.home_papers": {
       "name": "home_papers",
       "schema": "",
@@ -6787,6 +6869,153 @@
         "home_papers_added_by_check": {
           "name": "home_papers_added_by_check",
           "value": "\"home_papers\".\"added_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.home_places": {
+      "name": "home_places",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "landlord_id": {
+          "name": "landlord_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "property_id": {
+          "name": "property_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "location": {
+          "name": "location",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "redacted_at": {
+          "name": "redacted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "home_places_business_id_businesses_id_fk": {
+          "name": "home_places_business_id_businesses_id_fk",
+          "tableFrom": "home_places",
+          "tableTo": "businesses",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "home_places_landlord_fk": {
+          "name": "home_places_landlord_fk",
+          "tableFrom": "home_places",
+          "tableTo": "landlords",
+          "columnsFrom": [
+            "business_id",
+            "landlord_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "home_places_property_fk": {
+          "name": "home_places_property_fk",
+          "tableFrom": "home_places",
+          "tableTo": "properties",
+          "columnsFrom": [
+            "business_id",
+            "property_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "home_places_business_id_id_pk": {
+          "name": "home_places_business_id_id_pk",
+          "columns": [
+            "business_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "home_places_kind_key": {
+          "name": "home_places_kind_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "business_id",
+            "property_id",
+            "kind"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "home_places_kind_check": {
+          "name": "home_places_kind_check",
+          "value": "\"home_places\".\"kind\" in ('stopcock', 'gas_meter', 'gas_shutoff', 'electricity_meter', 'fuse_box', 'boiler', 'water_heater', 'smoke_alarms', 'co_alarms')"
+        },
+        "home_places_updated_by_check": {
+          "name": "home_places_updated_by_check",
+          "value": "\"home_places\".\"updated_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
         }
       },
       "isRLSEnabled": false

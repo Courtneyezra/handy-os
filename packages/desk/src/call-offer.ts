@@ -171,6 +171,15 @@ export const EMERGENCY_HOLDING_LINE = "We're getting you connected to someone, g
 /** The customer missed Ben's call and their WhatsApp window is open (ruling 250, the captain 23 Oct 2026). */
 export const CUSTOMER_MISSED_LINE =
   "Ben here from Handy Services. I tried to give you a ring just now. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.";
+/**
+ * The same, once they have sent photos or a video: it asks for nothing more of the kind, since they
+ * already did (HAO-658: the line asked Anubhav for a video he had just sent).
+ */
+export const CUSTOMER_MISSED_WITH_MEDIA_LINE =
+  "Ben here from Handy Services. I tried to give you a ring just now. Reply here with anything else about the job and I'll get it priced up.";
+export function customerMissedLine(hasMedia: boolean): string {
+  return hasMedia ? CUSTOMER_MISSED_WITH_MEDIA_LINE : CUSTOMER_MISSED_LINE;
+}
 /** A missed inbound call from a customer whose WhatsApp window is open. */
 export const INBOUND_MISSED_LINE =
   "Ben here from Handy Services. Sorry I missed your call just now. Reply here with what needs doing and I'll ring you back.";
@@ -187,6 +196,12 @@ export const EMERGENCY_UNBRIDGED_LINE =
 /** A call asked for at a time, later, or when none can ring: no time is booked. */
 export const CALL_IN_CHAT_LINE =
   "We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos.";
+/**
+ * A request to be rung somewhere we cannot ring (WhatsApp, another number) after a call that did not
+ * connect. It says so plainly and keeps scoping, instead of the generic no-times line.
+ */
+export const CALL_ELSEWHERE_LINE =
+  "Sorry, we can only ring the number you're messaging from, and not on WhatsApp. Tell us a bit more about the job here and we'll carry on from there.";
 /** A call nobody took, or that could not be placed. */
 export const CALL_UNCONNECTED_LINE =
   "Sorry, we couldn't get to the phone just then. We can carry on here: tell us what needs doing, or send a few photos.";
@@ -600,6 +615,19 @@ export function recordAskedAfterDecline(offer: CallOffer, at: Date, turnId: stri
   delete offer.refused;
   if (offer.history.some((h) => h.event === 'asked_after_decline' && h.turnId === turnId)) return;
   event(offer, at, 'asked_after_decline', 'they asked for a call after choosing photos', turnId);
+}
+
+/** Whether the offer stands again because a call did not connect, not because it was freshly made. */
+export function reopenedByMissedCall(offer: CallOffer): boolean {
+  const last = offer.history.at(-1)?.event;
+  return last === 'customer_missed' || last === 'ben_missed' || last === 'call_now_failed';
+}
+
+/** Words that ask to be rung on WhatsApp or on some other number than the one we hold. */
+export function asksRingElsewhere(text: string): boolean {
+  return /\b(?:whats\s?app|another number|different number|other number|(?:uk |my )?mobile|landline|this number)\b/i.test(
+    text,
+  );
 }
 
 /** The offer stands again after a call that did not connect, so "ring me now" is still read. */

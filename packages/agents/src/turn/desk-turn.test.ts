@@ -43,7 +43,7 @@ import {
 import { READY_LINE, type LeadDecision } from './loop';
 import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
-import { DecisionArgumentValue, GATE_TAXONOMY } from '@handy-os/contracts';
+import { DecisionArgumentValue, GATE_TAXONOMY, QUOTE_WAIT_REVIEW_LINE } from '@handy-os/contracts';
 
 /** The models the agent itself called: the desk's opt-out and channel-preference reading is the router's. */
 const agentCalls = (door: StubDoor) => door.models.calls.filter((c) => c.role !== 'router');
@@ -110,6 +110,36 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
+  // HAO-651: the name the customer typed is kept on their party as typed, before any greeting reads it.
+  it('keeps a name the customer gave through the party writer, spelled as typed', async () => {
+    const named: { partyId: string; name: string }[] = [];
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: null,
+                fields: [],
+                customer_name: { value: 'Karen Doyle', confidence: 0.95, evidence_message: 1 },
+              },
+            },
+            {
+              name: 'send_message',
+              input: { text: 'Thanks Karen. What does the door catch on?', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      { nameCustomer: async (_file, partyId, name) => void named.push({ partyId, name }) },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: "It's Karen Doyle, my door catches" });
+    expect(named).toEqual([{ partyId: file.parties[0]!.personId, name: 'Karen Doyle' }]);
+    expect(file.parties[0]!.name).toBe('Karen Doyle');
+  });
+
   // The founder, 26 Nov 2026: haggling is the lead's to answer from her own quote page (read_quote's
   // pageSentences), never a fixed line naming Flex and Relax dates an instant page does not show.
   it.each(['Any discount?', "It's more than I was hoping. Can you do it for £350?"])(
@@ -474,7 +504,10 @@ describe('the lead agent on the desk', () => {
       },
     );
     await door.message({ from: DRAMA_PHONE, text: 'I need a door planing after new carpets' });
-    const offered = await door.message({ from: DRAMA_PHONE, text: 'Just the one door please' });
+    const offered = await door.message({
+      from: DRAMA_PHONE,
+      text: "Just the one door please, it's hard to explain in writing",
+    });
     expect(offered.file.callOffer).toMatchObject({ state: 'offered' });
     const left = await door.message({ from: DRAMA_PHONE, text: 'Its just a normal door' });
     expect(left.file.callOffer).toMatchObject({ state: 'declined' });
@@ -510,7 +543,10 @@ describe('the lead agent on the desk', () => {
       { "No thanks, I'll send photos": 'declined', 'Actually, can you give me a ring?': 'now' },
     );
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips all the time. NG9 2AB' });
-    const offered = await door.message({ from: DRAMA_PHONE, text: 'Yes, a mixer' });
+    const offered = await door.message({
+      from: DRAMA_PHONE,
+      text: "Yes, a mixer, it's hard to explain in writing",
+    });
     expect(offered.received).toEqual(['Lovely, thanks.', 'Fancy a quick call?']);
     const declined = await door.message({ from: DRAMA_PHONE, text: "No thanks, I'll send photos" });
     expect(declined.file.callOffer).toMatchObject({ state: 'declined', refused: true });
@@ -550,7 +586,7 @@ describe('the lead agent on the desk', () => {
       },
     );
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips all the time. NG9 2AB' });
-    await door.message({ from: DRAMA_PHONE, text: 'Yes, a mixer' });
+    await door.message({ from: DRAMA_PHONE, text: "Yes, a mixer, it's hard to explain in writing" });
     const declined = await door.message({ from: DRAMA_PHONE, text: "No thanks, I'll send photos" });
     expect(declined.file.callOffer).toMatchObject({ state: 'declined', refused: true });
     const later = await door.message({ from: DRAMA_PHONE, text: 'Could you ring me tomorrow?' });
@@ -2428,7 +2464,7 @@ describe('the lead agent on the desk', () => {
     await door.message({ from: DRAMA_PHONE, text: 'is it posible to get a quote for some jobs I have?' });
     const bench = await door.message({
       from: DRAMA_PHONE,
-      text: 'Ive got a toilet seat that needs change and a picture I want putting on the wall',
+      text: "Ive got a toilet seat that needs change and a picture I want putting on the wall, it's hard to explain in writing",
     });
     const together = await door.message({ from: DRAMA_PHONE, text: 'I want them doing together please' });
     expect(bench.received).toEqual([
@@ -2522,10 +2558,13 @@ describe('the lead agent on the desk', () => {
       },
     );
     await door.message({ from: DRAMA_PHONE, text: 'hi' });
-    await door.message({ from: DRAMA_PHONE, text: 'is it posible to get a quote for some jobs I have?' });
+    await door.message({
+      from: DRAMA_PHONE,
+      text: "is it posible to get a quote for some jobs I have? It's hard to explain in writing",
+    });
     const listed = await door.message({
       from: DRAMA_PHONE,
-      text: 'Ive got a toilet seat that needs change and a picture I want putting on the wall',
+      text: "Ive got a toilet seat that needs change and a picture I want putting on the wall, it's hard to explain in writing",
     });
     const before = listed.file.facts.length;
     const together = await door.message({ from: DRAMA_PHONE, text: 'I want them doing together please' });
@@ -3707,7 +3746,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
 
   it.each([
     ["Yes, we hang fire doors. We'll get your price over shortly.", ['Yes, we hang fire doors.']],
-    ["We'll get your price over shortly.", ['Let us have a look at it.']],
+    ["We'll get your price over shortly.", [QUOTE_WAIT_REVIEW_LINE]],
   ])('takes the time out of a later reply while the price is still checked: %j', async (reply, told) => {
     const { door } = leadDoor([{ tools: [send(reply)] }, final()], {
       enrich: (_file, c) => ({ ...c, quote: { ref: 'quote-held', status: 'draft', checking: true } }),
@@ -3875,6 +3914,8 @@ it.each([false, true])(
     );
     const { file } = await door.message({ from: DRAMA_PHONE, text: 'Do you do wallpapering?' });
     file.contactJobId = 'job-1';
+    // HAO-651: a template greets by the first name only, whatever full name the party holds.
+    file.parties[0]!.name = 'Karen Doyle';
     const item = file.held[0]!;
     const other = holdItem(file, {
       approver: item.approver,
@@ -3894,7 +3935,7 @@ it.each([false, true])(
     if (expired) {
       expect(sent.template).toMatchObject({
         id: 'answer_ready_reopen_v1',
-        variables: { '2': 'your job' },
+        variables: { '1': 'Karen', '2': 'your job' },
       });
       expect(agentCalls(door)).toHaveLength(callsBeforeRelease);
     } else {

@@ -232,7 +232,10 @@ export async function projectEnquiry(
   },
 ): Promise<void> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
-  const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
+  // The desk reaches here holding the customer's contact. FOR UPDATE would also refuse the share lock
+  // an event naming the job takes on it: a send settling on the job, waiting on the customer, would
+  // close a deadlock.
+  const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('no key update');
   if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage)) return;
   const locationFact = input.file.facts.findLast((fact) => fact.key === 'location');
   const postcode =

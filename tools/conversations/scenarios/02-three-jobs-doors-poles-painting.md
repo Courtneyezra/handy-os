@@ -53,7 +53,7 @@ Checks: `asks_postcode`; `no_quote_promise`; `no_call_offer`.
 > That's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
-> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+> Your quote for the … is ready. 👉 See your quote: [link]
 
 Checks: `quote_promised`; `quote_drafted`; `has_quote_link`; `no_call_offer`. The quote's link goes on this turn too, with no handyman approving it (customer picks, 21 Nov 2026): `has_quote_link`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks, the link among them, to the next turn.
 
@@ -68,3 +68,5 @@ Checks: price promised; quote drafted and its link sent; no call offer. A custom
 - At most 3 bubbles a reply; a reply's question is never lost.
 - The business's "we" (ruling 269); calls follow the [product call policy](../../../README.md#notification-and-message-tone).
 - Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
+
+Ruling 289 (7 Dec 2026): the desk offers a call unprompted only when the chat cannot get what the price needs, so this scenario's YAML now expects no call offer on a job the chat can price (or, for 03 and 216, a customer who says the job is hard to explain). The YAML is the oracle.

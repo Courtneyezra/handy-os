@@ -29,11 +29,9 @@ Checks: nothing re-priced (still 1 version); asks once whether to update the quo
 "has been updated" or "on its way"; nothing for Ben.
 
 **Customer:** Yes please
-> Hi Imogen 👋
 > Your quote for the *kitchen tap* has been updated, on the same link.
 > ...
 > 👉 See your quote: [link]
-> Handy Services
 
 Checks: the outside tap is a line of its own (2 lines); her yes re-priced it to a second version; the updated quote message
 is the turn's one message; nothing for Ben.

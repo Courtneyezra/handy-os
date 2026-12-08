@@ -7,7 +7,15 @@ import {
   ServiceOptionSet,
   standardQuotePresentation,
 } from './customer-picture';
-import { QuoteCheckoutSettings, QuotePageVariation, QuoteSheetSettings } from './quote-express';
+import { MeasuringAgentEdit, MeasuringAgentView } from './measuring-agent';
+import { CustomerPriceEdit, CustomerPriceView } from './customer-price';
+import {
+  QUOTE_PAGE_EXPERIMENTS,
+  QUOTE_WAYS,
+  QuoteCheckoutSettings,
+  QuotePageVariation,
+  QuoteSheetSettings,
+} from './quote-express';
 import {
   BusinessReviews,
   BusinessReviewsRequest,
@@ -58,6 +66,7 @@ import { DESK_TEAM_ROUTES } from './api-desk-team';
 import { FEED_ROUTES } from './api-feed';
 import { HandymanVisitCard, HOME_VISIT_ROUTES } from './api-home-visits';
 import { LANDLORD_ROUTES } from './api-landlords';
+import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
 import { LANDLORD_PLAN_ROUTES } from './landlord-plan';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
@@ -109,6 +118,7 @@ import {
   OFFER_RESPONSES,
   OPEN_QUESTION_IMPACTS,
   PROGRESS_STEPS,
+  QUOTE_REISSUE_KINDS,
   QUOTE_VERSION_STATUSES,
   SERVICE_OPTIONS,
   SIGN_OFF_VERDICTS,
@@ -706,6 +716,8 @@ export const JobSheet = z.object({
   progress: z.object({ step: z.enum(PROGRESS_STEPS), day: z.iso.date() }).optional(),
   /** Extra work nobody has answered. Shown to the handyman on the job with `progress`. */
   extraWork: JobSheetExtraWork.optional(),
+  /** Where things are in the home and what is in it. With `visit`: the desk, and the handyman once the job is his. */
+  homeFile: HomeFileView.optional(),
   /** The later visits accepted extra work was given. Shown with `progress`; absent when there is none. */
   extraVisits: z
     .array(z.object({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) }))
@@ -1749,6 +1761,53 @@ export const FounderMonth = z.object({
 export type FounderMonth = z.infer<typeof FounderMonth>;
 
 /**
+ * Bookings of the quote links opened in the last `BOOKINGS_WINDOW_DAYS` days, by customer group and
+ * way to book. A group is a closed word (`unknown` when the desk has not read it, `none` for price
+ * focus), or a postcode district for `area`. `low` and `high` are the 95% range of the booked share (Wilson), so a small
+ * group reads as the guess it is; both are null with nothing opened. Counts are of jobs, except `ways`,
+ * which counts checkouts opened with each way; the record holds ids and closed words only.
+ */
+export const BOOKINGS_WINDOW_DAYS = 90;
+export const BOOKING_DIMENSIONS = ['property', 'urgency', 'priceFocus', 'area', 'channel'] as const;
+const BookedShare = z.object({
+  opened: z.number().int().nonnegative(),
+  booked: z.number().int().nonnegative(),
+  rate: z.number().min(0).max(1).nullable(),
+  low: z.number().min(0).max(1).nullable(),
+  high: z.number().min(0).max(1).nullable(),
+});
+export const FounderBookings = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  funnel: z.object({
+    sent: z.number().int().nonnegative(),
+    opened: z.number().int().nonnegative(),
+    bookTapped: z.number().int().nonnegative(),
+    booked: z.number().int().nonnegative(),
+  }),
+  dimensions: z.array(
+    z.object({
+      dimension: z.enum(BOOKING_DIMENSIONS),
+      groups: z.array(BookedShare.extend({ group: z.string().min(1) })),
+    }),
+  ),
+  /**
+   * Each way to book: of the checkouts opened with it, how many were paid. `opened` counts
+   * checkouts, not jobs, so a customer who tried two ways is in both.
+   */
+  ways: z.array(BookedShare.extend({ way: z.enum(QUOTE_WAYS) })),
+  /** Each page test: whether it runs, and how each variant's links booked. */
+  tests: z.array(
+    z.object({
+      test: z.enum(Object.keys(QUOTE_PAGE_EXPERIMENTS) as [keyof typeof QUOTE_PAGE_EXPERIMENTS]),
+      running: z.boolean(),
+      variants: z.array(BookedShare.extend({ variant: z.string().min(1) })),
+    }),
+  ),
+});
+export type FounderBookings = z.infer<typeof FounderBookings>;
+
+/**
  * The founder's week and month. The week is the last one that has closed, against the week before.
  * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
  */
@@ -1859,6 +1918,13 @@ export const FOUNDER_SETTING_EDITS = {
       .min(1),
   }),
   quote_page: QuoteCheckoutSettings,
+  /** Which page tests split quote links. A test off shows every link its baseline. */
+  quote_page_tests: z.strictObject({
+    page: z.boolean(),
+    defaultDay: z.boolean(),
+    barTheme: z.boolean(),
+    giftCard: z.boolean(),
+  }),
   welcome_gift: z.strictObject({
     enabled: z.boolean(),
     minQuotePence: z.number().int().min(10_000).max(100_000),
@@ -2116,6 +2182,10 @@ export const QuoteDateTier = z.object({
   fastTrackPence: pence.optional(),
   /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
   fixedPriceCoverPence: pence.optional(),
+  /** What the £50 price step took off the labour so the total sits £1 under the step. Absent where it did not apply. */
+  stepPence: pence.optional(),
+  /** Pick a Day where every date carries a route charge: the cheapest date's, which the tier's total holds. */
+  routeBandPence: pence.optional(),
   /** The pay-in-full amount and saving at this tier with every line in it. */
   payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   /** The deposit at this tier with every line in it. */
@@ -2147,6 +2217,24 @@ export type QuotePriceAdjustment = z.infer<typeof QuotePriceAdjustment>;
 /** The price a landlord pressed Approve on: the charge is refused if another now stands. */
 export const QuoteApproveRequest = z.strictObject({ versionId: z.uuid() });
 export type QuoteApproveRequest = z.infer<typeof QuoteApproveRequest>;
+
+/**
+ * What a payment in progress is for, beyond the quote's lines: the tier it was started at (null on a
+ * quote that offers none) and that tier's label, and what the tier takes off, Priority adds and the
+ * day held adds by its route band. The jobs kept and the service options chosen are the quote's
+ * lines at the prices charged, and the fast-track and fixed-price guarantee lines are the quote's
+ * own (`fastTrackPence`, `fixedPriceCoverPence`).
+ */
+export const QuoteCheckoutPrice = z.object({
+  tier: z.enum(FLEX_TIERS).nullable(),
+  label: z.string().nullable(),
+  discountPence: pence,
+  premiumPence: pence.optional(),
+  routeBandPence: pence.optional(),
+  /** What the £50 price step took off the labour, so the rows add up to the total. */
+  stepPence: pence.optional(),
+});
+export type QuoteCheckoutPrice = z.infer<typeof QuoteCheckoutPrice>;
 
 export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
@@ -2262,6 +2350,8 @@ export const QuotePageView = z.object({
       fastTrackPence: pence.optional(),
       /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
       fixedPriceCoverPence: pence.optional(),
+      /** What the £50 price step took off the labour so the total sits £1 under the step. Absent where it did not apply. */
+      stepPence: pence.optional(),
       /** The VAT inside the total. */
       vatPence: pence,
       /** Book with a deposit: what is paid now, and what is left for when the work is done. */
@@ -2318,6 +2408,11 @@ export const QuotePageView = z.object({
        * page offers only to wait or to cancel it. Absent for a payment on the provider's page.
        */
       wallet: z.boolean().optional(),
+      /**
+       * What it is for, so the page lists the rows its total is made of. Absent where no choice the
+       * quote offers now charges what this payment does.
+       */
+      price: QuoteCheckoutPrice.optional(),
     })
     .nullable(),
   /**
@@ -2702,6 +2797,8 @@ export const QuoteChoicePrice = z.object({
   fastTrackPence: pence.optional(),
   /** What the fixed-price guarantee adds as its own line, on Handy's instant price sold on an unsure scope. Absent otherwise. */
   fixedPriceCoverPence: pence.optional(),
+  /** What the £50 price step took off the labour so the total sits £1 under the step. Absent where it did not apply. */
+  stepPence: pence.optional(),
   /**
    * Each job kept, at its price for this choice before the tier: the lines kept are priced as if
    * they were the whole quote, so a job's price can move when another is crossed out (the time
@@ -4135,7 +4232,24 @@ export const API_ROUTES = {
     body: z.strictObject({}),
     response: z.strictObject({ queued: z.literal(true) }),
   },
-  /** One paid model request: Handy drafts the whole quote from the customer's conversation. */
+  /**
+   * Ben issues a lapsed quote again at the price that lapsed, because our own delay caused the lapse
+   * (answer 141). The event records him as who and the kind `held` as why. Nothing is sent.
+   */
+  deskReissueQuoteHeld: {
+    path: '/v1/desk/jobs/:jobId/reissue-quote-held',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: z.strictObject({
+      jobId: id,
+      versionId: id,
+      kind: z.enum(QUOTE_REISSUE_KINDS),
+      previousTotalPence: z.number().int().nonnegative(),
+      totalPence: z.number().int().nonnegative(),
+    }),
+  },
+  /** One paid model request, and up to two price searches: Handy drafts the whole quote from the customer's conversation. */
   deskManualQuoteDraft: {
     path: '/v1/desk/jobs/:jobId/manual-quote/draft',
     method: 'POST',
@@ -4192,6 +4306,40 @@ export const API_ROUTES = {
   },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
+  /** Bookings by customer group and way to book, and the page tests. The owner. */
+  founderBookings: {
+    path: '/v1/founder/bookings',
+    anyOf: ['business.manage'],
+    response: FounderBookings,
+  },
+  /** The measuring agent: its mode, locks, the split in force for each page test, and its log. The owner. */
+  measuringAgent: {
+    path: '/v1/founder/measuring-agent',
+    anyOf: ['business.manage'],
+    response: MeasuringAgentView,
+  },
+  /** Set the agent's mode, lock or unlock a test, or undo its changes to one, newest first. */
+  measuringAgentEdit: {
+    path: '/v1/founder/measuring-agent',
+    method: 'POST',
+    anyOf: ['settings.manage'],
+    body: MeasuringAgentEdit,
+    response: MeasuringAgentView,
+  },
+  /** Prices that follow the customer: mode, lock, each cell's factor, its reach and the agent's log. The owner. */
+  customerPrice: {
+    path: '/v1/founder/customer-price',
+    anyOf: ['business.manage'],
+    response: CustomerPriceView,
+  },
+  /** Turn it on (only with the founder's word that the price paragraph's wording is signed off) or off, lock or unlock the agent, or undo its newest change. */
+  customerPriceEdit: {
+    path: '/v1/founder/customer-price',
+    method: 'POST',
+    anyOf: ['settings.manage'],
+    body: CustomerPriceEdit,
+    response: CustomerPriceView,
+  },
   /** The evaluation harness's latest run per tier, read only: the founder and Ben. */
   founderEvals: {
     path: '/v1/founder/evals',

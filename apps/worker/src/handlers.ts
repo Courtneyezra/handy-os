@@ -111,6 +111,7 @@ import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
+import { weeklyMeasuringAgent } from './measuring-agent-run';
 import { materialsImportRun } from './materials-import';
 import { restartQuoteDraft } from './restart-quote';
 import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
@@ -141,6 +142,8 @@ export interface HandlerDependencies {
   quoteAgent?: QuoteAgentLaneDeps;
   /** The model that writes a stored call's short summary. Absent, calls read without one. */
   callSummaries?: ModelClient;
+  /** Writes quote follow-ups for the customer. Without it the approved fixed words go. */
+  quoteFollowUps?: ModelClient;
   /** The photo description route, for extra work a handyman photographed. */
   describeMedia?: FoundWorkDeps['describe'];
   /**
@@ -175,6 +178,7 @@ export function queueHandlers({
   quoteAgent,
   describeMedia,
   callSummaries,
+  quoteFollowUps,
   quoteMessage,
   leadNudges,
   scopedCase,
@@ -336,6 +340,7 @@ export function queueHandlers({
       if (!gate) throw new Error("the quote's follow-up transport is not configured");
       return sendQuoteFollowUp(db, work, now, {
         gate,
+        ...(quoteFollowUps ? { writer: quoteFollowUps } : {}),
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
       });
     },
@@ -678,6 +683,8 @@ export function queueHandlers({
     },
     'materials.import': (work, now) =>
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
+    'measuring_agent.weekly': (work, now) =>
+      weeklyMeasuringAgent(db, { businessId: work.businessId }, now, work.payload.runOn),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
     // A quoted job's post is made as its price page goes out: one with nothing to book there is Ben's.

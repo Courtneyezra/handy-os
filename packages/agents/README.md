@@ -106,6 +106,15 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   and becomes an open question, and so does a material the model says no item matches. The quote
   suite's "zero invented catalogue items" therefore rests on code. Proved by
   `src/quoting/quote-agent.test.ts` and `tools/evals/agents.test.ts`.
+- **A branded part is priced from the web.** For each part no catalogue item matches that carries a
+  brand and model from the brand list, the draft runs one price search (`src/quoting/product-price.ts`,
+  at most two a draft, beside the turn's own searches), asking for today's lowest in-stock UK shop
+  price with VAT included. The found price replaces the model's estimate before the draft is settled,
+  so the cost is the price found. Code uses it only when the answer is one well-formed line, within
+  the allowance ceiling, on a page the search cited, and every word of the product reaches the query;
+  otherwise the estimate stands. Ben reads the shop and link on an open question; the customer's words
+  never carry them, and a redraft's prompt leaves that note out. Proved by
+  `src/quoting/product-price.test.ts`.
 - **Its dates are the diary's.** The Flex date options are `suggest_slots`'s days, copied as they
   came. Proved by `src/quoting/quote-agent.test.ts`.
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
@@ -177,6 +186,10 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   may make, and asked as any question if the answer still prices one way. Proved by `src/quoting/quote-agent.test.ts`. The lead agent's instructions
   (`src/turn/prompt.ts`) have it answer "which one is cheaper?" before the quote by saying both will
   be priced on it, and never ask that choice again.
+  Who supplies a part can turn on our price ("depends what you can get them for"): the turn records
+  `supply_both_ways_<material>`, says once that both ways are on the quote, never asks who supplies
+  again, and the intake reading asks for the pair (fit her part, or supply and fit it) at the usual
+  27% materials mark-up.
 - **High-impact open questions reopen the gate.** The [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets)
   owns the field rules and the open-answer exception. A draft asked for once the case passed the gate
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts
@@ -201,7 +214,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   words, and code decides whether it does: the next step asks for it only while nothing on the case
   says whose place it is (`whosePlaceSaid` in @handy-os/desk: a said signal the extraction pass
   read, the context reading, or a property fact on the picture), `send_message` refuses it once the
-  case says, and otherwise the ask is for the postcode alone. The video ask is a plain ask with no
+  case says, and otherwise the ask is for the postcode alone, or for the postcode and the customer's
+  first name in the one question while the case has no name (`nameAskDue`: asked once, never alone,
+  and a reply with the postcode and no name still answers it, so the quote never waits). With the postcode already in, the ready step carries the name instead: the reply that says the price is on its way adds one short question for it, which is the only time the name is asked on its own. A reply sent after the move to ready that leaves the name out is staged and nudged once to add it; the second goes as it is, so the quote never waits. The video ask is a plain ask with no
   invitation, and the one approval or payer question says why it is asked. The invitation adds no question,
   sentence or turn, so the question budget, the one question a reply and the postcode on its own
   are counted as before. Never about the person, never a deadline, never chased. What the customer
@@ -237,6 +252,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   the first reply, even if the opening message describes the job, or beside another question. Where a call
   is offered, it comes first: the media ask follows a declined or unanswered offer, never accompanies it (rulings 250,
   266, 270). Never insist when the customer hesitates or refuses (ruling 3).
+  A question asked before the video ask that they answer with a photo or video is read from what
+  they sent, or let go as `not known`, and never asked again (`mediaAnsweredAt`, `letGoQuestions`;
+  live scenarios 219 and 220 asked about access under the sink again in place of the quote).
   A reminder of the post-call follow-up that falls due while the WhatsApp window is shut, or after
   the follow-up went by text, is fixed words with no model call, under the ladder's `nudge` level
   (`postCallReminder` in `src/turn/desk-turn.ts`). On WhatsApp it is the approved `video_request`
@@ -428,9 +446,10 @@ below names the test or journey that proves it.
   email address but the case's own desk email (`deskEmail`, which the worker fills from
   `deskEmailFor` in comms; for fixed safety-line exceptions, see [`safety-lines.ts`](../desk/src/safety-lines.ts));
   at most two questions a reply within the state's question
-  budget; a question the customer has not answered yet (`unansweredQuestions`,
+  budget, and one in the first reply, a second part joined by "and" included (live scenario 219);
+  a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts); each part of a question that asks two things
-  joined by "and" is a question of its own, and a question in the customer's own words that the web
+  joined by "and" is a question of its own, except the one question that asks for the postcode and the customer's name together, which is a single question until the postcode is in; and a question in the customer's own words that the web
   form's acknowledgement quotes back to them is theirs, never ours) normally asked again only once,
   as an explicit reminder.
   On the next customer reply, the agent checks for an answer: it records a supplied fact and
@@ -462,7 +481,17 @@ below names the test or journey that proves it.
   (including the exception for assumed details). A topic mention alone is not answer evidence.
   The hidden details are the taxonomy's optional fields, never a readiness gate:
   [`hidden-details.ts`](src/tools/lead/hidden-details.ts) reads which one is still open
-  (asked, said or recorded) and the case names it (golden 209).
+  (asked, said or recorded) and the case names it (golden 209). It is never the desk's first question
+  about the job while the gate still needs an answer in words: `send_message` refuses it there, as the
+  photo would otherwise leave that answer to be asked in place of the quote (live scenario 220). After
+  that first question the next step orders the rest, since an answer given in words may not be on the
+  brief yet (golden 209). A question about the job's size ("How many walls is it?") is the gate's own,
+  never the hidden detail, though its words may fit one (scripted scenario 155), and so is one whose
+  only such word names the job itself ("the valve itself" on a radiator valve job; golden 183). Where it would
+  be the one question before the quote and the video ask is still due, the video ask takes its
+  place; once they answer the video ask with a photo or video, or once it was made after scoping
+  needed nothing more, the detail is read from what they sent and never asked
+  (`hiddenDetailsFromMedia`; live scenarios 204, 219 and 220).
   On WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
   last, and a paragraph of more than two sentences broken into bubbles of two. The
   [product message rules](../../README.md#notification-and-message-tone) own call eligibility,
@@ -486,6 +515,7 @@ below names the test or journey that proves it.
   time, and nothing is held for Ben. Extraction that returns the case to scoping or a draft that cannot
   proceed strips the quote promise; if nothing remains, the turn is held for Ben rather than
   silently abandoned. Proved by `src/turn/desk-turn.test.ts` and the worker's `src/lead-agent.test.ts`.
+- **Reply style** (HAO-611 piece 9): `renderCase` adds `replyStyleLine`, which says what the picture's detail and tone, and a formality and length read from the customer's own messages, do to wording, under the house rules. `send_message` refuses a reply, outside approved sentences, that tells the customer how they were read (`namesReading`). Proof: `src/turn/reply-style.test.ts`.
 - **The house rules.** The business's own settings for its taste and policy
   (`HOUSE_RULE_SETTINGS` in `packages/contracts`, read each turn by `readHouseRules` in
   `packages/desk`, so a change holds from the next turn) are rendered as a block after the stable
@@ -560,8 +590,8 @@ below names the test or journey that proves it.
   Proved by [`loop.test.ts`](src/turn/loop.test.ts).
 - **One next step a scoping turn, worked out in code** ([`next-step.ts`](src/turn/next-step.ts)):
   the call when it is due, then the one video ask, then a question still open, then what the gate
-  still needs, the hidden price detail, the postcode on its own, and ready (letting go what cannot
-  be had). It goes on one line at the top of the case, every refusal names it, and after two
+  still needs, the hidden price detail (whose place the video ask takes while it is due), the
+  postcode (with the first name in the same question while none is held), and ready (letting go what cannot be had; with the first name asked in its reply while none is held). It goes on one line at the top of the case, every refusal names it, and after two
   refusals the turn restricts replies to that step's question shape; a field or hidden-detail
   step permits any single non-media, non-postcode job question. A single non-media, non-postcode
   reminder also passes unless the step is to let that question go; a postcode reminder passes
@@ -634,7 +664,8 @@ below names the test or journey that proves it.
   - a guarantee or a promise for the business ("We guarantee that'll fix the leak for good") with no
     approved guarantee entry's verbatim wording cited in the reply (rulings 140, 267). Citing an
     entry does not exempt promises outside that approved wording. A promise declined ("We can't
-    promise anything until we've seen it") and "as promised" pass;
+    promise anything until we've seen it"), "as promised" and the honest unknown with its topic
+    named before it ("On the guarantee, we don't have that detail to hand") pass;
   - the quote's own Fixed-price guarantee line is the one guarantee word that passes uncited, and
     only as a fact of the case's quote. On a scope the quote agent was unsure of, Handy's price
     carries that line (`fixedPriceCoverLineOf`, @handy-os/quoting), so the quote page shows two
@@ -685,6 +716,23 @@ below names the test or journey that proves it.
   sentences, give way when the channel cannot carry them. The case carries the date of their latest
   message, so a day they name ("Tuesday next week") can be recorded. Proved by
   [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts).
+
+- **What a tenant is told from their home's file.** A tenant the desk has matched to a live tenancy
+  on their own number (`noteTenantHome`, `@handy-os/desk`) is shown the words of that home's file in
+  the case lines (`homeFileFacts`): where the stopcock, meters, fuse box, boiler, hot water heater
+  and alarms are, with each note, and the inventory (the first 30 items, and how many there are in
+  all, so that a longer list is never taken for the whole). It is the home's own file and no other, so a
+  tenant who has moved out, or whose number is not proven, is shown none. Where a thing is not on file
+  the agent says so and never guesses. There is no tool for it: a lead tool for it would be a tenth in
+  the scoping request, which is at the provider's grammar limit. In a leak the desk does not treat
+  as an emergency, with a stopcock on file, the agent names it. An emergency's fixed safety line goes
+  with no model call and still says "usually under the kitchen sink", because it must go unchanged;
+  for a water emergency to a tenant whose own home file holds a stopcock, one more sentence follows it
+  (`stopcockSentence`, `@handy-os/desk`) quoting the file's words, on the desk's emergency turn, its safety return, its escalation, the lead's emergency stop and the router's own
+  reply, and is left out on a web form turn, when the tenant has two homes or when the words carry a figure, an
+  address or a link. A safety call is put on Ben's card with no automatic message. Proved by the desk, worker and
+  lead-loop tests beside
+  [`tenant-intake.test.ts`](../../apps/worker/src/tenant-intake.test.ts).
 
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
@@ -771,7 +819,11 @@ below names the test or journey that proves it.
 - **A sent quote.** The worker reads the case's state and quote from the job's record
   (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
   answered from `read_quote`, to a proven contact, with only the quote's own figures. `read_quote` also reports an
-  empty day picker: name no date or lead time and flag Ben to find a day. For an expired quote,
+  empty day picker: name no date or lead time and flag Ben to find a day. The page's earliest start,
+  which the quote message named, goes again only when they ask when it can be done, inside the bubble
+  that answers them (live scenario 204 sent it as a bubble of its own to "am I booked in?");
+  `send_message` refuses it said again once we gave it and they did not ask when (a later run sent
+  it to "See you Thursday?"; [`page-truth.test.ts`](src/tools/lead/page-truth.test.ts)). For an expired quote,
   send its link for the one self-service refresh; after that refresh has been used, flag Ben to
   reissue. The quoted-state instructions require the explanation, requested figures and exact acceptance link in the first staged reply; verified with the guarded live sent-quote worker probe (quote contents and deposit question). Proved by the
   N+1 fixture `n1-quote-question-reads-quote` through the binding
@@ -779,13 +831,24 @@ below names the test or journey that proves it.
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
 - **Without repeating itself.** The instructions name no stock words: the reply varies how it opens
   and finds its own warm words. `send_message` also refuses a reply that opens as either of our last
-  two did (one word of acknowledgement, or the first three words) or that sends a message of ours
-  again that is at most 80 characters ([`repeats.ts`](src/tools/lead/repeats.ts)). Safety lines,
+  two replies did (one word of acknowledgement, or the first three words; the message that took her
+  quote is not a reply, so live scenario 220's "Yes" after it is read against the two before it) or
+  that sends a message of ours
+  again that is at most 80 characters, each line of an earlier reply counting as one, so the link
+  sent again as a bubble of its own is caught ([`repeats.ts`](src/tools/lead/repeats.ts)); Ben's
+  "Thanks / Ben" sign-off is no message of ours (golden scenario 151). Safety lines,
   templates, fixed lines and approved sentences are exempt. It is judged after every other guard and
   refuses once a turn, and the refused reply stays staged: in the next round one reply may take its
   place, and otherwise it goes as it was and is logged as sent, so a style check never holds a
   reply. The refusal does not count toward the two that lock a turn to its next step. Proved by
-  [`repeats.test.ts`](src/tools/lead/repeats.test.ts).
+  [`repeats.test.ts`](src/tools/lead/repeats.test.ts). The quote link sent again unasked on a line
+  of its own (bare, or after a lead-in such as "Here's the link:") while one of our last two messages
+  carried it is refused the same way, so the reply says where it is in words (`linkSentAgain`; live
+  scenario 204 sent it again as a third bubble to "am I booked in?"), except that the reply stays
+  staged without that line and a bubble it leaves empty (`withoutLink`), so a rewrite refused in turn
+  cannot send it (live scenario 204 again, 7 Dec 2026). The link inside a sentence that points to it
+  goes again: asked for news of her quote or for a day, the desk points to the link (ruling 274;
+  golden scenarios 141 and 143); proved by [`tools.test.ts`](src/tools/lead/tools.test.ts).
 - **Who priced it.** Asked who or what priced their quote (`asksWhoPriced` in
   [`own-to-answer.ts`](src/tools/lead/own-to-answer.ts)), the reply carries a fixed sentence
   chosen by who approved the version their link shows (`quotePricedBy`, @handy-os/quoting):
@@ -891,7 +954,13 @@ back to the frozen link.
   A call that changes the work is asked about either way, and an unsent price approved before the call
   waits while that question is open
   ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)). `send_message`
-  refuses a reply that says the change was re-priced before her yes (`quoteGoneRefusal`).
+  refuses a reply that says the change was re-priced before her yes (`quoteGoneRefusal`), and a
+  question about the change that does not name her quote ("Shall we update it to include the
+  handle?" in a live run of scenario 139), since her yes is read against `RE_REQUOTE_ASK`. The change
+  is ours, never Ben's: `flag_human` for it, as `other`, `question_for_ben` or `customer_request`, is
+  refused once a turn, so something beside it that Ben must decide, such as work we do not do
+  (ruling 271), still goes (live scenario 139 flagged "awaiting their yes", in one run as a customer
+  request).
 - **Work she adds after the quote is recorded, and never called unchanged** (HAO-527, 6 Dec 2026).
   The router's change reading names the jobs the turn adds (`scopeAmendment.added`); the desk keeps
   them with the asked turn (`CaseFile.requoteChange`). The router reads her answer against that
@@ -914,7 +983,8 @@ back to the frozen link.
   case moves to ready and Handy's price is approved, or her yes re-prices it, the turn sends the
   quote through the one delivery path (`LeadPorts.deliverQuote`, `deliverQuoteNow` in
   @handy-os/quoting) instead of its own words; what the lead wrote goes only as an answer to her
-  question. Where the quote goes by text or email, which carry fixed words, that answer follows as
+  question, and the one question it asked for her first name, which the message keeps as a line of
+  its own (`nameAskIn`). Where the quote goes by text or email, which carry fixed words, that answer follows as
   the desk's own reply through the gate, and one that cannot go is held for Ben. When nothing of the
   lead's rides in it (a new web form's first turn, where the shut WhatsApp window lets the lead stage
   only the approved acknowledgement), each question the case router read in her message, other than
@@ -922,12 +992,15 @@ back to the frozen link.
   holds nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). A price held for its check
   goes later in those fixed words, so the same card is raised when only the acknowledgement or the
   review line answered the turn. The words are
-  composed to the founder's framework and checked in code (`quoteMessageProblems`: greeting by first
-  name, people first and the instant price only for an instant version, when it can be done only as
+  written by the model from the recent chat in its own words (the captain, 4 Dec 2026) and checked in
+  code (`quoteMessageProblems`: the greeting by first name, the "Handy Services" sign-off and the
+  earlier call's line only on a first message, refused in a chat already going with the 👋, where a
+  first name we have is said once inside a line instead; no price in words, guarantee or booking claim, as the
+  lead's own replies; people first and the instant price only for an instant version, when it can be done only as
   its quote page says it (the page's earliest start, or no dates online yet, and never done within a
   span of days; read through `instantPageStart` in
   @handy-os/orchestration), the link exactly as given on its own line, the call line only where the
-  house rule says so, 👋 👉 ⭐ only, signed Handy Services, never a figure, a timing or that the quote
+  house rule says so, 👋 👉 ⭐ only, the name question the lead asked kept as its own question, never a figure, a timing or that the quote
   is coming), written again up to three times with the reasons, then the short fixed message. A
   sentence of the business's approved words that the lead's answer says (its knowledge base, read at
   delivery as `QuoteMessageFacts.approvedWords`) goes in the message as written, figures and all,
@@ -1066,7 +1139,8 @@ customer's messages since anyone else last wrote.
   a flat number or a postcode district. Its search goes in the case beside the pages.
 - **Known limitation.** Linked instruction manuals are listed by title and URL; their contents are not read.
 - **Caps.** Two link reads and two search calls a turn, named products included (`PRODUCT_LINK_READS_PER_TURN`,
-  `WEB_SEARCHES_PER_TURN`).
+  `WEB_SEARCHES_PER_TURN`). The quote agent's price searches are a separate budget of two a draft
+  (`PRICE_SEARCHES_PER_DRAFT`).
 - **The words are data.** Page and search text reach the model only in the case, the turn's first
   message, marked as the retailer's and the web's words; never in the system prompt and never on an
   event or the decision log. The agent records the facts it uses with `update_brief`, citing the
@@ -1362,7 +1436,7 @@ attachment-review behavior. Tests use scripted descriptions and reasoning, not l
 
 The quote intake checks each named task and each returned line's title and detail with
 `regulatedMatch`; matched work stays outside the draft. The
-[lexicon](../desk/src/lexicon.ts) excludes denied mentions and unqualified positive appliance status.
+[lexicon](../desk/src/lexicon.ts) excludes denied mentions, unqualified positive appliance status, and a message that only asks where the gas meter, gas shut-off or boiler is (the home file answers it; any other sentence beside it keeps the gas line).
 Qualifications are checked only to the next sentence boundary (`. ! ? ;` or newline):
 “The boiler is fine. The radiator valve is leaking” stays plumbing, while “The boiler works but
 keeps losing pressure” remains regulated work. Proved by the desk's
@@ -1387,7 +1461,7 @@ Lead decision argument filtering and failed-turn audits are proved by `src/turn/
 
 The guarded out-of-hours call wording is proved by `src/tools/lead/tools.test.ts`; it authorizes the call question without authorizing a job date.
 
-A photo or video request worded as a question is no question about the job (`jobDetailAsks`): it spends none of the question budget, never waits as an unanswered question and is never the one question after the postcode (ruling 282). It has its own limit, one ask and one reminder.
+A photo or video request worded as a question is no question about the job (`jobDetailAsks`): it spends none of the question budget, never waits as an unanswered question and is never the one question after the postcode (ruling 282), though it stands for the hidden price detail (`hiddenDetailsFromMedia`). It has its own limit, one ask and one reminder.
 
 Temporal wording and call-offer question budgets share the guards in `src/tools/lead/tools.ts`, proved by `src/tools/lead/tools.test.ts`; historical counting is exercised in `src/turn/desk-turn.test.ts` and `tools/evals/lead.test.ts`.
 
@@ -1509,3 +1583,7 @@ responses and costs in pence under a new `eval-results/communication-*` director
 not prove downstream consent, delivery, or the separately required M1/M2 integration replay.
 
 New web-form enquiries can use the contextual utility template `web_enquiry_ack_context`. It uses the existing approved no-call acknowledgement copy and Twilio Content SID, naming the enquiry without inviting a call; any replacement copy or SID needs Twilio/Meta approval before production use.
+
+## When the desk offers a call
+
+Under the default setting the desk offers a call unprompted only when the chat cannot get what the price needs (ruling 289). `callEarned` in `src/tools/lead/tools.ts` holds the rule: the customer says the job is hard to explain, or the job is still unnamed after the desk asked what it is and asked for a video; never once a photo or video is in. `callDue`, `photoDue`, `callStillToCome`, `offer_call` and the next step all read it. A customer who asks is still rung, and danger now still gets "ring us now". The number of jobs, the likely size and a spent question budget are no longer reasons.

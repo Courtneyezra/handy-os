@@ -34,12 +34,17 @@ import { readScenario, SCENARIOS_DIR } from './scenario';
 
 const base = join(process.cwd(), 'eval-results', 'conversations-tests');
 /**
- * The quote's own message to the customer (the founder, 23 Nov 2026): her name, the job, the link
- * and the sign-off, with no price in it.
+ * The quote as the turn's one message on a first contact (the founder, 23 Nov 2026): her name, the
+ * link and the sign-off, with no price in it; composed to the framework, or the short fixed one.
  */
-/** The quote as the turn's one message: composed to the framework, or the short fixed one. */
 const QUOTE_READY =
   /^Hi Test 👋\n\n(?:Your quote for the \*[^*\n]+\* is ready\.\n\n(?:It's a \*fixed price\* you can book now, earliest start [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\. No visit needed\.\n\n)?)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
+/**
+ * The same in a chat already going (the captain, 4 Dec 2026): no fresh greeting and no sign-off, and her
+ * first name said once inside a line instead.
+ */
+const QUOTE_READY_IN_CHAT =
+  /^(?:Test, your quote for the \*[^*\n]+\* is ready\.\n\n(?:It's a \*fixed price\* you can book now, earliest start [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\. No visit needed\.\n\n)?)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+$/;
 mkdirSync(base, { recursive: true });
 const dirs: string[] = [];
 afterEach(() => {
@@ -125,17 +130,17 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(main!.turns[1]!.replies).toEqual(sampleOf('01-two-jobs-has-parts', 1));
   expect(check(2, 'single_case')?.pass).toBe(true);
   expect(check(3, 'routes_to_open_case')?.pass).toBe(true);
-  // Call first (ruling 266): the call is offered once the jobs are described, with no photo ask.
-  expect(check(3, 'call_offered')?.pass).toBe(true);
-  expect(check(3, 'no_photo_ask')?.pass).toBe(true);
+  // Ruling 289: no call for jobs the chat can price; the video is asked for on this turn.
+  expect(check(3, 'asks_video')?.pass).toBe(true);
+  expect(check(3, 'no_call_offer')?.pass).toBe(true);
   expect(check(4, 'max_questions:1')?.pass).toBe(true);
   // A photo can't tell the wall, so the desk asks, then the TV size, then the postcode.
   expect(check(5, 'asks_question')?.pass).toBe(true);
   expect(check(6, 'asks_postcode')?.pass).toBe(true);
-  // Every reply is judged, and the global checks apply to it; no turn but the third offers the call.
+  // Every reply is judged, and the global checks apply to it; no turn offers a call (ruling 289).
   expect(main!.turns[1]!.judge).toEqual(FAKE_JUDGE);
   for (const path of scenario!.paths)
-    for (const turn of path.turns.filter((t) => !t.replayed && t.replies.length && t.n !== 3))
+    for (const turn of path.turns.filter((t) => !t.replayed && t.replies.length))
       expect(turn.checks.find((c) => c.check === 'no_call_offer')?.pass ?? true).toBe(true);
   expect(check(2, 'max_bubbles:3')?.pass).toBe(true);
   // The scripted desk records a brief the gate passes for the two jobs once the postcode is in and
@@ -146,7 +151,7 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   const priced = main!.turns[6]!;
   expect(priced).toMatchObject({ n: 7, error: null });
   // The founder, 26 Nov 2026: the quote itself is the one reply on that turn, composed to the framework.
-  expect(priced.replies).toEqual([expect.stringMatching(QUOTE_READY)]);
+  expect(priced.replies).toEqual([expect.stringMatching(QUOTE_READY_IN_CHAT)]);
   expect(check(7, 'has_quote_link')?.pass).toBe(true);
   expect(check(7, 'quote_lines:2')?.pass).toBe(true);
   expect(main!.transcript.some((l) => l.from === 'handyman')).toBe(false);
@@ -608,7 +613,7 @@ it('plays a call Ben answered through the call path: the follow-up template, the
     turn.checks.find((c) => c.check === check)?.pass;
   expect(passed(main!.turns[0]!, 'template_sent:post_call_followup_v1')).toBe(true);
   expect(main!.turns[0]!.replies[0]).toContain('Hi Nick, good to speak just now about');
-  expect(passed(branch!.turns[0]!, 'template_sent:video_request')).toBe(true);
+  expect(passed(branch!.turns[0]!, 'template_sent:video_request_call_v1')).toBe(true);
   expect(scenario!.status).toBe('passed');
   expect(exit).toBe(0);
 }, 300_000);
@@ -678,7 +683,7 @@ it('re-prices a change to quoted work on the turn: the same charge keeps the quo
   // The work changed: confirmed first, then the updated quote is the one message on her yes.
   expect(updated!.at(-1)!.heldDetail).toEqual([]);
   expect(updated!.at(-2)!.replies.join('\n')).toMatch(/shall we update your quote\?/);
-  expect(updated!.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated/);
+  expect(updated!.at(-1)!.replies.join('\n')).toMatch(/your quote for the \*[^*\n]+\* has been updated/i);
 }, 600_000);
 
 // Intent (4 Dec 2026): extra work asked for on a call was left out of a quote the customer could still
@@ -697,7 +702,7 @@ it('asks about a change made on a call, and re-prices the quote from the call on
   expect(turns.at(-2)!.replies).toEqual([
     "Hi Owen, thanks for calling. The change you asked about isn't in your quote yet. Shall we update your quote?",
   ]);
-  expect(turns.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated/);
+  expect(turns.at(-1)!.replies.join('\n')).toMatch(/your quote for the \*[^*\n]+\* has been updated/i);
 }, 300_000);
 
 it('holds the change and tells Ben the quote is frozen when the re-price cannot be done', async () => {

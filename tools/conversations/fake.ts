@@ -157,8 +157,11 @@ export function callReading(transcript: string) {
   const named = /\b(?:it's|this is|my name is|I'm)\s+([A-Z][a-z]+(?: [A-Z][a-z]+)?)/.exec(customer);
   const postcode = /\b[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b/.exec(customer)?.[0] ?? '';
   const said = sentencesOf(customer).find((sentence) => jobsIn(sentence).length) ?? '';
+  // The thing to be worked on, as the live model names it under CALL_READING_SYSTEM: "two fence
+  // panels" from "I've got two fence panels down ...", "the back door" from "Hi, the back door catches ...".
   const job = said
-    .split(/,| in the /)[0]!
+    .replace(/^(?:hi|hello|hiya)\b[\s,!.]*/i, '')
+    .split(/,| in the | (?:is|are|keeps|catches|needs|won't|doesn't|down)\b/i)[0]!
     .replace(/^(?:I've got|I have|there's|there are)\s+/i, '')
     .replace(/[.!?]+$/, '')
     .trim();
@@ -488,13 +491,18 @@ export interface IdealQuoteFacts {
   updated: boolean;
   link: string;
   callLine: string | null;
-  /** She has spoken to us on the phone: the message picks up from the call (`QUOTE_SPOKE_LINE`). */
+  /**
+   * She has spoken to us on the phone: the message picks up from the call (`QUOTE_SPOKE_LINE`). Handed
+   * only to a first message of ours; a chat already going has carried on from the call.
+   */
   spoke?: boolean;
   answer: string | null;
+  /** We have already written in the chat: no greeting and no sign-off, and her first name said once. */
+  greeted?: boolean;
 }
 
 /**
- * A sentence of the desk's words on the turn that answers nothing (`QUOTE_MESSAGE_SYSTEM`, step 1): a
+ * A sentence of the desk's words on the turn that answers nothing (`QUOTE_MESSAGE_SYSTEM`, "answer"): a
  * thanks, "that's everything we need", a word on its own. The framework drops it from the quote message.
  */
 const RE_NO_ANSWER =
@@ -511,17 +519,18 @@ const keptAnswer = (answer: string | null): string | null =>
 export function idealQuoteMessage(f: IdealQuoteFacts): string {
   const state = f.updated ? 'has been updated, on the same link' : 'is ready';
   const answer = keptAnswer(f.answer);
+  const yourQuote = f.greeted && f.firstName ? `${f.firstName}, your quote` : 'Your quote';
   return [
-    `Hi ${f.firstName ?? 'there'} 👋`,
+    ...(f.greeted ? [] : [`Hi ${f.firstName ?? 'there'} 👋`]),
     // What the desk had answered on the turn rides in, as the framework keeps an answer to her
     // question; a thanks or "that's everything we need" is dropped.
     ...(answer ? [answer] : []),
     ...(f.spoke ? [QUOTE_SPOKE_LINE] : []),
-    f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
+    f.job ? `${yourQuote} for the *${f.job}* ${state}.` : `${yourQuote} ${state}.`,
     ...(f.instant ? [instantPriceLine(f.when)] : []),
     `👉 See your quote: ${f.link}`,
     ...(f.callLine ? [f.callLine] : []),
-    'Handy Services',
+    ...(f.greeted ? [] : ['Handy Services']),
   ].join('\n\n');
 }
 

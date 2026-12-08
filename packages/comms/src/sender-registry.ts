@@ -250,7 +250,7 @@ export const SENDER_REGISTRY = {
    * `system.lead_followup`.
    */
   'system.quote_followup': {
-    what: 'up to two fixed follow-ups to a customer who has a quote link and has not booked',
+    what: 'up to two follow-ups, in the desk’s words or the approved fixed ones, to a customer who has a quote link and has not booked',
     actor: { is: 'system', name: 'quote_followup' },
     purpose: 'service_reply',
     kind: 'operational',

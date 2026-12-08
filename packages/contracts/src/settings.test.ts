@@ -120,7 +120,7 @@ describe('the house rules', () => {
   });
 
   it('put the call rule and its threshold in the words the agent is given', () => {
-    expect(houseRulesWords(DEFAULT_HOUSE_RULES)).toMatch(/more than about £300/);
+    expect(houseRulesWords(DEFAULT_HOUSE_RULES)).toMatch(/when the chat can't get there/);
     expect(houseRulesWords(DEFAULT_HOUSE_RULES)).toMatch(/A quote of £300 or more goes out offering a call/);
     const changed = houseRulesWords({
       emoji: 'none',

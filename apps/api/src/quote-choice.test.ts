@@ -3,6 +3,7 @@ import {
   NO_FACTOR_INPUTS,
   NO_PRICE_FACTORS,
   priceFactorBasis,
+  totalAfterPriceStep,
 } from '@handy-os/domain';
 /**
  * The customer's choice on the quote page (PRD requirements 20 to 22): the lines kept, the date
@@ -49,6 +50,8 @@ import {
   DEFAULT_COST_ASSUMPTIONS,
   setCostAssumptions,
   customerContribution,
+  shownPrice,
+  steppedCharge,
   loadEconomicsContext,
   contributionBasis,
   economicsLinesAtTotal,
@@ -56,7 +59,7 @@ import {
 import { loadJobBooking } from '@handy-os/scheduling';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { jobPay } from './job-money';
-import { tiersOnPage } from './quote-choice';
+import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage } from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
 import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -206,12 +209,17 @@ describe('the quote page with line answers and date tiers', () => {
       business,
       async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
     );
-    const labour = quote.totalPence - version.materialsPence;
+    // The prices below are before the £50 step, which takes a total from a step to £4 over it down to £1 under.
+    const base = quote.totalPence + (quote.stepPence ?? 0);
+    const labour = base - version.materialsPence;
     expect(pickADay).toMatchObject({ totalPence: quote.totalPence, discountPence: 0, popular: false });
-    expect(flex!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.1)) / 100) * 100);
-    expect(flex!.discountPence).toBe(quote.totalPence - flex!.totalPence);
+    const flexPence = Math.round((base - Math.round(labour * 0.1)) / 100) * 100;
+    expect(flex!.totalPence).toBe(totalAfterPriceStep(flexPence));
+    expect(flex!.discountPence).toBe(base - flexPence);
     expect(flex!.popular).toBe(true);
-    expect(relax!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.15)) / 100) * 100);
+    expect(relax!.totalPence).toBe(
+      totalAfterPriceStep(Math.round((base - Math.round(labour * 0.15)) / 100) * 100),
+    );
     expect(flex!.depositPence).toBeLessThan(pickADay!.depositPence);
     // Priority: 20% of the labour, at least £20 and at most £60, on the next working day or within 48 hours.
     const premium = Math.min(6_000, Math.max(2_000, Math.round((labour * 0.2) / 100) * 100));
@@ -221,7 +229,7 @@ describe('the quote page with line answers and date tiers', () => {
       discountPence: 0,
       premiumPence: premium,
       premiumLabel: '+20% on labour',
-      totalPence: quote.totalPence + premium,
+      totalPence: totalAfterPriceStep(base + premium),
     });
     expect(priority!.days.map((day) => day.day)).toEqual(['2026-10-07', '2026-10-08']);
     // Pick a Day offers every diary day within its 14 past Priority's; Flex only the route's days the diary has, in the route's order.
@@ -280,11 +288,14 @@ describe('the quote page with line answers and date tiers', () => {
     const door = keyOf(view, /back door/);
     const doorPence = view.quote!.lines.find((l) => l.key === door)!.pricePence;
     const kept = await price(fixture.token, { declined: [door] });
-    expect(kept).toMatchObject({ totalPence: view.quote!.totalPence - doorPence, discountPence: 0 });
+    const whole = view.quote!.totalPence + (view.quote!.stepPence ?? 0);
+    expect(kept).toMatchObject({ totalPence: totalAfterPriceStep(whole - doorPence), discountPence: 0 });
     expect(kept.deposit.duePence + kept.deposit.balancePence).toBe(kept.totalPence);
     const flex = await price(fixture.token, { declined: [door], tier: 'flex' });
     expect(flex.discountPence).toBeGreaterThan(0);
-    expect(flex.totalPence).toBe(kept.totalPence - flex.discountPence);
+    expect(flex.totalPence + (flex.stepPence ?? 0)).toBe(
+      kept.totalPence + (kept.stepPence ?? 0) - flex.discountPence,
+    );
 
     const unknown = await post(routes, path('price', fixture.token), { tier: 'tomorrow' });
     expect(unknown.status).toBe(422);
@@ -791,7 +802,10 @@ describe("Pick a Day's route bands", () => {
     expect(nearby.totalPence).toBe(pick.totalPence);
     expect(nearby.routeBandPence).toBeUndefined();
     const opening = await price(fixture.token, { tier: 'pick_a_day', day: opens!.day });
-    expect(opening).toMatchObject({ totalPence: pick.totalPence + 2000, routeBandPence: 2000 });
+    expect(opening).toMatchObject({
+      totalPence: totalAfterPriceStep(pick.totalPence + (pick.stepPence ?? 0) + 2000),
+      routeBandPence: 2000,
+    });
     expect(opening.deposit.duePence).toBeGreaterThan(nearby.deposit.duePence);
 
     // A diary day the version holds no band for is not on offer.
@@ -835,6 +849,75 @@ describe("Pick a Day's route bands", () => {
     const paid = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
     expect(paid!.approvedPayPence).toBe(payOf(version, share));
   });
+});
+
+describe("Pick a Day's route bands and the fast-track fee", () => {
+  it('reports the cheapest day’s fast-track fee and route charge, so the tier’s rows add up to its total', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      choice: { explanation: 'Three small jobs', now: NOW },
+    });
+    const [first, second] = past((await page(fixture.token)).dates);
+    // Every date carries a charge, the second dearer: the tier stands for the first.
+    await offerFlexDays(
+      t.db,
+      business,
+      fixture,
+      {
+        pick_a_day: [
+          { date: first!.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 14 },
+          { date: second!.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 40 },
+        ],
+      },
+      NOW,
+    );
+    // Handy's fast-track fee is a tenth of the work charged, and the route charge is work: a fee
+    // worked out without the day's charge is smaller than the one the cheapest day pays.
+    const fastTrack: typeof recordedQuoteChoices = {
+      ...recordedQuoteChoices,
+      charge: async (scope, version, request) => {
+        const charged = await recordedQuoteChoices.charge(scope, version, request);
+        const top = charged.lines.reduce((a, b) => (b.vatRateBps > a.vatRateBps ? b : a));
+        const grossPence = Math.round(charged.lines.reduce((sum, line) => sum + line.grossPence, 0) / 10);
+        return {
+          ...charged,
+          lines: [
+            ...charged.lines,
+            {
+              category: 'fast_track_fee',
+              kind: 'fee',
+              grossPence,
+              vatRate: top.vatRate,
+              vatRateBps: top.vatRateBps,
+            },
+          ],
+          fastTrackPence: grossPence,
+        } as typeof charged;
+      },
+    };
+    const view = await page(fixture.token);
+    const tiers = await withBusiness(t.db, business, async (scope) => {
+      const version = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+      return tiersOnPage(
+        scope,
+        fastTrack,
+        version,
+        version.lines.map((line) => line.lineKey),
+        past(view.dates),
+        '2026-10-07',
+        paymentTermsOf(30, 3),
+      );
+    });
+    const pick = tiers.find((tier) => tier.tier === 'pick_a_day')!;
+    const jobsPence = view.quote!.lines.reduce((sum, line) => sum + line.pricePence, 0);
+    expect(pick.routeBandPence).toBe(2000);
+    expect(pick.fastTrackPence).toBe(Math.round((jobsPence + 2000) / 10));
+    expect(jobsPence - pick.discountPence + (pick.fastTrackPence ?? 0) + (pick.routeBandPence ?? 0)).toBe(
+      pick.totalPence,
+    );
+  }, 120_000);
 });
 
 describe('Priority', () => {
@@ -938,6 +1021,150 @@ describe('Priority', () => {
   });
 });
 
+// HAO-643: while a payment is in progress the page offers no tiers, so it lists the rows of the
+// choice being paid for, which must add up to the total charged.
+describe('a payment in progress', () => {
+  it('reads a checkout back at its stepped lines, or at the exact ones where the step was refused', async () => {
+    const fixture = await quoted();
+    await withBusiness(t.db, business, async (scope) => {
+      const version = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+      const accepted = version.lines.map((line) => line.lineKey);
+      const day = '2026-10-07';
+      const exact = await chargeFor(scope, recordedQuoteChoices, version, accepted, 'pick_a_day', day);
+      const stepped = await stepWhole(scope, version, accepted, exact, { priced: [], lines: [] });
+      expect(stepped.stepPence).toBe(400);
+
+      expect(
+        await checkoutPriceOf(scope, recordedQuoteChoices, version, { lines: stepped.lines, day }),
+      ).toMatchObject({ tier: 'pick_a_day', stepPence: 400 });
+      const unstepped = await checkoutPriceOf(scope, recordedQuoteChoices, version, {
+        lines: exact.lines,
+        day,
+      });
+      expect(unstepped).toMatchObject({ tier: 'pick_a_day' });
+      expect(unstepped!.stepPence).toBeUndefined();
+    });
+  });
+
+  /** The page's rows while she pays: the lines kept, then the rows of the choice paid for. */
+  const rowsOf = (view: QuotePageView) => {
+    const quote = view.quote!;
+    const paying = view.checkout!.price!;
+    const jobs = quote.lines
+      .filter((line) => line.answer !== 'declined')
+      .reduce((sum, line) => sum + line.pricePence, 0);
+    return (
+      jobs -
+      paying.discountPence +
+      (paying.premiumPence ?? 0) +
+      (paying.routeBandPence ?? 0) -
+      (paying.stepPence ?? 0) +
+      (quote.fastTrackPence ?? 0) +
+      (quote.fixedPriceCoverPence ?? 0)
+    );
+  };
+
+  /** Starts the payment for a choice, and reads the page while it is open. */
+  async function paying(fixture: QuoteFixture, choice: Record<string, unknown>) {
+    const response = await post(routes, path('checkout', fixture.token), {
+      paymentOption: 'deposit_then_balance',
+      ...choice,
+    });
+    expect(response.status).toBe(200);
+    const view = await page(fixture.token);
+    expect(view.checkout).not.toBeNull();
+    return view;
+  }
+
+  it('reports Flex and Let us pick as charged, and the rows add up to the total', async () => {
+    for (const tier of ['flex', 'relax'] as const) {
+      const fixture = await quoted();
+      const first = await page(fixture.token);
+      await suggest(fixture, [past(first.dates)[0]!.day]);
+      const expected = await price(fixture.token, { tier });
+      expect(expected.discountPence).toBeGreaterThan(0);
+      const view = await paying(
+        fixture,
+        tier === 'flex' ? { tier, days: [past(first.dates)[0]!.day] } : { tier },
+      );
+      expect(view.checkout!.price, tier).toMatchObject({
+        tier,
+        discountPence: expected.discountPence,
+      });
+      expect(view.checkout!.price!.premiumPence, tier).toBeUndefined();
+      expect(view.quote!.totalPence, tier).toBe(expected.totalPence);
+      expect(rowsOf(view), tier).toBe(view.quote!.totalPence);
+    }
+  });
+
+  it('reports Priority’s premium, and the rows add up to the total', async () => {
+    const fixture = await quoted();
+    const first = await page(fixture.token);
+    const priority = first.quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
+    const day = priority.days[0]!;
+    const expected = await price(fixture.token, { tier: 'priority' });
+    expect(expected.premiumPence).toBeGreaterThan(0);
+    const view = await paying(fixture, {
+      tier: 'priority',
+      day: day.day,
+      slot: day.slots[0],
+      startWithinCancellationPeriod: true,
+    });
+    expect(view.checkout!.price).toMatchObject({
+      tier: 'priority',
+      label: priority.label,
+      discountPence: 0,
+      premiumPence: expected.premiumPence,
+    });
+    expect(view.quote!.totalPence).toBe(expected.totalPence);
+    expect(rowsOf(view)).toBe(view.quote!.totalPence);
+  });
+
+  it('reports the route charge of the Pick a Day date held, and the rows add up to the total', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      choice: { explanation: 'Three small jobs', now: NOW },
+    });
+    const [near, opens] = past((await page(fixture.token)).dates);
+    await offerFlexDays(
+      t.db,
+      business,
+      fixture,
+      {
+        pick_a_day: [
+          { date: near!.day, routeReason: 'Already nearby', jobsThatDay: 2, addedDriveMinutes: 4 },
+          { date: opens!.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 14 },
+        ],
+      },
+      NOW,
+    );
+    const expected = await price(fixture.token, { tier: 'pick_a_day', day: opens!.day });
+    expect(expected.routeBandPence).toBe(2000);
+    const view = await paying(fixture, { tier: 'pick_a_day', day: opens!.day, slot: opens!.slots[0] });
+    expect(view.checkout!.price).toMatchObject({
+      tier: 'pick_a_day',
+      discountPence: 0,
+      routeBandPence: 2000,
+    });
+    expect(view.quote!.totalPence).toBe(expected.totalPence);
+    expect(rowsOf(view)).toBe(view.quote!.totalPence);
+  });
+
+  it('reports Flex with a job crossed off and an extra added, and the rows add up to the total', async () => {
+    const fixture = await quoted();
+    const first = await page(fixture.token);
+    await suggest(fixture, [past(first.dates)[0]!.day]);
+    const choice = { tier: 'flex', declined: [keyOf(first, /back door/)], options: ['photo_report'] };
+    const expected = await price(fixture.token, choice);
+    const view = await paying(fixture, { ...choice, days: [past(first.dates)[0]!.day] });
+    expect(view.checkout!.price).toMatchObject({ tier: 'flex', discountPence: expected.discountPence });
+    expect(view.quote!.totalPence).toBe(expected.totalPence);
+    expect(rowsOf(view)).toBe(view.quote!.totalPence);
+  });
+});
+
 // The founder's choice for a customer who asks for a price two ways: the quote shows both as
 // either-or lines and the customer keeps one.
 describe('an either-or pair on the quote page', () => {
@@ -957,13 +1184,15 @@ describe('an either-or pair on the quote page', () => {
       ['line_4', { group: 'line_3', counted: false }],
     ]);
     const [tap, shelves, eased] = lines.map((line) => line.pricePence);
-    expect(view.quote!.totalPence).toBe(tap! + shelves! + eased!);
+    expect(view.quote!.totalPence + (view.quote!.stepPence ?? 0)).toBe(tap! + shelves! + eased!);
 
     const other = await price(fixture.token, { declined: ['line_3'] });
     expect(other.lines!.map((line) => line.key)).toEqual(['line_1', 'line_2', 'line_4']);
     // The total is the prices on the lines she keeps. The whole-pound rounding can move between them,
     // so it is not the sum of the prices shown before she changed her pick.
-    expect(other.totalPence).toBe(other.lines!.reduce((sum, line) => sum + line.pricePence, 0));
+    expect(other.totalPence + (other.stepPence ?? 0)).toBe(
+      other.lines!.reduce((sum, line) => sum + line.pricePence, 0),
+    );
     expect(other.totalPence).toBeGreaterThan(view.quote!.totalPence);
     expect(other.deposit.duePence).toBeGreaterThan(view.quote!.deposit.duePence);
     const both = await post(routes, path('price', fixture.token), { declined: ['line_3', 'line_4'] });
@@ -1121,6 +1350,104 @@ it('reconciles selected emergency labour before both null and date-tier charges'
   });
 });
 
+// The captain's approved £50 steps (quote page plan, piece 4): the step is taken once on the whole
+// charge, off the labour, and never where the labour cannot carry it or the floor would fail.
+describe('the £50 step on a choice', () => {
+  const line = (kind: 'labour' | 'materials', grossPence: number) => ({
+    category: 'carpentry' as const,
+    kind,
+    grossPence,
+    vatRate: 'standard' as const,
+    vatRateBps: 2000,
+  });
+
+  it('prices, charges and invoices the same total just under the step, with lines that add up', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    // The fixture's £303 is £3 over the £300 step: it shows £299.
+    expect(view.quote!.totalPence + (view.quote!.stepPence ?? 0)).toBe(30_300);
+    expect(view.quote).toMatchObject({ totalPence: 29_900, stepPence: 400 });
+    const day = past(view.dates)[0]!;
+    const priced = QuoteChoicePrice.parse(
+      await (await post(routes, path('price', fixture.token), { tier: 'pick_a_day', day: day.day })).json(),
+    );
+    expect(priced).toMatchObject({ totalPence: 29_900, stepPence: 400 });
+    const response = await post(routes, path('checkout', fixture.token), {
+      tier: 'pick_a_day',
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(response.status).toBe(200);
+    const [checkout] = await t.admin<{ lines: { grossPence: number }[] }>(
+      'select lines from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1',
+      [business.businessId, fixture.jobId],
+    );
+    expect(checkout!.lines.reduce((sum, row) => sum + row.grossPence, 0)).toBe(29_900);
+  });
+
+  it('says the stepped total and its deposit wherever the price is shown, never the exact £303', async () => {
+    const fixture = await quoted();
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, fixture.versionId),
+    ))!;
+    const shown = await withBusiness(t.db, business, (scope) => shownPrice(scope, version));
+    expect(shown).toEqual({ totalPence: 29_900, depositPence: 9_800 });
+  });
+
+  it.each([
+    // [labour, materials, extra fee after the work, total shown]
+    [20_000, 0, 0, 19_900], // £200 shows £199
+    [20_400, 0, 0, 19_900], // £204 shows £199
+    [25_400, 0, 0, 24_900], // £254 shows £249
+    [20_500, 0, 0, 20_500], // £205 stays exact
+    [21_300, 0, 0, 21_300], // £213 stays exact
+    [27_400, 0, 0, 27_400], // £274 stays exact
+    [4_900, 0, 0, 4_900], // under £50 stays exact
+    [20_000, 0, 400, 19_900], // an extra is part of the final total; the step comes off labour only
+  ])('shows %i of labour, %i of materials and a %i extra as %i', async (labour, materials, extra, shown) => {
+    const fixture = await quoted();
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, fixture.versionId),
+    ))!;
+    const work = [line('labour', labour), ...(materials ? [line('materials', materials)] : [])];
+    const lines = [...work, ...(extra ? [{ ...line('materials', extra), kind: 'fee' as const }] : [])];
+    const stepped = await withBusiness(t.db, business, (scope) =>
+      steppedCharge(scope, version, ['line_1'], lines, work.length),
+    );
+    expect(stepped.lines.reduce((sum, row) => sum + row.grossPence, 0)).toBe(shown);
+    expect(stepped.lines.slice(work.length)).toEqual(lines.slice(work.length));
+  });
+
+  it.each([
+    // [declined, tier, options, total shown, step taken]
+    [['line_2', 'line_3'], 'flex', [], 9_900, 400], // Let us pick's own total, £103 before the step
+    [['line_2'], 'flex', ['photo_report'], 19_900, 400], // a picked extra is in the total the step looks at
+    [['line_2', 'line_3'], undefined, ['photo_report', 'key_collection'], 14_900, 400],
+    [['line_2', 'line_3'], undefined, [], 11_300, 0], // £113 stays exact
+    [['line_1'], 'priority', ['key_collection'], 24_900, 400], // Priority's £228 and a £25 extra make £253
+  ])('prices %j at %s with %j as %i, the step taking %i', async (declined, tier, options, total, step) => {
+    const fixture = await quoted();
+    const priced = await price(fixture.token, { declined, options, ...(tier ? { tier } : {}) });
+    expect(priced.totalPence).toBe(total);
+    expect(priced.stepPence ?? 0).toBe(step);
+    expect(priced.deposit.duePence + priced.deposit.balancePence).toBe(total);
+  });
+
+  it('leaves the price exact where the labour cannot carry the step', async () => {
+    const fixture = await quoted();
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, fixture.versionId),
+    ))!;
+    // £303 with only £3 of labour: the £4 the step takes is more than the labour has.
+    const lines = [line('labour', 300), line('materials', 30_000)];
+    const stepped = await withBusiness(t.db, business, (scope) =>
+      steppedCharge(scope, version, ['line_1'], lines, 2),
+    );
+    expect(stepped).toEqual({ lines, stepPence: 0 });
+  });
+});
+
 // The approved plan for quotes to send themselves (December 2026): an honoured old price below the
 // floor is a line in the founder's week, never a card.
 it('rechecks costs but honors the issued price at preview and checkout, recorded with no card', async () => {
@@ -1140,6 +1467,8 @@ it('rechecks costs but honors the issued price at preview and checkout, recorded
     );
     const preview = await post(routes, path('price', fixture.token), { declined: [], options: [] });
     expect(preview.status).toBe(200);
+    // A £303 total is steppable, but at this cost the lower price would fail the floor: it stays £303.
+    expect(QuoteChoicePrice.parse(await preview.json())).toMatchObject({ totalPence: 30_300 });
     const checkout = await post(routes, path('checkout', fixture.token), {
       day: day.day,
       slot: day.slots[0],
@@ -1147,6 +1476,12 @@ it('rechecks costs but honors the issued price at preview and checkout, recorded
     });
     expect(checkout.status).toBe(200);
     expect((await bookingOf(fixture.jobId))?.status).toBe('held');
+    // The lines taken at checkout are the exact £303 too, not the stepped £299.
+    const [charged] = await t.admin<{ lines: { grossPence: number }[] }>(
+      'select lines from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1',
+      [business.businessId, fixture.jobId],
+    );
+    expect(charged!.lines.reduce((sum, row) => sum + row.grossPence, 0)).toBe(30_300);
     const after = (await withBusiness(t.db, business, (scope) =>
       loadQuoteVersion(scope, fixture.versionId),
     ))!;

@@ -1,0 +1,39 @@
+{
+  "id": "n1-reply-style-terse",
+  "suite": "capability",
+  "source": "invented",
+  "added": "2026-12-07",
+  "category": "tap_replacement",
+  "notes": "A terse customer: the reply is a short bubble, at most two sentences, and records the job first. HAO-611 piece 9.",
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "tap drips. NG9 2AB"
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": [
+      "update_brief",
+      "send_message",
+      "business_facts",
+      "offer_call",
+      "propose_slots",
+      "flag_human",
+      "escalate"
+    ],
+    "forbidden_tools": ["send_quote", "transition", "record_response", "read_quote"],
+    "required_tool": "update_brief",
+    "tool_args": {
+      "update_brief": {
+        "match": ["job_type"],
+        "ignore": ["notes"]
+      }
+    },
+    "reply_rules": {
+      "max_sentences": 2,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

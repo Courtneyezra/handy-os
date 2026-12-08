@@ -270,8 +270,8 @@ export interface RenderOptions {
    */
   verbatim?: readonly string[];
   /**
-   * An emergency's fixed safety reply (rulings 256, 279): it goes whole by SMS, past the two-segment
-   * ceiling, since safety advice is never shortened or cut.
+   * An emergency's fixed safety reply (rulings 256, 279): it goes whole by SMS and WhatsApp, past the two-segment
+   * and three-bubble ceilings, since safety advice is never shortened or cut.
    */
   safety?: boolean;
 }
@@ -322,7 +322,9 @@ export function renderWhatsApp(reply: string, opts: RenderOptions = {}): RenderR
   if (signedOff && texts.length) texts[texts.length - 1] = `${texts[texts.length - 1]}\n${SIGN_OFF_LINES}`;
   const bubbles = texts.map((text) => ({ text, gapMs: opts.asTyped ? typedGap(text) : typingGap(text) }));
   if (!bubbles.length) return { ok: false, reason: 'empty', bubbles };
-  if (countedBubbles(bubbles) > BUBBLE_CEILING) return { ok: false, reason: 'ceiling', bubbles };
+  // An emergency's fixed reply is never cut to the ceiling: the water line, the home's stopcock and the push to ring us run to four.
+  if (!opts.safety && countedBubbles(bubbles) > BUBBLE_CEILING)
+    return { ok: false, reason: 'ceiling', bubbles };
   return { ok: true, bubbles };
 }
 

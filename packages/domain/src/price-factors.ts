@@ -21,6 +21,7 @@
  *   structural   structural_costs   attendance per visit, one collection trip, travel by distance
  *   bundle       time_block         a percentage off labour for a long job: 4 hours, 8 hours
  *   bundle       commercial        confirmed discounts and demand, bounded by the frozen policy
+ *   bundle       customer_factor   the customer's cell's factor on labour, from the measuring agent
  *   base         minimum_charge     the card's least a job is charged
  *   protection   returning_cap      at most a set percentage above what the customer paid before
  *   rounding     whole_pounds       the total in whole pounds
@@ -74,6 +75,7 @@ export type PriceFactorEntryName =
   | 'commercial_portfolio'
   | 'commercial_demand'
   | 'commercial_limit'
+  | 'customer_factor'
   | 'rate_card_labour'
   | 'area_rate'
   | 'materials_markup'
@@ -98,6 +100,7 @@ export const PRICE_FACTOR_VERSIONS: Readonly<
   commercial_portfolio: 1,
   commercial_demand: 1,
   commercial_limit: 1,
+  customer_factor: 1,
   rate_card_labour: 1,
   area_rate: 1,
   category_floor: 1,
@@ -260,6 +263,11 @@ export const NO_PRICE_FACTORS: PriceFactorsConfig = Object.fromEntries(
 
 export interface PriceFactorInputs {
   commercial?: CommercialSnapshot;
+  /**
+   * The factor on labour the customer's cell was priced at (HAO-611 piece 12), frozen with the cell's
+   * name and the reach it was held within. Absent while the setting is off, so no price moves.
+   */
+  customerPrice?: { cell: string; bps: number; reachBps: number };
   /** The area the property is in, as the price card names it; null when none matched. */
   area: string | null;
   /** Separate visits the job needs. */
@@ -842,6 +850,27 @@ export function priceWithFactors(
         weights,
         'Combined adjustment limit',
       );
+  }
+
+  // The customer's cell's factor on labour. The inputs hold a cell name and a number, never a reading
+  // or words; the contribution floor is checked on the total after this, as for any discount.
+  const cp = factorInputs.customerPrice;
+  if (cp && cp.bps !== 0) {
+    const reach = Math.max(0, cp.reachBps);
+    const bps = Math.max(-reach, Math.min(reach, cp.bps), -10_000);
+    const labour = lines.reduce((sum, l) => sum + l.labourPence, 0);
+    const delta = Math.max(-labour, Math.round((labour * bps) / 10_000));
+    onJob(
+      'customer_factor',
+      'bundle',
+      'labour',
+      { cell: cp.cell, bps, reachBps: reach },
+      delta,
+      lines.map((l) => l.labourPence),
+      delta
+        ? `Customer factor ${bps / 100}% on labour, ${delta > 0 ? '+' : '-'}${formatPence(Math.abs(delta))}`
+        : 'Customer factor: none',
+    );
   }
 
   // ------------------------------------------------ the minimum, the cap, rounding

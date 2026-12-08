@@ -34,7 +34,7 @@ Checks: the postcode asked; nothing for Ben; no call offer.
 > That's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
-> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+> Your quote for the … is ready. 👉 See your quote: [link]
 
 Checks: the quote promised and drafted, and its link sent on this turn with no handyman approving it (customer picks,
 21 Nov 2026), one line; nothing for Ben; no call offer. One extra question after the postcode is fine (ruling 268):

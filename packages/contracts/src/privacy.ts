@@ -60,6 +60,11 @@ export const PrivacyNoticeView = z.object({
       conversationDays: z.number().int().positive(),
     })
     .nullable(),
+  /**
+   * Whether prices follow the customer (`quoting.customer_price` is on). The notice describes the
+   * use only while it is on: a feature that is switched off is not described.
+   */
+  customerPrice: z.boolean().default(false),
   /** The processors in use, in the register's order. */
   processors: z.array(PrivacyNoticeProcessor),
 });

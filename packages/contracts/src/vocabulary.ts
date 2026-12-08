@@ -255,6 +255,8 @@ export const DOCUMENT_KINDS = [
   'team_photo',
   /** A photo the handyman took on a home visit: of a room or check, or before or after a small fix. */
   'visit_photo',
+  /** A photo of an item in a let home's inventory, filed by the landlord or Ben; it goes with the landlord's files. */
+  'home_item_photo',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
@@ -298,6 +300,23 @@ export const HOME_ISSUE_TITLE_MAX = 120;
 /** A paper kept for a let home, each with the date it runs out. */
 export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy'] as const;
 export type HomePaperKind = (typeof HOME_PAPER_KINDS)[number];
+
+/**
+ * Where the things a handyman or a tenant needs in a hurry are in a let home. The alarms are two
+ * places because a smoke alarm and a carbon monoxide alarm are rarely together.
+ */
+export const HOME_PLACE_KINDS = [
+  'stopcock',
+  'gas_meter',
+  'gas_shutoff',
+  'electricity_meter',
+  'fuse_box',
+  'boiler',
+  'water_heater',
+  'smoke_alarms',
+  'co_alarms',
+] as const;
+export type HomePlaceKind = (typeof HOME_PLACE_KINDS)[number];
 
 /** `stored`: the durable file store holds it. `local_only`: it does not yet, and the row says so. */
 export const DOCUMENT_DURABILITIES = ['stored', 'local_only'] as const;

@@ -11,6 +11,7 @@ import {
   assumedFieldsOf,
   fromDescriptionAssumptions,
   leadBriefOf,
+  leadCaseOf,
   leadThreadOf,
   recordLeadBrief,
 } from './desk-case';
@@ -492,4 +493,101 @@ it('puts the assumed wall on the curtain pole’s own line when it is one job of
       jobCategory: 'curtain_blinds',
     }),
   ]);
+});
+
+// HAO-651: the after-call message is the call bridge's, which the thread reads as Ben's; the case
+// must say the chat began with a call and was already greeted, and carry the name as the party holds it.
+it('reads a chat that began with a call and its follow-up, and the customer name', () => {
+  const now = new Date('2026-12-07T10:00:00Z');
+  const { file } = openConversation({
+    text: 'Caller says the back door catches on the carpet',
+    kind: 'call_transcript',
+    at: now.toISOString(),
+  });
+  const party = file.parties[0]!;
+  expect(party.name).toBeNull();
+  const afterCall = appendTurn(file, {
+    partyId: party.personId,
+    direction: 'outbound',
+    channel: 'whatsapp',
+    kind: 'text',
+    body: 'Hi there, thanks for the call just now. Could you send a quick video?',
+    at: new Date(now.getTime() + 60_000).toISOString(),
+    media: [],
+    runId: 'post-call:b1',
+    approver: 'system:call_bridge',
+  });
+  if (!afterCall.ok) throw new Error(afterCall.reason);
+  const reply = customerSays(file, 'Here it is', { at: new Date(now.getTime() + 120_000).toISOString() });
+  const opts = { now, jobId: null };
+  const c = leadCaseOf(file, reply, party, opts);
+  expect(c).toMatchObject({
+    callBegan: true,
+    callMessage: 1,
+    followedUp: true,
+    followUpMessage: 2,
+    customerName: null,
+  });
+
+  party.name = 'Karen Doyle';
+  expect(leadCaseOf(file, reply, party, opts).customerName).toBe('Karen Doyle');
+
+  // A missed-call or call-change notice sent mid-chat is not the follow-up.
+  const noticed = openConversation({
+    text: 'Caller wants the door fixed',
+    kind: 'call_transcript',
+    at: now.toISOString(),
+  });
+  const notice = appendTurn(noticed.file, {
+    partyId: noticed.file.parties[0]!.personId,
+    direction: 'outbound',
+    channel: 'whatsapp',
+    kind: 'text',
+    body: 'Sorry we missed you.',
+    at: new Date(now.getTime() + 60_000).toISOString(),
+    media: [],
+    runId: 'call-change:c1',
+    approver: 'system:call_bridge',
+  });
+  if (!notice.ok) throw new Error(notice.reason);
+  expect(leadCaseOf(noticed.file, noticed.turn, noticed.file.parties[0]!, opts).followedUp).toBeUndefined();
+
+  const plain = openConversation({ text: 'My tap drips' });
+  const asked = leadCaseOf(plain.file, plain.turn, plain.file.parties[0]!, opts);
+  expect(asked.callBegan).toBeUndefined();
+  expect(asked.followedUp).toBeUndefined();
+});
+
+// HAO-651 review: a call offered mid-chat is not the start of the chat, but the follow-up after it
+// still greeted the customer, and the case points at the call's own message.
+it('names the call before a follow-up without saying the chat began with it', () => {
+  const now = new Date('2026-12-07T10:00:00Z');
+  const { file } = openConversation({ text: 'My back door catches on the carpet', at: now.toISOString() });
+  const party = file.parties[0]!;
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
+  for (const turn of [
+    {
+      direction: 'inbound',
+      kind: 'call_transcript',
+      body: 'Caller says it catches at the bottom',
+      at: at(1),
+      runId: null,
+      approver: null,
+    },
+    {
+      direction: 'outbound',
+      kind: 'text',
+      body: 'Thanks for the call, could you send a video?',
+      at: at(2),
+      runId: 'post-call:b2',
+      approver: 'system:call_bridge',
+    },
+  ] as const) {
+    const added = appendTurn(file, { partyId: party.personId, channel: 'whatsapp', media: [], ...turn });
+    if (!added.ok) throw new Error(added.reason);
+  }
+  const reply = customerSays(file, 'Here it is', { at: at(3) });
+  const c = leadCaseOf(file, reply, party, { now, jobId: null });
+  expect(c.callBegan).toBeUndefined();
+  expect(c).toMatchObject({ callMessage: 2, followedUp: true, followUpMessage: 3 });
 });

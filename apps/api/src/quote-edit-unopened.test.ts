@@ -387,6 +387,20 @@ it('saving a raised price of an unopened quote sends nothing again, prices the l
   expect
     .soft(pick.totalPence, 'fault 2: Pick a Day shows a price no date costs')
     .toBe(Math.min(...dayTotals));
+  // 3a. Every tier's price is its jobs, its saving, Priority, fees and route charge, so the page's receipt adds up.
+  const jobsPence = view.quote!.lines.reduce((sum, line) => sum + line.pricePence, 0);
+  for (const tier of view.quote!.dateTiers!)
+    expect
+      .soft(
+        jobsPence -
+          tier.discountPence +
+          (tier.premiumPence ?? 0) +
+          (tier.fastTrackPence ?? 0) +
+          (tier.fixedPriceCoverPence ?? 0) +
+          (tier.routeBandPence ?? 0),
+        `receipt: ${tier.tier} rows add up to its total`,
+      )
+      .toBe(tier.totalPence);
   // 3. A cheaper choice offers no day Priority charges extra for.
   expect
     .soft(checks['let us pick days inside priority reach'], 'fault 3: Let us pick inside the 48 hours')

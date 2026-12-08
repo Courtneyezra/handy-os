@@ -94,6 +94,7 @@ import {
   LEDGER_ENTRY_KINDS,
   HOME_CHECK_KINDS,
   HOME_PAPER_KINDS,
+  HOME_PLACE_KINDS,
   HOME_CHECK_STATES,
   HOME_VISIT_SLOTS,
   HOME_VISIT_STATUSES,
@@ -726,6 +727,67 @@ export const homeIssues = pgTable(
       'home_issues_visit_check',
       sql`(${t.status} = 'next_visit' and ${t.visitId} is not null) or (${t.status} = 'wished' and ${t.visitId} is null) or ${t.status} not in ('next_visit', 'wished')`,
     ),
+  ],
+);
+
+/**
+ * Where one thing is in a let home. There is one row for each kind of place in a home: writing it
+ * again replaces the words and moves `updatedAt`, and the event record keeps that it changed.
+ */
+export const homePlaces = pgTable(
+  'home_places',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    kind: text('kind', { enum: HOME_PLACE_KINDS }).notNull(),
+    /** `where` is reserved in SQL. */
+    location: text('location').notNull(),
+    note: text('note').notNull().default(''),
+    updatedBy: text('updated_by').notNull(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_places_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('home_places_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    unique('home_places_kind_key').on(t.businessId, t.propertyId, t.kind),
+    oneOf('home_places_kind_check', t.kind, HOME_PLACE_KINDS),
+    isActor('home_places_updated_by_check', t.updatedBy),
+  ],
+);
+
+/** One thing in a let home's inventory. Taking it off sets `removedAt`; the row is kept. */
+export const homeItems = pgTable(
+  'home_items',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    item: text('item').notNull(),
+    make: text('make').notNull().default(''),
+    model: text('model').notNull().default(''),
+    year: integer('year'),
+    addedBy: text('added_by').notNull(),
+    createdAt: createdAt(),
+    photoId: uuid('photo_id'),
+    removedAt: at('removed_at'),
+    removedBy: text('removed_by'),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_items_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('home_items_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within('home_items_photo_fk', [t.businessId, t.photoId], [documents.businessId, documents.id]),
+    index('home_items_home_idx').on(t.businessId, t.propertyId),
+    isActor('home_items_added_by_check', t.addedBy),
+    isActor('home_items_removed_by_check', t.removedBy),
+    check('home_items_removed_check', sql`(${t.removedAt} is null) = (${t.removedBy} is null)`),
+    check('home_items_year_check', sql`${t.year} is null or ${t.year} between 1900 and 2100`),
   ],
 );
 

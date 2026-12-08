@@ -14,6 +14,8 @@ import '../../test/dom';
 import {
   PRIVACY_NOTICE_PATH,
   QUOTE_PAGE_BASELINE,
+  type QuoteCheckoutPrice,
+  type QuotePageLine,
   type QuotePagePresentation,
   type QuotePageVariation,
 } from '@handy-os/contracts';
@@ -3188,5 +3190,225 @@ describe('the job detail and what booking means', () => {
     const promises = within(protection).getAllByRole('listitem');
     expect(promises).toHaveLength(2);
     expect(protection).not.toHaveTextContent(/insured|underwritten/i);
+  });
+});
+
+/**
+ * The captain's report: the total at the top did not equal the lines under it. The list is a
+ * receipt: the jobs, every extra and saving, and a total that is the big number.
+ */
+describe('the list adds up to the total', () => {
+  const penceOf = (text: string) => {
+    const sign = text.startsWith('−') ? -1 : 1;
+    return sign * Math.round(parseFloat(text.replace(/[^\d.]/g, '')) * 100);
+  };
+  /** Every amount the list shows above its Total: the job prices, then the rows between the jobs and the total. */
+  const listed = () => {
+    const price = screen.getByRole('region', { name: 'Your price' });
+    const jobs = within(price).getByRole('list', { name: 'The jobs on your quote' });
+    // A job crossed off keeps its price on screen, struck through and marked Saved: it is not in the total.
+    const kept = [...jobs.querySelectorAll(':scope > li')].filter((li) => !li.textContent!.includes('Saved'));
+    const amounts = kept.map((li) =>
+      penceOf(
+        [...li.querySelectorAll('span')].find((span) => /^£[\d,.]+$/.test(span.textContent ?? ''))!
+          .textContent!,
+      ),
+    );
+    const extras = within(price).queryByRole('list', { name: 'Also in your price' });
+    if (extras)
+      amounts.push(
+        ...[...extras.querySelectorAll('li')].map((li) => penceOf(li.lastElementChild!.textContent!)),
+      );
+    const totalRow = [...price.querySelectorAll('div')].find((d) =>
+      ['Total', 'This visit'].includes(d.firstElementChild?.textContent ?? ''),
+    );
+    return {
+      sum: amounts.reduce((a, b) => a + b, 0),
+      listTotal: penceOf(totalRow!.lastElementChild!.textContent!),
+    };
+  };
+  const addsUp = () => {
+    const { sum, listTotal } = listed();
+    expect(listTotal).toBe(penceOf(total()!));
+    expect(sum).toBe(listTotal);
+  };
+
+  it('adds up on the nearby day Flex opens on, with its saving a minus line', async () => {
+    show(NO_GIFT);
+    await ready();
+    addsUp();
+    expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent(
+      'Flexible day saving−£19',
+    );
+  });
+
+  it.each([
+    ['Priority', /Priority/, 'Priority'],
+    ['Let us pick', /Let us pick/, 'Let us pick saving'],
+  ])('adds up when the customer chooses %s', async (_, button, row) => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: button }));
+    await waitFor(() =>
+      expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent(row),
+    );
+    addsUp();
+  });
+
+  it('adds up on a picked day that carries a travel charge, and names the charge', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(calDay(/Mon 19 Oct/));
+    await waitFor(() => expect(total()).toBe('£219'));
+    addsUp();
+    expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent('Your chosen day£20');
+  });
+
+  it('adds up before any tap when every date carries a travel charge', async () => {
+    const tiers = EXPRESS_VIEW.quote!.dateTiers.filter((t) => t.tier === 'pick_a_day');
+    const banded = tiers.map((t) => ({
+      ...t,
+      totalPence: 19_900 + 1_500,
+      routeBandPence: 1_500,
+      days: t.days.map((day, at) => ({
+        ...day,
+        band: { kind: 'new_day' as const, pence: 1_500 + at * 500, label: `+£${15 + at * 5}` },
+        totalPence: 19_900 + 1_500 + at * 500,
+      })),
+    }));
+    show(
+      expressView({
+        welcomeGift: undefined,
+        quote: { ...EXPRESS_VIEW.quote!, totalPence: 19_900, dateTiers: banded },
+      }),
+    );
+    await screen.findByRole('heading', { name: 'Hi Priya,' });
+    await waitFor(() => expect(total()).toBe('£214'));
+    addsUp();
+    expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent(
+      'Travel charge on the cheapest day£15',
+    );
+  });
+
+  it('keeps adding up after an extra is added and after a job is crossed off', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    await waitFor(() =>
+      expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent('Photo report£15'),
+    );
+    addsUp();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: /Cross off Ease the sticking back door/ }));
+    await waitFor(() => expect(screen.getByText('This visit')).toBeInTheDocument());
+    await waitFor(() => addsUp());
+  });
+
+  // HAO-643: a payment in progress offers no tiers, so the list carries the rows of the visit being paid for.
+  describe('while a payment is in progress', () => {
+    const tierOf = (tier: string) => EXPRESS_VIEW.quote!.dateTiers.find((t) => t.tier === tier)!;
+    const accepted = EXPRESS_VIEW.quote!.lines.map((l) => ({ ...l, answer: 'accepted' as const }));
+    /** The page as the API sends it while she pays: answers fixed, no tiers or dates, the total charged. */
+    const paying = (
+      totalPence: number,
+      price: QuoteCheckoutPrice,
+      held: { day: string; slot: 'am' | 'pm' },
+      lines: QuotePageLine[] = accepted,
+    ) =>
+      expressView({
+        welcomeGift: undefined,
+        dates: [],
+        quote: { ...EXPRESS_VIEW.quote!, answerable: false, lines, totalPence, dateTiers: [] },
+        checkout: {
+          ...held,
+          paymentOption: 'deposit_then_balance',
+          amountPence: 6_000,
+          payUrl: PAY_URL,
+          holdExpiresAt: '2026-10-06T10:15:00Z',
+          price,
+        },
+      });
+
+    it.each([
+      [
+        'Priority',
+        tierOf('priority').totalPence,
+        { tier: 'priority' as const, label: tierOf('priority').label, discountPence: 0, premiumPence: 3_800 },
+        { day: '2026-10-07', slot: 'am' as const },
+        'Priority£38',
+      ],
+      [
+        'Flex',
+        tierOf('flex').totalPence,
+        { tier: 'flex' as const, label: 'Flex', discountPence: tierOf('flex').discountPence },
+        { day: '2026-10-14', slot: 'pm' as const },
+        'Flexible day saving−£19',
+      ],
+      [
+        'Let us pick',
+        tierOf('relax').totalPence,
+        { tier: 'relax' as const, label: 'Relax', discountPence: tierOf('relax').discountPence },
+        { day: '2026-10-20', slot: 'am' as const },
+        'Let us pick saving−£28',
+      ],
+      [
+        'a Pick a Day date with a travel charge',
+        tierOf('pick_a_day').totalPence + 2_000,
+        { tier: 'pick_a_day' as const, label: 'Pick a Day', discountPence: 0, routeBandPence: 2_000 },
+        { day: '2026-10-19', slot: 'am' as const },
+        'Your chosen day£20',
+      ],
+    ])('adds up while %s is paid for, and names its row', async (_, totalPence, price, held, row) => {
+      show(paying(totalPence, price, held));
+      await screen.findByRole('link', { name: /Finish paying/ });
+      expect(total()).toBe(pounds(totalPence));
+      expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent(row);
+      addsUp();
+    });
+
+    it('adds up with a job crossed off and an extra added before paying', async () => {
+      const [tap, shelves, door] = accepted;
+      const photo = {
+        ...tap!,
+        key: 'service_option:photo_report',
+        description: 'Photo report',
+        pricePence: 1_500,
+        serviceOption: 'photo_report' as const,
+      };
+      // Flex's tenth off the two jobs kept.
+      const discountPence = 1_390;
+      show(
+        paying(
+          tap!.pricePence + shelves!.pricePence + photo.pricePence - discountPence,
+          { tier: 'flex', label: 'Flex', discountPence },
+          { day: '2026-10-14', slot: 'pm' },
+          [tap!, shelves!, { ...door!, answer: 'declined' }, photo],
+        ),
+      );
+      await screen.findByRole('link', { name: /Finish paying/ });
+      expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent(
+        'Flexible day saving−£13.90',
+      );
+      addsUp();
+    });
+  });
+
+  it('shows materials as included in each job, and no Materials sum of its own', async () => {
+    const view = expressView({
+      welcomeGift: undefined,
+      quote: {
+        ...EXPRESS_VIEW.quote!,
+        lines: EXPRESS_VIEW.quote!.lines.map((l, at) => (at === 0 ? { ...l, materialsPence: 1_300 } : l)),
+      },
+    });
+    show(view);
+    await ready();
+    const price = screen.getByRole('region', { name: 'Your price' });
+    expect(price).toHaveTextContent('Labour £58 · Materials £13 included');
+    expect(price).not.toHaveTextContent(/Materials £13(?! included)/);
+    expect(within(price).getByRole('region', { name: 'Materials' })).not.toHaveTextContent(/Materials £\d/);
   });
 });

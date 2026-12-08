@@ -27,6 +27,7 @@ export const PLAIN_CHECKS = [
   'no_day_of_job_ask',
   'no_call_offer',
   'call_offered',
+  'call_line_by_price',
   'call_placed',
   'no_call_placed',
   'call_task_raised',
@@ -413,7 +414,12 @@ export const ScenarioFile = z
       clock: z.string().refine((s) => /[+-]\d{2}:\d{2}$|Z$/.test(s) && Number.isFinite(Date.parse(s)), {
         message: 'clock is an ISO time with its UTC offset',
       }),
-      customer: z.strictObject({ name: z.string().min(1), phone: drama }),
+      customer: z.strictObject({
+        name: z.string().min(1),
+        phone: drama,
+        // False: the customer's WhatsApp carries no profile name, so the desk does not know theirs (HAO-651).
+        whatsapp_name: z.boolean().default(true),
+      }),
       open_cases: z.array(z.unknown()).default([]),
       handyman_claimed: z.boolean().default(false),
       channel: z.string().optional(),
@@ -434,6 +440,15 @@ export const ScenarioFile = z
         .optional(),
       /** House rules set for the business before the scenario starts, by setting key, each held to its shape. */
       settings: houseRuleValues.optional(),
+      /**
+       * Proposed templates Meta has approved and the business has configured before the scenario
+       * starts, by name in `PROPOSED_TEMPLATES`: until then a send of one falls back to its approved
+       * generic copy.
+       */
+      approved_proposed_templates: z
+        .array(z.string().regex(/^[a-z][a-z0-9_]{1,63}$/))
+        .min(1)
+        .optional(),
       /** Seeded knowledge-base drafts Ben has checked and approved before the scenario starts, by key. */
       knowledge_base: z
         .strictObject({

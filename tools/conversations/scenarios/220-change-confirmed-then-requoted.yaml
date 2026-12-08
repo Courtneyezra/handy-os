@@ -30,7 +30,7 @@ turns:
   - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
   expect:
     sample: ['That''s everything we need.']
-    checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise]
+    checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise, 'no_phrase:"Handy Services"', 'no_phrase:"Hi Imogen"']
 # She asks about a change. Nothing is re-priced, held or frozen: the desk answers and asks once.
 - customer: ['What if I get you to do the one in the utility room as well, so two taps, how much would that be?']
   media: []
@@ -42,7 +42,7 @@ turns:
   media: []
   expect:
     sample: [Good to know.]
-    checks: [quote_updated, quote_bookable, 'quote_versions:2', quote_message_only, 'says_any:"updated"', no_escalation, no_quote_promise, 'no_phrase:"on its way"']
+    checks: [quote_updated, quote_bookable, 'quote_versions:2', quote_message_only, 'says_any:"updated"', no_escalation, no_quote_promise, 'no_phrase:"on its way"', 'no_phrase:"Handy Services"', 'no_phrase:"Hi Imogen"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"being updated"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Asked about a change to her quote, it answers and asks once whether to update the quote; on her yes, the updated quote itself is the one message, never a second saying it is coming.

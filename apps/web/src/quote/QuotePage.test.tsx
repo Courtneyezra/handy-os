@@ -333,7 +333,7 @@ describe('the customer’s quote', () => {
     expect(price).toHaveTextContent('Includes £34 VAT');
     expect(price).toHaveTextContent('Fix the dripping kitchen tap');
     expect(price).toHaveTextContent('£93');
-    expect(price).toHaveTextContent('Labour £93 · Materials £0');
+    expect(price).toHaveTextContent('Labour £93 · Materials £0 included');
     expect(price).toHaveTextContent('Put up three shelves');
     await userEvent
       .setup()
@@ -652,7 +652,7 @@ describe('the customer’s quote', () => {
     // quote they are sent".
     const added = within(extra).getByText('Board over the hole', { exact: true }).closest('li')!;
     expect(added).toHaveTextContent('New');
-    expect(added).toHaveTextContent('Labour £120 · Materials £0');
+    expect(added).toHaveTextContent('Labour £120 · Materials £0 included');
     expect(extra).toHaveTextContent('Your £69 deposit stands');
     expect(extra).toHaveTextContent('becomes £331');
     await user.click(screen.getByRole('button', { name: 'Yes, do the extra · £400 in all' }));
@@ -1424,8 +1424,8 @@ describe('labour and materials on every line', () => {
       ]),
     ]);
     const price = await screen.findByRole('region', { name: 'Your price' });
-    expect(price).toHaveTextContent('Labour £80 · Materials £13');
-    expect(price).toHaveTextContent('Labour £85 · Materials £0');
+    expect(price).toHaveTextContent('Labour £80 · Materials £13 included');
+    expect(price).toHaveTextContent('Labour £85 · Materials £0 included');
   });
 
   it('labels an allowance as an estimate and says what that means', async () => {
@@ -1462,14 +1462,14 @@ describe('labour and materials on every line', () => {
     expect(section).toHaveTextContent('Brackets × 4');
     expect(section).toHaveTextContent('You supply');
     expect(section).not.toHaveTextContent('Estimate');
-    expect(section).toHaveTextContent('Materials £33');
+    expect(section).not.toHaveTextContent(/Materials £/);
   });
 
   it('says so when no materials are needed', async () => {
     renderQuote([withLines([base('a_tap', 'Fix the tap', 9300)])]);
     const section = await screen.findByRole('region', { name: 'Materials' });
     expect(section).toHaveTextContent('No materials needed for this work.');
-    expect(section).toHaveTextContent('Materials £0');
+    expect(section).not.toHaveTextContent(/Materials £/);
   });
 });
 

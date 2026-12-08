@@ -20,6 +20,8 @@ import {
   cancellationWords,
   emojiRuleWords,
   QUOTE_CALL_LINE,
+  QUOTE_PAGE_EXPERIMENT_NAMES,
+  QUOTE_PAGE_TEST_WORDS,
   FOUNDER_SETTING_EDITS,
   FOUNDER_SETTINGS,
   refundAssignee,
@@ -461,6 +463,35 @@ const quotePage: Editable<'quote_page'> = {
   },
 };
 
+// Shares the `quoting.quote_page` key with `quotePage` above: each edits its own part and keeps the
+// other's, so the two never overwrite one another's half.
+const quotePageTests: Editable<'quote_page_tests'> = {
+  async current(scope) {
+    return { ...(await loadQuotePageConfig(scope)).experiments };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    QUOTE_PAGE_EXPERIMENT_NAMES.flatMap((test) =>
+      changed(QUOTE_PAGE_TEST_WORDS[test], before[test] ? 'running' : 'off', after[test] ? 'running' : 'off'),
+    ),
+  async effects(_scope, edit) {
+    const running = QUOTE_PAGE_EXPERIMENT_NAMES.filter((test) => edit[test]);
+    return {
+      quotes: [],
+      notes: [
+        'No price changes: a test sets out the page, and the price, deposit and days are the same under every variant.',
+        running.length
+          ? 'Each running test splits quote links by a stable hash of the link, evenly until the measuring agent moves the split, so a link keeps its variant. A test switched off shows every link, opened or not, the standard page the next time it is read.'
+          : 'Every quote link shows the standard page.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    const config = await loadQuotePageConfig(scope);
+    await setQuotingSetting(scope, 'quoting.quote_page', { ...config, experiments: edit }, by, reason);
+  },
+};
+
 const welcomeGift: Editable<'welcome_gift'> = {
   async current(scope) {
     const gift = await loadWelcomeGiftConfig(scope);
@@ -779,12 +810,14 @@ const callOffer: Editable<'call_offer'> = {
     return (await readHouseRules(scope)).quoteCallLine;
   },
   check: () => [],
-  changes: (before, after) =>
-    changed(
+  changes: (before, after) => [
+    ...changed(
       'The desk is told',
       callRuleWords({ callOffer: before.policy, callThresholdPence: before.thresholdPence }),
       callRuleWords({ callOffer: after.policy, callThresholdPence: after.thresholdPence }),
     ),
+    ...changed('Quotes offer a call from', pounds(before.thresholdPence), pounds(after.thresholdPence)),
+  ],
   async effects(scope, edit) {
     const rules = await readHouseRules(scope);
     return {
@@ -866,6 +899,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   price_card: priceCard,
   date_options: dateOptions,
   quote_page: quotePage,
+  quote_page_tests: quotePageTests,
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,

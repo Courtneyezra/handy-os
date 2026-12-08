@@ -14,6 +14,8 @@ describe('stable brief provider vocabulary', () => {
       category: 'odd_jobs',
       notes: '',
       settled_questions: [],
+      customer_name: '',
+      customer_name_message: 0,
       fields: [
         {
           key: 'job_type',

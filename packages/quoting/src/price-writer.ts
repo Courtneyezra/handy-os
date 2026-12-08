@@ -2084,6 +2084,14 @@ async function cardPricer(
       ...(input.pricingContext ? { context: input.pricingContext } : {}),
       now: input.now,
     }));
+  // A redraft keeps what the version it redrafts was priced at: the factor it carried, or none. The
+  // setting, the cell's reading or the agent's centre may have moved since the quote was sent, and a
+  // re-price where nothing changed must not move the customer's price.
+  if (!inheritedBasis && input.priorBasis) {
+    const kept = input.priorBasis.inputs.customerPrice;
+    if (kept) read.customerPrice = kept;
+    else delete read.customerPrice;
+  }
   const neutralFlex = read.commercial?.neutralDateConfig ?? (await loadFlexConfig(scope));
   if (read.commercial && !inheritedBasis) {
     read.commercial.neutralDateConfig = neutralFlex;
@@ -6776,7 +6784,9 @@ export async function reviewQuoteScope(
   input: { jobId: string; turnId: string; by: Actor; pendingOnly?: boolean },
 ): Promise<Array<{ id: string; quoteId: string }>> {
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
-  const [job] = await scope.tx.select().from(jobs).where(mine).for('update');
+  // The desk reviews a scope holding the customer's contact. FOR UPDATE would also refuse the share
+  // lock an event naming the job takes on it: a send settling on the job would close a deadlock.
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
   if (!job) return [];
   const versions = await scope.tx
     .select({

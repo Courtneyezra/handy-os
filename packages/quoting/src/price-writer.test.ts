@@ -33,7 +33,13 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { addIdentifier, assignRole, createParty, PermissionDeniedError } from '@handy-os/identity';
+import {
+  addIdentifier,
+  assignRole,
+  confirmPartyName,
+  createParty,
+  PermissionDeniedError,
+} from '@handy-os/identity';
 import { and, eq, sql } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
 import {
@@ -44,6 +50,7 @@ import {
   quoteLink,
   lastSentQuote,
   quoteReadyWords,
+  recentChat,
   requeueRefusedQuoteLink,
   retryApprovedQuoteLink,
 } from './deliver-quote';
@@ -1582,6 +1589,17 @@ describe('sending the approved quote', () => {
         `Hi ${f.firstName} 👋\n\nComposed words.\n\n👉 See your quote: ${f.link}\n\nHandy Services`,
     );
     expect(facts[0]).toMatchObject({ job: 'tap and shelves', instant: true, updated: false, callLine: null });
+    // The writer reads the chat inside her window (the captain, 4 Dec 2026), oldest first, and is told
+    // we have already written to her.
+    // (The seed's two turns share one timestamp, so only their presence is asserted.)
+    expect(facts[0]).toMatchObject({ greeted: true });
+    expect(facts[0]!.chat).toHaveLength(2);
+    expect(facts[0]!.chat).toEqual(
+      expect.arrayContaining([
+        { from: 'customer', text: 'Hi, my kitchen tap is dripping. Can you take a look?' },
+        { from: 'handy', text: 'Thanks for getting in touch. Is it dripping from the spout or the base?' },
+      ]),
+    );
     expect(wire.template).toBeUndefined();
     expect(wire.body).toMatch(
       /^Hi \S+ 👋\n\nComposed words\.\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\nHandy Services$/,
@@ -1602,6 +1620,96 @@ describe('sending the approved quote', () => {
       `Hi ${f.firstName} 👋\n\n${f.answer}\n\n👉 See your quote: ${f.link}\n\nHandy Services`;
     const { facts } = await sendInstant(compose, guarantee);
     expect(facts[0]).toMatchObject({ answer: guarantee, approvedWords: expect.arrayContaining([guarantee]) });
+  });
+
+  // The captain, 4 Dec 2026: the writer follows the chat inside her 24 hours, and no other.
+  const chatOf = async (
+    partyId: string,
+    script: (turn: (body: string, hours: number, o?: TurnOptions) => Promise<void>) => Promise<void>,
+  ) => {
+    const now = new Date();
+    const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
+    const business = seeded.first;
+    const read = await withBusiness(t.db, business, async (scope) => {
+      const conversationId = randomUUID();
+      await scope.tx.insert(schema.conversations).values({
+        id: conversationId,
+        businessId: scope.businessId,
+        partyId,
+        jobId: business.jobId,
+      });
+      await appendEvent(scope, {
+        type: 'conversation.opened',
+        actor: TEST,
+        subjectId: conversationId,
+        payload: { partyId },
+        idempotencyKey: `test:chat:${conversationId}`,
+      });
+      const turn = async (body: string, hours: number, o: TurnOptions = {}) => {
+        const id = randomUUID();
+        const direction = o.direction ?? 'inbound';
+        const channel = o.channel ?? 'whatsapp';
+        await scope.tx.insert(schema.turns).values({
+          id,
+          businessId: scope.businessId,
+          conversationId,
+          direction,
+          channel,
+          status: o.status ?? (direction === 'inbound' ? 'received' : 'sent'),
+          body,
+          approver: direction === 'outbound' ? `party:${business.parties.operator}` : null,
+          retentionClass: 'conversation',
+          jobId: business.jobId,
+          occurredAt: ago(hours),
+        });
+        await appendEvent(scope, {
+          type: 'turn.recorded',
+          actor: TEST,
+          subjectId: id,
+          payload: { conversationId, direction, channel, jobId: business.jobId },
+          idempotencyKey: `test:chat-turn:${id}`,
+        });
+      };
+      await script(turn);
+      return recentChat(scope, conversationId, now);
+    });
+    return read;
+  };
+
+  type TurnOptions = {
+    direction?: 'inbound' | 'outbound';
+    channel?: 'whatsapp' | 'sms';
+    status?: 'received' | 'sent' | 'failed';
+  };
+
+  it('reads only the WhatsApp chat of the last 24 hours, oldest first, without quote links or failed sends', async () => {
+    const { chat } = await chatOf(seeded.first.parties.landlordAgent, async (turn) => {
+      await turn('Too old, a day and a bit ago', 25);
+      await turn('By text, not the window channel', 5, { channel: 'sms' });
+      await turn('Never reached her', 4, { direction: 'outbound', status: 'failed' });
+      await turn('Your quote is here https://quotes.example.invalid/q/abc', 3, { direction: 'outbound' });
+      await turn('Hello, a question', 2);
+      await turn('Of course, go on', 1.5, { direction: 'outbound' });
+    });
+    expect(chat).toEqual([
+      { from: 'customer', text: 'Hello, a question' },
+      { from: 'handy', text: 'Of course, go on' },
+    ]);
+  });
+
+  it('counts a message of ours that carries the quote link as greeting her, though it stays out of the chat', async () => {
+    const { chat, greeted } = await chatOf(seeded.first.parties.landlordAgent, async (turn) => {
+      await turn('Your quote is here https://quotes.example.invalid/q/abc', 2, { direction: 'outbound' });
+    });
+    expect(chat).toEqual([]);
+    expect(greeted).toBe(true);
+  });
+
+  it('keeps the newest 8 messages of the window, oldest first', async () => {
+    const { chat } = await chatOf(seeded.first.parties.tenant, async (turn) => {
+      for (let i = 1; i <= 9; i += 1) await turn(`Message ${i}`, 10 - i);
+    });
+    expect(chat.map((line) => line.text)).toEqual(Array.from({ length: 8 }, (_, i) => `Message ${i + 2}`));
   });
 
   it('sends the short fixed message when the composer fails, is not wired, or drops the link', async () => {
@@ -1674,6 +1782,32 @@ describe('sending the approved quote', () => {
       expect(wire.body).toMatch(/^Hi [^,]+, your quote is ready\. Everything is on the link/);
     });
 
+    // HAO-651: the captain wants the quote to greet by name, and a greeting uses the first name only.
+    it('greets by the first name only in the fallback quote-ready template', async () => {
+      const customer = seeded.first.parties.customer;
+      const name = (value: string) =>
+        withBusiness(t.db, seeded.first, (scope) =>
+          confirmPartyName(scope, {
+            partyId: customer,
+            name: value,
+            by: TEST,
+            idempotencyKey: `test-name:${value}`,
+          }),
+        );
+      const [before] = await t.admin<{ display_name: string }>(
+        `select display_name from parties where id = $1`,
+        [customer],
+      );
+      await name('Karen Doyle');
+      try {
+        const { wire } = await deliver(true);
+        expect(wire.template?.id).toBe(APPROVED_TEMPLATES.quote_ready_link!.id);
+        expect(wire.template?.variables['1']).toBe('Karen');
+      } finally {
+        await name(before!.display_name);
+      }
+    });
+
     it('never sends the instant-price template for a quote without an instant price', async () => {
       await approve({ [QUOTE_READY_TEMPLATE]: { approved: true, id: SID } });
       const { wire } = await deliver(false);
@@ -1682,29 +1816,31 @@ describe('sending the approved quote', () => {
     });
   });
 
+  const sendWithCallRules = async (threshold: number, line: boolean) => {
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await writeSetting(scope, { key: 'calls.offer_threshold_pence', value: threshold, by: TEST });
+      await writeSetting(scope, { key: 'calls.quote_call_line', value: line, by: TEST });
+    });
+    const { jobId, quoteId, versionId: draftId } = await draftedJob();
+    const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: draftId,
+      byPartyId: seeded.first.parties.operator,
+    });
+    const total = (await version(seeded.first, versionId)).totalPence;
+    const providers = createFakeProviders('session-quote-');
+    await deliverApprovedQuote(t.db, seeded.first, {
+      providers,
+      jobId,
+      quoteId,
+      versionId,
+      publicSiteOrigin: 'https://quotes.example.invalid',
+      now: new Date(),
+    });
+    return { total, body: (providers.messaging.sent[0] as { body: string }).body };
+  };
+
   it('offers a call on a quote at or over the threshold, while the house rules say so (D4)', async () => {
-    const send = async (threshold: number, line: boolean) => {
-      await withBusiness(t.db, seeded.first, async (scope) => {
-        await writeSetting(scope, { key: 'calls.offer_threshold_pence', value: threshold, by: TEST });
-        await writeSetting(scope, { key: 'calls.quote_call_line', value: line, by: TEST });
-      });
-      const { jobId, quoteId, versionId: draftId } = await draftedJob();
-      const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
-        versionId: draftId,
-        byPartyId: seeded.first.parties.operator,
-      });
-      const total = (await version(seeded.first, versionId)).totalPence;
-      const providers = createFakeProviders('session-quote-');
-      await deliverApprovedQuote(t.db, seeded.first, {
-        providers,
-        jobId,
-        quoteId,
-        versionId,
-        publicSiteOrigin: 'https://quotes.example.invalid',
-        now: new Date(),
-      });
-      return { total, body: (providers.messaging.sent[0] as { body: string }).body };
-    };
+    const send = sendWithCallRules;
     const low = await send(10_000, true);
     expect(low.total).toBeGreaterThanOrEqual(10_000);
     expect(low.body).toContain(`${QUOTE_CALL_LINE}\n\nHandy Services`);
@@ -1714,6 +1850,14 @@ describe('sending the approved quote', () => {
     expect(high.body).not.toContain(QUOTE_CALL_LINE);
     expect(high.body.endsWith('\n\nHandy Services')).toBe(true);
     expect((await send(10_000, false)).body).not.toContain(QUOTE_CALL_LINE);
+  });
+
+  it('offers the call by the price shown: £204 is shown as £199, under a £200 threshold', async () => {
+    // The thresholds are whole £50 steps from £100. The drafted job's stored total is £204, its page shows £199.
+    const under = await sendWithCallRules(15_000, true);
+    expect(under.total).toBe(20_400);
+    expect(under.body).toContain(QUOTE_CALL_LINE);
+    expect((await sendWithCallRules(20_000, true)).body).not.toContain(QUOTE_CALL_LINE);
   });
 
   it('picks up from an earlier call, and offers none, for a customer who has spoken to us for 20 seconds or more', async () => {

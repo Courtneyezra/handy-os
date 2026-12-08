@@ -251,3 +251,47 @@ describe('the opt-out ledger', () => {
     expect(await first((scope) => optOutBarring(scope, customer, 'service_reply'))).toBeNull();
   });
 });
+
+// HAO-651, the captain's choice: a WhatsApp name is used when it reads as a real first name.
+describe('a WhatsApp profile name', () => {
+  const nameOf = async (partyId: string) =>
+    (await t.admin<{ display_name: string }>(`select display_name from parties where id = $1`, [partyId]))[0]!
+      .display_name;
+  const arrive = (value: string, displayName: string | null) =>
+    first((scope) =>
+      partyArrivedFrom(scope, {
+        address: phone(value),
+        channel: 'whatsapp',
+        createdFrom: 'whatsapp',
+        displayName,
+        by: TEST,
+      }),
+    );
+
+  it('names a new customer only when it reads as a real first name', async () => {
+    const real = await arrive('+447700900961', 'Karen');
+    expect(await nameOf(real.partyId)).toBe('Karen');
+    const business = await arrive('+447700900962', "Dave's Plumbing Ltd");
+    expect(await nameOf(business.partyId)).toBe(UNNAMED_PARTY);
+    const emoji = await arrive('+447700900963', '🔥 Dave 🔥');
+    expect(await nameOf(emoji.partyId)).toBe(UNNAMED_PARTY);
+  });
+
+  it('names a caller we only knew by number, and never replaces a name already held', async () => {
+    const caller = await first((scope) =>
+      partyArrivedFrom(scope, {
+        address: phone('+447700900964'),
+        channel: 'call',
+        createdFrom: 'call',
+        by: TEST,
+      }),
+    );
+    expect(await nameOf(caller.partyId)).toBe(UNNAMED_PARTY);
+    await arrive('+447700900964', "Dave's Plumbing Ltd");
+    expect(await nameOf(caller.partyId)).toBe(UNNAMED_PARTY);
+    await arrive('+447700900964', 'Priya');
+    expect(await nameOf(caller.partyId)).toBe('Priya');
+    await arrive('+447700900964', 'Someone Else');
+    expect(await nameOf(caller.partyId)).toBe('Priya');
+  });
+});

@@ -11,6 +11,7 @@ import {
 import {
   HOME_CHECK_KINDS,
   HOME_PAPER_KINDS,
+  HOME_PLACE_KINDS,
   HOME_CHECK_STATES,
   HOME_VISIT_SLOTS,
   LANDLORD_KINDS,
@@ -205,6 +206,8 @@ export const DOMAIN_TABLES = [
   'tenancies',
   'home_papers',
   'home_issues',
+  'home_places',
+  'home_items',
   'home_visits',
   'home_visit_checks',
   'landlord_plans',
@@ -430,6 +433,24 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ jobId: id }),
   },
   'home_issue.dismissed': { subject: 'home_issues', version: 1, payload: none },
+  /** Where one thing is in a let home was written, or written again. The words stay in the row. */
+  'home_place.set': {
+    subject: 'home_places',
+    version: 1,
+    payload: z.strictObject({ propertyId: id, kind: z.enum(HOME_PLACE_KINDS) }),
+  },
+  /** An item was put on a let home's inventory. */
+  'home_item.added': {
+    subject: 'home_items',
+    version: 1,
+    payload: z.strictObject({ propertyId: id }),
+  },
+  /** An item was taken off a let home's inventory. The row is kept. */
+  'home_item.removed': {
+    subject: 'home_items',
+    version: 1,
+    payload: z.strictObject({ propertyId: id }),
+  },
   /** A home's next visit now waits for a day. */
   'home_visit.planned': {
     subject: 'home_visits',
@@ -2178,6 +2199,8 @@ export const EVENT_REGISTRY = {
       step: z.enum(QUOTE_FOLLOW_UP_STEPS),
       line: z.enum(QUOTE_FOLLOW_UP_LINES),
       channel: z.enum(CHANNELS),
+      /** Whose words went: the founder's approved ones, or the desk's own, written for this customer. Absent on records made before it was kept, and on a send that a retry recorded. */
+      variant: z.enum(['approved', 'desk_written']).optional(),
     }),
   },
   /**
@@ -2436,6 +2459,9 @@ export const EVENT_REGISTRY = {
   'property.redacted': { subject: 'properties', version: 1, payload: redaction },
   /** The name a tenant was added under was removed under erasure. */
   'tenancy.redacted': { subject: 'tenancies', version: 1, payload: redaction },
+  /** The words of a home's file (where things are, and what is in it) were removed under erasure. */
+  'home_place.redacted': { subject: 'home_places', version: 1, payload: redaction },
+  'home_item.redacted': { subject: 'home_items', version: 1, payload: redaction },
   'landlord_note.redacted': { subject: 'landlord_notes', version: 1, payload: redaction },
   /** The handyman's words about a room or check were removed under erasure. */
   'home_visit_check.redacted': { subject: 'home_visit_checks', version: 1, payload: redaction },

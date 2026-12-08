@@ -10,6 +10,8 @@ import {
   FOUNDER_SETTING_GROUPS,
   FOUNDER_SETTINGS,
   isFounderSettingEditId,
+  QUOTE_PAGE_EXPERIMENT_NAMES,
+  QUOTE_PAGE_TEST_WORDS,
   type FounderSettingEntry,
   type FounderSettingSource,
   type FounderSettingsView,
@@ -83,7 +85,9 @@ async function statements(
   const emergency = await loadEmergencyRate(scope);
   const flex = await loadFlexConfig(scope);
   const gift = await loadWelcomeGiftConfig(scope);
-  const { checkout } = await loadQuotePageConfig(scope);
+  const quotePage = await loadQuotePageConfig(scope);
+  const { checkout } = quotePage;
+  const runningTests = QUOTE_PAGE_EXPERIMENT_NAMES.filter((test) => quotePage.experiments[test]);
   const options = await loadServiceOptionsConfig(scope);
   const terms = await loadPaymentTerms(scope);
   const { settings: pricing } = await loadPricingSettings(scope);
@@ -130,18 +134,18 @@ async function statements(
           label: 'When',
           value:
             rules.callOffer === 'selective'
-              ? 'Only where it helps'
+              ? 'Only when chat can’t get there'
               : rules.callOffer === 'every_new_job'
                 ? 'Every new job'
                 : 'Only when asked',
         },
-        { label: 'Big job from', value: pounds(rules.callThresholdPence) },
       ],
     },
     quote_call: {
       summary: rules.quoteCallLine
         ? `Quotes of ${pounds(rules.callThresholdPence)} or more offer a call`
         : 'Quotes offer no call',
+      facts: [{ label: 'Big job from', value: pounds(rules.callThresholdPence) }],
     },
     ring_line: {
       summary: rules.ringLinePence
@@ -207,6 +211,15 @@ async function statements(
         },
         { label: 'Priority in its own row', value: checkout.priorityRow ? 'yes' : 'no' },
       ],
+    },
+    quote_page_tests: {
+      summary: runningTests.length
+        ? `Running: ${runningTests.map((test) => QUOTE_PAGE_TEST_WORDS[test]).join(', ')}`
+        : 'No test running: every quote link shows the standard page',
+      facts: QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => ({
+        label: QUOTE_PAGE_TEST_WORDS[test],
+        value: quotePage.experiments[test] ? 'running' : 'off',
+      })),
     },
     welcome_gift: {
       summary: gift.enabled

@@ -24,7 +24,13 @@ export interface RecordingProvider {
   read(recordingId: string): Promise<{ bytes: Uint8Array; contentType: string }>;
 }
 
-/** Credentials go only to the fixed Recordings API, never a callback-supplied URL. */
+/**
+ * Credentials go only to the fixed Recordings API, never a callback-supplied URL.
+ *
+ * No `RequestedChannels`: Twilio then serves a two-party call's recording as it was made, a joined
+ * call's two legs on their own channels and a voicemail (`<Record>`) on its one. Asking a
+ * one-channel recording for two channels is a 400 Bad Request.
+ */
 export function createTwilioRecordingProvider(config: {
   accountSid: string;
   authToken: string;
@@ -34,7 +40,7 @@ export function createTwilioRecordingProvider(config: {
     async read(recordingId) {
       if (!/^RE[a-zA-Z0-9]+$/.test(recordingId)) throw new Error('invalid recording sid');
       const response = await (config.fetch ?? fetch)(
-        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(config.accountSid)}/Recordings/${recordingId}.wav?RequestedChannels=2`,
+        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(config.accountSid)}/Recordings/${recordingId}.wav`,
         {
           headers: {
             authorization: `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString('base64')}`,
