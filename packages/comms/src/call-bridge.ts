@@ -122,7 +122,7 @@ import {
 import {
   CaseFileConflictError,
   clearCallCardsOnConnect,
-  CUSTOMER_MISSED_LINE,
+  customerMissedLine,
   INBOUND_MISSED_LINE,
   raiseException,
   raiseCallToReconcile,
@@ -2335,8 +2335,21 @@ async function ensureMissedText(
     const utility = purpose ? await resolveApprovedTemplate(scope, { id: purpose, variables }) : null;
     // A call does not open the window: only the customer's own WhatsApp message does.
     const windowOpen = purpose ? await customerWhatsappWindowOpen(scope, row.customerPartyId, now) : false;
+    const sentMedia = row.conversationId
+      ? await scope.tx
+          .select({ media: turns.media })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.businessId, scope.businessId),
+              eq(turns.conversationId, row.conversationId),
+              eq(turns.direction, 'inbound'),
+            ),
+          )
+      : [];
     return {
       windowOpen,
+      hasMedia: sentMedia.some((t) => Array.isArray(t.media) && t.media.length > 0),
       send: true as const,
       partyId: row.customerPartyId,
       preparedThrough: await customerInputSequence(scope, row.customerPartyId),
@@ -2394,7 +2407,7 @@ async function ensureMissedText(
         channel: 'whatsapp' as const,
         body:
           cue.handymanLine ??
-          (cue.purpose === BEN_MISSED_YOU_TEMPLATE ? CUSTOMER_MISSED_LINE : INBOUND_MISSED_LINE),
+          (cue.purpose === BEN_MISSED_YOU_TEMPLATE ? customerMissedLine(cue.hasMedia) : INBOUND_MISSED_LINE),
       }
     : cue.utility
       ? {

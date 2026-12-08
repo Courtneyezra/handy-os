@@ -9,6 +9,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  asksRingElsewhere,
+  customerMissedLine,
+  CUSTOMER_MISSED_LINE,
+  recordCustomerMissed,
+  reopenedByMissedCall,
   CALL_OFFER_NUDGE_AFTER_MS,
   CALL_OFFER_NUDGE_LINE,
   CALL_HOLDING_LINE,
@@ -621,5 +626,27 @@ describe('the one nudge, never', () => {
     recordOffer(declined, { at: TUESDAY, turnId: 'o2', nowOffered: true });
     declined.callOffer!.state = 'declined';
     expect(nudgeNeverDue(declined, at)).toMatch(/no offer stands/);
+  });
+});
+
+// HAO-658: Anubhav asked to be rung on WhatsApp or a UK mobile after a missed call, and had already sent a video.
+describe('after a missed call', () => {
+  it('recognises a request to be rung elsewhere, and only after the call missed', () => {
+    const file = fileWith();
+    const offer = recordOffer(file, { at: TUESDAY, turnId: 'o2', nowOffered: true });
+    expect(reopenedByMissedCall(offer)).toBe(false);
+    offer.state = 'taken';
+    offer.takenAs = 'now';
+    offer.bridgeId = 'b1';
+    expect(recordCustomerMissed(offer, TUESDAY, 'b1')).toBe(true);
+    expect(reopenedByMissedCall(offer)).toBe(true);
+    expect(asksRingElsewhere('Can you ring me on whatsapp or on a uk mobile')).toBe(true);
+    expect(asksRingElsewhere('The handle is loose on two doors')).toBe(false);
+  });
+
+  it('asks for a video only of a customer who has sent none', () => {
+    expect(customerMissedLine(false)).toBe(CUSTOMER_MISSED_LINE);
+    expect(customerMissedLine(false)).toMatch(/video/);
+    expect(customerMissedLine(true)).not.toMatch(/photo|video/);
   });
 });
