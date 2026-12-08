@@ -256,6 +256,9 @@ describe('what may be searched', () => {
   it.each([
     ['Govee permanent outdoor lights 30m', 'Govee permanent outdoor lights 30m price uk in stock lowest'],
     ['Eufy video doorbell', null],
+    ['Ring video doorbell Pro 2', null],
+    ['Govee permanent outdoor lights Pro 30m', null],
+    ['Ring video doorbell', 'Ring video doorbell price uk in stock lowest'],
     ['tap washer', null],
     ['Govee lights for NG9 1AA', null],
   ])('%s', (name, query) => expect(priceQueryFor(name)).toBe(query));

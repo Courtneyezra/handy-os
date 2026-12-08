@@ -55,24 +55,18 @@ export function readPriceAnswer(
 }
 
 /**
- * The query that prices a named part, or null when it may not be searched. Every word of the product
- * the name reads as (its brand and model) must survive the privacy vocabulary into the query:
- * otherwise a search for "Eufy video doorbell" would price any video doorbell, so the estimate stands.
+ * The query that prices a named part, or null when it may not be searched. The query must keep every
+ * word of the part's name: a word the privacy vocabulary drops (a brand, a "Pro", a generation) can
+ * be what sets the price, and a search without it would price a different product. Then the
+ * estimate stands. The name must also read as a branded product, never a generic material.
  */
 export function priceQueryFor(name: string): string | null {
-  const named = namedProductsIn(name)[0];
-  if (!named) return null;
+  if (!namedProductsIn(name).length) return null;
   const words = productQueryWords(name);
-  const kept = new Set(words.toLowerCase().split(' '));
-  if (
-    !named
-      .toLowerCase()
-      .split(' ')
-      .every((w) => kept.has(w))
-  )
-    return null;
+  const wordsOf = (text: string) => text.split(/[\s,:.()-]+/).filter(Boolean);
+  if (wordsOf(words).length !== wordsOf(name).length) return null;
   const query = `${words} price uk in stock lowest`;
-  return words.split(' ').filter(Boolean).length >= 2 && cleanProductQuery(query) ? query : null;
+  return wordsOf(words).length >= 2 && cleanProductQuery(query) ? query : null;
 }
 
 /** The search for one named part's price; null when it may not be searched, failed or found none. */
