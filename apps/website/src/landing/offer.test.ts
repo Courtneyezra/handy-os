@@ -1,4 +1,5 @@
 /** The captain's words for the offer (HAO-723): a closing date that holds, and a page that follows the read. */
+import { CHRISTMAS_OFFER, PublicOfferView, publicOfferOf } from '@handy-os/contracts';
 import { expect, it } from 'vitest';
 import { CHRISTMAS_READ, offerAtBuild } from '../content/christmas-offer';
 import { isLive, readLiveOffer, toLiveOffer } from './offer';
@@ -53,4 +54,13 @@ it('writes the date, the minimum and the gift’s size from the read, with no co
     'over £150',
   );
   expect(JSON.stringify(offer)).not.toMatch(/countdown|left|worth/i);
+});
+
+it('reads exactly what the contracts’ public read answers, and sends the contracts’ WhatsApp words', () => {
+  const answer = PublicOfferView.parse(JSON.parse(JSON.stringify(publicOfferOf(CHRISTMAS_OFFER))));
+  const offer = readLiveOffer(answer, BEFORE_CLOSE);
+  expect(offer?.whatsapp).toBe(CHRISTMAS_OFFER.whatsappWords);
+  expect(offer?.key).toBe(CHRISTMAS_OFFER.key);
+  expect(offer?.endsAt).toBe(CHRISTMAS_OFFER.end);
+  expect(offerAtBuild(BEFORE_CLOSE)).toEqual(offer);
 });
