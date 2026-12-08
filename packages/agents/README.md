@@ -976,12 +976,14 @@ back to the frozen link.
   holds nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). A price held for its check
   goes later in those fixed words, so the same card is raised when only the acknowledgement or the
   review line answered the turn. The words are
-  composed to the founder's framework and checked in code (`quoteMessageProblems`: greeting by first
-  name, people first and the instant price only for an instant version, when it can be done only as
+  written by the model from the recent chat in its own words (the captain, 4 Dec 2026) and checked in
+  code (`quoteMessageProblems`: the greeting by first name and the "Handy Services" sign-off only on a
+  first message, refused in a chat already going; no price in words, guarantee or booking claim, as the
+  lead's own replies; people first and the instant price only for an instant version, when it can be done only as
   its quote page says it (the page's earliest start, or no dates online yet, and never done within a
   span of days; read through `instantPageStart` in
   @handy-os/orchestration), the link exactly as given on its own line, the call line only where the
-  house rule says so, 👋 👉 ⭐ only, signed Handy Services, never a figure, a timing or that the quote
+  house rule says so, 👋 👉 ⭐ only, never a figure, a timing or that the quote
   is coming), written again up to three times with the reasons, then the short fixed message. A
   sentence of the business's approved words that the lead's answer says (its knowledge base, read at
   delivery as `QuoteMessageFacts.approvedWords`) goes in the message as written, figures and all,
