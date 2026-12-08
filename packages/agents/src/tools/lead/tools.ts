@@ -638,12 +638,13 @@ export function scopingQuestionsIn(text: string): string[] {
  * and the one after the postcode. A photo or video request worded as a question is none of them: it is
  * never insisted on and never holds up the quote (ruling 282), and has its own limit (`mediaAsksIn`).
  */
+/** A name asked without a postcode beside it: no question about the job, and the question budget does not count it. */
+const nameOnlyAsk = (q: string): boolean => asksForName(q) && !/\bpost\s?code\b/i.test(q);
+
 export function jobDetailAsks(text: string): string[] {
   // A name asked on its own is no question about the job: it is asked only once scoping needs
   // nothing more (below), and the quote never waits for it.
-  return questionParts(text).filter(
-    (q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q) && !(asksForName(q) && !/\bpost\s?code\b/i.test(q)),
-  );
+  return questionParts(text).filter((q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q));
 }
 
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
@@ -2325,12 +2326,18 @@ const stageReply: (
       return refuse(
         `"${nameAsk}": the case already has their name, or you asked for it once already: never ask for it again`,
       );
-    // Alone only in the reply that says the price is on its way: the postcode is in and scoping needs
-    // nothing more, so no postcode ask is coming (the captain's answer on HAO-656's review, F9).
-    const nameAloneDue = briefHasPostcode(c) && c.brief.category && !scopingStillNeeded(c).length;
+    // Alone only in the reply that says the price is on its way and asks nothing else: the postcode is
+    // in and scoping needs nothing more, so no postcode ask is coming (the captain's answer on HAO-656's
+    // review, F9). Beside a question about the job or the video it would break one question a reply.
+    const nameAloneDue =
+      briefHasPostcode(c) &&
+      c.brief.category &&
+      (ctx.trigger === 'scoped' || !scopingStillNeeded(c).length) &&
+      scoped.length === 1 &&
+      !RE_MEDIA_ASK.test(text);
     if (nameAsk && !postcodeAsk && !nameAloneDue)
       return refuse(
-        `"${nameAsk}": the name is asked once, beside the postcode in the same one question (for example "What's the postcode for the job, and what name should we put the quote under?"); on its own only once the postcode is in and scoping needs nothing more`,
+        `"${nameAsk}": the name is asked once, beside the postcode in the same one question (for example "What's the postcode for the job, and what name should we put the quote under?"); on its own only once the postcode is in and scoping needs nothing more, in a reply that asks nothing else`,
       );
     const stillNeeded =
       postcodeAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped' ? scopingStillNeeded(c) : [];
@@ -2364,7 +2371,7 @@ const stageReply: (
     // the move to ready refused for want of a postcode, and the turn failed with no quote).
     const budget = caseQuestionBudget(c, ctx.config);
     const budgeted = scoped.filter(
-      (q) => !RE_MEDIA_ASK.test(q) && (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
+      (q) => !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q) && (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
     );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(

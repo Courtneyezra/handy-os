@@ -210,6 +210,46 @@ describe('the name ask', () => {
       );
     });
 
+    const ON_ITS_WAY =
+      "That's everything we need, we'll get your price over. What name should we put it under?";
+
+    it('is asked even when the question budget is spent', async () => {
+      const c = withPostcode({ questionsAsked: 99 });
+      expect(nextStep(c, 'inbound', config)).toMatchObject({ name: true });
+      expect((await send(c, ON_ITS_WAY)).refused).toBeUndefined();
+    });
+
+    it('is never asked beside another question or the video ask', async () => {
+      for (const text of [
+        'Is there an isolation valve under the sink? And what name should we put the quote under?',
+        'Could you send a quick video of the tap? And what name should we put the quote under?',
+      ])
+        expect((await send(withPostcode(), text)).refused).toBeDefined();
+    });
+
+    it('carries the name on the ready step Ben marks scoped, and on a reopened brief', () => {
+      expect(nextStep(withPostcode(), 'scoped', config)).toEqual({ kind: 'ready', name: true });
+      expect(nextStep(scoped({ customerName: null }), 'scoped', config)).toEqual({ kind: 'ready' });
+      const reopened = withPostcode();
+      reopened.brief.reopened = { fields: [{ key: 'tap_type', label: 'Tap type' }] } as never;
+      reopened.brief.fields.tap_type = { value: 'mixer', confidence: 0.95, evidence: 3 };
+      expect(nextStep(reopened, 'inbound', config)).toEqual({ kind: 'ready', name: true });
+    });
+
+    it('lets the case move to ready with the reply asking the name staged, in either order', async () => {
+      const ports = { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) };
+      const send1 = (ctx: ReturnType<typeof toolContext>, text: string) =>
+        runLeadTool('send_message', { text, template: null }, LEAD_TOOLS, ctx);
+      const ready = (ctx: ReturnType<typeof toolContext>) =>
+        runLeadTool('transition', { to_stage: 'ready' }, LEAD_TOOLS, ctx);
+      const staged = toolContext(withPostcode(), { ports });
+      expect((await send1(staged, 'What name should we put it under?')).refused).toBeUndefined();
+      expect((await ready(staged)).refused).toBeUndefined();
+      const moved = toolContext(withPostcode(), { ports });
+      expect((await ready(moved)).refused).toBeUndefined();
+      expect((await send1(moved, ON_ITS_WAY)).refused).toBeUndefined();
+    });
+
     it('never holds the quote when the name asked in that reply goes unanswered', () => {
       const c = withPostcode();
       c.thread = [

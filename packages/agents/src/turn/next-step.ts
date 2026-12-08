@@ -126,16 +126,16 @@ export const repairPriceReply = (c: LeadCase): boolean =>
 /** The case's next step, or null where the lead keeps the choice. */
 export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigEntry): NextStep | null {
   if (c.state !== 'chat_scoping' || repairPriceReply(c)) return null;
-  if (trigger === 'scoped') return { kind: 'ready' };
+  if (trigger === 'scoped') return { kind: 'ready', ...readyName(c) };
   if (trigger !== 'inbound') return null;
   if (!c.brief.category || !c.brief.fields.job_type) return null;
   const ctx = { leadCase: c, config };
   const reopened = c.brief.reopened?.fields ?? [];
   if (reopened.length) {
     const missing = reopened.filter((f) => c.brief.fields[f.key] === undefined);
-    if (!missing.length) return { kind: 'ready' };
+    if (!missing.length) return { kind: 'ready', ...readyName(c) };
     return reopenUnaskable(ctx)
-      ? { kind: 'let_go_ready', keys: missing.map((f) => f.key) }
+      ? { kind: 'let_go_ready', keys: missing.map((f) => f.key), ...readyName(c) }
       : { kind: 'ask_field', field: missing[0]! };
   }
   if (callDue(c)) return { kind: 'offer_call' };
@@ -207,6 +207,9 @@ const nameAtReady = (name?: boolean): string =>
   name
     ? ', and add one short question for the first name to put the quote under (for example "What name should we put it under?"); the quote never waits for it, so if they do not give it, never ask again'
     : '';
+
+/** The name flag for a ready step: only once the postcode is in, as no postcode ask is then coming. */
+const readyName = (c: LeadCase): { name?: true } => (briefHasPostcode(c) ? nameFlag(c) : {});
 
 const nameFlag = (c: LeadCase): { name?: true } => (nameAskDue(c) ? { name: true } : {});
 
