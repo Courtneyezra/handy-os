@@ -29,7 +29,6 @@ let t: TestDatabase;
 let business: SeededBusiness;
 let providers: FakeProviders;
 let push: FakePushProvider;
-let pushed: Set<string>;
 let errors: Array<[WatchedService, unknown]>;
 let now: Date;
 let serial = 0;
@@ -50,7 +49,6 @@ afterAll(() => t.close());
 beforeEach(() => {
   providers = createFakeProviders(`balance-${serial++}-`);
   push = createFakePushProvider();
-  pushed = new Set();
   errors = [];
 });
 
@@ -60,7 +58,6 @@ const watch = (readers: { Twilio?: Reader; Deepgram?: Reader }) =>
     providers,
     readers,
     push,
-    pushed,
     now: () => now,
     onError: (service, error) => errors.push([service, error]),
   });
@@ -112,7 +109,7 @@ it('pushes one backup when Twilio is at zero, and a WhatsApp still goes to try',
   await watch({ Twilio: gbp(0) });
   expect(push.sent).toHaveLength(1);
   expect(push.sent[0]).toMatchObject({ userKey: KEY, urgent: true, title: 'Twilio is out of credit' });
-  expect(values()[0]).toEqual({ '1': 'Twilio', '2': '£0.00' });
+  expect(values()[0]).toEqual({ '1': 'Twilio', '2': 'empty' });
 });
 
 it('treats a balance read refused as a suspended account as out, and pushes', async () => {
@@ -125,6 +122,33 @@ it('treats a balance read refused as a suspended account as out, and pushes', as
   expect(errors).toEqual([]);
   expect(push.sent).toHaveLength(1);
   expect(values()[0]).toEqual({ '1': 'Twilio', '2': 'empty' });
+});
+
+it('does not push again after a restart: the backup is recorded once per service, level and day', async () => {
+  now = new Date('2026-12-15T17:00:00Z');
+  await watch({ Twilio: gbp(0) });
+  push = createFakePushProvider();
+  await watch({ Twilio: gbp(0) });
+  expect(push.sent).toEqual([]);
+  now = new Date('2026-12-16T08:01:00Z');
+  await watch({ Twilio: gbp(0) });
+  expect(push.sent).toHaveLength(1);
+});
+
+it('treats a send Twilio refused as a suspended account, in the last 5 minutes, as out though its balance reads fine', async () => {
+  now = new Date();
+  providers.messaging.failNext('whatsapp', OWNER, 20005);
+  providers.messaging.failNext('whatsapp', BEN, 20005);
+  await watch({ Deepgram: usd(0) });
+  push = createFakePushProvider();
+  errors = [];
+  await watch({ Twilio: gbp(25) });
+  expect(push.sent).toMatchObject([{ title: 'Twilio is out of credit', urgent: true }]);
+
+  now = new Date(now.getTime() + 6 * 60_000);
+  push = createFakePushProvider();
+  await watch({ Twilio: gbp(25) });
+  expect(push.sent).toEqual([]);
 });
 
 it('pushes when no WhatsApp could be sent for a low balance, and retries the push if it fails', async () => {
@@ -164,7 +188,6 @@ it('does nothing and throws nothing for a backup when there is no push provider 
     providers,
     readers: { Twilio: gbp(0) },
     push: null,
-    pushed,
     now: () => now,
     onError: (service, error) => errors.push([service, error]),
   });

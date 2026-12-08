@@ -70,6 +70,14 @@ describe('Deepgram balance', () => {
     await expect(readDeepgramBalance({ ...key, fetch })).rejects.toMatchObject({ status: 403 });
   });
 
+  it('throws on an empty balance list, which it cannot tell from an exhausted account', async () => {
+    const { fetch } = stub({
+      '/v1/projects': () => json(200, projects),
+      '/balances': () => json(200, { balances: [] }),
+    });
+    await expect(readDeepgramBalance({ ...key, fetch })).rejects.toThrow('no balances');
+  });
+
   it('throws on a balance that is not in dollars', async () => {
     const { fetch } = stub({
       '/v1/projects': () => json(200, projects),

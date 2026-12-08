@@ -108,7 +108,9 @@ export async function readDeepgramBalance(config: {
   );
   if (!balances.ok) throw refused(balances.status, 'balance');
   const entries = balances.body?.balances;
-  if (!Array.isArray(entries))
+  // An empty list is not told apart from zero: it is reported, never an urgent "out", until a live
+  // read of an exhausted account shows what Deepgram answers.
+  if (!Array.isArray(entries) || entries.length === 0)
     throw new BalanceReadError('Deepgram answered the balance read with no balances');
   let total = 0;
   for (const entry of entries as Array<{ amount?: unknown; units?: unknown }>) {

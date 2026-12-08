@@ -131,6 +131,10 @@ export function workerComposition(
           ...(config.stripePublishableKey ? { publishableKey: config.stripePublishableKey } : {}),
         })
       : createUnavailablePaymentProvider();
+  // The office's call alerts and the balance watch's backup: sent only when the host has a Pushover application token.
+  const push = config.pushoverAppToken
+    ? createPushoverProvider({ appToken: config.pushoverAppToken, ...fetched })
+    : null;
   const bridge: BridgeDeps = {
     publicBaseUrl: config.publicBaseUrl,
     voice: allow ? stagingVoice(voice, allow) : voice,
@@ -198,6 +202,7 @@ export function workerComposition(
   });
   return {
     providers,
+    push,
     bridge,
     media,
     voiceNotes,
@@ -225,10 +230,7 @@ export function workerComposition(
       webBaseUrl: config.webBaseUrl,
       completionEvidence: objects,
       bridge,
-      // The office's call alerts: sent only when the host has a Pushover application token.
-      push: config.pushoverAppToken
-        ? createPushoverProvider({ appToken: config.pushoverAppToken, ...fetched })
-        : null,
+      push,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
       describeMedia: describe,
       callSummaries: modelLayer(),
@@ -247,7 +249,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const locatePostcode = postcodeDirectory(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
   const system = openSystemPool(config.databaseUrl);
-  const { providers, bridge, media, voiceNotes, files, scoping, payments, handlers, materialsImport } =
+  const { providers, push, bridge, media, voiceNotes, files, scoping, payments, handlers, materialsImport } =
     workerComposition(
       handle.db,
       config,
@@ -465,15 +467,11 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   );
   // Ruling 198's credit alarm. This covers the API's model calls too: it spends from the same key.
   // The Twilio and Deepgram balances are read on the same clock; each is independent of the others.
-  const balancePush = config.pushoverAppToken
-    ? createPushoverProvider({ appToken: config.pushoverAppToken })
-    : null;
-  const balanceBackupsSent = new Set<string>();
   const creditWatch = startDeskLoop(
     () =>
       Promise.all([
         gatewayCredits({ apiKey: config.openRouterApiKey })
-          .then(({ remaining }) => alarmLowCredit(handle.db, context, remaining, { providers }))
+          .then(({ remaining }) => alarmLowCredit(handle.db, context, remaining, { providers, push }))
           .catch((error: unknown) => reportFailure({ about: 'credit alarm' }, error)),
         alarmServiceBalances(handle.db, context, {
           providers,
@@ -482,8 +480,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
               readTwilioBalance({ accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken }),
             Deepgram: () => readDeepgramBalance({ apiKey: config.deepgramApiKey }),
           },
-          push: balancePush,
-          pushed: balanceBackupsSent,
+          push,
           onError: (service, error) => reportFailure({ about: 'credit alarm', service }, error),
         }),
       ]).then(() => undefined),
