@@ -28,6 +28,7 @@ import { DeskLandlords } from './screens/DeskLandlords';
 import { DeskQuotePage } from './screens/DeskQuotePage';
 import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
+import { DeskOffers } from './screens/DeskOffers';
 import { DeskQuality } from './screens/DeskQuality';
 import { DeskActivity } from './screens/DeskActivity';
 import { DeskOverview } from './screens/DeskOverview';
@@ -417,6 +418,11 @@ function ScreenRoutes({
       <Route path="/desk/feed">
         <Gate me={me} route="deskFeedPost">
           <DeskFeed />
+        </Gate>
+      </Route>
+      <Route path="/desk/offers">
+        <Gate me={me} route="deskOffers">
+          <DeskOffers />
         </Gate>
       </Route>
       <Route path="/desk/knowledge">

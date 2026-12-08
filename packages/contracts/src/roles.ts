@@ -96,6 +96,8 @@ export const CAPABILITIES = [
   'feed.take_part',
   /** Post Handy's own tips and staged jobs to the Feed, and take any post down. */
   'feed.manage',
+  /** Add, change and end the seasonal offers the website, the quote and the desk run on: the founder's and Ben's alone. */
+  'offers.manage',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -119,7 +121,7 @@ const STAFF: readonly Capability[] = [
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
-  owner: ['business.manage', 'knowledge.approve_reserved', ...STAFF],
+  owner: ['business.manage', 'knowledge.approve_reserved', 'offers.manage', ...STAFF],
   admin: STAFF,
   operator: [
     'desk.view_all',
@@ -137,6 +139,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'landlords.manage',
     'showcase.manage',
     'feed.manage',
+    'offers.manage',
   ],
   contractor: [
     'diary.manage_own',
