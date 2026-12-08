@@ -197,4 +197,25 @@ describe('prices that follow the customer', () => {
     ).rejects.toBeInstanceOf(CustomerPriceEditRefused);
     expect((await withBusiness(t.db, seeded.first, loadCustomerPriceConfig)).mode).toBe('off');
   });
+
+  // Intent: the captain's guardrail "never below the contribution floor". The deepest factor the setting
+  // allows (the whole of the labour) cannot take the draft under the floor here: the price stops at the
+  // fixture's smallest charge, £95, and the economics check holds nothing for Ben. A draft the check does
+  // fail is held for Ben on a `quote_economics` card, as the existing economics tests prove.
+  it('stops at the smallest charge under the deepest factor, and the draft clears the contribution floor', async () => {
+    await setConfig({
+      mode: 'apply',
+      noticeLive: true,
+      reachBps: 10_000,
+      centres: { 'unknown:other:new': -10_000 },
+    });
+    const deepest = await draft(90);
+    expect(deepest.customerPrice!.bps).toBeLessThanOrEqual(-9_000);
+    expect(deepest.total).toBe(9_500);
+    const held = await t.admin<{ reason: string }>(
+      'select reason from exceptions where business_id = $1 and reason = $2',
+      [seeded.first.businessId, 'quote_economics'],
+    );
+    expect(held).toEqual([]);
+  });
 });
