@@ -645,7 +645,7 @@ export function asksRingInstead(text: string): boolean {
   // A negation right before the ask governs it ("don't call me on WhatsApp"); one elsewhere in the
   // message does not ("don't call this number, ring my other number").
   return [...asks].some(
-    (ask) => !/\b(?:don'?t|do not|never|no need to)\s+(?:please\s+)?$/i.test(text.slice(0, ask.index)),
+    (ask) => !/\b(?:don['’]?t|do not|never|no need to)\s+(?:\w+\s+)?$/i.test(text.slice(0, ask.index)),
   );
 }
 

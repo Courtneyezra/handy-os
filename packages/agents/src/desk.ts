@@ -799,7 +799,8 @@ export class Desk implements DeskLike {
    * review). The message is read once, here, before either turn path reads the offer: a take-back ends
    * the call through the comms writer and reopens the offer, and the reading it was taken back on is
    * returned so the standing-offer path answers it (a decline is the customer's no, a deferral is
-   * answered in the chat, a move to another number gets the elsewhere line). Null when the call stays.
+   * answered in the chat, a move to another number gets the elsewhere line). `live` is whether the
+   * conversation's own call-now still waits or rings after the read, so no second call is placed for it.
    */
   private async takeBackWaitingCall(
     file: CaseFile,
@@ -808,7 +809,8 @@ export class Desk implements DeskLike {
     calls: ModelCallRecord[],
     ctx: RunContext,
     deps: (CallOfferDeps & { acts?: CallOfferActs }) | undefined,
-  ): Promise<CallReply | null> {
+  ): Promise<{ read: CallReply | null; live: boolean }> {
+    const none = { read: null, live: false };
     const offer = file.callOffer;
     if (
       !deps?.acts?.callLive ||
@@ -818,13 +820,14 @@ export class Desk implements DeskLike {
       !offer.bridgeId ||
       !(await deps.acts.callLive(offer.bridgeId))
     )
-      return null;
+      return none;
+    const kept = { read: null, live: true };
     const elsewhere = asksRingInstead(turn.body);
     const read = elsewhere
       ? ({ kind: 'now', time: '' } as const)
       : ((await this.callReply(file, turn, client, calls, ctx, 'now')) ?? null);
-    if (!elsewhere && (!read || read.kind === 'now' || read.kind === 'not_an_answer')) return null;
-    if (!(await deps.acts.withdraw(offer.bridgeId))) return null;
+    if (!elsewhere && (!read || read.kind === 'now' || read.kind === 'not_an_answer')) return kept;
+    if (!(await deps.acts.withdraw(offer.bridgeId))) return kept;
     recordCallNowFailed(offer, this.now(), {
       bridgeId: offer.bridgeId,
       why: elsewhere
@@ -832,7 +835,7 @@ export class Desk implements DeskLike {
         : 'the customer took the call back',
       turnId: turn.id,
     });
-    return read;
+    return { read, live: false };
   }
 
   /**
@@ -2201,8 +2204,13 @@ export class Desk implements DeskLike {
             },
           ],
         );
-      const takenBackRead = await this.takeBackWaitingCall(file, turn, client, calls, ctx, offerDeps);
-      if (offerDeps && offer?.state !== 'offered') {
+      const wait = await this.takeBackWaitingCall(file, turn, client, calls, ctx, offerDeps);
+      const takenBackRead = wait.read;
+      // The call line a take-back is answered with goes after the lead's reply, so job words in the
+      // same message are still answered.
+      let takeBackLine: FixedLine | null = null;
+      // A customer's own call-now still waiting or ringing is the call they asked for: no second one.
+      if (offerDeps && offer?.state !== 'offered' && !wait.live) {
         const asked = await this.askedCallTurn(
           file,
           turn,
@@ -2248,7 +2256,8 @@ export class Desk implements DeskLike {
             stillListing: false,
             busy: false,
           });
-          if (taken.line)
+          if (taken.line && takenBackRead) takeBackLine = taken.line;
+          else if (taken.line)
             return withVoiceFallback(
               await this.offerLineAlone(
                 file,
@@ -2348,6 +2357,18 @@ export class Desk implements DeskLike {
             'emergency_beside',
           )
         : led;
+      const answeredBack = takeBackLine
+        ? await this.offerLineAlone(
+            file,
+            party,
+            turn,
+            { ...ctx, runId: `${ctx.runId}:take_back` },
+            takeBackLine,
+            advised,
+            [],
+            'call_take_back',
+          )
+        : advised;
       if (gasBeside) {
         const match = regulatedMatch(turn.body) ?? 'gas';
         // The lead's reply did not carry it: the gas line goes alone, so the customer still hears it.
@@ -2358,15 +2379,15 @@ export class Desk implements DeskLike {
               turn,
               { ...ctx, runId: `${ctx.runId}:regulated` },
               ctx.gasLine,
-              advised,
+              answeredBack,
               [],
               'emergency_beside',
             )
-          : advised;
+          : answeredBack;
         await this.tellOfRegulatedWork(file, turn, match, !ctx.gasLine || answered.delivered);
         return withVoiceFallback(answered);
       }
-      return withVoiceFallback(advised);
+      return withVoiceFallback(answeredBack);
     }
 
     // A greeting carries no job intent, even if a model would infer an enquiry from it.
@@ -2644,7 +2665,7 @@ export class Desk implements DeskLike {
         return result;
       }
     }
-    const takenBackRead = await this.takeBackWaitingCall(file, turn, client, calls, ctx, offerDeps);
+    const takenBackRead = (await this.takeBackWaitingCall(file, turn, client, calls, ctx, offerDeps)).read;
     const standingOffer =
       offerDeps && offerChannel && file.callOffer?.state === 'offered' ? file.callOffer : null;
     // A price request in place of an answer carries on in text; only the reply reader's no is a refusal.
@@ -5730,7 +5751,7 @@ export class Desk implements DeskLike {
     line: FixedLine,
     held: DeskResult,
     beside: FixedLine[] = [],
-    prompted?: 'emergency_callback' | 'emergency_beside',
+    prompted?: 'emergency_callback' | 'emergency_beside' | 'call_take_back',
     plain?: FixedLine,
   ): Promise<DeskResult> {
     const check = (checked: FixedLine) =>

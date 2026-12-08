@@ -97,6 +97,11 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 let n = 900;
+/** Ofcom drama numbers: the first range up to the pool number's last digits, then the second range, which no other line here uses below 700. */
+function nextPhone(): string {
+  const i = n++;
+  return i < 996 ? `+447700900${i}` : `+441632960${String(i - 996 + 100).padStart(3, '0')}`;
+}
 async function write(phone: string, text: string, business = seeded.first) {
   const result = await receiveMessage(
     t.db,
@@ -124,6 +129,9 @@ const models = () =>
         'No thanks, text me instead': 'declined',
         "Please don't call, I'll send photos on WhatsApp": 'declined',
         "Please don't call me on WhatsApp": 'declined',
+        'Please don’t call me on WhatsApp': 'declined',
+        "Please don't ever call me on WhatsApp": 'declined',
+        "Not now, I'm driving. The tap is under the kitchen sink.": 'later',
         "I can't answer my mobile while driving, ring me in 10": { answer: 'at_time', time: 'in 10' },
         'Yes, ring me on this number': 'now',
         "The tap won't stop, please ring me when you can": 'now',
@@ -145,7 +153,13 @@ const models = () =>
       }),
     composer: ({ n }) =>
       composerWrites(n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.'),
+    // The production desk's lead agent: one message, then done.
+    lead: ({ messages }) =>
+      messages?.at(-1)?.role === 'tool_results'
+        ? { final: { rationale: 'test', outcome: 'replied', declined: false } }
+        : { tools: [{ name: 'send_message', input: { text: LEAD_REPLY, template: null } }] },
   });
+const LEAD_REPLY = 'Thanks, noted. Is it the mixer tap?';
 async function work(client: FakeModelClient, business = seeded.first, production = false) {
   at = new Date(at.getTime() + 10_000);
   const result = await workDeskQueue(t.db, business, {
@@ -159,7 +173,7 @@ async function work(client: FakeModelClient, business = seeded.first, production
 }
 
 it('callback transport fencing settles the preparation without a successful retry receipt', async () => {
-  const phone = `+447700900${n++}`;
+  const phone = nextPhone();
   const arrived = await write(phone, 'My tap is leaking.');
   await work(models());
   const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -190,7 +204,7 @@ describe('production call-first', () => {
     await setTestSetting(t.db, seeded.first, 'call.task_on_new_lead', true);
     try {
       at = new Date('2026-10-06T16:58:00Z');
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const first = await write(phone, 'Please fix my leaking kitchen tap.');
       at = new Date('2026-10-06T16:59:00Z');
       const second = await write(phone, 'It is at NG9 2AB.');
@@ -222,11 +236,8 @@ describe('production call-first', () => {
     try {
       // A Tuesday evening, after Ben's call hours.
       at = new Date('2026-10-06T19:30:00Z');
-      const quiet = await write(`+447700900${n++}`, 'Please fix my leaking kitchen tap. NG9 2AB');
-      const asked = await write(
-        `+447700900${n++}`,
-        'Please fix my leaking kitchen tap. Can you give me a ring?',
-      );
+      const quiet = await write(nextPhone(), 'Please fix my leaking kitchen tap. NG9 2AB');
+      const asked = await write(nextPhone(), 'Please fix my leaking kitchen tap. Can you give me a ring?');
       at = new Date('2026-10-06T19:31:00Z');
       await work(models());
       const tasks = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
@@ -246,7 +257,7 @@ describe('production call-first', () => {
   it.each(['ask_one_question', 'needs_ben'])(
     'offers in the first reply after basic what/where while scope is %s',
     async (decision) => {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const client = new FakeModelClient({
         router: () => routerReading(),
         specialist: () =>
@@ -282,7 +293,7 @@ describe('production call-first', () => {
   );
 
   it('persists the sent picker as an answer without claiming a booking change', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const lead = await write(phone, 'Can we move the booked date?');
     at = new Date(at.getTime() + 10_000);
     const client = new FakeModelClient({
@@ -326,7 +337,7 @@ describe('production call-first', () => {
   });
 
   it('persists request action evidence for a call taken now and for emergency voice initiation', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const client = new FakeModelClient({
       router: () =>
         routerReading({
@@ -370,7 +381,7 @@ describe('production call-first', () => {
       { callStatus: 'no-answer', callSid: null, durationSeconds: null },
       bridge,
     );
-    const emergencyPhone = `+447700900${n++}`;
+    const emergencyPhone = nextPhone();
     const emergency = await write(emergencyPhone, 'Emergency: water is pouring out everywhere.');
     const emergencyModels = new FakeModelClient({
       router: () =>
@@ -413,7 +424,7 @@ describe('production call-first', () => {
   });
 
   it('offers immediately when a new enquiry asks for a call, before text scope', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const client = new FakeModelClient({ router: () => routerReading({ exception: 'callback' }) });
     await write(phone, 'Can you call me about a new repair job?');
     await work(client);
@@ -434,7 +445,7 @@ describe('production call-first', () => {
   ] as const)(
     'answers a deferred emergency call in the chat, booking nothing: %s (model fails: %s)',
     async (text, fails) => {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
       await work(new FakeModelClient({ router: () => routerReading() }));
       const before = voice.placed.length;
@@ -465,7 +476,7 @@ describe('production call-first', () => {
     const previous = at;
     at = new Date('2026-10-06T21:00:00Z');
     try {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const client = new FakeModelClient({ router: () => routerReading() });
       const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
       const before = voice.placed.length;
@@ -507,7 +518,7 @@ describe('production call-first', () => {
   });
 
   it('tells a waiting call-now customer the office is finishing a call once, in free words inside the window and not at all outside it', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
     await work(client);
@@ -539,7 +550,7 @@ describe('production call-first', () => {
   });
 
   it('offers after the job description and rings Ben before connecting the customer; a miss is not retried: the customer is told once, nothing is booked, and a named time is answered in the chat', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
     await work(client);
@@ -618,7 +629,7 @@ describe('production call-first', () => {
   });
 
   it.each([false])('reopens the offer when the customer misses Ben’s call (retry: %s)', async (useRetry) => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
     await work(client);
@@ -689,7 +700,7 @@ describe('production call-first', () => {
   it.each([false])(
     'uses the current emergency bridge for missed-call advice (retry: %s)',
     async (useRetry) => {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const client = models();
       const arrived = await write(phone, 'My kitchen tap is leaking.');
       await work(client);
@@ -747,7 +758,7 @@ describe('production call-first', () => {
   );
 
   it('uses the existing recording and customer dial when Ben answers, and the same retry rings once', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const arrived = await write(phone, 'My tap is leaking.');
     await work(models());
     const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -792,8 +803,8 @@ describe('production call-first', () => {
   });
 
   it('reserves a chosen callback once, rejects a competing lead and rings Ben when it is due', async () => {
-    const a = await write(`+447700900${n++}`, 'Need a tap fixed.');
-    const b = await write(`+447700900${n++}`, 'Need a door fixed.');
+    const a = await write(nextPhone(), 'Need a tap fixed.');
+    const b = await write(nextPhone(), 'Need a door fixed.');
     const slots = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, now()));
     expect(slots).toHaveLength(3);
     for (const offered of slots) {
@@ -869,7 +880,7 @@ describe('production call-first', () => {
   });
 
   it('leaves one card when Ben misses the ring for a booked callback', async () => {
-    const lead = await write(`+447700900${n++}`, 'Need a gate latch fixed.');
+    const lead = await write(nextPhone(), 'Need a gate latch fixed.');
     // A later day than the callbacks above, so Ben's line is free when this one is due.
     const [slot] = await withBusiness(t.db, seeded.first, (scope) =>
       nextCallbackSlots(scope, new Date(now().getTime() + 3 * 24 * 60 * 60_000)),
@@ -935,7 +946,7 @@ describe('production call-first', () => {
         },
         bridge,
       );
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const sid = 'CAnew-lead';
     const twiml = await beginInboundCall(
       t.db,
@@ -977,9 +988,18 @@ describe('production call-first', () => {
 
   describe('a call-now nobody took (the founder, 19 Nov 2026)', () => {
     /** A described enquiry whose customer said yes to a call now: Ben's leg is ringing. */
+    const bridgeCount = async () =>
+      Number(
+        (
+          await t.admin<{ n: string }>(
+            "select count(*) as n from bridge_calls where business_id = $1 and run_id like 'ben:%'",
+            [seeded.first.businessId],
+          )
+        )[0]!.n,
+      );
     async function callNowRinging(tap = true) {
       await benFree();
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const client = models();
       const arrived = await write(phone, 'My kitchen tap is leaking.');
       await work(client);
@@ -1074,14 +1094,18 @@ describe('production call-first', () => {
           "Don't worry, call when you're ready",
           "I'll send a photo on WhatsApp too",
           "The tap won't stop, please ring me when you can",
+          'Don’t ring my landline, it’s broken',
         ].map((said) => [said, production] as const),
       ),
     )(
       'keeps a ringing call-now when the customer writes "%s" (production desk: %s), and rings them when the office answers',
       async (said, production) => {
         const call = await callNowRinging();
+        const bridges = await bridgeCount();
         await write(call.phone, said);
         await work(call.client, seeded.first, production);
+        // Their own call-now is the call they asked for: asking to be rung places no second one.
+        expect(await bridgeCount()).toBe(bridges);
         expect(await bridgeRow(call.bridgeId)).toMatchObject({ status: 'ringing_assignee' });
         const dial = await onAssigneeAnswered(
           t.db,
@@ -1112,6 +1136,9 @@ describe('production call-first', () => {
             ['No thanks, text me instead', null, true, false],
             ["Please don't call, I'll send photos on WhatsApp", null, true, true],
             ["Please don't call me on WhatsApp", null, true, false],
+            ['Please don’t call me on WhatsApp', null, true, true],
+            ["Please don't ever call me on WhatsApp", null, true, false],
+            ["Not now, I'm driving. The tap is under the kitchen sink.", CALL_IN_CHAT_LINE, false, false],
             ['Ring me on WhatsApp please', CALL_ELSEWHERE_LINE, false, false],
             ["Please don't call this number, ring my other number", CALL_ELSEWHERE_LINE, false, true],
             ["Don't ring this one, call my landline", CALL_ELSEWHERE_LINE, false, false],
@@ -1135,6 +1162,11 @@ describe('production call-first', () => {
         // The turn's own reply is sent as ever: job words are still read, not swallowed by a fixed line.
         // (The lead agent's own words are its model's; the lanes desk's are fixed.)
         if (!production) expect(told()).toContain('We need a quick check before we can price this.');
+        // On the production desk the lead answers the message and the call line follows its reply.
+        if (production) {
+          expect(told()).toContain(LEAD_REPLY);
+          if (line) expect(told().at(-1)).toBe(line);
+        }
         for (const other of [CALL_IN_CHAT_LINE, CALL_ELSEWHERE_LINE, CALL_UNCONNECTED_LINE])
           expect(told().includes(other)).toBe(other === line);
         const offer = (await call.read()).callOffer!;
@@ -1209,7 +1241,7 @@ describe('production call-first', () => {
 
     it("says the chat carries on when Ben's leg cannot even be placed", async () => {
       await benFree();
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const client = models();
       await write(phone, 'My kitchen tap is leaking.');
       await work(client);
@@ -1282,7 +1314,7 @@ describe('production call-first', () => {
 
   it('stops counting Ben as on a call once a bridge whose callback never came is stale', async () => {
     // The office being busy no longer stops a call being offered: it waits in line (HAO-711).
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const arrived = await write(phone, 'My garden gate is broken.');
     await work(models());
     const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -1299,7 +1331,7 @@ describe('production call-first', () => {
   });
 
   it('queues no retry when the dial to Ben never reached the provider', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const arrived = await write(phone, 'My shed roof leaks.');
     await work(models());
     const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -1319,13 +1351,13 @@ describe('production call-first', () => {
   });
 
   it('offers no call when Ben has no handset, and a callback booked earlier goes on his desk', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     await write(phone, 'Are you a real person?', seeded.second);
     await work(models(), seeded.second);
     const offer = providers.messaging.sent.filter((message) => message.to === phone).map((m) => m.body);
     expect(offer).toEqual([]);
 
-    const lead = await write(`+447700900${n++}`, 'Need a shelf put up.', seeded.second);
+    const lead = await write(nextPhone(), 'Need a shelf put up.', seeded.second);
     const [slot] = await withBusiness(t.db, seeded.second, (scope) => nextCallbackSlots(scope, now()));
     await withBusiness(t.db, seeded.second, (scope) =>
       bookCallback(scope, lead.conversationId, slot!, now(), null),
@@ -1347,7 +1379,7 @@ describe('production call-first', () => {
     await withBusiness(t.db, seeded.second, async (scope) => {
       await writeSetting(scope, { key: 'call.first_enabled', value: false, by: actor });
     });
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const arrived = await write(phone, 'Is this a bot?', seeded.second);
     await work(models(), seeded.second);
     expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([]);
@@ -1359,7 +1391,7 @@ describe('production call-first', () => {
     'keeps a scheduled callback on tap beside a fence enquiry (fence assigned=%s)',
     async (assigned) => {
       at = new Date('2026-10-14T10:00:00Z');
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const arrived = await write(phone, 'My tap is leaking.');
       const openCase = (type: string) =>
         withBusiness(t.db, seeded.first, async (scope) => {
@@ -1552,7 +1584,7 @@ describe('production call-first', () => {
 
 describe('model communication boundary round 1', () => {
   it.each(['STOP', ' unsubscribe '])('records exact %s without a model call', async (text) => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     await work(models());
     const source = await write(phone, text);
     const client = models();
@@ -1567,7 +1599,7 @@ describe('model communication boundary round 1', () => {
   });
 
   it.each(['STOP!', 'unsubscribe.'])('reads punctuated %s through the model', async (text) => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     await work(models());
     const source = await write(phone, text);
     const client = new FakeModelClient({
@@ -1596,7 +1628,7 @@ describe('model communication boundary round 1', () => {
   ] as const)(
     'persists only a confident $kind verdict with source and stable receipts',
     async ({ kind, confidence, expected }) => {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const source = await write(
         phone,
         'Can you stop the leak? Materials included, Friday please, text rather than call.',
@@ -1678,7 +1710,7 @@ describe('model communication boundary round 1', () => {
   ])(
     'cards a $mode reading on $channel for $kind only when the reading failed',
     async ({ mode, channel, kind }) => {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const body = 'Please check my contact preferences.';
       const emailId = randomUUID();
       providers.email.inbox.set(emailId, {
@@ -1796,7 +1828,7 @@ describe('model communication boundary round 1', () => {
   );
 
   it('fences an obsolete all-contact result when newer input lands during the model call', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const source = await write(phone, 'Please review this message.');
     let arrived = false;
     const client = new FakeModelClient({
@@ -1857,7 +1889,7 @@ describe('communication transport sources round 1', () => {
     );
   });
   it('records model-read SMS withdrawal on its actual ingress channel', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const input = {
       channel: 'sms' as const,
       from: phone,

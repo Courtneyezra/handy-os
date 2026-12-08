@@ -152,7 +152,12 @@ export interface GuardInput {
    * over them unchanged.
    */
   prompted?:
-    'customer_turn' | 'human_action' | 'call_offer_nudge' | 'emergency_callback' | 'emergency_beside';
+    | 'customer_turn'
+    | 'human_action'
+    | 'call_offer_nudge'
+    | 'call_take_back'
+    | 'emergency_callback'
+    | 'emergency_beside';
   /**
    * The quotes a figure may be read from right now (quoting/quoting-tools.ts liveFigureQuotes).
    * A cited quote line whose quote is not in here is refused: facts are append-only, so a revoked,
@@ -833,6 +838,11 @@ export function checkOneReply(input: GuardInput): GuardVerdict {
     return {
       result: 'pass',
       note: 'the one nudge after an unanswered call offer, which answer 250 asks for; nothing else goes twice',
+    };
+  if (input.prompted === 'call_take_back')
+    return {
+      result: 'pass',
+      note: "the one fixed line after the reply to a message that took the customer's own call-now back; it says how the call goes now",
     };
   if (input.prompted === 'emergency_beside')
     return {
