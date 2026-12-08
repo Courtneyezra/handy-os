@@ -250,6 +250,31 @@ describe('the name ask', () => {
       expect((await send1(moved, ON_ITS_WAY)).refused).toBeUndefined();
     });
 
+    it('nudges once when the reply sent after the move to ready leaves the name out, and stages it either way', async () => {
+      const ports = { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) };
+      const NO_NAME = "That's everything we need, we'll get your price over.";
+      const moved = async (c: LeadCase) => {
+        const ctx = toolContext(c, { ports });
+        await runLeadTool('transition', { to_stage: 'ready' }, LEAD_TOOLS, ctx);
+        return ctx;
+      };
+      const ctx = await moved(withPostcode());
+      const first = await runLeadTool('send_message', { text: NO_NAME, template: null }, LEAD_TOOLS, ctx);
+      expect(first.refused).toMatch(/missing one short question for the first name.*goes as it is/);
+      expect(ctx.state.reply?.text).toBe(NO_NAME);
+      const second = await runLeadTool('send_message', { text: NO_NAME, template: null }, LEAD_TOOLS, ctx);
+      expect(second.refused).toBeUndefined();
+      expect(ctx.state.reply?.text).toBe(NO_NAME);
+      const named = await moved(withPostcode({ customerName: 'Karen Doyle' }));
+      expect(
+        (await runLeadTool('send_message', { text: NO_NAME, template: null }, LEAD_TOOLS, named)).refused,
+      ).toBeUndefined();
+      const asking = await moved(withPostcode());
+      expect(
+        (await runLeadTool('send_message', { text: ON_ITS_WAY, template: null }, LEAD_TOOLS, asking)).refused,
+      ).toBeUndefined();
+    });
+
     it('never holds the quote when the name asked in that reply goes unanswered', () => {
       const c = withPostcode();
       c.thread = [

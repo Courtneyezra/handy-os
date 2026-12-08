@@ -2507,6 +2507,18 @@ const stageReply: (
             ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
             ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
           ]);
+    // The price-on-its-way reply of an unnamed customer asks the name (the captain's answer on HAO-656's
+    // review, F9). A live model sent the quote without asking, so it is nudged once like phrasing: the
+    // reply is staged and goes as it is unless replaced, so the quote never waits for the name.
+    const nameMissing =
+      safety || ctx.state.rephrase || phrasing
+        ? null
+        : nameAskDue(c) &&
+            briefHasPostcode(c) &&
+            ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
+            !scoped.some((q) => asksForName(q))
+          ? 'the reply that says their price is on its way is missing one short question for the first name to put the quote under (for example "What name should we put it under?")'
+          : null;
     const link = ctx.state.quoteLink ?? null;
     const linkAgain =
       !safety && !ctx.state.rephrase && !phrasing && link !== null && linkSentAgain(c, link, text);
@@ -2514,7 +2526,7 @@ const stageReply: (
       'their quote link is in one of your last two messages and they did not ask for it, so it gets no line or bubble of its own: say where it is in words ("on your quote link") and leave that line out';
     const toStage = linkAgain ? withoutLink(text, link) : text;
     if (!toStage) return refuse(linkRefusal);
-    const repeated = phrasing ?? (linkAgain ? linkRefusal : null);
+    const repeated = phrasing ?? (linkAgain ? linkRefusal : null) ?? nameMissing;
     if (!staged) ctx.state.refusedWordsStaged = false;
     ctx.state.reply = { text: toStage, template: null };
     ctx.state.cited = cited;
@@ -2526,7 +2538,7 @@ const stageReply: (
       ctx.state.rephrase = 'asked';
       ctx.state.refusedWordsStaged = true;
       return refuse(
-        `${repeated}: it is staged ${linkAgain ? 'without that line and goes so' : 'and goes as it is'} unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
+        `${repeated}: it is staged ${linkAgain ? 'without that line and goes so' : 'and goes as it is'} unless you replace it. Send the whole reply again in one send_message in your next round, ${repeated === nameMissing ? 'with that question added' : 'saying the same things in fresh words'}`,
       );
     }
     return ok({ staged: 'reply', bubbles: bubblesOf(text).length, questions: questions.length });

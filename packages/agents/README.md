@@ -203,7 +203,7 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   read, the context reading, or a property fact on the picture), `send_message` refuses it once the
   case says, and otherwise the ask is for the postcode alone, or for the postcode and the customer's
   first name in the one question while the case has no name (`nameAskDue`: asked once, never alone,
-  and a reply with the postcode and no name still answers it, so the quote never waits). With the postcode already in, the ready step carries the name instead: the reply that says the price is on its way adds one short question for it, which is the only time the name is asked on its own. The video ask is a plain ask with no
+  and a reply with the postcode and no name still answers it, so the quote never waits). With the postcode already in, the ready step carries the name instead: the reply that says the price is on its way adds one short question for it, which is the only time the name is asked on its own. A reply sent after the move to ready that leaves the name out is staged and nudged once to add it; the second goes as it is, so the quote never waits. The video ask is a plain ask with no
   invitation, and the one approval or payer question says why it is asked. The invitation adds no question,
   sentence or turn, so the question budget, the one question a reply and the postcode on its own
   are counted as before. Never about the person, never a deadline, never chased. What the customer
