@@ -62,7 +62,7 @@ import {
   partyForTypedPhone,
 } from '@handy-os/identity';
 import {
-  loadV1Journeys,
+  loadJourneys,
   playJourney,
   type Beat,
   type BeatObservation,
@@ -1498,6 +1498,7 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
  */
 describe('a night make-safe visit for a tenant’s emergency', () => {
   const MIN = 60_000;
+  const NIGHT_PAY_PENCE = 3_800;
   let onCall: string[];
 
   beforeAll(async () => {
@@ -1702,8 +1703,8 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
     const view = await withBusiness(t.db, business, (scope) =>
       nightVisitForHandyman(scope, { visitJobId: visit!.visit_job_id, partyId: visit!.offered_to! }, now()),
     );
-    expect(visit!.pay_pence).toBeGreaterThan(0);
-    expect(visit!.pay_pence).toBeLessThan(visit!.price_pence);
+    // The £90 minimum has £15 VAT inside it; the default 50% share of the £75 left is £37.50, paid to the whole pound.
+    expect(visit!.pay_pence).toBe(NIGHT_PAY_PENCE);
     expect(view).toMatchObject({ payPence: visit!.pay_pence, address: null });
     expect(view).not.toHaveProperty('pricePence');
   }, 120_000);
@@ -1907,6 +1908,28 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
     expect(await visitOf(day.jobId)).toBeNull();
   }, 120_000);
 
+  it('does not ask a handyman who could not be paid, and runs today’s path when only such handymen are on call', async () => {
+    const unpayable = await addTestHandyman(t.db, business, {
+      skills: ['door_fitting'],
+      displayName: 'Cy Unpaid',
+      now: now(),
+    });
+    goTo(Date.parse('2027-05-24T21:30:00Z')); // Monday night: only a handyman with no tax profile or agreement is on call
+    await mark('2027-05-24', [unpayable]);
+    const alone = await reported();
+    await priceAtNight(alone);
+    expect(await visitOf(alone.jobId)).toBeNull();
+
+    goTo(Date.parse('2027-05-25T21:30:00Z')); // Tuesday night: he marked first, so he would have headed the chain
+    await mark('2027-05-25', [unpayable]);
+    await mark('2027-05-25');
+    const mixed = await reported();
+    await priceAtNight(mixed);
+    const visit = await visitOf(mixed.jobId);
+    expect(visit?.status).toBe('offered');
+    expect(onCall).toContain(visit!.offered_to);
+  }, 120_000);
+
   it('covers a weekend daytime and a bank holiday with the marks of the night that begins that day', async () => {
     goTo(Date.parse('2027-05-22T10:00:00Z')); // Saturday 11:00
     await mark('2027-05-22');
@@ -1959,7 +1982,7 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       'select labour_pence, contractor_party_id from payouts where business_id = $1 and job_id = $2',
       [business.businessId, visit.visit_job_id],
     );
-    expect(payout).toMatchObject({ labour_pence: visit.pay_pence, contractor_party_id: handyman });
+    expect(payout).toMatchObject({ labour_pence: NIGHT_PAY_PENCE, contractor_party_id: handyman });
 
     await runUntil(new Date(Date.now() + 2 * HOUR));
     expect(sentTo(repair.tenantPhone).join('\n')).toContain('has made your home safe');
@@ -1969,7 +1992,7 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
     expect(await liveDaysOf(repair.jobId)).toHaveLength(1);
   }, 120_000);
   it('plays the night-make-safe journey from the report to the home made safe', async () => {
-    const journey = loadV1Journeys().journeys.find((item) => item.id === 'night-make-safe')!;
+    const journey = loadJourneys().journeys.find((item) => item.id === 'night-make-safe')!;
     const [ada, bo] = onCall as [string, string];
     const firstNames = new Map([
       ['ada', ada],

@@ -1243,13 +1243,13 @@ export const raiseFindingUnpriced = (
  */
 export const raiseNightVisitMore = (
   scope: BusinessScope,
-  input: { jobId: string; visitId: string; by: Actor; at?: Date },
+  input: { jobId: string; visitId: string; videoId: string; by: Actor; at?: Date },
 ) =>
   raiseException(scope, {
     jobId: input.jobId,
     kind: 'held',
     reason: 'night_visit_more',
-    context: {},
+    context: { nightVisitVideoId: input.videoId },
     key: exceptionKey.nightVisitMore(input.visitId),
     by: input.by,
     at: input.at,

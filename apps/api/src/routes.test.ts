@@ -25,6 +25,7 @@ import {
   raiseException,
   raisePaidVersionReplaced,
   raiseRefund,
+  raiseUnassigned,
   setRefundLimit,
   setServiceAreas,
   resolveException,
@@ -1036,6 +1037,24 @@ describe('POST /v1/desk/exceptions', () => {
     }
   });
 
+  it('leaves a night make-safe visit to the handyman who accepts it: Ben can neither offer it round nor place it', async () => {
+    const key = `unassigned:${fixtures.first.jobs.doors}`;
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseUnassigned(scope, {
+        jobId: fixtures.first.jobs.doors,
+        reason: 'night_visit',
+        by: systemActor('test'),
+      }),
+    );
+    try {
+      expect((await post('reassignException', key, { reoffer: true }, { as: 'operator' })).status).toBe(400);
+      const { items } = await read('deskExceptions', { as: 'operator' });
+      expect(items.map((item) => item.id)).toContain(key);
+    } finally {
+      await close(key);
+    }
+  });
+
   it('leaves a job the founder holds to the founder: the operator can neither place it nor offer it round', async () => {
     const key = `unassigned:${fixtures.first.jobs.window}`;
     expect((await post('reassignException', key, { to: 'founder' }, { as: 'owner' })).status).toBe(200);
@@ -1539,6 +1558,8 @@ describe('GET /v1/desk/jobs', () => {
     const seededJob = jobs.find((job) => job.jobId === seeded.first.jobId);
     expect(seededJob).toMatchObject({ title: 'Fix the dripping kitchen tap', leadName: 'Test Handyman' });
     expect(jobs.filter((job) => job !== seededJob).map((job) => [job.title, job.leadName])).toEqual([
+      // The seeded night make-safe visit has a job of its own, titled for the repair it came from.
+      ['Fix the dripping kitchen tap', null],
       ['Hang three internal doors', null],
       ['Clear and refix the gutter', null],
       ['Repair the garden fence', null],
@@ -1548,7 +1569,7 @@ describe('GET /v1/desk/jobs', () => {
       ['Fit a new kitchen worktop', 'Test Handyman'],
     ]);
     const second = await read('deskJobs', { as: 'operator', in: seeded.second });
-    expect(second.jobs).toHaveLength(8);
+    expect(second.jobs).toHaveLength(9);
     // The customer's own number is on every card, for the desk to ring back from any phone.
     expect(seededJob?.customerPhone).toBe(seeded.first.customerPhone);
     expect(second.jobs.every((job) => job.customerPhone === seeded.second.customerPhone)).toBe(true);

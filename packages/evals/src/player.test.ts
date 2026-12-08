@@ -396,7 +396,6 @@ describe('the V1 journeys', () => {
         'customer-reaches-handyman-on-his-number',
         'stop-and-opt-out',
         'tenant-repair-landlord-approves',
-        'night-make-safe',
         'old-stop-new-enquiry',
         'pre-quote-correction-gets-a-reply',
         'scoping-follow-ups-get-replies',

@@ -25,6 +25,7 @@
     "media/hole-in-wall.png": "853c49bb67e9b36198bdcbdb1ab2e05322b2ee245974db87686e129e50fef0ba",
     "media/mould-on-grout.jpg": "58f6e0600ec0b23653e6a534a15e45fcebb13df960ade95d8d23c1bcaa567503",
     "named-offers-and-pick.json": "bf849b105ac2ef1a6cabd7990d32d0eb7833d5f6710f10a4aa51b3293218e93f",
+    "night-make-safe.json": "f894d4fd67b0e3994020eaae42c63a28fdecb6976e448b35120e5188f03caf6c",
     "offer-lapses-after-a-day.json": "65e1b3520d6576659d8918abb2fea6f0f419f21fe3c56d773f5f835a7ccdf00c",
     "old-stop-new-enquiry.json": "c03ceca21e6e071c28959548c00b504067f9e33b08af96d82d47adb45bce52b6",
     "price-haggle.json": "1644b7e697966a65418cf9330ca2391113b9a75d09ef210d4b76204d678b8188",
@@ -169,6 +170,11 @@
       "date": "2026-12-07",
       "decision": "The captain's answer of 7 Dec 2026 (ruling 289): the desk offers a call unprompted only when the chat cannot get what the price needs. call-first's customer now says the job is hard to explain in writing. Draft for the captain's sign-off in the pull request.",
       "files": ["call-first.json"]
+    },
+    {
+      "date": "2026-12-08",
+      "decision": "New journey for the out-of-hours make-safe visit a danger-now emergency at a landlord-plan home now gets, as the captain's plan set it: pays within £250, charged only when a handyman accepts, two on-call handymen then Ben, the tenant and landlord told who is coming, and the work on the home's record. Draft for the captain's sign-off in the pull request.",
+      "files": ["night-make-safe.json"]
     }
   ]
 }

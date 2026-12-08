@@ -1120,6 +1120,8 @@ export const HeldException = z.object({
       media: z.array(z.object({ documentId: id, url: z.string().nullable() })),
     })
     .optional(),
+  /** The video of what is left to fix that a night visit's handyman filed (`night_visit_more`); `url` is null when the store does not hold it. */
+  nightVisitVideo: z.object({ documentId: id, url: z.string().nullable() }).optional(),
   /** The home visit a card is about: it has no job. */
   homeVisit: z
     .object({ visitId: id, landlordId: id, address: z.string(), day: z.iso.date().nullable() })

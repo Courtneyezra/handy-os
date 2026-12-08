@@ -1086,7 +1086,18 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ...base,
         decision: 'Price what is left from the handyman’s video',
         facts: [waiting],
-        panels: job,
+        panels: (
+          <>
+            {job}
+            <Panel title="The handyman’s video">
+              {item.nightVisitVideo?.url ? (
+                <video src={item.nightVisitVideo.url} controls preload="metadata" width="100%" />
+              ) : (
+                <p>The video is not available to open here.</p>
+              )}
+            </Panel>
+          </>
+        ),
         way: page('Price it', item.job ? `/desk/jobs/${item.job.jobId}/manual-quote` : undefined),
         rename: done('Close, it is priced'),
       };

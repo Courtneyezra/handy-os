@@ -491,6 +491,8 @@ export const EXCEPTION_CONTEXT = {
   held: z.strictObject({
     /** The home visit a card about a tenant is for (`late_visit`, `late_visit_untold`). */
     homeVisitId: id.optional(),
+    /** The video of what is left to fix that a night visit's handyman filed (`night_visit_more`). */
+    nightVisitVideoId: id.optional(),
     economics: z
       .strictObject({
         grandfathered: z.boolean().optional(),

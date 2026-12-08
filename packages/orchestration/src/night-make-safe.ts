@@ -207,7 +207,10 @@ export async function openNightMakeSafe(
     if (!held || !money.provider.cards) return 'not_night';
     const reading = await emergencyReadingOf(scope, { ...repair, tenantPartyId: repair.tenantPartyId });
     if (!reading || !kindsGetAVisit(reading.kinds)) return 'not_night';
-    const cover = await onCallCoverAt(scope, now);
+    // Only a handyman who could be paid is asked: one who would be refused at accept would cost the home ten minutes.
+    const cover: { partyId: string }[] = [];
+    for (const handyman of await onCallCoverAt(scope, now))
+      if (await canBePaid(scope, handyman.partyId, now)) cover.push(handyman);
     if (!cover.length) return 'not_night';
     const chain = cover.slice(0, CHAIN_LENGTH).map((handyman) => handyman.partyId);
     const minutes = await readNightMakeSafeMinutes(scope);
@@ -226,7 +229,8 @@ export async function openNightMakeSafe(
           { jobId: visitJobId, minutes, limitPence: limit, by: NIGHT, preview: true },
           now,
         );
-        if (priced.outcome !== 'previewed') throw undo;
+        // A zero pay figure is a missing rate or pay share: nobody is sent out at night unpaid.
+        if (priced.outcome !== 'previewed' || priced.payPence <= 0) throw undo;
         ready = {
           visitId: randomUUID(),
           visitJobId,
@@ -277,6 +281,23 @@ export async function openNightMakeSafe(
     await offerNext(scope, visit!, now);
     return 'opened';
   });
+}
+
+/** Whether his tax profile, agreement and HMRC check let a call-out be paid to him. */
+async function canBePaid(scope: BusinessScope, partyId: string, now: Date): Promise<boolean> {
+  try {
+    await payoutTerms(scope, {
+      contractorPartyId: partyId,
+      labourPence: 0,
+      materialsPence: 0,
+      cisInScope: NIGHT_VISIT_WITHIN_CIS,
+      signedOffAt: now,
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof MoneyRuleError) return false;
+    throw error;
+  }
 }
 
 /** The visit's own job at the repair's home, for the landlord who pays and the tenant who is in it. */
@@ -695,20 +716,8 @@ export async function acceptNightVisit(
       return { done: false as const, card: held.card, checkout: retry, visit };
     }
     if (open.length) throw new NightVisitRefused('taken');
-    // A handyman who could not be paid for it is not sent: his tax profile, agreement and HMRC check
-    // are looked at now, before the card is charged, and not when the visit is done.
-    try {
-      await payoutTerms(scope, {
-        contractorPartyId: input.partyId,
-        labourPence: 0,
-        materialsPence: 0,
-        cisInScope: NIGHT_VISIT_WITHIN_CIS,
-        signedOffAt: now,
-      });
-    } catch (error) {
-      if (error instanceof MoneyRuleError) throw new NightVisitRefused('not_payable');
-      throw error;
-    }
+    // A handyman who could not be paid for it is not sent: looked at now, before the card is charged.
+    if (!(await canBePaid(scope, input.partyId, now))) throw new NightVisitRefused('not_payable');
     const quote = await writeMakeSafeQuote(
       scope,
       { jobId: visit.visitJobId, minutes: visit.minutes, limitPence: limit, by: NIGHT },
@@ -1013,7 +1022,14 @@ export async function makeNightVisitSafe(
       ),
     )
     .limit(1);
-  if (video) await raiseNightVisitMore(scope, { jobId: visit.jobId, visitId: visit.id, by: NIGHT, at: now });
+  if (video)
+    await raiseNightVisitMore(scope, {
+      jobId: visit.jobId,
+      visitId: visit.id,
+      videoId: video.id,
+      by: NIGHT,
+      at: now,
+    });
   else await runRepairBooking(scope, visit.jobId, `night_safe:${visit.id}`, now);
 }
 
