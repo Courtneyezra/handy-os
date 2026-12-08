@@ -4056,6 +4056,49 @@ describe('the seasonal offer’s gift', () => {
     expect(gift?.options.length).toBeGreaterThan(0);
   });
 
+  it('builds the no-handyman pool only from handymen cleared to take work, not one whose insurance has lapsed', async () => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Lena Lapsed', NOW);
+    const picks = await seedQuoteFixture(t.db, seeded.first, { handyman, lead: false });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await vetHandyman(
+        scope,
+        { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: BY },
+        NOW,
+      );
+      await judgeInstantPrice(scope, {
+        quoteId: picks.quoteId,
+        jobId: picks.jobId,
+        scopeVersion: 1,
+        modelConfident: true,
+        note: null,
+        lineConfidences: [0.95, 0.95],
+        openQuestionImpacts: [],
+        by: BY,
+        attemptKey: `gift-lapsed:${picks.jobId}`,
+        now: NOW,
+      });
+    });
+    const approved = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: picks.versionId,
+      byPartyId: seeded.first.parties.operator,
+    });
+    const total = await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, approved.versionId),
+    ).then((v) => v!.totalPence);
+    await setOffer(around({}, { minQuotePence: total }));
+    await tag(picks.jobId);
+    expect((await page(picks.token)).welcomeGift?.options.length).toBeGreaterThan(0);
+    // The insurance lapses: his trades no longer count, whatever his profile says.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      vetHandyman(
+        scope,
+        { partyId: handyman, approved: true, insuredUntil: '2020-01-01', by: BY },
+        new Date(NOW.getTime() + 60_000),
+      ),
+    );
+    expect((await page(picks.token)).welcomeGift).toBeUndefined();
+  });
+
   it('offers nothing when the quote comes to less than the offer’s minimum', async () => {
     const { token, jobId, versionId } = await quoted();
     await setOffer(around({}, { minQuotePence: (await total(versionId)) + 1 }));

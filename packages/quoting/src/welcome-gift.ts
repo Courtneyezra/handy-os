@@ -19,6 +19,7 @@ import {
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { vatWithin } from '@handy-os/domain';
+import { vettedHandymen } from '@handy-os/scheduling';
 import { and, asc, eq, gt, inArray, isNotNull, lte, ne, or } from 'drizzle-orm';
 import { loadOfferByKey, offerKeyOfJob } from './offers';
 import { loadWelcomeGiftConfig } from './quote-agent-settings';
@@ -139,18 +140,25 @@ export async function welcomeGiftPool(
   handymanPartyId: string | null,
   excludeQuotedCategories: boolean,
   anyHandyman = false,
+  now: Date = new Date(),
 ): Promise<WelcomeGiftOption[]> {
   if (!handymanPartyId && !anyHandyman) return [];
-  const profiles = await scope.tx
-    .select({ skills: contractorProfiles.skills })
-    .from(contractorProfiles)
-    .where(
-      and(
-        eq(contractorProfiles.businessId, scope.businessId),
-        ...(handymanPartyId ? [eq(contractorProfiles.partyId, handymanPartyId)] : []),
-      ),
-    );
-  const skills = new Set(profiles.flatMap((profile) => profile.skills));
+  // With no handyman yet, the trades of those cleared to take work today (approved, insured, working).
+  const skills = new Set<string>(
+    handymanPartyId
+      ? (
+          await scope.tx
+            .select({ skills: contractorProfiles.skills })
+            .from(contractorProfiles)
+            .where(
+              and(
+                eq(contractorProfiles.businessId, scope.businessId),
+                eq(contractorProfiles.partyId, handymanPartyId),
+              ),
+            )
+        ).flatMap((profile) => profile.skills)
+      : (await vettedHandymen(scope, now)).flatMap((handyman) => handyman.skills),
+  );
   if (!skills.size) return [];
   const quoted = new Set<string>(
     version.lines.filter((line) => !isServiceOptionLine(line)).map((line) => line.category),
@@ -209,6 +217,7 @@ export async function welcomeGiftOffer(
     input.handymanPartyId,
     config.excludeQuotedCategories,
     !!seasonalOffer,
+    input.now,
   );
   return options.length
     ? {
