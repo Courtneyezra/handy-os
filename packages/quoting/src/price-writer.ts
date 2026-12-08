@@ -2084,6 +2084,14 @@ async function cardPricer(
       ...(input.pricingContext ? { context: input.pricingContext } : {}),
       now: input.now,
     }));
+  // A redraft keeps what the version it redrafts was priced at: the factor it carried, or none. The
+  // setting, the cell's reading or the agent's centre may have moved since the quote was sent, and a
+  // re-price where nothing changed must not move the customer's price.
+  if (!inheritedBasis && input.priorBasis) {
+    const kept = input.priorBasis.inputs.customerPrice;
+    if (kept) read.customerPrice = kept;
+    else delete read.customerPrice;
+  }
   const neutralFlex = read.commercial?.neutralDateConfig ?? (await loadFlexConfig(scope));
   if (read.commercial && !inheritedBasis) {
     read.commercial.neutralDateConfig = neutralFlex;

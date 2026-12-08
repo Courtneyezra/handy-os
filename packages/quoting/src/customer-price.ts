@@ -15,6 +15,7 @@
 import {
   CUSTOMER_PRICE_AGENT_NAME,
   CUSTOMER_PRICE_CELLS,
+  CUSTOMER_PRICE_START_REACH_BPS,
   CUSTOMER_PRICE_STEP_BPS,
   CustomerPriceConfig,
   agentActor,
@@ -32,11 +33,11 @@ import {
   type CustomerPriceArm,
   type PriceFactorInputs,
 } from '@handy-os/domain';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { loadCustomerPriceConfig } from './quote-agent-settings';
-import { agentGroupOf, pictureWord } from './quote-outcomes';
+import { agentGroupOf, pictureWord, readQuoteOutcomes } from './quote-outcomes';
 
-const { caseFiles, events, jobs, quoteVersions, quotes } = schema;
+const { caseFiles, jobs } = schema;
 const KEY = 'quoting.customer_price';
 const DAY_MS = 86_400_000;
 /** The links read: first opened in the four weeks before the last three days, as the page tests are. */
@@ -76,8 +77,9 @@ async function returningBefore(scope: BusinessScope, job: { id: string; customer
 }
 
 /**
- * What the price factors read for the customer price: nothing while the setting is off or the
- * agent has no factor for a cell and no reach, otherwise the cell, the factor and the reach.
+ * What the price factors read for the customer price: nothing while the setting is off, otherwise the
+ * cell, the factor (zero when the agent has set none for the cell) and the reach. Read from the
+ * customer's newest case file, as the measuring agent groups links.
  */
 export async function customerPriceInput(
   scope: BusinessScope,
@@ -89,7 +91,8 @@ export async function customerPriceInput(
     .select({ record: caseFiles.record })
     .from(caseFiles)
     .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, job.id)))
-    .orderBy(caseFiles.openedAt);
+    .orderBy(desc(caseFiles.openedAt));
+
   const cell = cellOf(file?.record, await returningBefore(scope, job));
   const bps = customerPriceBps({
     centreBps: config.centres[cell] ?? 0,
@@ -98,70 +101,6 @@ export async function customerPriceInput(
     key: `${scope.businessId}:${job.customerPartyId}:${KEY}`,
   });
   return { cell, bps, reachBps: config.reachBps };
-}
-
-interface Outcome {
-  openedAt: Date;
-  cell: CustomerPriceCell;
-  bps: number;
-  paidPence: number | null;
-}
-
-/** First opens in the window, each with the price factor its quote was drafted at and what it paid. */
-async function readOutcomes(scope: BusinessScope, window: { from: Date; to: Date }): Promise<Outcome[]> {
-  const opens = await scope.tx
-    .select({
-      jobId: quotes.jobId,
-      versionId: quoteVersions.id,
-      at: events.occurredAt,
-      pricing: quoteVersions.pricing,
-      totalPence: quoteVersions.totalPence,
-    })
-    .from(events)
-    .innerJoin(
-      quoteVersions,
-      and(eq(quoteVersions.businessId, events.businessId), eq(quoteVersions.id, events.subjectId)),
-    )
-    .innerJoin(
-      quotes,
-      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
-    )
-    .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'quote_page.interaction')))
-    .orderBy(events.occurredAt);
-  const first = new Map<string, (typeof opens)[number]>();
-  for (const row of opens) if (!first.has(row.jobId)) first.set(row.jobId, row);
-  const inWindow = [...first.values()].filter((r) => r.at >= window.from && r.at < window.to);
-  if (!inWindow.length) return [];
-  const paid = new Set(
-    (
-      await scope.tx
-        .select({ jobId: events.jobId })
-        .from(events)
-        .where(
-          and(
-            eq(events.businessId, scope.businessId),
-            eq(events.type, 'checkout.paid'),
-            inArray(
-              events.jobId,
-              inWindow.map((r) => r.jobId),
-            ),
-          ),
-        )
-    ).flatMap((r) => (r.jobId ? [r.jobId] : [])),
-  );
-  return inWindow.flatMap((r) => {
-    const input = (r.pricing as { factorBasis?: { inputs?: PriceFactorInputs } } | null)?.factorBasis?.inputs
-      ?.customerPrice;
-    if (!input || !(CUSTOMER_PRICE_CELLS as readonly string[]).includes(input.cell)) return [];
-    return [
-      {
-        openedAt: r.at,
-        cell: input.cell as CustomerPriceCell,
-        bps: input.bps,
-        paidPence: paid.has(r.jobId) ? r.totalPence : null,
-      },
-    ];
-  });
 }
 
 /** One weekly run: reads the links priced at a factor, moves each cell's centre at most one step, widens the reach at most one step. */
@@ -176,19 +115,23 @@ export async function runCustomerPrice(
   const to = new Date(now.getTime() - MATURE_DAYS * DAY_MS);
   const from = new Date(to.getTime() - WINDOW_DAYS * DAY_MS);
   const arms: Record<string, Map<number, CustomerPriceArm>> = {};
-  for (const o of await readOutcomes(scope, { from, to })) {
-    const arm = (arms[o.cell] ??= new Map()).get(o.bps) ?? {
-      bps: o.bps,
+  for (const o of await readQuoteOutcomes(scope, { from, to })) {
+    const input = (o.pricing as { factorBasis?: { inputs?: PriceFactorInputs } } | null)?.factorBasis?.inputs
+      ?.customerPrice;
+    if (!input || !(CUSTOMER_PRICE_CELLS as readonly string[]).includes(input.cell)) continue;
+    const cell = input.cell as CustomerPriceCell;
+    const arm = (arms[cell] ??= new Map()).get(input.bps) ?? {
+      bps: input.bps,
       opened: 0,
       booked: 0,
       revenuePence: 0,
     };
     arm.opened += 1;
-    if (o.paidPence !== null) {
+    if (o.paid) {
       arm.booked += 1;
-      arm.revenuePence += o.paidPence;
+      arm.revenuePence += o.totalPence ?? 0;
     }
-    arms[o.cell]!.set(o.bps, arm);
+    arms[cell]!.set(input.bps, arm);
   }
   const plan = planCustomerPrice({
     cells: CUSTOMER_PRICE_CELLS,
@@ -288,7 +231,7 @@ export async function editCustomerPrice(
     {
       ...config,
       centres: next.earlier?.centres ?? {},
-      reachBps: next.earlier?.reachBps ?? DEFAULT_REACH,
+      reachBps: next.earlier?.reachBps ?? CUSTOMER_PRICE_START_REACH_BPS,
       locked: true,
     },
     by,
@@ -296,7 +239,6 @@ export async function editCustomerPrice(
     at,
   );
 }
-const DEFAULT_REACH = 200;
 
 /** The record as the founder sees it: mode, lock, centres, reach and the agent's log. */
 export async function customerPriceView(scope: BusinessScope): Promise<CustomerPriceView> {

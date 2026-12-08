@@ -137,6 +137,19 @@ describe('planCustomerPrice', () => {
     expect(p.cells[0]).toMatchObject({ outcome: 'unchanged', to: 0 });
   });
 
+  it('does not take one large job in an arm as proof of a price', () => {
+    // Twenty bookings each way; the dearer arm's twentieth was a £30 000 job. The mix of jobs is noise
+    // next to a 1% step, so nothing moves.
+    const large: CustomerPriceArm = {
+      bps: 100,
+      opened: 100,
+      booked: 20,
+      revenuePence: 19 * 30_000 + 3_000_000,
+    };
+    const p = plan(0, [arm(-100, 100, 20), arm(0, 100, 20), large]);
+    expect(p.cells[0]).toMatchObject({ outcome: 'unchanged', to: 0 });
+  });
+
   it('widens the reach by one step only when a proven move arrives at its edge', () => {
     const p = plan(100, [arm(0, 100, 20), arm(100, 100, 20), arm(200, 100, 45)]);
     expect(p.cells[0]).toMatchObject({ outcome: 'widened', from: 100, to: 200 });

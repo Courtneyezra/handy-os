@@ -89,7 +89,7 @@ describe('prices that follow the customer', () => {
     expect(a.total).toBeGreaterThan(0);
   });
 
-  it('moves labour by the cell factor when on, freezes it on the version, and a changed setting leaves a drafted quote alone', async () => {
+  it('moves labour by the cell factor when on, and freezes it on the version', async () => {
     const off = await draft(1);
     await setConfig({
       mode: 'apply',
@@ -106,15 +106,6 @@ describe('prices that follow the customer', () => {
     expect(moved).toBeGreaterThanOrEqual(Math.round((off.labour * on.customerPrice!.bps) / 10_000) - 100);
     expect(moved).toBeLessThanOrEqual(Math.round((off.labour * on.customerPrice!.bps) / 10_000) + 100);
     expect(moved).toBeGreaterThan(0);
-    await setConfig({ mode: 'off' }, new Date());
-    const again = await withBusiness(t.db, seeded.first, async (scope) => {
-      const [v] = await scope.tx
-        .select({ total: schema.quoteVersions.totalPence })
-        .from(schema.quoteVersions)
-        .where(eq(schema.quoteVersions.id, on.versionId));
-      return v!.total;
-    });
-    expect(again).toBe(on.total);
   });
 
   it('moves the centre one step toward the price that earns more, as the agent, and the founder can lock and undo it', async () => {

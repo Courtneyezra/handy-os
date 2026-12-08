@@ -52,7 +52,9 @@ const ONE_LEDGER = {
 };
 
 // Pricing accepts only the typed commercial projection of confirmed operational facts (4 Nov 2026).
-// Raw readings, presentation bands and proxy-bearing signals stay outside the pricing boundary.
+// Raw readings, presentation bands and proxy-bearing signals stay outside the pricing boundary. The one
+// exception is packages/quoting/src/customer-price.ts (HAO-611 piece 12), which reads three closed picture
+// words for the customer price cell; it imports none of the fenced names below, and its test holds the inputs.
 const PRICE_SIDE = [
   'packages/quoting/src/**/*.ts',
   'apps/worker/src/quote-*.ts',

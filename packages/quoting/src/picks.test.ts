@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -43,6 +43,7 @@ import { addSeedHandymanTrades } from './testing';
 import {
   DEFAULT_FAST_TRACK_CONFIG,
   DEFAULT_FIXED_PRICE_COVER_PERCENT,
+  loadCustomerPriceConfig,
   loadFastTrackConfig,
   loadFixedPriceCoverPercent,
   loadPriceBandPercent,
@@ -641,6 +642,50 @@ describe('a re-price after the customer changed the work (the founder, 24 Nov 20
       versionId: first.versionId,
     });
   });
+
+  // HAO-611 piece 12: "a sent quote keeps its price". A re-price where nothing changed must not pick
+  // up a factor the agent, the founder or the customer's reading has moved since the quote was sent.
+  it.each([
+    ['the agent moves the cell’s centre', { centres: { 'unknown:other:new': -300 } }],
+    ['the founder switches it off', { mode: 'off' }],
+  ])(
+    'keeps a quote priced at a customer factor when %s and the redraft charges the same',
+    async (_, change) => {
+      const set = (patch: Record<string, unknown>) =>
+        at(business())(async (scope) => {
+          const stored = await loadCustomerPriceConfig(scope);
+          await writeSetting(scope, {
+            key: 'quoting.customer_price',
+            value: { ...stored, ...patch },
+            by: systemActor('test'),
+            reason: 'test',
+          });
+        });
+      await set({ mode: 'apply', noticeLive: true, reachBps: 500, centres: { 'unknown:other:new': 300 } });
+      const jobId = await newJob(business());
+      const first = await draftAgentQuote(t.db, business(), draftInput(jobId));
+      const standing = (await at(business())((scope) => loadQuoteVersion(scope, first.versionId)))!;
+      const factor = (standing.pricing as { factorBasis: { inputs: { customerPrice?: { bps: number } } } })
+        .factorBasis.inputs.customerPrice;
+      expect(factor?.bps).toBeGreaterThan(0);
+
+      await set(change);
+      const input = draftInput(jobId);
+      const again = await draftAgentQuote(t.db, business(), {
+        ...input,
+        lines: input.lines.map((line) => ({
+          ...line,
+          description: `${line.description} (customer supplies)`,
+        })),
+        attemptKey: `${jobId}:redraft:${first.versionId}`,
+        sourceVersionId: first.versionId,
+        keepIfUnchanged: true,
+      });
+
+      expect(again).toMatchObject({ versionId: first.versionId, created: false, unchanged: true });
+      await set({ mode: 'off', centres: {} });
+    },
+  );
 
   it('replaces the standing version, approved as Handy’s price is, when the redraft charges differently', async () => {
     const jobId = await newJob(business());
