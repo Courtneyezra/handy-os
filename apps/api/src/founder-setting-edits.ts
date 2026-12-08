@@ -481,7 +481,7 @@ const quotePageTests: Editable<'quote_page_tests'> = {
       notes: [
         'No price changes: a test sets out the page, and the price, deposit and days are the same under every variant.',
         running.length
-          ? 'Each running test splits quote links evenly by a stable hash of the link, so a link keeps its variant. Open quotes change the next time they are read.'
+          ? 'Each running test splits quote links by a stable hash of the link, evenly until the measuring agent moves the split, so a link keeps its variant. A test switched off shows every link, opened or not, the standard page the next time it is read.'
           : 'Every quote link shows the standard page.',
       ],
     };

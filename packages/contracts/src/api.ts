@@ -7,6 +7,7 @@ import {
   ServiceOptionSet,
   standardQuotePresentation,
 } from './customer-picture';
+import { MeasuringAgentEdit, MeasuringAgentView } from './measuring-agent';
 import {
   QUOTE_PAGE_EXPERIMENTS,
   QUOTE_WAYS,
@@ -4301,6 +4302,20 @@ export const API_ROUTES = {
     path: '/v1/founder/bookings',
     anyOf: ['business.manage'],
     response: FounderBookings,
+  },
+  /** The measuring agent: its mode, locks, the split in force for each page test, and its log. The owner. */
+  measuringAgent: {
+    path: '/v1/founder/measuring-agent',
+    anyOf: ['business.manage'],
+    response: MeasuringAgentView,
+  },
+  /** Set the agent's mode, lock or unlock a test, or undo its changes to one, newest first. */
+  measuringAgentEdit: {
+    path: '/v1/founder/measuring-agent',
+    method: 'POST',
+    anyOf: ['settings.manage'],
+    body: MeasuringAgentEdit,
+    response: MeasuringAgentView,
   },
   /** The evaluation harness's latest run per tier, read only: the founder and Ben. */
   founderEvals: {

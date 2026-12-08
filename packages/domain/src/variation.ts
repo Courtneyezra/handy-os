@@ -36,3 +36,23 @@ export function assignVariant<const V extends readonly [string, ...string[]]>(
 ): V[number] {
   return running ? variants[stableBucket(`${test}:${key}`, variants.length)]! : variants[0];
 }
+
+/**
+ * The variant of one test for one key under a split: `weights` is how many of every hundred keys each
+ * variant is shown to, in the order of `variants`, and sums to 100. A key keeps its bucket however
+ * the split moves, so shifting weight changes only the keys that sit at the boundaries.
+ */
+export function assignWeightedVariant<const V extends readonly [string, ...string[]]>(
+  key: string,
+  test: string,
+  variants: V,
+  weights: Readonly<Record<string, number>>,
+): V[number] {
+  const bucket = stableBucket(`${test}:${key}`, 100);
+  let upTo = 0;
+  for (const variant of variants) {
+    upTo += weights[variant] ?? 0;
+    if (bucket < upTo) return variant;
+  }
+  return variants[0];
+}

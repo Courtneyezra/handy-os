@@ -123,6 +123,31 @@ kept on `way_chosen`, read from the choice the checkout opened with and joined t
 | Dark vs light sticky bar                   | `experiments.barTheme`   | Dark                    | Light                     |
 | Gift promo card vs no gift                 | `experiments.giftCard`   | The card                | No gift offered or booked |
 
+### The measuring agent
+
+A running test splits links evenly until the measuring agent moves the split. Once a week (Monday,
+six in the morning UTC, the `measuring_agent.weekly` job) it reads the links first opened in the four
+weeks before the last three days, by the desk's reading of whose property it is, and for each running
+test that is not locked sets how many of every hundred links each variant is shown to. It learns across
+the groups together: a group with few links follows what every group booked, one with many follows its
+own, and each variant is chosen by Thompson sampling (`planSplit` in `@handy-os/domain`).
+
+What bounds it, each held by a test:
+
+- it moves a split between variants already approved; it writes no words and no price, and holds no
+  price capability. The bounds on a price that follows the customer are a later piece, and until it
+  lands nothing in the agent reaches a price;
+- the standard variant keeps at least 20% of links, a variant not stopped at least 10%, and one run
+  moves a variant by at most 20 points, unless it stops one;
+- a variant opened at least 50 times that books below the standard with 95% confidence is stopped (0%), and a stop holds until the founder undoes it;
+- below 100 opened links in all it moves nothing and says so;
+- a link keeps the variant it was first opened under, so a split moves only links not yet opened.
+
+Its mode is `shift` or `propose` (reports the move, sets none). Each run is a version of
+`quoting.measuring_agent`, written as `agent:quote_measuring`, holding what it read, so the setting's history
+is the agent's log. The Who books screen shows the last run, the split in force and the log, and the
+founder can lock a test or undo the agent's changes to it, one per press and newest first (which locks it too).
+
 ## Placeholders (section 8)
 
 | Placeholder                         | Where it comes from                                                                                   |
