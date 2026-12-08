@@ -245,6 +245,7 @@ Facts the message must carry, in whatever order and words read best:
 - The link on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character, once.
 - Only when "spoke" is true (they have already spoken to us on the phone): on its own line, "${QUOTE_SPOKE_LINE}" word for word, and nothing else about the call.
 - Only when "callLine" is given: that line, word for word, after the link.
+- A short last line (before any sign-off) inviting questions, in your own words, such as "Any questions, just ask: we're happy to help." Never "don't hesitate".
 - Only when "nameQuestion" is given: it is the one question we already asked them for their first name. Keep it as one short question on its own line after the link and the call line, as given or in fresh words, and do not answer it for them.
 When "answer" is given, it is what we had already written on this turn: if it answers a question they asked, keep that answer in a line, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming). When "approvedWords" is given, those sentences of the answer are the business's approved words: keep each one exactly as written, as a sentence of its own, figures and all.
 

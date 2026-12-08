@@ -117,7 +117,12 @@ import {
 } from '@handy-os/orchestration';
 import { addTestHandyman, milesNorth } from '@handy-os/orchestration/testing';
 import type { IntakeLine } from '@handy-os/quoting';
-import { loadQuoteVersion, recordQuoteOpened, setQuotingSetting } from '@handy-os/quoting';
+import {
+  loadQuoteVersion,
+  QUOTE_LINK_RETRY_DELAY_MS,
+  recordQuoteOpened,
+  setQuotingSetting,
+} from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner, priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -2390,6 +2395,14 @@ export function createV1Door(
         const deadline = Date.now() + 60_000;
         for (;;) {
           if (picks) clock.ms = Math.max(clock.ms, Date.now());
+          // A queued quote link waits behind the desk's own reply (HAO-746), which these journeys do not
+          // send: the clock walks to its time, as a running worker's would.
+          const [link] = await admin<{ at: Date | null }>(
+            `select min(run_at) as at from queue.jobs where business_id = $1 and status = 'pending'
+               and type = 'quote.send_link' and run_at <= $2`,
+            [business.businessId, new Date(clock.ms + QUOTE_LINK_RETRY_DELAY_MS)],
+          );
+          if (link?.at) clock.ms = Math.max(clock.ms, new Date(link.at).getTime());
           const ran = await worker.runDue();
           if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
           if (!picks) break;
@@ -2400,6 +2413,7 @@ export function createV1Door(
           if (await priceLinkSent()) break;
           if (Date.now() >= deadline)
             throw new Error(`Timed out after 60 seconds waiting for the price link in ${journey.id}`);
+          // The queued link waits behind the desk's own reply (HAO-746), which these journeys do not send.
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         return;

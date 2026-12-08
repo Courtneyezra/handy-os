@@ -25,6 +25,7 @@ import { replayPriceFactors, type PriceFactorBasis } from '@handy-os/domain';
 import { setTypedDay } from '@handy-os/scheduling';
 import { materialsCatalogue, priorAttempt, similarPastQuotes } from './agent-reads';
 import { deliverApprovedQuote } from './deliver-quote';
+import { QUOTE_LINK_RETRY_DELAY_MS } from './price-writer';
 import type { FlexOptions } from './flex-options';
 import {
   approveOrEditQuote,
@@ -243,6 +244,13 @@ describe('the quote agent’s draft', () => {
       [seeded.first.businessId],
     );
     expect(queued.map((q) => q.dedupe_key)).toContain(`quote.send_link:${drafted.versionId}`);
+    // HAO-746 faults 2 and 3: the desk turn's own reply goes first, so the queued send waits.
+    const [send] = await t.admin<{ wait_ms: string }>(
+      `select (extract(epoch from run_at - created_at) * 1000)::text as wait_ms from queue.jobs
+       where business_id = $1 and dedupe_key = $2`,
+      [seeded.first.businessId, `quote.send_link:${drafted.versionId}`],
+    );
+    expect(Number(send!.wait_ms)).toBeGreaterThanOrEqual(QUOTE_LINK_RETRY_DELAY_MS - 5_000);
 
     // The same attempt again writes nothing.
     const again = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
