@@ -12,7 +12,7 @@ _Approved template `video_request_call_v1`:_
 **Customer:** [video: the bottom of a back door catching on a thick carpet]
 > That shows it clearly. Is it an internal door or a fire door, do you know?
 
-**Customer:** It's a normal internal door, not a fire door
+**Customer:** It's a normal internal door, not a fire door. It just needs easing so it clears the carpet
 > Thanks, we'll get your price over shortly.
 > What name should we put it under?
 

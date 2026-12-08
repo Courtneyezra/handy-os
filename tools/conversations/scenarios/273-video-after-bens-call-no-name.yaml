@@ -26,7 +26,7 @@ turns:
     # summary of the job, nothing the call gave asked again. A job detail still open is asked first and the name waits.
     sample: ["That shows it clearly. Is it an internal door or a fire door, do you know?"]
     checks: [no_postcode_ask, asks_question, 'max_questions:1', no_call_offer, 'no_phrase:"Hi there"', 'no_phrase:"get in touch"']
-- customer: ["It's a normal internal door, not a fire door"]
+- customer: ["It's a normal internal door, not a fire door. It just needs easing so it clears the carpet"]
   media: []
   expect:
     # Nothing is left to scope and the postcode is in, so the reply that says the price is on its way asks the name
