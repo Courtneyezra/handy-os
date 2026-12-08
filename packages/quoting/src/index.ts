@@ -109,6 +109,7 @@ export {
   deliverApprovedQuote,
   deliverQuoteNow,
   quoteFallbackWords,
+  QUOTE_QUESTIONS_LINE,
   instantPriceLine,
   instantWhenWords,
   NO_DATES_ONLINE,

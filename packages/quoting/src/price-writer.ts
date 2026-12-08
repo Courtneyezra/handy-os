@@ -3402,7 +3402,7 @@ export async function priceDraft(
   jobId: string,
   versionId: string,
   now = new Date(),
-  linkDelayMs: number | null = 0,
+  linkDelayMs: number | null = QUOTE_LINK_RETRY_DELAY_MS,
 ) {
   if (await liveLeadPartyId(scope, jobId)) {
     // On a job somebody holds, a price under the contribution floor stays a draft: writing it gave
@@ -3416,6 +3416,13 @@ export async function priceDraft(
 }
 
 /**
+ * How long a queued quote link waits before it goes (and, once the first try is made, before its
+ * retry). A desk turn that made the price sends it as its reply inside this wait, so the customer
+ * reads the reply first and the quote follows; the queued copy is the backstop.
+ */
+export const QUOTE_LINK_RETRY_DELAY_MS = 2 * 60_000;
+
+/**
  * Customer picks: approve Handy's draft as the system and queue its price link (the quote-link
  * sender, through the one gate). Nothing happens to a version that is not a standing draft. A desk
  * turn that made the price sends it as its own reply at once (`deliverQuoteNow`, the founder, 26 Nov
@@ -3425,7 +3432,7 @@ export async function sendHandyPrice(
   scope: BusinessScope,
   versionId: string,
   now = new Date(),
-  linkDelayMs: number | null = 0,
+  linkDelayMs: number | null = QUOTE_LINK_RETRY_DELAY_MS,
 ) {
   if (!(await approveForPicks(scope, versionId, now))) return false;
   // Null: the customer already holds the link, which now stands on this version; nothing is sent.
@@ -3437,7 +3444,7 @@ export async function sendHandyPrice(
       type: 'quote.send_link',
       payload: { jobId: version.jobId, quoteId: version.quoteId, versionId },
       dedupeKey: `quote.send_link:${versionId}`,
-      // A caller that sends it at once itself leaves the queue its retry alone.
+      // Waits, so a desk turn's own reply goes ahead of it.
       runAt: new Date(now.getTime() + linkDelayMs),
     },
     now,

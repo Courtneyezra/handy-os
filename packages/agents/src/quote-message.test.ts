@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KNOWLEDGE_BASE_SEED, QUOTE_CALL_LINE, QUOTE_SPOKE_LINE } from '@handy-os/contracts';
-import { quoteFallbackWords, type QuoteMessageFacts } from '@handy-os/quoting';
+import { quoteFallbackWords, QUOTE_QUESTIONS_LINE, type QuoteMessageFacts } from '@handy-os/quoting';
 import {
   composeQuoteMessage,
   firstNameUses,
@@ -28,6 +28,15 @@ const good = [
   `👉 See your quote: ${link}`,
   'Handy Services',
 ].join('\n\n');
+
+describe('the fixed backup words (HAO-746, fault 4)', () => {
+  it('carry on from the chat mid-chat, after a call too, and invite questions', () => {
+    const midChat = { ...facts, greeted: true, spoke: true, instant: false };
+    const words = quoteFallbackWords(midChat);
+    expect(quoteMessageProblems(words, midChat)).toEqual([]);
+    expect(words).toContain(QUOTE_QUESTIONS_LINE);
+  });
+});
 
 describe('the quote message framework (the founder, 26 Nov 2026)', () => {
   it('lets a message to the framework go', () => {
@@ -364,7 +373,9 @@ describe("the name question the desk asked on the turn (HAO-656, the captain's a
     expect(JSON.parse(users[0]!).nameQuestion).toBe(ASK);
     expect(out.composed).toBe(false);
     expect(out.text).toBe(quoteFallbackWords(unnamed));
-    expect(out.text).toBe(['Hi there 👋', `👉 See your quote: ${link}`, 'Handy Services'].join('\n\n'));
+    expect(out.text).toBe(
+      ['Hi there 👋', `👉 See your quote: ${link}`, QUOTE_QUESTIONS_LINE, 'Handy Services'].join('\n\n'),
+    );
   });
 });
 
@@ -388,7 +399,9 @@ describe('composeQuoteMessage', () => {
     expect(out.composed).toBe(false);
     expect(out.attempts).toBe(3);
     expect(out.text).toBe(quoteFallbackWords(facts));
-    expect(out.text).toBe(['Hi Mira 👋', `👉 See your quote: ${link}`, 'Handy Services'].join('\n\n'));
+    expect(out.text).toBe(
+      ['Hi Mira 👋', `👉 See your quote: ${link}`, QUOTE_QUESTIONS_LINE, 'Handy Services'].join('\n\n'),
+    );
     expect(JSON.parse(users[1]!).problems.join()).toMatch(/price/);
   });
 

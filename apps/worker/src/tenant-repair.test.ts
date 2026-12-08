@@ -69,6 +69,7 @@ import {
   judgeInstantPrice,
   recordTenantDays,
   unansweredLandlordSince,
+  QUOTE_LINK_RETRY_DELAY_MS,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { dateChangePicker, holdDateChange } from '@handy-os/scheduling';
@@ -503,7 +504,7 @@ describe("a tenant's repair price", () => {
     ).toMatchObject({ state: 'awaiting_days', version: { status: 'approved' } });
 
     await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-05-13 am'));
-    await runUntil(new Date(Date.now() + 60_000));
+    await runUntil(new Date(Date.now() + QUOTE_LINK_RETRY_DELAY_MS + 60_000));
 
     expect(sentTo(repair.landlordPhone)[0]).toMatch(/https:\/\/quotes\.example\.invalid\/q\//);
     expect(sentTo(repair.tenantPhone).filter((body) => FIGURE_OR_LINK.test(body))).toEqual([]);
@@ -516,7 +517,7 @@ describe("a tenant's repair price", () => {
     const repair = await aReportedRepair();
     await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-01-14 am'));
     await price(repair.jobId, { pence: 40_000, minutes: 960 });
-    await runUntil(new Date(Date.now() + 60_000));
+    await runUntil(new Date(Date.now() + QUOTE_LINK_RETRY_DELAY_MS + 60_000));
 
     const [priced, ...more] = sentTo(repair.landlordPhone);
     expect(more).toEqual([]);

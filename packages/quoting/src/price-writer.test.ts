@@ -47,6 +47,7 @@ import {
   deliverApprovedQuote,
   deliverQuoteNow,
   type QuoteMessageFacts,
+  QUOTE_QUESTIONS_LINE,
   quoteLink,
   lastSentQuote,
   quoteReadyWords,
@@ -1713,8 +1714,10 @@ describe('sending the approved quote', () => {
   });
 
   it('sends the short fixed message when the composer fails, is not wired, or drops the link', async () => {
-    const short =
-      /^Hi \S+ 👋\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\nHandy Services$/;
+    // The test customer has heard from us already, so the words carry on from the chat (HAO-746).
+    const short = new RegExp(
+      `^Thanks \\S+, your quote is ready\\.\\n\\n👉 See your quote: https://quotes\\.example\\.invalid/q/\\S+\\n\\n${QUOTE_QUESTIONS_LINE}$`,
+    );
     expect((await sendInstant(() => Promise.reject(new Error('402')))).wire.body).toMatch(short);
     expect((await sendInstant()).wire.body).toMatch(short);
     expect((await sendInstant(async () => 'Hi 👋 your quote is ready. Handy Services')).wire.body).toMatch(
@@ -1843,12 +1846,12 @@ describe('sending the approved quote', () => {
     const send = sendWithCallRules;
     const low = await send(10_000, true);
     expect(low.total).toBeGreaterThanOrEqual(10_000);
-    expect(low.body).toContain(`${QUOTE_CALL_LINE}\n\nHandy Services`);
+    expect(low.body).toContain(`${QUOTE_CALL_LINE}\n\n${QUOTE_QUESTIONS_LINE}`);
     expect(low.body).not.toMatch(/£/);
     const high = await send(200_000, true);
     expect(high.total).toBeLessThan(200_000);
     expect(high.body).not.toContain(QUOTE_CALL_LINE);
-    expect(high.body.endsWith('\n\nHandy Services')).toBe(true);
+    expect(high.body.endsWith(QUOTE_QUESTIONS_LINE)).toBe(true);
     expect((await send(10_000, false)).body).not.toContain(QUOTE_CALL_LINE);
   });
 
@@ -1898,10 +1901,10 @@ describe('sending the approved quote', () => {
     expect(brief).toContain(QUOTE_CALL_LINE);
     // The customer is the same on each, so the call that connected stays on the record.
     const spoke = await send(20, 10_000);
-    expect(spoke).toContain(`\n\n${QUOTE_SPOKE_LINE}\n\n`);
     expect(spoke).not.toContain(QUOTE_CALL_LINE);
-    // Under the call threshold she is still picked up from the call.
-    expect(await send(null, 200_000)).toContain(QUOTE_SPOKE_LINE);
+    // She has heard from us already, so the message carries on from the chat and says nothing of the call.
+    expect(spoke).not.toContain(QUOTE_SPOKE_LINE);
+    expect(await send(null, 200_000)).not.toContain(QUOTE_SPOKE_LINE);
   });
 
   it('queues the link again when it does not go, and the retry sends it once under a fresh key', async () => {

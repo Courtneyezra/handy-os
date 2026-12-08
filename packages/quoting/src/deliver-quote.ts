@@ -1,5 +1,10 @@
 import { assessSkuAutoSend } from './sku-auto-send';
-import { assertQuoteScopeCurrent, QuoteInputPendingError, StaleQuoteScopeError } from './price-writer';
+import {
+  assertQuoteScopeCurrent,
+  QUOTE_LINK_RETRY_DELAY_MS,
+  QuoteInputPendingError,
+  StaleQuoteScopeError,
+} from './price-writer';
 import { houseRulesOf, spokeToUs } from './follow-up-record';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { instantPriceOf } from './picks';
@@ -282,19 +287,33 @@ export function instantPriceLine(when: string | null): string {
   return `It's a *fixed price* you can book now, ${when}. No visit needed.`;
 }
 
+/** The line that invites questions after the link (ruling 264: "Any questions, happy to answer"). */
+export const QUOTE_QUESTIONS_LINE = "Any questions, just ask: we're happy to help.";
+
 /**
- * The short fixed quote message (the founder, 26 Nov 2026): the greeting, the link and the sign-off,
- * for when the model fails or its words are refused after its retries. The call line rides after the
- * link where the house rules say so (D4).
+ * The short fixed quote message (the founder, 26 Nov 2026) for when the model fails or its words are
+ * refused after its retries. The call line rides after the link where the house rules say so (D4),
+ * and a line inviting questions follows (ruling 264). Mid-chat (`greeted`) it carries on from the
+ * conversation as the writer's own checks require: no greeting, no mention of the call, no sign-off,
+ * and the first name once inside a sentence.
  */
 export function quoteFallbackWords(
-  facts: Pick<QuoteMessageFacts, 'firstName' | 'link' | 'callLine' | 'spoke'>,
+  facts: Pick<QuoteMessageFacts, 'firstName' | 'link' | 'callLine' | 'spoke' | 'greeted'>,
 ): string {
+  const link = `👉 See your quote: ${facts.link}`;
+  if (facts.greeted)
+    return [
+      facts.firstName ? `Thanks ${facts.firstName}, your quote is ready.` : 'Thanks, your quote is ready.',
+      link,
+      ...(facts.callLine ? [facts.callLine] : []),
+      QUOTE_QUESTIONS_LINE,
+    ].join('\n\n');
   return [
     `Hi ${facts.firstName ?? 'there'} 👋`,
     ...(facts.spoke ? [QUOTE_SPOKE_LINE] : []),
-    `👉 See your quote: ${facts.link}`,
+    link,
     ...(facts.callLine ? [facts.callLine] : []),
+    QUOTE_QUESTIONS_LINE,
     CUSTOMER_SIGN_OFF,
   ].join('\n\n');
 }
@@ -382,8 +401,7 @@ export interface DeliveredQuote {
   answered: boolean;
 }
 
-/** How long after the first try its retry falls due. The retry does nothing if the first went. */
-export const QUOTE_LINK_RETRY_DELAY_MS = 2 * 60_000;
+export { QUOTE_LINK_RETRY_DELAY_MS };
 
 /** The keys one try of a version's link can take: session text, the template, SMS, then email. */
 const linkKeys = (versionId: string, slot: number) => {
