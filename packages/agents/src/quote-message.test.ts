@@ -238,7 +238,7 @@ describe('a quote message inside a chat already going', () => {
     expect(handed).toMatchObject({ greeted: true, chat: chatting.chat });
   });
 
-  // HAO-702: a chat already going names her once, in a line, as a person carrying on would.
+  // A chat already going names her once, in a line, as a person carrying on would.
   it('needs a first name we have, once, inside a line and never as a greeting', () => {
     const nameless = own.replace("That's all we need, Mira.", "That's all we need.");
     expect(quoteMessageProblems(nameless, chatting)).toEqual([
@@ -259,9 +259,9 @@ describe('a quote message inside a chat already going', () => {
   });
 });
 
-// HAO-702: live scenario 273 at HAO-656's version. Ben took the call, our follow-up asked for the
-// video, two messages went back and forth, then the quote went as a new letter: a greeting, the
-// call's line and the sign-off, in the middle of the chat.
+// Live scenario 273, played on 8 Dec 2026: Ben took the call, our follow-up asked for the video, two
+// messages went back and forth, then the quote went as a new letter: a greeting, the call's line and
+// the sign-off, in the middle of the chat.
 describe('a quote message after a call, in the chat that followed it', () => {
   const ASK = 'What name should we put it under?';
   const afterCall: QuoteMessageFacts = {

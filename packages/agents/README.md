@@ -980,8 +980,9 @@ back to the frozen link.
   goes later in those fixed words, so the same card is raised when only the acknowledgement or the
   review line answered the turn. The words are
   written by the model from the recent chat in its own words (the captain, 4 Dec 2026) and checked in
-  code (`quoteMessageProblems`: the greeting by first name and the "Handy Services" sign-off only on a
-  first message, refused in a chat already going; no price in words, guarantee or booking claim, as the
+  code (`quoteMessageProblems`: the greeting by first name, the "Handy Services" sign-off and the
+  earlier call's line only on a first message, refused in a chat already going with the 👋, where a
+  first name we have is said once inside a line instead; no price in words, guarantee or booking claim, as the
   lead's own replies; people first and the instant price only for an instant version, when it can be done only as
   its quote page says it (the page's earliest start, or no dates online yet, and never done within a
   span of days; read through `instantPageStart` in

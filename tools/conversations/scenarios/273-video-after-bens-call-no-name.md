@@ -16,4 +16,4 @@ _Approved template `video_request_call_v1`:_
 > Thanks, we'll get your price over shortly.
 > What name should we put it under?
 
-Checks: the replies carry on from the call and our follow-up (no "Hi there", no "get in touch", no summing the job up); the postcode the call gave is not asked again; a job detail still open is asked first, and once nothing is left to scope the reply that says the price is on its way asks the name once, in one short question, and the quote is drafted without waiting for it; no call offer.
+Checks: the replies carry on from the call and our follow-up (no "Hi there", no "get in touch", no summing the job up); the postcode the call gave is not asked again; a job detail still open is asked first, and once nothing is left to scope the reply that says the price is on its way asks the name once, in one short question, and the quote is drafted without waiting for it; the quote message carries on too (no "Hi there", no "It was good to speak with you", no "Handy Services" sign-off); no call offer.
