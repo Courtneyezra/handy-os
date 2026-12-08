@@ -208,12 +208,12 @@ async function ownBusiness() {
   await withBusiness(own.db, first, (scope) =>
     setWaitingNoticeSetting(scope, 'desk.waiting_notice.owner_e164', OWNER, systemActor('test')),
   );
-  const run = (readers: { Twilio?: Reader; Deepgram?: Reader }) =>
+  const run = (readers: { Twilio?: Reader; Deepgram?: Reader }, laterMinutes = 0) =>
     alarmServiceBalances(own.db, first, {
       providers,
       readers,
       push,
-      now: () => new Date(),
+      now: () => new Date(Date.now() + laterMinutes * 60_000),
       onError: (service, error) => errors.push([service, error]),
     });
   return { own, first, run };
@@ -331,6 +331,54 @@ it('counts three WhatsApps Twilio failed with no code as Twilio down when each f
       }
     }
     await run({ Twilio: gbp(50) });
+    expect(twilioPushes()).toMatchObject([{ title: 'Twilio is out of credit', urgent: true }]);
+  } finally {
+    await own.close();
+  }
+}, 120_000);
+
+it("counts three code-less texts that failed within 5 minutes of one another but before this pass's last 5 minutes", async () => {
+  const { own, first, run } = await ownBusiness();
+  try {
+    for (const n of [1, 2, 3]) {
+      const phone = `+441632960${170 + n}`;
+      const arrived = await receiveMessage(
+        own.db,
+        first,
+        {
+          channel: 'sms',
+          from: phone,
+          to: first.businessPhone,
+          body: 'Hello by SMS',
+          providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+        },
+        { now: () => new Date() },
+      );
+      if (arrived.outcome !== 'recorded') throw new Error(`the text was ${arrived.outcome}`);
+      providers.messaging.lineTypes.set(phone, 'landline');
+      const result = await sendMessage(
+        own.db,
+        first,
+        {
+          sender: 'system.call_bridge',
+          preparedThrough: await withBusiness(own.db, first, (scope) =>
+            customerInputSequence(scope, arrived.partyId),
+          ),
+          approver: systemActor('call_bridge'),
+          toPartyId: arrived.partyId,
+          channel: 'sms',
+          body: DEFAULT_MISSED_CALL_TEXT,
+          idempotencyKey: `straddle:${serial}:${n}`,
+        },
+        { providers },
+      );
+      expect(result).toMatchObject({ outcome: 'failed' });
+    }
+    // Eleven minutes on, the failures are older than the pass's 10 minutes: no push.
+    await run({ Twilio: gbp(50) }, 11);
+    expect(twilioPushes()).toEqual([]);
+    // Seven minutes on, they are out of a 5-minute window but inside the last pass's reach: push.
+    await run({ Twilio: gbp(50) }, 7);
     expect(twilioPushes()).toMatchObject([{ title: 'Twilio is out of credit', urgent: true }]);
   } finally {
     await own.close();

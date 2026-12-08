@@ -9,7 +9,7 @@
  *
  * Twilio carries every WhatsApp, so a Twilio that is out cannot carry its own warning. A service is
  * out when its balance is 0 or less, when its read is refused as a suspended account (Twilio 20005
- * or 10001, or for Twilio any 401 or 403), or, for Twilio, when in the last 5 minutes a send failed with 20005, 10001 or 30002, or three WhatsApps Twilio failed with no provider code, or three texts that failed with no code and no reason, and no WhatsApp or text has gone through since.
+ * or 10001, or for Twilio any 401 or 403), or, for Twilio, when in the last 5 minutes a send failed with 20005, 10001 or 30002, or in the last 10 minutes three WhatsApps Twilio failed with no provider code, or three texts failed with no code and no reason, each three within 5 minutes of one another, and no WhatsApp or text has gone through since.
  * When one is out, or when no WhatsApp could be sent, a push goes to the call alert's keys through
  * its one push door (`sendBalanceAlert`), once per service, level and day. A service that cannot be
  * read is reported and never stops the other.
@@ -34,7 +34,12 @@ export type WatchedService = keyof typeof LEVELS;
 const SUSPENDED_CODES = [20005, 10001, 30002];
 /** The watch's own clock: a send that failed this recently still counts. */
 const RECENT_SEND_MS = 5 * 60_000;
-/** WhatsApps, or texts, that failed with no provider code that count as Twilio being down. */
+/**
+ * The watch runs every 5 minutes, so a look-back of 5 would see only the failures inside one pass's window
+ * and miss three that straddle two passes. The code-less classes look back the pass interval plus their span.
+ */
+const BURST_LOOKBACK_MS = 2 * RECENT_SEND_MS;
+/** Failures with no provider code, within RECENT_SEND_MS of one another, that count as Twilio being down. */
 const CODELESS_FAILURES = 3;
 /** Twilio answers its own balance read with these when its credentials stop working: a suspended account or a replaced auth token. */
 const REFUSED_STATUSES = [401, 403];
@@ -69,11 +74,12 @@ export async function alarmServiceBalances(
 
 /**
  * Whether the gate recorded, in the 5 minutes up to `now`, a send Twilio refused as a suspended
- * account, or three or more WhatsApps Twilio failed with no provider code, or three or more texts that failed with no code and no reason, with no WhatsApp or text going through after the newest of them. The alarm's own failed WhatsApp is such a send, so without
+ * account, or, in the 10 minutes up to `now`, three WhatsApps Twilio failed with no provider code, or three texts that failed with no code and no reason, each three within 5 minutes of one another, with no WhatsApp or text going through after the newest of them. The alarm's own failed WhatsApp is such a send, so without
  * that last condition the first pass after a top-up would warn about a balance that is already fixed.
  */
 async function twilioRefusedSends(db: Database, context: BusinessContext, now: Date): Promise<boolean> {
-  const since = new Date(now.getTime() - RECENT_SEND_MS);
+  const since = new Date(now.getTime() - BURST_LOOKBACK_MS);
+  const suspendedSince = now.getTime() - RECENT_SEND_MS;
   return withBusiness(db, context, async (scope) => {
     const failed = await scope.tx
       .select({
@@ -94,9 +100,18 @@ async function twilioRefusedSends(db: Database, context: BusinessContext, now: D
       )
       .orderBy(desc(events.occurredAt));
     const codesOf = (value: unknown) => (Array.isArray(value) ? value : []);
-    const suspended = failed.filter((row) =>
-      codesOf(row.codes).some((code) => SUSPENDED_CODES.includes(code)),
+    const suspended = failed.filter(
+      (row) =>
+        row.at.getTime() >= suspendedSince &&
+        codesOf(row.codes).some((code) => SUSPENDED_CODES.includes(code)),
     );
+    // `rows` is newest first: the newest failure that has two more within 5 minutes before it.
+    const newestBurst = (rows: typeof failed) =>
+      rows.find(
+        (row, i) =>
+          i + CODELESS_FAILURES - 1 < rows.length &&
+          row.at.getTime() - rows[i + CODELESS_FAILURES - 1]!.at.getTime() <= RECENT_SEND_MS,
+      );
     // Only a WhatsApp the gate sent to Twilio and Twilio failed carries 'provider_error', whatever channel
     // the row ends on: a sender that falls back to a text records the text's channel. A send the gate
     // withheld and a number known not to be on WhatsApp never reached Twilio, so those WhatsApps do not count.
@@ -106,11 +121,9 @@ async function twilioRefusedSends(db: Database, context: BusinessContext, now: D
     const texts = failed.filter(
       (row) => row.channel === 'sms' && codesOf(row.codes).length === 0 && row.why === null,
     );
-    const refused = [
-      ...(codeless.length >= CODELESS_FAILURES ? codeless : []),
-      ...(texts.length >= CODELESS_FAILURES ? texts : []),
-      ...suspended,
-    ].sort((a, b) => b.at.getTime() - a.at.getTime())[0];
+    const refused = [newestBurst(codeless), newestBurst(texts), ...suspended]
+      .filter((row) => row !== undefined)
+      .sort((a, b) => b.at.getTime() - a.at.getTime())[0];
     if (!refused) return false;
     const [carried] = await scope.tx
       .select({ id: events.id })
