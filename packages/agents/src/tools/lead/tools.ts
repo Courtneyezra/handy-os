@@ -633,14 +633,14 @@ export function scopingQuestionsIn(text: string): string[] {
   return jobDetailAsks(text);
 }
 
+/** A name asked without a postcode beside it: no question about the job, and the question budget does not count it. */
+const nameOnlyAsk = (q: string): boolean => asksForName(q) && !/\bpost\s?code\b/i.test(q);
+
 /**
  * The questions that count as asked about the job: the budget, the questions waiting on the customer
  * and the one after the postcode. A photo or video request worded as a question is none of them: it is
  * never insisted on and never holds up the quote (ruling 282), and has its own limit (`mediaAsksIn`).
  */
-/** A name asked without a postcode beside it: no question about the job, and the question budget does not count it. */
-const nameOnlyAsk = (q: string): boolean => asksForName(q) && !/\bpost\s?code\b/i.test(q);
-
 export function jobDetailAsks(text: string): string[] {
   // A name asked on its own is no question about the job: it is asked only once scoping needs
   // nothing more (below), and the quote never waits for it.
@@ -2328,13 +2328,13 @@ const stageReply: (
       );
     // Alone only in the reply that says the price is on its way and asks nothing else: the postcode is
     // in and scoping needs nothing more, so no postcode ask is coming (the captain's answer on HAO-656's
-    // review, F9). Beside a question about the job or the video it would break one question a reply.
+    // review, F9). Beside a question about the job it would break one question a reply; a photo or video
+    // ask beside it is refused by the media rule above.
     const nameAloneDue =
       briefHasPostcode(c) &&
       c.brief.category &&
       (ctx.trigger === 'scoped' || !scopingStillNeeded(c).length) &&
-      scoped.length === 1 &&
-      !RE_MEDIA_ASK.test(text);
+      scoped.length === 1;
     if (nameAsk && !postcodeAsk && !nameAloneDue)
       return refuse(
         `"${nameAsk}": the name is asked once, beside the postcode in the same one question (for example "What's the postcode for the job, and what name should we put the quote under?"); on its own only once the postcode is in and scoping needs nothing more, in a reply that asks nothing else`,

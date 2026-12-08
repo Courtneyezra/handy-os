@@ -222,7 +222,7 @@ describe('the name ask', () => {
     it('is never asked beside another question or the video ask', async () => {
       for (const text of [
         'Is there an isolation valve under the sink? And what name should we put the quote under?',
-        'Could you send a quick video of the tap? And what name should we put the quote under?',
+        'Send us a quick video of the tap when you can. What name should we put it under?',
       ])
         expect((await send(withPostcode(), text)).refused).toBeDefined();
     });
