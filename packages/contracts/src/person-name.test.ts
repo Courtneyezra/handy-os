@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { greetingFirstName, knownName, UNNAMED_PARTY } from './person-name';
+import { greetingFirstName, knownName, readsAsRealFirstName, UNNAMED_PARTY } from './person-name';
 
 describe('whether a name is a name', () => {
   it('treats a missing name or a placeholder as no name, in any case and punctuation', () => {
@@ -44,5 +44,36 @@ describe('whether a name is a name', () => {
     expect(greetingFirstName('Unknown')).toBeNull();
     expect(greetingFirstName('not given')).toBeNull();
     expect(greetingFirstName(null)).toBeNull();
+  });
+});
+
+describe('whether a WhatsApp profile name reads as a real first name', () => {
+  it('accepts names written as people write them, spelled as given', () => {
+    expect(readsAsRealFirstName('Karen')).toBe('Karen');
+    expect(readsAsRealFirstName(' karen  doyle ')).toBe('karen doyle');
+    expect(readsAsRealFirstName("Siobhán O'Neill")).toBe("Siobhán O'Neill");
+    expect(readsAsRealFirstName('Anne-Marie')).toBe('Anne-Marie');
+  });
+
+  it('refuses business names, emoji, digits, initials, labels and placeholders', () => {
+    for (const name of [
+      "Dave's Plumbing Ltd",
+      '🔥 Dave 🔥',
+      'Dave2020',
+      'K',
+      'Home',
+      'Mum',
+      'Dad',
+      'Nan',
+      'Wife',
+      'Hubby',
+      'Mum and Dad Properties',
+      'Unknown',
+      '+447700900201',
+      null,
+      undefined,
+      'One Two Three Four',
+    ])
+      expect(readsAsRealFirstName(name)).toBeNull();
   });
 });

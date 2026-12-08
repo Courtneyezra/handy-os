@@ -475,6 +475,28 @@ describe('the lead agent in the worker', () => {
     expect(keys.map((row) => row.key.split(':').at(-1))).toEqual(['gate.verdict', 'gate.verdict.2']);
   });
 
+  // HAO-651 review: the event record cannot be erased, so the name event's key must hold no name,
+  // and a customer who corrects a name and then goes back to the first one is a new event each time.
+  it('saves a name that changes and changes back, with no name in any event key', async () => {
+    const phone = mobile();
+    const arrived = await writesIn(phone, 'My kitchen tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(scriptedLead(['Is it a mixer tap?'])));
+    const caseFileId = await openCaseOf(phone);
+    const real = leadAgentFor(t.db, business, now);
+    const file = { id: caseFileId } as Parameters<NonNullable<typeof real.nameCustomer>>[0];
+    const id = arrived.partyId;
+    for (const name of ['Karen Doyle', 'Karen Doyle-Smith', 'Karen Doyle'])
+      await real.nameCustomer!(file, id, name, randomUUID());
+    const keys = await t.admin<{ key: string }>(
+      `select idempotency_key as key from events where business_id = $1 and subject_id = $2
+          and type = 'party.name_confirmed'`,
+      [business.businessId, id],
+    );
+    expect(keys).toHaveLength(3);
+    for (const { key } of keys) expect(key).not.toMatch(/karen|doyle/i);
+  });
+
   // The owner's approved plan: quote questions are no hand-off, to Ben or to the handyman.
   it('hands no quote question to the handyman, and answers the customer itself', async () => {
     const phone = mobile();

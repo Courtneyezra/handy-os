@@ -208,6 +208,22 @@ export interface LeadCase {
   settledQuestions?: string[];
   callOffered: boolean;
   /**
+   * The chat began with a call (a call transcript is its first turn), and our after-call follow-up
+   * has already greeted them and said what we need (the system's own message, sent as the call
+   * bridge). Neither greets again nor sums the job up again; the follow-up counts as our first
+   * reply for every first-reply rule (HAO-651).
+   */
+  callBegan?: boolean;
+  followedUp?: boolean;
+  /** Their places on the thread, for the case line. */
+  callMessage?: number;
+  followUpMessage?: number;
+  /**
+   * The customer's name as the party holds it, null while nobody has given one. Whatever the
+   * customer typed, spelled as typed; greetings take its first word only.
+   */
+  customerName?: string | null;
+  /**
    * Call-first is switched on for the business (`call.first_enabled`): the call is offered before
    * any photo or video ask (ruling 266). Absent where no call can be offered at all.
    */
@@ -504,6 +520,8 @@ export type LeadEffect =
       kind: 'context';
       signals: { kind: string; quote: string; confidence: number; evidence_message: number }[];
     }
+  /** The name the customer gave for themselves, as typed: the desk keeps it on the party (`LeadDeskDeps.nameCustomer`). */
+  | { kind: 'customer_name'; name: string }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
   | { kind: 'offer_call'; when: 'now' }

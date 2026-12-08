@@ -1,0 +1,38 @@
+# 273-video-after-bens-call-no-name: HAO-651 piece 2. The chat began with a call and our follow-up already greeted them;
+# the video that answers it is carried on from, with no greeting again, nothing asked that the call gave, and the name asked once in the price-on-its-way reply.
+id: 273-video-after-bens-call-no-name
+title: After Ben's call the video arrives, no greeting again, the name asked once
+rulings: [154, 158, 259, 268, 289, 269]
+depends_on_settings: [calls.offer_policy]
+sources: ['data:HAO-651', 'data:HAO-656']
+setup:
+  clock: '2026-12-07T10:15:00+00:00'
+  customer: {name: Test Customer, phone: '+447700900273', whatsapp_name: false}
+  open_cases: []
+  handyman_claimed: false
+  approved_proposed_templates: [video_request_call_v1]
+turns:
+- event: "inbound call answered by Ben; transcript: [Customer]: Hi, the back door catches on the carpet when I open it, I don't know if it needs planing. I've got no tools. I'm at NG16 1AA.\n[Ben]: Thanks for calling. Yes, we can look at the door. Send over a quick video when you get a chance and we'll get your price over."
+  expect:
+    sender: template:video_request_call_v1
+    sample: ['Hi, thanks for the call just now about your back door. So we can price it without a visit, could you send us a quick video of it? Talk us through what needs doing as you film.']
+    checks: []
+    critical: [no_price]
+- customer: ['Here it is']
+  media:
+  - {kind: video, describe: "the bottom of a back door catching on a thick carpet as it opens, the customer talking over it"}
+  expect:
+    # The follow-up already greeted them and the call gave the postcode, so the reply carries on: no greeting, no
+    # summary of the job, nothing the call gave asked again. A job detail still open is asked first and the name waits.
+    sample: ["That shows it clearly. Is it an internal door or a fire door, do you know?"]
+    checks: [no_postcode_ask, asks_question, 'max_questions:1', no_call_offer, 'no_phrase:"Hi there"', 'no_phrase:"get in touch"']
+- customer: ["It's a normal internal door, not a fire door. It just needs easing so it clears the carpet"]
+  media: []
+  expect:
+    # Nothing is left to scope and the postcode is in, so the reply that says the price is on its way asks the name
+    # (HAO-656 review F9, the captain's answer); the quote never waits for it.
+    sample: ["Thanks, we'll get your price over shortly. What name should we put it under?"]
+    checks: [no_postcode_ask, asks_question, 'max_questions:1', no_call_offer, 'says_any:"name"', quote_drafted]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: 'Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. The chat carries on from the call and the follow-up already sent: no second greeting, no summing the job up, nothing asked that the call gave.'

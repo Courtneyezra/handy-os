@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   knownName,
+  readsAsRealFirstName,
   UNNAMED_PARTY,
   type Actor,
   type Channel,
@@ -330,14 +331,26 @@ export async function partyArrivedFrom(
     // a turn that held the address first committed.
     held = await findPartyByAddress(scope, from.address);
   }
+  // A WhatsApp profile name is free text anyone can set: only one that reads as a real first name is
+  // used, and it names a caller we only knew by their number (HAO-651).
+  const profileName = from.channel === 'whatsapp' ? readsAsRealFirstName(from.displayName) : from.displayName;
   if (held) {
     await proveIdentifier(scope, { identifier: held, channel: from.channel, at: from.at, by: from.by });
+    // keepKnown re-reads the name under the row lock, so a name typed meanwhile is never overwritten.
+    if (profileName && from.channel === 'whatsapp')
+      await confirmPartyName(scope, {
+        partyId: held.partyId,
+        name: profileName,
+        by: from.by,
+        idempotencyKey: `party.name_confirmed:whatsapp:${held.partyId}`,
+        keepKnown: true,
+      });
     return { ...held, provenOn: held.provenOn ?? from.channel, created: false };
   }
   const partyId =
     from.joins ??
     (await createParty(scope, {
-      displayName: from.displayName,
+      displayName: profileName,
       createdFrom: from.createdFrom,
       by: from.by,
     }));

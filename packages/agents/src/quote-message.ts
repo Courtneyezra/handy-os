@@ -14,6 +14,7 @@
  * - a fixed price, no visit needed, and when it can start as her quote page says it: she can book it
  *   now, from its earliest start; with no day online, that there are no dates online yet and she can
  *   message us (only when the version carries an instant price);
+ * - the one question for their first name the desk's answer asked, kept as a line of its own (`nameAskIn`);
  * - the business's approved words that the desk's answer on the turn says, as written, figures and all
  *   (`approvedSentencesIn`): the rules on what the message may say read only the rest;
  * - "updated" only for an update; the call line, word for word, only where the house rules say so (D4);
@@ -40,7 +41,7 @@ import {
 import { z } from 'zod';
 import { COMPOSER_MODEL, type ModelClient } from './models/clients';
 import { guaranteeIn, priceInWordsIn, unsupportedStateClaim } from './tools/lead/commitments';
-import { RE_QUOTE_COMING } from './tools/lead/questions';
+import { RE_QUOTE_COMING, asksForName } from './tools/lead/questions';
 
 /** How many times the message is written before the fixed one goes: the first try and two more. */
 export const QUOTE_MESSAGE_ATTEMPTS = 3;
@@ -63,6 +64,17 @@ const RE_CALL = /\b(?:call|ring|phone)\b/i;
 const RE_WEEK = /\b(?:7|seven) days\b|\b(?:a|one|the|this|next) week\b/i;
 /** A price she could book now: never while the page has no day to book online. */
 const RE_BOOK_NOW = /\bbook(?:ed)?(?: it)? (?:now|online|today)\b/i;
+
+/**
+ * The question for their first name that the desk's answer asked, as the answer wrote it: the quote
+ * message replaces that answer and keeps this question, so asking the name does not wait on the quote.
+ */
+export function nameAskIn(facts: Pick<QuoteMessageFacts, 'answer'>): string | null {
+  const asked = sentencesOf(facts.answer ?? '').find(
+    (sentence) => sentence.trim().endsWith('?') && asksForName(sentence),
+  );
+  return asked?.trim() ?? null;
+}
 
 /** What the message must carry for the link: exactly this line. */
 export const quoteLinkLine = (link: string): string => `👉 See your quote: ${link}`;
@@ -113,6 +125,10 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
   if (/https?:\/\/|www\./i.test(withoutLink)) problems.push('no link but the quote link');
   const first = lines[0] ?? '';
   const greets = /^(?:hi|hello|hey|morning|afternoon|evening)\b/i.test(first);
+  if (nameAskIn(facts) && !lines.some((line) => line.includes('?') && asksForName(line)))
+    problems.push(
+      `ask for their first name in one short question on a line of its own: "${nameAskIn(facts)}"`,
+    );
   if (facts.greeted) {
     // Already talking: a fresh greeting and a signature would read as a new letter in a live chat.
     if (greets) problems.push('we are already chatting: no greeting, carry on from the chat');
@@ -200,6 +216,7 @@ Facts the message must carry, in whatever order and words read best:
 - The link on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character, once.
 - Only when "spoke" is true (they have already spoken to us on the phone): on its own line, "${QUOTE_SPOKE_LINE}" word for word, and nothing else about the call.
 - Only when "callLine" is given: that line, word for word, after the link.
+- Only when "nameQuestion" is given: it is the one question we already asked them for their first name. Keep it as one short question on its own line after the link and the call line, as given or in fresh words, and do not answer it for them.
 When "answer" is given, it is what we had already written on this turn: if it answers a question they asked, keep that answer in a line, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming). When "approvedWords" is given, those sentences of the answer are the business's approved words: keep each one exactly as written, as a sentence of its own, figures and all.
 
 Greeting: when "greeted" is true we are already chatting, so do not greet them again and do not sign off: just carry on. When "greeted" is false, open with "Hi <first name> 👋" ("Hi there 👋" when no name is given) and sign off with "Handy Services" on its own last line.
@@ -223,6 +240,7 @@ function quoteMessageUser(facts: QuoteMessageFacts, problems: readonly string[])
     ...(approved.length ? { approvedWords: approved } : {}),
     greeted: facts.greeted ?? false,
     chat: facts.chat ?? [],
+    ...(nameAskIn(facts) ? { nameQuestion: nameAskIn(facts) } : {}),
     ...(problems.length ? { problems } : {}),
   });
 }
@@ -284,7 +302,12 @@ export async function composeQuoteMessage(
     if (!problems.length) return { text, composed: true, attempts, why: null };
     why = problems.join('; ');
   }
-  return { text: quoteFallbackWords(facts), composed: false, attempts, why };
+  return {
+    text: quoteFallbackWords(facts),
+    composed: false,
+    attempts,
+    why,
+  };
 }
 
 /** The composer every quote delivery takes (`DeliverQuoteInput.compose` in @handy-os/quoting). */
