@@ -177,6 +177,10 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   may make, and asked as any question if the answer still prices one way. Proved by `src/quoting/quote-agent.test.ts`. The lead agent's instructions
   (`src/turn/prompt.ts`) have it answer "which one is cheaper?" before the quote by saying both will
   be priced on it, and never ask that choice again.
+  Who supplies a part can turn on our price ("depends what you can get them for"): the turn records
+  `supply_both_ways_<material>`, says once that both ways are on the quote, never asks who supplies
+  again, and the intake reading asks for the pair (fit her part, or supply and fit it) at the usual
+  27% materials mark-up.
 - **High-impact open questions reopen the gate.** The [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets)
   owns the field rules and the open-answer exception. A draft asked for once the case passed the gate
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts
