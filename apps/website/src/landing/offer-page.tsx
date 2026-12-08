@@ -8,7 +8,6 @@ import { ReviewsBanner } from './hero';
 import heroImage from './images/hero.webp';
 import {
   JoinLink,
-  OfferComparison,
   OfferDemo,
   OfferFacts,
   OfferGets,
@@ -20,6 +19,7 @@ import {
   OfferWork,
   useFoundingLine,
 } from './offer-sections';
+import { OfferStory } from './story';
 
 /**
  * The landlord offer page, down to its questions. The join form and the footer are written after it
@@ -65,7 +65,7 @@ export function LandlordOfferPage({ config }: { config: OfferConfig }) {
               <OfferHero founding={founding} />
             </div>
           </div>
-          <OfferComparison />
+          <OfferStory />
           <OfferDemo />
           <OfferGets />
           <OfferFacts />
