@@ -475,3 +475,50 @@ describe('the evening switch on a diary', () => {
     }
   });
 });
+
+describe('the on-call rota on the working-days panel', () => {
+  const own = () => seeded.first.parties.contractor;
+
+  it('marks a night on call, shows it in his diary, and takes it back', async () => {
+    const marked = await view(await write(own(), { onCall: [{ night: SAT, onCall: true }] }, 'handyman'));
+    expect(marked.onCallNights).toEqual([SAT]);
+    const rows = await t.admin<{ set_by: string }>(
+      'select set_by from on_call_nights where party_id = $1 and night = $2 and cleared_at is null',
+      [own(), SAT],
+    );
+    expect(rows.map((row) => row.set_by)).toEqual([partyActor(own())]);
+
+    const taken = await view(await write(own(), { onCall: [{ night: SAT, onCall: false }] }, 'handyman'));
+    expect(taken.onCallNights).toEqual([]);
+    // A night taken back stays on record, with who took it back.
+    const kept = await t.admin<{ cleared_by: string }>(
+      'select cleared_by from on_call_nights where party_id = $1 and night = $2',
+      [own(), SAT],
+    );
+    expect(kept.map((row) => row.cleared_by)).toEqual([partyActor(own())]);
+  });
+
+  it('is Ben’s to mark for a handyman, and not a handyman’s for another', async () => {
+    const his = await view(await write(imported, { onCall: [{ night: WED, onCall: true }] }));
+    expect(his.onCallNights).toEqual([WED]);
+    expect((await write(imported, { onCall: [{ night: WED, onCall: false }] }, 'handyman')).status).toBe(404);
+  });
+
+  it('marks tonight, shuts no day and never asks about booked work', async () => {
+    const result = await changed(await write(imported, { onCall: [{ night: '2026-10-26', onCall: true }] }));
+    expect(result).toMatchObject({ saved: true, clashes: [] });
+    expect(result.diary.onCallNights).toContain('2026-10-26');
+  });
+
+  it('refuses a night already gone, or named twice', async () => {
+    const gone = await write(imported, { onCall: [{ night: '2026-10-25', onCall: true }] });
+    expect([gone.status, await gone.json()]).toEqual([422, { error: 'past_day' }]);
+    const twice = await write(imported, {
+      onCall: [
+        { night: SAT, onCall: true },
+        { night: SAT, onCall: false },
+      ],
+    });
+    expect([twice.status, await twice.json()]).toEqual([400, { error: 'invalid' }]);
+  });
+});

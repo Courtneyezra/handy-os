@@ -1216,6 +1216,34 @@ export const availabilityExceptions = pgTable(
   ],
 );
 
+/**
+ * One night a handyman is on call for out-of-hours emergencies: the night that starts on `night`'s
+ * evening and runs to the next morning, bank holidays included. Marking it is the handyman's own
+ * choice (call-out pay only, no standby fee). Taking a mark back keeps the row, saying who and when.
+ */
+export const onCallNights = pgTable(
+  'on_call_nights',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    /** The calendar day, in the business's time zone, the night begins on. */
+    night: date('night').notNull(),
+    setBy: text('set_by').notNull(),
+    setAt: at('set_at').notNull().defaultNow(),
+    clearedBy: text('cleared_by'),
+    clearedAt: at('cleared_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('on_call_nights_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('on_call_nights_night_key').on(t.businessId, t.partyId, t.night),
+    isActor('on_call_nights_set_by_check', t.setBy),
+    isActor('on_call_nights_cleared_by_check', t.clearedBy),
+    check('on_call_nights_cleared_check', sql`(${t.clearedAt} is null) = (${t.clearedBy} is null)`),
+  ],
+);
+
 /** A day the whole business takes no work, whoever is free. */
 export const blockedDates = pgTable(
   'blocked_dates',

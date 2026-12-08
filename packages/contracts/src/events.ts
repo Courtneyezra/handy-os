@@ -145,6 +145,7 @@ export const DOMAIN_TABLES = [
   'contractor_rate_cards',
   'availability_patterns',
   'availability_exceptions',
+  'on_call_nights',
   'blocked_dates',
   'settings',
   'travel_times',
@@ -817,6 +818,17 @@ export const EVENT_REGISTRY = {
     subject: 'availability_exceptions',
     version: 1,
     payload: z.strictObject({ partyId: id, day }),
+  },
+  /** A handyman is on call for the night that starts on `night`, or has taken it back. */
+  'availability.on_call_set': {
+    subject: 'on_call_nights',
+    version: 1,
+    payload: z.strictObject({ partyId: id, night: day }),
+  },
+  'availability.on_call_cleared': {
+    subject: 'on_call_nights',
+    version: 1,
+    payload: z.strictObject({ partyId: id, night: day }),
   },
   'availability.date_blocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
   'availability.date_unblocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },

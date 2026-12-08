@@ -251,6 +251,8 @@ tracker and the web form:
   Under the calendar, **Usual evenings · 6pm to 9pm** has a switch for each weekday, and a date with
   its evening on says 6–9pm on its card. Switching one on where that weekday's daytime is waiting to
   be confirmed asks first, as saving it confirms both. Customers are offered no evening yet.
+  Beneath it, **On call for emergencies · 6pm to 8am** has a switch for each of the next 14 nights; a press
+  saves at once, shuts nothing in the diary and is paid by call-out only (`onCall` in the diary change).
   When the usual days are closed to customers because their confirmation has lapsed, the panel shows
   them as off, names the usual days and hours and offers **Confirm these days**, which vouches for
   the days that are on, as they stand, in the name of whoever presses it. A day typed in by date

@@ -24,11 +24,14 @@ import { can, loadPrincipal, type Principal } from '@handy-os/identity';
 import {
   addDays,
   capacityOverDays,
+  clearOnCallNight,
   clearTypedDay,
   dayHalves,
   HALF_DAYS,
   lockDiary,
   resolveDay,
+  onCallNightsOf,
+  setOnCallNight,
   setStandingDay,
   setTypedDay,
   setTypedEvening,
@@ -221,6 +224,10 @@ async function viewOf(
       afternoonMinutes: day.freeMinutes.pm,
       eveningMinutes: day.eveningMinutes,
     })),
+    onCallNights: await onCallNightsOf(scope, owner.partyId, {
+      from: today,
+      to: addDays(today, DIARY_DAYS_SHOWN - 1),
+    }),
     bookings: booked,
     homeVisits: visits,
   };
@@ -609,7 +616,12 @@ export async function changeHandymanAvailability(
   const today = ukDay(now);
   const weekdays = (change.week ?? []).map((row) => row.dayOfWeek);
   const days = [...(change.days ?? []).map((row) => row.day), ...(change.clearDays ?? [])];
-  if (new Set(weekdays).size !== weekdays.length || new Set(days).size !== days.length)
+  const nights = (change.onCall ?? []).map((row) => row.night);
+  if (
+    new Set(weekdays).size !== weekdays.length ||
+    new Set(days).size !== days.length ||
+    new Set(nights).size !== nights.length
+  )
     throw new AvailabilityRefused('invalid', 'a day is named once');
   for (const row of change.week ?? [])
     if (!before(row.startTime, row.endTime))
@@ -623,9 +635,9 @@ export async function changeHandymanAvailability(
     if (row.isAvailable && (!row.startTime || !row.endTime || !before(row.startTime, row.endTime)))
       throw new AvailabilityRefused('invalid', 'a working day has its hours, ending after they start');
   }
-  if (days.some((day) => day < today))
+  if ([...days, ...nights].some((day) => day < today))
     throw new AvailabilityRefused('past_day', 'a day already gone stays as it was');
-  if (days.some((day) => day > addDays(today, 365)))
+  if ([...days, ...nights].some((day) => day > addDays(today, 365)))
     throw new AvailabilityRefused('invalid', 'a day is at most a year ahead');
 
   // No hold is given on his diary while it changes, so the work found is all the work there is.
@@ -663,6 +675,8 @@ export async function changeHandymanAvailability(
     else await setTypedDay(scope, { partyId, day, isAvailable, evening, startTime, endTime, by }, now);
   }
   for (const day of change.clearDays ?? []) await clearTypedDay(scope, { partyId, day, by }, now);
+  for (const { night, onCall } of change.onCall ?? [])
+    await (onCall ? setOnCallNight : clearOnCallNight)(scope, { partyId, night, by }, now);
   // Moving it is the customer's choice of day: she is sent the date picker by itself, and the
   // handyman is told (ruling 252, the founder's decision of 18 Nov 2026). Ben has it only when no link can go.
   // A later extra-work visit has no picker of its own, so a shut one is Ben's to move.
