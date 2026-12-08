@@ -422,6 +422,7 @@ function normalCopy(words: Omit<PushMessage, 'userKey'>): Omit<PushMessage, 'use
   return {
     ...words,
     emergency: undefined,
+    urgent: false,
     title: words.title.replace(/^Ready to call (.*)\?$/, 'About to call $1'),
     body: words.body.split('\n').slice(1).join('\n'),
   };

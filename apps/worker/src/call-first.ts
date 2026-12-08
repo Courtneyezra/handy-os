@@ -3,6 +3,7 @@ import { customerInputSequence } from '@handy-os/comms';
 import type { DeskDeps } from '@handy-os/agents';
 import {
   benMissedMessage,
+  customerWhatsappWindowOpen,
   benCallSuperseded,
   benRetryRun,
   conversationControl,
@@ -435,10 +436,13 @@ export async function lineNotice(
   });
   if (!row) return;
   if (!bridge?.providers) throw new Error('no providers to tell the customer the call is waiting');
-  const message = await withBusiness(db, context, (scope) =>
-    benMissedMessage(scope, row, CALL_LINE_WAIT_LINE, at),
-  );
-  // Outside their WhatsApp window with no template, or barred: nothing is said. The miss, if it comes, says it.
+  // Only free words, inside their WhatsApp window: the missed-you template says we already tried to ring,
+  // which is untrue of a call still waiting. Outside the window nothing is said; the miss, if it comes, says it.
+  const message = (await withBusiness(db, context, (scope) =>
+    customerWhatsappWindowOpen(scope, row.customerPartyId, at),
+  ))
+    ? { channel: 'whatsapp' as const, body: CALL_LINE_WAIT_LINE }
+    : null;
   if (!message) return;
   const sendId = `call.line_notice:${row.id}`;
   const sent = await sendMessage(

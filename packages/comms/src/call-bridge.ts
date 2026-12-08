@@ -132,6 +132,7 @@ import {
   recordCustomerMissed,
   resolveException,
   saveCaseFile,
+  withdrawsOrMovesCall,
 } from '@handy-os/desk';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, like, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import { benRetryRun, isCallNowRun } from './call-runs';
@@ -465,9 +466,75 @@ function systemBenCall(row: Pick<Bridge, 'runId'>): boolean {
  * recorded after authorization, supersedes it, so the customer is not dialled on it. Callbacks
  * retain the booking exception's boundary through retries; call-now uses the bridge opening.
  */
+const WITHDRAWN = 'withdrawn';
+
+/**
+ * Whether the customer has written, since a call-now was placed, that they no longer want it or want
+ * it elsewhere or later (`withdrawsOrMovesCall`). An acknowledgement or more detail is not that.
+ */
+async function withdrawnByCustomer(
+  scope: BusinessScope,
+  row: Pick<Bridge, 'conversationId'>,
+  openedSeq: number,
+): Promise<boolean> {
+  if (!row.conversationId) return false;
+  const later = await scope.tx
+    .select({ body: schema.turns.body })
+    .from(schema.turns)
+    .innerJoin(
+      events,
+      and(
+        eq(events.businessId, schema.turns.businessId),
+        eq(events.subjectId, schema.turns.id),
+        eq(events.type, 'turn.recorded'),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.turns.businessId, scope.businessId),
+        eq(schema.turns.conversationId, row.conversationId),
+        eq(schema.turns.direction, 'inbound'),
+        gt(events.seq, openedSeq),
+      ),
+    );
+  return later.some((turn) => withdrawsOrMovesCall(turn.body));
+}
+
+/**
+ * A call-now still waiting for Ready is withdrawn the moment the customer writes that they no longer
+ * want it or want it moved: the call ends as `refused` (`withdrawn`), nothing rings, and, unlike any
+ * other refusal, no unconnected line follows, since their own message is the one the desk answers.
+ * True when the call was withdrawn.
+ */
+export async function withdrawWaitingCall(
+  scope: BusinessScope,
+  bridgeId: string,
+  now: Date,
+): Promise<boolean> {
+  const row = await lockBridge(scope, bridgeId);
+  if (!row || !isBen(row) || !isCallNowRun(row.runId) || !waitingForReady(row) || !row.conversationId)
+    return false;
+  const [opened] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, row.id),
+        eq(events.type, 'bridge.opened'),
+      ),
+    )
+    .limit(1);
+  if (!opened || !(await withdrawnByCustomer(scope, row, opened.seq))) return false;
+  await advance(scope, row, ['ringing_assignee'], 'refused', { error: WITHDRAWN }, now);
+  return true;
+}
+
 export async function benCallSuperseded(
   scope: BusinessScope,
   row: Pick<Bridge, 'id' | 'runId' | 'conversationId'>,
+  /** True when a call-now is ringing or about to: it then yields only to a message that withdraws or moves the request. */
+  atReady = false,
 ): Promise<boolean> {
   if (!row.conversationId || !systemBenCall(row)) return false;
   if ((await conversationControl(scope, row.conversationId)).control === 'human') return true;
@@ -485,7 +552,11 @@ export async function benCallSuperseded(
       ),
     )
     .limit(1);
-  if (!opened || (await hasNewerInbound(scope, row.conversationId, opened.seq))) return true;
+  if (!opened) return true;
+  if (atReady && isCallNowRun(row.runId)) {
+    // The customer was told a couple of minutes: an acknowledgement in that time keeps the call.
+    if (await withdrawnByCustomer(scope, row, opened.seq)) return true;
+  } else if (await hasNewerInbound(scope, row.conversationId, opened.seq)) return true;
   const [changed] = await scope.tx
     .select({ id: events.id })
     .from(events)
@@ -834,7 +905,7 @@ async function advance(
   if (
     (to === 'assignee_missed' ||
       (to === 'failed' && row.parentCallSid) ||
-      (to === 'refused' && isCallNowRun(row.runId))) &&
+      (to === 'refused' && isCallNowRun(row.runId) && patch.error !== WITHDRAWN)) &&
     // A call-now falls back only while the customer has not been dialled: once they were, it is theirs.
     (!isCallNowRun(row.runId) || row.status === 'ringing_assignee') &&
     row.direction === 'outbound' &&
@@ -1369,7 +1440,8 @@ export async function ringWaitingCall(
       await advance(scope, row, ['ringing_assignee'], 'assignee_missed', { error: NO_READY }, now);
       return { kind: 'missed' as const };
     }
-    if (await benCallSuperseded(scope, row)) {
+    if (await withdrawWaitingCall(scope, row.id, now)) return { kind: 'refused' as const };
+    if (await benCallSuperseded(scope, row, true)) {
       await advance(scope, row, ['ringing_assignee'], 'refused', { error: 'superseded' }, now);
       return { kind: 'refused' as const };
     }
@@ -1629,7 +1701,7 @@ async function connectCustomer(
     return sayThenHangup(settings.voice, REFUSED_LINE);
   }
   const refusedDial = !!customerPhone && !dialAllowed(deps, customerPhone);
-  const superseded = isBen(row) && (await benCallSuperseded(scope, row));
+  const superseded = isBen(row) && (await benCallSuperseded(scope, row, true));
   if (
     !settings.enabled ||
     !line ||

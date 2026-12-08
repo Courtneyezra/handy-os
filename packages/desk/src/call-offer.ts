@@ -633,6 +633,29 @@ export function asksRingElsewhere(text: string): boolean {
   );
 }
 
+/**
+ * Whether a message sent while a call we placed waits for Ready withdraws the call or moves it
+ * (the captain, HAO-717 review): "not now", "don't call", "call me later", "text me instead", another
+ * number. Anything else, an "ok thanks" included, leaves the call to ring.
+ */
+export function withdrawsOrMovesCall(text: string): boolean {
+  if (asksRingElsewhere(text)) return true;
+  return (
+    /\b(?:do\s?n'?o?t|no need to|please (?:do\s?n'?t|no)|never mind|nevermind|cancel|stop)\b[^.!?\n]{0,24}\b(?:call|ring|phone)/i.test(
+      text,
+    ) ||
+    /\b(?:not now|not a good time|bad time|can'?t (?:talk|speak|take a call|answer)|cannot (?:talk|speak)|in a meeting|driving|at work|busy)\b/i.test(
+      text,
+    ) ||
+    /\b(?:call|ring|phone)\s+(?:me\s+)?(?:back\s+)?(?:later|tomorrow|tonight|this (?:afternoon|evening)|after|at \d|in an? (?:hour|while)|on (?:mon|tue|wed|thu|fri|sat|sun))/i.test(
+      text,
+    ) ||
+    /\b(?:text|message|email|whats\s?app)\s+(?:me\s+)?(?:instead|rather)\b|\brather (?:you )?(?:text|message|email)\b|\binstead of (?:a )?(?:call|ringing|phoning)\b|\bno call\b|\bwrong number\b/i.test(
+      text,
+    )
+  );
+}
+
 /** The offer stands again after a call that did not connect, so "ring me now" is still read. */
 function reopen(offer: CallOffer): void {
   offer.state = 'offered';

@@ -42,6 +42,9 @@ export function RingMeNow({ bridgeId }: { bridgeId: string }) {
       </Button>
       {ready.isError && <p role="alert">That did not go through. Try again.</p>}
       {ready.data?.outcome === 'rang' && <p role="status">Ringing you now.</p>}
+      {ready.data?.outcome === 'in_line' && (
+        <p role="status">Another call is on the line. This one rings you once its turn comes.</p>
+      )}
       {ready.data?.outcome === 'not_waiting' && <p role="status">This call is not waiting any more.</p>}
     </div>
   );

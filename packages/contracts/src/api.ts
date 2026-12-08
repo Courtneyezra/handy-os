@@ -3822,8 +3822,8 @@ export const PlaceCallView = z.object({
 });
 export type PlaceCallView = z.infer<typeof PlaceCallView>;
 
-/** Ring me now: `rang` when the office is being rung, `not_waiting` when the call already rang, ended or was claimed. */
-export const ReadyCallView = z.object({ outcome: z.enum(['rang', 'not_waiting']) });
+/** Ring me now: `rang` when the office is being rung, `in_line` when the call waits its turn, `not_waiting` when it already rang, ended or was claimed. */
+export const ReadyCallView = z.object({ outcome: z.enum(['rang', 'in_line', 'not_waiting']) });
 export type ReadyCallView = z.infer<typeof ReadyCallView>;
 
 /** On my way, or arrived. Complete is its own request: it carries the sign-off. */

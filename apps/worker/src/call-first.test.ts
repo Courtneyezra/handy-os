@@ -53,12 +53,13 @@ import {
   resolveException,
   ringUsLineText,
   CALL_IN_CHAT_LINE,
+  CALL_LINE_WAIT_LINE,
   CALL_UNCONNECTED_LINE,
   CUSTOMER_MISSED_LINE,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
-import { benMissed, callFirst, ringCallback } from './call-first';
+import { benMissed, callFirst, lineNotice, ringCallback } from './call-first';
 import { and, eq } from 'drizzle-orm';
 import { handleCallTurn } from './post-call';
 import { workDeskQueue } from './desk-worker';
@@ -94,7 +95,7 @@ beforeAll(async () => {
   });
 });
 afterAll(() => t.close());
-let n = 940;
+let n = 930;
 async function write(phone: string, text: string, business = seeded.first) {
   const result = await receiveMessage(
     t.db,
@@ -486,6 +487,36 @@ describe('production call-first', () => {
     } finally {
       at = previous;
     }
+  });
+
+  it('tells a waiting call-now customer the office is finishing a call once, in free words inside the window and not at all outside it', async () => {
+    const phone = `+447700900${n++}`;
+    const client = models();
+    const arrived = await write(phone, 'My kitchen tap is leaking.');
+    await work(client);
+    await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
+    await work(client);
+    await write(phone, 'Now please');
+    await work(client);
+    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+    const bridgeId = stored!.file.callOffer!.bridgeId!;
+    const told = () =>
+      providers.messaging.sent.filter((m) => m.to === phone && m.body === CALL_LINE_WAIT_LINE);
+    const sentBefore = providers.messaging.sent.length;
+    // Their WhatsApp window is shut a day on, and the missed-you template would say we already rang.
+    await lineNotice(t.db, seeded.first, bridgeId, bridge, () => new Date(at.getTime() + 25 * 3600_000));
+    expect(providers.messaging.sent).toHaveLength(sentBefore);
+    await lineNotice(t.db, seeded.first, bridgeId, bridge, now);
+    await lineNotice(t.db, seeded.first, bridgeId, bridge, now);
+    expect(told().map((m) => [m.channel, m.template])).toEqual([['whatsapp', undefined]]);
+    await tapReady(bridgeId);
+    await onAssigneeStatus(
+      t.db,
+      seeded.first,
+      bridgeId,
+      { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+      bridge,
+    );
   });
 
   it('offers after the job description and rings Ben before connecting the customer; a miss is not retried: the customer is told once, nothing is booked, and a named time is answered in the chat', async () => {
@@ -1012,9 +1043,10 @@ describe('production call-first', () => {
       expect(voice.placed.length).toBe(placed + 1);
     });
 
-    it('superseded by a newer message before the office answered: the customer is not rung, and is still told the chat carries on', async () => {
+    it('withdrawn by a newer message before the office answered: the customer is not rung, and is still told the chat carries on', async () => {
       const call = await callNowRinging();
-      await write(call.phone, 'Oh and it is the hot tap');
+      // An acknowledgement or more detail would keep the call (the captain, HAO-717 review).
+      await write(call.phone, 'Actually not now, I am driving');
       const dial = await onAssigneeAnswered(
         t.db,
         seeded.first,

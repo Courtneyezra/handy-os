@@ -11,10 +11,17 @@
  *
  * Proved by call-ready.test.ts.
  */
-import { withBusiness, type BusinessContext, type Database, enqueueJob, schema } from '@handy-os/db';
+import {
+  withBusiness,
+  type BusinessContext,
+  type Database,
+  enqueueJob,
+  queueSchema,
+  schema,
+} from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { claimRing, latestHeadsUp, READY_POLL_SECONDS, startHeadsUp } from './call-alert';
-import { benBusy, waitingAhead, waitingForReady } from './call-bridge';
+import { benBusy, waitingAhead, waitingForReady, withdrawWaitingCall } from './call-bridge';
 import { LINE_NOTICE_SECONDS, loadCallSettings } from './call-settings';
 import type { PushProvider } from './providers/pushover';
 
@@ -32,6 +39,8 @@ export async function checkReady(
   const now = (deps.now ?? (() => new Date()))();
   const attempt = work.attempt ?? 0;
   const state = await withBusiness(db, context, async (scope) => {
+    // Their "not now" ends the call here, so the heads-up is cancelled below with the rest.
+    await withdrawWaitingCall(scope, work.bridgeId, now);
     const [bridge] = await scope.tx
       .select()
       .from(bridgeCalls)
@@ -105,6 +114,7 @@ export async function lineCheck(
 ): Promise<LineCheckResult> {
   const now = (deps.now ?? (() => new Date()))();
   return withBusiness(db, context, async (scope) => {
+    await withdrawWaitingCall(scope, work.bridgeId, now);
     const [bridge] = await scope.tx
       .select()
       .from(bridgeCalls)
@@ -158,25 +168,44 @@ export async function lineCheck(
 
 /**
  * Ring me now: the desk's button on a waiting call's card. It claims the ring of the heads-up last
- * sent, as Ready does; a call with no heads-up out, one already rung, ended or decided answers
- * `not_waiting` and nothing happens.
+ * sent, as Ready does. A call waiting in line, with no heads-up out or the last one stepped back for
+ * a live call, answers `in_line`: it rings once its turn comes. A call already rung, ended or decided
+ * answers `not_waiting` and nothing happens.
  */
 export async function readyCall(
   db: Database,
   context: BusinessContext,
   bridgeId: string,
   now: Date,
-): Promise<'rang' | 'not_waiting'> {
+): Promise<'rang' | 'in_line' | 'not_waiting'> {
   return withBusiness(db, context, async (scope) => {
     const [bridge] = await scope.tx
       .select()
       .from(bridgeCalls)
       .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, bridgeId)));
     if (!bridge || !waitingForReady(bridge)) return 'not_waiting' as const;
-    const attempt = await latestHeadsUp(scope, bridgeId);
-    if (attempt === null) return 'not_waiting' as const;
-    return (await claimRing(scope, bridgeId, 'button', now, attempt))
-      ? ('rang' as const)
-      : ('not_waiting' as const);
+    let attempt = await latestHeadsUp(scope, bridgeId);
+    if (attempt === null) {
+      // No heads-up yet: at the front of a free line the desk's tap is Ready (the push may not have
+      // arrived); anywhere else the call waits its turn.
+      const front =
+        !(await benBusy(scope, now, { except: bridge.id })) &&
+        !(await waitingAhead(scope, { id: bridge.id, occurredAt: bridge.occurredAt }, now));
+      if (!front) return 'in_line' as const;
+      attempt = 0;
+    }
+    if (await claimRing(scope, bridgeId, 'button', now, attempt)) return 'rang' as const;
+    // A heads-up decided and then stepped back for a live call has the next try of its line queued.
+    const { queueJobs } = queueSchema;
+    const [stepped] = await scope.tx
+      .select({ id: queueJobs.id })
+      .from(queueJobs)
+      .where(
+        and(
+          eq(queueJobs.businessId, scope.businessId),
+          eq(queueJobs.dedupeKey, `call.line_check:${bridgeId}:${attempt + 1}:0`),
+        ),
+      );
+    return stepped ? ('in_line' as const) : ('not_waiting' as const);
   });
 }
