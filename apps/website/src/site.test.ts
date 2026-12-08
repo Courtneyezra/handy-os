@@ -5,6 +5,7 @@
  */
 import { FOUNDING_OFFER, LANDLORD_PLAN, landlordOfferPath } from '@handy-os/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { landlordOffer } from './content/property-managers';
 import { showcasePath } from './pages/showcase';
 
 const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
@@ -51,10 +52,12 @@ it('carries the approved plan’s evidence: both sourced renter facts, the Awaab
   const html = String((await built()).get('landlords/index.html'));
 
   expect(html).toContain(
-    '68% waited more than 24 hours for their letting agent (Citizens Advice, 3 June 2026)',
+    'Of renters in agent-managed homes who reported an emergency repair, 68% waited more than 24 hours for a reply (Citizens Advice, 3 June 2026)',
   );
   expect(html).toContain('46% were unhappy with the answer (English Housing Survey 2024–25)');
-  expect(html).toContain('consultation closes on 18 December 2026');
+  expect(html).toContain(
+    'The government plans to extend Awaab’s Law to private rentals, and names 2027 as the earliest start.',
+  );
   expect(html).toContain('£2M insured');
   // The Google rating and reviews come from the same public read as the city pages, whose team it shows.
   expect(html).toContain(`"showcasePath":${JSON.stringify(showcasePath(BUSINESS))}`);
@@ -62,6 +65,29 @@ it('carries the approved plan’s evidence: both sourced renter facts, the Awaab
   // The approved plan names Ben and the handymen, by name and photo, as the page's proof.
   expect(html).toMatch(/<section id="team"[\s\S]*?alt="Ben"[\s\S]*?Ben, from[\s\S]*?Handy Example/);
   expect(html).toContain('A free home’s first visit is booked once its first month is paid.');
+});
+
+// HAO-760: the problem section sits under the hero and still carries every message and both numbers with no script.
+it('shows the go-between story under the hero with every message and both numbers, with no script', async () => {
+  const html = String((await built()).get('landlords/index.html'));
+  const story = /<section id="story"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+  const text = story
+    .replace(/<script[\s\S]*?<\/script>/g, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ');
+  const { story: words } = landlordOffer.content;
+
+  expect(html.indexOf('<section id="story"')).toBeGreaterThan(html.indexOf('id="hero"'));
+  expect(html.indexOf('<section id="story"')).toBeLessThan(html.indexOf('<section id="demo"'));
+  expect(text).toContain('Every repair makes you the go-between.');
+  for (const message of words.usual.messages) expect(text).toContain(message.text);
+  for (const line of words.handy.captions) expect(text).toContain(line);
+  // The two numbers are the messages that go through the landlord and the one tap.
+  expect(words.tiles.messages.figure).toBe(String(words.usual.messages.length));
+  expect(text).toContain(`${words.tiles.messages.figure} ${words.tiles.messages.label}`);
+  expect(text).toContain(`${words.tiles.tap.figure} ${words.tiles.tap.label}`);
+  expect(text).toContain('An invented example.');
+  expect(html).not.toContain('id="compare"');
 });
 
 // One simple example of a repair, with no price.

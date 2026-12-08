@@ -96,3 +96,1111 @@
 .offer-join .form-note a {
   @apply underline;
 }
+
+/*
+ * The landlord page's lock-screen story (story-player.ts draws the phone into .hstage). The phone uses
+ * the visitor's own system font and no Apple or Google artwork. Class names are the player's.
+ */
+.hstage {
+  --s950: #020617;
+  --s900: #0f172a;
+  --s800: #1e293b;
+  --s700: #334155;
+  --s600: #475569;
+  --s500: #64748b;
+  --s400: #94a3b8;
+  --s300: #cbd5e1;
+  --s200: #e2e8f0;
+  --s100: #f1f5f9;
+  --s50: #f8fafc;
+  --a400: #fbbf24;
+  --rose: #fb7185;
+  --em50: #ecfdf5;
+  --em800: #065f46;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+.hstage * {
+  box-sizing: border-box;
+}
+.hstage {
+  position: relative;
+  max-width: 1000px;
+  margin: 0 auto;
+  --ink: var(--s900);
+  --ink2: var(--s500);
+  --rule: var(--s200);
+}
+.hstage .htop {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 18px;
+}
+.hstage .htop:empty {
+  display: none;
+}
+.hstage .hcount {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--ink);
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+.hstage .hwk .hcount {
+  margin: 0 0 22px;
+}
+.hstage .hcount b {
+  font-size: 76px;
+  line-height: 0.9;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.3s;
+}
+.hstage.is-phone .hcount {
+  font-size: 18px;
+  gap: 10px;
+}
+.hstage.is-phone .hcount b {
+  font-size: 48px;
+}
+.hstage .hcount b.hot {
+  color: #e11d48;
+}
+.hstage .hcount b.cool {
+  color: #d97706;
+}
+.hstage .hcap {
+  min-height: 52px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  padding: 16px 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  transition: opacity 0.3s;
+}
+.hstage.is-phone .hcap {
+  min-height: 56px;
+  font-size: 16px;
+}
+.hstage .hcap.dim {
+  opacity: 0;
+}
+@keyframes hxin {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hstage .hprice {
+  margin: 0 10px 10px;
+  border: 1px solid var(--s200);
+  background: var(--s50);
+  border-radius: 12px;
+  padding: 8px;
+}
+.hstage .hprice .r {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.hstage .hprice .ic {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--a400);
+  color: var(--s900);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.hstage .hprice .ic svg {
+  width: 15px;
+  height: 15px;
+}
+.hstage .hprice .t {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.hstage .hprice .t small {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--s500);
+}
+.hstage .hkept {
+  margin: 0 10px 10px;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  background: var(--em50);
+  color: var(--em800);
+  border-radius: 10px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.hstage .hkept svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-top: 1px;
+}
+.hstage .hplan-pill {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 14px;
+  padding: 4px 14px 4px 4px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font:
+    500 12px/1.2 HxPoppins,
+    Poppins,
+    sans-serif;
+  color: #ffffffb8;
+  white-space: nowrap;
+  background:
+    linear-gradient(180deg, #1e293be6, #020617f0) padding-box,
+    linear-gradient(125deg, #fef3c7, #f59e0b 35%, #78350f 62%, #fde68a) border-box;
+  box-shadow:
+    0 10px 24px -8px #000000a6,
+    inset 0 1px #ffffff24;
+}
+.hstage .hplan-pill img {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+}
+.hstage .hplan-pill b {
+  font-weight: 700;
+  word-spacing: 0.15em;
+  background: linear-gradient(90deg, #fef3c7, #fbbf24 55%, #f59e0b);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.hstage .hplan-pill:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.5) 50%, transparent 65%);
+  transform: translate(-120%);
+  animation: hxshine 1.3s 0.9s ease-in-out forwards;
+}
+@keyframes hxshine {
+  to {
+    transform: translate(120%);
+  }
+}
+.hstage .hplan-pill[hidden] {
+  display: none;
+}
+.hstage .hn .hyes {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--em800);
+  margin-top: 6px;
+}
+.hstage .hmore {
+  flex: none;
+  align-self: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--s300);
+  background: #94a3b82e;
+  padding: 3px 12px;
+  border-radius: 999px;
+}
+.hstage .hwk {
+  color: var(--ink);
+  min-width: 0;
+}
+.hstage .hwk h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink2);
+}
+.hstage .hwk-row {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 10px;
+  align-items: center;
+  min-height: 36px;
+  border-top: 1px solid var(--rule);
+  padding: 6px 0;
+}
+.hstage .hwk-row > span {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink2);
+  transition: color 0.3s;
+}
+.hstage .hwk-row.on > span {
+  color: var(--ink);
+}
+.hstage .hwk-pips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hstage .hwk-pips i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--rose);
+  animation: hxpop 0.3s ease-out both;
+}
+.hstage .hwk-pips i.night {
+  background: transparent;
+  border: 2.5px solid var(--rose);
+}
+.hstage .hwk-key {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--ink2);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hstage .hwk-key i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2.5px solid var(--rose);
+  display: inline-block;
+}
+.hstage .hpart {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.hstage .hpart li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink2);
+  transition: color 0.4s;
+}
+.hstage .hpart li:before {
+  content: '';
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--ink2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--s900);
+  transition:
+    background 0.4s,
+    border-color 0.4s;
+}
+.hstage .hpart li.on {
+  color: var(--ink);
+}
+.hstage .hpart li.on:before {
+  content: '✓';
+  background: var(--a400);
+  border-color: var(--a400);
+}
+@keyframes hxpop {
+  0% {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+.hstage .hfoot {
+  display: flex;
+  justify-content: flex-end;
+  margin: 4px 0 0;
+}
+.hstage .hreplay {
+  all: unset;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  border: 1.5px solid var(--a400);
+  padding: 6px 14px;
+  border-radius: 999px;
+}
+.hstage .hreplay[hidden] {
+  display: none;
+}
+.hstage.hinstant *,
+.hstage.hinstant {
+  transition: none !important;
+  animation: none !important;
+}
+.hstage .hfoot {
+  justify-content: space-between;
+  align-items: center;
+}
+.hstage .hsnd {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent);
+  padding: 6px 13px;
+  border-radius: 999px;
+}
+.hstage .hsnd svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.hstage .hsnd[aria-pressed='true'] {
+  color: var(--s900);
+  background: var(--a400);
+  border-color: var(--a400);
+}
+.hstage .hsnd[aria-pressed='true'] .x,
+.hstage .hsnd[aria-pressed='false'] .w {
+  display: none;
+}
+.hstage .hv-lock {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 440px);
+  justify-content: center;
+  gap: 56px;
+  align-items: center;
+}
+.hstage.is-phone .hv-lock {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+.hstage .hdev {
+  position: relative;
+  width: min(calc(100% - 14px), 290px);
+  height: 600px;
+  margin: 0 7px;
+  padding: 10px;
+  border-radius: 50px;
+  background: #0c0c0e;
+  box-shadow:
+    0 0 0 1.5px #55555c,
+    0 0 0 3px #222226,
+    0 30px 60px -24px #000000b3;
+}
+.hstage.is-phone .hdev {
+  height: 566px;
+}
+.hstage .hdev.android {
+  padding: 7px;
+  border-radius: 38px;
+  background: #101216;
+  box-shadow:
+    0 0 0 2px #2c3038,
+    0 30px 60px -24px #000000b3;
+}
+.hstage .hdev.buzz {
+  animation: hxbuzz 0.16s linear 3;
+}
+@keyframes hxbuzz {
+  25% {
+    transform: translate(-1.5px);
+  }
+  75% {
+    transform: translate(1.5px);
+  }
+}
+.hstage .hbtn {
+  position: absolute;
+  width: 3px;
+  border-radius: 2px;
+  background: #3d3d43;
+}
+.hstage .ios .b1 {
+  left: -4.5px;
+  top: 110px;
+  height: 28px;
+}
+.hstage .ios .b2 {
+  left: -4.5px;
+  top: 158px;
+  height: 50px;
+}
+.hstage .ios .b3 {
+  left: -4.5px;
+  top: 218px;
+  height: 50px;
+}
+.hstage .ios .b4 {
+  right: -4.5px;
+  top: 170px;
+  height: 80px;
+}
+.hstage .android .b1 {
+  right: -4.5px;
+  top: 124px;
+  height: 76px;
+}
+.hstage .android .b2 {
+  right: -4.5px;
+  top: 220px;
+  height: 42px;
+}
+.hstage .android .b3,
+.hstage .android .b4 {
+  display: none;
+}
+.hstage .hscr {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 40px;
+  color: #fff;
+  background:
+    radial-gradient(90% 50% at 10% 4%, rgba(251, 191, 36, 0.5), transparent 62%),
+    radial-gradient(80% 55% at 100% 92%, rgba(99, 102, 241, 0.55), transparent 66%),
+    linear-gradient(170deg, #334155, #0f172a 58%, #020617);
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+.hstage .android .hscr {
+  border-radius: 31px;
+  background:
+    radial-gradient(90% 55% at 90% 6%, rgba(45, 212, 191, 0.45), transparent 62%),
+    radial-gradient(90% 55% at 0 96%, rgba(251, 191, 36, 0.38), transparent 66%),
+    linear-gradient(200deg, #1e3a4a, #0f172a 58%, #030712);
+  font-family: Roboto, system-ui, sans-serif;
+}
+.hstage .hstat {
+  position: relative;
+  flex: none;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 4px 18px 0;
+}
+.hstage .android .hstat {
+  height: 34px;
+  padding: 2px 18px 0;
+  font-size: 12.5px;
+}
+.hstage .hstat .r {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.hstage .hstat svg {
+  height: 11px;
+  width: auto;
+  fill: #fff;
+}
+.hstage .hisland {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  width: 76px;
+  height: 25px;
+  margin-left: -38px;
+  border-radius: 20px;
+  background: #000;
+}
+.hstage .android .hisland {
+  top: 11px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+}
+.hstage .hlock-top {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0 0 12px;
+}
+.hstage .hlock-top.gone {
+  display: none;
+}
+.hstage .hlock-day {
+  font-size: 16px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+.hstage .hlock-time {
+  font-size: 76px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.hstage .android .hlock-top {
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  padding: 2px 22px 0;
+}
+.hstage .android .hlock-time {
+  font-size: 56px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.hstage .android .hlock-day {
+  font-size: 14px;
+  font-weight: 500;
+  margin: 4px 0 0;
+}
+.hstage .hstack {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 2px 9px 0;
+  overflow: hidden;
+}
+.hstage .hrip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  border-radius: 50%;
+  background: #fff9;
+  animation: hxrip 0.7s ease-out forwards;
+}
+@keyframes hxrip {
+  to {
+    transform: scale(16);
+    opacity: 0;
+  }
+}
+.hstage .hstack .away {
+  opacity: 0;
+  transform: translateY(70px) scale(0.9);
+  filter: blur(5px);
+  transition:
+    opacity 0.5s,
+    transform 0.6s cubic-bezier(0.55, 0, 0.85, 0.35),
+    filter 0.5s;
+}
+.hstage .hturn {
+  margin: auto;
+  padding: 0 0 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+.hstage .hlogo {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  border-radius: 24px;
+  box-shadow:
+    0 18px 40px -10px #78350fb3,
+    0 0 0 1px #fef3c799;
+  animation: hxlogo 0.9s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+.hstage .hlogo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.hstage .hlogo:after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 27px;
+  border: 2px solid #fef3c7;
+  animation: hxring 1.4s 0.25s ease-out both;
+}
+@keyframes hxlogo {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+@keyframes hxring {
+  0% {
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+.hstage .hturn p {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 2px 18px rgba(0, 0, 0, 0.35);
+  animation: hxin 0.7s 0.8s ease-out both;
+}
+.hstage .hscr {
+  isolation: isolate;
+}
+.hstage .hcalm {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(58% 32% at 50% 40%, rgba(251, 191, 36, 0.75), transparent 78%),
+    linear-gradient(180deg, #1b3358, #3e5f8f 34%, #d9843a 76%, #a8400f);
+  clip-path: circle(0 at 50% 44%);
+  transition: clip-path 1.2s cubic-bezier(0.55, 0, 0.25, 1);
+}
+.hstage .calm .hcalm {
+  clip-path: circle(140% at 50% 44%);
+}
+.hstage .hscr:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 0 transparent;
+  transition: box-shadow 0.5s;
+}
+.hstage .hscr.over:before {
+  box-shadow: inset 0 0 70px 14px #ef444499;
+}
+.hstage .hdev.shake {
+  animation: hxbuzz 0.1s linear 7;
+}
+.hstage .hph {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+.hstage .hglow {
+  position: absolute;
+  inset: -30px -12px;
+  border-radius: 50%;
+  filter: blur(36px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.9s;
+}
+.hstage:not(.is-phone) .hglow {
+  inset: -70px -110px;
+}
+.hstage .hglow.r {
+  background: radial-gradient(closest-side, rgba(244, 63, 94, 0.7), transparent 82%);
+}
+.hstage .hglow.a {
+  background: radial-gradient(
+    closest-side,
+    rgba(251, 191, 36, 0.8),
+    rgba(251, 191, 36, 0.25) 55%,
+    transparent 82%
+  );
+}
+.hstage .calm .hglow.a {
+  opacity: 1;
+  transition-duration: 1.6s;
+}
+.hstage .hdock {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 30px 4px;
+}
+.hstage .hdk {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0f172a73;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.hstage .android .hdk {
+  width: 44px;
+  height: 44px;
+  background: #ffffff24;
+}
+.hstage .hdk svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.8;
+}
+.hstage .hhome {
+  flex: none;
+  width: 118px;
+  height: 5px;
+  margin: 6px auto 8px;
+  border-radius: 3px;
+  background: #fff;
+}
+.hstage .android .hhome {
+  width: 88px;
+  height: 4px;
+  opacity: 0.75;
+}
+.hstage .hdim {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s;
+}
+.hstage .hscr.sleep .hdim {
+  opacity: 0.84;
+}
+.hstage .hscr.rest .hdim {
+  opacity: 0.45;
+}
+.hstage.is-phone .hstat {
+  padding: 4px 14px 0;
+}
+.hstage.is-phone .hstat svg {
+  height: 10px;
+}
+.hstage.is-phone .ios .hisland {
+  width: 66px;
+  margin-left: -33px;
+}
+.hstage .hmore {
+  margin-top: 14px;
+}
+.hstage .hn {
+  flex: none;
+  padding: 10px 12px 11px;
+  border-radius: 22px;
+  background: #f5f5f7d6;
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+  color: #111;
+  transition:
+    transform 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.12),
+    opacity 0.4s;
+  animation: hxdrop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.12) backwards;
+}
+@keyframes hxdrop {
+  0% {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.9);
+  }
+}
+.hstage .hn.out {
+  background: #d9fdd3f2;
+}
+.hstage .hn .row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.hstage .hn .av {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--s300);
+}
+.hstage .hn .av img,
+.hstage .hn .av svg {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  display: block;
+}
+.hstage .hn .av i {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #25d366;
+  color: #fff;
+  border: 1.5px solid #f2f2f4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hstage .hn .av i svg {
+  width: 9px;
+  height: 9px;
+  fill: currentColor;
+  border-radius: 0;
+}
+.hstage .hn.handy .av {
+  border-radius: 10px;
+  background: var(--s900);
+}
+.hstage .hn .tx {
+  flex: 1;
+  min-width: 0;
+}
+.hstage .hn .hd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.hstage .hn .hd small {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: #3c3c439e;
+  white-space: nowrap;
+}
+.hstage .hn .tick {
+  color: #34b7f1;
+  font-weight: 700;
+  letter-spacing: -0.25em;
+  margin-right: 5px;
+}
+.hstage .hn p {
+  margin: 1px 0 0;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.hstage .hn .th {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  align-self: center;
+}
+.hstage .hn .full {
+  margin: 10px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hstage .hn .full .hprice,
+.hstage .hn .full .hkept {
+  margin: 0;
+}
+.hstage .hn .hyes {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--em800);
+}
+.hstage .hn .tx .hyes {
+  margin-top: 2px;
+}
+.hstage .hn .pic {
+  display: block;
+  width: 100%;
+  height: 92px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.hstage .hn .act {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 8px;
+}
+.hstage .hn .act span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    background 0.3s,
+    color 0.3s;
+}
+.hstage .hn .act .y {
+  position: relative;
+  overflow: hidden;
+  background: var(--s900);
+  color: #fff;
+}
+.hstage .hn .act .y.pressed {
+  background: var(--a400);
+  color: var(--s900);
+}
+.hstage .hn .act .n {
+  background: #ffffffb3;
+  color: var(--s600);
+  border: 1px solid var(--s300);
+}
+.hstage .hn .hprice {
+  border-radius: 14px;
+  padding: 9px 10px;
+  background: #fff;
+  border: 1px solid var(--s200);
+}
+.hstage .hn .hprice .r {
+  margin: 0;
+}
+.hstage .android .hn {
+  border-radius: 26px;
+  padding: 12px 14px 13px;
+  background: #eceef4f5;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.hstage .android .hn.out {
+  background: #d9fdd3f7;
+}
+.hstage .android .hn .av {
+  width: 36px;
+  height: 36px;
+}
+.hstage .android .hn .hd {
+  display: block;
+  position: relative;
+  padding-right: 16px;
+  font-weight: 500;
+}
+.hstage .android .hn .hd small:not(:empty):before {
+  content: '· ';
+}
+.hstage .android .hn .hd:after {
+  content: '';
+  position: absolute;
+  right: 2px;
+  top: 3px;
+  width: 6px;
+  height: 6px;
+  border: solid #44474f;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+}
+.hstage .android .hn .hd small {
+  margin-left: 4px;
+}
+.hstage .android .hn p {
+  color: #303339;
+}
+.hstage .android .hn .act span {
+  border-radius: 18px;
+}
+.hstage .hn p.hyes {
+  color: var(--em800);
+}
+.hstage .hn .full .hyes {
+  margin: 0;
+}
+.hstage .hn .ci {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+.hstage .hn.last {
+  box-shadow:
+    0 7px 0 -3px #f5f5f76b,
+    0 13px 0 -6px #f5f5f738;
+}
+.hstage .hn.out.last {
+  box-shadow:
+    0 7px 0 -3px #d9fdd380,
+    0 13px 0 -6px #d9fdd342;
+}
+.hstage .hn .av > svg {
+  clip-path: circle(50%);
+}
+.hstage.is-phone .hlock-time {
+  font-size: 62px;
+}
+.hstage.is-phone .android .hlock-time {
+  font-size: 50px;
+}
+.hstage.is-phone .hn {
+  padding: 10px 11px;
+}
+.hstage.is-phone .hn .row {
+  gap: 9px;
+}
+.hstage.is-phone .hn .av {
+  width: 34px;
+  height: 34px;
+}
+.hstage.is-phone .hn .hd,
+.hstage.is-phone .hn p {
+  font-size: 13.5px;
+}
+.hstage.is-phone .android .hstat {
+  padding: 2px 12px 0;
+  font-size: 11px;
+}
+.hstage.is-phone .android .hstat .r {
+  gap: 4px;
+}
+.hstage.is-phone .hplan-pill {
+  font-size: 11px;
+  gap: 6px;
+  padding: 3px 11px 3px 3px;
+}
+.hstage.is-phone .hplan-pill img {
+  width: 20px;
+  height: 20px;
+}
+.hstage.is-phone .hn .act span {
+  font-size: 12.5px;
+}
+.hstage .hwk-b {
+  transition: opacity 0.4s;
+}
+.hstage svg {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hstage .ci {
+  display: inline-block;
+}
