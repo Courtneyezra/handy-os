@@ -2508,8 +2508,9 @@ const stageReply: (
             ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
           ]);
     // The price-on-its-way reply of an unnamed customer asks the name (the captain's answer on HAO-656's
-    // review, F9). A live model sent the quote without asking, so it is nudged once like phrasing: the
-    // reply is staged and goes as it is unless replaced, so the quote never waits for the name.
+    // review, F9). The step line asks for it, but a model can still send the reply without it, so that
+    // is nudged once like phrasing: the reply is staged and goes as it is unless replaced, so the
+    // quote never waits for the name.
     const nameMissing =
       safety || ctx.state.rephrase || phrasing
         ? null

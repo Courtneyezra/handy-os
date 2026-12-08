@@ -254,7 +254,8 @@ describe("the name question the desk asked on the turn (HAO-656, the captain's a
     expect(quoteMessageProblems(greeted, { ...unnamed, answer: null })).toEqual([]);
   });
 
-  it('hands the model the question, and sends it in the fixed message when the words are refused', async () => {
+  it('hands the model the question, and sends the plain fixed words when its words are refused', async () => {
+    // The delivery sends the lead's answer after the fixed words, so the question still reaches them.
     const users: string[] = [];
     const client = new FakeModelClient({
       composer: (call) => {
@@ -265,7 +266,8 @@ describe("the name question the desk asked on the turn (HAO-656, the captain's a
     const out = await composeQuoteMessage(client, unnamed);
     expect(JSON.parse(users[0]!).nameQuestion).toBe(ASK);
     expect(out.composed).toBe(false);
-    expect(out.text).toBe(['Hi there 👋', `👉 See your quote: ${link}`, ASK, 'Handy Services'].join('\n\n'));
+    expect(out.text).toBe(quoteFallbackWords(unnamed));
+    expect(out.text).toBe(['Hi there 👋', `👉 See your quote: ${link}`, 'Handy Services'].join('\n\n'));
   });
 });
 

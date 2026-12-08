@@ -69,8 +69,7 @@ const RE_BOOK_NOW = /\bbook(?:ed)?(?: it)? (?:now|online|today)\b/i;
  * The question for their first name that the desk's answer asked, as the answer wrote it: the quote
  * message replaces that answer and keeps this question, so asking the name does not wait on the quote.
  */
-export function nameAskIn(facts: Pick<QuoteMessageFacts, 'answer' | 'nameAsk'>): string | null {
-  if (facts.nameAsk !== undefined) return facts.nameAsk;
+export function nameAskIn(facts: Pick<QuoteMessageFacts, 'answer'>): string | null {
   const asked = sentencesOf(facts.answer ?? '').find(
     (sentence) => sentence.trim().endsWith('?') && asksForName(sentence),
   );
@@ -304,7 +303,7 @@ export async function composeQuoteMessage(
     why = problems.join('; ');
   }
   return {
-    text: quoteFallbackWords({ ...facts, nameAsk: nameAskIn(facts) }),
+    text: quoteFallbackWords(facts),
     composed: false,
     attempts,
     why,

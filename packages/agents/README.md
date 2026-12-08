@@ -970,7 +970,8 @@ back to the frozen link.
   case moves to ready and Handy's price is approved, or her yes re-prices it, the turn sends the
   quote through the one delivery path (`LeadPorts.deliverQuote`, `deliverQuoteNow` in
   @handy-os/quoting) instead of its own words; what the lead wrote goes only as an answer to her
-  question. Where the quote goes by text or email, which carry fixed words, that answer follows as
+  question, and the one question it asked for her first name, which the message keeps as a line of
+  its own (`nameAskIn`). Where the quote goes by text or email, which carry fixed words, that answer follows as
   the desk's own reply through the gate, and one that cannot go is held for Ben. When nothing of the
   lead's rides in it (a new web form's first turn, where the shut WhatsApp window lets the lead stage
   only the approved acknowledgement), each question the case router read in her message, other than
@@ -985,7 +986,7 @@ back to the frozen link.
   its quote page says it (the page's earliest start, or no dates online yet, and never done within a
   span of days; read through `instantPageStart` in
   @handy-os/orchestration), the link exactly as given on its own line, the call line only where the
-  house rule says so, 👋 👉 ⭐ only, never a figure, a timing or that the quote
+  house rule says so, 👋 👉 ⭐ only, the name question the lead asked kept as its own question, never a figure, a timing or that the quote
   is coming), written again up to three times with the reasons, then the short fixed message. A
   sentence of the business's approved words that the lead's answer says (its knowledge base, read at
   delivery as `QuoteMessageFacts.approvedWords`) goes in the message as written, figures and all,

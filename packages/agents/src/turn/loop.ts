@@ -440,7 +440,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     const effects = exit === 'error' ? [] : ctx.effects;
     const reply = exit === 'error' ? null : ctx.state.reply;
     const said = oneLine(rationale, `the turn ended: ${exit}`);
-    // A send refused only for its phrasing, whose words go all the same, is logged and read as sent.
+    // A send refused only for its phrasing or a missing name question, whose words go all the same, is
+    // logged and read as sent.
     if (reply && ctx.state.refusedWordsStaged)
       for (const call of toolCalls)
         if (call.preconditions.includes(REPHRASE)) {
