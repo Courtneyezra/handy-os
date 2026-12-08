@@ -1,7 +1,7 @@
 # 274-nameless-quote-names-them: HAO-651 piece 2. No WhatsApp name: the postcode ask carries the name, the customer gives
-# both, and the quote greets them by first name only.
+# both, and the quote, in a chat already going, names them once by first name only.
 id: 274-nameless-quote-names-them
-title: No name known, the postcode ask carries it, the quote greets them by first name
+title: No name known, the postcode ask carries it, the quote names them by first name
 rulings: [268, 289, 269, 3]
 depends_on_settings: [calls.offer_policy]
 sources: ['data:HAO-651', 'data:HAO-656']
@@ -32,7 +32,7 @@ turns:
   media: []
   expect:
     sample: ['Thanks Karen, that is everything we need.']
-    checks: [quote_message_only, quote_drafted, has_quote_link, no_call_offer, 'no_phrase:"Doyle"']
+    checks: [quote_message_only, quote_drafted, has_quote_link, no_call_offer, 'says_any:"Karen"', 'no_phrase:"Doyle"', 'no_phrase:"Hi Karen"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. The name is asked once, beside the postcode; once given it is used by first name only.

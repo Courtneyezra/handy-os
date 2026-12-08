@@ -488,10 +488,13 @@ export interface IdealQuoteFacts {
   updated: boolean;
   link: string;
   callLine: string | null;
-  /** She has spoken to us on the phone: the message picks up from the call (`QUOTE_SPOKE_LINE`). */
+  /**
+   * She has spoken to us on the phone: the message picks up from the call (`QUOTE_SPOKE_LINE`). Handed
+   * only to a first message of ours; a chat already going has carried on from the call.
+   */
   spoke?: boolean;
   answer: string | null;
-  /** We have already written in the chat: no greeting and no sign-off. */
+  /** We have already written in the chat: no greeting and no sign-off, and her first name said once. */
   greeted?: boolean;
 }
 
@@ -513,13 +516,14 @@ const keptAnswer = (answer: string | null): string | null =>
 export function idealQuoteMessage(f: IdealQuoteFacts): string {
   const state = f.updated ? 'has been updated, on the same link' : 'is ready';
   const answer = keptAnswer(f.answer);
+  const yourQuote = f.greeted && f.firstName ? `${f.firstName}, your quote` : 'Your quote';
   return [
     ...(f.greeted ? [] : [`Hi ${f.firstName ?? 'there'} 👋`]),
     // What the desk had answered on the turn rides in, as the framework keeps an answer to her
     // question; a thanks or "that's everything we need" is dropped.
     ...(answer ? [answer] : []),
     ...(f.spoke ? [QUOTE_SPOKE_LINE] : []),
-    f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
+    f.job ? `${yourQuote} for the *${f.job}* ${state}.` : `${yourQuote} ${state}.`,
     ...(f.instant ? [instantPriceLine(f.when)] : []),
     `👉 See your quote: ${f.link}`,
     ...(f.callLine ? [f.callLine] : []),

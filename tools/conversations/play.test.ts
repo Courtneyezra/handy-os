@@ -39,9 +39,12 @@ const base = join(process.cwd(), 'eval-results', 'conversations-tests');
  */
 const QUOTE_READY =
   /^Hi Test 👋\n\n(?:Your quote for the \*[^*\n]+\* is ready\.\n\n(?:It's a \*fixed price\* you can book now, earliest start [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\. No visit needed\.\n\n)?)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
-/** The same in a chat already going (the captain, 4 Dec 2026): no fresh greeting and no sign-off. */
+/**
+ * The same in a chat already going (the captain, 4 Dec 2026): no fresh greeting and no sign-off, and her
+ * first name said once inside a line instead.
+ */
 const QUOTE_READY_IN_CHAT =
-  /^(?:Your quote for the \*[^*\n]+\* is ready\.\n\n(?:It's a \*fixed price\* you can book now, earliest start [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\. No visit needed\.\n\n)?)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+$/;
+  /^(?:Test, your quote for the \*[^*\n]+\* is ready\.\n\n(?:It's a \*fixed price\* you can book now, earliest start [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\. No visit needed\.\n\n)?)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+$/;
 mkdirSync(base, { recursive: true });
 const dirs: string[] = [];
 afterEach(() => {
@@ -680,7 +683,7 @@ it('re-prices a change to quoted work on the turn: the same charge keeps the quo
   // The work changed: confirmed first, then the updated quote is the one message on her yes.
   expect(updated!.at(-1)!.heldDetail).toEqual([]);
   expect(updated!.at(-2)!.replies.join('\n')).toMatch(/shall we update your quote\?/);
-  expect(updated!.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated/);
+  expect(updated!.at(-1)!.replies.join('\n')).toMatch(/your quote for the \*[^*\n]+\* has been updated/i);
 }, 600_000);
 
 // Intent (4 Dec 2026): extra work asked for on a call was left out of a quote the customer could still
@@ -699,7 +702,7 @@ it('asks about a change made on a call, and re-prices the quote from the call on
   expect(turns.at(-2)!.replies).toEqual([
     "Hi Owen, thanks for calling. The change you asked about isn't in your quote yet. Shall we update your quote?",
   ]);
-  expect(turns.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated/);
+  expect(turns.at(-1)!.replies.join('\n')).toMatch(/your quote for the \*[^*\n]+\* has been updated/i);
 }, 300_000);
 
 it('holds the change and tells Ben the quote is frozen when the re-price cannot be done', async () => {
