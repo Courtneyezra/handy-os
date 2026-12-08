@@ -248,6 +248,13 @@ export {
 } from './handyman-invitation';
 export { sendLandlordInvitation } from './landlord-invitation';
 export { alarmLowCredit } from './credit-alarm';
+export { alarmServiceBalances, type ServiceBalanceDeps } from './service-balance';
+export {
+  BalanceReadError,
+  readDeepgramBalance,
+  readTwilioBalance,
+  type ServiceBalance,
+} from './providers/balances';
 export {
   landlordFormUrl,
   sendLandlordLink,

@@ -21,6 +21,9 @@ import {
 } from '@handy-os/agents';
 import {
   alarmLowCredit,
+  alarmServiceBalances,
+  readDeepgramBalance,
+  readTwilioBalance,
   createResendProvider,
   createTwilioProvider,
   createTwilioRecordingProvider,
@@ -461,11 +464,29 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     LOST_RETRY_SWEEP_INTERVAL_MS,
   );
   // Ruling 198's credit alarm. This covers the API's model calls too: it spends from the same key.
+  // The Twilio and Deepgram balances are read on the same clock; each is independent of the others.
+  const balancePush = config.pushoverAppToken
+    ? createPushoverProvider({ appToken: config.pushoverAppToken })
+    : null;
+  const balanceBackupsSent = new Set<string>();
   const creditWatch = startDeskLoop(
     () =>
-      gatewayCredits({ apiKey: config.openRouterApiKey })
-        .then(({ remaining }) => alarmLowCredit(handle.db, context, remaining, { providers }))
-        .catch((error: unknown) => reportFailure({ about: 'credit alarm' }, error)),
+      Promise.all([
+        gatewayCredits({ apiKey: config.openRouterApiKey })
+          .then(({ remaining }) => alarmLowCredit(handle.db, context, remaining, { providers }))
+          .catch((error: unknown) => reportFailure({ about: 'credit alarm' }, error)),
+        alarmServiceBalances(handle.db, context, {
+          providers,
+          readers: {
+            Twilio: () =>
+              readTwilioBalance({ accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken }),
+            Deepgram: () => readDeepgramBalance({ apiKey: config.deepgramApiKey }),
+          },
+          push: balancePush,
+          pushed: balanceBackupsSent,
+          onError: (service, error) => reportFailure({ about: 'credit alarm', service }, error),
+        }),
+      ]).then(() => undefined),
     CREDIT_WATCH_INTERVAL_MS,
   );
   const stop = () => {

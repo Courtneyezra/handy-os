@@ -379,7 +379,8 @@ and retry receipts for WhatsApp rejection 63024 followed by newer input during S
 
 Human replies, contractor messages, `system.handyman_notice`, `system.handyman_invitation`,
 `system.staff_notice` (Ben's and the owner's [waiting notice](src/waiting-notice.ts)) and
-`system.credit_alarm` (the WhatsApp to both that [OpenRouter credit is low](src/credit-alarm.ts)) are
+`system.credit_alarm` (the WhatsApp to both that [OpenRouter credit is low](src/credit-alarm.ts)),
+`system.service_balance_alarm` (the same for [Twilio and Deepgram](src/service-balance.ts)) are
 exempt from this customer-input sequence policy. Fixed gas and asbestos safety lines bypass the newer-input comparison but still
 require a preparation field. Ownership, consent and channel rules continue to apply.
 The [operational currentness tests](src/operational-currentness.test.ts),

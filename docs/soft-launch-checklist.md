@@ -141,6 +141,10 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   setter still accepts its entry. Production's `comms.approved_templates` has held `credit_alarm_v2`
   since 7 Dec 2026 (the setting's version 14), and its first alarm was delivered to the owner on
   8 Dec 2026. A map without it tells nobody whose 24-hour window has shut.
+- `service_balance_alarm_v1` (the Twilio or Deepgram balance is low, to the owner and Ben) is a utility
+  account alert worded like `credit_alarm_v2`, submitted to Meta through Twilio's content API. Until
+  its entry is in the map above, the alarm reaches only someone whose 24-hour window is open, and the
+  push backup still goes.
 - `video_request_call_v1` (the call-aware video ask after a call that named the job: "thanks for the
   call just now about {{1}}...") was **submitted to Meta as utility on 7 Dec 2026** (Twilio content
   `HXbb547b4900e723f7e8c1a63fd2c5d78f`). Until it is approved and written to

@@ -284,6 +284,7 @@ export type OutboundMessage = MessageContent &
           | 'system.handyman_invitation'
           | 'system.staff_notice'
           | 'system.credit_alarm'
+          | 'system.service_balance_alarm'
           | 'system.masked_relay';
         preparedThrough?: PreparedThrough;
       }
@@ -638,6 +639,7 @@ async function decide(
     message.sender !== 'system.handyman_invitation' &&
     message.sender !== 'system.staff_notice' &&
     message.sender !== 'system.credit_alarm' &&
+    message.sender !== 'system.service_balance_alarm' &&
     message.sender !== 'system.masked_relay';
   if (customerAutomated && message.preparedThrough === undefined)
     return refuse('superseded', 'the preparation boundary is missing');

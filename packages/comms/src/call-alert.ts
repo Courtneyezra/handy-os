@@ -532,3 +532,25 @@ export async function sendCallAlert(
   });
   return { outcome: 'sent', recipients: prepared.recipients.length, delivered };
 }
+
+/**
+ * A push to every key of `call.alert_pushover_keys`, for an alert that belongs to no call: the
+ * balance watch's backup when WhatsApp cannot carry its warning (./service-balance.ts). The same
+ * door as the call alerts, so the lint's one-door rule holds. Returns how many keys it reached;
+ * with no provider or no keys that is 0 and it throws nothing. The caller decides what 0 means.
+ */
+export async function pushToOffice(
+  db: Database,
+  context: BusinessContext,
+  words: Omit<PushMessage, 'userKey'>,
+  push: PushProvider | null | undefined,
+): Promise<number> {
+  if (!push) return 0;
+  const recipients = await withBusiness(
+    db,
+    context,
+    async (scope) => (await loadCallSettings(scope)).alertPushoverKeys,
+  );
+  const results = await Promise.allSettled(recipients.map((userKey) => push.sendPush({ ...words, userKey })));
+  return results.filter((result) => result.status === 'fulfilled').length;
+}

@@ -146,6 +146,16 @@ export const SENDER_REGISTRY = {
     kind: 'transactional',
   },
   /**
+   * A WhatsApp to the owner and Ben that the Twilio or Deepgram balance is low
+   * (./service-balance.ts), never a text message. Unconditional, like the credit alarm.
+   */
+  'system.service_balance_alarm': {
+    what: 'a WhatsApp to the owner and Ben that the Twilio or Deepgram balance is low',
+    actor: { is: 'system', name: 'service_balance_alarm' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  /**
    * A new handyman's sign-in invitation, sent when Ben adds him or sends it again: a fixed line and
    * the link (`HANDYMAN_INVITATION_TEMPLATE`).
    */
