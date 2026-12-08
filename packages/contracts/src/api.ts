@@ -1510,6 +1510,8 @@ export const HandymanAvailabilityView = z.object({
       setAt: at,
     }),
   ),
+  /** The nights from today he is on call for out-of-hours emergencies, soonest first (call-out pay only). */
+  onCallNights: z.array(z.iso.date()),
   /**
    * From today, the days as the resolver reads them: the minutes still free in each half and in the
    * evening. `offered`, `basis` and the hours are the daytime's, which is what customers are offered.
@@ -1601,6 +1603,14 @@ export const AvailabilityChangeRequest = z
       .optional(),
     clearDays: z.array(z.iso.date()).max(92).optional(),
     /**
+     * Nights to mark on call or take back, by the day each begins on, from today on. A night is
+     * named once. It shuts nothing in the diary, so it never clashes with work.
+     */
+    onCall: z
+      .array(z.strictObject({ night: z.iso.date(), onCall: z.boolean() }))
+      .max(92)
+      .optional(),
+    /**
      * What to do with Handy work on a day the change shuts (captain, 25 Oct 2026: never silent).
      * `keep`: he still does it, and the day is shut to anything new. `move`: its customer is sent the
      * date picker to choose another day (ruling 252). Absent, a change that shuts a day with work on
@@ -1612,9 +1622,15 @@ export const AvailabilityChangeRequest = z
      */
     clashes: z.enum(['keep', 'move']).optional(),
   })
-  .refine((change) => Boolean(change.week?.length || change.days?.length || change.clearDays?.length), {
-    message: 'a change names at least one weekday or day',
-  });
+  .refine(
+    (change) =>
+      Boolean(
+        change.week?.length || change.days?.length || change.clearDays?.length || change.onCall?.length,
+      ),
+    {
+      message: 'a change names at least one weekday, day or night',
+    },
+  );
 export type AvailabilityChangeRequest = z.infer<typeof AvailabilityChangeRequest>;
 
 /** Handy work on a day a diary change would shut: the job, its first such day and its place. */

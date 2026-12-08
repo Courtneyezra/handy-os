@@ -56,6 +56,7 @@ const imported: HandymanAvailabilityView = {
       eveningMinutes: 0,
     },
   ],
+  onCallNights: [],
   bookings: [],
 };
 
@@ -668,5 +669,32 @@ describe('the usual evenings on the working-days panel', () => {
     expect(day).toHaveTextContent('126–9pm');
     for (let taps = 0; taps < 3; taps++) await userEvent.click(day);
     expect(day).toHaveAccessibleName('Mon 12 Oct, off');
+  });
+});
+
+// Intent (HAO-765, piece 2): handymen mark on-call nights on the working-days panel; a night is paid by
+// call-out only, so a press saves at once and takes nothing else with it.
+describe('the on-call nights on the working-days panel', () => {
+  const panel = () => screen.findByRole('group', { name: 'Nights on call, 6pm to 8am' });
+  const showing = (view: HandymanAvailabilityView) =>
+    renderApp({
+      answers: { ...answers(), ...answer('handymanAvailability', view, { partyId: CRAIG }) },
+      at: AT,
+    });
+
+  it('shows no night on call until one is marked, and a press marks that night alone', async () => {
+    const { calls } = showing(imported);
+    const night = within(await panel()).getByRole('button', { name: /^Tue,? 6 Oct on call$/ });
+    expect(night).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(night);
+    expect(posts(calls)).toEqual([{ onCall: [{ night: '2026-10-06', onCall: true }] }]);
+  });
+
+  it('shows a marked night pressed, and a press takes it back', async () => {
+    const { calls } = showing({ ...imported, onCallNights: ['2026-10-06'] });
+    const night = within(await panel()).getByRole('button', { name: /^Tue,? 6 Oct on call$/ });
+    expect(night).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(night);
+    expect(posts(calls)).toEqual([{ onCall: [{ night: '2026-10-06', onCall: false }] }]);
   });
 });

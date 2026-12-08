@@ -520,6 +520,21 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { partyId: parties.contractor },
     );
 
+    const onCallNightId = randomUUID();
+    await tx.insert(s.onCallNights).values({
+      id: onCallNightId,
+      businessId,
+      partyId: parties.contractor,
+      night: '2026-09-01',
+      setBy: SEED,
+    });
+    await record(
+      'availability.on_call_set',
+      onCallNightId,
+      { partyId: parties.contractor, night: '2026-09-01' },
+      { partyId: parties.contractor },
+    );
+
     const blockedDateId = randomUUID();
     await tx.insert(s.blockedDates).values({
       id: blockedDateId,
