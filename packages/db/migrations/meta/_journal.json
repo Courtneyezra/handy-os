@@ -1037,6 +1037,20 @@
       "when": 1796649159768,
       "tag": "0147_guard_home_file",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1796747035686,
+      "tag": "0148_on_call_nights",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1796747044050,
+      "tag": "0149_guard_on_call_nights",
+      "breakpoints": true
     }
   ]
 }

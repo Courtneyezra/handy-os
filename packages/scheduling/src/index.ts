@@ -81,6 +81,18 @@ export {
   type ExtraVisit,
   type ExtraWorkPlace,
 } from './extra-visits';
+export {
+  clearOnCallNight,
+  nightOf,
+  onCallAt,
+  onCallForNight,
+  onCallNightsOf,
+  onCallRotaInUse,
+  ON_CALL_FROM_HOUR,
+  ON_CALL_UNTIL_HOUR,
+  setOnCallNight,
+  type OnCallHandyman,
+} from './on-call';
 export { easterSunday, englandBankHolidays, isEnglandBankHoliday } from './bank-holidays';
 export {
   dayFits,

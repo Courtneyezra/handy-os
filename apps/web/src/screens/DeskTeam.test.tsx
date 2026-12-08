@@ -393,6 +393,7 @@ describe('a date’s evening under Details', () => {
       lapsed: false,
     })),
     typedDays: [],
+    onCallNights: [],
     diary: [],
     bookings: [],
   };
