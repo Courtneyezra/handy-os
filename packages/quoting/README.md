@@ -862,13 +862,13 @@ draft that fails it is held for Ben.
 
 The weekly measuring job also calls `runCustomerPrice`, as `agent:customer_price`. It reads the
 quotes first opened in the four weeks before the last three days, values each price offered at what
-it earned per opened link (the cell's average paid amount moved by the price change, since one job's
-size is noise next to a 1% step), and moves a cell's centre one step only where Thompson sampling puts
+its booking rate times its price (an arm's own average paid amount is left out: one job's size is
+noise next to a 1% step), and moves a cell's centre one step only where Thompson sampling puts
 that price ahead in 90% of draws, with at least 100 links opened and 30 at each price compared. The
 reach starts at 2% and grows by one step, at most once a run, only when a proven move arrives at its
 edge. There is no fixed cap. Every run is a version of the setting with the counts it read.
 `editCustomerPrice` is the founder's switch, lock and undo; switching on needs the privacy notice's
-price paragraph live. Proved by `src/customer-price.test.ts`, `src/picks.test.ts`,
+price paragraph signed off. Proved by `src/customer-price.test.ts`, `src/picks.test.ts`,
 `apps/api/src/views/customer-price.test.ts` and `packages/domain/src/customer-price.test.ts`.
 
 ## Settings
@@ -949,9 +949,9 @@ uses booked-only utilisation starting tomorrow.
 
 Only `confirmCommercialFact` can project bundle/portfolio eligibility. It checks the staff member's
 `approvals.decide` capability and records a business/job/customer-scoped confirmation event. This
-verifies a fact, rather than approving a non-standard price. Inferred customer context and protected
-traits/proxies are price inputs only in the one place below: the customer price cell, three closed
-readings, and only while `quoting.customer_price` is on. A bundle names at least two scope lines on one visit;
+verifies a fact, rather than approving a non-standard price. Inferred customer context reaches a price only
+through the customer price cell (see "Prices that follow the customer" above), three closed
+readings, and only while `quoting.customer_price` is on; protected traits and proxies never do. A bundle names at least two scope lines on one visit;
 declining a confirmed member needs a replacement quote, rather than retaining a vanished bundle
 discount. Confirmation events retain the exact member keys; legacy count-only events fall back to
 the current scope keys.

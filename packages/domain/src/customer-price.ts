@@ -95,11 +95,10 @@ export function planCustomerPrice(input: {
     }
     const cellOpened = arms.reduce((s, a) => s + a.opened, 0);
     const cellRate = (paid + 1) / (cellOpened + 2);
-    const cellMean = arms.reduce((s, a) => s + a.revenuePence, 0) / paid;
-    // Every arm is valued at the cell's average paid amount moved by the arm's price change: an arm's
-    // own average is mostly the mix of jobs that happened to land in it, which is noise next to a one
-    // per cent step, and one large job must not prove a price.
-    const meanOf = (a: CustomerPriceArm) => (cellMean * (10_000 + a.bps)) / 10_000;
+    // An arm is valued at its drawn booking rate times its price. Its own average paid amount is left
+    // out: it is mostly the mix of jobs that landed in it, noise next to a one per cent step, and one
+    // large job must not prove a price.
+    const meanOf = (a: CustomerPriceArm) => 10_000 + a.bps;
     const random = generator(hashSeed(`${input.seed}:${cell}`));
     const wins = near.map(() => 0);
     for (let i = 0; i < DRAWS; i++) {

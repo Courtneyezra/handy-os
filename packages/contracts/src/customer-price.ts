@@ -8,8 +8,8 @@
  *
  * There is no fixed cap on how far a factor may go. The measuring agent starts with a small reach
  * and widens it by one step only when a week of bookings proves the move that reached the edge.
- * The setting is off until the founder switches it on, and the founder can only do that once the
- * privacy notice line that says a customer's information shapes their price is live.
+ * The setting is off until the founder switches it on, and the founder can only do that by saying
+ * the privacy notice's price paragraph, which the page prints while it is on, is signed off.
  */
 import { z } from 'zod';
 import { MEASURING_AGENT_GROUPS, type MeasuringAgentGroup } from './measuring-agent';
@@ -69,7 +69,7 @@ export type CustomerPriceReport = z.infer<typeof CustomerPriceReport>;
 
 export const CustomerPriceConfig = z.strictObject({
   mode: z.enum(CUSTOMER_PRICE_MODES),
-  /** The founder's word that the privacy notice line is live. `apply` cannot be set without it. */
+  /** The founder's word that the price paragraph's wording is signed off. `apply` cannot be set without it. */
   noticeLive: z.boolean(),
   /** The agent leaves the factors where they are while locked. */
   locked: z.boolean(),

@@ -34,7 +34,7 @@ decision on how far a price may follow a customer.
 It goes in the notice's section "How your price is worked out", in place of the sentence "We do not guess
 what you can afford or what you might be willing to pay." (which becomes "We do not guess what you can
 afford."). Prices follow the customer only while the founder has switched `quoting.customer_price` on, and
-the switch is refused unless they confirm this line is live (HAO-611 piece 12). Until it is signed off and
+the switch is refused unless they confirm this wording is signed off (the page prints it while prices follow the customer) (HAO-611 piece 12). Until it is signed off and
 live, the paragraph above, "Never the price", is still what the notice promises.
 
 ## What the wording commits us to

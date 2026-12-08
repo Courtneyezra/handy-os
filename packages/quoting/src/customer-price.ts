@@ -200,7 +200,7 @@ const sorted = (o: Record<string, number | undefined>) =>
 
 /**
  * The founder's say: turn it on or off, lock it, undo. Turning it on needs the founder to say the
- * privacy notice line is live: a customer's information must not shape a price before the notice says so.
+ * price paragraph's wording is signed off; the page prints it from the moment the mode is apply.
  */
 export async function editCustomerPrice(
   scope: BusinessScope,
@@ -212,7 +212,7 @@ export async function editCustomerPrice(
   if (edit.action === 'mode') {
     if (edit.mode === 'apply' && !edit.noticeLive)
       throw new CustomerPriceEditRefused(
-        'the privacy notice must say when a customer’s information shapes their price before prices follow the customer',
+        'the privacy notice’s price paragraph must be signed off before prices follow the customer',
       );
     return write(
       scope,

@@ -13,8 +13,9 @@
  *
  * Proved by privacy-notice.test.ts.
  */
-import { CustomerPriceConfig, PrivacyContact, type Actor, type PrivacyNoticeView } from '@handy-os/contracts';
+import { PrivacyContact, type Actor, type PrivacyNoticeView } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
+import { loadCustomerPriceConfig } from '@handy-os/quoting';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { PROCESSORS } from './processors';
 import { loadRetentionPolicy } from './retention-policy';
@@ -49,12 +50,7 @@ export async function setPrivacyContact(
 
 /** Whether prices follow the customer for this business: the setting is on. Off when unset or unreadable. */
 async function pricesFollowCustomer(scope: BusinessScope): Promise<boolean> {
-  const [row] = await scope.tx
-    .select({ value: settings.value })
-    .from(settings)
-    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, 'quoting.customer_price')));
-  const parsed = CustomerPriceConfig.safeParse(row?.value);
-  return parsed.success && parsed.data.mode === 'apply';
+  return (await loadCustomerPriceConfig(scope)).mode === 'apply';
 }
 
 /** The notice's facts for this business, or null when the business is not one this database holds. */
