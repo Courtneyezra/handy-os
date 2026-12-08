@@ -186,9 +186,9 @@ function OfferHero() {
       <div className="max-w-7xl mx-auto relative z-10 w-full">
         <div className="grid lg:grid-cols-2 gap-12 items-center">
           <div className="text-center lg:text-left">
-            <p className="text-white/90 font-bold text-lg md:text-xl mb-3 drop-shadow-md">
+            <h1 className="text-white/90 font-bold text-lg md:text-xl mb-3 drop-shadow-md">
               Handyman in {cityName}
-            </p>
+            </h1>
             <div className="inline-flex items-center gap-2.5 rounded-full mb-5 w-fit pl-1.5 pr-4 py-1.5 bg-white/10 backdrop-blur-md border border-white/15 shadow-lg shadow-black/20">
               <span className="flex items-center justify-center w-7 h-7 rounded-full bg-amber-400 text-slate-900 shrink-0">
                 <Snowflake className="w-4 h-4" strokeWidth={2.5} />

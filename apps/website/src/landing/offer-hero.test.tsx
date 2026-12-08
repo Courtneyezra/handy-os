@@ -63,7 +63,7 @@ function stubMotion(reduced: boolean) {
 it('shows the offer hero with the date, the terms, a small heading for search and the form beside it', () => {
   stubMotion(false);
   render(page(CHRISTMAS_OFFER));
-  expect(screen.getByText('Handyman in Nottingham')).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Handyman in Nottingham');
   expect(screen.getByText(CHRISTMAS_OFFER.eyebrow)).toBeTruthy();
   expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
     CHRISTMAS_OFFER.headline.replace('. ', '.'),
