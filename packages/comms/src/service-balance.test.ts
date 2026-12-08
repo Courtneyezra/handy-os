@@ -4,7 +4,7 @@
  * template, and a push goes to the call alert's keys when Twilio is out or no WhatsApp could be sent.
  * People are invented, on Ofcom's drama numbers.
  */
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import { addIdentifier, createParty } from '@handy-os/identity';
@@ -22,7 +22,7 @@ import { DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import { sendMessage } from './gate';
 import { receiveMessage } from './inbound';
 import { customerInputSequence } from './inbound-currentness';
-import { alarmServiceBalances, type WatchedService } from './service-balance';
+import { alarmServiceBalances, newestBurst, type WatchedService } from './service-balance';
 import { setTestSetting } from './test-settings';
 import { setWaitingNoticeSetting } from './waiting-notice';
 
@@ -518,4 +518,20 @@ it('does nothing and throws nothing for a backup when there is no push provider 
   });
   expect(values()).toHaveLength(2);
   expect(errors).toEqual([]);
+});
+
+describe('newestBurst', () => {
+  const at = (...minutes: number[]) =>
+    minutes.map((m) => ({ at: new Date(Date.UTC(2026, 11, 8, 13, 0) + m * 60_000) }));
+  it('finds three failures 4 minutes apart, and names the newest of them', () => {
+    const rows = at(44, 42, 40);
+    expect(newestBurst(rows)).toBe(rows[0]);
+  });
+  it('finds nothing in three failures 6 minutes apart, though they sit inside a 10-minute look-back', () => {
+    expect(newestBurst(at(46, 43, 40))).toBeUndefined();
+  });
+  it('skips an older failure that cannot join a burst and finds the newer three', () => {
+    const rows = at(49, 42, 41, 40);
+    expect(newestBurst(rows)).toBe(rows[1]);
+  });
 });

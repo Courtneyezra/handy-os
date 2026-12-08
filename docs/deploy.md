@@ -308,7 +308,7 @@ WhatsApp could be sent at all, a push goes to `call.alert_pushover_keys` through
 door (`sendBalanceAlert`), once per service, level and day; the `service.balance_alert_sent` event
 records it, so a deploy does not repeat it. A send counts as refused when the gate recorded a failed
 send (`turn.send_failed`, whose code comes from the send itself or from Twilio's later message-status
-callback) with 20005, 10001 or 30002, or three WhatsApps Twilio failed with no code at all (a send the gate withheld, or to a number not on WhatsApp, does not count), or three texts that failed with no code and no reason (each three within 5 minutes of one another, looked for over the last 10 minutes because the watch runs every 5), and a suspension code in the last 5 minutes, and no WhatsApp or text has gone through
+callback) with 20005, 10001 or 30002 in the last 5 minutes, or three WhatsApps Twilio failed with no code at all (a send the gate withheld, or to a number not on WhatsApp, does not count), or three texts that failed with no code and no reason (each three within 5 minutes of one another, looked for over the last 10 minutes because the watch runs every 5), and no WhatsApp or text has gone through
 since, so a suspended Twilio whose balance still reads fine is caught, and a topped-up one is not
 warned about. The OpenRouter alarm uses the same backup when no WhatsApp reaches
 anyone. A service that cannot be read logs an error about `credit alarm` naming it and does not stop

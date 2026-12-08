@@ -72,6 +72,15 @@ export async function alarmServiceBalances(
   }
 }
 
+/** From rows newest first: the newest failure that has two more within 5 minutes before it, if any. */
+export function newestBurst<T extends { at: Date }>(rows: T[]): T | undefined {
+  return rows.find(
+    (row, i) =>
+      i + CODELESS_FAILURES - 1 < rows.length &&
+      row.at.getTime() - rows[i + CODELESS_FAILURES - 1]!.at.getTime() <= RECENT_SEND_MS,
+  );
+}
+
 /**
  * Whether the gate recorded, in the 5 minutes up to `now`, a send Twilio refused as a suspended
  * account, or, in the 10 minutes up to `now`, three WhatsApps Twilio failed with no provider code, or three texts that failed with no code and no reason, each three within 5 minutes of one another, with no WhatsApp or text going through after the newest of them. The alarm's own failed WhatsApp is such a send, so without
@@ -105,13 +114,6 @@ async function twilioRefusedSends(db: Database, context: BusinessContext, now: D
         row.at.getTime() >= suspendedSince &&
         codesOf(row.codes).some((code) => SUSPENDED_CODES.includes(code)),
     );
-    // `rows` is newest first: the newest failure that has two more within 5 minutes before it.
-    const newestBurst = (rows: typeof failed) =>
-      rows.find(
-        (row, i) =>
-          i + CODELESS_FAILURES - 1 < rows.length &&
-          row.at.getTime() - rows[i + CODELESS_FAILURES - 1]!.at.getTime() <= RECENT_SEND_MS,
-      );
     // Only a WhatsApp the gate sent to Twilio and Twilio failed carries 'provider_error', whatever channel
     // the row ends on: a sender that falls back to a text records the text's channel. A send the gate
     // withheld and a number known not to be on WhatsApp never reached Twilio, so those WhatsApps do not count.
