@@ -2,13 +2,14 @@
  * The scripted desk behind `--fake`: what an ideal lead agent would do on a turn, worked out from
  * the case it is shown and the turn's own expectations, with no model. It reads the jobs the
  * customer named from their words (`jobsIn`), records a brief the scoping gate passes for them
- * (`briefFor`), and plans the turn's tools (`planTurn`): the brief, the move to ready when a quote is
- * expected, the call offer the sample makes, a hand-over to Ben when one is expected, and the
- * sample reply. Everything here is derived from the words and the expectations, never from a
- * scenario's or a persona's id, so the golden conversations and the sweep play it the same way.
+ * (`briefFor`), and plans the turn's tools (`planTurn`): the brief, with the name the customer typed
+ * in answer to our name ask (`nameGiven`), the move to ready when a quote is expected, the call offer
+ * the sample makes, a hand-over to Ben when one is expected, and the sample reply. Everything here is
+ * derived from the words and the expectations, never from a scenario's or a persona's id, so the
+ * golden conversations and the sweep play it the same way.
  */
-import { GATE_TAXONOMY, type JobCategory } from '@handy-os/contracts';
-import { briefInputSchema, photoAskSpent } from '@handy-os/agents';
+import { GATE_TAXONOMY, readsAsRealFirstName, type JobCategory } from '@handy-os/contracts';
+import { asksForName, briefInputSchema, photoAskSpent } from '@handy-os/agents';
 import { isQuestion, sentencesOf } from '@handy-os/desk';
 import { jobFieldKey, listedJobs, requiredFields } from '@handy-os/domain';
 
@@ -416,6 +417,8 @@ export interface CaseView {
   callOffered: boolean;
   openQuestions: string[];
   requests: { id: string; intent?: string }[];
+  /** The case says nobody has given the customer's name yet (HAO-651). */
+  nameMissing: boolean;
 }
 
 /** Read the case's opening message and the state block, as the lead agent is handed them. */
@@ -459,7 +462,30 @@ export function readCase(opening: string, system: string): CaseView {
       ...new Set([...`${questionsLine} ${letGo}`.matchAll(/\b(q\d+\.\d+[b-z]?)\b/g)].map((x) => x[1]!)),
     ],
     requests,
+    nameMissing: /^name: not given yet\b/m.test(opening),
   };
+}
+
+/** The customer naming themselves: "it's Karen Doyle", "I'm Sam", "my name is Jo Bloggs". */
+const RE_OWN_NAME =
+  /\b(?:[Ii]t(?:'s|’s| is)|I(?:'m|’m| am)|[Mm]y name(?:'s|’s| is)|[Nn]ame(?:'s|’s| is)|[Tt]his is)\s+(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)?)/u;
+
+/**
+ * update_brief's customer_name for the name the customer's latest message gives in answer to our
+ * name ask, as they typed it and cited to that message, or null. Only while the case has no name,
+ * and only after our ask, so a capitalised word after "it's" elsewhere ("it's Monday") is never
+ * taken for one.
+ */
+export function nameGiven(
+  view: Pick<CaseView, 'thread' | 'nameMissing'>,
+): { value: string; confidence: number; evidence_message: number } | null {
+  if (!view.nameMissing) return null;
+  const latest = view.thread.filter((m) => m.from === 'customer').at(-1);
+  if (!latest) return null;
+  const ask = view.thread.filter((m) => m.from === 'agent' && m.n < latest.n).at(-1);
+  if (!ask || !asksForName(ask.text)) return null;
+  const name = readsAsRealFirstName(RE_OWN_NAME.exec(latest.text)?.[1]);
+  return name ? { value: name, confidence: 0.95, evidence_message: latest.n } : null;
 }
 
 /** Everything the customer, a call or Ben said on the thread, with the photos' descriptions. */
@@ -628,6 +654,8 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
     const words = customerWords(view);
     const jobs = jobsIn(words);
     const settle = view.openQuestions;
+    const named = nameGiven(view);
+    const name = named ? { customer_name: named } : {};
     if (jobs.length && latest) {
       const postcode = view.hasPostcode ? null : postcodeIn(words);
       const spent = photoAskSpent(
@@ -649,14 +677,17 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
       const { category, fields } = briefFor(jobs, words, latest.n, postcode, spent || scoping, scoping);
       tools.push({
         name: 'update_brief',
-        input: { category, fields, settled_questions: settle },
+        input: { category, fields, settled_questions: settle, ...name },
       });
       if (quoteDue(e) && view.quote === 'none') {
         tools.push({ name: 'transition', input: { to_stage: 'ready' } });
         readied = true;
       }
-    } else if (settle.length)
-      tools.push({ name: 'update_brief', input: { category: null, fields: [], settled_questions: settle } });
+    } else if (settle.length || named)
+      tools.push({
+        name: 'update_brief',
+        input: { category: null, fields: [], settled_questions: settle, ...name },
+      });
   }
   // A place or postcode the sample says we cover is checked first, and the reply says check_area's line.
   for (const match of sample.matchAll(RE_AREA_COVERED_LINE))
