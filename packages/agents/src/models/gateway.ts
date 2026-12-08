@@ -48,6 +48,7 @@ import {
   emptyRecord,
   recordFromUsage,
   searchSources,
+  SEARCH_PRICE_SYSTEM,
   SEARCH_SYSTEM,
   supportsEffort,
   withSearchFee,
@@ -447,7 +448,7 @@ export function searchBody(call: SearchCall, slug: string): Record<string, unkno
     ...(supportsEffort(call.model) ? { reasoning: { effort: 'low' } } : {}),
     plugins: [{ id: 'web', engine: 'native', max_results: Math.max(1, Math.min(5, call.maxSearches * 3)) }],
     messages: [
-      { role: 'system', content: SEARCH_SYSTEM },
+      { role: 'system', content: call.purpose === 'price' ? SEARCH_PRICE_SYSTEM : SEARCH_SYSTEM },
       { role: 'user', content: call.query },
     ],
   };

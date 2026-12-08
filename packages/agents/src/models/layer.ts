@@ -50,6 +50,7 @@ import {
   emptyRecord,
   recordFromUsage,
   searchSources,
+  SEARCH_PRICE_SYSTEM,
   SEARCH_SYSTEM,
   supportsEffort,
   withSearchFee,
@@ -346,7 +347,7 @@ export class AnthropicModelClient implements ModelClient {
         {
           model: call.model,
           max_tokens: 1500,
-          system: SEARCH_SYSTEM,
+          system: call.purpose === 'price' ? SEARCH_PRICE_SYSTEM : SEARCH_SYSTEM,
           tools: [
             {
               type: 'web_search_20250305',

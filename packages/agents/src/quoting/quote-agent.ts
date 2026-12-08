@@ -73,6 +73,13 @@ import { z } from 'zod';
 import { QUOTE_MODEL, type ModelClient } from '../models/clients';
 import { namesAsbestos, type ApprovedKnowledge, type ModelCallRecord } from '@handy-os/desk';
 import { knowledgeReference } from '../tools/lead/business-facts';
+import {
+  findProductPrice,
+  isNamedProduct,
+  PRICE_SEARCHES_PER_DRAFT,
+  priceSourceNote,
+  type FoundPrice,
+} from './product-price';
 
 // ---------------------------------------------------------------- what the tools answer
 
@@ -1241,6 +1248,23 @@ export async function runQuoteAgent(
         (!input.foundWork.replies && res.output.open_questions.some((q) => q.impact === 'high')));
     if (!res.output.lines.length && !mayDraftNothing)
       return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
+    // A branded part the model allows for is priced from the web, not from its guess: the found price
+    // replaces the estimate in the answer itself, so no later step can cost the part at another figure.
+    const found = new Map<string, FoundPrice>();
+    const priced = new Set<string>();
+    if (!input.foundWork && !asbestos)
+      for (const gap of res.output.no_catalogue_match) {
+        const name = clamp(gap.material, 80);
+        if (!name || gap.customer_supplies || priced.size >= PRICE_SEARCHES_PER_DRAFT) continue;
+        if (priced.has(name.toLowerCase()) || !isNamedProduct(name)) continue;
+        priced.add(name.toLowerCase());
+        const price = await findProductPrice(client, name, MAX_ALLOWANCE_UNIT_PENCE);
+        if (price) found.set(name, price);
+      }
+    for (const gap of res.output.no_catalogue_match) {
+      const price = [...found].find(([name]) => name.toLowerCase() === clamp(gap.material, 80).toLowerCase());
+      if (price && !gap.customer_supplies) gap.estimated_unit_cost_pence = price[1].pence;
+    }
     const settled = settleDraft(
       res.output,
       catalogue,
@@ -1249,6 +1273,14 @@ export async function runQuoteAgent(
       input.foundWork?.agreed,
       input.standingKeys,
     );
+    // Ben reads where each figure came from; the customer's page never carries a line of it.
+    for (const [name, price] of found)
+      if (
+        settled.lines.some((line) =>
+          line.allowances.some((a) => a.name.toLowerCase() === name.toLowerCase() && !a.customerSupplies),
+        )
+      )
+        settled.openQuestions.push({ question: priceSourceNote(name, price), impact: 'low', field: null });
     // The days come after the time is known: each tier's days for the whole job's time on site.
     // They have to fit whichever either-or option the customer keeps.
     const minutes = settled.lines.reduce((sum, line) => {
