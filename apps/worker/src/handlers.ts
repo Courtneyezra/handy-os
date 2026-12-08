@@ -20,6 +20,7 @@ import {
   checkReady,
   lineCheck,
   ringWaitingCall,
+  sendNightVisitAlert,
   sendWaitingNotice,
   tellCustomerOfNewHandyman,
   type BridgeDeps,
@@ -64,6 +65,9 @@ import {
   sendGapAsk,
   raiseIfNothingToBook,
   bookWithinLandlordLimit,
+  openNightMakeSafe,
+  runNightTick,
+  sendNightVisitNotices,
   sendLandlordBookedNotice,
   sendLandlordFinishedNotice,
   sendHomePaperNotice,
@@ -268,6 +272,21 @@ export function queueHandlers({
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
     'call.missed_check': (work, now) =>
       checkMissedCall(db, { businessId: work.businessId }, work.payload.bridgeId, { now: () => now }),
+    'night_visit.alert_ben': (work, now) =>
+      sendNightVisitAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'night_visit.tick': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, async (scope) => {
+        await work.claim?.assertCurrent(scope);
+        await runNightTick(scope, work.payload, now);
+      }),
+    'night_visit.told': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the night visit's notice has no transport configured");
+      await sendNightVisitNotices(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+      });
+    },
     'call.alert': (work, now) =>
       sendCallAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
     'call.ready_check': (work, now) =>
@@ -393,12 +412,13 @@ export function queueHandlers({
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
       });
     },
-    'landlord_plan.auto_book': (work, now) =>
-      bookWithinLandlordLimit(
-        { db, context: { businessId: work.businessId }, provider: payments },
-        work.payload,
-        now,
-      ),
+    'landlord_plan.auto_book': async (work, now) => {
+      const money = { db, context: { businessId: work.businessId }, provider: payments };
+      // An emergency out of hours that someone on call can take is met by a make-safe visit first;
+      // otherwise, and once that visit is over, the repair is booked as it always was.
+      if ((await openNightMakeSafe(money, { jobId: work.payload.jobId }, now)) === 'opened') return 'waiting';
+      return bookWithinLandlordLimit(money, work.payload, now);
+    },
     'landlord_plan.booked_notice': (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the landlord's booking notice has no transport configured");
@@ -591,7 +611,7 @@ export function queueHandlers({
       return tellCustomerOfNewHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, comms);
     },
     'handyman.notify': async (work, now) => {
-      const { jobId, contractorPartyId, kind, subjectId, about } = work.payload;
+      const { jobId, contractorPartyId, kind, subjectId, about, answerWithinMinutes } = work.payload;
       return notifyHandyman(
         db,
         { businessId: work.businessId },
@@ -600,6 +620,7 @@ export function queueHandlers({
           contractorPartyId,
           kind,
           ...(about ? { about } : {}),
+          ...(answerWithinMinutes ? { answerWithinMinutes } : {}),
           idempotencyKey: `handyman.${kind}:${subjectId}`,
         },
         { providers: providers ?? null, now: () => now },

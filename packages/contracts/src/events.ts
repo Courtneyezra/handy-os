@@ -147,6 +147,7 @@ export const DOMAIN_TABLES = [
   'availability_patterns',
   'availability_exceptions',
   'on_call_nights',
+  'night_visits',
   'blocked_dates',
   'settings',
   'travel_times',
@@ -844,6 +845,62 @@ export const EVENT_REGISTRY = {
     subject: 'on_call_nights',
     version: 1,
     payload: z.strictObject({ partyId: id, night: day }),
+  },
+  /**
+   * A night make-safe visit: opened when an emergency at a plan home met someone on call, offered to
+   * each handyman on the chain, taken, reached, made safe, or handed to Ben.
+   */
+  'night_visit.opened': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      visitJobId: id,
+      planId: id,
+      pricePence: z.number().int().positive(),
+    }),
+  },
+  'night_visit.charge_started': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id, checkoutId: id }),
+  },
+  'night_visit.ended': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  'night_visit.offered': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id, expiresAt: z.iso.datetime() }),
+  },
+  'night_visit.passed': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id }),
+  },
+  /** Ben's phone was pushed for a visit nobody on call took: how many devices, never the words. */
+  'night_visit.alerted': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ recipients: z.number().int().min(1), delivered: z.number().int().min(0) }),
+  },
+  'night_visit.with_ben': { subject: 'night_visits', version: 1, payload: z.strictObject({ jobId: id }) },
+  'night_visit.accepted': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id, arrivalAt: z.iso.datetime() }),
+  },
+  'night_visit.reached': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id }),
+  },
+  'night_visit.made_safe': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id }),
   },
   'availability.date_blocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
   'availability.date_unblocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },

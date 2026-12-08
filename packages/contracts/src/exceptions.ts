@@ -136,6 +136,8 @@ export const UNASSIGNED_REASONS = [
   'no_offers',
   'ben_owns',
   'dropped_claim',
+  // A night make-safe visit nobody on call took within their minutes: Ben's phone rings for it.
+  'night_visit',
 ] as const;
 export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
 

@@ -229,6 +229,7 @@ function heldLabel(item: Held): string {
 
 const UNASSIGNED_LABELS: Record<string, string> = {
   dropped_claim: 'Handyman dropped it',
+  night_visit: 'Night make-safe visit: ring a handyman',
   nobody_to_offer: 'Nobody fits',
   ben_owns: 'Yours to place',
   awaiting_handyman_days: 'Waiting for working days',

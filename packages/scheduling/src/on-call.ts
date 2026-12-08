@@ -10,7 +10,8 @@ import { isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
 import { isEngaged } from './resolver';
-import { addDays, isDay, ukDay, ukParts } from './uk-time';
+import { isEnglandBankHoliday } from './bank-holidays';
+import { addDays, isDay, ukDay, ukParts, weekdayOf } from './uk-time';
 
 const { onCallNights, parties } = schema;
 
@@ -183,4 +184,28 @@ export async function onCallRotaInUse(scope: BusinessScope, day: string): Promis
     )
     .limit(1);
   return Boolean(row);
+}
+
+/**
+ * Whether an instant is outside the daytime a handyman is booked for: weekday evenings and
+ * nights, and the whole of a weekend day or a bank holiday.
+ */
+export function isOutOfHours(instant: Date): boolean {
+  if (nightOf(instant) !== null) return true;
+  const day = ukDay(instant);
+  const weekday = weekdayOf(day);
+  return weekday === 0 || weekday === 6 || isEnglandBankHoliday(day);
+}
+
+/**
+ * Who is on call to take an emergency at an instant, round the clock: in the evening and night,
+ * those who marked that night; on a weekend day or bank holiday, those who marked the night that
+ * begins that evening, since the mark names the day it starts on and that day is theirs to cover.
+ * Nobody in the daytime of an ordinary weekday.
+ */
+export async function onCallCoverAt(scope: BusinessScope, instant: Date): Promise<OnCallHandyman[]> {
+  const night = nightOf(instant);
+  if (night) return onCallForNight(scope, night);
+  if (!isOutOfHours(instant)) return [];
+  return onCallForNight(scope, ukDay(instant));
 }

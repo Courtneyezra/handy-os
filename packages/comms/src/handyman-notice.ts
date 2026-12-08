@@ -38,6 +38,7 @@ const LEADS = {
   // The business's offer clock (`matching.offer_timeout_minutes`, thirty by default) replaces the 30.
   offer: 'A job has been offered to you. Please answer within 30 minutes.',
   job_change: 'A job of yours has changed.',
+  night_visit: 'An emergency needs making safe tonight and you are on call. Open the app to accept it.',
   date_change: 'Your customer has changed the date.',
   booked: 'A customer has booked your job.',
   customer_message: 'Your customer has sent you a message. Read and reply in the app.',
@@ -354,6 +355,20 @@ export async function notifyHandyman(
         );
       if (!asked) return { skip: 'no_job' as const };
       unled = !(await leads(scope, notice));
+    } else if (notice.kind === 'night_visit') {
+      // Only the handyman the chain is asking now, while it asks him: a passed or late notice says nothing.
+      const [asked] = await scope.tx
+        .select({ id: schema.nightVisits.id })
+        .from(schema.nightVisits)
+        .where(
+          and(
+            eq(schema.nightVisits.businessId, scope.businessId),
+            eq(schema.nightVisits.jobId, notice.jobId),
+            eq(schema.nightVisits.offeredTo, notice.contractorPartyId),
+            eq(schema.nightVisits.status, 'offered'),
+          ),
+        );
+      if (!asked) return { skip: 'no_job' as const };
     } else if (notice.kind !== 'offer' && !(await leads(scope, notice))) {
       return { skip: 'no_job' as const };
     }
@@ -372,6 +387,8 @@ export async function notifyHandyman(
     let lead: string = fromCompletion ? COMPLETION_COMPLAINT : LEADS[notice.kind as HandymanNoticeKind];
     if (notice.kind === 'offer' && notice.answerWithinMinutes)
       lead = `A job has been offered to you. Please answer within ${answerWords(notice.answerWithinMinutes)}.`;
+    if (notice.kind === 'night_visit' && notice.answerWithinMinutes)
+      lead = `An emergency needs making safe tonight and you are on call. Accept in the app within ${answerWords(notice.answerWithinMinutes)}: the address comes once you do.`;
     if (notice.kind === 'completion_returned') {
       const missing = await completionMissing(scope, notice.jobId);
       if (missing)

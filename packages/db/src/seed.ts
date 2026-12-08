@@ -415,6 +415,32 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       jobId,
     });
 
+    const visitJobId = randomUUID();
+    await tx
+      .insert(s.jobs)
+      .values({ id: visitJobId, businessId, objectiveId, propertyId, customerPartyId: parties.customer });
+    await record(
+      'job.created',
+      visitJobId,
+      { objectiveId, stage: 'enquiry' },
+      { jobId: visitJobId, partyId: parties.customer },
+    );
+    const nightId = randomUUID();
+    await tx.insert(s.nightVisits).values({
+      id: nightId,
+      businessId,
+      jobId,
+      visitJobId,
+      propertyId,
+      planId,
+      status: 'off',
+      chain: [],
+      minutes: 60,
+      pricePence: 9_000,
+      reportedAt: new Date('2026-10-08T23:10:00Z'),
+    });
+    await record('night_visit.opened', nightId, { jobId, visitJobId, planId, pricePence: 9_000 }, { jobId });
+
     const task = async (title: string) => {
       const id = randomUUID();
       await tx.insert(s.tasks).values({

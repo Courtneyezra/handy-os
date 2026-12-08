@@ -299,7 +299,14 @@ async function assertBooked(scope: BusinessScope, jobId: string): Promise<void> 
         eq(bookings.status, 'confirmed'),
       ),
     );
-  if (!booking) throw new JobCommandError('not_booked');
+  if (booking) return;
+  // A night make-safe visit is never booked in the diary: the handyman's accepted visit is the booking.
+  const { nightVisits } = schema;
+  const [night] = await scope.tx
+    .select({ status: nightVisits.status })
+    .from(nightVisits)
+    .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.visitJobId, jobId)));
+  if (night?.status !== 'accepted' && night?.status !== 'reached') throw new JobCommandError('not_booked');
 }
 
 async function assertTask(scope: BusinessScope, jobId: string, taskId: string): Promise<void> {

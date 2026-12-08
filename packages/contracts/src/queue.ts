@@ -65,6 +65,8 @@ void (true satisfies ReminderStepsMatch);
 export const HANDYMAN_NOTIFY_KINDS = [
   'quote_to_approve',
   'job_change',
+  // A night make-safe visit offered to the handyman on call: the address comes only once he accepts.
+  'night_visit',
   'date_change',
   'booked',
   // The earlier time he offered a flexible customer: they took it, they did not, or the ask never went.
@@ -370,6 +372,8 @@ export const QUEUE_REGISTRY = {
        * checks the work, against the customer's photos where there are any.
        */
       about: z.enum(['completion', 'check_photos']).optional(),
+      /** A night visit's offer: how long he has to answer, in minutes. */
+      answerWithinMinutes: z.number().int().positive().optional(),
     }),
   },
   /**
@@ -463,6 +467,12 @@ export const QUEUE_REGISTRY = {
   },
   /** Book a tenant's repair within its landlord's limit (orchestration `landlord-booking.ts`). */
   'landlord_plan.auto_book': { payload: z.strictObject({ jobId: id, versionId: id }) },
+  /** A night make-safe offer's ten minutes ran out, or its alert is due again (orchestration `night-make-safe.ts`). */
+  'night_visit.tick': { payload: z.strictObject({ visitId: id, offeredTo: id }) },
+  /** Tell the tenant and the landlord who is coming to make the home safe, and when. */
+  'night_visit.told': { payload: z.strictObject({ visitId: id, phase: z.enum(['accepted', 'safe']) }) },
+  /** Push Ben: nobody on call took a night make-safe visit. */
+  'night_visit.alert_ben': { payload: z.strictObject({ visitId: id }) },
   /** Tell a landlord a repair was booked within their limit and its deposit taken. */
   'landlord_plan.booked_notice': {
     payload: z.strictObject({ jobId: id, depositPence: z.number().int().positive() }),

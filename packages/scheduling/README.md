@@ -241,4 +241,6 @@ holidays included (`nightOf` says which night an instant is in; the daytime betw
 `onCallForNight` and `onCallAt` answer who is on call, in the order they marked it, leaving out a
 handyman who no longer works with the business. Pay is by call-out only: a mark opens no day in the
 diary and shuts none, so it never meets the clash rules. Nothing here alerts anyone; the night
-make-safe workflow reads it. Ben's 8am brief names who is on call tonight.
+make-safe workflow reads it through `onCallCoverAt`: out of hours (`isOutOfHours`: the night, a weekend
+day, an England bank holiday) it answers with that night's marks, and on a weekend or bank-holiday daytime
+with the marks of the night that begins that day. Ben's 8am brief names who is on call tonight.

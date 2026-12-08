@@ -2522,6 +2522,11 @@ export interface ManualQuoteVisit {
 export interface ManualQuoteInput {
   jobId: string;
   byPartyId: string;
+  /**
+   * Written as this actor, not the party, and approved by the system at once with no message to the
+   * customer: a night make-safe visit's price, which the booking step charges and tells about itself.
+   */
+  systemActor?: Actor;
   /** A `ManualQuoteRequest`. */
   request: unknown;
   visit?: ManualQuoteVisit;
@@ -3000,7 +3005,7 @@ async function manualVersion(
   now = new Date(),
 ) {
   const { job, live, standing } = target;
-  const by = partyActor(input.byPartyId);
+  const by = input.systemActor ?? partyActor(input.byPartyId);
   const lead = await liveLeadPartyId(scope, job.id);
   const pricedForPartyId = lead ?? input.visit?.pricedForPartyId ?? null;
   const pricedFor = pricedForPartyId ? partyActor(pricedForPartyId) : null;
@@ -3188,7 +3193,10 @@ async function manualVersion(
   let held: ManualQuotePreview['held'] = await quoteInputHold(scope, written);
   if (!held && !(await addressesOfParty(scope, job.customerPartyId)).length) held = 'no_address';
   const blocked = held !== null;
-  if (!held && !underFloor) {
+  if (!held && !underFloor && input.systemActor) {
+    // Nobody is asked to take it and no link is sent: the visit's own steps carry it on.
+    if (!(await approveForPicks(scope, versionId, now))) held = 'nobody_to_offer';
+  } else if (!held && !underFloor) {
     await priceDraft(scope, job.id, versionId, now, linkDelayMs);
     if ((await loadQuoteVersion(scope, versionId))!.status !== 'approved') held = 'nobody_to_offer';
     else if (await awaitsTenantDays(scope, job.id)) held = 'tenant_days';
@@ -3388,6 +3396,84 @@ export async function startManualQuote(
       held: made.result.held,
     };
   });
+}
+
+/** What a night make-safe visit's price came to, or why none was written. */
+export type MakeSafeQuote =
+  | { outcome: 'written'; versionId: string; totalPence: number }
+  | { outcome: 'previewed'; totalPence: number }
+  | { outcome: 'no_rate' | 'not_open' | 'over_limit' | 'not_approved'; totalPence?: number };
+
+/** The line a night make-safe visit is priced as: the visit's minutes at the emergency rate. */
+export const MAKE_SAFE_LINE_KEY = 'make-safe-visit';
+
+/**
+ * Price a night make-safe visit: one "Make-safe visit" line of `minutes` at the published emergency
+ * rate (`quoting.emergency_rate`, minimum charge included), materials priced as usual and none
+ * assumed. It is written as the job's next version and approved by the system, with no message to
+ * anyone, only when the whole price is within `limitPence`: a price over it writes nothing, so the
+ * landlord's standing price stays as it was. Without a rate nothing is written and the night offer
+ * stays off.
+ */
+export async function writeMakeSafeQuote(
+  scope: BusinessScope,
+  input: { jobId: string; minutes: number; limitPence: number; by: Actor; preview?: boolean },
+  now: Date = new Date(),
+): Promise<MakeSafeQuote> {
+  if (!(await loadEmergencyRate(scope))) return { outcome: 'no_rate' };
+  const request = readManualRequest({
+    emergency: true,
+    jobs: [
+      {
+        lineKey: MAKE_SAFE_LINE_KEY,
+        title: 'Make-safe visit',
+        category: 'general_fixing',
+        minutes: input.minutes,
+        materials: [],
+        steps: ['Stop the danger at its source or isolate it so the home is safe tonight'],
+        assumptions: ['The visit makes the home safe and does not repair it'],
+        notIncluded: ['Repairs beyond making safe, which are priced and booked in working hours'],
+      },
+    ],
+  });
+  const target = await manualTarget(scope, input.jobId);
+  if (!manualQuoteOpen(target.job)) return { outcome: 'not_open' };
+  const manual: ManualQuoteInput = {
+    jobId: input.jobId,
+    byPartyId: target.job.customerPartyId,
+    systemActor: input.by,
+    request,
+  };
+  const marks = { previewKey: `make-safe:${input.jobId}`, requestKey: `make-safe:${input.minutes}` };
+  // The first pass is priced inside a savepoint it undoes, so a price over the limit leaves nothing behind.
+  const undo = new PreviewOnly();
+  let totalPence = 0;
+  let goes = false;
+  try {
+    await scope.tx.transaction(async (tx) => {
+      const trial = { ...scope, tx };
+      const priced = await manualVersion(
+        trial,
+        await manualTarget(trial, input.jobId),
+        request,
+        manual,
+        marks,
+        null,
+        now,
+      );
+      totalPence = priced.result.totalPence;
+      goes = !priced.result.held && priced.result.canSend;
+      throw undo;
+    });
+  } catch (error) {
+    if (error !== undo) throw error;
+  }
+  if (totalPence > input.limitPence) return { outcome: 'over_limit', totalPence };
+  if (!goes) return { outcome: 'not_approved', totalPence };
+  if (input.preview) return { outcome: 'previewed', totalPence };
+  const made = await manualVersion(scope, target, request, manual, marks, null, now);
+  if (made.result.held) return { outcome: 'not_approved', totalPence: made.result.totalPence };
+  return { outcome: 'written', versionId: made.versionId, totalPence: made.result.totalPence };
 }
 
 /**
