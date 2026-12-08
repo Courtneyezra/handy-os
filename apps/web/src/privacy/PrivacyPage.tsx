@@ -1,7 +1,7 @@
 /**
  * THE CUSTOMER PRIVACY NOTICE, as published at `/privacy`.
  *
- * Signed off by: the founder (Handy Services) · Date: 7 December 2026 (the quote-reminder paragraph; the rest 6 November 2026) · Live on the notice from: first production deploy
+ * Signed off by: the founder (Handy Services) · Date: 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); the rest 6 November 2026 · Live on the notice from: first production deploy
  *
  * The wording is this file's. It was made from the two signed drafts
  * (docs/compliance/privacy-notice-customer-context-draft.md, whose paragraph on tailored presentation
@@ -21,7 +21,7 @@ import type { PrivacyClient } from './api';
 /** The notice's sign-off, as recorded in the two drafts it was made from. */
 export const PRIVACY_NOTICE_SIGN_OFF = {
   by: 'the founder (Handy Services)',
-  date: '7 December 2026',
+  date: '8 December 2026',
   liveFrom: 'first production deploy',
 } as const;
 
@@ -117,8 +117,25 @@ function Notice({ view }: { view: PrivacyNoticeView }) {
             and materials it needs, the date option you choose, and how full our diary is. A longer visit or a
             more flexible date can lower the price. You can press Refresh my quote to reissue a lapsed quote,
             once, at five per cent above the price that lapsed, rounded up to a whole pound, unless our own
-            delay caused it to lapse. We do not guess what you can afford or what you might be willing to pay.
+            delay caused it to lapse.{' '}
+            {view.customerPrice
+              ? 'We do not guess what you can afford.'
+              : 'We do not guess what you can afford or what you might be willing to pay.'}
           </p>
+          {view.customerPrice ? (
+            <p>
+              Your price can also depend on a few things about you and your enquiry: whether the job is at
+              your own home, at a property you let or manage, or at business premises; whether you have told
+              us you are comparing prices or watching cost; and whether you have booked with us before. We
+              learn from how our quotes are booked which price suits each of these groups, so two customers
+              can be quoted different prices for the same work. We never use your age, health, vulnerability
+              or distress, any other protected characteristic, how urgent the job is (other than the Priority
+              option, which you choose) or an area's demographics to set a price. The distance we drive to
+              your property can add a travel charge to a day you pick, the same for everyone at that distance.
+              A quote keeps the price it was sent at. You can ask a person at Handy to look again at the price
+              of your quote at any time, by replying to it.
+            </p>
+          ) : null}
           <p>
             Protected characteristics, including age, sex, race, disability, religion or sexual orientation,
             never affect your price. We do not use other details as substitutes for those characteristics, or

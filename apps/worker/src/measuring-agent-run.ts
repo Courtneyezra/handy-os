@@ -4,7 +4,7 @@
  * is retried by the queue and, past its attempts, the next Monday's run reads the same links.
  */
 import { enqueueJob, withBusiness, type Database } from '@handy-os/db';
-import { runMeasuringAgent } from '@handy-os/quoting';
+import { runCustomerPrice, runMeasuringAgent } from '@handy-os/quoting';
 
 const RUN_HOUR_UTC = 6;
 const DAY_MS = 86_400_000;
@@ -46,5 +46,8 @@ export async function weeklyMeasuringAgent(
   // The next Monday goes on the clock first, so a run that fails past its attempts does not stop the weeks after it.
   const { runOn: next } = await scheduleMeasuringAgent(db, business, now);
   const report = await withBusiness(db, business, (scope) => runMeasuringAgent(scope, now, runOn));
-  return { report, next };
+  // Its own transaction: a failed price run is retried with the queue's delivery, and the page-test
+  // run above is already on record and answers itself the second time.
+  const customerPrice = await withBusiness(db, business, (scope) => runCustomerPrice(scope, now, runOn));
+  return { report, customerPrice, next };
 }

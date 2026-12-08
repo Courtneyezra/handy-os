@@ -27,12 +27,24 @@ It goes straight after the paragraph above, in the same section. It covers the w
 the reminders only. The paragraph above is unchanged, so what it says about price is for the separate
 decision on how far a price may follow a customer.
 
+## The wording for prices that follow the customer (signed off by the founder, 8 December 2026)
+
+> Your price can also depend on a few things about you and your enquiry: whether the job is at your own home, at a property you let or manage, or at business premises; whether you have told us you are comparing prices or watching cost; and whether you have booked with us before. We learn from how our quotes are booked which price suits each of these groups, so two customers can be quoted different prices for the same work. We never use your age, health, vulnerability or distress, any other protected characteristic, how urgent the job is (other than the Priority option, which you choose) or an area's demographics to set a price. The distance we drive to your property can add a travel charge to a day you pick, the same for everyone at that distance. A quote keeps the price it was sent at. You can ask a person at Handy to look again at the price of your quote at any time, by replying to it.
+
+It goes in the notice's section "How your price is worked out", in place of the sentence "We do not guess
+what you can afford or what you might be willing to pay." (which becomes "We do not guess what you can
+afford."). Prices follow the customer only while the founder has switched `quoting.customer_price` on, and
+the switch is refused unless they confirm this wording is signed off (the page prints it while prices follow the customer) (HAO-611 piece 12). While prices do not follow the customer, the paragraph above, "Never the price", is still what the notice promises.
+
 ## What the wording commits us to
 
 - **Only the job's situation and stated needs.** Never age, health, family, who someone lives with or
   any other protected characteristic (the closed signal vocabulary, `packages/contracts`).
-- **Never the price, the dates on offer or the service.** The price-parity tests and the lint fence on
-  the price side hold this.
+- **Never the price, the dates on offer or the service,** while prices following the customer is off, which is
+  its default. The price-parity tests and the lint fence on the price side hold this. Switched on (see the
+  wording for prices that follow the customer), the price moves only by the customer's cell: whose property,
+  price leaning, returning or new. `apps/api/src/views/customer-price.test.ts` and
+  `packages/domain/src/customer-price.test.ts` hold what a factor may do.
 - **Access and corrections.** The [desk guide](../../packages/desk/README.md) owns the evidence,
   history, receipts and correction rules used for subject access and rectification.
 - **Standard presentation requests.** The desk handles these through customer-context corrections;
@@ -43,3 +55,4 @@ decision on how far a price may follow a customer.
 Signed off by: the founder (Handy Services) · Date: 6 November 2026 · Live on the notice from: first production deploy
 
 Quote-reminder wording: signed off by the founder as written above, 7 December 2026.
+Prices-follow-the-customer wording: signed off by the founder as written above, 8 December 2026.

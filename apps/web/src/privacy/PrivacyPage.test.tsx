@@ -195,6 +195,20 @@ describe('the privacy notice', () => {
     expect(periodWords(1)).toBe('one day');
   });
 
+  it('describes prices that follow the customer only while they do', async () => {
+    show(VIEW);
+    const off = await screen.findByRole('region', { name: 'How your price is worked out' });
+    expect(off).not.toHaveTextContent('Your price can also depend');
+    expect(off).toHaveTextContent('what you might be willing to pay');
+    cleanup();
+    show({ ...VIEW, customerPrice: true });
+    const on = await screen.findByRole('region', { name: 'How your price is worked out' });
+    expect(on).toHaveTextContent('Your price can also depend');
+    expect(on).toHaveTextContent('or at business premises');
+    expect(on).toHaveTextContent('can add a travel charge');
+    expect(on).not.toHaveTextContent('what you might be willing to pay');
+  });
+
   it('keeps the complaint line to the ICO', async () => {
     show(VIEW);
     expect(await screen.findByRole('link', { name: "Information Commissioner's Office" })).toHaveAttribute(

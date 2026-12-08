@@ -132,6 +132,9 @@ import {
   reissueQuote,
   ReissueSpentError,
   MeasuringAgentEditRefused,
+  CustomerPriceEditRefused,
+  customerPriceView,
+  editCustomerPrice,
   editMeasuringAgent,
   measuringAgentView,
 } from '@handy-os/quoting';
@@ -1293,6 +1296,25 @@ export function createApp(options: AppOptions): Hono<Env> {
       return c.json(route.response.parse(view));
     } catch (error) {
       if (error instanceof MeasuringAgentEditRefused)
+        return c.json({ error: 'refused', reason: error.message }, 409);
+      throw error;
+    }
+  });
+  serve('customerPrice', ({ scope }) => customerPriceView(scope));
+  app.post(API_ROUTES.customerPriceEdit.path, async (c) => {
+    const principal = c.get('principal');
+    const route = API_ROUTES.customerPriceEdit;
+    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const body = route.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    try {
+      const view = await withBusiness(auth.db, principal, async (scope) => {
+        await editCustomerPrice(scope, body.data, partyActor(principal.partyId));
+        return customerPriceView(scope);
+      });
+      return c.json(route.response.parse(view));
+    } catch (error) {
+      if (error instanceof CustomerPriceEditRefused)
         return c.json({ error: 'refused', reason: error.message }, 409);
       throw error;
     }

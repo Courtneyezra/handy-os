@@ -77,6 +77,9 @@ export interface QuoteOutcome {
   variation: Record<string, string> | null;
   paid: boolean;
   group: MeasuringAgentGroup;
+  /** The pricing record and total of the version the link was first opened on. */
+  pricing?: unknown;
+  totalPence?: number;
 }
 
 /** The jobs whose quote link was first opened in [from, to), each with the variation it was shown. */
@@ -87,7 +90,13 @@ export async function readQuoteOutcomes(
   const name = sql<string>`${events.payload} ->> 'name'`;
   const variation = sql<Record<string, string> | null>`${events.payload} -> 'variation'`;
   const opens = await scope.tx
-    .select({ jobId: quotes.jobId, variation, at: events.occurredAt })
+    .select({
+      jobId: quotes.jobId,
+      variation,
+      at: events.occurredAt,
+      pricing: quoteVersions.pricing,
+      totalPence: quoteVersions.totalPence,
+    })
     .from(events)
     .innerJoin(
       quoteVersions,
@@ -139,6 +148,8 @@ export async function readQuoteOutcomes(
     openedAt: r.at,
     variation: r.variation,
     paid: paidJobs.has(r.jobId),
+    pricing: r.pricing,
+    totalPence: r.totalPence,
     group: agentGroupOf(records.get(r.jobId)),
   }));
 }

@@ -8,6 +8,7 @@ import {
   standardQuotePresentation,
 } from './customer-picture';
 import { MeasuringAgentEdit, MeasuringAgentView } from './measuring-agent';
+import { CustomerPriceEdit, CustomerPriceView } from './customer-price';
 import {
   QUOTE_PAGE_EXPERIMENTS,
   QUOTE_WAYS,
@@ -4324,6 +4325,20 @@ export const API_ROUTES = {
     anyOf: ['settings.manage'],
     body: MeasuringAgentEdit,
     response: MeasuringAgentView,
+  },
+  /** Prices that follow the customer: mode, lock, each cell's factor, its reach and the agent's log. The owner. */
+  customerPrice: {
+    path: '/v1/founder/customer-price',
+    anyOf: ['business.manage'],
+    response: CustomerPriceView,
+  },
+  /** Turn it on (only with the founder's word that the price paragraph's wording is signed off) or off, lock or unlock the agent, or undo its newest change. */
+  customerPriceEdit: {
+    path: '/v1/founder/customer-price',
+    method: 'POST',
+    anyOf: ['settings.manage'],
+    body: CustomerPriceEdit,
+    response: CustomerPriceView,
   },
   /** The evaluation harness's latest run per tier, read only: the founder and Ben. */
   founderEvals: {
