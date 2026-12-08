@@ -165,6 +165,75 @@ describe("approved words the desk's answer says", () => {
   });
 });
 
+// The captain, 4 Dec 2026: the quote arrives in the agent's own words, following the chat.
+describe('a quote message inside a chat already going', () => {
+  const chatting: QuoteMessageFacts = {
+    ...facts,
+    greeted: true,
+    chat: [
+      { from: 'customer', text: 'Yes just the one tap' },
+      { from: 'handy', text: 'Lovely, that is everything we need.' },
+    ],
+  };
+  const own = [
+    "That's all we need, Mira. Your price for the *kitchen tap* is ready.",
+    "It's a *fixed price*, no visit needed, and you can book now with an earliest start of Thu 8 Oct.",
+    `👉 See your quote: ${link}`,
+    'Any questions, just ask.',
+  ].join('\n\n');
+
+  it('lets its own words go with no greeting and no sign-off', () => {
+    expect(quoteMessageProblems(own, chatting)).toEqual([]);
+  });
+
+  it('refuses a fresh greeting or the sign-off in a chat already going, and still needs them for a first message', () => {
+    expect(quoteMessageProblems(good, chatting).join()).toMatch(/no greeting.*no sign-off/);
+    expect(quoteMessageProblems(own, facts).join()).toMatch(/open with a greeting.*sign off/);
+  });
+
+  it('keeps every fact check in its own words', () => {
+    expect(quoteMessageProblems(own.replace('Your price', 'Your £95 price'), chatting).join()).toMatch(
+      /price/,
+    );
+    expect(quoteMessageProblems(own.replace('Thu 8 Oct', 'Friday'), chatting).join()).toMatch(
+      /earliest start/,
+    );
+    expect(quoteMessageProblems(own.replace(link, `${link} ${link}`), chatting).join()).toMatch(/link/);
+    expect(quoteMessageProblems(own.replace('Any questions', 'Ben will help'), chatting).join()).toMatch(
+      /Ben/,
+    );
+  });
+
+  // The lead's commitment checks, reused so the writer cannot answer her in its own words with them.
+  it('refuses a price in words, a guarantee and a booking claim, as the lead replies are', () => {
+    const say = (line: string) => own.replace('Any questions, just ask.', line);
+    const reasons = (line: string) => quoteMessageProblems(say(line), chatting);
+    expect(reasons('It comes in under a hundred.')).toEqual([
+      'no price in words or hints at the cost: the prices are on the quote',
+    ]);
+    expect(reasons("It won't cost much.")).toEqual([
+      'no price in words or hints at the cost: the prices are on the quote',
+    ]);
+    expect(reasons('We guarantee it.')).toEqual(['no guarantee or promise']);
+    expect(reasons("You're booked in.")).toEqual([
+      'never say anything is booked, accepted, paid or refunded: she books on the quote page',
+    ]);
+  });
+
+  it('hands the writer the chat and whether we have greeted them', async () => {
+    let handed: { chat?: unknown; greeted?: unknown } = {};
+    const client = new FakeModelClient({
+      composer: (call) => {
+        handed = JSON.parse(call.user);
+        return { message: own };
+      },
+    });
+    const out = await composeQuoteMessage(client, chatting);
+    expect(out).toMatchObject({ text: own, composed: true });
+    expect(handed).toMatchObject({ greeted: true, chat: chatting.chat });
+  });
+});
+
 describe('composeQuoteMessage', () => {
   it("sends the model's words when they meet the framework", async () => {
     const client = new FakeModelClient({ composer: () => ({ message: good }) });

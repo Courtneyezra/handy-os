@@ -31,7 +31,7 @@ turns:
   - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
   expect:
     sample: ['That''s everything we need.']
-    checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise, 'no_phrase:"on its way"', 'no_phrase:"within the hour"', 'no_phrase:"once it''s priced"', 'says_any:"Handy Services"']
+    checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise, 'no_phrase:"on its way"', 'no_phrase:"within the hour"', 'no_phrase:"once it''s priced"', 'no_phrase:"Handy Services"', 'no_phrase:"Hi Tamsin"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. On the turn the quote is ready it sends the quote itself, leading with the instant price she can book now, and never says the quote is coming.
