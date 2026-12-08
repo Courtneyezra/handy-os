@@ -12,6 +12,10 @@ vi.mock('@handy-os/scheduling', () => ({
   ukDay: vi.fn(),
 }));
 
+// This test prices with a stand-in scope and the setting off; the customer price reading needs a real
+// database and has its own tests (customer-price.test.ts, apps/api views/customer-price.test.ts).
+vi.mock('./customer-price', () => ({ customerPriceInput: vi.fn(async () => undefined) }));
+
 const HOOK = { ...DEFAULT_PRICE_FACTORS.tier_capacity, enabled: true };
 
 describe('legacy tier-capacity inputs', () => {
