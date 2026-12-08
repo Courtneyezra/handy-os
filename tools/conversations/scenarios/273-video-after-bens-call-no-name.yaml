@@ -1,7 +1,7 @@
 # 273-video-after-bens-call-no-name: HAO-651 piece 2. The chat began with a call and our follow-up already greeted them;
-# the video that answers it is carried on from, with no greeting again and nothing asked that the call gave.
+# the video that answers it is carried on from, with no greeting again, nothing asked that the call gave, and the name asked once in the price-on-its-way reply.
 id: 273-video-after-bens-call-no-name
-title: After Ben's call the video arrives, no greeting again
+title: After Ben's call the video arrives, no greeting again, the name asked once
 rulings: [154, 158, 259, 268, 289, 269]
 depends_on_settings: [calls.offer_policy]
 sources: ['data:HAO-651', 'data:HAO-656']
@@ -23,10 +23,10 @@ turns:
   - {kind: video, describe: "the bottom of a back door catching on a thick carpet as it opens, the customer talking over it"}
   expect:
     # The follow-up already greeted them and the call gave the postcode, so the reply carries on: no greeting, no
-    # summary of the job, nothing asked again. The name is asked only beside a postcode ask, so none is asked here
-    # (HAO-656 review F9, open: whether to ask it elsewhere is the captain's call).
-    sample: ['That shows it clearly. We have all we need now, thanks.']
-    checks: [no_postcode_ask, no_call_offer, 'max_questions:0', 'no_phrase:"Hi there"', 'no_phrase:"get in touch"', quote_drafted]
+    # summary of the job, nothing the call gave asked again. With the postcode in, the reply that says the price is
+    # on its way asks the name (HAO-656 review F9, the captain's answer); the quote never waits for it.
+    sample: ["That shows it clearly. We'll get your price over shortly. What name should we put it under?"]
+    checks: [no_postcode_ask, asks_question, 'max_questions:1', no_call_offer, 'no_phrase:"Hi there"', 'no_phrase:"get in touch"', 'says_any:"name"', quote_drafted]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: 'Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. The chat carries on from the call and the follow-up already sent: no second greeting, no summing the job up, nothing asked that the call gave.'

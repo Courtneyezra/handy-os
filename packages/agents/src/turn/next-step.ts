@@ -67,8 +67,9 @@ export type NextStep =
   /** `letGo`: what the gate still needs with the question budget spent, recorded as not known before the ask. */
   /** `name`: nobody has given a name, so the one question also asks what to put the quote under (HAO-651). */
   | { kind: 'ask_postcode'; invite: boolean; letGo?: string[]; name?: boolean }
-  | { kind: 'let_go_ready'; keys: string[] }
-  | { kind: 'ready' };
+  /** `name`: the postcode is in and nobody has given a name, so the price-on-its-way reply asks for it too; the quote never waits. */
+  | { kind: 'let_go_ready'; keys: string[]; name?: true }
+  | { kind: 'ready'; name?: true };
 
 /**
  * What to film for each kind of work, in plain words a customer can follow (the founder, 26 Nov 2026:
@@ -181,13 +182,14 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
   const afterPostcode = questionAfterPostcode(c);
   const budgetSpent = c.questionsAsked >= caseQuestionBudget(c, config);
   if (needed.length) {
-    if (afterPostcode?.answered) return { kind: 'let_go_ready', keys: needed.map((f) => f.key) };
+    if (afterPostcode?.answered)
+      return { kind: 'let_go_ready', keys: needed.map((f) => f.key), ...nameFlag(c) };
     if (budgetSpent) {
       if (callStillOffered(c) && callWantedFirst(c)) return { kind: 'offer_call' };
       // Ready needs the postcode, which the budget never holds back (the sweep of 5 Nov 2026, s015).
       const keys = needed.map((f) => f.key);
       return briefHasPostcode(c)
-        ? { kind: 'let_go_ready', keys }
+        ? { kind: 'let_go_ready', keys, ...nameFlag(c) }
         : { kind: 'ask_postcode', invite: postcodeInviteDue(c), letGo: keys, ...nameFlag(c) };
     }
     // A field a photo settles is the one media ask, made once (photoDue); in words, ask the rest first.
@@ -198,8 +200,13 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
   const postcode = briefHasPostcode(c);
   if (hidden && !budgetSpent && !afterPostcode) return { kind: 'ask_hidden', detail: hidden };
   if (!postcode) return { kind: 'ask_postcode', invite: postcodeInviteDue(c), ...nameFlag(c) };
-  return { kind: 'ready' };
+  return { kind: 'ready', ...nameFlag(c) };
 }
+
+const nameAtReady = (name?: boolean): string =>
+  name
+    ? ', and add one short question for the first name to put the quote under (for example "What name should we put it under?"); the quote never waits for it, so if they do not give it, never ask again'
+    : '';
 
 const nameFlag = (c: LeadCase): { name?: true } => (nameAskDue(c) ? { name: true } : {});
 
@@ -232,9 +239,9 @@ export function nextStepWords(step: NextStep): string {
           : '') + postcodeAskWords(step.invite, step.name)
       );
     case 'let_go_ready':
-      return `ask nothing more: record ${step.keys.join(', ')} as "${NOT_KNOWN}" with update_brief at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move the case to ready with transition and tell them you'll get their price over`;
+      return `ask nothing more: record ${step.keys.join(', ')} as "${NOT_KNOWN}" with update_brief at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move the case to ready with transition and tell them you'll get their price over${nameAtReady(step.name)}`;
     case 'ready':
-      return "ask nothing more: move the case to ready with transition and tell them you'll get their price over";
+      return `ask nothing more about the job: move the case to ready with transition and tell them you'll get their price over${nameAtReady(step.name)}`;
   }
 }
 
@@ -301,7 +308,7 @@ export function offStep(
   switch (target.kind) {
     case 'ready':
     case 'let_go_ready':
-      return asks.length || media ? 'the step is ready, so the reply asks nothing' : null;
+      return asks.length || media ? 'the step is ready, so the reply asks nothing about the job' : null;
     case 'ask_postcode':
       return asks.length !== 1 || !postcode || media
         ? 'the step is the postcode, asked plainly and on its own'

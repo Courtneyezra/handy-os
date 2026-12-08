@@ -492,7 +492,7 @@ export function renderCase(
       ? [
           c.customerName
             ? `name: ${c.customerName}, spelled as they gave it; greet by the first name only, and never ask for it`
-            : 'name: not given yet; the postcode ask carries it once (see the next step); the quote never waits for it. When they give it, record it with update_brief customer_name exactly as they typed it, citing their message (customer_name and customer_name_message stay empty unless that message gives a new name)',
+            : 'name: not given yet; the postcode ask carries it once, or the reply that says the price is on its way when the postcode is already in (see the next step); the quote never waits for it. When they give it, record it with update_brief customer_name exactly as they typed it, citing their message (customer_name and customer_name_message stay empty unless that message gives a new name)',
         ]
       : []),
     `identity: ${c.identity.proven ? "proven (the case's own number)" : 'not proven on this channel'}`,

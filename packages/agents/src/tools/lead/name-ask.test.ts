@@ -165,9 +165,64 @@ describe('the name ask', () => {
     expect((await send(scoped({ customerName: null }), BESIDE)).refused).toBeUndefined();
   });
 
-  it('refuses the name alone, since it is only ever asked beside the postcode', async () => {
+  it('refuses the name alone while the postcode is still to come', async () => {
     const run = await send(scoped({ customerName: null }), 'What name should I put the quote under?');
     expect(run.refused).toMatch(/beside the postcode/);
+  });
+
+  // The captain's answer on HAO-656's review (F9): with the postcode already known, the reply that
+  // says the price is on its way asks for the name; the quote never waits for it.
+  describe('with the postcode already in', () => {
+    const withPostcode = (over: Partial<LeadCase> = {}): LeadCase => {
+      const c = scoped({ customerName: null, ...over });
+      c.brief.fields.postcode = { value: 'NG9 2AB', confidence: 0.95, evidence: 1 };
+      return c;
+    };
+
+    it('makes the ready step carry the name, only for an unnamed customer', () => {
+      expect(nextStep(withPostcode(), 'inbound', config)).toEqual({ kind: 'ready', name: true });
+      expect(nextStepLine(nextStep(withPostcode(), 'inbound', config)!)).toMatch(
+        /first name to put the quote under.*never waits/,
+      );
+      expect(nextStep(withPostcode({ customerName: 'Karen Doyle' }), 'inbound', config)).toEqual({
+        kind: 'ready',
+      });
+    });
+
+    it('lets the price-on-its-way reply ask the name on its own, once', async () => {
+      const c = withPostcode();
+      const ctx = toolContext(c);
+      const run = await runLeadTool(
+        'send_message',
+        {
+          text: "That's everything we need, we'll get your price over. What name should we put it under?",
+          template: null,
+        },
+        LEAD_TOOLS,
+        ctx,
+      );
+      expect(run.refused).toBeUndefined();
+      const asked = withPostcode({
+        thread: [...c.thread, { n: 99, from: 'agent', text: 'What name should we put it under?' } as never],
+      });
+      expect((await send(asked, 'What name should we put it under?')).refused).toMatch(
+        /never ask for it again/,
+      );
+    });
+
+    it('never holds the quote when the name asked in that reply goes unanswered', () => {
+      const c = withPostcode();
+      c.thread = [
+        ...c.thread,
+        {
+          n: 4,
+          from: 'agent',
+          text: 'We will get your price over. What name should we put it under?',
+        } as never,
+        { n: 5, from: 'customer', text: 'Thanks' } as never,
+      ];
+      expect(unansweredQuestions(c)).toEqual([]);
+    });
   });
 
   it('refuses a second name ask and any ask once the name is known', async () => {

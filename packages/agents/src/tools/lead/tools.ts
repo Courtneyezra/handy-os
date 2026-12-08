@@ -639,7 +639,11 @@ export function scopingQuestionsIn(text: string): string[] {
  * never insisted on and never holds up the quote (ruling 282), and has its own limit (`mediaAsksIn`).
  */
 export function jobDetailAsks(text: string): string[] {
-  return questionParts(text).filter((q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q));
+  // A name asked on its own is no question about the job: it is asked only once scoping needs
+  // nothing more (below), and the quote never waits for it.
+  return questionParts(text).filter(
+    (q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q) && !(asksForName(q) && !/\bpost\s?code\b/i.test(q)),
+  );
 }
 
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
@@ -2321,9 +2325,12 @@ const stageReply: (
       return refuse(
         `"${nameAsk}": the case already has their name, or you asked for it once already: never ask for it again`,
       );
-    if (nameAsk && !postcodeAsk)
+    // Alone only in the reply that says the price is on its way: the postcode is in and scoping needs
+    // nothing more, so no postcode ask is coming (the captain's answer on HAO-656's review, F9).
+    const nameAloneDue = briefHasPostcode(c) && c.brief.category && !scopingStillNeeded(c).length;
+    if (nameAsk && !postcodeAsk && !nameAloneDue)
       return refuse(
-        `"${nameAsk}": the name is asked once, beside the postcode in the same one question (for example "What's the postcode for the job, and what name should we put the quote under?"), never on its own`,
+        `"${nameAsk}": the name is asked once, beside the postcode in the same one question (for example "What's the postcode for the job, and what name should we put the quote under?"); on its own only once the postcode is in and scoping needs nothing more`,
       );
     const stillNeeded =
       postcodeAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped' ? scopingStillNeeded(c) : [];
