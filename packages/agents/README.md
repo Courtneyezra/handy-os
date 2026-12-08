@@ -201,7 +201,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   words, and code decides whether it does: the next step asks for it only while nothing on the case
   says whose place it is (`whosePlaceSaid` in @handy-os/desk: a said signal the extraction pass
   read, the context reading, or a property fact on the picture), `send_message` refuses it once the
-  case says, and otherwise the ask is for the postcode alone. The video ask is a plain ask with no
+  case says, and otherwise the ask is for the postcode alone, or for the postcode and the customer's
+  first name in the one question while the case has no name (`nameAskDue`: asked once, never alone,
+  and a reply with the postcode and no name still answers it, so the quote never waits). With the postcode already in, the ready step carries the name instead: the reply that says the price is on its way adds one short question for it, which is the only time the name is asked on its own. A reply sent after the move to ready that leaves the name out is staged and nudged once to add it; the second goes as it is, so the quote never waits. The video ask is a plain ask with no
   invitation, and the one approval or payer question says why it is asked. The invitation adds no question,
   sentence or turn, so the question budget, the one question a reply and the postcode on its own
   are counted as before. Never about the person, never a deadline, never chased. What the customer
@@ -434,7 +436,7 @@ below names the test or journey that proves it.
   budget, and one in the first reply, a second part joined by "and" included (live scenario 219);
   a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts); each part of a question that asks two things
-  joined by "and" is a question of its own, and a question in the customer's own words that the web
+  joined by "and" is a question of its own, except the one question that asks for the postcode and the customer's name together, which is a single question until the postcode is in; and a question in the customer's own words that the web
   form's acknowledgement quotes back to them is theirs, never ours) normally asked again only once,
   as an explicit reminder.
   On the next customer reply, the agent checks for an answer: it records a supplied fact and
@@ -576,7 +578,7 @@ below names the test or journey that proves it.
 - **One next step a scoping turn, worked out in code** ([`next-step.ts`](src/turn/next-step.ts)):
   the call when it is due, then the one video ask, then a question still open, then what the gate
   still needs, the hidden price detail (whose place the video ask takes while it is due), the
-  postcode on its own, and ready (letting go what cannot be had). It goes on one line at the top of the case, every refusal names it, and after two
+  postcode (with the first name in the same question while none is held), and ready (letting go what cannot be had; with the first name asked in its reply while none is held). It goes on one line at the top of the case, every refusal names it, and after two
   refusals the turn restricts replies to that step's question shape; a field or hidden-detail
   step permits any single non-media, non-postcode job question. A single non-media, non-postcode
   reminder also passes unless the step is to let that question go; a postcode reminder passes
@@ -968,7 +970,8 @@ back to the frozen link.
   case moves to ready and Handy's price is approved, or her yes re-prices it, the turn sends the
   quote through the one delivery path (`LeadPorts.deliverQuote`, `deliverQuoteNow` in
   @handy-os/quoting) instead of its own words; what the lead wrote goes only as an answer to her
-  question. Where the quote goes by text or email, which carry fixed words, that answer follows as
+  question, and the one question it asked for her first name, which the message keeps as a line of
+  its own (`nameAskIn`). Where the quote goes by text or email, which carry fixed words, that answer follows as
   the desk's own reply through the gate, and one that cannot go is held for Ben. When nothing of the
   lead's rides in it (a new web form's first turn, where the shut WhatsApp window lets the lead stage
   only the approved acknowledgement), each question the case router read in her message, other than
@@ -983,7 +986,7 @@ back to the frozen link.
   its quote page says it (the page's earliest start, or no dates online yet, and never done within a
   span of days; read through `instantPageStart` in
   @handy-os/orchestration), the link exactly as given on its own line, the call line only where the
-  house rule says so, 👋 👉 ⭐ only, never a figure, a timing or that the quote
+  house rule says so, 👋 👉 ⭐ only, the name question the lead asked kept as its own question, never a figure, a timing or that the quote
   is coming), written again up to three times with the reasons, then the short fixed message. A
   sentence of the business's approved words that the lead's answer says (its knowledge base, read at
   delivery as `QuoteMessageFacts.approvedWords`) goes in the message as written, figures and all,

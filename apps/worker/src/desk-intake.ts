@@ -1213,6 +1213,15 @@ async function prepare(
   let file: CaseFile;
   if (standing) {
     file = standing.file;
+    // A name the party gained since the conversation opened (a WhatsApp profile name, one the customer
+    // typed) reaches the file's greetings and case lines.
+    const [named] = await scope.tx
+      .select({ displayName: parties.displayName })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, from.partyId)));
+    const heldParty = partyOf(file, from.partyId);
+    const known = knownName(named?.displayName);
+    if (heldParty && known && heldParty.name !== known) heldParty.name = known;
     // The channel is on the party before its turn lands, so the turn opens that channel's window.
     await reachOf(scope, partyOf(file, from.partyId)!, row.channel, from.value);
     for (const t of burst)

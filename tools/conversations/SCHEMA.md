@@ -17,7 +17,7 @@ pending_captain: 'Q8: ...' # optional: the captain's open question its expected 
 depends_on_settings: [calls.offer_policy] # optional: the house rules its expected words depend on
 setup:
   clock: '2026-10-23T10:15:00+01:00' # local time; matters for out-of-hours and emergency paths
-  customer: { name: 'Test Customer', phone: '+447700900123' } # Ofcom drama range only
+  customer: { name: 'Test Customer', phone: '+447700900123' } # Ofcom drama range only; whatsapp_name: false sends no profile name
   open_cases: [] # or prior cases/quotes this customer already has
   handyman_claimed: false
   # optional, where a scenario needs them: channel (sms, webform), form, consent, diary, knowledge_base, settings

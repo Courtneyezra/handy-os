@@ -21,6 +21,7 @@ import {
   APPROVED_TEMPLATES,
   CustomerTimeframe,
   DEFAULT_HOUSE_RULES,
+  knownName,
   GATE_TAXONOMY,
   ESCALATION_TARGETS,
   LEAD_STATES,
@@ -85,6 +86,7 @@ import {
   sameAsk,
   questionParts,
   type OpenQuestion,
+  asksForName,
 } from './questions';
 import {
   RE_BRIEF_POSTCODE,
@@ -490,7 +492,7 @@ export function callDue(c: LeadCase): boolean {
     !c.prefersText &&
     !c.spokeToPerson &&
     (!!c.brief.fields.job_type || callEarned(c)) &&
-    c.thread.some((m) => m.from === 'agent')
+    weHaveReplied(c)
   );
 }
 
@@ -508,7 +510,7 @@ export function photoDue(c: LeadCase): boolean {
   return (
     c.state === 'chat_scoping' &&
     !!c.brief.fields.job_type &&
-    c.thread.some((m) => m.from === 'agent') &&
+    weHaveReplied(c) &&
     !c.thread.some((m) => m.media.length > 0) &&
     !c.thread.some((m) => m.from === 'customer' && RE_MEDIA_DECLINED.test(m.text)) &&
     mediaAsksIn(c.thread) === 0 &&
@@ -631,13 +633,18 @@ export function scopingQuestionsIn(text: string): string[] {
   return jobDetailAsks(text);
 }
 
+/** A name asked without a postcode beside it: no question about the job, and the question budget does not count it. */
+const nameOnlyAsk = (q: string): boolean => asksForName(q) && !/\bpost\s?code\b/i.test(q);
+
 /**
  * The questions that count as asked about the job: the budget, the questions waiting on the customer
  * and the one after the postcode. A photo or video request worded as a question is none of them: it is
  * never insisted on and never holds up the quote (ruling 282), and has its own limit (`mediaAsksIn`).
  */
 export function jobDetailAsks(text: string): string[] {
-  return questionParts(text).filter((q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q));
+  // A name asked on its own is no question about the job: it is asked only once scoping needs
+  // nothing more (below), and the quote never waits for it.
+  return questionParts(text).filter((q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q));
 }
 
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
@@ -657,8 +664,15 @@ export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
     !!questionAfterPostcode(leadCase)?.answered,
     (q) => questionRequiredForReady(leadCase, q),
     mediaAnsweredAt(leadCase.thread),
-  );
+  ).filter((q) => !nameOnlyLeft(leadCase, q));
 }
+
+/**
+ * The postcode-and-name question once the postcode is in: the name is optional, so a reply with the
+ * postcode and no name answers it and never holds the quote (HAO-651; ruling 282's way with photos).
+ */
+const nameOnlyLeft = (c: QuestionsCase, q: OpenQuestion): boolean =>
+  asksForName(q.text) && briefHasPostcode({ ...c, location: c.location ?? null });
 
 /**
  * Questions to settle from the reply or let go as not known (`letGoQuestionsOf`): reminded ones,
@@ -672,7 +686,7 @@ export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
     !!questionAfterPostcode(leadCase)?.answered,
     (q) => questionRequiredForReady(leadCase, q),
     mediaAnsweredAt(leadCase.thread),
-  );
+  ).filter((q) => !nameOnlyLeft(leadCase, q));
 }
 
 /** A reply that only asks what we meant by our question. */
@@ -896,6 +910,23 @@ const RE_WHOSE_PLACE =
  */
 export const postcodeInviteDue = (c: Pick<LeadCase, 'whosePlaceSaid' | 'thread'>): boolean =>
   !c.whosePlaceSaid && !c.thread.some((m) => m.from === 'agent' && RE_WHOSE_PLACE.test(m.text));
+
+/**
+ * We have replied on this case: the lead's own reply, or the after-call follow-up that greeted a
+ * caller (HAO-651: the desk read it as Ben's, so its first reply greeted and summed the job up a
+ * second time). Every first-reply rule asks here.
+ */
+export const weHaveReplied = (c: Pick<LeadCase, 'thread' | 'followedUp'>): boolean =>
+  !!c.followedUp || c.thread.some((m) => m.from === 'agent');
+
+/**
+ * The name ask is due (HAO-651): nobody has given a name (`customerName` null; absent means the host
+ * read none, so none is asked) and no reply of ours asked for one. It is asked once, beside the
+ * postcode in one question, and the quote never waits for the answer.
+ */
+export const nameAskDue = (c: Pick<LeadCase, 'customerName' | 'thread'>): boolean =>
+  c.customerName === null &&
+  !c.thread.some((m) => (m.from === 'agent' || m.from === 'ben') && asksForName(m.text));
 
 /**
  * The gate's missing fields with what the brief already holds for each: a field recorded too unsure
@@ -1124,11 +1155,12 @@ const updateBrief: LeadToolDef<{
     { fact: string; value: string | number | boolean; confidence: number; evidence_message: number }[] | null;
   service_address?: { value: string; confidence: number; evidence_message: number } | null;
   customer_timeframe?: { value: string; confidence: number; evidence_message: number } | null;
+  customer_name?: { value: string; confidence: number; evidence_message: number } | null;
   settled_questions?: string[] | null;
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. When the latest customer message explicitly says they cannot answer and an earlier question was asked, record the missing field as "not known", citing that latest customer message; use your reading of their answer, without matching field names to question words. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. When the latest customer message explicitly says they cannot answer and an earlier question was asked, record the missing field as "not known", citing that latest customer message; use your reading of their answer, without matching field names to question words. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly. customer_name and customer_name_message: the name the customer gave for themselves, exactly as they typed it, and the number of the message that contains it; leave them empty (an empty string and 0) unless that message gives a new name; never a guess, never a name taken from anyone else (a landlord, a tenant they name).',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -1155,7 +1187,19 @@ const updateBrief: LeadToolDef<{
             return match ? { ...field, key: match[1], job: Number(match[2]) } : field;
           })
         : fields;
-      return { ...input, fields: scopedFields, notes };
+      // The provider schema carries the name as two plain values (`briefProviderSchema`).
+      const { customer_name_message: nameMessage, ...rest } = input;
+      const customerName =
+        typeof input.customer_name === 'string'
+          ? input.customer_name.trim()
+            ? {
+                value: input.customer_name,
+                confidence: 0.9,
+                evidence_message: typeof nameMessage === 'number' ? nameMessage : -1,
+              }
+            : null
+          : input.customer_name;
+      return { ...rest, fields: scopedFields, notes, customer_name: customerName };
     },
     z.strictObject({
       category: z.string().nullable(),
@@ -1198,10 +1242,33 @@ const updateBrief: LeadToolDef<{
         })
         .nullable()
         .optional(),
+      customer_name: z
+        .strictObject({
+          value: z.string(),
+          confidence: z.number(),
+          evidence_message: z.number().int(),
+        })
+        .nullable()
+        .optional(),
       settled_questions: z.array(z.string()).nullable().optional(),
     }),
   ),
   async run(args, ctx) {
+    let customerName: string | null = null;
+    if (args.customer_name) {
+      customerName = knownName(args.customer_name.value);
+      const source = ctx.leadCase.thread.find((m) => m.n === args.customer_name!.evidence_message);
+      if (!customerName || customerName.length > 120 || RE_CONTACT_DETAIL.test(customerName))
+        return refuse(
+          'customer_name: the name as the customer typed it, never a placeholder, a number or an address',
+        );
+      if (!source || (source.from !== 'customer' && source.from !== 'call'))
+        return refuse('customer_name: cite a message the customer said or a call heard, never one of ours');
+      // A name the cited message does not contain was not given there: echoing the name already on the
+      // case, or one taken from elsewhere, must never overwrite what the customer typed.
+      if (!source.text.toLowerCase().includes(customerName.toLowerCase()))
+        return refuse('customer_name: the cited message must contain the name exactly as typed');
+    }
     if (args.category !== null && !RE_KEY.test(args.category))
       return refuse('a category is a lower-case slug such as tap_replacement');
     const category = args.category ?? ctx.leadCase.brief.category;
@@ -1374,6 +1441,10 @@ const updateBrief: LeadToolDef<{
       ...(settled.length ? { settledQuestions: settled } : {}),
       ...(unknownsLetGo.length ? { unknownsLetGo } : {}),
     });
+    if (customerName && customerName !== ctx.leadCase.customerName) {
+      ctx.effects.push({ kind: 'customer_name', name: customerName });
+      ctx.leadCase.customerName = customerName;
+    }
     if (settled.length) (ctx.leadCase.settledQuestions ??= []).push(...settled);
     for (const key of invalidated) {
       delete ctx.leadCase.brief.fields[key];
@@ -2115,7 +2186,7 @@ const stageReply: (
     // Never in the first reply (rulings 265, 282): the one media ask follows the job's description,
     // so the first reply asks the one question that matters (the live golden 03, 27 Oct 2026: "How
     // many doors need planing?" and the video ask together, and nothing left to ask on the next turn).
-    if (media && !c.thread.some((m) => m.from === 'agent'))
+    if (media && !weHaveReplied(c))
       return refuse(
         'never ask for a photo or video in your first reply: answer them and ask the one question that matters most; ask for the video on a later turn, once they have described the job, in a reply that asks nothing else',
       );
@@ -2219,7 +2290,7 @@ const stageReply: (
     // The first reply asks the one question that matters most, so a second part joined on by "and"
     // waits too (a live run of scenario 219, 6 Dec 2026: "Is there clear access under the sink, and is
     // there an isolation valve there to turn the water off?").
-    if (jobAsks.length > 1 && !c.thread.some((m) => m.from === 'agent'))
+    if (jobAsks.length > 1 && !weHaveReplied(c))
       return refuse(
         `"${jobAsks[1]}" is a second question: your first reply asks the one question that matters most; ask the other once they have answered`,
       );
@@ -2248,6 +2319,26 @@ const stageReply: (
       );
     // The postcode comes last (ruling 264): only once every job on the brief is scoped.
     const postcodeAsk = scoped.find((q) => RE_POSTCODE_ASK.test(q));
+    // The name is asked once, beside the postcode in the one question (HAO-651): never alone, never
+    // twice, never once they have given it.
+    const nameAsk = scoped.find((q) => asksForName(q));
+    if (nameAsk && !nameAskDue(c))
+      return refuse(
+        `"${nameAsk}": the case already has their name, or you asked for it once already: never ask for it again`,
+      );
+    // Alone only in the reply that says the price is on its way and asks nothing else: the postcode is
+    // in and scoping needs nothing more, so no postcode ask is coming (the captain's answer on HAO-656's
+    // review, F9). Beside a question about the job it would break one question a reply; a photo or video
+    // ask beside it is refused by the media rule above.
+    const nameAloneDue =
+      briefHasPostcode(c) &&
+      c.brief.category &&
+      (ctx.trigger === 'scoped' || !scopingStillNeeded(c).length) &&
+      scoped.length === 1;
+    if (nameAsk && !postcodeAsk && !nameAloneDue)
+      return refuse(
+        `"${nameAsk}": the name is asked once, beside the postcode in the same one question (for example "What's the postcode for the job, and what name should we put the quote under?"); on its own only once the postcode is in and scoping needs nothing more, in a reply that asks nothing else`,
+      );
     const stillNeeded =
       postcodeAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped' ? scopingStillNeeded(c) : [];
     if (stillNeeded.length)
@@ -2280,7 +2371,7 @@ const stageReply: (
     // the move to ready refused for want of a postcode, and the turn failed with no quote).
     const budget = caseQuestionBudget(c, ctx.config);
     const budgeted = scoped.filter(
-      (q) => !RE_MEDIA_ASK.test(q) && (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
+      (q) => !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q) && (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
     );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(
@@ -2416,6 +2507,19 @@ const stageReply: (
             ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
             ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
           ]);
+    // The price-on-its-way reply of an unnamed customer asks the name (the captain's answer on HAO-656's
+    // review, F9). The step line asks for it, but a model can still send the reply without it, so that
+    // is nudged once like phrasing: the reply is staged and goes as it is unless replaced, so the
+    // quote never waits for the name.
+    const nameMissing =
+      safety || ctx.state.rephrase || phrasing
+        ? null
+        : nameAskDue(c) &&
+            briefHasPostcode(c) &&
+            ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
+            !scoped.some((q) => asksForName(q))
+          ? 'the reply that says their price is on its way is missing one short question for the first name to put the quote under (for example "What name should we put it under?")'
+          : null;
     const link = ctx.state.quoteLink ?? null;
     const linkAgain =
       !safety && !ctx.state.rephrase && !phrasing && link !== null && linkSentAgain(c, link, text);
@@ -2423,7 +2527,7 @@ const stageReply: (
       'their quote link is in one of your last two messages and they did not ask for it, so it gets no line or bubble of its own: say where it is in words ("on your quote link") and leave that line out';
     const toStage = linkAgain ? withoutLink(text, link) : text;
     if (!toStage) return refuse(linkRefusal);
-    const repeated = phrasing ?? (linkAgain ? linkRefusal : null);
+    const repeated = phrasing ?? (linkAgain ? linkRefusal : null) ?? nameMissing;
     if (!staged) ctx.state.refusedWordsStaged = false;
     ctx.state.reply = { text: toStage, template: null };
     ctx.state.cited = cited;
@@ -2435,7 +2539,7 @@ const stageReply: (
       ctx.state.rephrase = 'asked';
       ctx.state.refusedWordsStaged = true;
       return refuse(
-        `${repeated}: it is staged ${linkAgain ? 'without that line and goes so' : 'and goes as it is'} unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
+        `${repeated}: it is staged ${linkAgain ? 'without that line and goes so' : 'and goes as it is'} unless you replace it. Send the whole reply again in one send_message in your next round, ${repeated === nameMissing ? 'with that question added' : 'saying the same things in fresh words'}`,
       );
     }
     return ok({ staged: 'reply', bubbles: bubblesOf(text).length, questions: questions.length });

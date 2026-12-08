@@ -6,7 +6,7 @@
  * the case's segment, read afresh on every turn; a product link a customer sent, through the safe fetcher); and its decisions written to the decision log, the gate's pass and
  * the quoter's reopen among them.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { gate } from '@handy-os/domain';
 import {
   gateBriefOf,
@@ -111,6 +111,7 @@ import {
   addDays,
   weekdayOf,
 } from '@handy-os/scheduling';
+import { confirmPartyName } from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
@@ -526,6 +527,17 @@ export function leadAgentFor(
       return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
     },
     refusedMobile: (partyId) => withBusiness(db, context, (scope) => refusedMobile(scope, partyId)),
+    nameCustomer: (_file, partyId, name, turnId) =>
+      withBusiness(db, context, (scope) =>
+        confirmPartyName(scope, {
+          partyId,
+          name,
+          by: systemActor('lead'),
+          // The key is kept in the event record, which cannot be erased, so it never holds the name.
+          // A random part makes a change back to an earlier name a new event, not a replay.
+          idempotencyKey: `party.name_confirmed:lead:${turnId}:${randomUUID()}`,
+        }),
+      ),
     async earlierLocation(file) {
       return withBusiness(db, context, async (scope) => {
         const [owner] = await scope.tx

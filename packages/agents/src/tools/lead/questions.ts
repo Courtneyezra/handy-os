@@ -111,6 +111,10 @@ function onlyJobListAsk(question: string): boolean {
 /** Where a second question is joined on by "and": "Is it just the one door, and is it an internal door?". */
 const RE_SECOND_ASK = new RegExp(`,?\\s+and\\s+(?=${QUESTION_START})`, 'i');
 
+/** A question that asks the customer's name, in the words a reply uses for it. */
+export const RE_NAME_ASK =
+  /\b(?:your (?:first |full )?name|name (?:to put|should (?:i|we)|shall (?:i|we)|for the quote|to put it under)|(?:what|how|who) (?:should|shall|can|may|do) (?:i|we)[^?.]{0,24}\b(?:call you|your name|address you)|who (?:am i|are we|i['’]m|we['’]re) (?:speaking|talking|chatting|dealing) (?:to|with)|who (?:should|shall|can|may|do) (?:i|we) (?:make|write|put|address|send) (?:the |this |that |it )?(?:quote |price )?(?:it )?(?:out to|under|to)\s*(?=[?.!]*\s*$)|who is the quote for(?=\s*[?.!]*\s*$)|what name (?:is|should) (?:it|the (?:quote|job)) (?:be )?(?:under|in|made out to)|who is this(?=\s*[?.!]*\s*$))\b/i;
+
 /**
  * A question as the parts it asks, each its own question: a customer who answers one part of
  * "Is it just the one door, and is it an internal door?" has not answered the other, so the other
@@ -123,10 +127,28 @@ export function askParts(question: string): string[] {
     .map((part) => part.trim().replace(/[,;:]+$/, ''))
     .filter(Boolean);
   if (parts.length < 2) return [question];
+  // The name asked beside the postcode is one question (HAO-651), not a second one.
+  if (
+    parts.length === 2 &&
+    parts.some((part) => /\bpost\s?code\b/i.test(part)) &&
+    parts.some((part) => RE_NAME_ASK.test(part))
+  )
+    return [question];
   return parts.map((part) => {
     const asked = part.charAt(0).toUpperCase() + part.slice(1);
     return asked.endsWith('?') ? asked : `${asked}?`;
   });
+}
+
+/**
+ * Whether any question in these words asks the customer's name. The pattern's end-of-question anchors
+ * are tested one sentence and one and-joined part at a time, so a name asked first in a combined
+ * question, or followed by a sentence of thanks, is still a name ask.
+ */
+export function asksForName(text: string): boolean {
+  return sentencesOf(text).some((sentence) =>
+    sentence.split(RE_SECOND_ASK).some((part) => RE_NAME_ASK.test(part.trim())),
+  );
 }
 
 const RE_CLOSING_LINE =
