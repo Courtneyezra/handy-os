@@ -24,6 +24,8 @@ import {
   sameCharge,
   draftAgentQuote,
   PICKS_APPROVER,
+  priceManualQuote,
+  startManualQuote,
   type AgentDraftInput,
 } from './price-writer';
 import {
@@ -686,6 +688,62 @@ describe('a re-price after the customer changed the work (the founder, 24 Nov 20
       await set({ mode: 'off', centres: {} });
     },
   );
+
+  // The same guardrail through Ben's own edit (`startManualQuote`), which prices through the same carry.
+  it.each([
+    ['the agent moves the cell’s centre', { centres: { 'unknown:other:new': -300 } }],
+    ['the founder switches it off', { mode: 'off' }],
+  ])('keeps the customer factor on Ben’s edit of a sent quote when %s', async (_, change) => {
+    const set = (patch: Record<string, unknown>) =>
+      at(business())(async (scope) => {
+        const stored = await loadCustomerPriceConfig(scope);
+        await writeSetting(scope, {
+          key: 'quoting.customer_price',
+          value: { ...stored, ...patch },
+          by: systemActor('test'),
+          reason: 'test',
+        });
+      });
+    await set({ mode: 'apply', noticeLive: true, reachBps: 500, centres: { 'unknown:other:new': 300 } });
+    const jobId = await newJob(business());
+    const first = await draftAgentQuote(t.db, business(), draftInput(jobId));
+    const factorOf = async (versionId: string) =>
+      (
+        (await at(business())((scope) => loadQuoteVersion(scope, versionId)))!.pricing as {
+          factorBasis: { inputs: { customerPrice?: { bps: number } } };
+        }
+      ).factorBasis.inputs.customerPrice;
+    const kept = await factorOf(first.versionId);
+    expect(kept?.bps).toBeGreaterThan(0);
+
+    await set(change);
+    const request = {
+      jobs: [
+        {
+          lineKey: 'work',
+          title: 'Fix the dripping tap',
+          category: 'plumbing_minor',
+          minutes: 300,
+          materials: [],
+          steps: [],
+          assumptions: [],
+          notIncluded: [],
+        },
+      ],
+    };
+    const byPartyId = business().parties.operator;
+    const preview = await priceManualQuote(t.db, business(), { jobId, byPartyId, request });
+    const edited = await startManualQuote(t.db, business(), {
+      jobId,
+      byPartyId,
+      request,
+      previewKey: preview.previewKey,
+    });
+
+    expect(edited.versionId).not.toBe(first.versionId);
+    expect(await factorOf(edited.versionId)).toEqual(kept);
+    await set({ mode: 'off', centres: {} });
+  });
 
   it('replaces the standing version, approved as Handy’s price is, when the redraft charges differently', async () => {
     const jobId = await newJob(business());
