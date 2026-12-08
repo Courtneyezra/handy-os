@@ -22,6 +22,7 @@
     "e2e:iphone": "playwright test --project=iphone-webkit",
     "e2e:iphone:local": "playwright test --project=iphone-chromium",
     "evals:quality": "tsx tools/v1/quality-live.ts",
+    "evals:call-reply": "tsx tools/v1/call-reply-live.ts",
     "test:contention": "vitest run tools/v1/contact-contention.test.ts --maxWorkers=2",
     "evals:comms:baseline": "tsx tools/v1/comms-baseline.ts",
     "conversations": "tsx tools/conversations/cli.ts",
