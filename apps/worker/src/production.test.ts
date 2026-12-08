@@ -349,6 +349,22 @@ describe('the production worker composition', () => {
       },
       new Date(slot!.startsAt),
     );
+    // The call waits for the office's Ready; no Pushover is wired here, so the queued ring is the tap.
+    expect(calls().slice(before)).toEqual([]);
+    const [waiting] = await t.admin<{ id: string }>(
+      `select id from bridge_calls where business_id = $1 and run_id like 'ben:%' order by occurred_at desc limit 1`,
+      [seeded.first.businessId],
+    );
+    await parts.handlers['call.ring'](
+      {
+        id: randomUUID(),
+        businessId: seeded.first.businessId,
+        type: 'call.ring',
+        payload: { bridgeId: waiting!.id, via: 'ready', attempt: 0 },
+        attempt: 1,
+      },
+      new Date(slot!.startsAt),
+    );
     expect(
       calls()
         .slice(before)

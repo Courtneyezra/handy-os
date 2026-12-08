@@ -180,7 +180,58 @@ export const QUEUE_REGISTRY = {
    * customer's call, or a caller rang while the office was on another call. Ids and a kind only; the
    * words are built when it is sent.
    */
-  'call.alert': { payload: z.strictObject({ bridgeId: id, kind: z.enum(CALL_ALERT_KINDS) }) },
+  'call.alert': {
+    payload: z.strictObject({
+      bridgeId: id,
+      kind: z.enum(CALL_ALERT_KINDS),
+      /** A heads-up is sent again each time it steps back for a live call: this is which try. */
+      attempt: z.number().int().min(0).max(100).optional(),
+    }),
+  },
+  /**
+   * A call the system places waits for the office's Ready (the Pushover heads-up acknowledged, or the
+   * desk's Ring me now). This reads the heads-up's receipts every few seconds and, once nobody has
+   * tapped Ready for the heads-up's length, makes the call a miss. `round` numbers the reads;
+   * receipts are Pushover's opaque ids for the heads-up.
+   */
+  'call.ready_check': {
+    payload: z.strictObject({
+      bridgeId: id,
+      receipts: z.array(z.string().regex(/^[A-Za-z0-9]{1,64}$/)).max(10),
+      round: z.number().int().min(0).max(2000),
+      /** Which heads-up of the call this reads (0 is the first). */
+      attempt: z.number().int().min(0).max(100).optional(),
+      /** When the heads-up's wait ends, an ISO time. */
+      until: z.string().datetime(),
+    }),
+  },
+  /**
+   * The one claim to ring the office for a waiting call: whichever of Ready, Ring me now, an unsent
+   * heads-up or the end of the wait enqueues it first (its dedupe key is the bridge) decides whether
+   * the phone rings or the call is a miss.
+   */
+  'call.ring': {
+    payload: z.strictObject({
+      bridgeId: id,
+      via: z.enum(['ready', 'button', 'direct', 'expired', 'back']),
+      /** Which heads-up of the call this decides (0 is the first). Absent for the end of the line's wait. */
+      attempt: z.number().int().min(0).max(100).optional(),
+    }),
+  },
+  /**
+   * A call we place waits its turn in the office's one line: oldest first, and never ahead of a live
+   * call. This asks every few seconds whether it is at the front and the line is free, and then sends
+   * its heads-up. When the line's wait (`call.line_wait_minutes`) ends it is a miss.
+   */
+  'call.line_check': {
+    payload: z.strictObject({
+      bridgeId: id,
+      round: z.number().int().min(0).max(2000),
+      attempt: z.number().int().min(0).max(100),
+    }),
+  },
+  /** A call has waited in line for two minutes: the customer gets one line saying so. */
+  'call.line_notice': { payload: z.strictObject({ bridgeId: id }) },
   'call.recording.store': { payload: z.strictObject({ documentId: id }) },
   /** A call turn's transcript is stored: write its short summary. Dead after three tries, and the call reads without one. */
   'call.summarise': { payload: z.strictObject({ turnId: id }), maxAttempts: 3 },

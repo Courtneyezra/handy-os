@@ -17,6 +17,7 @@ import {
   readBenCalls,
   recordCallRecording,
   noteBridgeRecording,
+  benBusy,
   linkConversationJob,
   onAssigneeAnswered,
   onAssigneeStatus,
@@ -24,6 +25,7 @@ import {
   onCustomerDialEnded,
   onInboundDialEnded,
   receiveMessage,
+  ringWaitingCall,
   receiveEmail,
   setConversationControl,
 } from '@handy-os/comms';
@@ -50,16 +52,18 @@ import {
   openEnquiryJob,
   resolveException,
   ringUsLineText,
+  CALL_ELSEWHERE_LINE,
   CALL_IN_CHAT_LINE,
+  CALL_LINE_WAIT_LINE,
   CALL_UNCONNECTED_LINE,
   CUSTOMER_MISSED_LINE,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
-import { benMissed, callFirst, ringCallback } from './call-first';
+import { benMissed, callFirst, lineNotice, ringCallback } from './call-first';
 import { and, eq } from 'drizzle-orm';
 import { handleCallTurn } from './post-call';
-import { workDeskQueue } from './desk-worker';
+import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -69,6 +73,12 @@ const voice = createFakeVoiceProvider();
 let at = new Date('2026-10-06T10:00:00Z');
 const now = () => at;
 const bridge = { providers, voice, now, publicBaseUrl: 'https://api.handy.example.invalid' };
+/**
+ * The office taps Ready on the heads-up of a call we placed (HAO-711): only then does its phone ring.
+ * No Pushover is wired here, so the tap is the queue's ring claim itself.
+ */
+const tapReady = (bridgeId: string) =>
+  ringWaitingCall(t.db, seeded.first, { bridgeId, via: 'ready', attempt: 0 }, bridge);
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
@@ -86,7 +96,12 @@ beforeAll(async () => {
   });
 });
 afterAll(() => t.close());
-let n = 940;
+let n = 900;
+/** Ofcom drama numbers: the first range up to the pool number's last digits, then the second range, which no other line here uses below 700. */
+function nextPhone(): string {
+  const i = n++;
+  return i < 996 ? `+447700900${i}` : `+441632960${String(i - 996 + 100).padStart(3, '0')}`;
+}
 async function write(phone: string, text: string, business = seeded.first) {
   const result = await receiveMessage(
     t.db,
@@ -107,7 +122,20 @@ const models = () =>
   new FakeModelClient({
     // How the model reads a reply about a call (`readCallReply`); the lane router's reading otherwise.
     router: callRepliesRead(
-      { 'The first one please': { answer: 'at_time', time: 'The first one' } },
+      {
+        'The first one please': { answer: 'at_time', time: 'The first one' },
+        'Actually not now, I am driving': 'later',
+        'Can you ring me tomorrow at 9?': { answer: 'at_time', time: 'tomorrow at 9' },
+        'No thanks, text me instead': 'declined',
+        "Please don't call, I'll send photos on WhatsApp": 'declined',
+        "Please don't call me on WhatsApp": 'declined',
+        'Please don’t call me on WhatsApp': 'declined',
+        "Please don't ever call me on WhatsApp": 'declined',
+        "Not now, I'm driving. The tap is under the kitchen sink.": 'later',
+        "I can't answer my mobile while driving, ring me in 10": { answer: 'at_time', time: 'in 10' },
+        'Yes, ring me on this number': 'now',
+        "The tap won't stop, please ring me when you can": 'now',
+      },
       ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
     ),
     specialist: ({ n }) =>
@@ -125,15 +153,27 @@ const models = () =>
       }),
     composer: ({ n }) =>
       composerWrites(n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.'),
+    // The production desk's lead agent: one message, then done.
+    lead: ({ messages }) =>
+      messages?.at(-1)?.role === 'tool_results'
+        ? { final: { rationale: 'test', outcome: 'replied', declined: false } }
+        : { tools: [{ name: 'send_message', input: { text: LEAD_REPLY, template: null } }] },
   });
-async function work(client: FakeModelClient, business = seeded.first) {
+const LEAD_REPLY = 'Thanks, noted. Is it the mixer tap?';
+async function work(client: FakeModelClient, business = seeded.first, production = false) {
   at = new Date(at.getTime() + 10_000);
-  const result = await workDeskQueue(t.db, business, { providers, bridge, now, desk: { client } });
+  const result = await workDeskQueue(t.db, business, {
+    providers,
+    bridge,
+    now,
+    desk: { client },
+    ...(production ? PRODUCTION_DESK_FLAGS : {}),
+  });
   expect(result.turns.some((turn) => turn.outcome.outcome === 'failed')).toBe(false);
 }
 
 it('callback transport fencing settles the preparation without a successful retry receipt', async () => {
-  const phone = `+447700900${n++}`;
+  const phone = nextPhone();
   const arrived = await write(phone, 'My tap is leaking.');
   await work(models());
   const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -143,9 +183,11 @@ it('callback transport fencing settles the preparation without a successful retr
   const acts = callFirst(t.db, seeded.first, bridge, now, async () => {
     if (++checks === 2) throw obsolete;
   }).acts!;
-  await expect(acts.ringNow(stored!.file, 'unattempted-callback')).rejects.toBe(obsolete);
+  // An emergency's call is placed at once, so the transport is reached in this act.
+  const urgent = { emergency: true };
+  await expect(acts.ringNow(stored!.file, 'unattempted-callback', urgent)).rejects.toBe(obsolete);
   expect(voice.placed).toHaveLength(count);
-  expect(await acts.ringNow(stored!.file, 'unattempted-callback')).toEqual({
+  expect(await acts.ringNow(stored!.file, 'unattempted-callback', urgent)).toEqual({
     ok: false,
     detail: 'dial_failed',
   });
@@ -162,7 +204,7 @@ describe('production call-first', () => {
     await setTestSetting(t.db, seeded.first, 'call.task_on_new_lead', true);
     try {
       at = new Date('2026-10-06T16:58:00Z');
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const first = await write(phone, 'Please fix my leaking kitchen tap.');
       at = new Date('2026-10-06T16:59:00Z');
       const second = await write(phone, 'It is at NG9 2AB.');
@@ -194,11 +236,8 @@ describe('production call-first', () => {
     try {
       // A Tuesday evening, after Ben's call hours.
       at = new Date('2026-10-06T19:30:00Z');
-      const quiet = await write(`+447700900${n++}`, 'Please fix my leaking kitchen tap. NG9 2AB');
-      const asked = await write(
-        `+447700900${n++}`,
-        'Please fix my leaking kitchen tap. Can you give me a ring?',
-      );
+      const quiet = await write(nextPhone(), 'Please fix my leaking kitchen tap. NG9 2AB');
+      const asked = await write(nextPhone(), 'Please fix my leaking kitchen tap. Can you give me a ring?');
       at = new Date('2026-10-06T19:31:00Z');
       await work(models());
       const tasks = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
@@ -218,7 +257,7 @@ describe('production call-first', () => {
   it.each(['ask_one_question', 'needs_ben'])(
     'offers in the first reply after basic what/where while scope is %s',
     async (decision) => {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const client = new FakeModelClient({
         router: () => routerReading(),
         specialist: () =>
@@ -254,7 +293,7 @@ describe('production call-first', () => {
   );
 
   it('persists the sent picker as an answer without claiming a booking change', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const lead = await write(phone, 'Can we move the booked date?');
     at = new Date(at.getTime() + 10_000);
     const client = new FakeModelClient({
@@ -298,7 +337,7 @@ describe('production call-first', () => {
   });
 
   it('persists request action evidence for a call taken now and for emergency voice initiation', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const client = new FakeModelClient({
       router: () =>
         routerReading({
@@ -342,7 +381,7 @@ describe('production call-first', () => {
       { callStatus: 'no-answer', callSid: null, durationSeconds: null },
       bridge,
     );
-    const emergencyPhone = `+447700900${n++}`;
+    const emergencyPhone = nextPhone();
     const emergency = await write(emergencyPhone, 'Emergency: water is pouring out everywhere.');
     const emergencyModels = new FakeModelClient({
       router: () =>
@@ -385,7 +424,7 @@ describe('production call-first', () => {
   });
 
   it('offers immediately when a new enquiry asks for a call, before text scope', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const client = new FakeModelClient({ router: () => routerReading({ exception: 'callback' }) });
     await write(phone, 'Can you call me about a new repair job?');
     await work(client);
@@ -406,7 +445,7 @@ describe('production call-first', () => {
   ] as const)(
     'answers a deferred emergency call in the chat, booking nothing: %s (model fails: %s)',
     async (text, fails) => {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
       await work(new FakeModelClient({ router: () => routerReading() }));
       const before = voice.placed.length;
@@ -437,7 +476,7 @@ describe('production call-first', () => {
     const previous = at;
     at = new Date('2026-10-06T21:00:00Z');
     try {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const client = new FakeModelClient({ router: () => routerReading() });
       const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
       const before = voice.placed.length;
@@ -478,8 +517,40 @@ describe('production call-first', () => {
     }
   });
 
+  it('tells a waiting call-now customer the office is finishing a call once, in free words inside the window and not at all outside it', async () => {
+    const phone = nextPhone();
+    const client = models();
+    const arrived = await write(phone, 'My kitchen tap is leaking.');
+    await work(client);
+    await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
+    await work(client);
+    await write(phone, 'Now please');
+    await work(client);
+    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+    const bridgeId = stored!.file.callOffer!.bridgeId!;
+    const told = () =>
+      providers.messaging.sent.filter((m) => m.to === phone && m.body === CALL_LINE_WAIT_LINE);
+    const sentBefore = providers.messaging.sent.length;
+    // Their WhatsApp window is shut a day on, and the missed-you template would say we already rang.
+    await lineNotice(t.db, seeded.first, bridgeId, bridge, () => new Date(at.getTime() + 25 * 3600_000));
+    expect(providers.messaging.sent).toHaveLength(sentBefore);
+    await lineNotice(t.db, seeded.first, bridgeId, bridge, now);
+    await lineNotice(t.db, seeded.first, bridgeId, bridge, now);
+    expect(told().map((m) => [m.channel, 'template' in m ? m.template : undefined])).toEqual([
+      ['whatsapp', undefined],
+    ]);
+    await tapReady(bridgeId);
+    await onAssigneeStatus(
+      t.db,
+      seeded.first,
+      bridgeId,
+      { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+      bridge,
+    );
+  });
+
   it('offers after the job description and rings Ben before connecting the customer; a miss is not retried: the customer is told once, nothing is booked, and a named time is answered in the chat', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
     await work(client);
@@ -497,16 +568,20 @@ describe('production call-first', () => {
         .map((message) => message.body)
         .join(' '),
     ).toContain('Fancy a quick call?');
+    const placedBefore = voice.placed.length;
     await write(phone, 'Now please');
     await work(client);
+    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+    const bridgeId = stored?.file.callOffer?.bridgeId;
+    expect(bridgeId).toBeTruthy();
+    // Nothing rings until the office taps Ready on its heads-up.
+    expect(voice.placed).toHaveLength(placedBefore);
+    await tapReady(bridgeId!);
     expect(voice.placed.at(-1)).toMatchObject({
       to: '+441632960811',
       from: '+447700900996',
       timeoutSeconds: 25,
     });
-    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
-    const bridgeId = stored?.file.callOffer?.bridgeId;
-    expect(bridgeId).toBeTruthy();
     const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
     const sentTo = () => providers.messaging.sent.filter((message) => message.to === phone);
     // The reply promises no instant call (the founder, 19 Nov 2026).
@@ -554,7 +629,7 @@ describe('production call-first', () => {
   });
 
   it.each([false])('reopens the offer when the customer misses Ben’s call (retry: %s)', async (useRetry) => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
     await work(client);
@@ -625,7 +700,7 @@ describe('production call-first', () => {
   it.each([false])(
     'uses the current emergency bridge for missed-call advice (retry: %s)',
     async (useRetry) => {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const client = models();
       const arrived = await write(phone, 'My kitchen tap is leaking.');
       await work(client);
@@ -683,7 +758,7 @@ describe('production call-first', () => {
   );
 
   it('uses the existing recording and customer dial when Ben answers, and the same retry rings once', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const arrived = await write(phone, 'My tap is leaking.');
     await work(models());
     const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -693,6 +768,9 @@ describe('production call-first', () => {
     expect(call.ok).toBe(true);
     if (!call.ok) throw new Error(call.detail);
     expect(await deps.acts!.ringNow(stored!.file, 'test-human')).toEqual(call);
+    // The call waits for Ready: nothing has rung yet, and Ready rings it once.
+    expect(voice.placed.length).toBe(count);
+    await tapReady(call.bridgeId);
     expect(voice.placed.length).toBe(count + 1);
     // Operative-first, and the office answering is the acceptance (the founder, 23 Nov 2026): a
     // person's answer dials the customer at once, with no whisper, no key and no recording notice.
@@ -725,8 +803,8 @@ describe('production call-first', () => {
   });
 
   it('reserves a chosen callback once, rejects a competing lead and rings Ben when it is due', async () => {
-    const a = await write(`+447700900${n++}`, 'Need a tap fixed.');
-    const b = await write(`+447700900${n++}`, 'Need a door fixed.');
+    const a = await write(nextPhone(), 'Need a tap fixed.');
+    const b = await write(nextPhone(), 'Need a door fixed.');
     const slots = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, now()));
     expect(slots).toHaveLength(3);
     for (const offered of slots) {
@@ -767,6 +845,12 @@ describe('production call-first', () => {
     const due = () => new Date(slot.startsAt);
     const placed = voice.placed.length;
     await ringCallback(t.db, seeded.first, booked.id, bridge, due);
+    expect(voice.placed.length).toBe(placed);
+    const [callbackBridge] = await t.admin<{ id: string }>(
+      'select id from bridge_calls where business_id = $1 and run_id = $2',
+      [seeded.first.businessId, `ben:callback:${booked.id}`],
+    );
+    await tapReady(callbackBridge!.id);
     expect(voice.placed.length).toBe(placed + 1);
     expect(voice.placed.at(-1)).toMatchObject({ to: '+441632960811', from: '+447700900996' });
     await ringCallback(t.db, seeded.first, booked.id, undefined, due);
@@ -796,7 +880,7 @@ describe('production call-first', () => {
   });
 
   it('leaves one card when Ben misses the ring for a booked callback', async () => {
-    const lead = await write(`+447700900${n++}`, 'Need a gate latch fixed.');
+    const lead = await write(nextPhone(), 'Need a gate latch fixed.');
     // A later day than the callbacks above, so Ben's line is free when this one is due.
     const [slot] = await withBusiness(t.db, seeded.first, (scope) =>
       nextCallbackSlots(scope, new Date(now().getTime() + 3 * 24 * 60 * 60_000)),
@@ -862,7 +946,7 @@ describe('production call-first', () => {
         },
         bridge,
       );
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const sid = 'CAnew-lead';
     const twiml = await beginInboundCall(
       t.db,
@@ -903,10 +987,20 @@ describe('production call-first', () => {
   });
 
   describe('a call-now nobody took (the founder, 19 Nov 2026)', () => {
+    /** How many calls Ben's desk has placed: a second call-now would add one. */
+    const bridgeCount = async () =>
+      Number(
+        (
+          await t.admin<{ n: string }>(
+            "select count(*) as n from bridge_calls where business_id = $1 and run_id like 'ben:%'",
+            [seeded.first.businessId],
+          )
+        )[0]!.n,
+      );
     /** A described enquiry whose customer said yes to a call now: Ben's leg is ringing. */
-    async function callNowRinging() {
+    async function callNowRinging(tap = true) {
       await benFree();
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const client = models();
       const arrived = await write(phone, 'My kitchen tap is leaking.');
       await work(client);
@@ -917,6 +1011,7 @@ describe('production call-first', () => {
       const read = async () =>
         (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file;
       const bridgeId = (await read()).callOffer!.bridgeId!;
+      if (tap) await tapReady(bridgeId);
       const sentTo = () => providers.messaging.sent.filter((message) => message.to === phone);
       return { phone, client, arrived, bridgeId, read, sentTo, before: sentTo().length };
     }
@@ -942,11 +1037,6 @@ describe('production call-first', () => {
           [seeded.first.businessId, id],
         )
       )[0]!;
-    const queuedFor = async (id: string) =>
-      t.admin<{ run_at: Date }>('select run_at from queue.jobs where business_id = $1 and dedupe_key = $2', [
-        seeded.first.businessId,
-        `call.ben_missed:${id}`,
-      ]);
 
     it("answered by the office handset's voicemail: the customer is not rung, one message that the chat carries on, no retry", async () => {
       const call = await callNowRinging();
@@ -984,30 +1074,128 @@ describe('production call-first', () => {
       await write(call.phone, 'Can you ring me now?');
       await work(call.client);
       expect((await call.read()).callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
+      await tapReady((await call.read()).callOffer!.bridgeId!);
       expect(voice.placed.length).toBe(placed + 1);
     });
 
-    it('superseded by a newer message before the office answered: the customer is not rung, and is still told the chat carries on', async () => {
-      const call = await callNowRinging();
-      await write(call.phone, 'Oh and it is the hot tap');
-      const dial = await onAssigneeAnswered(
-        t.db,
-        seeded.first,
-        call.bridgeId,
-        { answeredBy: 'human', callSid: null },
-        bridge,
-      );
-      expect(dial).not.toContain(call.phone);
-      expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
-      expect(new Date((await queuedFor(call.bridgeId))[0]!.run_at).getTime()).toBe(at.getTime());
-      await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
-      const sent = call.sentTo().slice(call.before);
-      expect(sent.map((m) => m.body)).toHaveLength(1);
-      expect(sent[0]!.body).toBe(CALL_UNCONNECTED_LINE);
-      expect(
-        (await call.read()).callOffer!.history.find((h) => h.event === 'call_now_failed')?.detail,
-      ).toContain('the customer wrote again before Ben answered');
-    });
+    const queuedMissed = (bridgeId: string) =>
+      t.admin(`select id from queue.jobs where type = 'call.ben_missed' and payload->>'bridgeId' = $1`, [
+        bridgeId,
+      ]);
+
+    // The lanes desk and the production desk (case router and lead agent) read the message the same way.
+    const desks = [false, true] as const;
+    it.each(
+      desks.flatMap((production) =>
+        [
+          'No worries, I know you are busy',
+          'Yes, ring me on this number',
+          "Thanks, I'm on my mobile",
+          'The house is on a busy road',
+          "Don't worry, call when you're ready",
+          "I'll send a photo on WhatsApp too",
+          "The tap won't stop, please ring me when you can",
+          'Don’t ring my landline, it’s broken',
+        ].map((said) => [said, production] as const),
+      ),
+    )(
+      'keeps a ringing call-now when the customer writes "%s" (production desk: %s), and rings them when the office answers',
+      async (said, production) => {
+        const call = await callNowRinging();
+        const bridges = await bridgeCount();
+        await write(call.phone, said);
+        await work(call.client, seeded.first, production);
+        // Their own call-now is the call they asked for: asking to be rung places no second one.
+        expect(await bridgeCount()).toBe(bridges);
+        expect(await bridgeRow(call.bridgeId)).toMatchObject({ status: 'ringing_assignee' });
+        const dial = await onAssigneeAnswered(
+          t.db,
+          seeded.first,
+          call.bridgeId,
+          { answeredBy: 'human', callSid: null },
+          bridge,
+        );
+        expect(dial).toContain(call.phone);
+        await onAssigneeStatus(
+          t.db,
+          seeded.first,
+          call.bridgeId,
+          { callStatus: 'completed', callSid: null, durationSeconds: 30 },
+          bridge,
+        );
+      },
+    );
+
+    // [said, the call line the customer is sent beside the turn's own reply, whether the offer records a no, waiting (no tap yet)]
+    it.each(
+      desks.flatMap((production) =>
+        (
+          [
+            ['Actually not now, I am driving', CALL_IN_CHAT_LINE, false, false],
+            ['Can you ring me tomorrow at 9?', CALL_IN_CHAT_LINE, false, true],
+            ["I can't answer my mobile while driving, ring me in 10", CALL_IN_CHAT_LINE, false, false],
+            ['No thanks, text me instead', null, true, false],
+            ["Please don't call, I'll send photos on WhatsApp", null, true, true],
+            ["Please don't call me on WhatsApp", null, true, false],
+            ['Please don’t call me on WhatsApp', null, true, true],
+            ["Please don't ever call me on WhatsApp", null, true, false],
+            ["Not now, I'm driving. The tap is under the kitchen sink.", CALL_IN_CHAT_LINE, false, false],
+            ['Ring me on WhatsApp please', CALL_ELSEWHERE_LINE, false, false],
+            ["Please don't call this number, ring my other number", CALL_ELSEWHERE_LINE, false, true],
+            ["Don't ring this one, call my landline", CALL_ELSEWHERE_LINE, false, false],
+            ['Call my other number 07700900123', CALL_ELSEWHERE_LINE, false, true],
+            ['dont worry ring my other number', CALL_ELSEWHERE_LINE, false, false],
+            ["Don't worry call me on WhatsApp", CALL_ELSEWHERE_LINE, false, true],
+            ['never mind call my landline', CALL_ELSEWHERE_LINE, false, false],
+          ] as const
+        ).map((row) => [...row, production] as const),
+      ),
+    )(
+      'takes a call-now back when the customer writes "%s": the turn carries on, the offer records it, no unconnected line',
+      async (said, line, refused, waiting, production) => {
+        const call = await callNowRinging(!waiting);
+        const ended = voice.ended.length;
+        await write(call.phone, said);
+        await work(call.client, seeded.first, production);
+        expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'refused', error: 'withdrawn' });
+        const told = () =>
+          call
+            .sentTo()
+            .slice(call.before)
+            .map((m) => m.body);
+        // The turn's own reply is sent as ever: job words are still read, not swallowed by a fixed line.
+        // (The lead agent's own words are its model's; the lanes desk's are fixed.)
+        if (!production) expect(told()).toContain('We need a quick check before we can price this.');
+        // On the production desk the lead answers the message and the call line follows its reply.
+        if (production) {
+          expect(told()).toContain(LEAD_REPLY);
+          if (line) expect(told().at(-1)).toBe(line);
+        }
+        for (const other of [CALL_IN_CHAT_LINE, CALL_ELSEWHERE_LINE, CALL_UNCONNECTED_LINE])
+          expect(told().includes(other)).toBe(other === line);
+        const offer = (await call.read()).callOffer!;
+        expect(offer.history.some((h) => h.event === 'call_now_failed')).toBe(true);
+        expect(!!offer.refused).toBe(refused);
+        expect(await queuedMissed(call.bridgeId)).toEqual([]);
+        // An office leg already ringing is hung up; one still waiting has none to end.
+        expect(voice.ended.length - ended).toBe(waiting ? 0 : 1);
+        // Nothing rings later: a Ready tap finds nothing, and an answer does not dial the customer.
+        if (waiting) expect(await tapReady(call.bridgeId)).toBe('gone');
+        else {
+          const dial = await onAssigneeAnswered(
+            t.db,
+            seeded.first,
+            call.bridgeId,
+            { answeredBy: 'human', callSid: null },
+            bridge,
+          );
+          expect(dial).not.toContain(call.phone);
+        }
+        const before = told();
+        await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
+        expect(told()).toEqual(before);
+      },
+    );
 
     it('sends nothing once Ben has taken the conversation, and records why', async () => {
       const call = await callNowRinging();
@@ -1051,20 +1239,28 @@ describe('production call-first', () => {
       const placed = voice.placed.length;
       await write(call.phone, 'Can you ring me now?');
       await work(call.client);
+      await tapReady((await call.read()).callOffer!.bridgeId!);
       expect(voice.placed.length).toBe(placed + 1);
     });
 
     it("says the chat carries on when Ben's leg cannot even be placed", async () => {
       await benFree();
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const client = models();
       await write(phone, 'My kitchen tap is leaking.');
       await work(client);
       await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
       await work(client);
-      voice.failNext();
       await write(phone, 'Now please');
       await work(client);
+      // The office taps Ready but the leg cannot be placed: the customer is told, as before.
+      const [waiting] = await t.admin<{ id: string }>(
+        "select id from bridge_calls where business_id = $1 and status = 'ringing_assignee' and parent_call_sid is null and run_id like 'ben:desk:%' order by occurred_at desc limit 1",
+        [seeded.first.businessId],
+      );
+      voice.failNext();
+      expect(await tapReady(waiting!.id)).toBe('failed');
+      await benMissed(t.db, seeded.first, waiting!.id, bridge, now);
       const last = providers.messaging.sent.filter((message) => message.to === phone).at(-1)!;
       expect(last.body).toBe(CALL_UNCONNECTED_LINE);
     });
@@ -1121,21 +1317,25 @@ describe('production call-first', () => {
   });
 
   it('stops counting Ben as on a call once a bridge whose callback never came is stale', async () => {
-    const phone = `+447700900${n++}`;
+    // The office being busy no longer stops a call being offered: it waits in line (HAO-711).
+    const phone = nextPhone();
     const arrived = await write(phone, 'My garden gate is broken.');
     await work(models());
     const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
     // Clear of the booked callback rung earlier in this file, which holds Ben for its own hour.
     const ringAt = new Date(at.getTime() + 4 * 60 * 60_000);
     const deps = callFirst(t.db, seeded.first, bridge, () => ringAt);
-    const call = await deps.acts!.ringNow(stored!.file, 'stale-test');
+    // An emergency's ring is placed at once, so the leg is on the line from the start.
+    const call = await deps.acts!.ringNow(stored!.file, 'stale-test', { emergency: true });
     expect(call).toMatchObject({ ok: true });
-    expect(await deps.times.nowCanRing(ringAt)).toBe(false);
-    expect(await deps.times.nowCanRing(new Date(ringAt.getTime() + 61 * 60_000))).toBe(true);
+    const busyAt = (when: Date) => withBusiness(t.db, seeded.first, (scope) => benBusy(scope, when));
+    expect(await busyAt(ringAt)).toBe(true);
+    expect(await deps.times.nowCanRing(ringAt)).toBe(true);
+    expect(await busyAt(new Date(ringAt.getTime() + 61 * 60_000))).toBe(false);
   });
 
   it('queues no retry when the dial to Ben never reached the provider', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const arrived = await write(phone, 'My shed roof leaks.');
     await work(models());
     const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -1144,6 +1344,7 @@ describe('production call-first', () => {
     const call = await callFirst(t.db, seeded.first, bridge, () => ringAt).acts!.ringNow(
       stored!.file,
       'dial-fail-test',
+      { emergency: true },
     );
     expect(call).toEqual({ ok: false, detail: 'dial_failed' });
     const queued = await t.admin<{ count: number }>(
@@ -1154,13 +1355,13 @@ describe('production call-first', () => {
   });
 
   it('offers no call when Ben has no handset, and a callback booked earlier goes on his desk', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     await write(phone, 'Are you a real person?', seeded.second);
     await work(models(), seeded.second);
     const offer = providers.messaging.sent.filter((message) => message.to === phone).map((m) => m.body);
     expect(offer).toEqual([]);
 
-    const lead = await write(`+447700900${n++}`, 'Need a shelf put up.', seeded.second);
+    const lead = await write(nextPhone(), 'Need a shelf put up.', seeded.second);
     const [slot] = await withBusiness(t.db, seeded.second, (scope) => nextCallbackSlots(scope, now()));
     await withBusiness(t.db, seeded.second, (scope) =>
       bookCallback(scope, lead.conversationId, slot!, now(), null),
@@ -1182,7 +1383,7 @@ describe('production call-first', () => {
     await withBusiness(t.db, seeded.second, async (scope) => {
       await writeSetting(scope, { key: 'call.first_enabled', value: false, by: actor });
     });
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const arrived = await write(phone, 'Is this a bot?', seeded.second);
     await work(models(), seeded.second);
     expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([]);
@@ -1194,7 +1395,7 @@ describe('production call-first', () => {
     'keeps a scheduled callback on tap beside a fence enquiry (fence assigned=%s)',
     async (assigned) => {
       at = new Date('2026-10-14T10:00:00Z');
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const arrived = await write(phone, 'My tap is leaking.');
       const openCase = (type: string) =>
         withBusiness(t.db, seeded.first, async (scope) => {
@@ -1269,6 +1470,16 @@ describe('production call-first', () => {
       expect(conversation!.job_id).toBe(fence.jobId);
       const due = () => new Date(slot.startsAt);
       await ringCallback(t.db, seeded.first, booked.id, bridge, due);
+      const [waiting] = await t.admin<{ id: string }>(
+        'select id from bridge_calls where business_id = $1 and run_id = $2',
+        [seeded.first.businessId, `ben:callback:${booked.id}`],
+      );
+      await ringWaitingCall(
+        t.db,
+        seeded.first,
+        { bridgeId: waiting!.id, via: 'ready', attempt: 0 },
+        { ...bridge, now: due },
+      );
       const [call] = await t.admin<{ id: string; job_id: string; parent_call_sid: string }>(
         'select id, job_id, parent_call_sid from bridge_calls where business_id = $1 and run_id = $2',
         [seeded.first.businessId, `ben:callback:${booked.id}`],
@@ -1377,7 +1588,7 @@ describe('production call-first', () => {
 
 describe('model communication boundary round 1', () => {
   it.each(['STOP', ' unsubscribe '])('records exact %s without a model call', async (text) => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     await work(models());
     const source = await write(phone, text);
     const client = models();
@@ -1392,7 +1603,7 @@ describe('model communication boundary round 1', () => {
   });
 
   it.each(['STOP!', 'unsubscribe.'])('reads punctuated %s through the model', async (text) => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     await work(models());
     const source = await write(phone, text);
     const client = new FakeModelClient({
@@ -1421,7 +1632,7 @@ describe('model communication boundary round 1', () => {
   ] as const)(
     'persists only a confident $kind verdict with source and stable receipts',
     async ({ kind, confidence, expected }) => {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const source = await write(
         phone,
         'Can you stop the leak? Materials included, Friday please, text rather than call.',
@@ -1503,7 +1714,7 @@ describe('model communication boundary round 1', () => {
   ])(
     'cards a $mode reading on $channel for $kind only when the reading failed',
     async ({ mode, channel, kind }) => {
-      const phone = `+447700900${n++}`;
+      const phone = nextPhone();
       const body = 'Please check my contact preferences.';
       const emailId = randomUUID();
       providers.email.inbox.set(emailId, {
@@ -1621,7 +1832,7 @@ describe('model communication boundary round 1', () => {
   );
 
   it('fences an obsolete all-contact result when newer input lands during the model call', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const source = await write(phone, 'Please review this message.');
     let arrived = false;
     const client = new FakeModelClient({
@@ -1682,7 +1893,7 @@ describe('communication transport sources round 1', () => {
     );
   });
   it('records model-read SMS withdrawal on its actual ingress channel', async () => {
-    const phone = `+447700900${n++}`;
+    const phone = nextPhone();
     const input = {
       channel: 'sms' as const,
       from: phone,

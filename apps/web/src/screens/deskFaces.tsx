@@ -21,6 +21,7 @@ import {
 import type { ReactNode } from 'react';
 import { useRoute } from '../api/hooks';
 import { agoLabel, dayTimeLabel, minutesLabel, plural, poundsLabel, spanLabel } from '../lib/format';
+import { RingMeNow } from './CallButton';
 import { completionCheckFace, completionCheckLabel, isCompletionCheck } from './CompletionCheck';
 import { FOUND_WORK_REASON_WORDS, FoundWorkFacts } from './FoundWorkCard';
 import { REVIEW_REASON_WORDS } from './HeldPrice';
@@ -811,6 +812,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       facts: [{ label: 'Call', value: agoLabel(new Date(item.since), now) }],
       panels: (
         <Panel title="Chat so far">
+          {item.callWaiting && <RingMeNow bridgeId={item.callWaiting.bridgeId} />}
           {(item.callThread ?? []).map((line, index) => (
             <p key={index} style={{ whiteSpace: 'pre-wrap' }}>
               <strong>{line.from === 'customer' ? first : 'Us'}:</strong> {line.text}

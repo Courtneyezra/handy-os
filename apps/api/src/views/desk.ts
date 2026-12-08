@@ -59,7 +59,7 @@ import {
   loadQuoteVersion,
 } from '@handy-os/quoting';
 import { invoiceBalance } from '@handy-os/money';
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, max, ne, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, like, lt, max, ne, sql } from 'drizzle-orm';
 import {
   foundWorkForOperator,
   readUnsentQuotes,
@@ -261,6 +261,26 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
   for (const row of open) {
     if (row.kind !== 'held' || row.reason !== 'call_thread' || !row.conversationId) continue;
     callThreads.set(row.key, await chatSoFar(scope, row.conversationId, row.raisedAt));
+  }
+  // A call-thread card whose call still waits for Ready offers Ring me now.
+  const callWaiting = new Map<string, { bridgeId: string }>();
+  for (const row of open) {
+    if (row.kind !== 'held' || row.reason !== 'call_thread') continue;
+    const bridgeId = row.key.replace(/^call_thread:/, '');
+    if (!isUuid(bridgeId)) continue;
+    const [bridge] = await scope.tx
+      .select({ id: schema.bridgeCalls.id })
+      .from(schema.bridgeCalls)
+      .where(
+        and(
+          eq(schema.bridgeCalls.businessId, scope.businessId),
+          eq(schema.bridgeCalls.id, bridgeId),
+          eq(schema.bridgeCalls.status, 'ringing_assignee'),
+          isNull(schema.bridgeCalls.parentCallSid),
+          like(schema.bridgeCalls.runId, 'ben:%'),
+        ),
+      );
+    if (bridge) callWaiting.set(row.key, { bridgeId });
   }
   // A held price card's draft, priced as the customer would pay it booking now.
   const reviews = new Map<string, NonNullable<Extract<ExceptionItem, { kind: 'held' }>['review']>>();
@@ -522,6 +542,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
             ...(callThreads.get(item.id) ? { callThread: callThreads.get(item.id) } : {}),
+            ...(callWaiting.has(item.id) ? { callWaiting: callWaiting.get(item.id) } : {}),
             ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
             ...(unsentQuotes.get(item.id) ? { unsentQuote: unsentQuotes.get(item.id) } : {}),
             ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),

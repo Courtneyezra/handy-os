@@ -829,16 +829,6 @@ async function preparePlay(
       if (pressed) {
         if (dial.includes('<Gather'))
           throw new Error('Ben was asked for a key: his answer is his acceptance');
-        if (leg === 'answers_superseded') {
-          if (dial.includes(phone)) throw new Error('a superseded leg still rang the customer');
-          transcript.push({
-            at: now().toISOString(),
-            from: 'event',
-            text: '[Ben answered; the leg was refused as superseded]',
-          });
-          await settle();
-          return;
-        }
         if (!dial.includes(phone)) throw new Error("Ben's answer did not ring the customer");
         advance(5_000);
         if (leg === 'answers_customer_voicemail') {

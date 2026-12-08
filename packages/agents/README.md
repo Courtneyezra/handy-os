@@ -75,7 +75,15 @@ On provider failure, refusal or unparseable output, an explicit call request wit
 or deferral words reads as `later`; without those words it becomes `now`. Other failed readings
 return no answer. The recognized fallback vocabulary lives in `RE_DEFERRED_CALL` in
 `src/call-reply.ts`. No time for a call is booked: a `later` answer is told so and the job carries
-on in the chat. Regressions are in `src/call-reply.test.ts`, `src/desk.test.ts`,
+on in the chat. The desk also reads a message that arrives while a call-now it placed waits for the
+office's Ready or rings the office (offer read as `now`): `later`, `at_time`, `declined`, or a direct
+ask to be rung on another number (`asksRingInstead`) takes the call back through the comms writer
+`withdrawCallNow`, which hangs up a ringing office leg. The turn then carries on: on the lanes desk as it
+does for a standing offer, on the production desk the lead answers the message first and the in-chat or
+elsewhere line follows its reply (a decline is the customer's no, with no line). A thanks, an ok or job
+detail keeps the call, and a ring-me ask while the conversation's own call-now waits or rings places no
+second call.
+Regressions are in `src/call-reply.test.ts`, `src/desk.test.ts`,
 `src/turn/desk-turn.test.ts` and the worker's `src/call-first.test.ts`.
 
 ## The quote agent (WP5)

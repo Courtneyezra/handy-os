@@ -1154,6 +1154,8 @@ export const HeldException = z.object({
   callThread: z
     .array(z.object({ from: z.enum(['customer', 'us']), at: z.string(), text: z.string() }))
     .optional(),
+  /** On a `call_thread` card: the call we placed is waiting for Ready, and Ring me now rings the office for it. */
+  callWaiting: z.object({ bridgeId: id }).optional(),
   leadFlagNotes: z.array(z.string()).optional(),
   economics: EXCEPTION_CONTEXT.held.shape.economics,
   /** The desk's models are refusing every call (`desk_model_unavailable`): the refusal's status and how many conversations wait on it. */
@@ -3829,6 +3831,10 @@ export const PlaceCallView = z.object({
 });
 export type PlaceCallView = z.infer<typeof PlaceCallView>;
 
+/** Ring me now: `rang` when the office is being rung, `in_line` when the call waits its turn, `not_waiting` when it already rang, ended or was claimed. */
+export const ReadyCallView = z.object({ outcome: z.enum(['rang', 'in_line', 'not_waiting']) });
+export type ReadyCallView = z.infer<typeof ReadyCallView>;
+
 /** On my way, or arrived. Complete is its own request: it carries the sign-off. */
 export const JobProgressRequest = z.strictObject({
   step: z.enum(['on_my_way', 'arrived']),
@@ -4395,6 +4401,13 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['desk.reply'],
     response: PlaceCallView,
+  },
+  /** Ready for a call we placed that waits for it: the office's phone is rung (`call.ring`). */
+  deskReadyCall: {
+    path: '/v1/desk/calls/:bridgeId/ready',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    response: ReadyCallView,
   },
   placeCall: {
     path: '/v1/jobs/:jobId/calls',

@@ -17,6 +17,9 @@ import {
   sendPicksCustomerNotice,
   relayMaskedTurn,
   sendCallAlert,
+  checkReady,
+  lineCheck,
+  ringWaitingCall,
   sendWaitingNotice,
   tellCustomerOfNewHandyman,
   type BridgeDeps,
@@ -109,7 +112,7 @@ import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
-import { benMissed, ringCallback } from './call-first';
+import { benMissed, lineNotice, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
 import { weeklyMeasuringAgent } from './measuring-agent-run';
 import { materialsImportRun } from './materials-import';
@@ -266,6 +269,20 @@ export function queueHandlers({
       checkMissedCall(db, { businessId: work.businessId }, work.payload.bridgeId, { now: () => now }),
     'call.alert': (work, now) =>
       sendCallAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'call.ready_check': (work, now) =>
+      checkReady(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'call.line_check': (work, now) =>
+      lineCheck(db, { businessId: work.businessId }, work.payload, { now: () => now }),
+    'call.line_notice': (work, now) =>
+      lineNotice(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
+    'call.ring': async (work, now) => {
+      // With no voice provider nothing can ring, and ringWaitingCall makes the call a miss.
+      await ringWaitingCall(db, { businessId: work.businessId }, work.payload, {
+        publicBaseUrl: '',
+        ...bridge,
+        now: () => now,
+      });
+    },
     'home_visit.report': (work, now) => {
       const transport = providers ?? comms?.providers;
       if (!transport) throw new Error("the visit report's transport is not configured");
