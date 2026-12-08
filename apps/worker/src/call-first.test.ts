@@ -95,7 +95,7 @@ beforeAll(async () => {
   });
 });
 afterAll(() => t.close());
-let n = 930;
+let n = 900;
 async function write(phone: string, text: string, business = seeded.first) {
   const result = await receiveMessage(
     t.db,
@@ -116,7 +116,14 @@ const models = () =>
   new FakeModelClient({
     // How the model reads a reply about a call (`readCallReply`); the lane router's reading otherwise.
     router: callRepliesRead(
-      { 'The first one please': { answer: 'at_time', time: 'The first one' } },
+      {
+        'The first one please': { answer: 'at_time', time: 'The first one' },
+        'Actually not now, I am driving': 'later',
+        'Can you ring me tomorrow at 9?': { answer: 'at_time', time: 'tomorrow at 9' },
+        'No thanks, text me instead': 'declined',
+        'Yes, ring me on this number': 'now',
+        "The tap won't stop, please ring me when you can": 'now',
+      },
       ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
     ),
     specialist: ({ n }) =>
@@ -960,7 +967,7 @@ describe('production call-first', () => {
 
   describe('a call-now nobody took (the founder, 19 Nov 2026)', () => {
     /** A described enquiry whose customer said yes to a call now: Ben's leg is ringing. */
-    async function callNowRinging() {
+    async function callNowRinging(tap = true) {
       await benFree();
       const phone = `+447700900${n++}`;
       const client = models();
@@ -973,7 +980,7 @@ describe('production call-first', () => {
       const read = async () =>
         (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file;
       const bridgeId = (await read()).callOffer!.bridgeId!;
-      await tapReady(bridgeId);
+      if (tap) await tapReady(bridgeId);
       const sentTo = () => providers.messaging.sent.filter((message) => message.to === phone);
       return { phone, client, arrived, bridgeId, read, sentTo, before: sentTo().length };
     }
@@ -999,11 +1006,6 @@ describe('production call-first', () => {
           [seeded.first.businessId, id],
         )
       )[0]!;
-    const queuedFor = async (id: string) =>
-      t.admin<{ run_at: Date }>('select run_at from queue.jobs where business_id = $1 and dedupe_key = $2', [
-        seeded.first.businessId,
-        `call.ben_missed:${id}`,
-      ]);
 
     it("answered by the office handset's voicemail: the customer is not rung, one message that the chat carries on, no retry", async () => {
       const call = await callNowRinging();
@@ -1045,28 +1047,86 @@ describe('production call-first', () => {
       expect(voice.placed.length).toBe(placed + 1);
     });
 
-    it('withdrawn by a newer message before the office answered: the customer is not rung, and is still told the chat carries on', async () => {
-      const call = await callNowRinging();
-      // An acknowledgement or more detail would keep the call (the captain, HAO-717 review).
-      await write(call.phone, 'Actually not now, I am driving');
-      const dial = await onAssigneeAnswered(
-        t.db,
-        seeded.first,
-        call.bridgeId,
-        { answeredBy: 'human', callSid: null },
-        bridge,
-      );
-      expect(dial).not.toContain(call.phone);
-      expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
-      expect(new Date((await queuedFor(call.bridgeId))[0]!.run_at).getTime()).toBe(at.getTime());
-      await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
-      const sent = call.sentTo().slice(call.before);
-      expect(sent.map((m) => m.body)).toHaveLength(1);
-      expect(sent[0]!.body).toBe(CALL_UNCONNECTED_LINE);
-      expect(
-        (await call.read()).callOffer!.history.find((h) => h.event === 'call_now_failed')?.detail,
-      ).toContain('the customer wrote again before Ben answered');
-    });
+    const queuedMissed = (bridgeId: string) =>
+      t.admin(`select id from queue.jobs where type = 'call.ben_missed' and payload->>'bridgeId' = $1`, [
+        bridgeId,
+      ]);
+
+    it.each([
+      'No worries, I know you are busy',
+      'Yes, ring me on this number',
+      "Thanks, I'm on my mobile",
+      'The house is on a busy road',
+      "Don't worry, call when you're ready",
+      "I'll send a photo on WhatsApp too",
+      "The tap won't stop, please ring me when you can",
+    ])(
+      'keeps a ringing call-now when the customer writes "%s", and rings them when the office answers',
+      async (said) => {
+        const call = await callNowRinging();
+        await write(call.phone, said);
+        await work(call.client);
+        expect(await bridgeRow(call.bridgeId)).toMatchObject({ status: 'ringing_assignee' });
+        const dial = await onAssigneeAnswered(
+          t.db,
+          seeded.first,
+          call.bridgeId,
+          { answeredBy: 'human', callSid: null },
+          bridge,
+        );
+        expect(dial).toContain(call.phone);
+        await onAssigneeStatus(
+          t.db,
+          seeded.first,
+          call.bridgeId,
+          { callStatus: 'completed', callSid: null, durationSeconds: 30 },
+          bridge,
+        );
+      },
+    );
+
+    it.each([
+      ['Actually not now, I am driving', CALL_IN_CHAT_LINE, false],
+      ['Can you ring me tomorrow at 9?', CALL_IN_CHAT_LINE, true],
+      ['No thanks, text me instead', CALL_IN_CHAT_LINE, false],
+    ])(
+      'takes a call-now back when the customer writes "%s": answered in the chat, recorded on the offer, no unconnected line',
+      async (said, line, waiting) => {
+        const call = await callNowRinging(!waiting);
+        await write(call.phone, said);
+        await work(call.client);
+        expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'refused', error: 'withdrawn' });
+        expect(
+          call
+            .sentTo()
+            .slice(call.before)
+            .map((m) => m.body),
+        ).toEqual([line]);
+        expect(
+          (await call.read()).callOffer!.history.find((h) => h.event === 'call_now_failed')?.detail,
+        ).toContain('the customer took the call back');
+        expect(await queuedMissed(call.bridgeId)).toEqual([]);
+        // Nothing rings later: a Ready tap finds nothing, and an answer does not dial the customer.
+        if (waiting) expect(await tapReady(call.bridgeId)).toBe('gone');
+        else {
+          const dial = await onAssigneeAnswered(
+            t.db,
+            seeded.first,
+            call.bridgeId,
+            { answeredBy: 'human', callSid: null },
+            bridge,
+          );
+          expect(dial).not.toContain(call.phone);
+        }
+        await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
+        expect(
+          call
+            .sentTo()
+            .slice(call.before)
+            .map((m) => m.body),
+        ).toEqual([line]);
+      },
+    );
 
     it('sends nothing once Ben has taken the conversation, and records why', async () => {
       const call = await callNowRinging();

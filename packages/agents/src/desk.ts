@@ -59,6 +59,8 @@ import {
   CALL_IN_CHAT_LINE,
   CALL_ELSEWHERE_LINE,
   asksRingElsewhere,
+  asksRingInstead,
+  recordCallNowFailed,
   reopenedByMissedCall,
   CALL_UNCONNECTED_LINE,
   CALL_OFFER_NUDGE_LINE,
@@ -326,6 +328,10 @@ export interface CallOfferActs {
     /** An emergency rings at once, with no heads-up wait; the stored offer may not say so yet. */
     options?: { emergency?: boolean },
   ): Promise<{ ok: true; bridgeId: string } | { ok: false; detail: string }>;
+  /** Whether a call-now still waits for Ready or rings the office, so the customer's next message can take it back. */
+  callLive?(bridgeId: string): Promise<boolean>;
+  /** Ends a call-now the customer took back, with no unconnected line; false when it is no longer live. */
+  withdraw?(bridgeId: string): Promise<boolean>;
 }
 
 /** Twilio shows the indicator for 25 seconds; asking again every 20 keeps it up. */
@@ -2593,6 +2599,39 @@ export class Desk implements DeskLike {
             nowOffered: true,
           });
         return result;
+      }
+    }
+    // A call-now still waiting or ringing is kept for a thanks, an ok or job detail, and taken back
+    // only by a reply that defers, moves or declines it (the captain, HAO-717 review).
+    if (
+      offerDeps?.acts?.callLive &&
+      offerDeps.acts.withdraw &&
+      file.callOffer?.state === 'taken' &&
+      file.callOffer.takenAs === 'now' &&
+      file.callOffer.bridgeId &&
+      (await offerDeps.acts.callLive(file.callOffer.bridgeId))
+    ) {
+      const read = (await this.callReply(file, turn, client, calls, ctx, 'now')) ?? null;
+      const elsewhere = asksRingInstead(turn.body);
+      if (elsewhere || (read && read.kind !== 'now' && read.kind !== 'not_an_answer')) {
+        if (await offerDeps.acts.withdraw(file.callOffer.bridgeId)) {
+          const at = this.now();
+          recordCallNowFailed(file.callOffer, at, {
+            bridgeId: file.callOffer.bridgeId,
+            why: elsewhere
+              ? 'the customer asked to be rung where we cannot ring'
+              : 'the customer took the call back',
+            turnId: turn.id,
+          });
+          return this.offerLineAlone(
+            file,
+            party,
+            turn,
+            ctx,
+            callOfferLine('call_offer_pick', elsewhere ? CALL_ELSEWHERE_LINE : CALL_IN_CHAT_LINE),
+            this.nothing(file, party.personId, runId, calls, 'the customer took the waiting call back'),
+          );
+        }
       }
     }
     const standingOffer =

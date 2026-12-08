@@ -28,6 +28,8 @@ import {
   placeBenCall,
   ringWaitingCall,
   type BridgeDeps,
+  callNowLive,
+  withdrawCallNow,
 } from './call-bridge';
 import { checkReady, lineCheck, readyCall } from './call-ready';
 import { ensureConversation } from './conversations';
@@ -544,38 +546,33 @@ describe('one line at the office', () => {
     },
   );
 
-  it.each(['Not now, I am driving', 'Could you call me tomorrow at 9 instead?', 'Please ring my WhatsApp'])(
-    'cancels a waiting call whose customer wrote "%s": the heads-up is cleared and no unconnected line follows',
-    async (body) => {
-      fresh();
-      const { conversationId, phone } = await customer();
-      const placed = await placeBenCall(
-        t.db,
-        business,
-        { conversationId, runId: `desk:${randomUUID()}:call_now` },
-        deps(),
-      );
-      if (!placed.ok) throw new Error('not placed');
-      await sendHeadsUp(placed.bridgeId);
-      const receipts = await receiptsOf(placed.bridgeId);
-      await writeDuringWait(phone, body);
-      expect(await readyCheck(placed.bridgeId, receipts)).toBe('over');
-      expect(push.cancelled).toEqual(receipts);
-      expect(await bridgeRow(placed.bridgeId)).toMatchObject({ status: 'refused', error: 'withdrawn' });
-      // Their own message is the one the desk answers: no couldn't-get-to-the-phone line.
-      expect(await jobs('call.ben_missed', placed.bridgeId)).toHaveLength(0);
-      // A late tap rings nothing.
-      expect(
-        await ringWaitingCall(
-          t.db,
-          business,
-          { bridgeId: placed.bridgeId, via: 'button', attempt: 0 },
-          deps(),
-        ),
-      ).toBe('gone');
-      expect(voice.placed).toHaveLength(0);
-    },
-  );
+  it('ends a waiting call the desk withdrew: the heads-up is cleared and no unconnected line follows', async () => {
+    fresh();
+    const { conversationId } = await customer();
+    const placed = await placeBenCall(
+      t.db,
+      business,
+      { conversationId, runId: `desk:${randomUUID()}:call_now` },
+      deps(),
+    );
+    if (!placed.ok) throw new Error('not placed');
+    await sendHeadsUp(placed.bridgeId);
+    const receipts = await receiptsOf(placed.bridgeId);
+    later(10);
+    expect(await callNowLive(t.db, business, placed.bridgeId)).toBe(true);
+    expect(await withdrawCallNow(t.db, business, placed.bridgeId, now)).toBe(true);
+    expect(await callNowLive(t.db, business, placed.bridgeId)).toBe(false);
+    expect(await readyCheck(placed.bridgeId, receipts)).toBe('over');
+    expect(push.cancelled).toEqual(receipts);
+    expect(await bridgeRow(placed.bridgeId)).toMatchObject({ status: 'refused', error: 'withdrawn' });
+    // Their own message is the one the desk answers: no couldn't-get-to-the-phone line.
+    expect(await jobs('call.ben_missed', placed.bridgeId)).toHaveLength(0);
+    // A late tap rings nothing.
+    expect(
+      await ringWaitingCall(t.db, business, { bridgeId: placed.bridgeId, via: 'button', attempt: 0 }, deps()),
+    ).toBe('gone');
+    expect(voice.placed).toHaveLength(0);
+  });
 
   it('refuses the ring of a call whose conversation a person has taken over, and tells the customer', async () => {
     fresh();

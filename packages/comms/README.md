@@ -434,7 +434,7 @@ Proved by `apps/api/src/tenant-repair-booking.test.ts` and `apps/worker/src/tena
 System-placed calls for Ben recheck customer input and conversation ownership before connecting
 the customer, including after Ben's leg has started ringing. New input or an ownership change
 supersedes the call; a superseded call-now is told to the customer like any other call that did not
-connect. While a call-now waits for Ready, only a takeover or a message that withdraws or moves the request (`withdrawsOrMovesCall`: "not now", "don't call", "call me later", another number) supersedes it; an acknowledgement keeps it. Call-now is not retried, and no new callback is booked. Callbacks booked earlier and their retries keep the booking exception's authorization boundary, rather than the later bridge
+connect. While a call-now waits for Ready or rings the office, only a takeover supersedes it at Ready and at the answer; a customer's message does not. The desk turn reads each message that arrives meanwhile with `readCallReply`, and when it takes the call back (not now, later, a time, a decline, or a ring elsewhere) it ends the call through `withdrawCallNow` (`refused`, `withdrawn`, no unconnected line) and answers in the chat; a thanks, an ok or job detail keeps the call. Call-now is not retried, and no new callback is booked. Callbacks booked earlier and their retries keep the booking exception's authorization boundary, rather than the later bridge
 opening. The worker checks the same boundary before ringing Ben for a retry or due callback;
 a superseded due callback leaves a reminder. Ben's own manually placed calls are exempt from this
 system-call check; consent and other dial restrictions still apply. Proved by

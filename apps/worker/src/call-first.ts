@@ -3,6 +3,8 @@ import { customerInputSequence } from '@handy-os/comms';
 import type { DeskDeps } from '@handy-os/agents';
 import {
   benMissedMessage,
+  callNowLive,
+  withdrawCallNow,
   customerWhatsappWindowOpen,
   benCallSuperseded,
   benRetryRun,
@@ -14,6 +16,7 @@ import {
   storedCallFile,
   waitingForReady,
   type BridgeDeps,
+  WITHDRAWN,
 } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
@@ -97,6 +100,8 @@ export function callFirst(
         );
         return result.ok ? { ok: true, bridgeId: result.bridgeId } : { ok: false, detail: result.reason };
       },
+      callLive: (bridgeId) => callNowLive(db, context, bridgeId),
+      withdraw: (bridgeId) => withdrawCallNow(db, context, bridgeId, now()),
     },
   };
 }
@@ -128,6 +133,7 @@ export async function benMissed(
   if (!row?.runId?.startsWith('ben:') || !row.conversationId || !row.customerPartyId) return;
   if (isCallNowRun(row.runId)) {
     if (row.status !== 'assignee_missed' && row.status !== 'failed' && row.status !== 'refused') return;
+    if (row.status === 'refused' && row.error === WITHDRAWN) return;
     return callNowFailed(
       db,
       context,

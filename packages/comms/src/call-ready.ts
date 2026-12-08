@@ -21,7 +21,7 @@ import {
 } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { claimRing, latestHeadsUp, READY_POLL_SECONDS, startHeadsUp } from './call-alert';
-import { benBusy, waitingAhead, waitingForReady, withdrawWaitingCall } from './call-bridge';
+import { benBusy, waitingAhead, waitingForReady } from './call-bridge';
 import { LINE_NOTICE_SECONDS, loadCallSettings } from './call-settings';
 import type { PushProvider } from './providers/pushover';
 
@@ -39,8 +39,6 @@ export async function checkReady(
   const now = (deps.now ?? (() => new Date()))();
   const attempt = work.attempt ?? 0;
   const state = await withBusiness(db, context, async (scope) => {
-    // Their "not now" ends the call here, so the heads-up is cancelled below with the rest.
-    await withdrawWaitingCall(scope, work.bridgeId, now);
     const [bridge] = await scope.tx
       .select()
       .from(bridgeCalls)
@@ -114,7 +112,6 @@ export async function lineCheck(
 ): Promise<LineCheckResult> {
   const now = (deps.now ?? (() => new Date()))();
   return withBusiness(db, context, async (scope) => {
-    await withdrawWaitingCall(scope, work.bridgeId, now);
     const [bridge] = await scope.tx
       .select()
       .from(bridgeCalls)
