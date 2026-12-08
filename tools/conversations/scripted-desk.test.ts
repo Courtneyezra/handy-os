@@ -87,6 +87,36 @@ it('offers a call the sample makes in other words, in the wording offer_call han
   expect(fillInvitation(plan.reply!, null)).toBe('Hi, this is Handy.');
 });
 
+// Intent (HAO-651, the case's name line): an unnamed customer's name, once given, is recorded with
+// update_brief customer_name exactly as they typed it, citing their message; a known name never is.
+it.each([
+  [
+    'name: not given yet; the postcode ask carries it once',
+    { value: 'Karen Doyle', confidence: 0.95, evidence_message: 4 },
+  ],
+  ['name: Karen Doyle, spelled as they gave it', undefined],
+])('records the name typed after our name ask when the case reads %j', (nameLine, recorded) => {
+  const view = readCase(
+    [
+      nameLine,
+      '1. customer: "Hi, the handle on my front door has come loose, can you fix it?"',
+      '2. agent: "Is it the handle on the outside, the inside, or both?"',
+      '3. agent: "What\'s the postcode for the job, and what name should we put the quote under?"',
+      '4. customer: "NG7 2AB, it\'s Karen Doyle"',
+    ].join('\n'),
+    'State: chat_scoping',
+  );
+  const plan = planTurn(
+    {
+      checks: [{ kind: 'quote_message_only', text: 'quote_message_only' }],
+      sample: ['Thanks Karen, that is everything we need.'],
+    },
+    view,
+  );
+  const brief = plan.tools.find((t) => t.name === 'update_brief');
+  expect(brief?.input.customer_name).toEqual(recorded);
+});
+
 it("leaves out a photo's fact the customer never said, so the gate can take it from the description", () => {
   const words = 'One fence panel blew down, a 5ft one. I have already got a new panel';
   const keys = (unsaidLeft: boolean) =>
