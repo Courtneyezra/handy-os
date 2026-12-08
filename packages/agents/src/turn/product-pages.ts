@@ -111,6 +111,7 @@ const BRANDS = new Set([
   'hunter',
   'fiesta',
   'stannah',
+  'govee',
 ]);
 /** Capitalised words that open a sentence or name nothing, never read as a brand. */
 const NOT_BRANDS = new Set([

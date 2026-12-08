@@ -106,6 +106,15 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   and becomes an open question, and so does a material the model says no item matches. The quote
   suite's "zero invented catalogue items" therefore rests on code. Proved by
   `src/quoting/quote-agent.test.ts` and `tools/evals/agents.test.ts`.
+- **A branded part is priced from the web.** For each part no catalogue item matches that carries a
+  brand and model from the brand list, the draft runs one price search (`src/quoting/product-price.ts`,
+  at most two a draft, beside the turn's own searches), asking for today's lowest in-stock UK shop
+  price with VAT included. The found price replaces the model's estimate before the draft is settled,
+  so the cost is the price found. Code uses it only when the answer is one well-formed line, within
+  the allowance ceiling, on a page the search cited, and every word of the product reaches the query;
+  otherwise the estimate stands. Ben reads the shop and link on an open question; the customer's words
+  never carry them, and a redraft's prompt leaves that note out. Proved by
+  `src/quoting/product-price.test.ts`.
 - **Its dates are the diary's.** The Flex date options are `suggest_slots`'s days, copied as they
   came. Proved by `src/quoting/quote-agent.test.ts`.
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
@@ -1129,7 +1138,8 @@ customer's messages since anyone else last wrote.
   a flat number or a postcode district. Its search goes in the case beside the pages.
 - **Known limitation.** Linked instruction manuals are listed by title and URL; their contents are not read.
 - **Caps.** Two link reads and two search calls a turn, named products included (`PRODUCT_LINK_READS_PER_TURN`,
-  `WEB_SEARCHES_PER_TURN`).
+  `WEB_SEARCHES_PER_TURN`). The quote agent's price searches are a separate budget of two a draft
+  (`PRICE_SEARCHES_PER_DRAFT`).
 - **The words are data.** Page and search text reach the model only in the case, the turn's first
   message, marked as the retailer's and the web's words; never in the system prompt and never on an
   event or the decision log. The agent records the facts it uses with `update_brief`, citing the

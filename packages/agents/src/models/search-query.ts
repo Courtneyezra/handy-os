@@ -13,7 +13,8 @@ const PRODUCT_WORDS = new Set(
    shed sheds storage store garden outdoor patio backyard summerhouse greenhouse playhouse gazebo pergola
    arbour bench trampoline swing slide climbing log bike box unit units apex pent roof floor base kit
    steel plastic resin galvanised galvanized lockable double single doors drawer sofa bunk cot dresser
-   sideboard shoe rack mirror radiator extractor fan`.split(/\s+/),
+   sideboard shoe rack mirror radiator extractor fan
+   govee permanent lights strip string price uk in stock lowest`.split(/\s+/),
 );
 
 /** A postcode, an email, a phone number or a street address anywhere in the text: never searched. */
@@ -35,7 +36,7 @@ export function productQueryWords(name: string): string {
   if (looksPersonal(name)) return '';
   return name
     .split(/[\s,:.()-]+/)
-    .filter((token) => PRODUCT_WORDS.has(token.toLowerCase()) || /^\d{1,3}(?:cm|mm)?$/i.test(token))
+    .filter((token) => PRODUCT_WORDS.has(token.toLowerCase()) || /^\d{1,3}(?:cm|mm|m)?$/i.test(token))
     .join(' ');
 }
 
@@ -51,6 +52,6 @@ export function cleanProductQuery(query: string): boolean {
     .filter(Boolean);
   return (
     tokens.length >= 2 &&
-    tokens.every((token) => PRODUCT_WORDS.has(token) || /^\d{1,3}(?:cm|mm)?$/.test(token))
+    tokens.every((token) => PRODUCT_WORDS.has(token) || /^\d{1,3}(?:cm|mm|m)?$/.test(token))
   );
 }
