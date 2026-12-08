@@ -5,8 +5,8 @@
  *
  * What it may do is narrow on purpose:
  *   - it moves a split between variants an owner already approved (`QUOTE_PAGE_EXPERIMENTS`); it
- *     writes no words and no price, and holds no price capability. The bounds on a price that follows
- *     the customer belong to a later piece, and until it lands nothing here reaches a price;
+ *     writes no words and no price, and holds no price capability. The price that follows the
+ *     customer has its own weekly run and record (`customer-price.ts`);
  *   - the baseline keeps a fifth of links, a variant not stopped keeps a tenth, one run moves a
  *     variant by at most 20 points, and a variant booking clearly below the baseline is stopped
  *     (`planSplit` in @handy-os/domain);

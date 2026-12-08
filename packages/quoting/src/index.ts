@@ -477,6 +477,7 @@ export {
   DEFAULT_QUOTE_PAGE,
   loadQuotePageConfig,
   loadMeasuringAgentConfig,
+  loadCustomerPriceConfig,
   loadBusinessReviews,
   loadWorkGallery,
   loadHeroImage,
@@ -628,4 +629,12 @@ export {
   readMeasuringAgentLog,
   runMeasuringAgent,
 } from './measuring-agent';
+export {
+  CustomerPriceEditRefused,
+  cellOf,
+  customerPriceInput,
+  customerPriceView,
+  editCustomerPrice,
+  runCustomerPrice,
+} from './customer-price';
 export { agentGroupOf, pictureWord, readQuoteOutcomes, testsRunning } from './quote-outcomes';

@@ -1,4 +1,7 @@
 /**
+ * These hold while prices following the customer (`quoting.customer_price`) is off, its default; with it
+ * on, the bounds are held by `apps/api/src/views/customer-price.test.ts`.
+ *
  * Price parity on the customer's quote page across customer context readings (the segmentation
  * design, §6.1; the captain retired segment pricing on 28 Oct 2026). One invented quoted job, its case
  * carrying each reading in turn (every whose-property value with every need): the page's lines, totals and deposit, every date tier's

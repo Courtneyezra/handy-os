@@ -117,7 +117,17 @@ function Notice({ view }: { view: PrivacyNoticeView }) {
             and materials it needs, the date option you choose, and how full our diary is. A longer visit or a
             more flexible date can lower the price. You can press Refresh my quote to reissue a lapsed quote,
             once, at five per cent above the price that lapsed, rounded up to a whole pound, unless our own
-            delay caused it to lapse. We do not guess what you can afford or what you might be willing to pay.
+            delay caused it to lapse. We do not guess what you can afford.
+          </p>
+          <p>
+            Your price can also depend on a few things about you and your enquiry: whether the job is at your
+            own home or at a property you let or manage, whether you have told us you are comparing prices or
+            watching cost, and whether you have booked with us before. We learn from how our quotes are booked
+            which price suits each of these groups, so two customers can be quoted different prices for the
+            same work. We never use your age, health, vulnerability or distress, any other protected
+            characteristic, how urgent the job is (other than the Priority option, which you choose), your
+            postcode or an area's demographics to set a price. A quote keeps the price it was sent at. You can
+            ask a person at Handy to look again at the price of your quote at any time, by replying to it.
           </p>
           <p>
             Protected characteristics, including age, sex, race, disability, religion or sexual orientation,
