@@ -288,6 +288,55 @@ it('counts three texts that failed with no code and no reason as Twilio down, an
   }
 }, 120_000);
 
+it('counts three WhatsApps Twilio failed with no code as Twilio down when each fell back to a failed text', async () => {
+  const { own, first, run } = await ownBusiness();
+  try {
+    const phone = '+441632960160';
+    const arrived = await receiveMessage(
+      own.db,
+      first,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${first.businessPhone}`,
+        body: 'Hi, can you fix my tap?',
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now: () => new Date() },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+    // The invoice falls back to a text when its WhatsApp fails; the gate then records the row on 'sms'.
+    providers.messaging.failNext('whatsapp', phone, null);
+    providers.messaging.failNext('sms', phone, null);
+    for (const n of [1, 2, 3]) {
+      const result = await sendMessage(
+        own.db,
+        first,
+        {
+          sender: 'system.invoice',
+          approver: systemActor('invoice'),
+          preparedThrough: await withBusiness(own.db, first, (scope) =>
+            customerInputSequence(scope, arrived.partyId),
+          ),
+          toPartyId: arrived.partyId,
+          body: 'Your invoice INV-1 is ready. £25.00 has been paid and £100.00 is due by 20 October 2026. The VAT inside the balance is £16.67.',
+          idempotencyKey: `fallback-failed:${serial}:${n}`,
+        },
+        { providers },
+      );
+      expect(result).toMatchObject({ outcome: 'failed' });
+      if (n === 2) {
+        await run({ Twilio: gbp(50) });
+        expect(twilioPushes()).toEqual([]);
+      }
+    }
+    await run({ Twilio: gbp(50) });
+    expect(twilioPushes()).toMatchObject([{ title: 'Twilio is out of credit', urgent: true }]);
+  } finally {
+    await own.close();
+  }
+}, 120_000);
+
 it('does not count three sends to a number known not to be on WhatsApp as Twilio down', async () => {
   const { own, first, run } = await ownBusiness();
   try {

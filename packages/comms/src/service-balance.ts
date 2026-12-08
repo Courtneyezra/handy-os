@@ -97,11 +97,10 @@ async function twilioRefusedSends(db: Database, context: BusinessContext, now: D
     const suspended = failed.filter((row) =>
       codesOf(row.codes).some((code) => SUSPENDED_CODES.includes(code)),
     );
-    // Only a WhatsApp the gate sent to Twilio and Twilio failed carries 'provider_error'. A send the gate
+    // Only a WhatsApp the gate sent to Twilio and Twilio failed carries 'provider_error', whatever channel
+    // the row ends on: a sender that falls back to a text records the text's channel. A send the gate
     // withheld and a number known not to be on WhatsApp never reached Twilio, so those WhatsApps do not count.
-    const codeless = failed.filter(
-      (row) => row.channel === 'whatsapp' && codesOf(row.codes).length === 0 && row.why === 'provider_error',
-    );
+    const codeless = failed.filter((row) => codesOf(row.codes).length === 0 && row.why === 'provider_error');
     // A text that failed with no code and no reason is the shape of the failures seen on 8 Dec. It also
     // matches a text the gate withheld from a landline; the captain chose to count those too.
     const texts = failed.filter(
