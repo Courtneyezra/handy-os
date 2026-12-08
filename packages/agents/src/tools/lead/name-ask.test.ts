@@ -431,7 +431,7 @@ describe('the name through the provider schema', () => {
 });
 
 describe('the customer naming the offer in their own words (HAO-723)', () => {
-  const OFFER = { name: 'Christmas offer', words: 'one small job on us', contact: false };
+  const OFFER = { name: 'Christmas offer', contact: false };
   const mention = async (message: number, from: 'customer' | 'agent' = 'customer', on = true) => {
     const c = leadCase({
       ...(on ? { offer: OFFER } : {}),
@@ -477,7 +477,7 @@ describe('the customer naming the offer in their own words (HAO-723)', () => {
 });
 
 describe('telling an offer contact about the offer, once (HAO-723)', () => {
-  const OFFER = { name: 'Christmas offer', words: 'one small job on us', contact: true };
+  const OFFER = { name: 'Christmas offer', contact: true };
   const prompt = (c: ReturnType<typeof leadCase>) => renderCase(c, 'inbound', configFor('chat_scoping'));
 
   it('tells the desk an offer contact came from the offer, until we have said so', () => {
@@ -493,8 +493,21 @@ describe('telling an offer contact about the offer, once (HAO-723)', () => {
     expect(prompt(told)).not.toMatch(/offer: they came from/);
   });
 
-  it('adds nothing for a customer who did not come from it, or while no offer is on', () => {
+  it('adds nothing for a customer who did not come from the offer', () => {
+    const plain = prompt(leadCase({ thread: thread(['customer', 'Hi']) }));
     const other = leadCase({ offer: { ...OFFER, contact: false }, thread: thread(['customer', 'Hi']) });
-    expect(prompt(other)).toBe(prompt(leadCase({ thread: thread(['customer', 'Hi']) })));
+    expect(prompt(other)).toBe(plain);
+  });
+
+  it('adds nothing while no offer is on', () => {
+    expect(prompt(leadCase({ thread: thread(['customer', 'Hi']) }))).not.toMatch(/offer: they came from/);
+  });
+
+  it('holds no figure, date or terms: the line names the offer and nothing else', () => {
+    const line = prompt(leadCase({ offer: OFFER, thread: thread(['customer', 'Hi']) }))
+      .split('\n')
+      .find((l) => l.startsWith('offer: they came from'))!;
+    expect(line).toBeDefined();
+    expect(line).not.toMatch(/£|\d|pm\b|minutes|December|Sunday/);
   });
 });

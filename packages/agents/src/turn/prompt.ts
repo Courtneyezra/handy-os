@@ -503,7 +503,7 @@ export function renderCase(
       : []),
     ...(c.offer?.contact && !told(c)
       ? [
-          `offer: they came from our ${c.offer.name}, which applies to their booking (${c.offer.words}). Say so once, in one short line beside your reply, and nothing more of it unless they ask`,
+          `offer: they came from our ${c.offer.name}, which applies to their booking. Say so once, in one short line beside your reply, naming the offer and no figure, date or terms of your own; its terms are said only as the whole sentences of an approved knowledge-base entry with its key, when one is listed, and nothing more of it unless they ask`,
         ]
       : []),
     `identity: ${c.identity.proven ? "proven (the case's own number)" : 'not proven on this channel'}`,

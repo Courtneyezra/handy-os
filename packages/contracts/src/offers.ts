@@ -111,16 +111,13 @@ export function offerHonoursQuote(offer: Offer, quotedAt: Date, now: Date): bool
   );
 }
 
-/** The offer a first WhatsApp message names by its fixed words, only while it is live. */
+/** The offer a WhatsApp message names by its fixed words, only while it is live. */
 export function offerNamedByWords(setting: OffersSetting, words: string, now: Date): Offer | null {
   const live = liveOffer(setting, now);
   if (!live) return null;
   const squash = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
   return squash(words).includes(squash(live.whatsappWords)) ? live : null;
 }
-
-/** The label on the quote page for the offer's gift: "Christmas offer: one small job, on us". */
-export const offerGiftLabel = (offer: Pick<Offer, 'name'>): string => `${offer.name}: one small job, on us`;
 
 const pounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;
 

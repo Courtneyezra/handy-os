@@ -115,8 +115,8 @@ export type InboundOutcome =
 export interface InboundDeps {
   now?: () => Date;
   /**
-   * The seasonal offer (`marketing.offers`) a first contact came from: a form's offer field, or the
-   * fixed words an offer's WhatsApp button sends. Returns the offer's key only while it is live, else
+   * The seasonal offer (`marketing.offers`) a form or a WhatsApp message came from: a form's offer
+   * field, or the fixed words an offer's WhatsApp button sends. Returns the offer's key only while it is live, else
    * null. Supplied by the API, which reads the setting; comms never does.
    */
   offerOf?: (

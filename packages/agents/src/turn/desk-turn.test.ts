@@ -161,7 +161,7 @@ describe('the lead agent on the desk', () => {
         tagOffer: async (_file, jobId) => void tagged.push({ jobId }),
         enrich: (_file, leadCase) => ({
           ...leadCase,
-          offer: { name: 'Christmas offer', words: 'one small job on us', contact: false },
+          offer: { name: 'Christmas offer', contact: false },
         }),
       },
     );

@@ -127,25 +127,31 @@ export async function hadWelcomeOrPaidJob(
   return Boolean(gifted);
 }
 
-/** Eligible services within the assigned handyman's skills, subject to the configured category exclusion. */
+/**
+ * Eligible services within the assigned handyman's skills, subject to the configured category
+ * exclusion. With no handyman yet, only a seasonal offer's gift is offered (`anyHandyman`), from the
+ * small jobs any of the business's handymen does: Ben matches it if the one who books it does not.
+ */
 export async function welcomeGiftPool(
   scope: BusinessScope,
   version: GiftVersion,
   maxMinutes: number,
   handymanPartyId: string | null,
   excludeQuotedCategories: boolean,
+  anyHandyman = false,
 ): Promise<WelcomeGiftOption[]> {
-  if (!handymanPartyId) return [];
-  const [profile] = await scope.tx
+  if (!handymanPartyId && !anyHandyman) return [];
+  const profiles = await scope.tx
     .select({ skills: contractorProfiles.skills })
     .from(contractorProfiles)
     .where(
       and(
         eq(contractorProfiles.businessId, scope.businessId),
-        eq(contractorProfiles.partyId, handymanPartyId),
+        ...(handymanPartyId ? [eq(contractorProfiles.partyId, handymanPartyId)] : []),
       ),
     );
-  if (!profile?.skills.length) return [];
+  const skills = new Set(profiles.flatMap((profile) => profile.skills));
+  if (!skills.size) return [];
   const quoted = new Set<string>(
     version.lines.filter((line) => !isServiceOptionLine(line)).map((line) => line.category),
   );
@@ -171,10 +177,7 @@ export async function welcomeGiftPool(
     )
     .orderBy(asc(skus.name));
   return rows
-    .filter(
-      (row) =>
-        profile.skills.includes(row.category) && (!excludeQuotedCategories || !quoted.has(row.category)),
-    )
+    .filter((row) => skills.has(row.category) && (!excludeQuotedCategories || !quoted.has(row.category)))
     .map((row) => ({
       id: row.id,
       label: row.name,
@@ -205,6 +208,7 @@ export async function welcomeGiftOffer(
     config.maxMinutes,
     input.handymanPartyId,
     config.excludeQuotedCategories,
+    !!seasonalOffer,
   );
   return options.length
     ? {

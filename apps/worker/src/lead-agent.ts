@@ -26,7 +26,6 @@ import {
   GATE_TAXONOMY,
   KNOWLEDGE_BASE_SEED,
   QUOTE_GUARANTEE_MONTHS,
-  offerDeskWords,
   outOfAreaWords,
   systemActor,
   type LeadState,
@@ -603,7 +602,6 @@ export function leadAgentFor(
             ...leadCase,
             offer: {
               name: live.name,
-              words: offerDeskWords(live),
               contact: !!leadCase.jobId && (await offerKeyOfJob(scope, leadCase.jobId)) === live.key,
             },
           };

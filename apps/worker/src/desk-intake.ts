@@ -178,7 +178,7 @@ import { LostQueueClaimError, type ClaimGuard } from './claim';
 const { bridgeCalls, documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
 
 /**
- * Put a seasonal offer on the job its first contact belongs to. The intake route checked the offer
+ * Put a seasonal offer on the job a form or message belongs to. The intake route checked the offer
  * was live when the form or message arrived (`InboundDeps.offerOf`), so the job is tagged even if it
  * is opened a moment after the close. A job is tagged once; a later contact changes nothing.
  */

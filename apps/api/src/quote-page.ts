@@ -1557,7 +1557,8 @@ async function pageBody(
     choices,
     payable ? { dates: { dates, firstDay, nextWorkingDay, today: Boolean(today) } } : {},
   );
-  const gift = payable && standing.handyman ? await giftOnPage(scope, standing, version, now) : {};
+  // With no handyman yet only a seasonal offer's gift is offered (`welcomeGiftPool`).
+  const gift = payable ? await giftOnPage(scope, standing, version, now) : {};
   // The service options are the same for everyone: the business's, at its price, before booking.
   // Handy's price booked with no handyman on the job offers them too: they are charged at booking.
   const optionsBookable =

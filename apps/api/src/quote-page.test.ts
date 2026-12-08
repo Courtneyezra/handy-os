@@ -70,6 +70,7 @@ import {
   proposeExtraWork,
   reportProgress,
   setContractorProfile,
+  vetHandyman,
   dayOnOffer,
 } from '@handy-os/orchestration';
 import {
@@ -88,6 +89,7 @@ import {
   loadEconomicsContext,
   contributionBasis,
   giftPayOf,
+  judgeInstantPrice,
   payRateCardOf,
 } from '@handy-os/quoting';
 import { welcomeGiftPayPence } from '@handy-os/domain';
@@ -4012,6 +4014,44 @@ describe('the seasonal offer’s gift', () => {
     expect((await page(token)).welcomeGift).toBeUndefined();
     await tag(jobId);
     const gift = (await page(token)).welcomeGift;
+    expect(gift?.offerName).toBe('Christmas offer');
+    expect(gift?.options.length).toBeGreaterThan(0);
+  });
+
+  // HAO-731 review: under customer picks nobody holds the job until it is paid, and the offer's gift still shows.
+  it('offers an offer contact the gift before any handyman holds the job, and an untagged customer none', async () => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Pat Picks', NOW);
+    const picks = await seedQuoteFixture(t.db, seeded.first, { handyman, lead: false });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await vetHandyman(
+        scope,
+        { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: BY },
+        NOW,
+      );
+      await judgeInstantPrice(scope, {
+        quoteId: picks.quoteId,
+        jobId: picks.jobId,
+        scopeVersion: 1,
+        modelConfident: true,
+        note: null,
+        lineConfidences: [0.95, 0.95],
+        openQuestionImpacts: [],
+        by: BY,
+        attemptKey: `gift-picks:${picks.jobId}`,
+        now: NOW,
+      });
+    });
+    const approved = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: picks.versionId,
+      byPartyId: seeded.first.parties.operator,
+    });
+    const total = await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, approved.versionId),
+    ).then((v) => v!.totalPence);
+    await setOffer(around({}, { minQuotePence: total }));
+    expect((await page(picks.token)).welcomeGift).toBeUndefined();
+    await tag(picks.jobId);
+    const gift = (await page(picks.token)).welcomeGift;
     expect(gift?.offerName).toBe('Christmas offer');
     expect(gift?.options.length).toBeGreaterThan(0);
   });
