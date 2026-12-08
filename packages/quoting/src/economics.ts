@@ -595,6 +595,8 @@ export async function customerContribution(
     extraLines?: readonly EconomicsLine[];
     gift?: EconomicsGift | null;
     commitment?: EconomicsCommitment | null;
+    /** Judge the price as a fresh one: a failure throws, where a committed agreed price is grandfathered and logged. */
+    strict?: boolean;
   },
 ): Promise<{ basis: ContributionBasis; terms: PaymentTerms }> {
   const { settings } = await loadPricingSettings(scope);
@@ -609,6 +611,7 @@ export async function customerContribution(
       )
     : !choice.gift;
   const committed =
+    !choice.strict &&
     (version.status === 'approved' || version.status === 'offered') &&
     !choice.extraLines?.length &&
     sameGift &&

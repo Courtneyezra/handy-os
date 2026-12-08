@@ -3,6 +3,7 @@ import { assertQuoteScopeCurrent, QuoteInputPendingError, StaleQuoteScopeError }
 import { houseRulesOf, spokeToUs } from './follow-up-record';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { instantPriceOf } from './picks';
+import { shownPrice } from './choice-charge';
 /**
  * Send the customer the link to a quote that has been approved: the one way a quote reaches her.
  *
@@ -880,7 +881,10 @@ async function tryQuoteLink(
           : null,
       // Someone who has spoken to us has had their call: the message picks up from it instead.
       spoke,
-      callLine: !spoke && rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
+      callLine:
+        !spoke &&
+        rules.quoteCallLine &&
+        (await shownPrice(scope, version)).totalPence >= rules.callThresholdPence,
       customerPartyId: job.customerPartyId,
       token: link.token,
       origin,

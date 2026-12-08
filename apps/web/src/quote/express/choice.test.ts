@@ -9,6 +9,7 @@ import {
   choiceShort,
   defaultChoice,
   noDayOnOffer,
+  impliedStepPence,
   priceRows,
   priceTierOf,
   tapDay,
@@ -258,6 +259,31 @@ describe('the words and rows for a choice', () => {
       { label: 'Flexible day saving', pence: -1_900, good: true },
       { label: 'Reseal your bath · welcome gift', pence: 0, good: true, free: true, listed: true },
     ]);
+  });
+
+  it('reads the £50 step back as its own row, so the rows add up to the total', () => {
+    const rows = priceRows(
+      {
+        jobs: { count: 1, pence: 20_300 },
+        options: [],
+        discountPence: 0,
+        premiumPence: 0,
+        routeBandPence: 0,
+        stepPence: 400,
+        tierLabel: null,
+        giftLabel: null,
+      },
+      { kind: 'day', day: '2026-10-14', slot: 'am' },
+    );
+    expect(rows.at(-1)).toEqual({ label: 'Rounded down for you', pence: -400, good: true });
+    expect(rows.reduce((sum, row) => sum + row.pence, 0)).toBe(19_900);
+  });
+
+  it('infers the step only where the rows exceed the total by exactly the step', () => {
+    expect(impliedStepPence(20_300, 19_900)).toBe(400);
+    expect(impliedStepPence(20_300, 20_000)).toBe(0);
+    expect(impliedStepPence(19_900, 19_900)).toBe(0);
+    expect(impliedStepPence(21_300, 21_300)).toBe(0);
   });
 
   it('reads the fast-track booking back as its own row, so the rows add up to the total', () => {

@@ -39,6 +39,7 @@ import {
   overrideInstantPrice,
 } from './picks';
 import { quotePaymentTerms } from './economics';
+import { shownPrice } from './choice-charge';
 import { addSeedHandymanTrades } from './testing';
 import {
   DEFAULT_FAST_TRACK_CONFIG,
@@ -290,6 +291,23 @@ describe('the fixed-price guarantee', () => {
       ).rejects.toThrow(QuotingSettingError);
   });
 
+  it('shows the stepped total with the guarantee line in it, and the guarantee as its own price', async () => {
+    // At 12% the £271 base takes a £33 line: £304 in all, £4 over a step, shown as £299.
+    await at(business())((scope) => setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', 12, TEST));
+    try {
+      const jobId = await newJob(business());
+      await draftAgentQuote(t.db, business(), unclearDraft(jobId));
+      const version = await handyVersion(jobId);
+      const shown = await at(business())((scope) => shownPrice(scope, version));
+      expect(shown.coverPence).toBe(3_300);
+      expect(shown.totalPence).toBe(29_900);
+    } finally {
+      await at(business())((scope) =>
+        setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', 15, TEST),
+      );
+    }
+  });
+
   it('prices an unsure job with the guarantee on top: its own fee line, pay and band on the base', async () => {
     const jobId = await newJob(business());
     await draftAgentQuote(t.db, business(), unclearDraft(jobId));
@@ -318,7 +336,6 @@ describe('the fixed-price guarantee', () => {
       premiumPence: null,
       coverPence: cover,
     });
-
     // His pay stays his share of the base price: the guarantee is Handy's fee, never his labour.
     const { settings } = await at(business())(loadPricingSettings);
     expect(range.handyPricePence).toBe(version.totalPence);

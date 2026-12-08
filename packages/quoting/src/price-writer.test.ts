@@ -1784,29 +1784,31 @@ describe('sending the approved quote', () => {
     });
   });
 
+  const sendWithCallRules = async (threshold: number, line: boolean) => {
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await writeSetting(scope, { key: 'calls.offer_threshold_pence', value: threshold, by: TEST });
+      await writeSetting(scope, { key: 'calls.quote_call_line', value: line, by: TEST });
+    });
+    const { jobId, quoteId, versionId: draftId } = await draftedJob();
+    const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: draftId,
+      byPartyId: seeded.first.parties.operator,
+    });
+    const total = (await version(seeded.first, versionId)).totalPence;
+    const providers = createFakeProviders('session-quote-');
+    await deliverApprovedQuote(t.db, seeded.first, {
+      providers,
+      jobId,
+      quoteId,
+      versionId,
+      publicSiteOrigin: 'https://quotes.example.invalid',
+      now: new Date(),
+    });
+    return { total, body: (providers.messaging.sent[0] as { body: string }).body };
+  };
+
   it('offers a call on a quote at or over the threshold, while the house rules say so (D4)', async () => {
-    const send = async (threshold: number, line: boolean) => {
-      await withBusiness(t.db, seeded.first, async (scope) => {
-        await writeSetting(scope, { key: 'calls.offer_threshold_pence', value: threshold, by: TEST });
-        await writeSetting(scope, { key: 'calls.quote_call_line', value: line, by: TEST });
-      });
-      const { jobId, quoteId, versionId: draftId } = await draftedJob();
-      const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
-        versionId: draftId,
-        byPartyId: seeded.first.parties.operator,
-      });
-      const total = (await version(seeded.first, versionId)).totalPence;
-      const providers = createFakeProviders('session-quote-');
-      await deliverApprovedQuote(t.db, seeded.first, {
-        providers,
-        jobId,
-        quoteId,
-        versionId,
-        publicSiteOrigin: 'https://quotes.example.invalid',
-        now: new Date(),
-      });
-      return { total, body: (providers.messaging.sent[0] as { body: string }).body };
-    };
+    const send = sendWithCallRules;
     const low = await send(10_000, true);
     expect(low.total).toBeGreaterThanOrEqual(10_000);
     expect(low.body).toContain(`${QUOTE_CALL_LINE}\n\nHandy Services`);
@@ -1816,6 +1818,14 @@ describe('sending the approved quote', () => {
     expect(high.body).not.toContain(QUOTE_CALL_LINE);
     expect(high.body.endsWith('\n\nHandy Services')).toBe(true);
     expect((await send(10_000, false)).body).not.toContain(QUOTE_CALL_LINE);
+  });
+
+  it('offers the call by the price shown: £204 is shown as £199, under a £200 threshold', async () => {
+    // The thresholds are whole £50 steps from £100. The drafted job's stored total is £204, its page shows £199.
+    const under = await sendWithCallRules(15_000, true);
+    expect(under.total).toBe(20_400);
+    expect(under.body).toContain(QUOTE_CALL_LINE);
+    expect((await sendWithCallRules(20_000, true)).body).not.toContain(QUOTE_CALL_LINE);
   });
 
   it('picks up from an earlier call, and offers none, for a customer who has spoken to us for 20 seconds or more', async () => {

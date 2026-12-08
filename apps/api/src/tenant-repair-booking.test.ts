@@ -95,6 +95,7 @@ import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { deskJobCustomer } from './views/customer';
 import { exceptionsQueue } from './views/desk';
 import { deskHome } from './views/home';
+import { myRepair } from './views/landlord-page';
 import { loadJobs } from './views/jobs';
 import { deskTeamFeedback } from './views/team';
 
@@ -257,8 +258,12 @@ async function aReportedRepair(
 }
 
 /** A reported repair that Handy has priced and whose price has gone nowhere yet. */
-async function aRepairPriceUnsent(...args: Parameters<typeof aReportedRepair>) {
-  const repair = await aReportedRepair(...args);
+async function aRepairPriceUnsent(
+  who: Parameters<typeof aReportedRepair>[0],
+  days: Parameters<typeof aReportedRepair>[1],
+  minutes = 90,
+) {
+  const repair = await aReportedRepair(who, days);
   const { jobId } = repair;
   const drafted = await draftAgentQuote(
     t.db,
@@ -271,7 +276,7 @@ async function aRepairPriceUnsent(...args: Parameters<typeof aReportedRepair>) {
           lineKey: 'line_1',
           description: 'Rehang the back door',
           category: 'door_fitting',
-          minutes: 90,
+          minutes,
           materials: [],
           confidence: 0.95,
           assumptions: [],
@@ -302,8 +307,12 @@ async function aRepairPriceUnsent(...args: Parameters<typeof aReportedRepair>) {
 }
 
 /** A reported repair that Handy has priced, with the landlord's link to it. */
-async function aPricedRepair(...args: Parameters<typeof aReportedRepair>) {
-  const repair = await aRepairPriceUnsent(...args);
+async function aPricedRepair(
+  who: Parameters<typeof aReportedRepair>[0],
+  days: Parameters<typeof aReportedRepair>[1],
+  minutes?: number,
+) {
+  const repair = await aRepairPriceUnsent(who, days, minutes);
   const { token } = await scoped((scope) => createQuoteLink(scope, { quoteId: repair.quoteId, by: BY }));
   return { ...repair, token };
 }
@@ -991,6 +1000,92 @@ describe("a plan landlord's saved card that is still taking the deposit", () => 
   });
 });
 
+/**
+ * The £50 price step reaches the landlord's limit and their saved card: a £203 repair is shown,
+ * and charged, as £199, so it is within a £200 limit its unstepped total is over.
+ */
+describe('a plan landlord’s repair priced £203, a £50 step', () => {
+  it('is booked within the limit by the price shown, and the card is charged the deposit on it', async () => {
+    const [landlordPhone, tenantPhone] = ['+447700900995', '+447700900996'];
+    const repair = await aRepairPriceUnsent(
+      { landlordPhone, tenantPhone, address: '95 Test Road, Beeston, NG9 2AB' },
+      [{ day: '2026-12-23', slot: 'am' }],
+      182,
+    );
+    const [version] = await t.admin<{ total_pence: number }>(
+      'select total_pence from quote_versions where id = $1',
+      [repair.versionId],
+    );
+    expect(version!.total_pence).toBe(20_300);
+    const [landlord] = await scoped((scope) =>
+      scope.tx
+        .select({ id: schema.landlords.id })
+        .from(schema.landlords)
+        .where(
+          and(
+            eq(schema.landlords.businessId, scope.businessId),
+            eq(schema.landlords.partyId, repair.landlordPartyId),
+          ),
+        ),
+    );
+    const { planId } = await joinedPlan(t.db, business, {
+      landlordId: landlord!.id,
+      propertyIds: [repair.propertyId],
+      at: new Date(),
+      provider: payments,
+    });
+    await scoped((scope) =>
+      setPlanLimits(scope, {
+        planId,
+        spendingLimitPence: 20_000,
+        emergencyLimitPence: 20_000,
+        by: BY,
+        now: new Date(),
+      }),
+    );
+    expect(
+      await bookWithinLandlordLimit(
+        { db: t.db, context: business, provider: payments },
+        { jobId: repair.jobId, versionId: repair.versionId },
+        new Date(),
+      ),
+    ).toBe('booked');
+    const charge = payments.cardCharges().find((c) => 'jobId' in c.about && c.about.jobId === repair.jobId);
+    expect(charge?.amountPence).toBe(6_000);
+  });
+});
+
+describe('the repairs page of a landlord whose repair is priced £203', () => {
+  it('shows the price the quote page shows: £199, with the step taken', async () => {
+    const repair = await aPricedRepair(
+      {
+        landlordPhone: '+447700900997',
+        tenantPhone: '+447700900998',
+        address: '97 Test Road, Beeston, NG9 2AB',
+      },
+      [{ day: '2026-12-23', slot: 'am' }],
+      182,
+    );
+    const [version] = await t.admin<{ total_pence: number }>(
+      'select total_pence from quote_versions where id = $1',
+      [repair.versionId],
+    );
+    expect(version!.total_pence).toBe(20_300);
+    expect(await sendThePrice(repair)).toBe(true);
+    const detail = await scoped((scope) =>
+      myRepair(
+        scope,
+        repair.landlordPartyId,
+        repair.jobId,
+        photos,
+        'https://api.example.invalid/',
+        new Date(),
+      ),
+    );
+    expect(detail?.repair.price?.totalPence).toBe(19_900);
+  });
+});
+
 describe('a paid tenant’s repair whose day was lost', () => {
   it('offers the landlord only the tenant’s days, in the lead handyman’s diary too, and tells both the one picked', async () => {
     vi.setSystemTime(NOW);
@@ -1078,12 +1173,19 @@ describe('a paid tenant’s repair whose day was lost', () => {
 describe("a plan landlord approving their tenant's repair on the price link", () => {
   async function planned(
     n: number,
-    options: { card?: boolean; onPlan?: boolean; limitPence?: number; day?: string } = {},
+    options: {
+      card?: boolean;
+      onPlan?: boolean;
+      limitPence?: number;
+      day?: string;
+      minutes?: number;
+    } = {},
   ) {
     const [landlordPhone, tenantPhone] = [`+4477009009${n}`, `+4477009009${n + 1}`];
     const repair = await aPricedRepair(
       { landlordPhone, tenantPhone, address: `${n} Test Road, Beeston, NG9 2AB` },
       [{ day: options.day ?? '2026-12-09', slot: 'am' }],
+      options.minutes,
     );
     const [landlord] = await scoped((scope) =>
       scope.tx
@@ -1172,6 +1274,15 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
 
     await runQueue();
     expect(sentTo(repair.tenantPhone).join('\n')).not.toMatch(MONEY_OR_LINK);
+  });
+
+  it('tells the landlord a £203 repair is within a £200 limit, as the booking would judge it', async () => {
+    vi.setSystemTime(NOW);
+    // 182 minutes of door fitting is a £203 version: £199 shown, so within a £200 limit.
+    const repair = await planned(49, { limitPence: 20_000, minutes: 182 });
+    const opened = await openedView(repair.token);
+    expect(opened.quote!.totalPence).toBe(19_900);
+    expect(opened.landlord).toMatchObject({ limitPence: 20_000, withinLimit: true });
   });
 
   it('charges a retry once when the first press was cut short after its checkout opened', async () => {
