@@ -80,7 +80,9 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   payOf,
+  setOffers,
   setQuotingSetting,
+  tagJobWithOffer,
   setCostAssumptions,
   DEFAULT_COST_ASSUMPTIONS,
   loadEconomicsContext,
@@ -3951,6 +3953,109 @@ describe('the welcome gift', () => {
       title: 'A third job',
     });
     expect((await page(third.token)).welcomeGift).toBeUndefined();
+  });
+});
+
+/**
+ * The seasonal offer's gift (HAO-723): a job tagged with the offer gets the offer's own gift rules
+ * while the offer holds for its quote, and the welcome gift's own rules otherwise.
+ */
+describe('the seasonal offer’s gift', () => {
+  const BY = systemActor('test');
+  const DAY = 86_400_000;
+  /** A quote's own `createdAt` is the database clock, so the offer's dates are set around the real time. */
+  const around = (overrides: Record<string, unknown> = {}, gift: Record<string, unknown> = {}) => ({
+    key: 'christmas-2026',
+    name: 'Christmas offer',
+    pageWords: 'Book a job over £100 and get one small job on us.',
+    whatsappWords: 'Hi Handy, I’d like the Christmas offer',
+    start: new Date(Date.now() - DAY).toISOString(),
+    end: new Date(Date.now() + 30 * DAY).toISOString(),
+    snow: true,
+    gift: {
+      minQuotePence: 10_000,
+      firstTimeOnly: false,
+      excludeQuotedCategories: true,
+      maxMinutes: 45,
+      handymanPayBps: 10_000,
+      ...gift,
+    },
+    ...overrides,
+  });
+  const setOffer = (offer: Record<string, unknown>) =>
+    withBusiness(t.db, seeded.first, (scope) => setOffers(scope, { offers: [offer] }, BY));
+  const tag = (jobId: string) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      tagJobWithOffer(scope, {
+        jobId,
+        offerKey: 'christmas-2026',
+        source: 'form',
+        by: BY,
+        at: NOW,
+        whileLive: false,
+      }),
+    );
+  const total = (versionId: string) =>
+    withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)).then(
+      (v) => v!.totalPence,
+    );
+  afterEach(() =>
+    withBusiness(t.db, seeded.first, async (scope) => {
+      await setOffers(scope, { offers: [] }, BY);
+    }),
+  );
+
+  it('offers a returning offer contact the gift, named with the offer, once the job comes to the minimum', async () => {
+    const { token, jobId, versionId } = await quoted();
+    expect((await page(token)).welcomeGift).toBeUndefined();
+    await setOffer(around({}, { minQuotePence: await total(versionId) }));
+    expect((await page(token)).welcomeGift).toBeUndefined();
+    await tag(jobId);
+    const gift = (await page(token)).welcomeGift;
+    expect(gift?.offerName).toBe('Christmas offer');
+    expect(gift?.options.length).toBeGreaterThan(0);
+  });
+
+  it('offers nothing when the quote comes to less than the offer’s minimum', async () => {
+    const { token, jobId, versionId } = await quoted();
+    await setOffer(around({}, { minQuotePence: (await total(versionId)) + 1 }));
+    await tag(jobId);
+    expect((await page(token)).welcomeGift).toBeUndefined();
+  });
+
+  it('refuses the gift at the checkout once the advertised close has passed, as it does today', async () => {
+    const { token, jobId, versionId } = await quoted();
+    await setOffer(around({}, { minQuotePence: await total(versionId) }));
+    await tag(jobId);
+    const gift = (await page(token)).welcomeGift!.options[0]!.id;
+    await setOffer(
+      around({ end: new Date(NOW.getTime() - DAY).toISOString(), start: '2026-09-01T00:00:00.000Z' }),
+    );
+    expect((await page(token)).welcomeGift).toBeUndefined();
+    const response = await post(path('price', token), { gift });
+    expect([response.status, await response.json()]).toEqual([409, { error: 'gift_unavailable' }]);
+  });
+
+  it('keeps the gift on a quote made while the offer was live after End now, and gives none to one made after it', async () => {
+    const earlier = await quoted();
+    await setOffer(around({}, { minQuotePence: await total(earlier.versionId) }));
+    await tag(earlier.jobId);
+    await setOffer(
+      around(
+        { endedAt: new Date(Date.now() + 1000).toISOString() },
+        { minQuotePence: await total(earlier.versionId) },
+      ),
+    );
+    expect((await page(earlier.token)).welcomeGift?.offerName).toBe('Christmas offer');
+    const later = await quoted();
+    await tag(later.jobId);
+    await setOffer(
+      around(
+        { endedAt: new Date(Date.now() - 1000).toISOString() },
+        { minQuotePence: await total(later.versionId) },
+      ),
+    );
+    expect((await page(later.token)).welcomeGift).toBeUndefined();
   });
 });
 

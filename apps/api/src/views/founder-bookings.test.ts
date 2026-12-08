@@ -27,7 +27,12 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import { sql } from 'drizzle-orm';
-import { loadQuotePageConfig, recordQuotePageInteraction, wayOfChoice } from '@handy-os/quoting';
+import {
+  loadQuotePageConfig,
+  recordQuotePageInteraction,
+  tagJobWithOffer,
+  wayOfChoice,
+} from '@handy-os/quoting';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from '../quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '../quote-page';
 import { founderBookings, bookedShare } from './founder-bookings';
@@ -199,6 +204,18 @@ describe('the founder’s who-books screen', () => {
       alex,
     );
 
+    // HAO-723: two of the four came from the Christmas offer (the business's default offer).
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const quote of [landlordPaid, comparing])
+        await tagJobWithOffer(scope, {
+          jobId: quote.jobId,
+          offerKey: 'christmas-2026',
+          source: 'form',
+          by: systemActor('test'),
+          at: clock,
+          whileLive: false,
+        });
+    });
     for (const quote of [landlordPaid, homeBrowsing, comparing, denied]) await page(quote, 'quote_opened');
     for (const quote of [landlordPaid, comparing]) await page(quote, 'book_tapped');
     await pay(landlordPaid);
@@ -214,6 +231,7 @@ describe('the founder’s who-books screen', () => {
     expect(group(data, 'urgency')).toEqual({ urgent: [1, 1], unknown: [3, 0] });
     expect(group(data, 'priceFocus')).toEqual({ explicitly_comparing: [1, 0], none: [3, 1] });
     expect(group(data, 'channel')).toEqual({ whatsapp: [2, 1], sms: [2, 0] });
+    expect(group(data, 'offer')).toEqual({ 'Christmas offer': [2, 1], 'No offer': [2, 0] });
     // The seeded property is one postcode district; every job is in it.
     expect(data.dimensions.find((d) => d.dimension === 'area')!.groups).toHaveLength(1);
     // Two checkouts opened on the day the customer picked, one paid.

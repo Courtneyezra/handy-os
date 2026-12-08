@@ -1,0 +1,141 @@
+/**
+ * The Offers setting's rules (HAO-723 piece 1): an offer is live by its dates, offers never overlap,
+ * a quote made while an offer was live keeps its gift to the advertised close, and the fixed
+ * WhatsApp words name the offer only while it is live.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  CHRISTMAS_OFFER,
+  DEFAULT_OFFERS,
+  liveOffer,
+  offerCloseDay,
+  offerDeskWords,
+  offerHonoursQuote,
+  offerNamedByWords,
+  OffersSetting,
+  publicOfferOf,
+  PublicOfferView,
+} from './offers';
+
+const at = (iso: string) => new Date(iso);
+
+describe('the Christmas offer a business holds until it sets its own', () => {
+  it.each([
+    ['before it starts', '2026-11-30T23:59:59Z', false],
+    ['the first moment', '2026-12-01T00:00:00Z', true],
+    ['the evening of the closing day, UK time', '2026-12-20T23:58:00Z', true],
+    ['after 11:59 pm on 20 December', '2026-12-21T00:00:00Z', false],
+  ])('is live %s: %s → %s', (_when, moment, live) => {
+    expect(liveOffer(DEFAULT_OFFERS, at(moment))?.key ?? null).toBe(live ? 'christmas-2026' : null);
+  });
+
+  it('closes on Sunday 20 December and the desk can say so', () => {
+    expect(offerCloseDay(CHRISTMAS_OFFER)).toBe('Sunday 20 December');
+    expect(offerDeskWords(CHRISTMAS_OFFER)).toContain('£100');
+    expect(offerDeskWords(CHRISTMAS_OFFER)).toContain('45 minutes');
+  });
+});
+
+describe('the setting', () => {
+  const offer = (key: string, start: string, end: string) => ({
+    ...CHRISTMAS_OFFER,
+    key,
+    name: key,
+    start,
+    end,
+  });
+
+  it('refuses two offers that overlap, in plain words', () => {
+    const result = OffersSetting.safeParse({
+      offers: [
+        offer('spring', '2026-12-01T00:00:00Z', '2026-12-10T00:00:00Z'),
+        offer('summer', '2026-12-09T00:00:00Z', '2026-12-15T00:00:00Z'),
+      ],
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe(
+      'spring and summer overlap: only one offer can be on at a time',
+    );
+  });
+
+  it('allows an offer to start the moment another ends', () => {
+    expect(
+      OffersSetting.safeParse({
+        offers: [
+          offer('spring', '2026-12-01T00:00:00Z', '2026-12-10T00:00:00Z'),
+          offer('summer', '2026-12-10T00:00:00Z', '2026-12-15T00:00:00Z'),
+        ],
+      }).success,
+    ).toBe(true);
+  });
+
+  it('refuses an end before its start', () => {
+    const result = OffersSetting.safeParse({
+      offers: [offer('spring', '2026-12-10T00:00:00Z', '2026-12-01T00:00:00Z')],
+    });
+    expect(result.error?.issues[0]?.message).toBe('spring ends before it starts');
+  });
+
+  it('lets an ended-early offer free its days for the next one', () => {
+    const ended = {
+      ...offer('spring', '2026-12-01T00:00:00Z', '2026-12-20T00:00:00Z'),
+      endedAt: '2026-12-05T00:00:00Z',
+    };
+    expect(
+      OffersSetting.safeParse({
+        offers: [ended, offer('summer', '2026-12-06T00:00:00Z', '2026-12-10T00:00:00Z')],
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe('a quote made while an offer was live', () => {
+  const ended = { ...CHRISTMAS_OFFER, endedAt: '2026-12-10T12:00:00Z' };
+  it('keeps the gift until the advertised close even after End now', () => {
+    expect(offerHonoursQuote(ended, at('2026-12-09T09:00:00Z'), at('2026-12-15T09:00:00Z'))).toBe(true);
+  });
+  it('is not honoured once the advertised close has passed', () => {
+    expect(offerHonoursQuote(CHRISTMAS_OFFER, at('2026-12-09T09:00:00Z'), at('2026-12-21T00:00:00Z'))).toBe(
+      false,
+    );
+  });
+  it('is not given to a quote made after End now', () => {
+    expect(offerHonoursQuote(ended, at('2026-12-11T09:00:00Z'), at('2026-12-12T09:00:00Z'))).toBe(false);
+  });
+});
+
+describe('the offer’s fixed WhatsApp words', () => {
+  it('name the offer while it is live, whatever the spacing and case', () => {
+    const body = `  ${CHRISTMAS_OFFER.whatsappWords.toUpperCase()}\n\nmy tap drips`;
+    expect(offerNamedByWords(DEFAULT_OFFERS, body, at('2026-12-10T10:00:00Z'))?.key).toBe('christmas-2026');
+  });
+  it('name nothing after the close or in another message', () => {
+    expect(
+      offerNamedByWords(DEFAULT_OFFERS, CHRISTMAS_OFFER.whatsappWords, at('2026-12-22T10:00:00Z')),
+    ).toBeNull();
+    expect(offerNamedByWords(DEFAULT_OFFERS, 'Hi, my tap drips', at('2026-12-10T10:00:00Z'))).toBeNull();
+  });
+});
+
+describe('the public read', () => {
+  it('holds the offer’s words and dates and nothing about a person', () => {
+    const view = publicOfferOf(CHRISTMAS_OFFER);
+    expect(PublicOfferView.parse(view)).toEqual(view);
+    expect(Object.keys(view.offer!).sort()).toEqual(
+      [
+        'end',
+        'key',
+        'maxMinutes',
+        'minQuotePence',
+        'name',
+        'pageWords',
+        'snow',
+        'start',
+        'whatsappWords',
+      ].sort(),
+    );
+  });
+  it('answers none when no offer is live', () => {
+    expect(publicOfferOf(null)).toEqual({ offer: null });
+  });
+});

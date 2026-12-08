@@ -844,14 +844,24 @@ async function giftOnPage(
   scope: BusinessScope,
   standing: Standing,
   version: QuoteVersionView,
+  now?: Date,
 ): Promise<Pick<QuotePageView, 'welcomeGift'>> {
   const offer = await welcomeGiftOffer(scope, {
+    ...(now ? { now } : {}),
     version,
     jobId: standing.jobId,
     customerPartyId: standing.customerPartyId,
     handymanPartyId: standing.handyman?.partyId ?? null,
   });
-  return offer ? { welcomeGift: { options: offer.options, minQuotePence: offer.minQuotePence } } : {};
+  return offer
+    ? {
+        welcomeGift: {
+          options: offer.options,
+          minQuotePence: offer.minQuotePence,
+          ...(offer.seasonalOffer ? { offerName: offer.seasonalOffer.name } : {}),
+        },
+      }
+    : {};
 }
 
 /** The gift a choice names, checked again, or null for none. Refused as the page words it. */
@@ -862,6 +872,7 @@ async function giftFor(
   giftId: string | undefined,
   accepted: readonly string[],
   commitment: Awaited<ReturnType<typeof loadOpenCheckout>> = null,
+  now?: Date,
 ): Promise<WelcomeGiftGrant | null> {
   if (!giftId) return null;
   const standingLines = version.lines.filter((line) => line.status !== 'declined');
@@ -874,6 +885,7 @@ async function giftFor(
     return commitment.welcomeGift;
   try {
     return await grantWelcomeGift(scope, {
+      ...(now ? { now } : {}),
       version,
       jobId: standing.jobId,
       customerPartyId: standing.customerPartyId,
@@ -1545,7 +1557,7 @@ async function pageBody(
     choices,
     payable ? { dates: { dates, firstDay, nextWorkingDay, today: Boolean(today) } } : {},
   );
-  const gift = payable && standing.handyman ? await giftOnPage(scope, standing, version) : {};
+  const gift = payable && standing.handyman ? await giftOnPage(scope, standing, version, now) : {};
   // The service options are the same for everyone: the business's, at its price, before booking.
   // Handy's price booked with no handyman on the job offers them too: they are charged at booking.
   const optionsBookable =
@@ -1790,6 +1802,7 @@ async function startCheckout(
     request.gift,
     accepted,
     inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
+    now,
   );
   const keptLines = picked.version.lines.filter((line) => accepted.includes(line.lineKey));
   const minutes = await diaryMinutes(
@@ -3265,7 +3278,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const now = clock();
         const open = await loadOpenCheckout(scope, standing.jobId);
         const commitment = open?.payUrl && open.expiresAt > now ? open : null;
-        const gift = await giftFor(scope, standing, version, giftId, accepted, commitment);
+        const gift = await giftFor(scope, standing, version, giftId, accepted, commitment, now);
         const whole = await stepWhole(scope, version, accepted, charged, added, { gift, commitment });
         const totals = await totalsOf(scope, whole.lines, await quotePaymentTerms(scope, version.pricing), {
           version,

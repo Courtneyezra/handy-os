@@ -527,6 +527,12 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ objectiveId: id, stage: z.enum(JOB_STAGES) }),
   },
   'job.customer_timeframe_recorded': { subject: 'jobs', version: 1, payload: none },
+  /** The job came from a seasonal offer: its key and how the desk learned it. One per job. */
+  'job.offer_tagged': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ offerKey: z.string().min(1), source: z.enum(['form', 'whatsapp', 'lead']) }),
+  },
   'landlord_plan.started': {
     subject: 'landlord_plans',
     version: 1,

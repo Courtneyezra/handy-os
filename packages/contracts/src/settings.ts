@@ -163,6 +163,9 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quote_wait.no_handyman_line': value('orchestration'),
   'quote_wait.review_line': value('orchestration'),
 
+  // The business's seasonal offers, each with the dates it is live (`OffersSetting`); read through @handy-os/quoting.
+  'marketing.offers': value('quoting'),
+
   'policy.refund_limit_pence': value('desk'),
   'policy.cancellation': value('desk'),
   // The areas the business works in, each with its postcode districts and places (`ServiceAreas`).

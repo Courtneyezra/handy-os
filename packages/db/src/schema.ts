@@ -848,6 +848,8 @@ export const jobs = pgTable(
     keepAnEye: boolean('keep_an_eye').notNull().default(false),
     /** When the offer chain ran out and the job went to the operator. */
     escalatedToOperatorAt: at('escalated_to_operator_at'),
+    /** The seasonal offer the customer came from (`marketing.offers`), set once, with its event. */
+    offerKey: text('offer_key'),
     closedAt: at('closed_at'),
     createdAt: createdAt(),
   },
@@ -1331,6 +1333,8 @@ export const turns = pgTable(
     routerQuestions: jsonb('router_questions').$type<string[]>().notNull().default([]),
     /** Document ids and unopened attachment labels sent with it. */
     media: jsonb('media').notNull().default([]),
+    /** The seasonal offer an inbound turn named (a form's field, or an offer button's words), only while it was live. */
+    offerKey: text('offer_key'),
     /** The business's fixed lines an outbound turn's words carry, kept by the gate with the send. */
     lines: jsonb('lines').$type<SendLine[]>().notNull().default([]),
     /** Who stood behind an outbound turn. Nothing leaves without one. */

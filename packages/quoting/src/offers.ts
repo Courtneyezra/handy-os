@@ -1,0 +1,119 @@
+/**
+ * The Offers setting (`marketing.offers`): the reader every part of the system asks which offer is
+ * live, its one setter, and the one writer of a job's offer tag.
+ *
+ * The record and its pure rules are in @handy-os/contracts (`offers.ts`). An offer is live while now
+ * is inside its dates, worked out on each read, so there is no clock or job that switches one on or
+ * off. A business with no row holds `DEFAULT_OFFERS`, the Christmas offer.
+ */
+import { liveOffer, OffersSetting, type Actor, type Offer } from '@handy-os/contracts';
+import { readOffers as loadOffers } from '@handy-os/desk';
+import { appendEvent, schema, writeSetting, type BusinessScope } from '@handy-os/db';
+import { and, eq, isNull } from 'drizzle-orm';
+
+const { jobs } = schema;
+
+export { readOffers as loadOffers, readLiveOffer as loadLiveOffer } from '@handy-os/desk';
+
+/** The offer a key names, live or not. */
+export async function loadOfferByKey(scope: BusinessScope, key: string): Promise<Offer | null> {
+  return (await loadOffers(scope)).offers.find((offer) => offer.key === key) ?? null;
+}
+
+export class OffersSettingError extends Error {
+  constructor(reason: string) {
+    super(`marketing.offers: ${reason}`);
+    this.name = 'OffersSettingError';
+  }
+}
+
+/** Set the business's offers. Refuses overlapping offers and an end before a start. */
+export async function setOffers(
+  scope: BusinessScope,
+  value: unknown,
+  by: Actor,
+  reason?: string | null,
+  at?: Date,
+): Promise<{ changed: boolean }> {
+  const parsed = OffersSetting.safeParse(value);
+  if (!parsed.success) throw new OffersSettingError(parsed.error.issues.map((i) => i.message).join('; '));
+  const { changed } = await writeSetting(scope, {
+    key: 'marketing.offers',
+    value: parsed.data,
+    by,
+    reason,
+    ...(at ? { at } : {}),
+  });
+  return { changed };
+}
+
+/**
+ * End an offer now. Quotes already sent keep their gift to the advertised closing moment
+ * (`offerHonoursQuote`); nothing quoted after this has it.
+ */
+export async function endOfferNow(
+  scope: BusinessScope,
+  key: string,
+  by: Actor,
+  now: Date,
+): Promise<{ changed: boolean }> {
+  const current = await loadOffers(scope);
+  const offer = current.offers.find((o) => o.key === key);
+  if (!offer) throw new OffersSettingError(`no offer is called ${key}`);
+  if (offer.endedAt || now.getTime() >= Date.parse(offer.end)) return { changed: false };
+  return setOffers(
+    scope,
+    { offers: current.offers.map((o) => (o.key === key ? { ...o, endedAt: now.toISOString() } : o)) },
+    by,
+    `${offer.name} ended early`,
+    now,
+  );
+}
+
+/** The offer a job came from, or null. */
+export async function offerKeyOfJob(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [row] = await scope.tx
+    .select({ offerKey: jobs.offerKey })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return row?.offerKey ?? null;
+}
+
+/**
+ * Tag a job with the offer its customer came from: once per job, so a second tag, a replay or a
+ * different offer later changes nothing. `source` is how the desk learned it. With `whileLive` the
+ * offer must be live at `at` (the customer's own words are read now); without it the key was
+ * already checked live when the form or message arrived, and the job may be opened a moment later.
+ */
+export async function tagJobWithOffer(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    offerKey: string;
+    source: 'form' | 'whatsapp' | 'lead';
+    by: Actor;
+    at: Date;
+    whileLive: boolean;
+  },
+): Promise<{ tagged: boolean; offer: Offer | null }> {
+  const offer = await loadOfferByKey(scope, input.offerKey);
+  if (!offer) return { tagged: false, offer: null };
+  if (input.whileLive && liveOffer({ offers: [offer] }, input.at)?.key !== offer.key)
+    return { tagged: false, offer };
+  const done = await scope.tx
+    .update(jobs)
+    .set({ offerKey: offer.key })
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId), isNull(jobs.offerKey)))
+    .returning({ id: jobs.id });
+  if (!done.length) return { tagged: false, offer };
+  await appendEvent(scope, {
+    type: 'job.offer_tagged',
+    actor: input.by,
+    subjectId: input.jobId,
+    payload: { offerKey: offer.key, source: input.source },
+    idempotencyKey: `job.offer_tagged:${input.jobId}`,
+    occurredAt: input.at,
+    jobId: input.jobId,
+  });
+  return { tagged: true, offer };
+}

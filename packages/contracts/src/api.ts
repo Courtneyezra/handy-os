@@ -1786,7 +1786,8 @@ export type FounderMonth = z.infer<typeof FounderMonth>;
  * which counts checkouts opened with each way; the record holds ids and closed words only.
  */
 export const BOOKINGS_WINDOW_DAYS = 90;
-export const BOOKING_DIMENSIONS = ['property', 'urgency', 'priceFocus', 'area', 'channel'] as const;
+/** `offer` groups by the seasonal offer a job came from (its name), or `No offer`. */
+export const BOOKING_DIMENSIONS = ['property', 'urgency', 'priceFocus', 'area', 'channel', 'offer'] as const;
 const BookedShare = z.object({
   opened: z.number().int().nonnegative(),
   booked: z.number().int().nonnegative(),
@@ -2665,6 +2666,8 @@ export const QuotePageView = z.object({
         .min(1),
       /** The kept lines must come to this, VAT included, for the gift to stay on the visit. */
       minQuotePence: pence,
+      /** Set when the gift is a seasonal offer's: its name, so the page says "Christmas offer: one small job, on us". */
+      offerName: z.string().min(1).optional(),
     })
     .optional(),
   /**
@@ -3109,6 +3112,11 @@ export const FormEnquiryRequest = z.strictObject({
   email: z.string().max(254).optional(),
   message: z.string().trim().min(1).max(4000),
   postcode: z.string().max(12).optional(),
+  /**
+   * The seasonal offer the page the customer came from advertised. A key no offer holds, or one
+   * outside its dates, is accepted and ignored, so a page cached past the close never fails a form.
+   */
+  offer: z.string().max(48).optional(),
   /** The hidden field a person never sees: a bot fills it in (the router's pre-filter, WP1). */
   honeypot: z.string().max(200).optional(),
   /** How long the form was open before it was sent, in milliseconds, as the page measured it. */

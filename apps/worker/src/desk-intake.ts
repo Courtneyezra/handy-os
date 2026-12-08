@@ -146,10 +146,11 @@ import {
   recordTenantDays,
   answersRepairPrice,
   repairsAwaitingLandlord,
+  tagJobWithOffer,
 } from '@handy-os/quoting';
 import { repricesItself } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
-import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
 import {
   plainAcknowledgement,
   emergencyIn,
@@ -175,6 +176,29 @@ import { queueGreetingFollowUp } from './greeting-follow-up';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
 const { bridgeCalls, documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
+
+/**
+ * Put a seasonal offer on the job its first contact belongs to. The intake route checked the offer
+ * was live when the form or message arrived (`InboundDeps.offerOf`), so the job is tagged even if it
+ * is opened a moment after the close. A job is tagged once; a later contact changes nothing.
+ */
+async function tagJobFromBurst(scope: BusinessScope, jobId: string, turnIds: string[], at: Date) {
+  const [named] = await scope.tx
+    .select({ offerKey: turns.offerKey, channel: turns.channel })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, turnIds), isNotNull(turns.offerKey)))
+    .orderBy(asc(turns.occurredAt))
+    .limit(1);
+  if (!named?.offerKey) return;
+  await tagJobWithOffer(scope, {
+    jobId,
+    offerKey: named.offerKey,
+    source: named.channel === 'form' ? 'form' : 'whatsapp',
+    by: DESK_INTAKE,
+    at,
+    whileLive: false,
+  });
+}
 
 /** The system, putting a recorded turn in front of the desk. The reply itself is the desk's own. */
 export const DESK_INTAKE: Actor = systemActor('desk_intake');
@@ -1255,7 +1279,7 @@ async function prepare(
   if (standing) {
     // The file's own job, while it has not ended: the enquiry, or the one live job this file is.
     // More than one live job is not a guess, so those turns stay unnamed.
-    if (standing.jobId && (router || live.length <= 1))
+    if (standing.jobId && (router || live.length <= 1)) {
       for (const turn of burst)
         await attributeTurnToJob(scope, {
           turnId: turn.id,
@@ -1263,6 +1287,13 @@ async function prepare(
           by: DESK_INTAKE,
           selected: !!router,
         });
+      await tagJobFromBurst(
+        scope,
+        standing.jobId,
+        burst.map((t) => t.id),
+        now,
+      );
+    }
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
     const route = await routeOf(scope, standing, live, wait.turnIds, leadAgent);
 
@@ -1286,6 +1317,12 @@ async function prepare(
   for (const turn of burst) {
     await attributeTurnToJob(scope, { turnId: turn.id, jobId, by: DESK_INTAKE, selected: !!router });
   }
+  await tagJobFromBurst(
+    scope,
+    jobId,
+    burst.map((t) => t.id),
+    now,
+  );
   const held = await createCaseFile(scope, {
     file,
     conversationId: row.conversationId,
