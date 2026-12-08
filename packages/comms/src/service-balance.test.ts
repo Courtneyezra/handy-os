@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
+import { addIdentifier, createParty } from '@handy-os/identity';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -16,6 +17,7 @@ import {
 import { BalanceReadError, type ServiceBalance } from './providers/balances';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import { createFakePushProvider, type FakePushProvider } from './providers/pushover';
+import { sendMessage } from './gate';
 import { alarmServiceBalances, type WatchedService } from './service-balance';
 import { setTestSetting } from './test-settings';
 import { setWaitingNoticeSetting } from './waiting-notice';
@@ -187,37 +189,90 @@ it('treats a send Twilio refused as a suspended account, just now, as out though
   expect(twilioWarnings()).toHaveLength(2);
 });
 
-it('treats three sends failed with no provider code in 5 minutes as Twilio down, but not two', async () => {
-  // A database of its own: today's Twilio-out push is already recorded in the shared two by the tests above.
+/**
+ * A database of its own: today's Twilio-out push is already recorded in the shared two by the tests
+ * above, and these tests count failed sends, which a neighbour's would add to.
+ */
+async function ownBusiness() {
   const own = await createTestDatabase();
-  try {
-    const { first } = await seedTestBusinesses(own.db);
-    await setTestSetting(own.db, first, 'call.ben_e164', BEN);
-    await setTestSetting(own.db, first, 'call.alert_pushover_keys', [KEY]);
-    await setTestSetting(own.db, first, 'comms.approved_templates', {
-      service_balance_alarm_v1: { id: SID, approved: true },
+  const { first } = await seedTestBusinesses(own.db);
+  await setTestSetting(own.db, first, 'call.ben_e164', BEN);
+  await setTestSetting(own.db, first, 'call.alert_pushover_keys', [KEY]);
+  await setTestSetting(own.db, first, 'comms.approved_templates', {
+    service_balance_alarm_v1: { id: SID, approved: true },
+  });
+  await withBusiness(own.db, first, (scope) =>
+    setWaitingNoticeSetting(scope, 'desk.waiting_notice.owner_e164', OWNER, systemActor('test')),
+  );
+  const run = (readers: { Twilio?: Reader; Deepgram?: Reader }) =>
+    alarmServiceBalances(own.db, first, {
+      providers,
+      readers,
+      push,
+      now: () => new Date(),
+      onError: (service, error) => errors.push([service, error]),
     });
-    await withBusiness(own.db, first, (scope) =>
-      setWaitingNoticeSetting(scope, 'desk.waiting_notice.owner_e164', OWNER, systemActor('test')),
-    );
-    const run = (readers: { Twilio?: Reader; Deepgram?: Reader }) =>
-      alarmServiceBalances(own.db, first, {
-        providers,
-        readers,
-        push,
-        now: () => new Date(),
-        onError: (service, error) => errors.push([service, error]),
-      });
+  return { own, first, run };
+}
+const twilioPushes = () => push.sent.filter((sent) => sent.title.startsWith('Twilio'));
+
+it('treats three sends failed with no provider code in 5 minutes as Twilio down, but not two', async () => {
+  const { own, run } = await ownBusiness();
+  try {
     providers.messaging.failNext('whatsapp', OWNER, null);
     providers.messaging.failNext('whatsapp', BEN, null);
     await run({ Deepgram: usd(5) });
     await run({ Twilio: gbp(50) });
-    expect(push.sent.filter((sent) => sent.title.startsWith('Twilio'))).toEqual([]);
+    expect(twilioPushes()).toEqual([]);
+    // Ben's send alone fails this time, after the owner's goes through: one more failure, the third.
+    providers = createFakeProviders(`balance-codeless-${serial++}-`);
+    providers.messaging.failNext('whatsapp', BEN, null);
     await run({ Deepgram: usd(5) });
     await run({ Twilio: gbp(50) });
-    expect(push.sent.filter((sent) => sent.title.startsWith('Twilio'))).toMatchObject([
-      { title: 'Twilio is out of credit', urgent: true },
-    ]);
+    expect(twilioPushes()).toMatchObject([{ title: 'Twilio is out of credit', urgent: true }]);
+  } finally {
+    await own.close();
+  }
+}, 120_000);
+
+it('does not count three failed emails in 5 minutes as Twilio down', async () => {
+  const { own, first, run } = await ownBusiness();
+  try {
+    for (const n of [1, 2, 3]) {
+      const to = `pat.${serial}.${n}@example.invalid`;
+      const toPartyId = await withBusiness(own.db, first, async (scope) => {
+        const partyId = await createParty(scope, {
+          displayName: 'Test Person',
+          createdFrom: 'staff',
+          by: systemActor('test'),
+        });
+        await addIdentifier(scope, {
+          partyId,
+          address: { kind: 'email', value: to },
+          source: 'staff',
+          by: systemActor('test'),
+        });
+        return partyId;
+      });
+      providers.email.failNext(to);
+      const result = await sendMessage(
+        own.db,
+        first,
+        {
+          sender: 'system.service_balance_alarm',
+          approver: systemActor('service_balance_alarm'),
+          toPartyId,
+          channel: 'email',
+          subject: 'Account alert',
+          body: 'Test',
+          idempotencyKey: `email-failure:${serial}:${n}`,
+        },
+        { providers },
+      );
+      expect(result).toMatchObject({ outcome: 'failed' });
+    }
+    await run({ Twilio: gbp(50) });
+    expect(twilioPushes()).toEqual([]);
   } finally {
     await own.close();
   }

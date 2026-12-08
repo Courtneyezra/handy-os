@@ -36,7 +36,7 @@ const SUSPENDED_CODES = [20005, 10001, 30002];
 const RECENT_SEND_MS = 5 * 60_000;
 /** Failed sends with no provider code that count as Twilio being down. */
 const CODELESS_FAILURES = 3;
-/** Twilio answers its own balance read with these when the account's credentials stop working at zero (8 Dec 2026: 401 to every read). */
+/** Twilio answers its own balance read with these when its credentials stop working: a suspended account or a replaced auth token. */
 const REFUSED_STATUSES = [401, 403];
 
 export interface ServiceBalanceDeps extends GateDeps, Pick<CallAlertDeps, 'push'> {
@@ -69,8 +69,8 @@ export async function alarmServiceBalances(
 
 /**
  * Whether the gate recorded, in the 5 minutes up to `now`, a send Twilio refused as a suspended
- * account, or three or more failed sends with no provider code at all (the shape of 8 Dec 2026,
- * when production's failures carried none of Twilio's suspension codes), with no WhatsApp or text
+ * account, or three or more failed WhatsApps or texts with no provider code at all (production's
+ * failures during the 8 Dec 2026 outage carried none of Twilio's suspension codes), with no WhatsApp or text
  * going through after the newest of them. The alarm's own failed WhatsApp is such a send, so without
  * that last condition the first pass after a top-up would warn about a balance that is already fixed.
  */
@@ -84,6 +84,7 @@ async function twilioRefusedSends(db: Database, context: BusinessContext, now: D
         and(
           eq(events.businessId, scope.businessId),
           eq(events.type, 'turn.send_failed'),
+          inArray(events.channel, ['whatsapp', 'sms']),
           gte(events.occurredAt, since),
           lte(events.occurredAt, now),
         ),

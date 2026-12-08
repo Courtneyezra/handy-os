@@ -478,7 +478,10 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
           readers: {
             Twilio: () =>
               readTwilioBalance({ accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken }),
-            Deepgram: () => readDeepgramBalance({ apiKey: config.deepgramApiKey }),
+            // The transcription key is not given billing rights: a second key, used only here.
+            ...(config.deepgramBillingApiKey
+              ? { Deepgram: () => readDeepgramBalance({ apiKey: config.deepgramBillingApiKey! }) }
+              : {}),
           },
           push,
           onError: (service, error) => reportFailure({ about: 'credit alarm', service }, error),
