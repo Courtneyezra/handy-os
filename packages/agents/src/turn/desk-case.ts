@@ -25,7 +25,7 @@ import {
   type ReplyChannel,
   type Turn,
 } from '@handy-os/desk';
-import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
+import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress, knownName } from '@handy-os/contracts';
 import {
   acceptedFields,
   assumedFields,
@@ -344,6 +344,47 @@ const channelOf = (turn: Turn): LeadChannel =>
 /** The channels a message proves the case's own number on (PRD.md section 7, rule 5). */
 const PROVING: ReadonlySet<LeadChannel> = new Set<LeadChannel>(['whatsapp', 'sms', 'call']);
 
+/** Who sent the after-call message: the call bridge, which is a system actor and not the desk or Ben. */
+const CALL_BRIDGE = 'system:call_bridge';
+
+/** The run id of the after-call follow-up (`post-call:<call>`); its safety line and the call notices carry others. */
+const POST_CALL_RUN = /^post-call:[^:]+$/;
+
+/**
+ * Whether the chat began with a call, and whether our follow-up to it has gone: the follow-up is the
+ * call bridge's own message, so the thread reads it as Ben's and the lead would greet again. Only the
+ * follow-up counts, never a missed-call or call-change notice sent mid-chat. The message numbers are
+ * the thread's, for the case line.
+ */
+function callStartOf(
+  file: CaseFile,
+  byTurn: ReadonlyMap<string, number>,
+): { callBegan?: true; callMessage?: number; followedUp?: true; followUpMessage?: number } {
+  const first = file.turns[0];
+  const followUp = file.turns.find(
+    (t) =>
+      t.direction === 'outbound' &&
+      t.kind !== 'call_transcript' &&
+      t.approver === CALL_BRIDGE &&
+      POST_CALL_RUN.test(t.runId ?? ''),
+  );
+  // The call the follow-up answers is the newest transcript before it; a call offered mid-chat is
+  // not the start of the chat, so only a transcript that is the first turn says the chat began with one.
+  const upTo = followUp ? file.turns.indexOf(followUp) : file.turns.length;
+  const call = file.turns
+    .slice(0, upTo)
+    .reverse()
+    .find((t) => t.kind === 'call_transcript');
+  const callMessage = call ? byTurn.get(call.id) : undefined;
+  const followUpMessage = followUp ? byTurn.get(followUp.id) : undefined;
+  return {
+    ...(first?.kind === 'call_transcript' && callMessage ? { callBegan: true as const } : {}),
+    ...(callMessage ? { callMessage } : {}),
+    ...(followUp ? { followedUp: true as const } : {}),
+    ...(followUpMessage ? { followUpMessage } : {}),
+  };
+}
+
 export function leadCaseOf(
   file: CaseFile,
   turn: Turn,
@@ -386,6 +427,8 @@ export function leadCaseOf(
       .reduce((n, m) => n + scopingQuestionsIn(m.text).length, 0),
     settledQuestions: settledQuestionsOf(file, byTurn),
     callOffered: party.callOffered || !!file.callOffer,
+    ...callStartOf(file, byTurn),
+    customerName: knownName(party.name),
     callDeclined: file.callOffer?.state === 'declined',
     ...(opts.callFirst === undefined ? {} : { callFirst: opts.callFirst }),
     prefersText:

@@ -380,9 +380,15 @@ function emptyBrief(input: Record<string, unknown>, category: string | null): bo
     (typeof value === 'object' && !Array.isArray(value) && !Object.values(value).some((v) => v != null));
   return (
     (input.category == null || input.category === category) &&
-    ['fields', 'notes', 'typed_notes', 'service_address', 'customer_timeframe', 'settled_questions'].every(
-      (key) => none(input[key]),
-    )
+    [
+      'fields',
+      'notes',
+      'typed_notes',
+      'service_address',
+      'customer_timeframe',
+      'customer_name',
+      'settled_questions',
+    ].every((key) => none(input[key]))
   );
 }
 
@@ -434,7 +440,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     const effects = exit === 'error' ? [] : ctx.effects;
     const reply = exit === 'error' ? null : ctx.state.reply;
     const said = oneLine(rationale, `the turn ended: ${exit}`);
-    // A send refused only for its phrasing, whose words go all the same, is logged and read as sent.
+    // A send refused only for its phrasing or a missing name question, whose words go all the same, is
+    // logged and read as sent.
     if (reply && ctx.state.refusedWordsStaged)
       for (const call of toolCalls)
         if (call.preconditions.includes(REPHRASE)) {

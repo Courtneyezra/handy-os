@@ -1061,7 +1061,7 @@ async function tryQuoteLink(
         ...base,
         template: landlords ?? {
           id: 'quote_ready_link',
-          variables: { '1': prepared.name, '2': link },
+          variables: { '1': greetingFirstName(prepared.name) ?? 'there', '2': link },
         },
         idempotencyKey: keys.template,
       },

@@ -110,6 +110,36 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
+  // HAO-651: the name the customer typed is kept on their party as typed, before any greeting reads it.
+  it('keeps a name the customer gave through the party writer, spelled as typed', async () => {
+    const named: { partyId: string; name: string }[] = [];
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: null,
+                fields: [],
+                customer_name: { value: 'Karen Doyle', confidence: 0.95, evidence_message: 1 },
+              },
+            },
+            {
+              name: 'send_message',
+              input: { text: 'Thanks Karen. What does the door catch on?', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      { nameCustomer: async (_file, partyId, name) => void named.push({ partyId, name }) },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: "It's Karen Doyle, my door catches" });
+    expect(named).toEqual([{ partyId: file.parties[0]!.personId, name: 'Karen Doyle' }]);
+    expect(file.parties[0]!.name).toBe('Karen Doyle');
+  });
+
   // The founder, 26 Nov 2026: haggling is the lead's to answer from her own quote page (read_quote's
   // pageSentences), never a fixed line naming Flex and Relax dates an instant page does not show.
   it.each(['Any discount?', "It's more than I was hoping. Can you do it for £350?"])(
@@ -3884,6 +3914,8 @@ it.each([false, true])(
     );
     const { file } = await door.message({ from: DRAMA_PHONE, text: 'Do you do wallpapering?' });
     file.contactJobId = 'job-1';
+    // HAO-651: a template greets by the first name only, whatever full name the party holds.
+    file.parties[0]!.name = 'Karen Doyle';
     const item = file.held[0]!;
     const other = holdItem(file, {
       approver: item.approver,
@@ -3903,7 +3935,7 @@ it.each([false, true])(
     if (expired) {
       expect(sent.template).toMatchObject({
         id: 'answer_ready_reopen_v1',
-        variables: { '2': 'your job' },
+        variables: { '1': 'Karen', '2': 'your job' },
       });
       expect(agentCalls(door)).toHaveLength(callsBeforeRelease);
     } else {

@@ -133,6 +133,9 @@ export function briefProviderSchema(category: string | null, reopened: readonly 
   return schema.extend({
     notes: z.string(),
     settled_questions: z.array(z.string().regex(/^q\d+\.\d+[b-z]?$/)),
+    // Plain required values, empty or 0 when the customer gave no name: a nullable object is another union (`tools.ts` reads them back into `customer_name`).
+    customer_name: z.string(),
+    customer_name_message: z.number().int(),
     fields: z.array(
       z.strictObject({
         key: z
