@@ -63,6 +63,7 @@ import {
   serviceOptionQuotedLines,
   serviceOptionsOffered,
   serviceOptionVatRateBps,
+  steppedCharge,
   ServiceOptionUnavailableError,
   type PricedServiceOption,
   type QuoteVersionView,
@@ -315,6 +316,28 @@ export async function chargeFor(
   }
 }
 
+/**
+ * A choice's whole charge — the work, the extras and any fees — with the £50 step taken once on the
+ * whole (`steppedCharge`), so the extras are in the total the step looks at.
+ */
+export async function stepWhole(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  accepted: readonly string[],
+  work: ChargedChoice,
+  added: ChargedOptions,
+  context: { gift?: EconomicsGift | null; commitment?: EconomicsCommitment | null } = {},
+): Promise<{ lines: PricedLine[]; stepPence: number }> {
+  return steppedCharge(scope, version, accepted, [...work.lines, ...added.lines], work.workCount, {
+    routeBandPence: work.routeBandPence,
+    ...context,
+    extraLines: optionEconomicsLines(
+      added.priced,
+      serviceOptionVatRateBps(version.lines.filter((line) => accepted.includes(line.lineKey))),
+    ),
+  });
+}
+
 export function optionEconomicsLines(
   options: readonly PricedServiceOption[],
   vatRateBps: number,
@@ -399,9 +422,11 @@ export async function tiersOnPage(
     if (rule.premium && days.length === 0 && !today) continue;
     const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
     const added = await chargeOptions(scope, version, accepted, charged.lines, options);
+    const whole = await stepWhole(scope, version, accepted, charged, added);
+    let stepPence = whole.stepPence;
     let totals: Awaited<ReturnType<typeof totalsOf>>;
     try {
-      totals = await totalsOf(scope, [...charged.lines, ...added.lines], terms, {
+      totals = await totalsOf(scope, whole.lines, terms, {
         version,
         accepted,
         options: added.priced,
@@ -413,8 +438,10 @@ export async function tiersOnPage(
     }
     const pricedDays: QuoteDateTier['days'] = [];
     // What a day with a route band costs in all, for the tier to read as its cheapest bookable day.
-    const bandedTotals = new Map<string, typeof totals>();
-    const bandedWork = new Map<string, Awaited<ReturnType<typeof chargeFor>>>();
+    const bandedTotals = new Map<
+      string,
+      { totals: typeof totals; stepPence: number; work: Awaited<ReturnType<typeof chargeFor>> }
+    >();
     for (const day of days) {
       if (rule.tier !== 'pick_a_day' || !day.band?.pence) {
         pricedDays.push({ ...day, totalPence: totals.totalPence });
@@ -423,30 +450,33 @@ export async function tiersOnPage(
       try {
         const work = await chargeFor(scope, choices, version, accepted, rule.tier, day.day);
         const extra = await chargeOptions(scope, version, accepted, work.lines, options);
-        const price = await totalsOf(scope, [...work.lines, ...extra.lines], terms, {
+        const stepped = await stepWhole(scope, version, accepted, work, extra);
+        const price = await totalsOf(scope, stepped.lines, terms, {
           version,
           accepted,
           options: extra.priced,
           routeBandPence: work.routeBandPence,
         });
         pricedDays.push({ ...day, totalPence: price.totalPence });
-        bandedTotals.set(day.day, price);
-        bandedWork.set(day.day, work);
+        bandedTotals.set(day.day, { totals: price, stepPence: stepped.stepPence, work });
       } catch (error) {
         if (error instanceof QuoteEconomicsError) continue;
         throw error;
       }
     }
     // Where every day carries a route band, the tier's own price is its cheapest day's: no date costs the base.
-    const cheapestDay =
+    const cheapest =
       pricedDays.length > 0 && pricedDays.every((day) => bandedTotals.has(day.day))
-        ? pricedDays.reduce((a, b) =>
-            bandedTotals.get(b.day)!.totalPence < bandedTotals.get(a.day)!.totalPence ? b : a,
-          )
+        ? pricedDays
+            .map((day) => bandedTotals.get(day.day)!)
+            .reduce((a, b) => (b.totals.totalPence < a.totals.totalPence ? b : a))
         : null;
-    if (cheapestDay) totals = bandedTotals.get(cheapestDay.day)!;
+    if (cheapest) {
+      totals = cheapest.totals;
+      stepPence = cheapest.stepPence;
+    }
     // The tier's price is that day's, so its fees and travel charge are that day's too: they add up to it.
-    const priced = cheapestDay ? bandedWork.get(cheapestDay.day)! : charged;
+    const priced = cheapest ? cheapest.work : charged;
     tiers.push({
       tier: rule.tier,
       label: rule.label,
@@ -463,7 +493,8 @@ export async function tiersOnPage(
       ...(rule.premium ? { premiumPence: priced.premiumPence, premiumLabel: rule.premiumLabel } : {}),
       ...(priced.fastTrackPence ? { fastTrackPence: priced.fastTrackPence } : {}),
       ...(priced.fixedPriceCoverPence ? { fixedPriceCoverPence: priced.fixedPriceCoverPence } : {}),
-      ...(cheapestDay && priced.routeBandPence ? { routeBandPence: priced.routeBandPence } : {}),
+      ...(stepPence ? { stepPence } : {}),
+      ...(cheapest && priced.routeBandPence ? { routeBandPence: priced.routeBandPence } : {}),
       payInFull: totals.payInFull,
       depositPence: totals.deposit.duePence,
       serviceOptions: added.priced.map(({ option, pricePence }) => ({ option, pricePence })),
@@ -514,6 +545,7 @@ export async function chargeChoice(
   choices: QuoteChoices,
   stored: QuoteVersionView,
   request: Pick<QuoteCheckoutRequest, 'declined' | 'tier' | 'day' | 'options'>,
+  context: { gift?: EconomicsGift | null; commitment?: EconomicsCommitment | null } = {},
 ) {
   const answers = await choices.lineAnswersOf(scope, stored);
   const declined = [...new Set(request.declined ?? [])];
@@ -540,7 +572,8 @@ export async function chargeChoice(
     work.lines,
     optionsToAdd(version, request.options ?? []),
   );
-  const charged = { ...work, lines: [...work.lines, ...added.lines] };
+  const whole = await stepWhole(scope, version, accepted, work, added, context);
+  const charged = { ...work, lines: whole.lines, stepPence: whole.stepPence };
   return { version, declined, accepted, rules, rule, tier, charged, added };
 }
 
@@ -593,13 +626,18 @@ export async function checkoutPriceOf(
       if (error instanceof ChoiceRefused) continue;
       throw error;
     }
-    if (!sameCharge(charged.lines, checkout.lines)) continue;
+    // The checkout charged the lines with the £50 step taken, or exact where the step was refused for
+    // its gift or open payment, which this read does not have: either way it is that tier.
+    const stepped = await stepWhole(scope, version, accepted, charged, { priced: [], lines: [] });
+    const exact = sameCharge(charged.lines, checkout.lines);
+    if (!exact && !sameCharge(stepped.lines, checkout.lines)) continue;
     return {
       tier,
       label: rule?.label ?? null,
       discountPence: charged.discountPence,
       ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
       ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
+      ...(!exact && stepped.stepPence ? { stepPence: stepped.stepPence } : {}),
     };
   }
   return null;
@@ -646,6 +684,7 @@ export async function resolveChoice(
     /** Today, and the parts of it somebody can still reach (`picksToday`); none where nobody can. */
     today: { day: string; slots: readonly DiarySlot[] };
   } | null = null,
+  context: { gift?: EconomicsGift | null; commitment?: EconomicsCommitment | null } = {},
 ): Promise<ResolvedChoice> {
   const {
     version: picked,
@@ -656,7 +695,7 @@ export async function resolveChoice(
     tier,
     charged,
     added,
-  } = await chargeChoice(scope, choices, version, request);
+  } = await chargeChoice(scope, choices, version, request, context);
   const resolved = { version: picked, tier, accepted, declined, charged, options: added.priced };
 
   if (instant && rule?.premium) {

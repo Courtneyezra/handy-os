@@ -877,6 +877,7 @@ export function ExpressPage({
                               </ul>
                             ) : null
                           }
+                          alsoPence={receiptRows(state.rows).reduce((sum, row) => sum + row.pence, 0)}
                           totalPence={due ? due.totalPence : null}
                         />
                         {!rangeOnly && (

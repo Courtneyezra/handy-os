@@ -31,7 +31,7 @@ import {
   signDocumentRead,
   type ObjectStore,
 } from '@handy-os/orchestration';
-import { findQuoteLinkForJob, lastSentQuote, quoteLinkStandingOf } from '@handy-os/quoting';
+import { findQuoteLinkForJob, lastSentQuote, quoteLinkStandingOf, shownPrice } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, asc, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { absoluteObjectUrl, photoSigner } from '../object-url';
@@ -173,7 +173,11 @@ async function repairOf(
   if (unpaid && sent) {
     const { standing, versionId } = await quoteLinkStandingOf(scope, job.id, now);
     if ((standing === 'open' || standing === 'expired') && versionId === sent.id)
-      price = { totalPence: sent.totalPence, days: job.tenantDays ?? [], lapsed: standing === 'expired' };
+      price = {
+        totalPence: (await shownPrice(scope, sent)).totalPence,
+        days: job.tenantDays ?? [],
+        lapsed: standing === 'expired',
+      };
   }
 
   let booking: MyRepair['booking'] = null;
