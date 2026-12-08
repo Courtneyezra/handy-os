@@ -57,6 +57,9 @@ import {
   EMERGENCY_OFFER_LINE,
   EMERGENCY_UNBRIDGED_LINE,
   CALL_IN_CHAT_LINE,
+  CALL_ELSEWHERE_LINE,
+  asksRingElsewhere,
+  reopenedByMissedCall,
   CALL_UNCONNECTED_LINE,
   CALL_OFFER_NUDGE_LINE,
   FIXED_LINE_FOR,
@@ -872,6 +875,8 @@ export class Desk implements DeskLike {
         return { line: callOfferLine('call_offer_pick', text), pending: null, note: why };
       };
       if (a.kind === 'later') return inChat(CALL_IN_CHAT_LINE, 'the call was asked for at another time');
+      if (reopenedByMissedCall(offer) && asksRingElsewhere(turn.body))
+        return inChat(CALL_ELSEWHERE_LINE, 'after a missed call they asked to be rung where we cannot ring');
       const canRing = await deps.times.nowCanRing(at);
       if ((a.kind !== 'now' && !offer.nowOffered) || !canRing)
         return inChat(CALL_IN_CHAT_LINE, 'a yes to the call when no call can ring now');

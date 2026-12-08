@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EMERGENCY_UNBRIDGED_LINE,
   CALL_IN_CHAT_LINE,
+  CALL_ELSEWHERE_LINE,
+  recordCustomerMissed,
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
   OPT_OUT_HOLD,
@@ -1063,6 +1065,24 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const result = await door.message({ from: DRAMA_PHONE, text: 'Any discount? Can you ring me?' });
     expect(ringNow).toHaveBeenCalledTimes(1);
     expect(result.received.join(' ')).not.toBe(DEFAULT_FIXED_LINES.discount);
+  });
+
+  // HAO-658: after a missed call, "ring me on WhatsApp or a UK mobile" is answered plainly, not as a call time.
+  it('answers a request to be rung elsewhere after a missed call without the no-times line', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'must-not-ring' }));
+    const text = 'Can you ring me on whatsapp or a UK mobile';
+    const door = offerDoor({ callOffer: callFirst({ ringNow }), now: () => NOW }, { [text]: 'now' });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips' });
+    const offer = recordOffer(first.file, { at: NOW, turnId: null, nowOffered: true });
+    offer.state = 'taken';
+    offer.takenAs = 'now';
+    offer.bridgeId = 'b1';
+    recordCustomerMissed(offer, NOW, 'b1');
+    door.store.put(first.file);
+    const result = await door.message({ from: DRAMA_PHONE, text });
+    expect(ringNow).not.toHaveBeenCalled();
+    expect(result.received).toContain(CALL_ELSEWHERE_LINE);
+    expect(result.received).not.toContain(CALL_IN_CHAT_LINE);
   });
 
   // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026): no call time is booked.
