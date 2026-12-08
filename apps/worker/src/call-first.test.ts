@@ -987,7 +987,7 @@ describe('production call-first', () => {
   });
 
   describe('a call-now nobody took (the founder, 19 Nov 2026)', () => {
-    /** A described enquiry whose customer said yes to a call now: Ben's leg is ringing. */
+    /** How many calls Ben's desk has placed: a second call-now would add one. */
     const bridgeCount = async () =>
       Number(
         (
@@ -997,6 +997,7 @@ describe('production call-first', () => {
           )
         )[0]!.n,
       );
+    /** A described enquiry whose customer said yes to a call now: Ben's leg is ringing. */
     async function callNowRinging(tap = true) {
       await benFree();
       const phone = nextPhone();
@@ -1143,6 +1144,9 @@ describe('production call-first', () => {
             ["Please don't call this number, ring my other number", CALL_ELSEWHERE_LINE, false, true],
             ["Don't ring this one, call my landline", CALL_ELSEWHERE_LINE, false, false],
             ['Call my other number 07700900123', CALL_ELSEWHERE_LINE, false, true],
+            ['dont worry ring my other number', CALL_ELSEWHERE_LINE, false, false],
+            ["Don't worry call me on WhatsApp", CALL_ELSEWHERE_LINE, false, true],
+            ['never mind call my landline', CALL_ELSEWHERE_LINE, false, false],
           ] as const
         ).map((row) => [...row, production] as const),
       ),

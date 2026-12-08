@@ -643,9 +643,13 @@ export function asksRingInstead(text: string): boolean {
   if (!asksRingElsewhere(text)) return false;
   const asks = text.matchAll(RE_RING_ELSEWHERE_ASK);
   // A negation right before the ask governs it ("don't call me on WhatsApp"); one elsewhere in the
-  // message does not ("don't call this number, ring my other number").
+  // message does not ("don't call this number, ring my other number"). Only a filler such as "please"
+  // or "ever" may sit between: "don't worry, ring my other number" is a move, not a refusal.
   return [...asks].some(
-    (ask) => !/\b(?:don['’]?t|do not|never|no need to)\s+(?:\w+\s+)?$/i.test(text.slice(0, ask.index)),
+    (ask) =>
+      !/\b(?:don['’]?t|do not|never|no need to)\s+(?:(?:please|ever|even|you)\s+)?$/i.test(
+        text.slice(0, ask.index),
+      ),
   );
 }
 
