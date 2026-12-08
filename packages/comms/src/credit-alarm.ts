@@ -15,7 +15,7 @@
  */
 import { CREDIT_ALARM_TEMPLATE, PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import type { BusinessContext, Database } from '@handy-os/db';
-import { balanceDay, balancePushWords, warnOwnerAndBen } from './balance-notice';
+import { balanceDay, balancePushWords, warnOwnerAndBen } from './alarm-send';
 import { sendBalanceAlert, type CallAlertDeps } from './call-alert';
 import type { GateDeps } from './gate';
 

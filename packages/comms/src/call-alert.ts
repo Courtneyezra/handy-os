@@ -541,7 +541,7 @@ export interface BalanceAlert {
   service: BalanceService;
   /** The level that was passed, or 0 when the service is out. */
   level: number;
-  /** The business day (see ./balance-notice.ts), so the backup repeats each morning. */
+  /** The business day (see ./alarm-send.ts), so the backup repeats each morning. */
   day: string;
   title: string;
   body: string;
@@ -551,7 +551,7 @@ export interface BalanceAlert {
 export type BalanceAlertResult = 'sent' | 'already_sent' | 'skipped' | 'failed';
 
 /**
- * The backup for a balance warning that WhatsApp may not carry (./balance-notice.ts): Twilio carries
+ * The backup for a balance warning that WhatsApp may not carry (./alarm-send.ts): Twilio carries
  * every WhatsApp, so a Twilio that is out cannot warn about itself. A push goes to the same keys as
  * a call alert, once per service, level and day, and the event records that it went, so a deploy
  * does not repeat it. A push that reached nobody is recorded nowhere and is tried on the next pass.

@@ -9,7 +9,7 @@
  *
  * Twilio carries every WhatsApp, so a Twilio that is out cannot carry its own warning. A service is
  * out when its balance is 0 or less, when its read is refused as a suspended account (Twilio 20005
- * or 10001), or, for Twilio, when a send in the last 5 minutes failed with 20005, 10001 or 30002.
+ * or 10001), or, for Twilio, when a send in the last 5 minutes failed with 20005, 10001 or 30002 and no WhatsApp or text has gone through since.
  * When one is out, or when no WhatsApp could be sent, a push goes to the call alert's keys through
  * its one push door (`sendBalanceAlert`), once per service, level and day. A service that cannot be
  * read is reported and never stops the other.
@@ -18,8 +18,8 @@
  */
 import { PROPOSED_TEMPLATES, SERVICE_BALANCE_ALARM_TEMPLATE, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
-import { and, eq, gte, sql } from 'drizzle-orm';
-import { balanceDay, balancePushWords, warnOwnerAndBen } from './balance-notice';
+import { and, desc, eq, gt, gte, inArray, lte, sql } from 'drizzle-orm';
+import { balanceDay, balancePushWords, warnOwnerAndBen } from './alarm-send';
 import { sendBalanceAlert, type CallAlertDeps } from './call-alert';
 import type { GateDeps } from './gate';
 import { BalanceReadError, type ServiceBalance } from './providers/balances';
@@ -63,28 +63,48 @@ export async function alarmServiceBalances(
   }
 }
 
-/** Whether the gate recorded a send that Twilio refused as a suspended account in the last 5 minutes. */
+/**
+ * Whether the gate recorded a send that Twilio refused as a suspended account in the 5 minutes up to
+ * `now`, with no WhatsApp or text going through after it. The alarm's own failed WhatsApp is such a
+ * send, so without that last condition the first pass after a top-up would warn about a balance that
+ * is already fixed.
+ */
 async function twilioRefusedSends(db: Database, context: BusinessContext, now: Date): Promise<boolean> {
   const since = new Date(now.getTime() - RECENT_SEND_MS);
   const codes = sql.join(
     SUSPENDED_CODES.map((code) => sql`${String(code)}`),
     sql`, `,
   );
-  const [found] = await withBusiness(db, context, (scope) =>
-    scope.tx
-      .select({ id: events.id })
+  return withBusiness(db, context, async (scope) => {
+    const [refused] = await scope.tx
+      .select({ at: events.occurredAt })
       .from(events)
       .where(
         and(
           eq(events.businessId, scope.businessId),
           eq(events.type, 'turn.send_failed'),
           gte(events.occurredAt, since),
+          lte(events.occurredAt, now),
           sql`exists (select 1 from jsonb_array_elements_text(${events.payload}->'providerCodes') as code where code in (${codes}))`,
         ),
       )
-      .limit(1),
-  );
-  return !!found;
+      .orderBy(desc(events.occurredAt))
+      .limit(1);
+    if (!refused) return false;
+    const [carried] = await scope.tx
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.type, 'turn.sent'),
+          inArray(events.channel, ['whatsapp', 'sms']),
+          gt(events.occurredAt, refused.at),
+        ),
+      )
+      .limit(1);
+    return !carried;
+  });
 }
 
 async function watchOne(

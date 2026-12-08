@@ -27,6 +27,8 @@ const KEY = 'f'.repeat(30);
 
 let t: TestDatabase;
 let business: SeededBusiness;
+/** The refused-send tests run on the wall clock (the gate stamps a failed send with the database's time), so they keep to a business of their own. */
+let second: SeededBusiness;
 let providers: FakeProviders;
 let push: FakePushProvider;
 let errors: Array<[WatchedService, unknown]>;
@@ -35,15 +37,17 @@ let serial = 0;
 
 beforeAll(async () => {
   t = await createTestDatabase();
-  ({ first: business } = await seedTestBusinesses(t.db));
-  await setTestSetting(t.db, business, 'call.ben_e164', BEN);
-  await setTestSetting(t.db, business, 'call.alert_pushover_keys', [KEY]);
-  await setTestSetting(t.db, business, 'comms.approved_templates', {
-    service_balance_alarm_v1: { id: SID, approved: true },
-  });
-  await withBusiness(t.db, business, (scope) =>
-    setWaitingNoticeSetting(scope, 'desk.waiting_notice.owner_e164', OWNER, systemActor('test')),
-  );
+  ({ first: business, second } = await seedTestBusinesses(t.db));
+  for (const each of [business, second]) {
+    await setTestSetting(t.db, each, 'call.ben_e164', BEN);
+    await setTestSetting(t.db, each, 'call.alert_pushover_keys', [KEY]);
+    await setTestSetting(t.db, each, 'comms.approved_templates', {
+      service_balance_alarm_v1: { id: SID, approved: true },
+    });
+    await withBusiness(t.db, each, (scope) =>
+      setWaitingNoticeSetting(scope, 'desk.waiting_notice.owner_e164', OWNER, systemActor('test')),
+    );
+  }
 }, 120_000);
 afterAll(() => t.close());
 beforeEach(() => {
@@ -53,8 +57,8 @@ beforeEach(() => {
 });
 
 type Reader = () => Promise<ServiceBalance>;
-const watch = (readers: { Twilio?: Reader; Deepgram?: Reader }) =>
-  alarmServiceBalances(t.db, business, {
+const watch = (readers: { Twilio?: Reader; Deepgram?: Reader }, who: SeededBusiness = business) =>
+  alarmServiceBalances(t.db, who, {
     providers,
     readers,
     push,
@@ -135,20 +139,33 @@ it('does not push again after a restart: the backup is recorded once per service
   expect(push.sent).toHaveLength(1);
 });
 
-it('treats a send Twilio refused as a suspended account, in the last 5 minutes, as out though its balance reads fine', async () => {
+const twilioWarnings = () => values().filter((v) => v?.['1'] === 'Twilio');
+
+it('ignores a refused send once a WhatsApp has gone through after it, so a top-up is not warned about', async () => {
   now = new Date();
   providers.messaging.failNext('whatsapp', OWNER, 20005);
   providers.messaging.failNext('whatsapp', BEN, 20005);
-  await watch({ Deepgram: usd(0) });
-  push = createFakePushProvider();
-  errors = [];
-  await watch({ Twilio: gbp(25) });
-  expect(push.sent).toMatchObject([{ title: 'Twilio is out of credit', urgent: true }]);
+  await watch({ Deepgram: usd(0) }, second);
+  providers = createFakeProviders(`balance-after-top-up-${serial++}-`);
+  await watch({ Deepgram: usd(2) }, second);
+  expect(values()).toEqual(BOTH('Deepgram', '$2.00'));
+  now = new Date();
+  await watch({ Twilio: gbp(50) }, second);
+  expect(twilioWarnings()).toEqual([]);
+  expect(push.sent.filter((sent) => sent.title.startsWith('Twilio'))).toEqual([]);
+});
 
-  now = new Date(now.getTime() + 6 * 60_000);
+it('treats a send Twilio refused as a suspended account, just now, as out though its balance reads fine', async () => {
+  now = new Date();
+  providers.messaging.failNext('whatsapp', OWNER, 20005);
+  providers.messaging.failNext('whatsapp', BEN, 20005);
+  await watch({ Twilio: gbp(4) }, second);
   push = createFakePushProvider();
-  await watch({ Twilio: gbp(25) });
-  expect(push.sent).toEqual([]);
+  providers = createFakeProviders(`balance-refused-${serial++}-`);
+  now = new Date();
+  await watch({ Twilio: gbp(25) }, second);
+  expect(push.sent).toMatchObject([{ title: 'Twilio is out of credit', urgent: true }]);
+  expect(twilioWarnings()).toHaveLength(2);
 });
 
 it('pushes when no WhatsApp could be sent for a low balance, and retries the push if it fails', async () => {

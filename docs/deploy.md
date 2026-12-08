@@ -308,8 +308,10 @@ balance is 0 or below, its balance read is refused as a suspended account (codes
 WhatsApp could be sent at all, a push goes to `call.alert_pushover_keys` through the call alert's push
 door (`sendBalanceAlert`), once per service, level and day; the `service.balance_alert_sent` event
 records it, so a deploy does not repeat it. A send counts as refused when the gate recorded a failed
-send (`turn.send_failed`) with 20005, 10001 or 30002 in the last 5 minutes, so a suspended Twilio whose
-balance still reads fine is caught. The OpenRouter alarm uses the same backup when no WhatsApp reaches
+send (`turn.send_failed`, whose code comes from the send itself or from Twilio's later message-status
+callback) with 20005, 10001 or 30002 in the last 5 minutes and no WhatsApp or text has gone through
+since, so a suspended Twilio whose balance still reads fine is caught, and a topped-up one is not
+warned about. The OpenRouter alarm uses the same backup when no WhatsApp reaches
 anyone. A service that cannot be read logs an error about `credit alarm` naming it and does not stop
 the others; an empty Deepgram balance list counts as unreadable, not as out, until a live read of an
 exhausted account shows what Deepgram answers.
