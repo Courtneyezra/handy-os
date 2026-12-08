@@ -505,6 +505,11 @@ export const QUEUE_REGISTRY = {
    */
   'payout.weekly_run': { payload: z.strictObject({ weekEndingOn: z.iso.date() }) },
   /**
+   * The measuring agent's weekly run, named for its Monday. It reads how the running page tests have
+   * booked and shifts their splits; the handler enqueues the next Monday's run.
+   */
+  'measuring_agent.weekly': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
+  /**
    * The weekly Screwfix import: a crawl of the allowlisted Screwfix categories and the top-up
    * keywords through Apify, read onto the price list a page at a time. The run day's first slice
    * (`slice` 0 or absent) begins the crawl and puts the next run on the clock; each slice reads what

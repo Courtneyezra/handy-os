@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Who books (HAO-611 piece 7): the founder's read of bookings by customer group, way and page test. */
-import type { FounderBookings as BookingsView } from '@handy-os/contracts';
-import { fireEvent, screen, within } from '@testing-library/react';
+import type { FounderBookings as BookingsView, MeasuringAgentView } from '@handy-os/contracts';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
 import userEvent from '@testing-library/user-event';
@@ -134,5 +134,137 @@ describe('who books', () => {
     Object.assign(answers, answer('founderBookings', bookings()));
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { name: 'Who books' })).toBeInTheDocument();
+  });
+});
+
+describe('the measuring agent on the who-books screen', () => {
+  // Intent: HAO-611 piece 8, the agent reports weekly with its evidence, and the founder can lock or undo.
+  const agent = (over: Partial<MeasuringAgentView> = {}): MeasuringAgentView => ({
+    mode: 'shift',
+    locked: [],
+    tests: [
+      {
+        test: 'page',
+        running: true,
+        locked: false,
+        canUndo: true,
+        split: { landlord: { express: 30, live: 70 }, unknown: { express: 50, live: 50 } },
+      },
+      { test: 'barTheme', running: false, locked: false, canUndo: false, split: {} },
+      { test: 'giftCard', running: true, locked: false, canUndo: false, split: {} },
+    ],
+    log: [
+      {
+        version: 3,
+        at: '2026-12-07T06:00:00.000Z',
+        by: 'agent',
+        reason: 'Weekly run: page moved',
+        changed: ['page'],
+        report: {
+          at: '2026-12-07T06:00:00.000Z',
+          from: '2026-11-06',
+          to: '2026-12-04',
+          mode: 'shift',
+          tests: [
+            {
+              test: 'page',
+              outcome: 'moved',
+              pooled: { express: { opened: 100, booked: 10 }, live: { opened: 100, booked: 30 } },
+              groups: [
+                {
+                  group: 'landlord',
+                  from: { express: 50, live: 50 },
+                  to: { express: 30, live: 70 },
+                  stopped: [],
+                  evidence: { express: { opened: 100, booked: 10 }, live: { opened: 100, booked: 30 } },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+    ...over,
+  });
+
+  it('shows what the last run read and moved, and the split in force', async () => {
+    renderApp({
+      at: '/founder/bookings',
+      answers: { ...owner, ...answer('founderBookings', bookings()), ...answer('measuringAgent', agent()) },
+    });
+    const panel = await screen.findByRole('region', { name: 'Measuring agent' });
+    expect(
+      within(panel).getByText(
+        /A landlord: Express page 50%, Earlier page 50% to Express page 30%, Earlier page 70%/,
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText(/Express page 10 of 100, Earlier page 30 of 100/)).toBeInTheDocument();
+    // Once in the last run's report and once over the split in force.
+    expect(
+      within(panel).getAllByText('Express page against the earlier page', { selector: 'strong' }),
+    ).toHaveLength(2);
+    // A test that is off and not locked is not listed with a split.
+    expect(
+      within(panel).queryByText('Dark book bar against light', { selector: 'strong' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('says plainly before its first run, and sends a lock', async () => {
+    const { calls } = renderApp({
+      at: '/founder/bookings',
+      answers: {
+        ...owner,
+        ...answer('founderBookings', bookings()),
+        ...answer('measuringAgent', agent({ log: [] })),
+        ...answer('measuringAgentEdit', agent()),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Measuring agent' });
+    expect(within(panel).getByText(/has not run yet/)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: /Lock Express page/ }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ action: 'lock', test: 'page' }),
+    );
+  });
+
+  it('offers an undo only for a test the agent changed', async () => {
+    renderApp({
+      at: '/founder/bookings',
+      answers: { ...owner, ...answer('founderBookings', bookings()), ...answer('measuringAgent', agent()) },
+    });
+    const panel = await screen.findByRole('region', { name: 'Measuring agent' });
+    expect(
+      within(panel).getByRole('button', { name: /Undo the agent's latest change to Express page/ }),
+    ).toBeInTheDocument();
+    // The gift test runs but the agent never changed it: it is listed with no undo.
+    expect(
+      within(panel).getByText('Welcome gift card shown against hidden', { selector: 'strong' }),
+    ).toBeInTheDocument();
+    expect(within(panel).getAllByRole('button', { name: /Undo/ })).toHaveLength(1);
+  });
+
+  // Intent: "You can lock or undo any change": the button follows what the server can still undo,
+  // not the few weeks the log shows.
+  it('offers an undo from what is left to undo, with an empty log', async () => {
+    const base = agent();
+    renderApp({
+      at: '/founder/bookings',
+      answers: {
+        ...owner,
+        ...answer('founderBookings', bookings()),
+        ...answer('measuringAgent', {
+          ...base,
+          log: [],
+          tests: base.tests.map((t) =>
+            t.test === 'giftCard' ? { ...t, canUndo: true } : { ...t, canUndo: false },
+          ),
+        }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Measuring agent' });
+    expect(
+      within(panel).getByRole('button', { name: /Undo the agent's latest change to Welcome gift card/ }),
+    ).toBeInTheDocument();
+    expect(within(panel).getAllByRole('button', { name: /Undo/ })).toHaveLength(1);
   });
 });

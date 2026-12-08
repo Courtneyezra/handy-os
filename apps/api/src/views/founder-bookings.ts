@@ -18,16 +18,15 @@ import {
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_WAYS,
   type FounderBookings,
-  type QuotePageExperiment,
   type QuoteWay,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { loadQuotePageConfig } from '@handy-os/quoting';
+import { loadQuotePageConfig, pictureWord, testsRunning } from '@handy-os/quoting';
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { firstQuoteSends } from './founder';
 import { districtOf } from './home';
 
-const { caseFiles, events, jobs, properties, quoteVersions, quotes, settingVersions, turns } = schema;
+const { caseFiles, events, jobs, properties, quoteVersions, quotes, turns } = schema;
 
 const UNKNOWN = 'unknown';
 const DAY_MS = 86_400_000;
@@ -43,31 +42,6 @@ export function bookedShare(opened: number, booked: number) {
   return { opened, booked, rate: p, low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
 }
 
-interface Fact {
-  dimension?: unknown;
-  value?: unknown;
-  status?: unknown;
-  polarity?: unknown;
-  observedAt?: unknown;
-}
-
-/** The newest fact the desk holds of a dimension, as its closed word; `unknown` when it holds none. */
-function pictureWord(record: unknown, dimension: string, otherwise = UNKNOWN): string {
-  const facts = ((record as { context?: { picture?: { facts?: Fact[] } } } | null)?.context?.picture?.facts ??
-    []) as Fact[];
-  const held = facts
-    .filter(
-      (fact) =>
-        fact.dimension === dimension &&
-        typeof fact.value === 'string' &&
-        (fact.status === 'supported' || fact.status === 'confirmed') &&
-        fact.polarity !== 'negated',
-    )
-    .sort((a, b) => String(a.observedAt).localeCompare(String(b.observedAt)));
-  const word = held.at(-1)?.value;
-  return typeof word === 'string' ? word : otherwise;
-}
-
 type Tally = Map<string, { opened: number; booked: number }>;
 
 function count(tally: Tally, group: string, booked: boolean) {
@@ -81,25 +55,6 @@ const shares = (tally: Tally) =>
   [...tally]
     .map(([group, row]) => ({ group, ...bookedShare(row.opened, row.booked) }))
     .sort((a, b) => b.opened - a.opened || a.group.localeCompare(b.group));
-
-/**
- * Whether a page test was running at an instant, from the history of `quoting.quote_page`: the
- * newest version at or before it decides, and none before it means the default, off.
- */
-async function testsRunning(scope: BusinessScope) {
-  const versions = await scope.tx
-    .select({ value: settingVersions.value, at: settingVersions.changedAt })
-    .from(settingVersions)
-    .where(
-      and(eq(settingVersions.businessId, scope.businessId), eq(settingVersions.key, 'quoting.quote_page')),
-    )
-    .orderBy(settingVersions.changedAt);
-  return (test: QuotePageExperiment, at: Date): boolean => {
-    const stood = versions.filter((v) => v.at <= at).at(-1);
-    const experiments = (stood?.value as { experiments?: Record<string, unknown> } | undefined)?.experiments;
-    return experiments?.[test] === true;
-  };
-}
 
 export async function founderBookings(scope: BusinessScope, now: Date): Promise<FounderBookings> {
   const start = new Date(now.getTime() - BOOKINGS_WINDOW_DAYS * DAY_MS);

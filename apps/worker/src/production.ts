@@ -83,6 +83,7 @@ import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { startDeskLoop } from './desk-loop';
 import { runHomeVisitClock } from './home-visit-clock';
 import { scheduleWeeklyPayoutRun } from './payout-run';
+import { scheduleMeasuringAgent } from './measuring-agent-run';
 import { scheduleMaterialsImport } from './materials-import';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waiting';
@@ -306,6 +307,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   worker.start();
   started = true;
   await scheduleWeeklyPayoutRun(handle.db, { businessId: config.businessId }, new Date());
+  await scheduleMeasuringAgent(handle.db, { businessId: config.businessId }, new Date());
   await scheduleBookingReminders(handle.db, { businessId: config.businessId }, new Date());
   await scheduleWeekNudges(handle.db, { businessId: config.businessId }, new Date());
   if (materialsImport)
