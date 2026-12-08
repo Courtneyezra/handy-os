@@ -17,6 +17,7 @@ import {
   readBenCalls,
   recordCallRecording,
   noteBridgeRecording,
+  benBusy,
   linkConversationJob,
   onAssigneeAnswered,
   onAssigneeStatus,
@@ -24,6 +25,7 @@ import {
   onCustomerDialEnded,
   onInboundDialEnded,
   receiveMessage,
+  ringWaitingCall,
   receiveEmail,
   setConversationControl,
 } from '@handy-os/comms';
@@ -69,6 +71,12 @@ const voice = createFakeVoiceProvider();
 let at = new Date('2026-10-06T10:00:00Z');
 const now = () => at;
 const bridge = { providers, voice, now, publicBaseUrl: 'https://api.handy.example.invalid' };
+/**
+ * The office taps Ready on the heads-up of a call we placed (HAO-711): only then does its phone ring.
+ * No Pushover is wired here, so the tap is the queue's ring claim itself.
+ */
+const tapReady = (bridgeId: string) =>
+  ringWaitingCall(t.db, seeded.first, { bridgeId, via: 'ready', attempt: 0 }, bridge);
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
@@ -143,9 +151,11 @@ it('callback transport fencing settles the preparation without a successful retr
   const acts = callFirst(t.db, seeded.first, bridge, now, async () => {
     if (++checks === 2) throw obsolete;
   }).acts!;
-  await expect(acts.ringNow(stored!.file, 'unattempted-callback')).rejects.toBe(obsolete);
+  // An emergency's call is placed at once, so the transport is reached in this act.
+  const urgent = { emergency: true };
+  await expect(acts.ringNow(stored!.file, 'unattempted-callback', urgent)).rejects.toBe(obsolete);
   expect(voice.placed).toHaveLength(count);
-  expect(await acts.ringNow(stored!.file, 'unattempted-callback')).toEqual({
+  expect(await acts.ringNow(stored!.file, 'unattempted-callback', urgent)).toEqual({
     ok: false,
     detail: 'dial_failed',
   });
@@ -497,16 +507,20 @@ describe('production call-first', () => {
         .map((message) => message.body)
         .join(' '),
     ).toContain('Fancy a quick call?');
+    const placedBefore = voice.placed.length;
     await write(phone, 'Now please');
     await work(client);
+    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+    const bridgeId = stored?.file.callOffer?.bridgeId;
+    expect(bridgeId).toBeTruthy();
+    // Nothing rings until the office taps Ready on its heads-up.
+    expect(voice.placed).toHaveLength(placedBefore);
+    await tapReady(bridgeId!);
     expect(voice.placed.at(-1)).toMatchObject({
       to: '+441632960811',
       from: '+447700900996',
       timeoutSeconds: 25,
     });
-    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
-    const bridgeId = stored?.file.callOffer?.bridgeId;
-    expect(bridgeId).toBeTruthy();
     const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
     const sentTo = () => providers.messaging.sent.filter((message) => message.to === phone);
     // The reply promises no instant call (the founder, 19 Nov 2026).
@@ -693,6 +707,9 @@ describe('production call-first', () => {
     expect(call.ok).toBe(true);
     if (!call.ok) throw new Error(call.detail);
     expect(await deps.acts!.ringNow(stored!.file, 'test-human')).toEqual(call);
+    // The call waits for Ready: nothing has rung yet, and Ready rings it once.
+    expect(voice.placed.length).toBe(count);
+    await tapReady(call.bridgeId);
     expect(voice.placed.length).toBe(count + 1);
     // Operative-first, and the office answering is the acceptance (the founder, 23 Nov 2026): a
     // person's answer dials the customer at once, with no whisper, no key and no recording notice.
@@ -767,6 +784,12 @@ describe('production call-first', () => {
     const due = () => new Date(slot.startsAt);
     const placed = voice.placed.length;
     await ringCallback(t.db, seeded.first, booked.id, bridge, due);
+    expect(voice.placed.length).toBe(placed);
+    const [callbackBridge] = await t.admin<{ id: string }>(
+      'select id from bridge_calls where business_id = $1 and run_id = $2',
+      [seeded.first.businessId, `ben:callback:${booked.id}`],
+    );
+    await tapReady(callbackBridge!.id);
     expect(voice.placed.length).toBe(placed + 1);
     expect(voice.placed.at(-1)).toMatchObject({ to: '+441632960811', from: '+447700900996' });
     await ringCallback(t.db, seeded.first, booked.id, undefined, due);
@@ -917,6 +940,7 @@ describe('production call-first', () => {
       const read = async () =>
         (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file;
       const bridgeId = (await read()).callOffer!.bridgeId!;
+      await tapReady(bridgeId);
       const sentTo = () => providers.messaging.sent.filter((message) => message.to === phone);
       return { phone, client, arrived, bridgeId, read, sentTo, before: sentTo().length };
     }
@@ -984,6 +1008,7 @@ describe('production call-first', () => {
       await write(call.phone, 'Can you ring me now?');
       await work(call.client);
       expect((await call.read()).callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
+      await tapReady((await call.read()).callOffer!.bridgeId!);
       expect(voice.placed.length).toBe(placed + 1);
     });
 
@@ -1051,6 +1076,7 @@ describe('production call-first', () => {
       const placed = voice.placed.length;
       await write(call.phone, 'Can you ring me now?');
       await work(call.client);
+      await tapReady((await call.read()).callOffer!.bridgeId!);
       expect(voice.placed.length).toBe(placed + 1);
     });
 
@@ -1062,9 +1088,16 @@ describe('production call-first', () => {
       await work(client);
       await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
       await work(client);
-      voice.failNext();
       await write(phone, 'Now please');
       await work(client);
+      // The office taps Ready but the leg cannot be placed: the customer is told, as before.
+      const [waiting] = await t.admin<{ id: string }>(
+        "select id from bridge_calls where business_id = $1 and status = 'ringing_assignee' and parent_call_sid is null and run_id like 'ben:desk:%' order by occurred_at desc limit 1",
+        [seeded.first.businessId],
+      );
+      voice.failNext();
+      expect(await tapReady(waiting!.id)).toBe('failed');
+      await benMissed(t.db, seeded.first, waiting!.id, bridge, now);
       const last = providers.messaging.sent.filter((message) => message.to === phone).at(-1)!;
       expect(last.body).toBe(CALL_UNCONNECTED_LINE);
     });
@@ -1121,6 +1154,7 @@ describe('production call-first', () => {
   });
 
   it('stops counting Ben as on a call once a bridge whose callback never came is stale', async () => {
+    // The office being busy no longer stops a call being offered: it waits in line (HAO-711).
     const phone = `+447700900${n++}`;
     const arrived = await write(phone, 'My garden gate is broken.');
     await work(models());
@@ -1128,10 +1162,13 @@ describe('production call-first', () => {
     // Clear of the booked callback rung earlier in this file, which holds Ben for its own hour.
     const ringAt = new Date(at.getTime() + 4 * 60 * 60_000);
     const deps = callFirst(t.db, seeded.first, bridge, () => ringAt);
-    const call = await deps.acts!.ringNow(stored!.file, 'stale-test');
+    // An emergency's ring is placed at once, so the leg is on the line from the start.
+    const call = await deps.acts!.ringNow(stored!.file, 'stale-test', { emergency: true });
     expect(call).toMatchObject({ ok: true });
-    expect(await deps.times.nowCanRing(ringAt)).toBe(false);
-    expect(await deps.times.nowCanRing(new Date(ringAt.getTime() + 61 * 60_000))).toBe(true);
+    const busyAt = (when: Date) => withBusiness(t.db, seeded.first, (scope) => benBusy(scope, when));
+    expect(await busyAt(ringAt)).toBe(true);
+    expect(await deps.times.nowCanRing(ringAt)).toBe(true);
+    expect(await busyAt(new Date(ringAt.getTime() + 61 * 60_000))).toBe(false);
   });
 
   it('queues no retry when the dial to Ben never reached the provider', async () => {
@@ -1144,6 +1181,7 @@ describe('production call-first', () => {
     const call = await callFirst(t.db, seeded.first, bridge, () => ringAt).acts!.ringNow(
       stored!.file,
       'dial-fail-test',
+      { emergency: true },
     );
     expect(call).toEqual({ ok: false, detail: 'dial_failed' });
     const queued = await t.admin<{ count: number }>(
@@ -1269,6 +1307,16 @@ describe('production call-first', () => {
       expect(conversation!.job_id).toBe(fence.jobId);
       const due = () => new Date(slot.startsAt);
       await ringCallback(t.db, seeded.first, booked.id, bridge, due);
+      const [waiting] = await t.admin<{ id: string }>(
+        'select id from bridge_calls where business_id = $1 and run_id = $2',
+        [seeded.first.businessId, `ben:callback:${booked.id}`],
+      );
+      await ringWaitingCall(
+        t.db,
+        seeded.first,
+        { bridgeId: waiting!.id, via: 'ready', attempt: 0 },
+        { ...bridge, now: due },
+      );
       const [call] = await t.admin<{ id: string; job_id: string; parent_call_sid: string }>(
         'select id, job_id, parent_call_sid from bridge_calls where business_id = $1 and run_id = $2',
         [seeded.first.businessId, `ben:callback:${booked.id}`],

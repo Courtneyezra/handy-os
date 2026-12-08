@@ -33,6 +33,7 @@ import {
   onInboundDialEnded,
   placeAssignedCall,
   placeBenCall,
+  ringWaitingCall,
   onAssigneeAnswered,
   onAssigneeStatus,
   onOfficeAnswered,
@@ -2433,6 +2434,8 @@ export function createV1Door(
         conversationId: stored.conversationId,
         runId: `v1:${journey.id}:${randomUUID()}`,
         jobId: stored.jobId,
+        // Ben rings from the conversation by his own click: no heads-up wait.
+        immediate: true,
       },
       deps,
     );
@@ -3002,6 +3005,19 @@ export function createV1Door(
         beat.text === 'Could you call me?' &&
         beat.channel !== 'sms'
       ) {
+        // The customer's ask queues Ben's call behind a heads-up; the door taps Ready as Ben would.
+        const waiting = await admin<{ id: string }>(
+          `select id from bridge_calls where business_id = $1 and status = 'ringing_assignee'
+             and parent_call_sid is null and run_id like 'ben:%'`,
+          [business.businessId],
+        );
+        for (const row of waiting)
+          await ringWaitingCall(
+            db,
+            business,
+            { bridgeId: row.id, via: 'ready', attempt: 0 },
+            { ...bridge, now },
+          );
         const call = voice.placed.slice(voiceAt)[0];
         if (!call || call.to !== '+441632960811' || call.from !== MASKED_POOL)
           throw new Error(

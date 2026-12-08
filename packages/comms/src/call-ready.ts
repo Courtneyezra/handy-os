@@ -1,51 +1,45 @@
 /**
- * THE WAIT FOR READY: a call we place for the office rings it only after the office taps Ready on the
- * emergency-priority heads-up (`office_heads_up`, ./call-alert.ts), or Ring me now on the desk's
- * call card (`readyCall`). This is the queue's `call.ready_check`: it reads the heads-up's receipts
- * every few seconds, claims the ring once one is acknowledged, and claims the miss once the wait is
- * over. Pushover's acknowledgement callback is unsigned, so the receipt is read, never a request taken
- * on trust. The claim (`claimRing`) is one queue key per call, so Ready arriving twice, or Ready and
- * the end of the wait together, decides exactly once.
+ * THE WAIT FOR READY AND THE LINE: a call we place for the office waits its turn in one line, oldest
+ * first and never ahead of a live call (`lineCheck`). At the front of a free line its heads-up goes
+ * out (`office_heads_up`, ./call-alert.ts) and the office's phone rings only after Ready: a tap on
+ * the heads-up's Acknowledge, or Ring me now on the desk's call card (`readyCall`). `checkReady` reads
+ * the heads-up's receipts every few seconds, claims the ring once one is acknowledged, claims the
+ * miss once the heads-up's wait ends, and steps the call back into the line when a live call has
+ * taken it meanwhile. Pushover's acknowledgement callback is unsigned, so the receipt is read, never
+ * a request taken on trust. The claim (`claimRing`) is one queue key per heads-up, so Ready arriving
+ * twice, or Ready and the end of the wait together, decides exactly once.
  *
  * Proved by call-ready.test.ts.
  */
 import { withBusiness, type BusinessContext, type Database, enqueueJob, schema } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
-import { claimRing, READY_POLL_SECONDS } from './call-alert';
-import { loadCallSettings } from './call-settings';
+import { claimRing, latestHeadsUp, READY_POLL_SECONDS, startHeadsUp } from './call-alert';
+import { benBusy, waitingAhead, waitingForReady } from './call-bridge';
+import { LINE_NOTICE_SECONDS, loadCallSettings } from './call-settings';
 import type { PushProvider } from './providers/pushover';
 
 const { bridgeCalls } = schema;
 
-export type ReadyCheckResult = 'ringing' | 'missed' | 'waiting' | 'over';
+export type ReadyCheckResult = 'ringing' | 'missed' | 'stepped_back' | 'waiting' | 'over';
 
 /** One read of a waiting call's heads-up, and what follows from it. */
 export async function checkReady(
   db: Database,
   context: BusinessContext,
-  work: { bridgeId: string; receipts: readonly string[]; round: number },
+  work: { bridgeId: string; receipts: readonly string[]; round: number; attempt?: number; until: string },
   deps: { push?: PushProvider | null; now?: () => Date },
 ): Promise<ReadyCheckResult> {
   const now = (deps.now ?? (() => new Date()))();
+  const attempt = work.attempt ?? 0;
   const state = await withBusiness(db, context, async (scope) => {
     const [bridge] = await scope.tx
-      .select({
-        status: bridgeCalls.status,
-        parentCallSid: bridgeCalls.parentCallSid,
-        runId: bridgeCalls.runId,
-        occurredAt: bridgeCalls.occurredAt,
-      })
+      .select()
       .from(bridgeCalls)
       .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, work.bridgeId)));
-    const waiting =
-      !!bridge &&
-      bridge.status === 'ringing_assignee' &&
-      !bridge.parentCallSid &&
-      !!bridge.runId?.startsWith('ben:');
-    const settings = await loadCallSettings(scope);
     return {
-      waiting,
-      deadline: bridge ? bridge.occurredAt.getTime() + settings.headsUpSeconds * 1000 : 0,
+      waiting: !!bridge && waitingForReady(bridge),
+      // A live call on the line has no room for this call's Ready.
+      lineTaken: !!bridge && (await benBusy(scope, now, { except: bridge.id })),
     };
   });
   const push = deps.push;
@@ -64,21 +58,29 @@ export async function checkReady(
   }
   const outcome = acknowledged
     ? ('ready' as const)
-    : now.getTime() >= state.deadline
+    : now.getTime() >= Date.parse(work.until)
       ? ('expired' as const)
-      : null;
+      : state.lineTaken
+        ? ('back' as const)
+        : null;
   if (outcome) {
-    await withBusiness(db, context, (scope) => claimRing(scope, work.bridgeId, outcome, now));
+    await withBusiness(db, context, (scope) => claimRing(scope, work.bridgeId, outcome, now, attempt));
     await stop();
-    return outcome === 'ready' ? 'ringing' : 'missed';
+    return outcome === 'ready' ? 'ringing' : outcome === 'expired' ? 'missed' : 'stepped_back';
   }
   await withBusiness(db, context, (scope) =>
     enqueueJob(
       scope,
       {
         type: 'call.ready_check',
-        payload: { bridgeId: work.bridgeId, receipts: [...work.receipts], round: work.round + 1 },
-        dedupeKey: `call.ready_check:${work.bridgeId}:${work.round + 1}`,
+        payload: {
+          bridgeId: work.bridgeId,
+          receipts: [...work.receipts],
+          round: work.round + 1,
+          attempt,
+          until: work.until,
+        },
+        dedupeKey: `call.ready_check:${work.bridgeId}:${attempt}:${work.round + 1}`,
         runAt: new Date(now.getTime() + READY_POLL_SECONDS * 1000),
       },
       now,
@@ -87,9 +89,77 @@ export async function checkReady(
   return 'waiting';
 }
 
+export type LineCheckResult = 'heads_up' | 'waiting' | 'missed' | 'over';
+
 /**
- * Ring me now: the desk's button on a waiting call's card. It claims the ring as Ready does; a call
- * that already rang, ended or was claimed answers `false` and nothing happens.
+ * A call we placed waits its turn: the oldest call goes first, and none goes while a live call is on
+ * the line. At the front of a free line the heads-up goes (the `attempt`th, once for each time a live
+ * call made it step back). The wait ends `call.line_wait_minutes` after the call was placed: a miss,
+ * told to the customer at once. Two minutes in, the customer is told once the office is finishing a call.
+ */
+export async function lineCheck(
+  db: Database,
+  context: BusinessContext,
+  work: { bridgeId: string; round: number; attempt: number },
+  deps: { now?: () => Date },
+): Promise<LineCheckResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  return withBusiness(db, context, async (scope) => {
+    const [bridge] = await scope.tx
+      .select()
+      .from(bridgeCalls)
+      .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, work.bridgeId)));
+    if (!bridge || !waitingForReady(bridge)) return 'over' as const;
+    const settings = await loadCallSettings(scope);
+    const placed = bridge.occurredAt.getTime();
+    if (now.getTime() >= placed + settings.lineWaitMinutes * 60_000) {
+      // The end of the line's wait has its own key: heads-ups have theirs, and one may have been decided already.
+      await enqueueJob(
+        scope,
+        {
+          type: 'call.ring',
+          payload: { bridgeId: work.bridgeId, via: 'expired' },
+          dedupeKey: `call.ring:${work.bridgeId}:end`,
+        },
+        now,
+      );
+      return 'missed' as const;
+    }
+    const atFront =
+      !(await benBusy(scope, now, { except: bridge.id })) &&
+      !(await waitingAhead(scope, { id: bridge.id, occurredAt: bridge.occurredAt }, now));
+    if (atFront) {
+      await startHeadsUp(scope, bridge.id, work.attempt, now, settings.headsUpSeconds);
+      return 'heads_up' as const;
+    }
+    if (now.getTime() - placed >= LINE_NOTICE_SECONDS * 1000)
+      await enqueueJob(
+        scope,
+        {
+          type: 'call.line_notice',
+          payload: { bridgeId: bridge.id },
+          dedupeKey: `call.line_notice:${bridge.id}`,
+        },
+        now,
+      );
+    await enqueueJob(
+      scope,
+      {
+        type: 'call.line_check',
+        payload: { bridgeId: bridge.id, round: work.round + 1, attempt: work.attempt },
+        dedupeKey: `call.line_check:${bridge.id}:${work.attempt}:${work.round + 1}`,
+        runAt: new Date(now.getTime() + READY_POLL_SECONDS * 1000),
+      },
+      now,
+    );
+    return 'waiting' as const;
+  });
+}
+
+/**
+ * Ring me now: the desk's button on a waiting call's card. It claims the ring of the heads-up last
+ * sent, as Ready does; a call with no heads-up out, one already rung, ended or decided answers
+ * `not_waiting` and nothing happens.
  */
 export async function readyCall(
   db: Database,
@@ -99,20 +169,14 @@ export async function readyCall(
 ): Promise<'rang' | 'not_waiting'> {
   return withBusiness(db, context, async (scope) => {
     const [bridge] = await scope.tx
-      .select({
-        status: bridgeCalls.status,
-        parentCallSid: bridgeCalls.parentCallSid,
-        runId: bridgeCalls.runId,
-      })
+      .select()
       .from(bridgeCalls)
       .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, bridgeId)));
-    if (
-      !bridge ||
-      bridge.status !== 'ringing_assignee' ||
-      bridge.parentCallSid ||
-      !bridge.runId?.startsWith('ben:')
-    )
-      return 'not_waiting' as const;
-    return (await claimRing(scope, bridgeId, 'button', now)) ? ('rang' as const) : ('not_waiting' as const);
+    if (!bridge || !waitingForReady(bridge)) return 'not_waiting' as const;
+    const attempt = await latestHeadsUp(scope, bridgeId);
+    if (attempt === null) return 'not_waiting' as const;
+    return (await claimRing(scope, bridgeId, 'button', now, attempt))
+      ? ('rang' as const)
+      : ('not_waiting' as const);
   });
 }

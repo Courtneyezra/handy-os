@@ -546,7 +546,13 @@ export async function workDeskQueue(
         ? await placeBenCall(
             db,
             context,
-            { conversationId: source.conversationId, jobId: null, runId: `emergency:${turnId}:call_now` },
+            {
+              conversationId: source.conversationId,
+              jobId: null,
+              runId: `emergency:${turnId}:call_now`,
+              // An emergency rings at once, with no heads-up wait.
+              immediate: true,
+            },
             {
               ...deps.bridge,
               providers: deps.providers,

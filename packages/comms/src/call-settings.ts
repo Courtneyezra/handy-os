@@ -61,13 +61,16 @@ export const MIN_OFFICE_RING_SECONDS = 15;
 export const MAX_OFFICE_RING_SECONDS = 60;
 /** A handset may have a voicemail that picks up soon after this, so its ring is capped here. */
 export const HANDSET_RING_SECONDS = 25;
-/**
- * How long a call we place waits for Ready. The office stays counted busy for up to four minutes
- * (`OFFICE_RINGING_BUSY_MS`), so the longest wait and the longest ring must fit inside it.
- */
+/** How long a call we place waits for Ready once its heads-up is sent. */
 export const DEFAULT_HEADS_UP_SECONDS = 120;
 export const MIN_HEADS_UP_SECONDS = 30;
 export const MAX_HEADS_UP_SECONDS = 150;
+/** How long calls we place wait in the office's one line, from the moment they are placed. */
+export const DEFAULT_LINE_WAIT_MINUTES = 10;
+export const MIN_LINE_WAIT_MINUTES = 3;
+export const MAX_LINE_WAIT_MINUTES = 30;
+/** A call still in line this long after it was placed tells the customer the office is finishing a call. */
+export const LINE_NOTICE_SECONDS = 120;
 /** How long a connected call must last to count as a conversation. */
 export const DEFAULT_MIN_TALK_SECONDS = 20;
 /** The same words as the desk's missed-call line, until a row replaces them. */
@@ -156,6 +159,7 @@ export interface CallSettings {
   officeRingSeconds: number;
   /** Seconds the office has to tap Ready on a call we place. */
   headsUpSeconds: number;
+  lineWaitMinutes: number;
   missedCallText: string;
   customerMissedText: string;
   voice: string;
@@ -188,6 +192,7 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   alertPushoverKeys: [],
   officeRingSeconds: DEFAULT_OFFICE_RING_SECONDS,
   headsUpSeconds: DEFAULT_HEADS_UP_SECONDS,
+  lineWaitMinutes: DEFAULT_LINE_WAIT_MINUTES,
   missedCallText: DEFAULT_MISSED_CALL_TEXT,
   customerMissedText: DEFAULT_CUSTOMER_MISSED_TEXT,
   voice: DEFAULT_CALL_VOICE,
@@ -212,6 +217,7 @@ export const CALL_SETTING_KEYS = {
   alertPushoverKeys: 'call.alert_pushover_keys',
   officeRingSeconds: 'call.office_ring_seconds',
   headsUpSeconds: 'call.heads_up_seconds',
+  lineWaitMinutes: 'call.line_wait_minutes',
   missedCallText: 'call.missed_call_text',
   customerMissedText: 'call.customer_missed_text',
   voice: 'call.voice',
@@ -303,6 +309,12 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
       MIN_HEADS_UP_SECONDS,
       MAX_HEADS_UP_SECONDS,
       DEFAULT_HEADS_UP_SECONDS,
+    ),
+    lineWaitMinutes: whole(
+      stored.get(CALL_SETTING_KEYS.lineWaitMinutes),
+      MIN_LINE_WAIT_MINUTES,
+      MAX_LINE_WAIT_MINUTES,
+      DEFAULT_LINE_WAIT_MINUTES,
     ),
     businessFallback: typeof fallback === 'string' ? parsePhone(fallback) : null,
     benPhone,

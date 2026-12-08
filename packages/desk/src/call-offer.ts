@@ -202,6 +202,9 @@ export const CALL_IN_CHAT_LINE =
  */
 export const CALL_ELSEWHERE_LINE =
   "Sorry, we can only ring the number you're messaging from, and not on WhatsApp. Tell us a bit more about the job here and we'll carry on from there.";
+/** A call we promised has waited two minutes in the office's line: the one line that says why. */
+export const CALL_LINE_WAIT_LINE =
+  "Thanks for waiting. We're just finishing another call and will ring you as soon as we can. You can keep telling us about the job here meanwhile.";
 /** A call nobody took, or that could not be placed. */
 export const CALL_UNCONNECTED_LINE =
   "Sorry, we couldn't get to the phone just then. We can carry on here: tell us what needs doing, or send a few photos.";

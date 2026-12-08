@@ -142,6 +142,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     write: call('headsUpSeconds'),
   },
   {
+    key: 'call.line_wait_minutes',
+    kind: 'integer',
+    about:
+      'minutes a call we place waits in the office line, behind live callers and older calls, before it counts as a miss, 3 to 30 (10)',
+    write: call('lineWaitMinutes'),
+  },
+  {
     key: 'call.alert_pushover_keys',
     kind: 'json',
     about:

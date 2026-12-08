@@ -50,7 +50,8 @@ import {
 } from '@handy-os/db';
 import { raiseException } from '@handy-os/desk';
 import { addressesOfParty } from '@handy-os/identity';
-import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, isNull, like, ne } from 'drizzle-orm';
+import { benRetryRun } from './call-runs';
 import { chatSoFar } from './call-thread';
 import { loadCallSettings } from './call-settings';
 import { originOf } from './handyman-notice';
@@ -115,7 +116,10 @@ export type CallAlertResult =
       reason: 'no_provider' | 'no_recipients' | 'no_bridge' | 'already_sent' | 'unreachable';
     };
 
-const alertKey = (bridgeId: string, kind: CallAlertKind) => `call.alert:${bridgeId}:${kind}`;
+/** A heads-up sent again after stepping back for a live call has its own key; the first has none. */
+const attemptSuffix = (attempt: number) => (attempt > 0 ? `:${attempt}` : '');
+const alertKey = (bridgeId: string, kind: CallAlertKind, attempt = 0) =>
+  `call.alert:${bridgeId}:${kind}${attemptSuffix(attempt)}`;
 
 /** Put the alert on the queue, in the caller's transaction. The same bridge and kind is queued once. */
 export async function queueCallAlert(
@@ -123,10 +127,15 @@ export async function queueCallAlert(
   bridgeId: string,
   kind: CallAlertKind,
   now: Date,
+  attempt = 0,
 ): Promise<void> {
   await enqueueJob(
     scope,
-    { type: 'call.alert', payload: { bridgeId, kind }, dedupeKey: alertKey(bridgeId, kind) },
+    {
+      type: 'call.alert',
+      payload: { bridgeId, kind, ...(attempt > 0 ? { attempt } : {}) },
+      dedupeKey: alertKey(bridgeId, kind, attempt),
+    },
     now,
   );
   // A heads-up's card carries the Ring me now button, so it goes up even when there is no chat.
@@ -134,22 +143,76 @@ export async function queueCallAlert(
     await raiseCallThreadCard(scope, bridgeId, now, kind === 'office_heads_up');
 }
 
+/** Seconds past a heads-up's wait that the backstop read waits, so the real read, sent a little later, ends it first. */
+const BACKSTOP_GRACE_SECONDS = 15;
+
 /**
- * Claim the one ring of a call that waits for Ready. The first to enqueue it decides: the phone
- * rings, or the call is a miss (`expired`). A later claim finds the key taken and returns false.
+ * Begin a heads-up (the `attempt`th of the call): queue its push, and a read that ends the wait even
+ * if the push never goes out. In the caller's transaction.
+ */
+export async function startHeadsUp(
+  scope: BusinessScope,
+  bridgeId: string,
+  attempt: number,
+  now: Date,
+  headsUpSeconds: number,
+): Promise<void> {
+  await queueCallAlert(scope, bridgeId, 'office_heads_up', now, attempt);
+  const until = new Date(now.getTime() + (headsUpSeconds + BACKSTOP_GRACE_SECONDS) * 1000);
+  await enqueueJob(
+    scope,
+    {
+      type: 'call.ready_check',
+      payload: { bridgeId, receipts: [], round: 0, attempt, until: until.toISOString() },
+      dedupeKey: `call.ready_check:${bridgeId}:${attempt}:backstop`,
+      runAt: new Date(until.getTime() + 1000),
+    },
+    now,
+  );
+}
+
+/**
+ * Claim the one decision on a heads-up: the phone rings (`ready`, `button`, `direct`), the call is a
+ * miss (`expired`), or it steps back into the line for a live call (`back`). The first to enqueue it
+ * decides for that heads-up (`attempt`); a later claim finds the key taken and returns false.
  */
 export async function claimRing(
   scope: BusinessScope,
   bridgeId: string,
-  via: 'ready' | 'button' | 'direct' | 'expired',
+  via: 'ready' | 'button' | 'direct' | 'expired' | 'back',
   now: Date,
+  attempt = 0,
 ): Promise<boolean> {
   const { enqueued } = await enqueueJob(
     scope,
-    { type: 'call.ring', payload: { bridgeId, via }, dedupeKey: `call.ring:${bridgeId}` },
+    {
+      type: 'call.ring',
+      payload: { bridgeId, via, attempt },
+      dedupeKey: `call.ring:${bridgeId}:${attempt}`,
+    },
     now,
   );
   return enqueued;
+}
+
+/**
+ * Which heads-up of a call was sent last (0 is the first), or null when none has been sent. Ring me
+ * now decides that one; a heads-up already decided finds its claim taken.
+ */
+export async function latestHeadsUp(scope: BusinessScope, bridgeId: string): Promise<number | null> {
+  const rows = await scope.tx
+    .select({ key: events.idempotencyKey })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, bridgeId),
+        eq(events.type, 'call.alert_sent'),
+        like(events.idempotencyKey, `call.alert_sent:${bridgeId}:office_heads_up%`),
+      ),
+    );
+  if (!rows.length) return null;
+  return Math.max(...rows.map((row) => Number(row.key.split(':')[3] ?? 0) || 0));
 }
 
 /**
@@ -331,19 +394,36 @@ export async function callAlertWords(
         ? [`Last message: "${oneLine(last.body, LAST_MESSAGE_MAX)}"`]
         : []),
     ...(kind === 'office_busy' ? ['They were told we will ring back.'] : []),
-    ...(kind === 'office_missed' ? ['Nobody took the call. The customer has been told.'] : []),
-    ...(kind === 'customer_no_answer' ? ['Their phone rang out. They have been told.'] : []),
+    ...(kind === 'office_missed'
+      ? [
+          // A booked callback's first miss is rung once more in five minutes; the customer hears nothing yet.
+          bridge.runId && benRetryRun(bridge.runId)
+            ? 'Nobody took the call. It is tried again in five minutes.'
+            : 'Nobody took the call.',
+        ]
+      : []),
+    ...(kind === 'customer_no_answer' ? ['Their phone rang out.'] : []),
     ...(kind === 'handyman_missed' ? ['The call did not come to the office.'] : []),
   ];
   return {
     title: oneLine(title, 120),
     body: lines.join('\n'),
     ...(origin ? { url: `${origin}${path}`, urlTitle: 'Open on the desk' } : {}),
-    // A live caller is ringing now, so it sounds through quiet hours too.
-    urgent: kind !== 'customer_no_answer',
+    // Every call alert sounds through quiet hours: a caller is ringing now, or a call was just lost.
+    urgent: true,
     ...(kind === 'office_heads_up'
       ? { emergency: { retrySeconds: HEADS_UP_REPEAT_SECONDS, expireSeconds: settings.headsUpSeconds } }
       : {}),
+  };
+}
+
+/** The heads-up as a normal push for anyone but the handler: no alarm, and no tap asked of them. */
+function normalCopy(words: Omit<PushMessage, 'userKey'>): Omit<PushMessage, 'userKey'> {
+  return {
+    ...words,
+    emergency: undefined,
+    title: words.title.replace(/^Ready to call (.*)\?$/, 'About to call $1'),
+    body: words.body.split('\n').slice(1).join('\n'),
   };
 }
 
@@ -355,22 +435,24 @@ export async function callAlertWords(
 export async function sendCallAlert(
   db: Database,
   context: BusinessContext,
-  alert: { bridgeId: string; kind: CallAlertKind },
+  alert: { bridgeId: string; kind: CallAlertKind; attempt?: number },
   deps: CallAlertDeps,
 ): Promise<CallAlertResult> {
   const headsUp = alert.kind === 'office_heads_up';
+  const attempt = alert.attempt ?? 0;
   // A heads-up nobody can be sent rings the office at once: Ready is only asked for where it can be given.
   const ringAtOnce = async (reason: 'no_provider' | 'no_recipients' | 'unreachable') => {
     await withBusiness(db, context, async (scope) => {
-      await claimRing(scope, alert.bridgeId, 'direct', (deps.now ?? (() => new Date()))());
+      await claimRing(scope, alert.bridgeId, 'direct', (deps.now ?? (() => new Date()))(), attempt);
     });
     return { outcome: 'skipped' as const, reason };
   };
   if (!deps.push) return headsUp ? ringAtOnce('no_provider') : { outcome: 'skipped', reason: 'no_provider' };
   const push = deps.push;
-  const key = `call.alert_sent:${alert.bridgeId}:${alert.kind}`;
+  const key = `call.alert_sent:${alert.bridgeId}:${alert.kind}${attemptSuffix(attempt)}`;
   const prepared = await withBusiness(db, context, async (scope) => {
-    const recipients = (await loadCallSettings(scope)).alertPushoverKeys;
+    const settings = await loadCallSettings(scope);
+    const recipients = settings.alertPushoverKeys;
     if (!recipients.length) return { ok: false as const, reason: 'no_recipients' as const };
     const [sent] = await scope.tx
       .select({ id: events.id })
@@ -387,20 +469,25 @@ export async function sendCallAlert(
     if (sent) return { ok: false as const, reason: 'already_sent' as const };
     const words = await callAlertWords(scope, alert.bridgeId, alert.kind);
     return words
-      ? { ok: true as const, recipients, words }
+      ? { ok: true as const, recipients, words, headsUpSeconds: settings.headsUpSeconds }
       : { ok: false as const, reason: 'no_bridge' as const };
   });
   if (!prepared.ok) {
     if (headsUp && prepared.reason === 'no_recipients') return ringAtOnce('no_recipients');
     return { outcome: 'skipped', reason: prepared.reason };
   }
+  // The heads-up alarms the handler alone (the first key); anyone else listed gets a normal copy,
+  // and only the handler's Acknowledge counts as Ready.
   const results = await Promise.allSettled(
-    prepared.recipients.map((userKey) => push.sendPush({ ...prepared.words, userKey })),
+    prepared.recipients.map((userKey, index) =>
+      push.sendPush(
+        headsUp && index > 0 ? { ...normalCopy(prepared.words), userKey } : { ...prepared.words, userKey },
+      ),
+    ),
   );
   const delivered = results.filter((result) => result.status === 'fulfilled').length;
-  const receipts = results.flatMap((result) =>
-    result.status === 'fulfilled' && result.value.receipt ? [result.value.receipt] : [],
-  );
+  const handler = results[0];
+  const receipts = handler?.status === 'fulfilled' && handler.value.receipt ? [handler.value.receipt] : [];
   if (headsUp && !receipts.length) return ringAtOnce('unreachable');
   if (!delivered) {
     const failed = results.find((result) => result.status === 'rejected');
@@ -429,8 +516,14 @@ export async function sendCallAlert(
         scope,
         {
           type: 'call.ready_check',
-          payload: { bridgeId: alert.bridgeId, receipts, round: 0 },
-          dedupeKey: `call.ready_check:${alert.bridgeId}:0`,
+          payload: {
+            bridgeId: alert.bridgeId,
+            receipts,
+            round: 0,
+            attempt,
+            until: new Date(now.getTime() + prepared.headsUpSeconds * 1000).toISOString(),
+          },
+          dedupeKey: `call.ready_check:${alert.bridgeId}:${attempt}:0`,
           runAt: new Date(now.getTime() + READY_POLL_SECONDS * 1000),
         },
         now,

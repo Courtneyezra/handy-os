@@ -23,6 +23,8 @@ import {
   parseOfficeSip,
   parsePushoverKeys,
   MAX_HEADS_UP_SECONDS,
+  MAX_LINE_WAIT_MINUTES,
+  MIN_LINE_WAIT_MINUTES,
   MAX_OFFICE_RING_SECONDS,
   MIN_HEADS_UP_SECONDS,
   MIN_OFFICE_RING_SECONDS,
@@ -143,6 +145,7 @@ const WRITABLE_CALL_SETTINGS = {
   alertPushoverKeys: CALL_SETTING_KEYS.alertPushoverKeys,
   officeRingSeconds: CALL_SETTING_KEYS.officeRingSeconds,
   headsUpSeconds: CALL_SETTING_KEYS.headsUpSeconds,
+  lineWaitMinutes: CALL_SETTING_KEYS.lineWaitMinutes,
   poolNumbers: CALL_SETTING_KEYS.poolNumbers,
   recordingNotice: CALL_SETTING_KEYS.recordingNotice,
   callTaskOnNewLead: CALL_SETTING_KEYS.callTaskOnNewLead,
@@ -251,6 +254,9 @@ export async function setCallSetting(
       break;
     case 'headsUpSeconds':
       checked = wholeNumber(key, value, MIN_HEADS_UP_SECONDS, MAX_HEADS_UP_SECONDS);
+      break;
+    case 'lineWaitMinutes':
+      checked = wholeNumber(key, value, MIN_LINE_WAIT_MINUTES, MAX_LINE_WAIT_MINUTES);
       break;
     case 'alertPushoverKeys':
       checked = parsePushoverKeys(value);

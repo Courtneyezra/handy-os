@@ -323,6 +323,8 @@ export interface CallOfferActs {
   ringNow(
     file: CaseFile,
     key: string,
+    /** An emergency rings at once, with no heads-up wait; the stored offer may not say so yet. */
+    options?: { emergency?: boolean },
   ): Promise<{ ok: true; bridgeId: string } | { ok: false; detail: string }>;
 }
 
@@ -5522,7 +5524,7 @@ export class Desk implements DeskLike {
       this.holdBesideEmergency(file, turn, ctx);
       const rung = offerDeps.acts
         ? await offerDeps.acts
-            .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
+            .ringNow(file, `desk:${file.id}:${turn.id}:call_now`, { emergency: true })
             .catch((error: unknown) => {
               rethrowObsoleteWork(error);
               return { ok: false as const, detail: messageOf(error) };
