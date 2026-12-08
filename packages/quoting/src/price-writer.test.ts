@@ -44,6 +44,7 @@ import {
   quoteLink,
   lastSentQuote,
   quoteReadyWords,
+  recentChat,
   requeueRefusedQuoteLink,
   retryApprovedQuoteLink,
 } from './deliver-quote';
@@ -1582,6 +1583,17 @@ describe('sending the approved quote', () => {
         `Hi ${f.firstName} 👋\n\nComposed words.\n\n👉 See your quote: ${f.link}\n\nHandy Services`,
     );
     expect(facts[0]).toMatchObject({ job: 'tap and shelves', instant: true, updated: false, callLine: null });
+    // The writer reads the chat inside her window (the captain, 4 Dec 2026), oldest first, and is told
+    // we have already written to her.
+    // (The seed's two turns share one timestamp, so only their presence is asserted.)
+    expect(facts[0]).toMatchObject({ greeted: true });
+    expect(facts[0]!.chat).toHaveLength(2);
+    expect(facts[0]!.chat).toEqual(
+      expect.arrayContaining([
+        { from: 'customer', text: 'Hi, my kitchen tap is dripping. Can you take a look?' },
+        { from: 'handy', text: 'Thanks for getting in touch. Is it dripping from the spout or the base?' },
+      ]),
+    );
     expect(wire.template).toBeUndefined();
     expect(wire.body).toMatch(
       /^Hi \S+ 👋\n\nComposed words\.\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\nHandy Services$/,
@@ -1602,6 +1614,96 @@ describe('sending the approved quote', () => {
       `Hi ${f.firstName} 👋\n\n${f.answer}\n\n👉 See your quote: ${f.link}\n\nHandy Services`;
     const { facts } = await sendInstant(compose, guarantee);
     expect(facts[0]).toMatchObject({ answer: guarantee, approvedWords: expect.arrayContaining([guarantee]) });
+  });
+
+  // The captain, 4 Dec 2026: the writer follows the chat inside her 24 hours, and no other.
+  const chatOf = async (
+    partyId: string,
+    script: (turn: (body: string, hours: number, o?: TurnOptions) => Promise<void>) => Promise<void>,
+  ) => {
+    const now = new Date();
+    const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
+    const business = seeded.first;
+    const read = await withBusiness(t.db, business, async (scope) => {
+      const conversationId = randomUUID();
+      await scope.tx.insert(schema.conversations).values({
+        id: conversationId,
+        businessId: scope.businessId,
+        partyId,
+        jobId: business.jobId,
+      });
+      await appendEvent(scope, {
+        type: 'conversation.opened',
+        actor: TEST,
+        subjectId: conversationId,
+        payload: { partyId },
+        idempotencyKey: `test:chat:${conversationId}`,
+      });
+      const turn = async (body: string, hours: number, o: TurnOptions = {}) => {
+        const id = randomUUID();
+        const direction = o.direction ?? 'inbound';
+        const channel = o.channel ?? 'whatsapp';
+        await scope.tx.insert(schema.turns).values({
+          id,
+          businessId: scope.businessId,
+          conversationId,
+          direction,
+          channel,
+          status: o.status ?? (direction === 'inbound' ? 'received' : 'sent'),
+          body,
+          approver: direction === 'outbound' ? `party:${business.parties.operator}` : null,
+          retentionClass: 'conversation',
+          jobId: business.jobId,
+          occurredAt: ago(hours),
+        });
+        await appendEvent(scope, {
+          type: 'turn.recorded',
+          actor: TEST,
+          subjectId: id,
+          payload: { conversationId, direction, channel, jobId: business.jobId },
+          idempotencyKey: `test:chat-turn:${id}`,
+        });
+      };
+      await script(turn);
+      return recentChat(scope, conversationId, now);
+    });
+    return read;
+  };
+
+  type TurnOptions = {
+    direction?: 'inbound' | 'outbound';
+    channel?: 'whatsapp' | 'sms';
+    status?: 'received' | 'sent' | 'failed';
+  };
+
+  it('reads only the WhatsApp chat of the last 24 hours, oldest first, without quote links or failed sends', async () => {
+    const { chat } = await chatOf(seeded.first.parties.landlordAgent, async (turn) => {
+      await turn('Too old, a day and a bit ago', 25);
+      await turn('By text, not the window channel', 5, { channel: 'sms' });
+      await turn('Never reached her', 4, { direction: 'outbound', status: 'failed' });
+      await turn('Your quote is here https://quotes.example.invalid/q/abc', 3, { direction: 'outbound' });
+      await turn('Hello, a question', 2);
+      await turn('Of course, go on', 1.5, { direction: 'outbound' });
+    });
+    expect(chat).toEqual([
+      { from: 'customer', text: 'Hello, a question' },
+      { from: 'handy', text: 'Of course, go on' },
+    ]);
+  });
+
+  it('counts a message of ours that carries the quote link as greeting her, though it stays out of the chat', async () => {
+    const { chat, greeted } = await chatOf(seeded.first.parties.landlordAgent, async (turn) => {
+      await turn('Your quote is here https://quotes.example.invalid/q/abc', 2, { direction: 'outbound' });
+    });
+    expect(chat).toEqual([]);
+    expect(greeted).toBe(true);
+  });
+
+  it('keeps the newest 8 messages of the window, oldest first', async () => {
+    const { chat } = await chatOf(seeded.first.parties.tenant, async (turn) => {
+      for (let i = 1; i <= 9; i += 1) await turn(`Message ${i}`, 10 - i);
+    });
+    expect(chat.map((line) => line.text)).toEqual(Array.from({ length: 8 }, (_, i) => `Message ${i + 2}`));
   });
 
   it('sends the short fixed message when the composer fails, is not wired, or drops the link', async () => {

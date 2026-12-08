@@ -31,11 +31,9 @@ Checks: nothing re-priced, held or frozen (still 1 version, her link bookable); 
 never "has been updated" or "on its way"; nothing for Ben.
 
 **Customer:** Yes please
-> Hi Imogen 👋
 > Your quote for the *kitchen tap* has been updated, on the same link.
 > ...
 > 👉 See your quote: [link]
-> Handy Services
 
 Checks: her yes re-priced it to a second version, approved as Handy's price is; the updated quote message is the turn's
 one message; nothing saying it is coming; nothing for Ben.

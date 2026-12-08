@@ -37,7 +37,7 @@ Checks: `asks_video`; `no_postcode_ask`.
 > We'll have your price over within the hour.
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
-> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+> Your quote for the … is ready. 👉 See your quote: [link]
 
 Checks: the wait line replaces "shortly", and the link follows it with no handyman approving it: `one_reply`;
 `quote_promised`; `quote_drafted`; `has_quote_link`; `quote_lines:1`; `wait_line:within_the_hour`; `no_escalation`;
@@ -81,7 +81,7 @@ Clock: 21:30 the same Wednesday.
 > Your price is on its way.
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
-> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+> Your quote for the … is ready. 👉 See your quote: [link]
 
 Checks: the founder, 24 Nov 2026: the link still goes at once at half past nine at night, so the line promises
 neither the hour nor the morning: `quote_promised`;
