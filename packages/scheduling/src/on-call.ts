@@ -3,7 +3,8 @@
  * night is marked by the handyman (or Ben for him), one date at a time, and is paid by call-out only:
  * no standby fee, so a mark commits Handy to nothing until a call-out happens. A night runs from
  * `ON_CALL_FROM_HOUR` that evening to `ON_CALL_UNTIL_HOUR` the next morning, UK time, and bank
- * holidays are nights like any other. Nothing here sends or alerts anyone; it answers who is on call.
+ * holidays are nights like any other. A mark on a weekend or bank-holiday date also covers that
+ * date's daytime, so a handyman who marks it is on call for the whole day. Nothing here sends or alerts anyone; it answers who is on call.
  */
 import { randomUUID } from 'node:crypto';
 import { isUuid, type Actor } from '@handy-os/contracts';

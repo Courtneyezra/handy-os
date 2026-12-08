@@ -261,6 +261,12 @@ export interface Checkpoint {
   alerted?: string[];
   /** The handymen, by first name, who were sent no alert about the job on the beat. */
   notAlerted?: string[];
+  /** Where the night make-safe visit stands after the beat: `off` is today's path, with no visit. */
+  nightVisit?: (typeof NIGHT_VISIT_STEPS)[number] | 'none';
+  /** What the landlord's saved card has been charged for the visit, in pence: 0 when nothing. */
+  chargedPence?: number;
+  /** The handyman the visit is offered to, by first name, right now. */
+  askedNow?: string;
   /** What the beat's handyman is paid on the job is the pay share of Handy's price, or of his own offered price. */
   payShareOf?: 'handy_price' | 'own_price';
 }
@@ -417,7 +423,28 @@ export type Beat =
       extra?: string;
     })
   /** A handyman drops the job he claimed, or whose offer the customer picked. */
-  | (BeatBase & { do: 'handyman_drop'; handyman: string });
+  | (BeatBase & { do: 'handyman_drop'; handyman: string })
+  /** The tenant's danger-now emergency is on the repair and its booking step runs, at the stage's hour. */
+  | (BeatBase & { do: 'night_report' })
+  /** Time passes with no one answering: the queue's clocks run through `minutes`. */
+  | (BeatBase & { do: 'night_wait'; minutes: number })
+  /** The handyman taps accept on the visit and gives the time he will arrive, `arriveInMinutes` from now. */
+  | (BeatBase & { do: 'night_accept'; handyman: string; arriveInMinutes: number })
+  /** The handyman marks that he is at the home. */
+  | (BeatBase & { do: 'night_reach'; handyman: string })
+  /** The handyman files a before and an after photo, and marks the home safe; `video` adds a video of what is left. */
+  | (BeatBase & { do: 'night_safe'; handyman: string; video?: boolean });
+
+/** The night make-safe beats, played by that fixture's door only. */
+export const NIGHT_BEATS = [
+  'night_report',
+  'night_wait',
+  'night_accept',
+  'night_reach',
+  'night_safe',
+] as const;
+/** The steps of a night visit a checkpoint may name. */
+export const NIGHT_VISIT_STEPS = ['offered', 'with_ben', 'accepted', 'reached', 'safe', 'off'] as const;
 
 /** Which Feed post a beat is about: the journey's finished job, or the last one Ben posted for Handy. */
 export type FeedPostChoice = 'job' | 'handy';
@@ -485,6 +512,11 @@ export const JOURNEY_FIXTURES = [
    * doors: a repair the tenant reports, whose price goes to the landlord (ruling 26).
    */
   'tenant-repair',
+  /**
+   * A landlord on the plan with a home and its tenant, two on-call handymen and the founder's emergency
+   * rate, at an hour outside the working day: a danger-now emergency met by a make-safe visit.
+   */
+  'night-make-safe',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -534,6 +566,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'handyman_claim',
   'handyman_offer',
   'handyman_drop',
+  ...NIGHT_BEATS,
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -566,6 +599,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'handyman_claim',
   'handyman_offer',
   'handyman_drop',
+  ...NIGHT_BEATS,
 ];
 
 export interface Stage {
@@ -715,6 +749,9 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'alerted',
   'notAlerted',
   'payShareOf',
+  'nightVisit',
+  'chargedPence',
+  'askedNow',
 ]);
 
 /**
@@ -949,6 +986,21 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             );
         }
       }
+      if (b.do === 'night_wait' && (!Number.isInteger(b.minutes) || b.minutes < 1))
+        problems.push(`${bat}: night_wait needs whole minutes from 1`);
+      if (b.do === 'night_accept') {
+        if (!Number.isInteger(b.arriveInMinutes) || b.arriveInMinutes < 1)
+          problems.push(`${bat}: night_accept needs whole arriveInMinutes from 1`);
+      }
+      if (
+        (b.do === 'night_accept' || b.do === 'night_reach' || b.do === 'night_safe') &&
+        (typeof b.handyman !== 'string' || !b.handyman.trim())
+      )
+        problems.push(`${bat}: ${b.do} names the handyman by his first name`);
+      if (b.do === 'night_safe' && b.video !== undefined && typeof b.video !== 'boolean')
+        problems.push(`${bat}: night_safe video must be true or false`);
+      if ((NIGHT_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'night-make-safe')
+        problems.push(`${bat}: ${b.do} is played by the night-make-safe fixture only`);
       if (b.do === 'handyman_offer') {
         if (!Number.isInteger(b.percent) || b.percent < -100 || b.percent > 100)
           problems.push(
@@ -1156,6 +1208,12 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: outcomeTold must be one of ${OFFER_OUTCOMES.join(', ')}`);
           if (c.payShareOf !== undefined && !['handy_price', 'own_price'].includes(c.payShareOf))
             problems.push(`${cat}: payShareOf must be handy_price or own_price`);
+          if (c.nightVisit !== undefined && ![...NIGHT_VISIT_STEPS, 'none'].includes(c.nightVisit))
+            problems.push(`${cat}: nightVisit must be one of ${NIGHT_VISIT_STEPS.join(', ')} or none`);
+          if (c.chargedPence !== undefined && (!Number.isInteger(c.chargedPence) || c.chargedPence < 0))
+            problems.push(`${cat}: chargedPence must be a whole number of pence from 0`);
+          if (c.askedNow !== undefined && (typeof c.askedNow !== 'string' || !c.askedNow.trim()))
+            problems.push(`${cat}: askedNow names the handyman by his first name`);
           if (c.heldBy !== undefined && (typeof c.heldBy !== 'string' || !c.heldBy.trim()))
             problems.push(`${cat}: heldBy names the handyman by his first name`);
           for (const f of ['offerSlotHeld', 'claimBarred'] as const)

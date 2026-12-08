@@ -21,6 +21,16 @@ import { costsCsv, openWords, PAPER_WORDS, papersLine } from './words';
 
 const NOT_SAVED = 'That was not saved. Check your connection and try again.';
 
+const timeWords = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/London',
+  });
+
 export const homePath = (propertyId: string) => `/my-homes/homes/${propertyId}`;
 
 function HomeRow({ home, added }: { home: MyHome; added: boolean }) {
@@ -169,6 +179,40 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
             />
           </Card>
         </section>
+        {home.nightVisits.length > 0 && (
+          <section aria-label="Night visits" className="hs-stack">
+            <h2 className="hs-mine-heading">Night visits</h2>
+            {home.nightVisits.map((night) => (
+              <Card key={night.visitId} className="hs-stack hs-mine-card">
+                <p>
+                  <b>{night.handyman ?? 'A handyman'}</b>{' '}
+                  {night.state === 'safe'
+                    ? 'made this home safe after an emergency was reported.'
+                    : 'is dealing with an emergency reported at this home.'}{' '}
+                  Charged {money(night.pricePence)}.
+                </p>
+                <ul aria-label="Times" className="hs-stack">
+                  <li>Reported {timeWords(night.reportedAt)}</li>
+                  {night.acceptedAt && <li>Accepted {timeWords(night.acceptedAt)}</li>}
+                  {night.arrivalAt && <li>Expected to arrive {timeWords(night.arrivalAt)}</li>}
+                  {night.reachedAt && <li>Arrived {timeWords(night.reachedAt)}</li>}
+                  {night.safeAt && <li>Made safe {timeWords(night.safeAt)}</li>}
+                </ul>
+                {night.photos.map(
+                  (photo) =>
+                    photo.url && (
+                      <img
+                        key={photo.photoId}
+                        src={photo.url}
+                        alt={`${photo.kind === 'before' ? 'Before' : 'After'} the visit`}
+                        className="hs-mine-photo"
+                      />
+                    ),
+                )}
+              </Card>
+            ))}
+          </section>
+        )}
         <section aria-label="Costs and plan" className="hs-stack">
           <h2 className="hs-mine-heading">Costs and plan</h2>
           <Card className="hs-stack hs-mine-card">

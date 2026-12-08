@@ -374,6 +374,8 @@ export const QUEUE_REGISTRY = {
       about: z.enum(['completion', 'check_photos']).optional(),
       /** A night visit's offer: how long he has to answer, in minutes. */
       answerWithinMinutes: z.number().int().positive().optional(),
+      /** A night visit's repeat of the same ask: which one, so each is its own message at the gate. */
+      round: z.number().int().nonnegative().optional(),
     }),
   },
   /**

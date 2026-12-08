@@ -363,7 +363,7 @@ export async function notifyHandyman(
         .where(
           and(
             eq(schema.nightVisits.businessId, scope.businessId),
-            eq(schema.nightVisits.jobId, notice.jobId),
+            eq(schema.nightVisits.visitJobId, notice.jobId),
             eq(schema.nightVisits.offeredTo, notice.contractorPartyId),
             eq(schema.nightVisits.status, 'offered'),
           ),
@@ -378,11 +378,13 @@ export async function notifyHandyman(
     const page =
       notice.kind === 'open_days'
         ? DAYS_PAGE
-        : unled
-          ? FEED_PAGE
-          : MESSAGE_PAGES.has(notice.kind as HandymanNoticeKind) && !fromCompletion
-            ? `/jobs/${notice.jobId}/messages`
-            : `/jobs/${notice.jobId}`;
+        : notice.kind === 'night_visit'
+          ? `/night-visits/${notice.jobId}`
+          : unled
+            ? FEED_PAGE
+            : MESSAGE_PAGES.has(notice.kind as HandymanNoticeKind) && !fromCompletion
+              ? `/jobs/${notice.jobId}/messages`
+              : `/jobs/${notice.jobId}`;
     const link = `${origin ?? ''}${page}`;
     let lead: string = fromCompletion ? COMPLETION_COMPLAINT : LEADS[notice.kind as HandymanNoticeKind];
     if (notice.kind === 'offer' && notice.answerWithinMinutes)

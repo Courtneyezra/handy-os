@@ -611,7 +611,7 @@ export function queueHandlers({
       return tellCustomerOfNewHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, comms);
     },
     'handyman.notify': async (work, now) => {
-      const { jobId, contractorPartyId, kind, subjectId, about, answerWithinMinutes } = work.payload;
+      const { jobId, contractorPartyId, kind, subjectId, about, answerWithinMinutes, round } = work.payload;
       return notifyHandyman(
         db,
         { businessId: work.businessId },
@@ -621,7 +621,11 @@ export function queueHandlers({
           kind,
           ...(about ? { about } : {}),
           ...(answerWithinMinutes ? { answerWithinMinutes } : {}),
-          idempotencyKey: `handyman.${kind}:${subjectId}`,
+          // A night visit is asked of each handyman in turn and repeated: each ask is its own message.
+          idempotencyKey:
+            kind === 'night_visit'
+              ? `handyman.night_visit:${subjectId}:${contractorPartyId}:${round ?? 0}`
+              : `handyman.${kind}:${subjectId}`,
         },
         { providers: providers ?? null, now: () => now },
       );

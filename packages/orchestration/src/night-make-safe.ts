@@ -20,7 +20,7 @@
  *   follow-on  once the home is safe, the repair is booked in working hours by its own booking step,
  *              on its own price and charge, never on the make-safe visit's.
  *
- * Proved by night-make-safe.test.ts and the journey night-make-safe.
+ * Proved by the night describe of apps/worker/src/tenant-repair.test.ts, which also plays the journey night-make-safe.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -38,13 +38,23 @@ import {
   writeSetting,
   type BusinessScope,
 } from '@handy-os/db';
-import { clearPaymentFailed, raiseUnassigned, resolveException, transitionJobStage } from '@handy-os/desk';
+import {
+  clearPaymentFailed,
+  raiseNightVisitMore,
+  raiseUnassigned,
+  resolveException,
+  transitionJobStage,
+} from '@handy-os/desk';
 import {
   cancelCheckout,
+  jobWithinCis,
+  MoneyRuleError,
   openCheckout,
+  payoutTerms,
   pricedLinesOfQuote,
   recordPaymentRequested,
   settleCheckout,
+  writePayout,
   type PlanMoney,
 } from '@handy-os/money';
 import {
@@ -55,13 +65,16 @@ import {
   writeMakeSafeQuote,
 } from '@handy-os/quoting';
 import { onCallCoverAt, isOutOfHours } from '@handy-os/scheduling';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { assignLead } from './assignments';
+import type { PhotoSigner } from './home-file';
 import { cardPlanOf, emergencyReadingOf } from './landlord-booking';
 
 const { checkouts, documents, jobs, nightVisits, objectives, parties } = schema;
 
 const NIGHT: Actor = systemActor('night_visit');
+/** Making a home safe is repair work, which the construction industry scheme covers. */
+const NIGHT_VISIT_WITHIN_CIS = jobWithinCis([{ category: 'general_repairs' }]);
 
 /** Ten minutes for each ask: the approved plan's figure. */
 export const DEFAULT_NIGHT_ACCEPT_MINUTES = 10;
@@ -80,10 +93,17 @@ const ARRIVAL_WITHIN_MS = 6 * 60 * 60_000;
 /** How long the day is held while the card is charged. */
 const HOLD_MINUTES = 30;
 /**
- * Emergencies a handyman is never sent to: gas and carbon monoxide are the gas emergency line's,
- * someone hurt is 999's, and a structure giving way is not a thing a handyman makes safe alone.
+ * Whether the emergency kinds the desk noted for a repair get a visit. Gas and carbon monoxide are
+ * the gas emergency line's whenever they are noted. Someone hurt is 999's, so it stops a visit only
+ * when it is the only danger noted: a leak or sparking reported beside it still gets a handyman.
+ * A falling ceiling or wall is sent to: the captain chose that the on-call handyman makes it safe.
+ * No kind named means the desk could not tell it from gas or injury, so it gets none.
  */
-const NEVER_A_VISIT: ReadonlySet<string> = new Set(['gas', 'carbon_monoxide', 'injury', 'structural']);
+export function kindsGetAVisit(kinds: readonly string[]): boolean {
+  if (!kinds.length) return false;
+  if (kinds.some((kind) => kind === 'gas' || kind === 'carbon_monoxide')) return false;
+  return kinds.some((kind) => kind !== 'injury');
+}
 
 const whole = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : fallback;
@@ -186,7 +206,7 @@ export async function openNightMakeSafe(
     });
     if (!held || !money.provider.cards) return 'not_night';
     const reading = await emergencyReadingOf(scope, { ...repair, tenantPartyId: repair.tenantPartyId });
-    if (!reading || reading.kinds.some((kind) => NEVER_A_VISIT.has(kind))) return 'not_night';
+    if (!reading || !kindsGetAVisit(reading.kinds)) return 'not_night';
     const cover = await onCallCoverAt(scope, now);
     if (!cover.length) return 'not_night';
     const chain = cover.slice(0, CHAIN_LENGTH).map((handyman) => handyman.partyId);
@@ -196,7 +216,7 @@ export async function openNightMakeSafe(
     // The visit's own job and its price are made inside a savepoint first: a price that is not
     // within the limit, or a rate not set, leaves nothing behind and the repair is booked as before.
     const undo = new Error('night visit preview');
-    let ready: { visitId: string; visitJobId: string; pricePence: number } | null = null;
+    let ready: { visitId: string; visitJobId: string; pricePence: number; payPence: number } | null = null;
     try {
       await scope.tx.transaction(async (tx) => {
         const trial = { ...scope, tx };
@@ -207,7 +227,12 @@ export async function openNightMakeSafe(
           now,
         );
         if (priced.outcome !== 'previewed') throw undo;
-        ready = { visitId: randomUUID(), visitJobId, pricePence: priced.totalPence! };
+        ready = {
+          visitId: randomUUID(),
+          visitJobId,
+          pricePence: priced.totalPence,
+          payPence: priced.payPence,
+        };
         throw undo;
       });
     } catch (error) {
@@ -228,6 +253,7 @@ export async function openNightMakeSafe(
       chain,
       minutes,
       pricePence: (ready as { pricePence: number }).pricePence,
+      payPence: (ready as { payPence: number }).payPence,
       reportedAt: now,
     });
     await appendEvent(scope, {
@@ -377,6 +403,7 @@ async function notifyOffered(
         kind: 'night_visit',
         subjectId: visit.id,
         answerWithinMinutes: acceptMinutes,
+        round,
       },
       dedupeKey: `handyman.night_visit:${visit.id}:${partyId}:${round}`,
       runAt: now,
@@ -420,6 +447,7 @@ export async function runNightTick(
     .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, input.visitId)))
     .for('update');
   if (!visit || !visit.offerExpiresAt) return 'stale';
+  if (visit.pendingBy && (await holdWhileCharging(scope, visit, now))) return 'stale';
   if (visit.status === 'with_ben' && input.offeredTo === visit.id) {
     if (now < visit.offerExpiresAt) return 'stale';
     await endVisit(scope, visit, now);
@@ -427,7 +455,8 @@ export async function runNightTick(
   }
   if (visit.status !== 'offered' || visit.offeredTo !== input.offeredTo) return 'stale';
   if (now < visit.offerExpiresAt) {
-    const round = Math.floor((now.getTime() - visit.offerExpiresAt.getTime()) / 1000);
+    const offeredAt = visit.offerExpiresAt.getTime() - (await readNightAcceptMinutes(scope)) * 60_000;
+    const round = Math.max(0, Math.floor((now.getTime() - offeredAt) / (REPEAT_MINUTES * 60_000)));
     await notifyOffered(scope, visit, input.offeredTo, await readNightAcceptMinutes(scope), now, round);
     await scheduleTick(scope, visit.id, input.offeredTo, now, visit.offerExpiresAt);
     return 'repeated';
@@ -447,10 +476,66 @@ export async function runNightTick(
 }
 
 /**
+ * A handyman's charge is in flight: nobody else is offered the visit and it does not end under him.
+ * True while it is, and a clock is set to look again; false once his checkout has lapsed unpaid, which
+ * is cancelled and his hold cleared so the chain goes on.
+ */
+async function holdWhileCharging(scope: BusinessScope, visit: NightVisitRow, now: Date): Promise<boolean> {
+  const [open] = await scope.tx
+    .select()
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.jobId, visit.visitJobId),
+        eq(checkouts.status, 'open'),
+      ),
+    );
+  // A charge the provider has been asked for may still settle, so only a checkout never sent lapses.
+  if (open && (open.providerReference || open.expiresAt > now)) {
+    const again = open.providerReference ? minutesLater(now, REPEAT_MINUTES) : open.expiresAt;
+    await enqueueJob(
+      scope,
+      {
+        type: 'night_visit.tick',
+        payload: { visitId: visit.id, offeredTo: visit.offeredTo ?? visit.id },
+        dedupeKey: `night_visit.tick:${visit.id}:charging:${again.toISOString()}`,
+        runAt: again,
+      },
+      now,
+    );
+    return true;
+  }
+  await clearCharge(scope, visit, now);
+  return false;
+}
+
+/** Cancel the visit's open checkout, if any, and clear the handyman's hold on it. */
+async function clearCharge(scope: BusinessScope, visit: NightVisitRow, now: Date): Promise<void> {
+  const open = await scope.tx
+    .select({ id: checkouts.id })
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.jobId, visit.visitJobId),
+        eq(checkouts.status, 'open'),
+      ),
+    );
+  for (const checkout of open) await cancelCheckout(scope, { checkoutId: checkout.id, by: NIGHT }, now);
+  if (visit.pendingBy)
+    await scope.tx
+      .update(nightVisits)
+      .set({ pendingBy: null, pendingArrivalAt: null })
+      .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visit.id)));
+}
+
+/**
  * Nobody took it: the visit job is cancelled, the visit is off and the repair's own booking is asked
  * to run, as it would have without a visit. Nothing was charged.
  */
 async function endVisit(scope: BusinessScope, visit: NightVisitRow, now: Date): Promise<void> {
+  await clearCharge(scope, visit, now);
   await scope.tx
     .update(nightVisits)
     .set({ status: 'off', offeredTo: null, offerExpiresAt: null })
@@ -525,6 +610,7 @@ export class NightVisitRefused extends Error {
       | 'bad_arrival'
       | 'card_declined'
       | 'wrong_state'
+      | 'not_payable'
       | 'photos_needed',
   ) {
     super(`the night visit was not changed: ${refusal}`);
@@ -574,9 +660,25 @@ export async function acceptNightVisit(
       .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, found.id)))
       .for('update');
     if (!visit) throw new NightVisitRefused('not_found');
-    if (visit.handymanPartyId === input.partyId) return { done: true as const };
-    const refusal = await mayAccept(scope, visit, input.partyId, now);
-    if (refusal) throw new NightVisitRefused(refusal);
+    if (visit.handymanPartyId === input.partyId) return { done: true as const, result: 'accepted' as const };
+    const open = await scope.tx
+      .select()
+      .from(checkouts)
+      .where(
+        and(
+          eq(checkouts.businessId, scope.businessId),
+          eq(checkouts.jobId, visit.visitJobId),
+          eq(checkouts.status, 'open'),
+        ),
+      );
+    // His own press that is still being charged: it is taken up again whatever the clock says, since
+    // the window was for pressing, and the charge started inside it.
+    const retry = visit.pendingBy === input.partyId ? open[0] : undefined;
+    if (visit.pendingBy && !retry) throw new NightVisitRefused('taken');
+    if (!retry) {
+      const refusal = await mayAccept(scope, visit, input.partyId, now);
+      if (refusal) throw new NightVisitRefused(refusal);
+    }
     const [visitJob] = await scope.tx
       .select()
       .from(jobs)
@@ -588,22 +690,24 @@ export async function acceptNightVisit(
     });
     if (!held) throw new NightVisitRefused('card_declined');
     const limit = Math.max(held.plan.emergencyLimitPence, held.plan.spendingLimitPence);
-    const open = await scope.tx
-      .select()
-      .from(checkouts)
-      .where(
-        and(
-          eq(checkouts.businessId, scope.businessId),
-          eq(checkouts.jobId, visit.visitJobId),
-          eq(checkouts.status, 'open'),
-        ),
-      );
-    if (open.length || (visit.pendingBy && visit.pendingBy !== input.partyId)) {
-      // Another handyman is being charged for it, or this is a retry of his own press.
-      const [mine] = open;
-      if (!mine || visit.pendingBy !== input.partyId) throw new NightVisitRefused('taken');
-      if (mine.providerReference) return { done: true as const };
-      return { done: false as const, card: held.card, checkout: mine, visit };
+    if (retry) {
+      if (retry.providerReference) return { done: true as const, result: 'waiting' as const };
+      return { done: false as const, card: held.card, checkout: retry, visit };
+    }
+    if (open.length) throw new NightVisitRefused('taken');
+    // A handyman who could not be paid for it is not sent: his tax profile, agreement and HMRC check
+    // are looked at now, before the card is charged, and not when the visit is done.
+    try {
+      await payoutTerms(scope, {
+        contractorPartyId: input.partyId,
+        labourPence: 0,
+        materialsPence: 0,
+        cisInScope: NIGHT_VISIT_WITHIN_CIS,
+        signedOffAt: now,
+      });
+    } catch (error) {
+      if (error instanceof MoneyRuleError) throw new NightVisitRefused('not_payable');
+      throw error;
     }
     const quote = await writeMakeSafeQuote(
       scope,
@@ -666,7 +770,7 @@ export async function acceptNightVisit(
     });
     return { done: false as const, card: held.card, checkout, visit };
   });
-  if (prepared.done) return 'accepted';
+  if (prepared.done) return prepared.result;
   const { checkout, card, visit } = prepared;
   const result = await cards.charge({
     idempotencyKey: `night-visit:${checkout.id}`,
@@ -677,7 +781,7 @@ export async function acceptNightVisit(
     card,
     description: 'Handy Services night make-safe visit',
   });
-  return withBusiness(money.db, money.context, async (scope) => {
+  const settled = await withBusiness(money.db, money.context, async (scope) => {
     if (result.status === 'declined') {
       await cancelCheckout(scope, { checkoutId: checkout.id, by: NIGHT }, now);
       const [row] = await scope.tx
@@ -686,7 +790,8 @@ export async function acceptNightVisit(
         .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visit.id)))
         .for('update');
       await endVisit(scope, row!, now);
-      throw new NightVisitRefused('card_declined');
+      // Returned, not thrown here: a throw would roll back the ending of the visit with it.
+      return 'declined' as const;
     }
     const payment = { provider: money.provider.name, providerReference: result.reference, by: NIGHT };
     await recordPaymentRequested(
@@ -704,6 +809,8 @@ export async function acceptNightVisit(
     await takenAfterPayment(scope, visit.id, now);
     return 'accepted' as const;
   });
+  if (settled === 'declined') throw new NightVisitRefused('card_declined');
+  return settled;
 }
 
 /** Everything that follows the charge settling, whichever way the settlement arrived. */
@@ -713,7 +820,9 @@ async function takenAfterPayment(scope: BusinessScope, visitId: string, now: Dat
     .from(nightVisits)
     .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visitId)))
     .for('update');
+  // An ended visit stays ended: a charge that settles late is the provider's to refund, not a booking.
   if (!visit || visit.handymanPartyId || !visit.pendingBy || !visit.pendingArrivalAt) return;
+  if (visit.status !== 'offered' && visit.status !== 'with_ben') return;
   const partyId = visit.pendingBy;
   const arrivalAt = visit.pendingArrivalAt;
   await transitionJobStage(scope, {
@@ -823,7 +932,8 @@ export async function reachNightVisit(
 /**
  * The handyman has made the home safe: his before and after photos are on the visit's job. The tenant
  * and the landlord are told, and the repair is booked in working hours by its own booking step, on its
- * own price, never on this visit's charge. Marked again, it changes nothing.
+ * own price, never on this visit's charge, unless he filed a video of what is left: Ben prices that from
+ * the video instead. Marked again, it changes nothing.
  */
 export async function makeNightVisitSafe(
   scope: BusinessScope,
@@ -845,6 +955,21 @@ export async function makeNightVisitSafe(
     );
   const kinds = new Set(photos.map((photo) => photo.kind));
   if (!kinds.has('before') || !kinds.has('after')) throw new NightVisitRefused('photos_needed');
+  if (visit.payPence > 0) {
+    const pay = {
+      contractorPartyId: input.partyId,
+      labourPence: visit.payPence,
+      materialsPence: 0,
+      cisInScope: NIGHT_VISIT_WITHIN_CIS,
+      signedOffAt: now,
+    };
+    await writePayout(scope, {
+      jobId: visit.visitJobId,
+      by: NIGHT,
+      ...pay,
+      ...(await payoutTerms(scope, pay)),
+    });
+  }
   await scope.tx
     .update(nightVisits)
     .set({ status: 'safe', safeAt: now })
@@ -876,11 +1001,32 @@ export async function makeNightVisitSafe(
     },
     now,
   );
-  await runRepairBooking(scope, visit.jobId, `night_safe:${visit.id}`, now);
+  // A video of what is left to fix means the repair is priced from it by Ben, not booked at its standing price.
+  const [video] = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, visit.visitJobId),
+        eq(documents.kind, 'extra_work_video'),
+      ),
+    )
+    .limit(1);
+  if (video) await raiseNightVisitMore(scope, { jobId: visit.jobId, visitId: visit.id, by: NIGHT, at: now });
+  else await runRepairBooking(scope, visit.jobId, `night_safe:${visit.id}`, now);
 }
 
-/** The night visits at a home, newest first, with the moments its record keeps. */
-export async function nightVisitsOfHome(scope: BusinessScope, propertyId: string) {
+/**
+ * The night visits at a home, newest first, with the moments its record keeps. `taken` leaves out
+ * a visit nobody accepted, which the landlord was never charged for and has nothing to read about.
+ */
+export async function nightVisitsOfHome(
+  scope: BusinessScope,
+  propertyId: string,
+  sign: PhotoSigner,
+  only?: 'taken',
+) {
   const rows = await scope.tx
     .select({
       id: nightVisits.id,
@@ -899,12 +1045,18 @@ export async function nightVisitsOfHome(scope: BusinessScope, propertyId: string
       parties,
       and(eq(parties.businessId, nightVisits.businessId), eq(parties.id, nightVisits.handymanPartyId)),
     )
-    .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.propertyId, propertyId)))
+    .where(
+      and(
+        eq(nightVisits.businessId, scope.businessId),
+        eq(nightVisits.propertyId, propertyId),
+        ...(only === 'taken' ? [isNotNull(nightVisits.handymanPartyId)] : []),
+      ),
+    )
     .orderBy(desc(nightVisits.reportedAt));
   const withPhotos = [];
   for (const row of rows) {
-    const photos = await scope.tx
-      .select({ id: documents.id, kind: documents.kind })
+    const stored = await scope.tx
+      .select()
       .from(documents)
       .where(
         and(
@@ -914,6 +1066,9 @@ export async function nightVisitsOfHome(scope: BusinessScope, propertyId: string
         ),
       )
       .orderBy(asc(documents.id));
+    const photos = [];
+    for (const photo of stored)
+      photos.push({ id: photo.id, kind: photo.kind, url: photo.erasedAt ? null : await sign(photo) });
     withPhotos.push({ ...row, status: row.status as NightVisitStatus, photos });
   }
   return withPhotos;
@@ -957,7 +1112,7 @@ export async function nightVisitForHandyman(
     status: visit.status as NightVisitStatus,
     area: [town, outward].filter(Boolean).join(' ') || null,
     minutes: visit.minutes,
-    pricePence: visit.pricePence,
+    payPence: visit.payPence,
     answerBy: !mine && visit.offerExpiresAt ? visit.offerExpiresAt.toISOString() : null,
     arrivalAt: mine && visit.arrivalAt ? visit.arrivalAt.toISOString() : null,
     address: mine

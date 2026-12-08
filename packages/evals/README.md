@@ -107,6 +107,9 @@ The fixture `tenant-repair` is a landlord on Handy's record with their home and 
 vetted handyman who fits doors; `apps/worker/src/tenant-repair-journey.test.ts` builds it and plays
 `tenant-repair-landlord-approves` on it. That door plays only the tenant's WhatsApp messages and
 refuses a checkpoint on anything but what the tenant was sent.
+The fixture `night-make-safe` is a plan home and its tenant at an hour outside the working day, two on-call handymen
+and the founder's emergency rate; `apps/worker/src/tenant-repair.test.ts` builds it and plays `night-make-safe` on it
+through the `night_*` beats and the `nightVisit`, `askedNow` and `chargedPence` checkpoints.
 The fixtures `offer-chain`, `offer-sequence`, `draft-quote`, `cold-offer-approved`, `cold-offer-held`,
 `accepted-contact` and `scoped-job` have no journey left and go with the chain's code.
 V1 attachment fixtures resolve from `v1/media/` first, then `journeys/media/`; the signed catalogue

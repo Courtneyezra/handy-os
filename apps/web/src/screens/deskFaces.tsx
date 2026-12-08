@@ -213,6 +213,7 @@ function heldLabel(item: Held): string {
         late_visit: 'Running late',
         late_visit_untold: 'Tenant not told',
         visit_finding_unpriced: 'Repair to price',
+        night_visit_more: 'Repair to price',
         booking_change: 'Booking change',
         no_bookable_dates: 'No day to offer',
         late_start: 'Late start',
@@ -1080,6 +1081,15 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         rename: done('Close, it is sorted'),
       };
     }
+    case 'night_visit_more':
+      return {
+        ...base,
+        decision: 'Price what is left from the handyman’s video',
+        facts: [waiting],
+        panels: job,
+        way: page('Price it', item.job ? `/desk/jobs/${item.job.jobId}/manual-quote` : undefined),
+        rename: done('Close, it is priced'),
+      };
     case 'visit_finding_unpriced':
       return {
         ...base,

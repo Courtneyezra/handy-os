@@ -30,6 +30,7 @@ import {
   entriesUpdated,
   homeFilesOf,
   homeIssuesOf,
+  nightVisitsOfHome,
   papersOfLandlord,
   signDocumentRead,
   type ObjectStore,
@@ -543,6 +544,7 @@ export async function myLandlord(
   const homes: MyHome[] = [];
   const onPlan = new Set(await activePlanHomeIds(scope, landlord.id));
   const facts = await factsOf(scope, [...held.addresses.keys()]);
+  const sign = photoSigner(store, requestUrl);
   for (const [propertyId, address] of held.addresses)
     homes.push({
       propertyId,
@@ -566,6 +568,18 @@ export async function myLandlord(
         .filter((cost) => cost.propertyId === propertyId && cost.paidOn.startsWith(thisYear))
         .reduce((sum, cost) => sum + cost.amountPence, 0),
       file: files.get(propertyId)!,
+      nightVisits: (await nightVisitsOfHome(scope, propertyId, sign, 'taken')).map((visit) => ({
+        visitId: visit.id,
+        state: visit.status,
+        handyman: visit.handymanName,
+        pricePence: visit.pricePence,
+        reportedAt: visit.reportedAt.toISOString(),
+        acceptedAt: visit.acceptedAt?.toISOString() ?? null,
+        arrivalAt: visit.arrivalAt?.toISOString() ?? null,
+        reachedAt: visit.reachedAt?.toISOString() ?? null,
+        safeAt: visit.safeAt?.toISOString() ?? null,
+        photos: visit.photos.map((photo) => ({ photoId: photo.id, kind: photo.kind, url: photo.url })),
+      })),
     });
   const [business] = await scope.tx
     .select({ name: businesses.tradingName })

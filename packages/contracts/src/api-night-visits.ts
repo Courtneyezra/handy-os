@@ -18,6 +18,7 @@ const id = z.uuid();
  *   card_declined the landlord's saved card did not pay, so nobody is sent
  *   wrong_state   the visit is not at that step
  *   photos_needed a before and an after photo are needed to mark it safe
+ *   not_payable   he cannot be paid for it yet: his tax profile, agreement or HMRC check is missing
  */
 export const NIGHT_VISIT_REFUSALS = [
   'not_offered',
@@ -27,14 +28,17 @@ export const NIGHT_VISIT_REFUSALS = [
   'card_declined',
   'wrong_state',
   'photos_needed',
+  'not_payable',
 ] as const;
+export type NightVisitRefusal = (typeof NIGHT_VISIT_REFUSALS)[number];
 
 export const NightVisitView = z.strictObject({
   visitJobId: id,
   status: z.enum(NIGHT_VISIT_STATUSES),
   area: z.string().nullable(),
   minutes: z.number().int().positive(),
-  pricePence: z.number().int().positive(),
+  /** What he is paid for the visit: his pay, never the landlord's price. */
+  payPence: z.number().int().nonnegative(),
   /** While it is still his to accept: the moment his ask runs out. */
   answerBy: z.iso.datetime().nullable(),
   arrivalAt: z.iso.datetime().nullable(),

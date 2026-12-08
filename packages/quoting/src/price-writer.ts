@@ -176,7 +176,7 @@ import {
   type QuoteLineView,
   type QuoteVersionView,
 } from './quotes';
-import { dateRouteChosenOf, ownPriceOf, type DateRouteChosen } from './pay';
+import { dateRouteChosenOf, ownPriceOf, payOf, type DateRouteChosen } from './pay';
 import {
   isServiceOptionLine,
   optionsAddedAfterBooking,
@@ -3400,8 +3400,8 @@ export async function startManualQuote(
 
 /** What a night make-safe visit's price came to, or why none was written. */
 export type MakeSafeQuote =
-  | { outcome: 'written'; versionId: string; totalPence: number }
-  | { outcome: 'previewed'; totalPence: number }
+  | { outcome: 'written'; versionId: string; totalPence: number; payPence: number }
+  | { outcome: 'previewed'; totalPence: number; payPence: number }
   | { outcome: 'no_rate' | 'not_open' | 'over_limit' | 'not_approved'; totalPence?: number };
 
 /** The line a night make-safe visit is priced as: the visit's minutes at the emergency rate. */
@@ -3448,6 +3448,7 @@ export async function writeMakeSafeQuote(
   // The first pass is priced inside a savepoint it undoes, so a price over the limit leaves nothing behind.
   const undo = new PreviewOnly();
   let totalPence = 0;
+  let payPence = 0;
   let goes = false;
   try {
     await scope.tx.transaction(async (tx) => {
@@ -3463,6 +3464,9 @@ export async function writeMakeSafeQuote(
       );
       totalPence = priced.result.totalPence;
       goes = !priced.result.held && priced.result.canSend;
+      // His pay is read off the version as written, at the labour share it was approved with.
+      const trialVersion = goes ? await loadQuoteVersion(trial, priced.versionId) : null;
+      if (trialVersion) payPence = payOf(trialVersion, 0);
       throw undo;
     });
   } catch (error) {
@@ -3470,10 +3474,10 @@ export async function writeMakeSafeQuote(
   }
   if (totalPence > input.limitPence) return { outcome: 'over_limit', totalPence };
   if (!goes) return { outcome: 'not_approved', totalPence };
-  if (input.preview) return { outcome: 'previewed', totalPence };
+  if (input.preview) return { outcome: 'previewed', totalPence, payPence };
   const made = await manualVersion(scope, target, request, manual, marks, null, now);
   if (made.result.held) return { outcome: 'not_approved', totalPence: made.result.totalPence };
-  return { outcome: 'written', versionId: made.versionId, totalPence: made.result.totalPence };
+  return { outcome: 'written', versionId: made.versionId, totalPence: made.result.totalPence, payPence };
 }
 
 /**

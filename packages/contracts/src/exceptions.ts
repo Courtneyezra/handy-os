@@ -672,6 +672,8 @@ export const exceptionKey = {
     `late_visit:${visitId}:${day}:${why}`,
   /** A home visit's finding Handy gave up pricing: one card per finding. */
   findingUnpriced: (checkId: string) => `finding_unpriced:${checkId}`,
+  /** A night make-safe visit whose handyman filed a video of what is left: one card per visit. */
+  nightVisitMore: (visitId: string) => `night_visit_more:${visitId}`,
   /** A sent quote whose handyman's diary has no day to offer: one card per quote version. */
   noBookableDates: (versionId: string) => `no_bookable_dates:${versionId}`,
   /** Gas or other regulated work asked about on a conversation: Ben is told once per conversation. */

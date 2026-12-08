@@ -1296,6 +1296,8 @@ export const nightVisits = pgTable(
     arrivalAt: at('arrival_at'),
     minutes: integer('minutes').notNull(),
     pricePence: integer('price_pence').notNull(),
+    /** What the handyman is paid for the visit, at the labour share the price was approved with. */
+    payPence: integer('pay_pence').notNull().default(0),
     reportedAt: at('reported_at').notNull(),
     acceptedAt: at('accepted_at'),
     reachedAt: at('reached_at'),
