@@ -680,6 +680,13 @@ describe('the rental database pack', () => {
         })
       ).status,
     ).toBe(400);
+    for (const facts of [
+      { bedrooms: -1, dwellingType: null, noGas: false },
+      { bedrooms: 2, dwellingType: 'Castle', noGas: false },
+    ])
+      expect(
+        (await call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), facts)).status,
+      ).toBe(400);
   });
 
   it("makes a PDF of the home's record holding the same answers", async () => {
@@ -719,6 +726,24 @@ describe('the rental database pack', () => {
     const words = pdfWords(Buffer.from(record.pdfBase64, 'base64'));
     expect(words).toContain('LIC/2026/0044');
     expect(words).not.toContain('LIC/2026/0043');
+    const rows = async () =>
+      (
+        (await scoped((scope) =>
+          scope.tx.execute<{ n: number }>(
+            sql`select count(*)::int as n from home_papers where property_id = ${priya.ash} and kind = 'licence'`,
+          ),
+        )) as { rows: Array<{ n: number }> }
+      ).rows[0]!.n;
+    const before = await rows();
+    expect(
+      await fileOwn(
+        priya.ash,
+        { kind: 'licence', dueOn: '2031-05-04', reference: 'LIC/2026/0044' },
+        'priya',
+        'the licence scan',
+      ),
+    ).toBe(200);
+    expect(await rows()).toBe(before);
   });
 
   it("marks a paper's entry updated, once and only on the landlord's own home", async () => {
@@ -732,6 +757,21 @@ describe('the rental database pack', () => {
     await ok(call('priya', 'POST', path('myPaperEntryUpdated', params)));
     await ok(call('priya', 'POST', path('myPaperEntryUpdated', params)));
     expect((await paperOf()).updatePending).toBe(false);
+    const events = async () =>
+      (
+        (await scoped((scope) =>
+          scope.tx.execute<{ n: number }>(
+            sql`select count(*)::int as n from events where type = 'home_paper.entry_updated' and subject_id = ${paper.paperId}`,
+          ),
+        )) as { rows: Array<{ n: number }> }
+      ).rows[0]!.n;
+    expect(await events()).toBe(1);
+    const offPlan = await call(
+      'priya',
+      'POST',
+      path('myPaperEntryUpdated', { propertyId: notOnPlan, paperId: paper.paperId }),
+    );
+    expect([offPlan.status, await offPlan.json()]).toEqual([422, { error: 'not_on_plan' }]);
     expect(
       (await call('priya', 'POST', path('myPaperEntryUpdated', { ...params, propertyId: robin.home })))
         .status,

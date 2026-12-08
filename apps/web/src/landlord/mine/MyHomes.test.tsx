@@ -320,6 +320,54 @@ describe('a signed-in landlord’s homes', () => {
     ).toHaveTextContent('Copied');
   });
 
+  it("saves the landlord's bedrooms, dwelling type and no gas from the panel's facts form", async () => {
+    const answers = { ...base, ...answer('myHomeSetFacts', { ok: true }) };
+    const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
+    const form = await screen.findByRole('form', { name: 'Bedrooms, dwelling type and gas' });
+    await userEvent.clear(within(form).getByLabelText('Bedrooms'));
+    await userEvent.type(within(form).getByLabelText('Bedrooms'), '4');
+    await userEvent.selectOptions(within(form).getByLabelText('Dwelling type'), 'Terraced house');
+    await userEvent.click(within(form).getByLabelText('This home has no gas supply'));
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === 'POST')).toEqual([
+        expect.objectContaining({
+          path: `/v1/landlord/homes/${HOME}/facts`,
+          body: { bedrooms: 4, dwellingType: 'Terraced house', noGas: true },
+        }),
+      ]),
+    );
+  });
+
+  it('offers to mark an entry updated for a paper filed in the last 28 days, and sends it', async () => {
+    const pending = {
+      ...view,
+      homes: [
+        {
+          ...view.homes[0]!,
+          papers: view.homes[0]!.papers.map((paper) => ({ ...paper, updatePending: true })),
+        },
+        ...view.homes.slice(1),
+      ],
+    };
+    const answers = {
+      ...base,
+      ...answer('myLandlord', pending),
+      ...answer('myPaperEntryUpdated', { ok: true }),
+    };
+    const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
+    const panel = await screen.findByRole('region', { name: 'Rental database' });
+    expect(panel).toHaveTextContent('Update your entry for the');
+    await userEvent.click(within(panel).getByRole('button', { name: 'I have updated it' }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === 'POST')).toEqual([
+        expect.objectContaining({
+          path: `/v1/landlord/homes/${HOME}/papers/${id(966)}/entry-updated`,
+        }),
+      ]),
+    );
+  });
+
   it('offers the rental database pack, with no answers, to a home that is not on the plan', async () => {
     renderApp({ answers: base, at: `/my-homes/homes/${EMPTY_HOME}` });
     const panel = await screen.findByRole('region', { name: 'Rental database' });
