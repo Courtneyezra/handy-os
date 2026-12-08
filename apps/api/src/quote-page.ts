@@ -234,6 +234,7 @@ import {
   findQuoteLinkForJob,
   loadPriceLock,
   loadQuoteForJob,
+  readQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,
   priorityPlaces,
@@ -446,8 +447,16 @@ interface Standing {
   version: QuoteVersionView | null;
 }
 
-/** Everything a quote link stands for, or null for a token this business never issued. */
-async function standingOf(scope: BusinessScope, token: string): Promise<Standing | null> {
+/**
+ * Everything a quote link stands for, or null for a token this business never issued. By default it
+ * reads the quote under the job and customer locks (`loadQuoteForJob`), as a request that writes on
+ * it needs; a request that only shows it passes `readQuoteForJob`, which locks nothing.
+ */
+async function standingOf(
+  scope: BusinessScope,
+  token: string,
+  quoteOf: typeof loadQuoteForJob = loadQuoteForJob,
+): Promise<Standing | null> {
   const link = await findQuoteLink(scope, token);
   if (!link) return null;
   const { tx, businessId } = scope;
@@ -549,7 +558,7 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
             ),
           )
       : [];
-  const current = (await loadQuoteForJob(scope, link.jobId))?.current ?? null;
+  const current = (await quoteOf(scope, link.jobId))?.current ?? null;
   return {
     token,
     jobId: link.jobId,
@@ -3722,10 +3731,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return view(token, false);
   }
 
-  /** What the link's preview says, or null for a link with no approved quote behind it. */
+  /**
+   * What the link's preview says, or null for a link with no approved quote behind it. A messaging
+   * app fetches the link and its picture as soon as a message carrying it is sent, often while other
+   * steps are still working on the same job and customer, so it reads without taking their locks.
+   */
   const previewOf = (token: string): Promise<{ preview: QuotePreview; versionNo: number } | null> =>
     inBusinessOf(token, async (scope) => {
-      const standing = await standingOf(scope, token);
+      const standing = await standingOf(scope, token, readQuoteForJob);
       const paid = standing ? await loadPaidCheckout(scope, standing.jobId) : null;
       const version = paid ? await loadQuoteVersion(scope, paid.quoteVersionId) : standing?.version;
       if (!standing || !version) return null;
@@ -3745,7 +3758,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const pageUrl = `${webBase}${quotePagePath(token)}`;
     // A link with nothing to preview still leads to the page, which says what there is to say.
     if (!found) {
-      const known = await inBusinessOf(token, (scope) => standingOf(scope, token));
+      const known = await inBusinessOf(token, (scope) => standingOf(scope, token, readQuoteForJob));
       return known
         ? new Response(null, { status: 302, headers: { location: pageUrl, 'cache-control': 'no-store' } })
         : new Response('Not found', {
