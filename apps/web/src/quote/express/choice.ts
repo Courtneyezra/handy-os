@@ -364,7 +364,7 @@ export interface PriceParts {
 }
 
 /**
- * The £50 step where the API did not say it (a payment in progress, a paid job): the rows add up to
+ * The £50 step where the API did not say it (a paid job, or a payment in progress whose price could not be read back): the rows add up to
  * a total exactly the step's drop below them. Any other gap is not the step, so it is none.
  */
 export function impliedStepPence(rowsPence: number, totalPence: number): number {

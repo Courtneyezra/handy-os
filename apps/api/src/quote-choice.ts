@@ -626,16 +626,18 @@ export async function checkoutPriceOf(
       if (error instanceof ChoiceRefused) continue;
       throw error;
     }
-    // The checkout charges the lines with the £50 step taken, so they are read back the same way.
+    // The checkout charged the lines with the £50 step taken, or exact where the step was refused for
+    // its gift or open payment, which this read does not have: either way it is that tier.
     const stepped = await stepWhole(scope, version, accepted, charged, { priced: [], lines: [] });
-    if (!sameCharge(stepped.lines, checkout.lines)) continue;
+    const exact = sameCharge(charged.lines, checkout.lines);
+    if (!exact && !sameCharge(stepped.lines, checkout.lines)) continue;
     return {
       tier,
       label: rule?.label ?? null,
       discountPence: charged.discountPence,
       ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
       ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
-      ...(stepped.stepPence ? { stepPence: stepped.stepPence } : {}),
+      ...(!exact && stepped.stepPence ? { stepPence: stepped.stepPence } : {}),
     };
   }
   return null;

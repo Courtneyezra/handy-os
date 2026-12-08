@@ -389,7 +389,7 @@ export function useExpressChoice({
     giftLabel: activeGift && giftOption ? giftOption.label : null,
   };
   const shownChoice = paying && view.checkout ? payingChoice(paying.tier, view.checkout) : choice;
-  // A payment in progress and a paid job carry no priced step: it is the gap the rows leave to the total.
+  // A paid job, or a payment in progress whose price could not be read back, carries no priced step: it is the gap the rows leave to the total.
   const stepPence =
     pricedStepPence ||
     (due

@@ -59,7 +59,7 @@ import {
 import { loadJobBooking } from '@handy-os/scheduling';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { jobPay } from './job-money';
-import { tiersOnPage } from './quote-choice';
+import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage } from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
 import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -1024,6 +1024,28 @@ describe('Priority', () => {
 // HAO-643: while a payment is in progress the page offers no tiers, so it lists the rows of the
 // choice being paid for, which must add up to the total charged.
 describe('a payment in progress', () => {
+  it('reads a checkout back at its stepped lines, or at the exact ones where the step was refused', async () => {
+    const fixture = await quoted();
+    await withBusiness(t.db, business, async (scope) => {
+      const version = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+      const accepted = version.lines.map((line) => line.lineKey);
+      const day = '2026-10-07';
+      const exact = await chargeFor(scope, recordedQuoteChoices, version, accepted, 'pick_a_day', day);
+      const stepped = await stepWhole(scope, version, accepted, exact, { priced: [], lines: [] });
+      expect(stepped.stepPence).toBe(400);
+
+      expect(
+        await checkoutPriceOf(scope, recordedQuoteChoices, version, { lines: stepped.lines, day }),
+      ).toMatchObject({ tier: 'pick_a_day', stepPence: 400 });
+      const unstepped = await checkoutPriceOf(scope, recordedQuoteChoices, version, {
+        lines: exact.lines,
+        day,
+      });
+      expect(unstepped).toMatchObject({ tier: 'pick_a_day' });
+      expect(unstepped!.stepPence).toBeUndefined();
+    });
+  });
+
   /** The page's rows while she pays: the lines kept, then the rows of the choice paid for. */
   const rowsOf = (view: QuotePageView) => {
     const quote = view.quote!;
