@@ -861,8 +861,8 @@ sent keeps its price (`picks.test.ts`). The economics check on the total runs as
 draft that fails it is held for Ben.
 
 The weekly measuring job also calls `runCustomerPrice`, as `agent:customer_price`. It reads the
-quotes first opened in the four weeks before the last three days, values each price offered at what
-its booking rate times its price (an arm's own average paid amount is left out: one job's size is
+quotes first opened in the four weeks before the last three days, values each price offered
+at its booking rate times its price (an arm's own average paid amount is left out: one job's size is
 noise next to a 1% step), and moves a cell's centre one step only where Thompson sampling puts
 that price ahead in 90% of draws, with at least 100 links opened and 30 at each price compared. The
 reach starts at 2% and grows by one step, at most once a run, only when a proven move arrives at its
