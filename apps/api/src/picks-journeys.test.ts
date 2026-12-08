@@ -108,6 +108,7 @@ import {
   overrideInstantPrice,
   retryApprovedQuoteLink,
   setQuotingSetting,
+  QUOTE_LINK_RETRY_DELAY_MS,
 } from '@handy-os/quoting';
 import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
 import {
@@ -297,8 +298,10 @@ function picksDoor(
   async function runQueue(): Promise<void> {
     for (let round = 0; round < 5; round += 1) {
       const due = await t.admin<{ id: string; type: string; payload: Record<string, string> }>(
-        `select id, type, payload from queue.jobs where business_id = $1 and run_at <= $2 order by run_at, created_at`,
-        [business.businessId, new Date()],
+        `select id, type, payload from queue.jobs where business_id = $1
+           and (run_at <= $2 or (type = 'quote.send_link' and run_at <= $3)) order by run_at, created_at`,
+        // A quote link waits behind the desk's own reply (HAO-746); these journeys have no desk reply to wait for.
+        [business.businessId, new Date(), new Date(Date.now() + QUOTE_LINK_RETRY_DELAY_MS)],
       );
       const fresh = due.filter((work) => !ran.has(work.id));
       if (!fresh.length) return;
