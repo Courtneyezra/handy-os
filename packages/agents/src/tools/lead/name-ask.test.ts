@@ -33,7 +33,7 @@ const scopedBare = (over: Partial<LeadCase> = {}): LeadCase =>
       },
       questions: [],
     },
-    whosePlaceSaid: 'own',
+    whosePlaceSaid: true,
     settledQuestions: ['q2.1'],
     ...over,
   });
@@ -327,10 +327,10 @@ describe('a chat that began with a call', () => {
 
   it('tells the lead the chat began with a call and was already greeted', async () => {
     const { renderCase } = await import('../../turn/prompt');
-    const text = renderCase(afterCall({ callBegan: true, followedUp: true }), config, 'inbound');
+    const text = renderCase(afterCall({ callBegan: true, followedUp: true }), 'inbound', config);
     expect(text).toMatch(/began with a call/);
     expect(text).toMatch(/no greeting again/);
-    expect(renderCase(afterCall({}), config, 'inbound')).not.toMatch(/began with a call/);
+    expect(renderCase(afterCall({}), 'inbound', config)).not.toMatch(/began with a call/);
   });
 });
 

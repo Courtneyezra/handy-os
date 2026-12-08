@@ -571,6 +571,8 @@ it('names the call before a follow-up without saying the chat began with it', ()
       kind: 'call_transcript',
       body: 'Caller says it catches at the bottom',
       at: at(1),
+      runId: null,
+      approver: null,
     },
     {
       direction: 'outbound',
