@@ -1,6 +1,8 @@
 /**
- * A system-placed Ben call is the desk's work: customer input or a takeover that lands while Ben's
- * leg rings, or before his retry or callback, stops the customer dial. Fake voice only.
+ * A system-placed Ben call is the desk's work. A takeover that lands while Ben's leg rings, or before
+ * his retry or callback, stops the customer dial, and so does customer input on a callback. On the
+ * desk's call-now a message stops the dial only once the desk reads it and withdraws the call
+ * (withdrawCallNow). Fake voice only.
  */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
