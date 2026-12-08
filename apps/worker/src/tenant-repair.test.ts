@@ -2105,7 +2105,7 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       { jobId: repair.jobId, holdForAnswers: true },
       { client: new FakeModelClient({ specialist: () => DESK_ANSWER }), vroom: null, now },
     );
-    // Held for the customer's answers, so it stores nothing Handy could take for the price of what is left.
+    // Held for the customer's answers, so no price on the repair is approved; it still sits under the default attempt key.
     expect(deskRedraft.awaitingAnswers).toBe(true);
     const standing = await versionsOf(repair.jobId);
     const client = new FakeModelClient({ specialist: () => REST_ANSWER });
