@@ -304,6 +304,8 @@ export const QuoteBookInstantRequest = z
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The extras she added: charged as lines of the booking, none until she asks. */
     options: ServiceOptionSet.optional(),
+    /** The gift the customer picked: one of the page's `welcomeGift.options`, by id. */
+    gift: z.uuid().optional(),
     wallet: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {

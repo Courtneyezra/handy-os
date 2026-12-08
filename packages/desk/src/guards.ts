@@ -335,7 +335,7 @@ function lessLines(reply: string, lines: readonly FixedLine[]): string {
  * the business's own number are the safety line's and the business's.
  */
 function lessFixedLines(input: GuardInput): string {
-  return lessLines(
+  const less = lessLines(
     input.reply,
     input.fixedLines.filter(
       (f) =>
@@ -345,6 +345,16 @@ function lessFixedLines(input: GuardInput): string {
         f.kind === 'emergency' ||
         (f.kind !== 'same_address' && f.kind !== 'details_answer' && KB_BACKED.has(f.kind)),
     ),
+  );
+  // A reviewed knowledge-base row the reply cites is Ben's signed words, as in `ownWords`: the offer's
+  // entry names a minimum, a size and a closing day, which the record behind it holds.
+  return citedRows(input).reduce(
+    (text, row) =>
+      [row.approvedWords, plainText(row.approvedWords)].reduce(
+        (t, words) => (words.trim() ? t.split(words.trim()).join('\n') : t),
+        text,
+      ),
+    less,
   );
 }
 

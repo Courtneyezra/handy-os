@@ -46,6 +46,7 @@ import {
   SlotUnavailableError,
   transferBooking,
   ukDay,
+  type ExtraTask,
 } from '@handy-os/scheduling';
 import { and, eq, isNull, inArray } from 'drizzle-orm';
 import { pickableDays } from './flexible';
@@ -337,18 +338,38 @@ export async function bookPaidDay(
   );
   const confirmed = await confirmBooking(
     scope,
-    { bookingId: held.bookingId, by, declinedLineKeys: await declinedLinesOf(scope, claim.checkoutId) },
+    { bookingId: held.bookingId, by, ...(await boughtWith(scope, claim.checkoutId)) },
     now,
   );
   if (!confirmed.booked) throw new SlotUnavailableError(day, slot);
   return held.bookingId;
 }
 
-/** The lines of the quote a checkout paid for that she declined. None for a claim no checkout paid. */
-async function declinedLinesOf(scope: BusinessScope, checkoutId: string | null): Promise<string[]> {
+/**
+ * What a checkout paid for besides the days: the lines of the quote she declined, which get no task, and
+ * the welcome gift or the offer's gift she took, which is work for the handyman too. Nothing for a claim
+ * no checkout paid.
+ */
+async function boughtWith(
+  scope: BusinessScope,
+  checkoutId: string | null,
+): Promise<{ declinedLineKeys: string[]; extraTasks: ExtraTask[] }> {
   const paid = checkoutId ? await loadCheckout(scope, checkoutId) : null;
   const version = paid ? await loadQuoteVersion(scope, paid.quoteVersionId) : null;
-  return (version?.lines ?? []).filter((line) => line.status === 'declined').map((line) => line.lineKey);
+  return {
+    declinedLineKeys: (version?.lines ?? [])
+      .filter((line) => line.status === 'declined')
+      .map((line) => line.lineKey),
+    extraTasks: paid?.welcomeGift
+      ? [
+          {
+            key: 'welcome_gift',
+            title: `Welcome gift: ${paid.welcomeGift.label}`,
+            minutes: paid.welcomeGift.minutes,
+          },
+        ]
+      : [],
+  };
 }
 
 /**

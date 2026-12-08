@@ -91,6 +91,7 @@ import {
   raiseIfNothingToBook,
   sendGapAsk,
   sendAvailabilityNotice,
+  setContractorProfile,
   setHandBackMinutes,
   vetHandyman,
   watchUnsentQuotes,
@@ -107,8 +108,10 @@ import {
   loadQuoteVersion,
   overrideInstantPrice,
   retryApprovedQuoteLink,
+  setOffers,
   setQuotingSetting,
   QUOTE_LINK_RETRY_DELAY_MS,
+  tagJobWithOffer,
 } from '@handy-os/quoting';
 import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
 import {
@@ -1025,6 +1028,120 @@ describe('a payment that books her day', () => {
     expect(toHer().slice(before)).toEqual([
       "Hi Hannah, you're booked with Joel on Wednesday 25 November 2026, arriving between 9am and 1pm. We'll message you when he sets off.",
     ]);
+  }, 300_000);
+});
+
+/**
+ * The Christmas offer's gift under customer picks (HAO-723, the captain's choice to show it on every
+ * quote): nobody holds the job when she pays, so the gift is chosen from the trades any cleared handyman
+ * does and goes with the booking to the handyman whose diary holds her day.
+ */
+describe('the offer’s gift under customer picks', () => {
+  it('is taken at Handy’s price, booked with her day to the handyman who holds it, and paid for by the business', async () => {
+    const { journeys } = loadJourneys();
+    const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
+    const door = picksDoor();
+    await door.prepare(journey);
+    const { app, jobId, quotePath, publicPost, pay, runQueue } = door.probe();
+    await runQueue();
+    await publicPost(quotePath('open'));
+    const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+    // The seeded handymen do plumbing and shelving; the business's small jobs are named by their own trades.
+    const profiles = await t.admin<{
+      party_id: string;
+      skills: string[];
+      accreditations: string[];
+      radius_miles: number;
+      base_latitude: number | null;
+      base_longitude: number | null;
+    }>(
+      `select party_id, skills, accreditations, radius_miles, base_latitude, base_longitude from contractor_profiles where business_id = $1`,
+      [business.businessId],
+    );
+    await scoped(async (scope) => {
+      for (const profile of profiles)
+        await setContractorProfile(
+          scope,
+          {
+            partyId: profile.party_id,
+            skills: [...profile.skills, 'silicone_sealant'],
+            accreditations: profile.accreditations,
+            radiusMiles: profile.radius_miles,
+            base:
+              profile.base_latitude === null || profile.base_longitude === null
+                ? null
+                : { latitude: profile.base_latitude, longitude: profile.base_longitude },
+            by: BY,
+          },
+          new Date(Date.now() + 60_000),
+        );
+      await setOffers(
+        scope,
+        {
+          offers: [
+            {
+              key: 'christmas-2026',
+              name: 'Christmas offer',
+              pageWords: 'Book a job over £100 and get one small job on us.',
+              whatsappWords: 'Hi Handy, I’d like the Christmas offer',
+              start: new Date(Date.now() - DAY).toISOString(),
+              end: new Date(Date.now() + 30 * DAY).toISOString(),
+              snow: true,
+              gift: {
+                minQuotePence: 10_000,
+                firstTimeOnly: false,
+                excludeQuotedCategories: false,
+                maxMinutes: 45,
+                handymanPayBps: 10_000,
+              },
+            },
+          ],
+        },
+        BY,
+      );
+      await tagJobWithOffer(scope, {
+        jobId,
+        offerKey: 'christmas-2026',
+        source: 'form',
+        by: BY,
+        at: new Date(),
+        whileLive: false,
+      });
+    });
+
+    const view = QuotePageView.parse(await (await app.request(`${API}${quotePath('view')}`)).json());
+    expect(view.welcomeGift?.offerName).toBe('Christmas offer');
+    const gift = view.welcomeGift!.options[0]!.id;
+
+    const started = await publicPost(quotePath('bookInstant'), {
+      day: '2026-11-25',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+      gift,
+    });
+    expect(started.status).toBe(200);
+    expect(
+      await t.admin(`select welcome_gift->>'skuId' as sku from checkouts where job_id = $1`, [jobId]),
+    ).toEqual([{ sku: gift }]);
+    await pay(started);
+    await runQueue();
+
+    const [booking] = await t.admin<{ handyman: string }>(
+      `select contractor_party_id as handyman from bookings where job_id = $1 and status = 'confirmed' and not offer_hold`,
+      [jobId],
+    );
+    expect(booking?.handyman).toBeTruthy();
+    expect(
+      await t.admin<{ assignee: string | null }>(
+        `select assignee_party_id as assignee from tasks where job_id = $1 and title like 'Welcome gift:%'`,
+        [jobId],
+      ),
+    ).toEqual([{ assignee: booking!.handyman }]);
+    const [gifts] = await t.admin<{ pence: string }>(
+      `select coalesce(sum(case when direction = 'debit' then amount_pence else -amount_pence end), 0) as pence from ledger_postings where job_id = $1 and account = 'welcome_gifts'`,
+      [jobId],
+    );
+    expect(Math.abs(Number(gifts!.pence))).toBeGreaterThan(0);
   }, 300_000);
 });
 

@@ -26,4 +26,23 @@ describe('booking Handy’s price', () => {
     await paying.checkout!(request);
     expect(booked).toEqual([{ ...request, options: ['photo_report', 'key_collection'] }, request]);
   });
+  it('sends the gift she picked, and none when she picked none (HAO-723)', async () => {
+    const booked: Omit<QuoteBookInstantRequest, 'wallet'>[] = [];
+    const client = {
+      bookInstant: async (request: Omit<QuoteBookInstantRequest, 'wallet'>) => {
+        booked.push(request);
+        return { payUrl: 'https://pay.example.invalid/instant', amountPence: 6_000, holdExpiresAt: '' };
+      },
+    } as unknown as QuoteClient;
+    const paying = payingThrough(client, true);
+    const request = {
+      paymentOption: 'deposit_then_balance' as const,
+      tier: 'flex' as const,
+      days: ['2026-10-14'],
+    };
+    const gift = '6f1f2a0c-6a53-4a6e-9a3c-3f2d8d5f7a10';
+    await paying.checkout!({ ...request, gift });
+    await paying.checkout!(request);
+    expect(booked).toEqual([{ ...request, gift }, request]);
+  });
 });
