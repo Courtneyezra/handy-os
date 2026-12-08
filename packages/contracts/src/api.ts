@@ -4324,7 +4324,7 @@ export const API_ROUTES = {
     anyOf: ['business.manage'],
     response: CustomerPriceView,
   },
-  /** Turn it on (only with the privacy notice line live) or off, lock or unlock the agent, or undo its newest change. */
+  /** Turn it on (only with the founder's word that the price paragraph's wording is signed off) or off, lock or unlock the agent, or undo its newest change. */
   customerPriceEdit: {
     path: '/v1/founder/customer-price',
     method: 'POST',

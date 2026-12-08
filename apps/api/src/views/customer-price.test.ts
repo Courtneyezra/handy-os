@@ -9,7 +9,7 @@
  *   - the weekly run reads 120 opened links priced at three factors: it moves the centre one step toward
  *     the price that earns more per opened link, does it as the agent with the counts it read, and
  *     widens the reach only when that move arrives at the edge;
- *   - the founder cannot switch it on without saying the privacy notice line is live.
+ *   - the founder cannot switch it on without saying the price paragraph's wording is signed off.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agentActor, partyActor } from '@handy-os/contracts';
