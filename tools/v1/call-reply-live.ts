@@ -1,21 +1,22 @@
 /**
  * Live check of the desk's reading of a message sent while a call-now waits or rings: does the real
  * router model keep the call for a thanks or job detail, and read a deferral or a no as a take-back?
- * `pnpm evals:call-reply -- --live` makes about a dozen router-model calls under the spend guard.
+ * `pnpm evals:call-reply --live` makes about a dozen router-model calls under the spend guard.
  */
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { enableSpendMeter, modelLayer, readCallReply } from '@handy-os/agents';
 import { beginGuard, noSpendFlags, releaseOnSignal } from '@handy-os/evals';
+import { guardedClient, type CallRecord } from '../conversations/spend';
 
 /** The thread the desk builds during the wait: the offer, the customer's yes, the couple-of-minutes line. */
 const thread = (said: string) =>
   [
     'customer: Hi, my kitchen tap is leaking badly',
-    'you: Sorry to hear that. Would you like a call now to sort it out?',
+    'desk: Sorry to hear that. Would you like a call now to sort it out?',
     'customer: Yes please ring me',
-    'you: Lovely, just grabbing someone for you, give us a couple of minutes.',
+    'desk: Lovely, just grabbing someone for you, give us a couple of minutes.',
     `>> customer: ${said}`,
   ].join('\n');
 
@@ -54,7 +55,8 @@ async function main() {
   if (!guard) throw new Error('Spend guard refused; no model calls made');
   const release = releaseOnSignal(guard);
   enableSpendMeter();
-  const client = modelLayer();
+  const calls: CallRecord[] = [];
+  const client = guardedClient(modelLayer(), guard, (record) => calls.push(record));
   const rows: unknown[] = [];
   let failed = 0;
   try {
@@ -66,7 +68,7 @@ async function main() {
       rows.push({ said: c.said, want: c.want, kind, by: read.by, ok });
       console.log(`${ok ? 'ok  ' : 'FAIL'} ${read.by} ${kind} <- ${c.said}`);
     }
-    writeFileSync(join(out, 'report.json'), JSON.stringify({ runId, failed, rows }, null, 2));
+    writeFileSync(join(out, 'report.json'), JSON.stringify({ runId, failed, calls, rows }, null, 2));
     guard.finish(failed ? 'quality-failed' : 'passed');
   } finally {
     release();
