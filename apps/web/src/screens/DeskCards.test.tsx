@@ -631,6 +631,32 @@ describe('the cards that need Ben, one layout each', () => {
     expect(card.textContent).toContain('Us: Could you send a photo of the hinge?');
   });
 
+  it('a call-thread card for a call waiting on Ready offers Ring me now, and a ringing call does not', async () => {
+    // Intent: the captain's Ring me now button on the call_thread card (HAO-711).
+    const { calls } = open(
+      [
+        held('call_thread', {
+          conversationId: uuid(61),
+          callThread: [{ from: 'customer', at: minutesAgo(5), text: 'Can you ring me about the gate?' }],
+          callWaiting: { bridgeId: uuid(77) },
+        }),
+      ],
+      answer('deskReadyCall', { outcome: 'rang' }, { bridgeId: uuid(77) }),
+    );
+    const card = await settled(['Call: 1h ago']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Ring me now' }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({ path: API_ROUTES.deskReadyCall.path.replace(':bridgeId', uuid(77)) }),
+    );
+    expect(await within(card).findByText('Ringing you now.')).toBeInTheDocument();
+  });
+
+  it('a call-thread card with no waiting call has no Ring me now button', async () => {
+    open([held('call_thread', { conversationId: uuid(61), callThread: [] })]);
+    const card = await settled(['Call: 1h ago']);
+    expect(within(card).queryByRole('button', { name: 'Ring me now' })).toBeNull();
+  });
+
   // A call's turn carries its whole transcript; the card keeps the short box the chat shows.
   it('a card whose customer last rang shows the call in short, not its transcript', async () => {
     const thread = {

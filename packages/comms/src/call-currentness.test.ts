@@ -83,7 +83,7 @@ it.each(['assigned', 'ben'] as const)(
         ? await placeBenCall(
             t.db,
             business,
-            { conversationId: business.conversationId, runId: randomUUID() },
+            { conversationId: business.conversationId, runId: randomUUID(), immediate: true },
             deps,
           )
         : await placeAssignedCall(
@@ -119,7 +119,7 @@ it.each(['assigned', 'ben'] as const)(
         ? placeBenCall(
             t.db,
             business,
-            { conversationId: business.conversationId, runId: key },
+            { conversationId: business.conversationId, runId: key, immediate: true },
             guarded ? deps : base,
           )
         : placeAssignedCall(
@@ -170,7 +170,7 @@ it('preserves an attempted call outcome when the provider returns an obsolete-wo
     publicBaseUrl: 'https://api.example.invalid',
   };
   await expect(
-    placeBenCall(t.db, business, { conversationId: business.conversationId, runId }, deps),
+    placeBenCall(t.db, business, { conversationId: business.conversationId, runId, immediate: true }, deps),
   ).rejects.toBe(obsolete);
   expect(voice.placed).toHaveLength(1);
   const rows = await t.admin(
@@ -179,7 +179,12 @@ it('preserves an attempted call outcome when the provider returns an obsolete-wo
   );
   expect(rows).toEqual([{ status: 'ringing_assignee', parent_call_sid: null }]);
   expect(
-    await placeBenCall(t.db, business, { conversationId: business.conversationId, runId }, deps),
+    await placeBenCall(
+      t.db,
+      business,
+      { conversationId: business.conversationId, runId, immediate: true },
+      deps,
+    ),
   ).toMatchObject({ ok: true, duplicate: true, status: 'ringing_assignee' });
   expect(voice.placed).toHaveLength(1);
 });
@@ -264,7 +269,7 @@ it.each(['assigned', 'ben'] as const)(
         ? await placeBenCall(
             t.db,
             business,
-            { conversationId: business.conversationId, runId: randomUUID() },
+            { conversationId: business.conversationId, runId: randomUUID(), immediate: true },
             deps,
           )
         : await placeAssignedCall(

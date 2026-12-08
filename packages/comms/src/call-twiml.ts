@@ -4,7 +4,7 @@
  * is only ever a recording notice the business has chosen to set. The one screen left is a handyman's
  * on an inbound call, which keeps his voicemail from taking the caller.
  */
-/** How long the assignee's or the office's phone rings before that leg is a miss. */
+/** How long the assignee's phone rings before that leg is a miss. The office rings `call.office_ring_seconds`. */
 export const ASSIGNEE_RING_SECONDS = 25;
 /** How long the customer's phone rings once the assignee is on the line. */
 export const CUSTOMER_RING_SECONDS = 30;

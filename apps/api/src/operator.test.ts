@@ -289,6 +289,9 @@ describe('setting-set', () => {
       'call.inbound_hours': ['always', 'always'],
       'call.ringback_minutes': ['15', 15],
       'call.min_talk_seconds': ['30', 30],
+      'call.office_ring_seconds': ['45', 45],
+      'call.heads_up_seconds': ['90', 90],
+      'call.line_wait_minutes': ['12', 12],
       'call.alert_pushover_keys': [
         JSON.stringify(['b'.repeat(30), 'f'.repeat(30)]),
         ['b'.repeat(30), 'f'.repeat(30)],
@@ -391,6 +394,8 @@ describe('setting-set', () => {
       ['call.inbound_hours', 'weekends', /office, always/],
       ['call.ringback_minutes', '121', /0 to 120/],
       ['call.min_talk_seconds', '601', /0 to 600/],
+      ['call.office_ring_seconds', '61', /15 to 60/],
+      ['call.heads_up_seconds', '151', /30 to 150/],
       ['call.alert_pushover_keys', '["not-a-key"]', /Pushover user keys/],
       ['call.office_sip', 'sip:office@handy-test.sip.twilio.com;transport=tls', /Twilio SIP domain/],
       ['call.pool_numbers', '["+441632960201"]', /UK mobile/],

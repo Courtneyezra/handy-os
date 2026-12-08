@@ -2,8 +2,10 @@ import { customerInputSequence } from '@handy-os/comms';
 /** Production call-first dependencies: whether a call can ring, and the recorded bridge that rings. */
 import type { DeskDeps } from '@handy-os/agents';
 import {
-  benBusy,
   benMissedMessage,
+  callNowLive,
+  withdrawCallNow,
+  customerWhatsappWindowOpen,
   benCallSuperseded,
   benRetryRun,
   conversationControl,
@@ -12,13 +14,16 @@ import {
   placeBenCall,
   sendMessage,
   storedCallFile,
+  waitingForReady,
   type BridgeDeps,
+  WITHDRAWN,
 } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   callNowFailureWords,
   emergencySafetyAdvice,
+  CALL_LINE_WAIT_LINE,
   CALL_UNCONNECTED_LINE,
   CaseFileConflictError,
   landPersonMessage,
@@ -68,7 +73,8 @@ export function callFirst(
         try {
           return await read(async (scope) => {
             const settings = await loadCallSettings(scope);
-            return settings.enabled && !!settings.officeLeg && !(await benBusy(scope, at));
+            // A busy office is no reason to refuse: a call we place waits its turn in line.
+            return settings.enabled && !!settings.officeLeg;
           });
         } catch {
           return false;
@@ -76,18 +82,26 @@ export function callFirst(
       },
     },
     acts: {
-      ringNow: async (file, key) => {
+      ringNow: async (file, key, options) => {
         if (!bridge?.voice) return { ok: false, detail: 'No voice provider' };
         const stored = await read((scope) => loadCaseFile(scope, file.id));
         if (!stored) return { ok: false, detail: 'Conversation not found' };
         const result = await placeBenCall(
           db,
           context,
-          { conversationId: stored.conversationId, runId: key, jobId: stored.jobId },
+          {
+            conversationId: stored.conversationId,
+            runId: key,
+            jobId: stored.jobId,
+            // An emergency rings at once: the office is not asked for Ready first.
+            immediate: !!options?.emergency || !!file.callOffer?.emergency,
+          },
           { ...bridge, now, assertCurrent },
         );
         return result.ok ? { ok: true, bridgeId: result.bridgeId } : { ok: false, detail: result.reason };
       },
+      callLive: (bridgeId) => callNowLive(db, context, bridgeId),
+      withdraw: (bridgeId) => withdrawCallNow(db, context, bridgeId, now(), bridge?.voice),
     },
   };
 }
@@ -119,6 +133,7 @@ export async function benMissed(
   if (!row?.runId?.startsWith('ben:') || !row.conversationId || !row.customerPartyId) return;
   if (isCallNowRun(row.runId)) {
     if (row.status !== 'assignee_missed' && row.status !== 'failed' && row.status !== 'refused') return;
+    if (row.status === 'refused' && row.error === WITHDRAWN) return;
     return callNowFailed(
       db,
       context,
@@ -396,6 +411,88 @@ async function callNowFailed(
         at,
       }),
     );
+}
+
+/**
+ * A call we placed has waited two minutes in the office's line (the plan for HAO-711): the customer,
+ * who was told to expect a call, gets one line saying the office is finishing another. Once, and only
+ * while the call still waits; a conversation Ben has taken over, or a customer we may not contact, gets nothing.
+ */
+export async function lineNotice(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+  bridge: BridgeDeps | undefined,
+  now: () => Date,
+): Promise<void> {
+  const at = now();
+  const row = await withBusiness(db, context, async (scope) => {
+    const [found] = await scope.tx
+      .select()
+      .from(schema.bridgeCalls)
+      .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, bridgeId)));
+    if (!found || !waitingForReady(found) || !found.conversationId || !found.customerPartyId) return null;
+    if ((await conversationControl(scope, found.conversationId)).control === 'human') return null;
+    return {
+      ...found,
+      conversationId: found.conversationId,
+      customerPartyId: found.customerPartyId,
+      preparedThrough: await customerInputSequence(scope, found.customerPartyId),
+    };
+  });
+  if (!row) return;
+  if (!bridge?.providers) throw new Error('no providers to tell the customer the call is waiting');
+  // Only free words, inside their WhatsApp window: the missed-you template says we already tried to ring,
+  // which is untrue of a call still waiting. Outside the window nothing is said; the miss, if it comes, says it.
+  const message = (await withBusiness(db, context, (scope) =>
+    customerWhatsappWindowOpen(scope, row.customerPartyId, at),
+  ))
+    ? { channel: 'whatsapp' as const, body: CALL_LINE_WAIT_LINE }
+    : null;
+  if (!message) return;
+  const sendId = `call.line_notice:${row.id}`;
+  const sent = await sendMessage(
+    db,
+    context,
+    {
+      sender: 'system.call_bridge',
+      preparedThrough: row.preparedThrough,
+      approver: BRIDGE,
+      toPartyId: row.customerPartyId,
+      ...message,
+      idempotencyKey: sendId,
+      ...(row.jobId ? { jobId: row.jobId } : {}),
+    },
+    { providers: bridge.providers, now },
+  );
+  if (sent.outcome !== 'sent') return;
+  const land = () =>
+    withBusiness(db, context, async (scope) => {
+      const held = await storedCallFile(scope, row);
+      if (!held || held.conversationId !== row.conversationId) return;
+      if (held.file.turns.some((t) => t.id === sent.turnId)) return;
+      const landed = landPersonMessage(
+        {
+          file: held.file,
+          partyId: row.customerPartyId,
+          approver: BRIDGE,
+          channel: 'whatsapp',
+          window: { state: 'open', reason: 'WhatsApp follow-up accepted by gate', opensUntil: null },
+          bubbles: [{ text: message.body, gapMs: 0 }],
+          turnId: sent.turnId,
+          sendId,
+        },
+        { now: () => at },
+      );
+      if (!landed.ok) return;
+      await saveCaseFile(scope, held, { by: BRIDGE, now: at });
+    });
+  try {
+    await land();
+  } catch (error) {
+    if (!(error instanceof CaseFileConflictError)) throw error;
+    await land();
+  }
 }
 
 /** A booked callback is due (ruling 250: "the system rings Ben then"); where he cannot be rung, it is on his desk. */

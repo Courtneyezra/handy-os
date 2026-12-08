@@ -44,6 +44,8 @@ pnpm evals:quality --limit 3   # explicit smaller sample; never evidence of all 
 pnpm evals:quality --only 9,20,25  # replay selected outliers within the same machine caps
 ```
 
+`pnpm evals:call-reply --live` reads eleven example messages sent during a call-now's wait through the real router model, under the spend guard, and fails if a thanks or job detail is read as a take-back or a "not now" as a keep. It makes about eleven router calls, a few pence in all.
+
 This is outside CI. Supply the same model credentials/routes used by the production model layer:
 `OPENROUTER_API_KEY`, or `HANDY_MODELS_DIRECT=1` with `ANTHROPIC_API_KEY`. Never commit a credential.
 Every scenario enters through real WhatsApp intake and the worker's desk with the

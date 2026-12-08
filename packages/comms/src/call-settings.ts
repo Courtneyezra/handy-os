@@ -23,6 +23,11 @@
  *                                 that closes Ben's call cards. Default 20.
  *   call.alert_pushover_keys      the Pushover user keys of the people sent a push alert about a
  *                                 call (Ben, the founder). Empty until configured: no alert is sent.
+ *   call.office_ring_seconds      how long the office rings for a live caller, and for a call we place
+ *                                 after Ready. Default 40; 15 to 60. A handset (not the softphone) may
+ *                                 have a voicemail that answers first, so it rings 25 at most.
+ *   call.heads_up_seconds         how long the office has to tap Ready on a call we place before it is a
+ *                                 miss. Default 120; 30 to 150.
  *   call.missed_call_text         read but not sent: a missed inbound call is told in Ben's words
  *                                 inside the WhatsApp window, else by the approved missed-call
  *                                 template (`missed_call_utility_v2`) once it is configured.
@@ -50,6 +55,22 @@ const { settings } = schema;
 export const DEFAULT_RECORDING_NOTICE = '';
 /** How long after the office rang a customer their call back rings the office first. */
 export const DEFAULT_RINGBACK_MINUTES = 10;
+/** Seconds the office rings, and the bounds a setting may take. */
+export const DEFAULT_OFFICE_RING_SECONDS = 40;
+export const MIN_OFFICE_RING_SECONDS = 15;
+export const MAX_OFFICE_RING_SECONDS = 60;
+/** A handset may have a voicemail that picks up soon after this, so its ring is capped here. */
+export const HANDSET_RING_SECONDS = 25;
+/** How long a call we place waits for Ready once its heads-up is sent. */
+export const DEFAULT_HEADS_UP_SECONDS = 120;
+export const MIN_HEADS_UP_SECONDS = 30;
+export const MAX_HEADS_UP_SECONDS = 150;
+/** How long calls we place wait in the office's one line, from the moment they are placed. */
+export const DEFAULT_LINE_WAIT_MINUTES = 10;
+export const MIN_LINE_WAIT_MINUTES = 3;
+export const MAX_LINE_WAIT_MINUTES = 30;
+/** A call still in line this long after it was placed tells the customer the office is finishing a call. */
+export const LINE_NOTICE_SECONDS = 120;
 /** How long a connected call must last to count as a conversation. */
 export const DEFAULT_MIN_TALK_SECONDS = 20;
 /** The same words as the desk's missed-call line, until a row replaces them. */
@@ -134,6 +155,11 @@ export interface CallSettings {
   minTalkSeconds: number;
   /** The Pushover user keys a call alert is pushed to. Empty, no alert is sent. */
   alertPushoverKeys: readonly string[];
+  /** Seconds the office leg rings (`call.office_ring_seconds`), before the handset cap. */
+  officeRingSeconds: number;
+  /** Seconds the office has to tap Ready on a call we place. */
+  headsUpSeconds: number;
+  lineWaitMinutes: number;
   missedCallText: string;
   customerMissedText: string;
   voice: string;
@@ -164,6 +190,9 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   ringbackMinutes: DEFAULT_RINGBACK_MINUTES,
   minTalkSeconds: DEFAULT_MIN_TALK_SECONDS,
   alertPushoverKeys: [],
+  officeRingSeconds: DEFAULT_OFFICE_RING_SECONDS,
+  headsUpSeconds: DEFAULT_HEADS_UP_SECONDS,
+  lineWaitMinutes: DEFAULT_LINE_WAIT_MINUTES,
   missedCallText: DEFAULT_MISSED_CALL_TEXT,
   customerMissedText: DEFAULT_CUSTOMER_MISSED_TEXT,
   voice: DEFAULT_CALL_VOICE,
@@ -186,6 +215,9 @@ export const CALL_SETTING_KEYS = {
   ringbackMinutes: 'call.ringback_minutes',
   minTalkSeconds: 'call.min_talk_seconds',
   alertPushoverKeys: 'call.alert_pushover_keys',
+  officeRingSeconds: 'call.office_ring_seconds',
+  headsUpSeconds: 'call.heads_up_seconds',
+  lineWaitMinutes: 'call.line_wait_minutes',
   missedCallText: 'call.missed_call_text',
   customerMissedText: 'call.customer_missed_text',
   voice: 'call.voice',
@@ -266,6 +298,24 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
     ringbackMinutes: whole(stored.get(CALL_SETTING_KEYS.ringbackMinutes), 0, 120, DEFAULT_RINGBACK_MINUTES),
     minTalkSeconds: whole(stored.get(CALL_SETTING_KEYS.minTalkSeconds), 0, 600, DEFAULT_MIN_TALK_SECONDS),
     alertPushoverKeys: parsePushoverKeys(stored.get(CALL_SETTING_KEYS.alertPushoverKeys)) ?? [],
+    officeRingSeconds: whole(
+      stored.get(CALL_SETTING_KEYS.officeRingSeconds),
+      MIN_OFFICE_RING_SECONDS,
+      MAX_OFFICE_RING_SECONDS,
+      DEFAULT_OFFICE_RING_SECONDS,
+    ),
+    headsUpSeconds: whole(
+      stored.get(CALL_SETTING_KEYS.headsUpSeconds),
+      MIN_HEADS_UP_SECONDS,
+      MAX_HEADS_UP_SECONDS,
+      DEFAULT_HEADS_UP_SECONDS,
+    ),
+    lineWaitMinutes: whole(
+      stored.get(CALL_SETTING_KEYS.lineWaitMinutes),
+      MIN_LINE_WAIT_MINUTES,
+      MAX_LINE_WAIT_MINUTES,
+      DEFAULT_LINE_WAIT_MINUTES,
+    ),
     businessFallback: typeof fallback === 'string' ? parsePhone(fallback) : null,
     benPhone,
     officeSip,

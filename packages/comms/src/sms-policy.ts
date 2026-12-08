@@ -44,6 +44,7 @@ import {
   emergencyDelivery,
   whichJobLine,
   CALL_IN_CHAT_LINE,
+  CALL_LINE_WAIT_LINE,
   CALL_UNCONNECTED_LINE,
   CALL_HOLDING_LINE,
   EMERGENCY_HOLDING_LINE,
@@ -386,6 +387,7 @@ export async function emergencyFollowupSms(
     EMERGENCY_UNBRIDGED_LINE,
     CALL_IN_CHAT_LINE,
     CALL_UNCONNECTED_LINE,
+    CALL_LINE_WAIT_LINE,
   ].some((line) => oneLine(line) === said);
 }
 

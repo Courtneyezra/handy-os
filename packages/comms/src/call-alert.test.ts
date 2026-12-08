@@ -98,7 +98,7 @@ describe('what a call alert says', () => {
       body: 'No job on record',
       url: `${ORIGIN}/desk/item/${card!.id}`,
       urlTitle: 'Open on the desk',
-      urgent: false,
+      urgent: true,
     });
   });
 

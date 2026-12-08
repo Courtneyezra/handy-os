@@ -742,7 +742,7 @@ it('guarded and callback Ben preparations take contact locks before business ser
   const guarded = placeBenCall(
     t.db,
     business,
-    { conversationId: f.first.conversationId, jobId: f.jobId, runId: randomUUID() },
+    { conversationId: f.first.conversationId, jobId: f.jobId, runId: randomUUID(), immediate: true },
     {
       ...deps,
       assertCurrent: async (scope) => {
@@ -756,7 +756,7 @@ it('guarded and callback Ben preparations take contact locks before business ser
   const callback = placeBenCall(
     t.db,
     business,
-    { conversationId: f.first.conversationId, jobId: null, runId: randomUUID() },
+    { conversationId: f.first.conversationId, jobId: null, runId: randomUUID(), immediate: true },
     deps,
   );
   try {

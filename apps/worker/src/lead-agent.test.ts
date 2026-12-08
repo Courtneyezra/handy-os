@@ -22,7 +22,13 @@ import {
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
 import { addHome, addLandlord, partyForTypedPhone, recordOptOut } from '@handy-os/identity';
-import { conversationOf, receiveEmail, receiveMessage, leadOwnsQuote } from '@handy-os/comms';
+import {
+  conversationOf,
+  receiveEmail,
+  receiveMessage,
+  leadOwnsQuote,
+  ringWaitingCall,
+} from '@handy-os/comms';
 import {
   createFakeProviders,
   createFakeVoiceProvider,
@@ -563,6 +569,19 @@ describe('the lead agent in the worker', () => {
     await writesIn(phone, ask);
     later(QUIET_MS);
     await workDeskQueue(t.db, business, deps(asked));
+    // Nothing rings until the office taps Ready on its heads-up; no Pushover is wired here, so the
+    // tap is the queue's ring claim itself.
+    expect(voice.placed).toEqual([]);
+    const [{ bridge_id: bridgeId } = { bridge_id: '' }] = await t.admin<{ bridge_id: string }>(
+      `select record->'callOffer'->>'bridgeId' as bridge_id from case_files where business_id = $1 and id = $2`,
+      [business.businessId, caseId],
+    );
+    await ringWaitingCall(
+      t.db,
+      business,
+      { bridgeId, via: 'ready', attempt: 0 },
+      { providers, voice, now, publicBaseUrl: 'https://api.handy.example.invalid' },
+    );
     expect(voice.placed.map((call) => call.to)).toEqual(['+441632960811']);
 
     const [{ job_id: jobId } = { job_id: '' }] = await t.admin<{ job_id: string }>(
