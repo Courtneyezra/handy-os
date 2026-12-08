@@ -188,7 +188,7 @@ describe('prices that follow the customer', () => {
     expect((await withBusiness(t.db, seeded.first, loadCustomerPriceConfig)).centres[CELL] ?? 0).toBe(0);
   }, 600_000);
 
-  it('refuses to switch on without the founder's word that the notice paragraph is signed off', async () => {
+  it('refuses to switch on without the founder’s word that the notice paragraph is signed off', async () => {
     await setConfig({ mode: 'off', locked: false }, new Date());
     await expect(
       withBusiness(t.db, seeded.first, (scope) =>
