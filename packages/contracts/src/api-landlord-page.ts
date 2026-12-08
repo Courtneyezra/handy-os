@@ -37,7 +37,9 @@ export const LANDLORD_INVITATION_WORDS =
  * What a landlord is told about a paper on the plan: `expiring` once it is within `HOME_PAPER_DUE_DAYS`
  * of running out, `filed` when a new one is kept, and `update_due` on day `RENTAL_UPDATE_REMINDER_DAY`
  * after that. The rental database wants an entry updated within `RENTAL_UPDATE_DAYS` of its information
- * changing (regulation 9(4) of the Private Rented Sector Database Regulations 2026).
+ * changing (regulation 9(4) of the Private Rented Sector Database Regulations 2026 for a let dwelling's
+ * entry; regulation 8 is the same duty for the landlord's own entry. Read on legislation.gov.uk in its
+ * draft, ukdsi/2026/9780348286861, before the made version, SI 2026/1246).
  */
 export const RENTAL_UPDATE_DAYS = 28;
 export const RENTAL_UPDATE_REMINDER_DAY = 21;
@@ -137,6 +139,8 @@ export const MyPaper = z.object({
   reference: z.string().nullable(),
   /** Whether the tenant was given the energy certificate. */
   givenToTenant: z.boolean().nullable(),
+  /** Filed within the last `RENTAL_UPDATE_DAYS` and the landlord has not yet said they updated their entry. */
+  updatePending: z.boolean(),
   /** Within `HOME_PAPER_DUE_DAYS` of its date, or past it. */
   due: z.boolean(),
   overdue: z.boolean(),
@@ -164,6 +168,7 @@ export const MyHome = z.object({
   address: z.string(),
   /** Written by the landlord; null until they have. */
   bedrooms: z.number().int().nullable(),
+  dwellingType: z.string().nullable(),
   noGas: z.boolean(),
   /** The answers for the rental database; null while the home is not on the landlord plan. */
   rental: z.array(RentalAnswer).nullable(),
@@ -322,9 +327,13 @@ export const AddPaperRequest = z
   });
 export type AddPaperRequest = z.infer<typeof AddPaperRequest>;
 
-/** What the landlord knows about a home that Handy cannot read from a paper. `bedrooms` null clears it. */
+/** The physical forms the database's Schedule 3 gives as examples of a dwelling type. */
+export const DWELLING_TYPES = ['Detached house', 'Semi-detached house', 'Terraced house', 'Flat'] as const;
+
+/** What the landlord knows about a home that Handy cannot read from a paper. A null clears it. */
 export const SetHomeFactsRequest = z.strictObject({
   bedrooms: z.number().int().min(0).max(HOME_BEDROOMS_MAX).nullable(),
+  dwellingType: z.enum(DWELLING_TYPES).nullable(),
   noGas: z.boolean(),
 });
 export type SetHomeFactsRequest = z.infer<typeof SetHomeFactsRequest>;
@@ -420,6 +429,12 @@ export const LANDLORD_PAGE_ROUTES = {
     method: 'POST',
     anyOf: ['approvals.decide_own_properties'],
     body: SetHomeFactsRequest,
+    response: LandlordDoneView,
+  },
+  myPaperEntryUpdated: {
+    path: '/v1/landlord/homes/:propertyId/papers/:paperId/entry-updated',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
     response: LandlordDoneView,
   },
   myHomeRecord: {

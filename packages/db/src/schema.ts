@@ -676,7 +676,11 @@ export const homePapers = pgTable(
     within('home_papers_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
     within('home_papers_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
     within('home_papers_document_fk', [t.businessId, t.documentId], [documents.businessId, documents.id]),
-    unique('home_papers_filed_key').on(t.businessId, t.propertyId, t.kind, t.documentId, t.dueOn),
+    // The typed answers are in the key so filing the same file again with a corrected one is kept, while
+    // an identical retry still dedupes.
+    unique('home_papers_filed_key')
+      .on(t.businessId, t.propertyId, t.kind, t.documentId, t.dueOn, t.issuedOn, t.reference, t.givenToTenant)
+      .nullsNotDistinct(),
     index('home_papers_home_idx').on(t.businessId, t.propertyId),
     oneOf('home_papers_kind_check', t.kind, HOME_PAPER_KINDS),
     isActor('home_papers_added_by_check', t.addedBy),

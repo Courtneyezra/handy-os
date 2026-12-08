@@ -90,12 +90,7 @@ export function rentalAnswers(home: RentalHome): RentalAnswerRow[] {
 
   return [
     row('address', 'Address of the dwelling', home.address, ''),
-    row(
-      'dwelling_type',
-      'Dwelling type',
-      home.dwellingType,
-      'Handy does not hold the dwelling type yet. Tell us and we will add it.',
-    ),
+    row('dwelling_type', 'Dwelling type', home.dwellingType, 'Choose the dwelling type.'),
     row(
       'bedrooms',
       'Number of bedrooms',

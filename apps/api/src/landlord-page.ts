@@ -9,6 +9,7 @@ import { can, LandlordNotFoundError, LandlordRefusedError, type Principal } from
 import {
   dismissWish,
   HomeIssueRefused,
+  markEntryUpdated,
   openIssueRepair,
   setHomeFacts,
   wishToNextVisit,
@@ -201,6 +202,23 @@ export function mountLandlordPage<E extends Env & { Variables: { principal: Prin
           ...LANDLORD_PAGE_ROUTES.myHomeSetFacts.body.parse(body),
           landlordId,
           propertyId: params.propertyId!,
+          by: partyActor(principal.partyId),
+        },
+        now(),
+      ),
+    );
+    return { ok: true };
+  });
+
+  post('myPaperEntryUpdated', async ({ principal, params }) => {
+    const { landlordId } = await ownRecord(principal);
+    await withBusiness(db, principal, (scope) =>
+      markEntryUpdated(
+        scope,
+        {
+          landlordId,
+          propertyId: params.propertyId!,
+          paperId: params.paperId!,
           by: partyActor(principal.partyId),
         },
         now(),

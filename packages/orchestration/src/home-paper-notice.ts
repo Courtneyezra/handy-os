@@ -26,6 +26,7 @@ import { activePlanHomeIds } from '@handy-os/money';
 import { publicSiteOriginOf } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, eq, gte, lte } from 'drizzle-orm';
+import { entriesUpdated } from './home-papers';
 import { sendToLandlord, toLandlord } from './landlord-notice';
 
 const { homePapers, landlords, parties, properties } = schema;
@@ -113,6 +114,7 @@ export async function sendHomePaperNotice(
     if (!(await activePlanHomeIds(scope, paper.landlordId)).includes(paper.propertyId)) return null;
     if (input.notice !== 'filed' && (await supersededBy(scope, paper))) return null;
     if (input.notice === 'expiring' && paper.dueOn < ukDay(now)) return null;
+    if (input.notice === 'update_due' && (await entriesUpdated(scope, [paper.id])).has(paper.id)) return null;
     const [who] = await scope.tx
       .select({ partyId: landlords.partyId, name: parties.displayName, erasedAt: parties.erasedAt })
       .from(landlords)

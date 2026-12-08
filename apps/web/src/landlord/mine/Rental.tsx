@@ -4,6 +4,7 @@
  * The landlord registers the home on the service and pays its fee; Handy only prepares the answers.
  */
 import {
+  DWELLING_TYPES,
   HOME_BEDROOMS_MAX,
   HOME_PAPER_KINDS,
   HOME_PAPER_MAX_BYTES,
@@ -70,6 +71,7 @@ function Answer({ row }: { row: NonNullable<MyHome['rental']>[number] }) {
 function Facts({ home }: { home: MyHome }) {
   const save = usePost('myHomeSetFacts', { propertyId: home.propertyId }, ['myLandlord']);
   const [bedrooms, setBedrooms] = useState(home.bedrooms === null ? '' : String(home.bedrooms));
+  const [dwellingType, setDwellingType] = useState(home.dwellingType ?? '');
   const [noGas, setNoGas] = useState(home.noGas);
   const [said, setSaid] = useState<string | null>(null);
   const number = bedrooms === '' ? null : Number(bedrooms);
@@ -77,14 +79,16 @@ function Facts({ home }: { home: MyHome }) {
   return (
     <form
       className="hs-stack"
-      aria-label="Bedrooms and gas"
+      aria-label="Bedrooms, dwelling type and gas"
       onSubmit={(event) => {
         event.preventDefault();
         setSaid(null);
-        save.mutateAsync({ bedrooms: number, noGas }).then(
-          () => setSaid('Saved.'),
-          () => setSaid(NOT_SAVED),
-        );
+        save
+          .mutateAsync({ bedrooms: number, dwellingType: dwellingType === '' ? null : dwellingType, noGas })
+          .then(
+            () => setSaid('Saved.'),
+            () => setSaid(NOT_SAVED),
+          );
       }}
     >
       <label className="hs-stack">
@@ -98,6 +102,21 @@ function Facts({ home }: { home: MyHome }) {
           value={bedrooms}
           onChange={(event) => setBedrooms(event.target.value)}
         />
+      </label>
+      <label className="hs-stack">
+        Dwelling type
+        <select
+          className="hs-field"
+          value={dwellingType}
+          onChange={(event) => setDwellingType(event.target.value)}
+        >
+          <option value="">Not chosen</option>
+          {DWELLING_TYPES.map((each) => (
+            <option key={each} value={each}>
+              {each}
+            </option>
+          ))}
+        </select>
       </label>
       <label>
         <input type="checkbox" checked={noGas} onChange={(event) => setNoGas(event.target.checked)} /> This
@@ -241,6 +260,39 @@ function FilePaper({ home }: { home: MyHome }) {
   );
 }
 
+/** A paper filed in the last 28 days whose rental-database entry the landlord has not yet marked updated. */
+function UpdateRow({ home, paper }: { home: MyHome; paper: MyHome['papers'][number] }) {
+  const mark = usePost('myPaperEntryUpdated', { propertyId: home.propertyId, paperId: paper.paperId }, [
+    'myLandlord',
+  ]);
+  return (
+    <li className="hs-mine-row">
+      <span className="hs-tiny">Update your entry for the {PAPER_WORDS[paper.kind]} within 28 days.</span>
+      <Button
+        variant="line"
+        size="sm"
+        block={false}
+        busy={mark.isPending}
+        onClick={() => void mark.mutateAsync({}).catch(() => undefined)}
+      >
+        I have updated it
+      </Button>
+    </li>
+  );
+}
+
+function Updates({ home }: { home: MyHome }) {
+  const pending = home.papers.filter((paper) => paper.updatePending);
+  if (pending.length === 0) return null;
+  return (
+    <ul aria-label="Entry updates">
+      {pending.map((paper) => (
+        <UpdateRow key={paper.paperId} home={home} paper={paper} />
+      ))}
+    </ul>
+  );
+}
+
 function downloadRecord(pdfBase64: string, filename: string) {
   const bytes = Uint8Array.from(atob(pdfBase64), (char) => char.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
@@ -284,6 +336,7 @@ export function RentalPanel({ home }: { home: MyHome }) {
           ))}
         </ul>
       </details>
+      <Updates home={home} />
       <Facts home={home} />
       <FilePaper home={home} />
       <Button

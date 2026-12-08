@@ -17,7 +17,7 @@ import {
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { homesOf, landlordById, LandlordNotFoundError, LandlordRefusedError } from '@handy-os/identity';
 import { activePlanHomeIds, type ObjectStore, type SignedUpload } from '@handy-os/money';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { documentUploaded } from './storage';
 
 const { documents, homePapers, properties } = schema;
@@ -194,7 +194,7 @@ export async function addPaper(
     occurredAt: now,
   });
   // Told at once that the entry needs updating, and again if it has not been by day 21. Whether the
-  // home is on the plan is checked when each is due, so a home put on the plan later is not told.
+  // home is on the plan is checked when each is due, so a home that is off it then is not told.
   await enqueueJob(
     scope,
     {
@@ -217,9 +217,55 @@ export async function addPaper(
   );
 }
 
+/** Which of these papers the landlord has said they updated their entry for. */
+export async function entriesUpdated(scope: BusinessScope, paperIds: string[]): Promise<Set<string>> {
+  if (paperIds.length === 0) return new Set();
+  const rows = await scope.tx
+    .select({ id: schema.events.subjectId })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'home_paper.entry_updated'),
+        inArray(schema.events.subjectId, paperIds),
+      ),
+    );
+  return new Set(rows.map((row) => row.id));
+}
+
+/** The landlord's word that their entry is updated for a paper: its day-21 reminder is then not sent. */
+export async function markEntryUpdated(
+  scope: BusinessScope,
+  input: { landlordId: string; propertyId: string; paperId: string; by: Actor },
+  now: Date,
+): Promise<void> {
+  await requirePlanHome(scope, input.landlordId, input.propertyId);
+  const [paper] = await scope.tx
+    .select({ id: homePapers.id })
+    .from(homePapers)
+    .where(
+      and(
+        eq(homePapers.businessId, scope.businessId),
+        eq(homePapers.id, input.paperId),
+        eq(homePapers.landlordId, input.landlordId),
+        eq(homePapers.propertyId, input.propertyId),
+      ),
+    );
+  if (!paper) throw new LandlordNotFoundError();
+  if ((await entriesUpdated(scope, [paper.id])).has(paper.id)) return;
+  await appendEvent(scope, {
+    type: 'home_paper.entry_updated',
+    actor: input.by,
+    subjectId: paper.id,
+    payload: { propertyId: input.propertyId },
+    idempotencyKey: `home_paper.entry_updated:${paper.id}`,
+    occurredAt: now,
+  });
+}
+
 /**
- * The landlord's word of how many bedrooms a home has and whether it has no gas supply: the two
- * answers no paper gives. The same words again change nothing and record nothing.
+ * The landlord's word of how many bedrooms a home has, what form of dwelling it is and whether it has no gas
+ * supply: the answers no paper gives. The same words again change nothing and record nothing.
  */
 export async function setHomeFacts(
   scope: BusinessScope,
@@ -228,13 +274,19 @@ export async function setHomeFacts(
 ): Promise<void> {
   await requirePlanHome(scope, input.landlordId, input.propertyId);
   const [held] = await scope.tx
-    .select({ bedrooms: properties.bedrooms, noGas: properties.noGas })
+    .select({ bedrooms: properties.bedrooms, noGas: properties.noGas, dwellingType: properties.propertyType })
     .from(properties)
     .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
-  if (held && held.bedrooms === input.bedrooms && held.noGas === input.noGas) return;
+  if (
+    held &&
+    held.bedrooms === input.bedrooms &&
+    held.noGas === input.noGas &&
+    held.dwellingType === input.dwellingType
+  )
+    return;
   await scope.tx
     .update(properties)
-    .set({ bedrooms: input.bedrooms, noGas: input.noGas })
+    .set({ bedrooms: input.bedrooms, noGas: input.noGas, propertyType: input.dwellingType })
     .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
   await appendEvent(scope, {
     type: 'home_facts.set',
@@ -258,6 +310,7 @@ export async function papersOfLandlord(scope: BusinessScope, landlordId: string)
       issuedOn: homePapers.issuedOn,
       reference: homePapers.reference,
       givenToTenant: homePapers.givenToTenant,
+      createdAt: homePapers.createdAt,
       storageKey: documents.storageKey,
       durability: documents.durability,
       erasedAt: documents.erasedAt,

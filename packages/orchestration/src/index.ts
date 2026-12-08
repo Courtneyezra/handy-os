@@ -349,7 +349,15 @@ export {
   startHomeVisit,
   visitReport,
 } from './home-visits';
-export { addPaper, papersOfLandlord, preparePaper, requirePlanHome, setHomeFacts } from './home-papers';
+export {
+  addPaper,
+  entriesUpdated,
+  markEntryUpdated,
+  papersOfLandlord,
+  preparePaper,
+  requirePlanHome,
+  setHomeFacts,
+} from './home-papers';
 export { queueExpiringPapers, sendHomePaperNotice } from './home-paper-notice';
 export {
   addHomeItem,

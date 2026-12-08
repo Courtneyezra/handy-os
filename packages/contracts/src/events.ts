@@ -409,6 +409,12 @@ export const EVENT_REGISTRY = {
   },
   /** The bedrooms of a home, or that it has no gas supply, were written by its landlord. */
   'home_facts.set': { subject: 'properties', version: 1, payload: z.strictObject({ propertyId: id }) },
+  /** The landlord said they updated their rental-database entry for a paper, so no day-21 reminder follows. */
+  'home_paper.entry_updated': {
+    subject: 'home_papers',
+    version: 1,
+    payload: z.strictObject({ propertyId: id }),
+  },
   /** A tenant's issue was put right with a safe fix, or a request that can wait was put on the home's list. */
   'home_issue.recorded': {
     subject: 'home_issues',

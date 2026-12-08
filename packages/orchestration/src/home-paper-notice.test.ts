@@ -21,7 +21,7 @@ import { joinedPlan } from '@handy-os/money/testing';
 import { and, eq } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addPaper, preparePaper } from './home-papers';
+import { addPaper, markEntryUpdated, preparePaper } from './home-papers';
 import { queueExpiringPapers, sendHomePaperNotice } from './home-paper-notice';
 import type { AddPaperRequest } from '@handy-os/contracts';
 
@@ -165,5 +165,15 @@ describe('a new paper', () => {
     const second = await file(home, { kind: 'electrical', dueOn: '2032-12-01' }, on('2026-12-10'));
     expect(await send(first, 'update_due', on('2026-12-26'))).toBe('not_due');
     expect(await send(second, 'filed', on('2026-12-10'))).toBe('sent');
+  });
+
+  it('does not remind on day 21 once the landlord has said their entry is updated', async () => {
+    const home = await aLandlord(true);
+    const paper = await file(home, { kind: 'electrical', dueOn: '2031-12-01' }, TODAY);
+    await withBusiness(t.db, business, (scope) =>
+      markEntryUpdated(scope, { ...home, paperId: paper, by: BY }, on('2026-12-12')),
+    );
+    expect(await send(paper, 'update_due', on('2026-12-25'))).toBe('not_due');
+    expect(told(home.phone)).toEqual([]);
   });
 });

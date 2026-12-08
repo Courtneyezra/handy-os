@@ -580,11 +580,15 @@ describe('the rental database pack', () => {
       await fileOwn(priya.ash, { kind: 'licence', dueOn: '2031-05-04', reference: 'LIC/2026/0042' }),
     ).toBe(200);
     await ok(
-      call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), { bedrooms: 3, noGas: false }),
+      call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
+        bedrooms: 3,
+        dwellingType: 'Terraced house',
+        noGas: false,
+      }),
     );
     expect(await answersAt(priya.ash)).toEqual({
       address: ASH,
-      dwelling_type: null,
+      dwelling_type: 'Terraced house',
       bedrooms: '3',
       let: 'No',
       gas: '16 March 2026',
@@ -597,11 +601,19 @@ describe('the rental database pack', () => {
 
   it('answers a home with no gas supply as that, whatever gas paper is filed', async () => {
     await ok(
-      call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), { bedrooms: 3, noGas: true }),
+      call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
+        bedrooms: 3,
+        dwellingType: 'Terraced house',
+        noGas: true,
+      }),
     );
     expect((await answersAt(priya.ash)).gas).toBe('No gas supply');
     await ok(
-      call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), { bedrooms: 3, noGas: false }),
+      call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
+        bedrooms: 3,
+        dwellingType: 'Terraced house',
+        noGas: false,
+      }),
     );
   });
 
@@ -631,6 +643,7 @@ describe('the rental database pack', () => {
     expect((await myPage()).homes.find((home) => home.propertyId === notOnPlan)!.rental).toBeNull();
     const refused = await call('priya', 'POST', path('myHomeSetFacts', { propertyId: notOnPlan }), {
       bedrooms: 2,
+      dwellingType: null,
       noGas: false,
     });
     expect([refused.status, await refused.json()]).toEqual([422, { error: 'not_on_plan' }]);
@@ -644,6 +657,7 @@ describe('the rental database pack', () => {
       (
         await call('priya', 'POST', path('myHomeSetFacts', { propertyId: robin.home }), {
           bedrooms: 2,
+          dwellingType: null,
           noGas: false,
         })
       ).status,
@@ -661,6 +675,7 @@ describe('the rental database pack', () => {
       (
         await call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
           bedrooms: 99,
+          dwellingType: null,
           noGas: false,
         })
       ).status,
@@ -677,6 +692,50 @@ describe('the rental database pack', () => {
     expect(pdfWords(bytes)).toEqual(
       expect.arrayContaining(['16 March 2026', '1234-5678-9012-3456-7890', 'LIC/2026/0042', ASH]),
     );
+  });
+
+  it('keeps a correction filed with the same file and date, on the panel and in the PDF alike', async () => {
+    expect(
+      await fileOwn(
+        priya.ash,
+        { kind: 'licence', dueOn: '2031-05-04', reference: 'LIC/2026/0043' },
+        'priya',
+        'the licence scan',
+      ),
+    ).toBe(200);
+    vi.advanceTimersByTime(1000);
+    expect(
+      await fileOwn(
+        priya.ash,
+        { kind: 'licence', dueOn: '2031-05-04', reference: 'LIC/2026/0044' },
+        'priya',
+        'the licence scan',
+      ),
+    ).toBe(200);
+    expect((await answersAt(priya.ash)).licence).toBe('LIC/2026/0044');
+    const record = await ok<ApiResponse<'myHomeRecord'>>(
+      call('priya', 'GET', path('myHomeRecord', { propertyId: priya.ash })),
+    );
+    const words = pdfWords(Buffer.from(record.pdfBase64, 'base64'));
+    expect(words).toContain('LIC/2026/0044');
+    expect(words).not.toContain('LIC/2026/0043');
+  });
+
+  it("marks a paper's entry updated, once and only on the landlord's own home", async () => {
+    const paperOf = async () =>
+      (await myPage()).homes
+        .find((home) => home.propertyId === priya.ash)!
+        .papers.find((paper) => paper.kind === 'licence')!;
+    const paper = await paperOf();
+    expect(paper.updatePending).toBe(true);
+    const params = { propertyId: priya.ash, paperId: paper.paperId };
+    await ok(call('priya', 'POST', path('myPaperEntryUpdated', params)));
+    await ok(call('priya', 'POST', path('myPaperEntryUpdated', params)));
+    expect((await paperOf()).updatePending).toBe(false);
+    expect(
+      (await call('priya', 'POST', path('myPaperEntryUpdated', { ...params, propertyId: robin.home })))
+        .status,
+    ).toBe(404);
   });
 
   it('queues, for a paper filed, the message at once and the reminder 21 days on', async () => {

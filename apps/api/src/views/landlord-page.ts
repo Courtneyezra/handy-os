@@ -6,6 +6,7 @@
 import {
   HOME_PAPER_DUE_DAYS,
   invoicePdfPath,
+  RENTAL_UPDATE_DAYS,
   LANDLORD_REPAIR_STATES,
   quotePagePath,
   type JobStage,
@@ -26,6 +27,7 @@ import { keptFromLandlord, rentalAnswers } from '@handy-os/domain';
 import { addressLine, homesOf, phonesOfParties, repairLandlordStands } from '@handy-os/identity';
 import { activePlanHomeIds, invoicePdfTokenOfJob, renderHomeRecordPdf } from '@handy-os/money';
 import {
+  entriesUpdated,
   homeFilesOf,
   homeIssuesOf,
   papersOfLandlord,
@@ -366,11 +368,11 @@ export async function myHomeRecord(
   const papers = (await papersOfLandlord(scope, landlord.id)).filter(
     (paper) => paper.propertyId === propertyId,
   );
-  const current = [
-    ...new Map(
-      papers.toSorted((a, b) => a.dueOn.localeCompare(b.dueOn)).map((paper) => [paper.kind, paper]),
-    ).values(),
-  ];
+  // The same pick as the panel's: the latest run-out date, and the newest filed among equals.
+  const kinds = new Set<string>();
+  const current = papers
+    .toSorted((a, b) => b.dueOn.localeCompare(a.dueOn))
+    .filter((paper) => !kinds.has(paper.kind) && kinds.add(paper.kind));
   const facts = (await factsOf(scope, [propertyId])).get(propertyId)!;
   const rows = rentalOf(held, propertyId, address, current, facts);
   const [business] = await scope.tx
@@ -401,6 +403,10 @@ async function currentPapers(
   const out = new Map<string, MyPaper[]>();
   const seen = new Set<string>();
   const filed = await papersOfLandlord(scope, held.landlord.id);
+  const updated = await entriesUpdated(
+    scope,
+    filed.map((paper) => paper.paperId),
+  );
   for (const paper of filed.toSorted((a, b) => b.dueOn.localeCompare(a.dueOn))) {
     const slot = `${paper.propertyId}:${paper.kind}`;
     if (seen.has(slot) || !held.addresses.has(paper.propertyId)) continue;
@@ -415,6 +421,9 @@ async function currentPapers(
         issuedOn: paper.issuedOn,
         reference: paper.reference,
         givenToTenant: paper.givenToTenant,
+        updatePending:
+          !updated.has(paper.paperId) &&
+          paper.createdAt.getTime() > now.getTime() - RENTAL_UPDATE_DAYS * 86_400_000,
         due: paper.dueOn <= daysAfter(today, HOME_PAPER_DUE_DAYS),
         overdue: paper.dueOn < today,
         url: signed ? absoluteObjectUrl(requestUrl, signed) : null,
@@ -539,6 +548,7 @@ export async function myLandlord(
       propertyId,
       address,
       bedrooms: facts.get(propertyId)!.bedrooms,
+      dwellingType: facts.get(propertyId)!.dwellingType,
       noGas: facts.get(propertyId)!.noGas,
       rental: onPlan.has(propertyId)
         ? rentalOf(held, propertyId, address, papers.get(propertyId) ?? [], facts.get(propertyId)!)
