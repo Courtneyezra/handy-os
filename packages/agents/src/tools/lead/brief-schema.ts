@@ -121,7 +121,11 @@ export function briefInputSchema(category: string | null, reopened: readonly str
  * settled_questions as plain required values (empty when there is nothing): each nullable is one
  * more union, and one more refused every lead round on 23 Oct 2026 (`grammar-budget.test.ts`).
  */
-export function briefProviderSchema(category: string | null, reopened: readonly string[] = []) {
+export function briefProviderSchema(
+  category: string | null,
+  reopened: readonly string[] = [],
+  offerLive = false,
+) {
   const schema = briefInputSchema(category, reopened);
   const keys = [
     ...new Set([
@@ -130,14 +134,12 @@ export function briefProviderSchema(category: string | null, reopened: readonly 
       ...reopened,
     ]),
   ];
-  return schema.extend({
+  const extended = schema.extend({
     notes: z.string(),
     settled_questions: z.array(z.string().regex(/^q\d+\.\d+[b-z]?$/)),
     // Plain required values, empty or 0 when the customer gave no name: a nullable object is another union (`tools.ts` reads them back into `customer_name`).
     customer_name: z.string(),
     customer_name_message: z.number().int(),
-    // The number of a customer message that names the live offer in their own words, 0 when none: a plain value, so the grammar gains no union.
-    offer_mention_message: z.number().int(),
     fields: z.array(
       z.strictObject({
         key: z
@@ -151,4 +153,7 @@ export function briefProviderSchema(category: string | null, reopened: readonly 
       }),
     ),
   });
+  // Only while an offer is live: a plain integer (the number of a customer message that names it in
+  // their own words, 0 when none), so no union is added and, with no offer, the schema is unchanged.
+  return offerLive ? extended.extend({ offer_mention_message: z.number().int() }) : extended;
 }

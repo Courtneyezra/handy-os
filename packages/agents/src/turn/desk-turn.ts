@@ -135,7 +135,7 @@ export interface LeadDeskDeps {
   /** Keeps the name the customer gave on their party, as typed (the one writer is `confirmPartyName`). */
   nameCustomer?(file: CaseFile, partyId: string, name: string, turnId: string): Promise<void>;
   /** Tags the job with the offer the customer named, if one is live now (the one writer is `tagJobWithOffer`). */
-  tagOffer?(file: CaseFile, jobId: string, turnId: string): Promise<void>;
+  tagOffer?(file: CaseFile, jobId: string): Promise<void>;
   /** The services the tools read through, for this conversation. */
   ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
   /**
@@ -1379,8 +1379,7 @@ async function leadTurn(
     // The offer a customer named in their own words tags the job before the quote is made.
     for (const effect of r.effects) {
       if (effect.kind !== 'offer_mention' || !hooks.jobId) continue;
-      const said = turnsAsRead(file)[effect.turnN - 1]?.id;
-      if (said) await lead.tagOffer?.(file, hooks.jobId, said);
+      await lead.tagOffer?.(file, hooks.jobId);
     }
     // What a tenant said of their home is kept on it before anything else moves.
     for (const effect of r.effects) {

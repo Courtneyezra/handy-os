@@ -240,6 +240,20 @@ describe('the welcome offer', () => {
     expect(done).toEqual([HANDLE]);
   });
 
+  // HAO-723: a seasonal offer's gift is named for the offer on the page, a welcome gift is not.
+  it('names the gift for the seasonal offer when the API sends its name, and for the welcome gift when it does not', async () => {
+    const seasonal = QuotePageView.parse({
+      ...OFFERED,
+      welcomeGift: { options: GIFTS, minQuotePence: 10_000, offerName: 'Christmas offer' },
+    });
+    const first = render(<QuoteIntro view={seasonal} onDone={() => {}} pace={FAST} />);
+    const offer = await screen.findByRole('region', { name: /pick one small job/ });
+    expect(offer).toHaveTextContent('Christmas offer: your gift, done on the same visit');
+    first.unmount();
+    render(<QuoteIntro view={OFFERED} onDone={() => {}} pace={FAST} />);
+    expect(await screen.findByText(/Your welcome gift, done on the same visit/)).toBeInTheDocument();
+  });
+
   it('lets the customer go straight to the price with no gift', async () => {
     const user = userEvent.setup();
     const done: (string | null)[] = [];

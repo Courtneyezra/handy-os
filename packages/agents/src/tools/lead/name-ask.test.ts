@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEAD_TOOLS } from '@handy-os/contracts';
 import { nextStep, nextStepLine } from '../../turn/next-step';
+import { renderCase } from '../../turn/prompt';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import { runLeadTool } from './index';
 import { briefProviderSchema } from './brief-schema';
@@ -430,8 +431,10 @@ describe('the name through the provider schema', () => {
 });
 
 describe('the customer naming the offer in their own words (HAO-723)', () => {
-  const mention = async (message: number, from: 'customer' | 'agent' = 'customer') => {
+  const OFFER = { name: 'Christmas offer', words: 'one small job on us', contact: false };
+  const mention = async (message: number, from: 'customer' | 'agent' = 'customer', on = true) => {
     const c = leadCase({
+      ...(on ? { offer: OFFER } : {}),
       thread: thread(
         ['customer', 'Hi, I saw the Christmas offer, can you hang shelves?'],
         [from, 'Sure thing'],
@@ -460,9 +463,38 @@ describe('the customer naming the offer in their own words (HAO-723)', () => {
     expect(ctx.effects).toContainEqual({ kind: 'offer_mention', turnN: 1 });
   });
 
+  it('refuses a mention while no offer is on', async () => {
+    const { ctx, result } = await mention(1, 'customer', false);
+    expect(result.refused).toMatch(/no offer is on/);
+    expect(ctx.effects.some((e) => e.kind === 'offer_mention')).toBe(false);
+  });
+
   it('records nothing for 0, and refuses a message of ours', async () => {
     const none = await mention(0);
     expect(none.ctx.effects.some((e) => e.kind === 'offer_mention')).toBe(false);
     expect((await mention(2, 'agent')).result.refused).toMatch(/never one of ours/);
+  });
+});
+
+describe('telling an offer contact about the offer, once (HAO-723)', () => {
+  const OFFER = { name: 'Christmas offer', words: 'one small job on us', contact: true };
+  const prompt = (c: ReturnType<typeof leadCase>) => renderCase(c, 'inbound', configFor('chat_scoping'));
+
+  it('tells the desk an offer contact came from the offer, until we have said so', () => {
+    const fresh = leadCase({ offer: OFFER, thread: thread(['customer', 'Can you hang shelves?']) });
+    expect(prompt(fresh)).toMatch(/offer: they came from our Christmas offer/);
+    const told = leadCase({
+      offer: OFFER,
+      thread: thread(
+        ['customer', 'Can you hang shelves?'],
+        ['agent', 'Yes, and our Christmas offer applies.'],
+      ),
+    });
+    expect(prompt(told)).not.toMatch(/offer: they came from/);
+  });
+
+  it('adds nothing for a customer who did not come from it, or while no offer is on', () => {
+    const other = leadCase({ offer: { ...OFFER, contact: false }, thread: thread(['customer', 'Hi']) });
+    expect(prompt(other)).toBe(prompt(leadCase({ thread: thread(['customer', 'Hi']) })));
   });
 });

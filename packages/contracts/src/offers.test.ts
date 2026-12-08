@@ -139,3 +139,11 @@ describe('the public read', () => {
     expect(publicOfferOf(null)).toEqual({ offer: null });
   });
 });
+
+describe('the desk words follow the offer’s own closing time (HAO-723)', () => {
+  it('names the close the offer holds, not a fixed one', () => {
+    expect(offerDeskWords(CHRISTMAS_OFFER)).toContain('until 11:59 pm on Sunday 20 December');
+    const earlier = { ...CHRISTMAS_OFFER, end: '2026-12-20T17:30:00.000Z' };
+    expect(offerDeskWords(earlier)).toContain('until 5:30 pm on Sunday 20 December');
+  });
+});

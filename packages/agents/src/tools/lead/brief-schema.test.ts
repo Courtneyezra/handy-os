@@ -16,7 +16,6 @@ describe('stable brief provider vocabulary', () => {
       settled_questions: [],
       customer_name: '',
       customer_name_message: 0,
-      offer_mention_message: 0,
       fields: [
         {
           key: 'job_type',

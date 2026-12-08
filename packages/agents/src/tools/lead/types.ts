@@ -224,6 +224,12 @@ export interface LeadCase {
    */
   customerName?: string | null;
   /**
+   * The offer live now, when one is: its name and the words the desk may say of it, and whether this
+   * customer came from it (their job carries its tag). Absent while no offer is live, so the prompt
+   * and the tools are then what they were before offers.
+   */
+  offer?: { name: string; words: string; contact: boolean } | null;
+  /**
    * Call-first is switched on for the business (`call.first_enabled`): the call is offered before
    * any photo or video ask (ruling 266). Absent where no call can be offered at all.
    */

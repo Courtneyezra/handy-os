@@ -131,3 +131,32 @@ describe("the lead agent's requests as the provider compiles them", () => {
     ).toEqual({ strictTools: 1, optional: 1, unions: 2, depth: 2, enumValues: 2 });
   });
 });
+
+describe('the offer mention while an offer is live (HAO-723)', () => {
+  const update = (live: boolean) =>
+    leadToolDefinitions(['update_brief'], null, [], live)[0]! as unknown as {
+      description: string;
+      input_schema: { properties: Record<string, unknown> };
+    };
+
+  it('adds one plain field and a sentence only while an offer is live, and nothing otherwise', () => {
+    expect(Object.keys(update(false).input_schema.properties)).not.toContain('offer_mention_message');
+    expect(update(false).description).not.toMatch(/offer/i);
+    expect(Object.keys(update(true).input_schema.properties)).toContain('offer_mention_message');
+    expect(update(true).description).toMatch(/offer_mention_message/);
+  });
+
+  it('stays within the grammar budget in every state and category with the field added', () => {
+    for (const entry of loadStateConfigFile().entries) {
+      for (const category of [null, ...GATE_TAXONOMY.categories.map((c) => c.id)]) {
+        const load = grammarLoad(
+          leadToolDefinitions(entry.tools, category, ['reopened_key'], true),
+          finalFormat,
+        );
+        expect(over(load), `${entry.state} / ${category ?? 'no category'}: ${JSON.stringify(load)}`).toEqual(
+          [],
+        );
+      }
+    }
+  });
+});

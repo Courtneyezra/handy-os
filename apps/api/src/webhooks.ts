@@ -93,7 +93,7 @@ import {
   ClerkWebhookVerificationError,
   verifyClerkWebhook,
 } from '@handy-os/identity';
-import { loadOffers, requeueRefusedQuoteLink } from '@handy-os/quoting';
+import { readOffers, requeueRefusedQuoteLink } from '@handy-os/quoting';
 import { noteBalanceNoticeUnreached } from '@handy-os/money';
 import type { Auth } from './auth';
 /** One business's provider secrets. Where they are kept is the host's concern; they are never in the database. */
@@ -215,7 +215,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
   const inbound: InboundDeps = {
     now: deps.now,
     offerOf: async (scope, claim, at) => {
-      const offers = await loadOffers(scope);
+      const offers = await readOffers(scope);
       if (claim.channel === 'form') {
         const live = liveOffer(offers, at);
         return live && live.key === claim.offer ? live.key : null;

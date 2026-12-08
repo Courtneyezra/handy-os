@@ -142,7 +142,7 @@ describe('the lead agent on the desk', () => {
 
   // HAO-723: a customer who says they came for the offer, in their own words, gets the job tagged.
   it('tags the job when the customer names the offer, citing their message, and not when they do not', async () => {
-    const tagged: { jobId: string; turnId: string }[] = [];
+    const tagged: { jobId: string }[] = [];
     const mention = (n: number) => ({
       name: 'update_brief',
       input: { category: null, fields: [], offer_mention_message: n },
@@ -157,16 +157,21 @@ describe('the lead agent on the desk', () => {
         { tools: [mention(0), send] },
         final(),
       ],
-      { tagOffer: async (_file, jobId, turnId) => void tagged.push({ jobId, turnId }) },
+      {
+        tagOffer: async (_file, jobId) => void tagged.push({ jobId }),
+        enrich: (_file, leadCase) => ({
+          ...leadCase,
+          offer: { name: 'Christmas offer', words: 'one small job on us', contact: false },
+        }),
+      },
     );
     const opened = await door.message({ from: DRAMA_PHONE, text: 'Hi, can you help with some shelves?' });
     opened.file.contactJobId = 'job-1';
-    const said = await door.message({
+    await door.message({
       from: DRAMA_PHONE,
       text: 'I saw the Christmas offer, so three shelves',
     });
-    const turnOf = said.file.turns.filter((t) => t.direction === 'inbound')[1]!.id;
-    expect(tagged).toEqual([{ jobId: 'job-1', turnId: turnOf }]);
+    expect(tagged).toEqual([{ jobId: 'job-1' }]);
     await door.message({ from: DRAMA_PHONE, text: 'Also a curtain rail' });
     expect(tagged).toHaveLength(1);
   });

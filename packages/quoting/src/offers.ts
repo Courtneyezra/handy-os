@@ -1,23 +1,24 @@
 /**
- * The Offers setting (`marketing.offers`): the reader every part of the system asks which offer is
- * live, its one setter, and the one writer of a job's offer tag.
+ * The Offers setting (`marketing.offers`): its one setter and the one writer of a job's offer tag. The
+ * reader is @handy-os/desk's (`readOffers`, `readLiveOffer`), where the desk's knowledge token also
+ * reads it, and is re-exported here.
  *
  * The record and its pure rules are in @handy-os/contracts (`offers.ts`). An offer is live while now
  * is inside its dates, worked out on each read, so there is no clock or job that switches one on or
  * off. A business with no row holds `DEFAULT_OFFERS`, the Christmas offer.
  */
 import { liveOffer, OffersSetting, type Actor, type Offer } from '@handy-os/contracts';
-import { readOffers as loadOffers } from '@handy-os/desk';
+import { readOffers } from '@handy-os/desk';
 import { appendEvent, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { and, eq, isNull } from 'drizzle-orm';
 
 const { jobs } = schema;
 
-export { readOffers as loadOffers, readLiveOffer as loadLiveOffer } from '@handy-os/desk';
+export { readOffers, readLiveOffer } from '@handy-os/desk';
 
 /** The offer a key names, live or not. */
 export async function loadOfferByKey(scope: BusinessScope, key: string): Promise<Offer | null> {
-  return (await loadOffers(scope)).offers.find((offer) => offer.key === key) ?? null;
+  return (await readOffers(scope)).offers.find((offer) => offer.key === key) ?? null;
 }
 
 export class OffersSettingError extends Error {
@@ -57,7 +58,7 @@ export async function endOfferNow(
   by: Actor,
   now: Date,
 ): Promise<{ changed: boolean }> {
-  const current = await loadOffers(scope);
+  const current = await readOffers(scope);
   const offer = current.offers.find((o) => o.key === key);
   if (!offer) throw new OffersSettingError(`no offer is called ${key}`);
   if (offer.endedAt || now.getTime() >= Date.parse(offer.end)) return { changed: false };

@@ -698,6 +698,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     config.tools,
     leadCase.brief.category,
     leadCase.brief.reopened?.fields.map((f) => f.key),
+    !!leadCase.offer,
   );
   const replyLockedReason =
     'the customer reply was staged in an earlier round and is locked; give your structured closing answer, or flag/hand off to Ben; no more customer bubbles or other tools';

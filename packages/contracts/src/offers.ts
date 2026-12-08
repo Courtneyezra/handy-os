@@ -3,8 +3,8 @@
  * live, the words the website shows and the rules of the gift it gives. Which offer is live is worked
  * out from the clock on every read, so an offer switches on and off by itself with no job or write.
  *
- * Pure: the readers and the writer are in @handy-os/quoting (`offers.ts`); the form, the desk and the
- * website read the same record through them.
+ * Pure: the readers are in @handy-os/desk (`offers.ts`); the setter and the job tag's writer are in
+ * @handy-os/quoting (`offers.ts`). The form, the desk and the website read the same record.
  */
 import { z } from 'zod';
 
@@ -38,7 +38,7 @@ export const Offer = z.strictObject({
   whatsappWords: z.string().trim().min(8).max(200),
   /** The first moment it is live. */
   start: instant,
-  /** The advertised closing moment, 11:59 pm UK time: a date that does not move. */
+  /** The advertised closing moment, normally 11:59 pm UK time: a date that does not move. */
   end: instant,
   /** Set by End now: the moment the business ended it early. Quotes already sent keep their gift to `end`. */
   endedAt: instant.optional(),
@@ -135,13 +135,24 @@ export const offerCloseDay = (offer: Pick<Offer, 'end'>): string =>
     .format(new Date(offer.end))
     .replace(',', '');
 
+/** An offer's closing time as the customer reads it: "11:59 pm", UK time. */
+export const offerCloseTime = (offer: Pick<Offer, 'end'>): string =>
+  new Intl.DateTimeFormat('en-GB', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Europe/London',
+  })
+    .format(new Date(offer.end))
+    .replace(/\s?([ap])m$/i, (_, m: string) => ` ${m.toLowerCase()}m`);
+
 /**
  * What the desk may say about the live offer: the `current_offer` knowledge token. It holds every
  * fact the desk can state (the name, the words, the closing day, the minimum and the size of the gift),
  * so a reply that cites the entry states no figure the record cannot back.
  */
 export const offerDeskWords = (offer: Offer): string =>
-  `${offer.name}: ${offer.pageWords.replace(/[.\s]+$/, '')}. It runs until 11:59 pm on ${offerCloseDay(offer)}, and it's one small job of up to ${offer.gift.maxMinutes} minutes from our small-jobs list, once per booking, on a booking of ${pounds(offer.gift.minQuotePence)} or more.`;
+  `${offer.name}: ${offer.pageWords.replace(/[.\s]+$/, '')}. It runs until ${offerCloseTime(offer)} on ${offerCloseDay(offer)}, and it's one small job of up to ${offer.gift.maxMinutes} minutes from our small-jobs list, once per booking, on a booking of ${pounds(offer.gift.minQuotePence)} or more.`;
 
 /** The Christmas 2026 offer: one small job on us with any job over £100, until 11:59 pm on Sunday 20 December. */
 export const CHRISTMAS_OFFER: Offer = {

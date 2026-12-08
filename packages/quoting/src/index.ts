@@ -506,9 +506,9 @@ export {
 } from './quote-page';
 export {
   endOfferNow,
-  loadLiveOffer,
+  readLiveOffer,
   loadOfferByKey,
-  loadOffers,
+  readOffers,
   offerKeyOfJob,
   OffersSettingError,
   setOffers,
