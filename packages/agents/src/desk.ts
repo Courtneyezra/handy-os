@@ -794,6 +794,48 @@ export class Desk implements DeskLike {
   }
 
   /**
+   * A call-now still waiting for Ready or ringing the office is kept for a thanks, an ok or job
+   * detail, and taken back only by a reply that defers, moves or declines it (the captain, HAO-717
+   * review). The message is read once, here, before either turn path reads the offer: a take-back ends
+   * the call through the comms writer and reopens the offer, and the reading it was taken back on is
+   * returned so the standing-offer path answers it (a decline is the customer's no, a deferral is
+   * answered in the chat, a move to another number gets the elsewhere line). Null when the call stays.
+   */
+  private async takeBackWaitingCall(
+    file: CaseFile,
+    turn: Turn,
+    client: ModelClient,
+    calls: ModelCallRecord[],
+    ctx: RunContext,
+    deps: (CallOfferDeps & { acts?: CallOfferActs }) | undefined,
+  ): Promise<CallReply | null> {
+    const offer = file.callOffer;
+    if (
+      !deps?.acts?.callLive ||
+      !deps.acts.withdraw ||
+      offer?.state !== 'taken' ||
+      offer.takenAs !== 'now' ||
+      !offer.bridgeId ||
+      !(await deps.acts.callLive(offer.bridgeId))
+    )
+      return null;
+    const elsewhere = asksRingInstead(turn.body);
+    const read = elsewhere
+      ? ({ kind: 'now', time: '' } as const)
+      : ((await this.callReply(file, turn, client, calls, ctx, 'now')) ?? null);
+    if (!elsewhere && (!read || read.kind === 'now' || read.kind === 'not_an_answer')) return null;
+    if (!(await deps.acts.withdraw(offer.bridgeId))) return null;
+    recordCallNowFailed(offer, this.now(), {
+      bridgeId: offer.bridgeId,
+      why: elsewhere
+        ? 'the customer asked to be rung where we cannot ring'
+        : 'the customer took the call back',
+      turnId: turn.id,
+    });
+    return read;
+  }
+
+  /**
    * A customer who asks us to ring them, with no offer standing, is rung (ruling 270: "a customer who
    * asks for a call is always rung"; golden conversation 129) where a call can ring now. A time they
    * state, or a deferral, is answered by carrying on in the chat, since no call time is booked. Null
@@ -2159,6 +2201,7 @@ export class Desk implements DeskLike {
             },
           ],
         );
+      const takenBackRead = await this.takeBackWaitingCall(file, turn, client, calls, ctx, offerDeps);
       if (offerDeps && offer?.state !== 'offered') {
         const asked = await this.askedCallTurn(
           file,
@@ -2186,7 +2229,7 @@ export class Desk implements DeskLike {
       }
       if (offerDeps && offer?.state === 'offered') {
         const answer = offerAnswerOf(
-          await this.callReply(file, turn, client, calls, ctx, callOfferedAs(offer)),
+          takenBackRead ?? (await this.callReply(file, turn, client, calls, ctx, callOfferedAs(offer))),
           turn.body,
         );
         if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id, true);
@@ -2601,37 +2644,7 @@ export class Desk implements DeskLike {
         return result;
       }
     }
-    let takenBackRead: CallReply | null = null;
-    // A call-now still waiting or ringing is kept for a thanks, an ok or job detail, and taken back
-    // only by a reply that defers, moves or declines it (the captain, HAO-717 review).
-    if (
-      offerDeps?.acts?.callLive &&
-      offerDeps.acts.withdraw &&
-      file.callOffer?.state === 'taken' &&
-      file.callOffer.takenAs === 'now' &&
-      file.callOffer.bridgeId &&
-      (await offerDeps.acts.callLive(file.callOffer.bridgeId))
-    ) {
-      const elsewhere = asksRingInstead(turn.body);
-      const read = elsewhere
-        ? ({ kind: 'now', time: '' } as const)
-        : ((await this.callReply(file, turn, client, calls, ctx, 'now')) ?? null);
-      if (elsewhere || (read && read.kind !== 'now' && read.kind !== 'not_an_answer')) {
-        if (await offerDeps.acts.withdraw(file.callOffer.bridgeId)) {
-          // The turn then carries on as it does for a standing offer: the reopened offer takes the
-          // reader's answer, so a decline is the customer's no, a deferral is answered in the chat, a
-          // move to another number gets the elsewhere line, and job detail is still scoped.
-          recordCallNowFailed(file.callOffer, this.now(), {
-            bridgeId: file.callOffer.bridgeId,
-            why: elsewhere
-              ? 'the customer asked to be rung where we cannot ring'
-              : 'the customer took the call back',
-            turnId: turn.id,
-          });
-          takenBackRead = read;
-        }
-      }
-    }
+    const takenBackRead = await this.takeBackWaitingCall(file, turn, client, calls, ctx, offerDeps);
     const standingOffer =
       offerDeps && offerChannel && file.callOffer?.state === 'offered' ? file.callOffer : null;
     // A price request in place of an answer carries on in text; only the reply reader's no is a refusal.

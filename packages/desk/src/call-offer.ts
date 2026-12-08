@@ -641,11 +641,16 @@ export function asksRingElsewhere(text: string): boolean {
  */
 export function asksRingInstead(text: string): boolean {
   if (!asksRingElsewhere(text)) return false;
-  if (/\b(?:don'?t|do not|no need to|never)\s+(?:\w+\s+)?(?:call|ring|phone)\b/i.test(text)) return false;
-  return /\b(?:ring|call|phone|dial)\s+(?:me\s+|us\s+)?(?:on|at|via|through)\s+(?:my\s+|the\s+)?(?:whats\s?app|landline|(?:other|another|different)\s+number)\b|\b(?:ring|call|phone|dial)\s+my\s+(?:whats\s?app|landline|(?:other|another|different)\s+(?:number|phone))\b/i.test(
-    text,
+  const asks = text.matchAll(RE_RING_ELSEWHERE_ASK);
+  // A negation right before the ask governs it ("don't call me on WhatsApp"); one elsewhere in the
+  // message does not ("don't call this number, ring my other number").
+  return [...asks].some(
+    (ask) => !/\b(?:don'?t|do not|never|no need to)\s+(?:please\s+)?$/i.test(text.slice(0, ask.index)),
   );
 }
+
+const RE_RING_ELSEWHERE_ASK =
+  /\b(?:ring|call|phone|dial)\s+(?:me\s+|us\s+)?(?:on|at|via|through)\s+(?:my\s+|the\s+)?(?:whats\s?app|landline|(?:other|another|different)\s+number)\b|\b(?:ring|call|phone|dial)\s+my\s+(?:whats\s?app|landline|(?:other|another|different)\s+(?:number|phone))\b/gi;
 
 /** The offer stands again after a call that did not connect, so "ring me now" is still read. */
 function reopen(offer: CallOffer): void {

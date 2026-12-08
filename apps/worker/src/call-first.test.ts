@@ -63,7 +63,7 @@ import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
 import { benMissed, callFirst, lineNotice, ringCallback } from './call-first';
 import { and, eq } from 'drizzle-orm';
 import { handleCallTurn } from './post-call';
-import { workDeskQueue } from './desk-worker';
+import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -146,9 +146,15 @@ const models = () =>
     composer: ({ n }) =>
       composerWrites(n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.'),
   });
-async function work(client: FakeModelClient, business = seeded.first) {
+async function work(client: FakeModelClient, business = seeded.first, production = false) {
   at = new Date(at.getTime() + 10_000);
-  const result = await workDeskQueue(t.db, business, { providers, bridge, now, desk: { client } });
+  const result = await workDeskQueue(t.db, business, {
+    providers,
+    bridge,
+    now,
+    desk: { client },
+    ...(production ? PRODUCTION_DESK_FLAGS : {}),
+  });
   expect(result.turns.some((turn) => turn.outcome.outcome === 'failed')).toBe(false);
 }
 
@@ -1056,20 +1062,26 @@ describe('production call-first', () => {
         bridgeId,
       ]);
 
-    it.each([
-      'No worries, I know you are busy',
-      'Yes, ring me on this number',
-      "Thanks, I'm on my mobile",
-      'The house is on a busy road',
-      "Don't worry, call when you're ready",
-      "I'll send a photo on WhatsApp too",
-      "The tap won't stop, please ring me when you can",
-    ])(
-      'keeps a ringing call-now when the customer writes "%s", and rings them when the office answers',
-      async (said) => {
+    // The lanes desk and the production desk (case router and lead agent) read the message the same way.
+    const desks = [false, true] as const;
+    it.each(
+      desks.flatMap((production) =>
+        [
+          'No worries, I know you are busy',
+          'Yes, ring me on this number',
+          "Thanks, I'm on my mobile",
+          'The house is on a busy road',
+          "Don't worry, call when you're ready",
+          "I'll send a photo on WhatsApp too",
+          "The tap won't stop, please ring me when you can",
+        ].map((said) => [said, production] as const),
+      ),
+    )(
+      'keeps a ringing call-now when the customer writes "%s" (production desk: %s), and rings them when the office answers',
+      async (said, production) => {
         const call = await callNowRinging();
         await write(call.phone, said);
-        await work(call.client);
+        await work(call.client, seeded.first, production);
         expect(await bridgeRow(call.bridgeId)).toMatchObject({ status: 'ringing_assignee' });
         const dial = await onAssigneeAnswered(
           t.db,
@@ -1090,22 +1102,30 @@ describe('production call-first', () => {
     );
 
     // [said, the call line the customer is sent beside the turn's own reply, whether the offer records a no, waiting (no tap yet)]
-    it.each([
-      ['Actually not now, I am driving', CALL_IN_CHAT_LINE, false, false],
-      ['Can you ring me tomorrow at 9?', CALL_IN_CHAT_LINE, false, true],
-      ["I can't answer my mobile while driving, ring me in 10", CALL_IN_CHAT_LINE, false, false],
-      ['No thanks, text me instead', null, true, false],
-      ["Please don't call, I'll send photos on WhatsApp", null, true, true],
-      ["Please don't call me on WhatsApp", null, true, false],
-      ['Ring me on WhatsApp please', CALL_ELSEWHERE_LINE, false, false],
-      ['Call my other number 07700900123', CALL_ELSEWHERE_LINE, false, true],
-    ])(
+    it.each(
+      desks.flatMap((production) =>
+        (
+          [
+            ['Actually not now, I am driving', CALL_IN_CHAT_LINE, false, false],
+            ['Can you ring me tomorrow at 9?', CALL_IN_CHAT_LINE, false, true],
+            ["I can't answer my mobile while driving, ring me in 10", CALL_IN_CHAT_LINE, false, false],
+            ['No thanks, text me instead', null, true, false],
+            ["Please don't call, I'll send photos on WhatsApp", null, true, true],
+            ["Please don't call me on WhatsApp", null, true, false],
+            ['Ring me on WhatsApp please', CALL_ELSEWHERE_LINE, false, false],
+            ["Please don't call this number, ring my other number", CALL_ELSEWHERE_LINE, false, true],
+            ["Don't ring this one, call my landline", CALL_ELSEWHERE_LINE, false, false],
+            ['Call my other number 07700900123', CALL_ELSEWHERE_LINE, false, true],
+          ] as const
+        ).map((row) => [...row, production] as const),
+      ),
+    )(
       'takes a call-now back when the customer writes "%s": the turn carries on, the offer records it, no unconnected line',
-      async (said, line, refused, waiting) => {
+      async (said, line, refused, waiting, production) => {
         const call = await callNowRinging(!waiting);
         const ended = voice.ended.length;
         await write(call.phone, said);
-        await work(call.client);
+        await work(call.client, seeded.first, production);
         expect(await bridgeRow(call.bridgeId)).toEqual({ status: 'refused', error: 'withdrawn' });
         const told = () =>
           call
@@ -1113,7 +1133,8 @@ describe('production call-first', () => {
             .slice(call.before)
             .map((m) => m.body);
         // The turn's own reply is sent as ever: job words are still read, not swallowed by a fixed line.
-        expect(told()).toContain('We need a quick check before we can price this.');
+        // (The lead agent's own words are its model's; the lanes desk's are fixed.)
+        if (!production) expect(told()).toContain('We need a quick check before we can price this.');
         for (const other of [CALL_IN_CHAT_LINE, CALL_ELSEWHERE_LINE, CALL_UNCONNECTED_LINE])
           expect(told().includes(other)).toBe(other === line);
         const offer = (await call.read()).callOffer!;
