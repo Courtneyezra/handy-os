@@ -90,6 +90,8 @@ export const OPTIONAL_SHARED: readonly string[] = [
   'LANGFUSE_PUBLIC_KEY',
   'LANGFUSE_SECRET_KEY',
   'LANGFUSE_BASE_URL',
+  // The office's call alerts (docs/deploy.md, Call alerts). Unset, no alert is sent. Read by the worker.
+  'PUSHOVER_APP_TOKEN',
 ];
 
 /**
