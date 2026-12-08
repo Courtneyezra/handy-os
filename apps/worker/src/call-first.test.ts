@@ -508,7 +508,9 @@ describe('production call-first', () => {
     expect(providers.messaging.sent).toHaveLength(sentBefore);
     await lineNotice(t.db, seeded.first, bridgeId, bridge, now);
     await lineNotice(t.db, seeded.first, bridgeId, bridge, now);
-    expect(told().map((m) => [m.channel, m.template])).toEqual([['whatsapp', undefined]]);
+    expect(told().map((m) => [m.channel, 'template' in m ? m.template : undefined])).toEqual([
+      ['whatsapp', undefined],
+    ]);
     await tapReady(bridgeId);
     await onAssigneeStatus(
       t.db,
