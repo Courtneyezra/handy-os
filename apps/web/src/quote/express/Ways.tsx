@@ -44,7 +44,11 @@ export function WaysToBook({
             {way.id === 'priority' && <Zap size={13} strokeWidth={2.8} aria-hidden="true" />}
             {WAY_NAMES[way.id]}
           </span>
-          <span className="ex-way-price">{way.pricePence === null ? '…' : pounds(way.pricePence)}</span>
+          {way.pricePence === null ? (
+            <span className="ex-way-price ex-shimmer" role="status" aria-label="Updating the price" />
+          ) : (
+            <span className="ex-way-price">{pounds(way.pricePence)}</span>
+          )}
           {way.savePence > 0 && chosen !== way.id && (
             <span className="ex-way-save">Save {pounds(way.savePence)}</span>
           )}
@@ -126,24 +130,8 @@ export function ExtrasBeforeBook({
   if (extras.length === 0) return null;
   return (
     <div className="ex-extras-card">
-      <h3>While we’re there · optional</h3>
+      <h3>Optional extras</h3>
       <ExtrasList extras={extras} state={state} onToggle={onToggle} label="Add to this visit" />
-    </div>
-  );
-}
-
-export function AfterBooking({ steps }: { steps: readonly string[] }) {
-  return (
-    <div className="ex-after">
-      <h3>What happens after you book</h3>
-      <ol aria-label="What happens after you book">
-        {steps.map((step, i) => (
-          <li key={step}>
-            <b>{i + 1}</b>
-            <span>{step}</span>
-          </li>
-        ))}
-      </ol>
     </div>
   );
 }

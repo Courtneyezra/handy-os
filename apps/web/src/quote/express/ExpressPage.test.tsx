@@ -3482,7 +3482,6 @@ describe('three ways to book', () => {
   const THREE = expressView({ welcomeGift: undefined }, { ways: 'three_ways' });
   const waysGroup = () => screen.getByRole('radiogroup', { name: 'How would you like to book?' });
   const way = (name: RegExp) => within(waysGroup()).getByRole('radio', { name });
-  const afterBooking = () => screen.getByRole('list', { name: 'What happens after you book' });
 
   it('offers the three ways at the API’s prices, with Pick a day recommended and chosen on arrival', async () => {
     show(THREE);
@@ -3527,19 +3526,10 @@ describe('three ways to book', () => {
     expect(screen.getByRole('list', { name: 'Pick a day' })).toBeInTheDocument();
   });
 
-  it('shows the steps after booking for the way chosen, with the deposit the bar shows', async () => {
-    const { user } = show(THREE);
+  it('no longer shows a steps-after-booking list on the card (the captain removed it)', async () => {
+    show(THREE);
     await ready();
-    expect(afterBooking()).toHaveTextContent(`Pay ${today()} today to secure your visit`);
-    expect(afterBooking()).toHaveTextContent('Move it free up to 24 hours before');
-    await user.click(way(/Let us pick/));
-    await waitFor(() => expect(total()).toBe('£171'));
-    // The fixture's Let us pick tier confirms its day 24 hours ahead, which the card says, not the standing 48.
-    expect(afterBooking()).toHaveTextContent('We tell you the day at least 24 hours before');
-    await user.click(way(/Priority/));
-    await waitFor(() => expect(total()).toBe('£237'));
-    expect(afterBooking()).toHaveTextContent(`Pay ${today()} today to secure your visit`);
-    expect(afterBooking()).toHaveTextContent('is booked for Wed 7 Oct');
+    expect(screen.queryByRole('list', { name: 'What happens after you book' })).toBeNull();
   });
 
   // The founder's day-to-pick test: the page arrives with no day, so Pick a day's tap picks none.
