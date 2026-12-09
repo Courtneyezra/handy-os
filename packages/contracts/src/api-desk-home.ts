@@ -478,7 +478,31 @@ export const DESK_LIVE_ROUTE = {
   heartbeatMs: 25_000,
 } as const;
 
+/** How much is left on a prepaid service, from the levels its alarm warns at. */
+export const SERVICE_HEALTH_STATES = ['fine', 'low', 'very_low', 'out', 'cannot_read'] as const;
+export type ServiceHealthState = (typeof SERVICE_HEALTH_STATES)[number];
+
+/** The Services chip's panel: each prepaid service's health and balance, and what bills by plan. */
+export const ServicesView = z.strictObject({
+  services: z.array(
+    z.strictObject({
+      name: z.string(),
+      state: z.enum(SERVICE_HEALTH_STATES),
+      /** Null when the balance could not be read. */
+      amount: z.number().nullable(),
+      currency: z.string().nullable(),
+      topUpUrl: z.url(),
+      readAt: at,
+    }),
+  ),
+  /** Services with nothing to top up. */
+  billedByPlan: z.array(z.string()),
+});
+export type ServicesView = z.infer<typeof ServicesView>;
+
 export const DESK_HOME_ROUTES = {
+  /** What is left on each prepaid service, read at most every 5 minutes. Stores nothing. */
+  deskServices: { path: '/v1/desk/services', anyOf: ['approvals.decide'], response: ServicesView },
   /** Ben's home: the report, then the team board. It decides and sends nothing. */
   deskHome: { path: '/v1/desk/home', anyOf: ['approvals.decide'], response: DeskHomeView },
   /**
