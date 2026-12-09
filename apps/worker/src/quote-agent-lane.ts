@@ -317,12 +317,18 @@ export async function draftWithQuoteAgent(
           return {
             impact: q.impact,
             twoAnswers: q.twoAnswers,
+            // 0 where the model said no answer could change the price; null only where nothing could be measured.
             swingPct: priced
               ? (Math.abs(priced.otherTotalPence - priced.quoteTotalPence) / priced.quoteTotalPence) * 100
-              : null,
-            asked: draft.openQuestions.some(
-              (o) => o.question === q.question && GATE_TAXONOMY.reopenImpacts.includes(o.impact),
-            ),
+              : q.unchanging
+                ? 0
+                : null,
+            // The count-based desk asks only on a draft held for the customer's answers.
+            asked:
+              awaitingAnswers &&
+              draft.openQuestions.some(
+                (o) => o.question === q.question && GATE_TAXONOMY.reopenImpacts.includes(o.impact),
+              ),
           };
         }),
         by: systemActor('price-first-test'),

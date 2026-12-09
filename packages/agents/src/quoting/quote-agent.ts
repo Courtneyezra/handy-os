@@ -315,6 +315,8 @@ export interface QuoteAgentDraft {
      * the way an either-or option is and written nowhere. Null when the answer cannot move the price.
      */
     other: DraftLine | null;
+    /** The model said no answer could change the price (an explicit null on a question with one answer): recorded as no swing. */
+    unchanging: boolean;
   }>;
   explanation: string;
   /** The quote page's headline, at most six words, and the work in one line. Empty when none came back. */
@@ -1099,6 +1101,7 @@ export function settleDraft(
       impact: q.impact,
       twoAnswers: q.choice === true,
       other: otherAnswerLine(q.other_answer, index),
+      unchanging: q.other_answer === null && q.choice !== true,
     })),
     explanation: clamp(output.explanation, 600),
     headline: clamp(output.headline ?? '', 60),

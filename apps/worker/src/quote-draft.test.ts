@@ -3,6 +3,7 @@
  * estimator; an embedded Postgres. The other business cannot read the version.
  */
 import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { DEFAULT_SKU_AUTO_SEND_POLICY, setSkuAutoSendPolicy } from '@handy-os/desk';
@@ -968,3 +969,78 @@ it.each(['redraft', 'held', 'repriced'] as const)(
     ).rejects.toThrow();
   },
 );
+
+// The price-first test's record through the lane (the captain, HAO-846 test_method shadow, and the
+// HAO-855 review): an explicit "no answer moves the price" records no swing, an unmeasured question
+// records none known, and a question counts as asked only on a draft held for the customer's answers.
+describe('the price-first record from a drafted quote', () => {
+  const draftWith = (holdForAnswers: boolean) => async () => {
+    const jobId = await newJob(seeded.first);
+    const client = new FakeModelClient({
+      specialist: () => ({
+        lines: [
+          {
+            line_key: 'line_1',
+            description: 'Fit one blind',
+            hours: 4,
+            materials: [],
+            confidence: 0.9,
+            category: 'curtain_blinds',
+            not_included: [],
+            assumptions: [],
+          },
+        ],
+        open_questions: [
+          {
+            question: 'How wide is the window?',
+            impact: 'high',
+            field: 'window_width',
+            other_answer: {
+              instead_of: 'Fit one blind',
+              description: 'Fit one wide blind',
+              hours: 6,
+              materials: [],
+              category: 'curtain_blinds',
+            },
+          },
+          { question: 'Is the wall solid?', impact: 'medium', field: null, other_answer: null },
+          { question: 'Is it a sash window?', impact: 'medium', field: null },
+        ],
+        no_catalogue_match: [],
+        explanation: 'Fit the blind the customer described.',
+      }),
+    });
+    const run = await draftWithQuoteAgent(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        intakeLines: [{ lineKey: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }],
+        holdForAnswers,
+      },
+      { client },
+    );
+    const rows = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select()
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.businessId, scope.businessId),
+            eq(schema.events.subjectId, run.drafted!.versionId),
+            eq(schema.events.type, 'quote.price_first_recorded'),
+          ),
+        ),
+    );
+    return (rows[0]!.payload as { questions: Array<{ swingBp: number | null; asked: boolean }> }).questions;
+  };
+
+  it('records no swing for an explicit "no answer changes the price", none known for an unmeasured one, and asked only when held', async () => {
+    const held = await draftWith(true)();
+    expect(held[0]!.swingBp).toBeGreaterThan(0);
+    expect(held.map((q) => q.swingBp).slice(1)).toEqual([0, null]);
+    expect(held.map((q) => q.asked)).toEqual([true, false, false]);
+    const unheld = await draftWith(false)();
+    expect(unheld.map((q) => q.asked)).toEqual([false, false, false]);
+  });
+});

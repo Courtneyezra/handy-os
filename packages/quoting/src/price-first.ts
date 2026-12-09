@@ -1,7 +1,7 @@
 /**
  * The price-first test (the captain, HAO-846), recording only. Beside the count of questions, each
  * quote draft's open questions are recorded with how far the total would move if the assumption were
- * wrong (the model's own estimate, not a second priced draft), so 5%, 10% and 20% lines can be compared afterwards (`priceFirstComparison` in
+ * wrong, priced as an either-or option is under the same inputs and written nowhere (`testAlternatives` in the price writer), so 5%, 10% and 20% lines can be compared afterwards (`priceFirstComparison` in
  * @handy-os/domain). Nothing here changes a quote or sends a message.
  */
 import type { Actor } from '@handy-os/contracts';

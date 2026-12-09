@@ -1784,8 +1784,9 @@ export class Desk implements DeskLike {
     // confirmed before it is re-priced (the founder, 26 Nov 2026) unless she asked its price, which is
     // priced at once (HAO-846): the reply answers her and asks once
     // whether to update her quote, and nothing is held, frozen or re-issued meanwhile. Her yes
-    // re-prices it before the reply, and the updated quote is that reply; nothing reaches Ben unless
-    // the re-price cannot be done. A price that has not reached her is re-priced without asking: the
+    // re-prices it before the reply, and the updated quote is that reply. Ben is told by a note
+    // that holds nothing when added work is priced at once or placed on her quote, and gets the change
+    // itself only if the re-price cannot be done. A price that has not reached her is re-priced without asking: the
     // send waiting behind this turn would otherwise take the old one out while the question is open.
     const reprice = this.deps.reprice;
     let addedNoted = false;

@@ -1764,15 +1764,17 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
   // the conversation checks read too): "Shall we update it to include the handle?" (a live run of
   // scenario 139, 6 Dec 2026) asks, but leaves nothing that reading can find.
   const vague =
-    quote.change === 'confirm' && !quote.updateAskedBefore
+    quote.change === 'confirm'
       ? sentencesOf(text).find(
           (s) => s.endsWith('?') && RE_CHANGE_QUESTION.test(s) && !RE_REQUOTE_ASK.test(s),
         )
       : undefined;
   if (vague)
-    return `"${vague}" does not name their quote: ask in so many words whether to update their quote, for example "Shall we update your quote to include it?"`;
+    return quote.updateAskedBefore
+      ? `"${vague}" asks again whether to change their quote, which you already asked and which still waits for their yes or no: answer what they asked on this turn and do not ask it again`
+      : `"${vague}" does not name their quote: ask in so many words whether to update their quote, for example "Shall we update your quote to include it?"`;
   if (quote.updatePending && RE_QUOTE_STANDS.test(text))
-    return 'the work they added is not on their quote until they say yes to updating it: never say their price or quote stands or stays as it is. Ask once whether to update their quote with it';
+    return `the work they added is not on their quote until they say yes to updating it: never say their price or quote stands or stays as it is.${quote.updateAskedBefore ? ' You already asked whether to update it: do not ask again' : ' Ask once whether to update their quote with it'}`;
   return null;
 }
 
@@ -2402,7 +2404,7 @@ const stageReply: (
       // The note this refusal asks for is not "a change flag" the update question's refusal turns away.
       ctx.state.addedWorkFlagInvited = true;
       return refuse(
-        `the ${budget} questions for the work they added are spent: ask nothing more about it. Ask only whether to update their quote if it has not been re-priced: it is then priced on stated assumptions (what they did not say is written on its lines, and the handyman checks them on arrival). Tell Ben with flag_human, a note that holds nothing`,
+        `the ${budget} questions for the work they added are spent: ask nothing more about it. ${c.quote?.updateAskedBefore ? 'Your update question is already asked and waits for their yes or no. ' : 'Ask only whether to update their quote if it has not been re-priced. '}Added work is priced on stated assumptions (what they did not say is written on its lines, and the handyman checks them on arrival). Tell Ben with flag_human, a note that holds nothing`,
       );
     }
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)

@@ -131,11 +131,13 @@ describe('the quote agent', () => {
               field: null,
               other_answer: { ...other, materials: [{ ref: 'sku:not-on-the-list', quantity: 1 }] },
             },
+            { question: 'Is the tap chrome?', impact: 'medium' as const, field: null, other_answer: null },
+            { question: 'Is parking easy?', impact: 'medium' as const, field: null },
           ],
         }),
       }),
     );
-    const [valve, colour, wall, stopcock] = measured.draft!.priceFirst!;
+    const [valve, colour, wall, stopcock, chrome, parking] = measured.draft!.priceFirst!;
     expect(valve).toMatchObject({
       question: 'Is there an isolation valve under the sink?',
       twoAnswers: false,
@@ -149,6 +151,16 @@ describe('the quote agent', () => {
     // No answer, no matching line and an item off the price list are each left unmeasured, never guessed.
     expect([colour!.other, wall!.other, stopcock!.other]).toEqual([null, null, null]);
     expect(colour!.twoAnswers).toBe(true);
+    // Only an explicit null says no answer moves the price (recorded as no swing); an absent answer, an
+    // unmatched line and an off-list item say nothing, so the lane records them as unmeasured.
+    expect([valve, colour, wall, stopcock, chrome, parking].map((q) => q!.unchanging)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+    ]);
     expect(measured.draft!.lines).toEqual(plain.draft!.lines);
     expect(measured.draft!.lines.some((line) => line.insteadOf)).toBe(false);
   });

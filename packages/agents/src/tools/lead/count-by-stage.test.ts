@@ -109,4 +109,42 @@ describe('the question count by stage', () => {
     expect(answer.refused).toBeUndefined();
     expect(quoteLinkLines(waiting).join('\n')).toMatch(/already asked them[\s\S]*do not ask it again/i);
   });
+
+  // Intent: HAO-855 review, "once" holds for a vague re-ask and the refusals tell the lead the truth.
+  it('refuses a vague re-ask and words the stand-and-limit refusals for an update already asked once', async () => {
+    const asked = (updateAskedBefore: boolean) =>
+      leadCase({
+        ...quotedWithAddedWork(2),
+        quote: {
+          ref: 'q-1',
+          status: 'sent',
+          link: 'open',
+          change: 'confirm',
+          updatePending: true,
+          updateAskedBefore,
+        },
+      });
+    const vague = await runLeadTool(
+      'send_message',
+      { text: 'Shall we update your quote?', template: null },
+      ALL,
+      toolContext(asked(true)),
+    );
+    expect(vague.refused).toMatch(/already asked them whether to update/);
+    const limitFresh = await runLeadTool(
+      'send_message',
+      { text: 'How wide is the grass area?', template: null },
+      ALL,
+      toolContext(asked(false)),
+    );
+    const limitAsked = await runLeadTool(
+      'send_message',
+      { text: 'How wide is the grass area?', template: null },
+      ALL,
+      toolContext(asked(true)),
+    );
+    expect(limitFresh.refused).toMatch(/flag_human/);
+    expect(limitAsked.refused).toMatch(/flag_human/);
+    expect(limitAsked.refused).not.toEqual(limitFresh.refused);
+  });
 });
