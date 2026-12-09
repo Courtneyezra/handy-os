@@ -17,6 +17,7 @@ import {
   stepsAfterBooking,
   validChoice,
   waysToBook,
+  wayNote,
   wayOfChoice,
   type Tier,
   type VisitChoice,
@@ -340,8 +341,17 @@ describe('the three ways to book', () => {
   });
 
   it('leaves out a way the quote cannot book, and shows no choice for fewer than two', () => {
-    expect(waysToBook(input({ dateTiers: without('priority') })).map((w) => w.id)).toEqual(['relax', 'day']);
     expect(waysToBook(input({ dateTiers: without('priority', 'relax') }))).toEqual([]);
+  });
+
+  // HAO-824 q7: the captain chose a greyed Priority box over a missing one.
+  it('keeps Priority as a greyed box, full until the earliest day the diary has, when no day is in its reach', () => {
+    const ways = waysToBook(input({ dateTiers: without('priority') }));
+    expect(ways.map((w) => w.id)).toEqual(['relax', 'day', 'priority']);
+    expect(ways[2]).toMatchObject({ pricePence: null, fullUntil: '2026-10-12' });
+    expect(wayNote('priority', null, '2026-10-12')).toBe('Full until Mon 12 Oct');
+    // Priority on offer is a way to book, not a full box.
+    expect(waysToBook(input()).some((w) => w.fullUntil)).toBe(false);
   });
 
   // The page's own account of the bug: a way not chosen showed the tier's price while its tap booked

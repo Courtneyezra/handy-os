@@ -15,7 +15,7 @@
     "relax, pay in full"
   ],
   "cases": 11520,
-  "failing": 1005,
+  "failing": 999,
   "map": {
     "general_fixing": {
       "30 minutes": {
@@ -389,15 +389,15 @@
       "480 minutes": {
         "standardPrice": "£554.00",
         "handymanPay": "£339.00",
-        "failing": "43 of 96",
+        "failing": "40 of 96",
         "shortBy": {
           "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass 15.49 27.04 37.47 48.36",
           "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
           "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 14.23 23.78 32.47 41.48",
           "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 14.23 23.78 32.47 41.48",
-          "flat rate 14.5%, handyman VAT registered": "36.58 47.50 pass 8.56 36.58 47.50 46.53 58.03 73.38 83.18 92.11 101.36",
+          "flat rate 14.5%, handyman VAT registered": "36.58 47.50 pass pass 36.58 47.50 46.53 58.03 73.38 83.18 92.11 101.36",
           "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 5.58 15.38 24.31 33.56",
-          "flat rate 16.5%, handyman VAT registered": "45.44 56.10 6.26 18.09 45.44 56.10 55.87 67.10 81.37 90.93 99.65 108.66",
+          "flat rate 16.5%, handyman VAT registered": "45.44 56.10 pass pass 45.44 56.10 55.87 67.10 81.37 90.93 99.65 108.66",
           "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 13.57 23.13 31.85 40.86"
         }
       }
@@ -466,15 +466,15 @@
       "480 minutes": {
         "standardPrice": "£590.00",
         "handymanPay": "£361.00",
-        "failing": "43 of 96",
+        "failing": "40 of 96",
         "shortBy": {
           "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass 16.77 29.08 39.54 51.15",
           "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
           "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 15.37 25.56 34.28 43.88",
           "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 15.37 25.56 34.28 43.88",
-          "flat rate 14.5%, handyman VAT registered": "38.91 50.53 pass 11.60 38.91 50.53 48.82 61.06 78.37 88.83 97.78 107.64",
+          "flat rate 14.5%, handyman VAT registered": "38.91 50.53 pass pass 38.91 50.53 48.82 61.06 78.37 88.83 97.78 107.64",
           "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 6.17 16.63 25.58 35.44",
-          "flat rate 16.5%, handyman VAT registered": "48.35 59.69 9.17 21.69 48.35 59.69 58.74 70.69 86.87 97.07 105.82 115.43",
+          "flat rate 16.5%, handyman VAT registered": "48.35 59.69 pass pass 48.35 59.69 58.74 70.69 86.87 97.07 105.82 115.43",
           "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 14.67 24.87 33.62 43.23"
         }
       }

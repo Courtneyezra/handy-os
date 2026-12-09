@@ -545,21 +545,21 @@ describe('what the lines kept cost at a tier', () => {
       discountPence: 0,
       premiumPence: 0,
     });
-    // Priority: 20% of the labour kept, at least £20 and at most £60, whoever the customer is.
+    // Priority: 30% of the labour kept, at least £35 and at most £100, whoever the customer is.
     const priority = options.tiers.find((option) => option.tier === 'priority')!;
     expect(priority).toMatchObject({
-      premium: { labourBps: 2_000, minPence: 2_000, maxPence: 6_000 },
-      premiumLabel: '+20% on labour',
+      premium: { labourBps: 3_000, minPence: 3_500, maxPence: 10_000 },
+      premiumLabel: '+30% on labour',
       discountPence: 0,
     });
     expect(priority.totalPence).toBe(options.baseTotalPence + priority.premiumPence);
     expect(keptTierPrice(options, priority, 20_000, 15_000, true)).toEqual({
-      totalPence: 23_000,
+      totalPence: 24_500,
       discountPence: 0,
-      premiumPence: 3_000,
+      premiumPence: 4_500,
     });
-    expect(keptTierPrice(options, priority, 12_345, 0, true)).toMatchObject({ premiumPence: 2_000 });
-    expect(keptTierPrice(options, priority, 90_000, 80_000, true)).toMatchObject({ premiumPence: 6_000 });
+    expect(keptTierPrice(options, priority, 12_345, 0, true)).toMatchObject({ premiumPence: 3_500 });
+    expect(keptTierPrice(options, priority, 90_000, 80_000, true)).toMatchObject({ premiumPence: 10_000 });
   });
 
   it('uses legacy rounding for partial acceptance and recomputed successor options', () => {

@@ -3501,6 +3501,21 @@ describe('three ways to book', () => {
     expect(within(bar()).getByRole('button', { name: 'Book Pick a day' })).toBeInTheDocument();
   });
 
+  // HAO-824 q7: no day within Priority's reach shows it greyed, not missing.
+  it('shows Priority greyed with the day it is full until, which books nothing', async () => {
+    const view = expressView({ welcomeGift: undefined }, { ways: 'three_ways' });
+    show({
+      ...view,
+      quote: { ...view.quote!, dateTiers: view.quote!.dateTiers.filter((t) => t.tier !== 'priority') },
+    });
+    await ready();
+    const full = way(/Priority/);
+    expect(full).toBeDisabled();
+    expect(full).toHaveTextContent('Full until Mon 12 Oct');
+    expect(full).not.toHaveTextContent('£');
+    expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'true');
+  });
+
   it('keeps today’s one Book where the business has the ways off', async () => {
     show(expressView({ welcomeGift: undefined }, { ways: 'one_book' }));
     await ready();
