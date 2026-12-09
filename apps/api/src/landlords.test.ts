@@ -304,7 +304,7 @@ describe("the landlord's own form", () => {
     expect((await read(landlordId)).homes).toEqual([]);
   });
 
-  it('in staging takes only the allowlisted test numbers', async () => {
+  it('in staging refuses a number that is neither allowlisted nor invented', async () => {
     const { landlordId } = await addLandlord('Rio Example');
     const { token } = await link(landlordId, false);
     const answered = await app({
@@ -315,9 +315,27 @@ describe("the landlord's own form", () => {
       body: JSON.stringify({
         address: '8 Sample Street, Derby, DE1 1AB',
         ownerName: null,
-        tenants: [{ name: 'Sky Example', mobile: mobile() }],
+        tenants: [{ name: 'Sky Example', mobile: '07911 123456' }],
       }),
     });
     expect([answered.status, await answered.json()]).toEqual([422, { error: 'not_allowed_in_staging' }]);
+  });
+
+  // HAO-840: staging keeps invented tenants so the crew can walk a landlord's flow without a tester's phone.
+  it('in staging keeps an invented test number that is not on the allowlist', async () => {
+    const { landlordId } = await addLandlord('Tess Example');
+    const { token } = await link(landlordId, false);
+    const answered = await app({
+      stagingAllowlist: { phones: ['+447700900999'], emails: [] },
+    }).request(`${ORIGIN}/public/v1/landlord/${token}/homes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        address: '9 Sample Street, Derby, DE1 1AB',
+        ownerName: null,
+        tenants: [{ name: 'Ola Example', mobile: '01632 960123' }],
+      }),
+    });
+    expect(answered.status).toBe(200);
   });
 });

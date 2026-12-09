@@ -9,8 +9,9 @@ import {
   type Role,
 } from '@handy-os/contracts';
 import { addIdentifier, assignRole, findPartyByAddress, linkLogin, parseAddress } from '@handy-os/identity';
-import { setContractorProfile } from '@handy-os/orchestration';
-import { setStandingDay } from '@handy-os/scheduling';
+import { setContractorProfile, vetHandyman } from '@handy-os/orchestration';
+import { loadEmergencyRate, setQuotingSetting } from '@handy-os/quoting';
+import { addDays, setOnCallNight, setStandingDay, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 
 /**
@@ -38,6 +39,15 @@ const FIRST_SEED_SKILLS = [
   'tv_mounting',
 ];
 
+/** Staging's emergency attendance rate, invented like the rest of its data: £84 an hour, £120 at least. */
+export const DEMO_EMERGENCY_RATE = { version: 1, hourlyPence: 8400, minimumChargePence: 12_000 } as const;
+
+/** How many nights ahead the demo handyman is marked on call; each seed run marks the nights now in reach. */
+export const DEMO_ON_CALL_NIGHTS = 30;
+
+/** His insurance runs a year from the seed, so a job any time that year finds him insured. */
+const DEMO_INSURED_DAYS = 365;
+
 const demos: readonly [string, Role][] = [
   ['00000000-0000-4000-8000-000000000001', 'owner'],
   ['00000000-0000-4000-8000-000000000002', 'operator'],
@@ -64,6 +74,7 @@ export async function seedStaging(
   db: Database,
   config: ProductionConfig,
   subjects: Record<string, string | undefined>,
+  now: Date = new Date(),
 ): Promise<void> {
   if (!config.staging) throw new Error('demo seed requires validated staging configuration');
   const handymanPhone = testHandymanPhone(config, subjects);
@@ -156,8 +167,39 @@ export async function seedStaging(
             by,
           });
         }
+        // Handy's prices go to a customer only for a handyman Ben has vetted. Only one with neither an
+        // approval nor an insurance date is vetted here; what Ben has set stays.
+        const [vetted] = await scope.tx
+          .select({
+            approvedAt: schema.contractorProfiles.approvedAt,
+            insuredUntil: schema.contractorProfiles.insuredUntil,
+          })
+          .from(schema.contractorProfiles)
+          .where(
+            and(
+              eq(schema.contractorProfiles.businessId, scope.businessId),
+              eq(schema.contractorProfiles.partyId, id),
+            ),
+          );
+        if (vetted && !vetted.approvedAt && !vetted.insuredUntil)
+          await vetHandyman(
+            scope,
+            {
+              partyId: id,
+              approved: true,
+              insuredUntil: addDays(ukDay(now), DEMO_INSURED_DAYS),
+              by,
+            },
+            now,
+          );
+        for (let ahead = 0; ahead < DEMO_ON_CALL_NIGHTS; ahead++)
+          await setOnCallNight(scope, { partyId: id, night: addDays(ukDay(now), ahead), by }, now);
       }
     }
+    // A night make-safe visit is priced at the business's emergency rate, so one must be set; a rate
+    // the business has already set stays.
+    if (!(await loadEmergencyRate(scope)))
+      await setQuotingSetting(scope, 'quoting.emergency_rate', DEMO_EMERGENCY_RATE, by, 'staging demo rate');
   });
 }
 

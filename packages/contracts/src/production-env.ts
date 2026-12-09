@@ -155,6 +155,13 @@ export interface StagingAllowlist {
   emails: readonly string[];
 }
 
+/**
+ * An invented test number: Ofcom's drama ranges (07700 900xxx and 01632 960xxx), which no one holds.
+ * Staging may keep one (an invented tenant) without it being on the allowlist. It is still
+ * never messaged: the staging providers send only to the allowlist, and that list holds real testers.
+ */
+export const isInventedPhone = (e164: string): boolean => /^\+44(7700900|1632960)\d{3}$/.test(e164);
+
 export interface ProductionConfig {
   staging?: boolean;
   stagingAllowlist?: StagingAllowlist;
