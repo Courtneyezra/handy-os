@@ -254,6 +254,7 @@ import {
   deskTeamRecord,
 } from './views/team';
 import { deskHome } from './views/home';
+import { servicesReader, type ServiceReaders } from './views/services';
 import { liveStream, type LiveNotices } from './live';
 import { nudgeHandyman } from './actions/nudge';
 import {
@@ -284,6 +285,8 @@ import {
 
 export interface AppOptions {
   auth: Auth;
+  /** What the Services chip reads: each prepaid service's balance. Absent, the chip's list is empty. */
+  serviceReaders?: ServiceReaders;
   /**
    * Where the desk's live stream hears of changes. Absent, `GET /v1/desk/live` answers 503 and the
    * desk keeps polling.
@@ -1231,6 +1234,8 @@ export function createApp(options: AppOptions): Hono<Env> {
     if (!live) return refuse(503, 'unavailable');
     return liveStream(live, principal.businessId, liveHeartbeatMs);
   });
+  const readServices = servicesReader(options.serviceReaders, () => auth.now?.() ?? new Date());
+  serve('deskServices', () => readServices());
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
