@@ -77,7 +77,8 @@ const gbp =
 const usd =
   (amount: number): Reader =>
   async () => ({ amount, currency: 'USD' });
-const values = () => providers.messaging.sent.map((m) => (m.template ? m.template.variables : null));
+const values = () =>
+  providers.messaging.sent.map((m) => (m.channel === 'whatsapp' && m.template ? m.template.variables : null));
 const BOTH = (service: string, amount: string) => [
   { '1': service, '2': amount },
   { '1': service, '2': amount },
@@ -92,7 +93,8 @@ it('warns the owner and Ben once at each Twilio level in its own currency, and a
   await watch({ Twilio: gbp(19.5) });
   expect(values()).toEqual(BOTH('Twilio', '£19.80'));
   expect(providers.messaging.sent[0]).toMatchObject({ channel: 'whatsapp', to: OWNER });
-  expect(providers.messaging.sent[0]!.template!.id).toBe(SID);
+  const first = providers.messaging.sent[0]!;
+  expect(first.channel === 'whatsapp' ? first.template?.id : undefined).toBe(SID);
 
   await watch({ Twilio: gbp(4.2) });
   expect(values()).toHaveLength(4);
