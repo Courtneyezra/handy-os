@@ -312,8 +312,10 @@ switches it off. If neither can be told, or the balance cannot be read, the work
 On the same five-minute clock the worker reads the prepaid Twilio balance (`Balance.json`, on the
 account credentials) and the Deepgram balance (`/v1/projects/{id}/balances`, with the `DEEPGRAM_BILLING_API_KEY` key, which must be allowed to read billing and is used for nothing else; with it unset Deepgram is not watched). Twilio warns below 20 and below 5 in the currency it reports, Deepgram below $10 and
 $3, by WhatsApp to the same two people and with the same morning repeat, on the
-`service_balance_alarm_v1` template (`SERVICE_BALANCE_ALARM_TEMPLATE`, filed as utility; its entry
-goes in `comms.approved_templates` once Meta approves it). Twilio carries every WhatsApp, so when its
+`service_balance_alarm_v1` template (`SERVICE_BALANCE_ALARM_TEMPLATE`), which Meta approved as utility on
+8 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry only someone who has written on WhatsApp in the last day is told. Twilio carries every WhatsApp, so when its
 balance is 0 or below, its balance read is refused as a suspended account (codes 20005, 10001, or any 401 or 403; a 429 or 5xx is only an error), or no
 WhatsApp could be sent at all, a push goes to `call.alert_pushover_keys` through the call alert's push
 door (`sendBalanceAlert`), once per service, level and day; the `service.balance_alert_sent` event
