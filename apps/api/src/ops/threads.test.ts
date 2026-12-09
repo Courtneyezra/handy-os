@@ -14,7 +14,13 @@ import {
   type Actor,
   type ApiRouteKey,
 } from '@handy-os/contracts';
-import { ensureConversation, receiveMessage, receiveEmail, holdForWhichJob } from '@handy-os/comms';
+import {
+  storeCustomerTurnMedia,
+  ensureConversation,
+  receiveMessage,
+  receiveEmail,
+  holdForWhichJob,
+} from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -44,6 +50,7 @@ import {
   threadHold,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
+import { memoryObjectStore } from '@handy-os/money';
 import { tagJobWithOffer } from '@handy-os/quoting';
 import { randomUUID } from 'node:crypto';
 import { createApp } from '../app';
@@ -696,5 +703,40 @@ describe('who wrote each message', () => {
     expect(
       await t.admin(`select payload from queue.jobs where payload->>'turnId' = $1`, [turnId]),
     ).toHaveLength(1);
+  });
+});
+
+describe('photos and videos in the desk thread', () => {
+  // Intent: the captain's report that the desk conversation shows no customer images or videos.
+  // HAO-847: a stored photo on a turn with no job was left out of the thread.
+  it('gives a read link for each stored file on a turn that has no job', async () => {
+    const store = memoryObjectStore({ durability: 'stored' });
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const received = await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: '+447700900321',
+        to: seeded.first.businessPhone,
+        body: '',
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+        media: [{ contentType: 'image/jpeg', ref: 'photo' }],
+      },
+      { now: () => NOW },
+    );
+    if (received.outcome !== 'recorded') throw new Error('missing test turn');
+    await storeCustomerTurnMedia(t.db, seeded.first, received.turnId, {
+      store,
+      provider: { read: async () => ({ bytes, contentType: 'image/jpeg' }) },
+    });
+    const response = await createApp({ auth, photos: store }).request(
+      `${ORIGIN}/v1/desk/threads/${received.conversationId}`,
+      { headers: { authorization: 'Bearer operator', [BUSINESS_HEADER]: seeded.first.businessId } },
+    );
+    const view = API_ROUTES.deskThread.response.parse(await response.json());
+    expect(view.messages.find((m) => m.id === received.turnId)?.media).toEqual([
+      { url: expect.stringMatching(/object-reads\//), kind: 'photo' },
+    ]);
   });
 });

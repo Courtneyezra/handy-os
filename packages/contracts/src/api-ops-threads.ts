@@ -120,6 +120,8 @@ export const ConversationThreadView = ThreadView.extend({
        * link rides only in that button, so the words alone would read as sent without it.
        */
       button: z.string().optional(),
+      /** The customer's photos and videos on this message, as read links. Left out when there are none. */
+      media: z.array(z.object({ url: z.string().min(1), kind: z.enum(['photo', 'video']) })).optional(),
       /** Left out when the message went, and on one that came in. */
       undelivered: ThreadUndelivered.optional(),
     }),
