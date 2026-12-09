@@ -45,8 +45,8 @@ export const LANDLORD_AGREEMENT: {
   }[];
 } = {
   version: 2,
-  // Version 2 adds the founding offer's words: joining stays closed until the captain approves them.
-  approvedOn: null,
+  // Version 2 adds the founding offer's words, which the captain approved on this day.
+  approvedOn: '2026-12-07',
   sections: [
     {
       title: 'The price',

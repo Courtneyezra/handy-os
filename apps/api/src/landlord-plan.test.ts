@@ -51,10 +51,13 @@ let elm: string;
 
 const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
 
-/** The tests join under wording taken as approved, with no founding offer unless a test asks for one. */
+/**
+ * The tests join under wording taken as approved, with no founding offer unless a test asks for one;
+ * `null` leaves the app the agreement it ships with.
+ */
 const APPROVED = { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-01-01' };
 const appWith = (
-  landlordAgreement: { version: number; approvedOn: string | null } = APPROVED,
+  landlordAgreement: { version: number; approvedOn: string | null } | null = APPROVED,
   foundingHomes = 0,
 ) =>
   createApp({
@@ -64,7 +67,7 @@ const appWith = (
       clerkWebhookSigningSecret: null,
       provider: createStubAuthProvider(
         Object.fromEntries(
-          ['priya', 'handyman', 'asha', 'ravi', 'mira', 'noor'].map((login) => [
+          ['priya', 'handyman', 'asha', 'ravi', 'mira', 'noor', 'lena'].map((login) => [
             login,
             { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date('2027-12-31T00:00:00Z') },
           ]),
@@ -72,7 +75,7 @@ const appWith = (
       ),
     },
     photos: memoryObjectStore(),
-    landlordAgreement,
+    ...(landlordAgreement ? { landlordAgreement } : {}),
     landlordFoundingHomes: foundingHomes,
     quotePage: {
       payments,
@@ -104,6 +107,26 @@ const ok = async <T>(response: Response | Promise<Response>): Promise<T> => {
   expect(answered.status, JSON.stringify(body)).toBe(200);
   return body as T;
 };
+
+/** A landlord with one home and a sign-in. */
+const landlordWithHome = (login: string, phone: string, address: string) =>
+  scoped(async (scope) => {
+    const writing = { by: BY, createdFrom: 'staff' as const };
+    const landlord = await addLandlord(scope, { ...writing, name: 'Example', phone, kind: 'landlord' });
+    await linkLogin(scope, {
+      partyId: landlord.partyId,
+      provider: 'clerk',
+      subject: `user_${login}`,
+      by: BY,
+    });
+    const home = await addHome(scope, {
+      ...writing,
+      landlordId: landlord.landlordId,
+      address,
+      tenants: [],
+    });
+    return { landlordId: landlord.landlordId, propertyId: home.propertyId };
+  });
 
 const plan = () => ok<ApiResponse<'myPlan'>>(request('myPlan'));
 const join = () => ({ agreementVersion: LANDLORD_AGREEMENT.version, propertyIds: [elm] });
@@ -315,25 +338,6 @@ describe('a plan with a month passed over for having no homes', () => {
 
 describe('the founding offer on the plan view', () => {
   const founding = () => appWith(APPROVED, 50);
-  /** A landlord with one home and a sign-in. */
-  const landlordWithHome = (login: string, phone: string, address: string) =>
-    scoped(async (scope) => {
-      const writing = { by: BY, createdFrom: 'staff' as const };
-      const landlord = await addLandlord(scope, { ...writing, name: 'Example', phone, kind: 'landlord' });
-      await linkLogin(scope, {
-        partyId: landlord.partyId,
-        provider: 'clerk',
-        subject: `user_${login}`,
-        by: BY,
-      });
-      const home = await addHome(scope, {
-        ...writing,
-        landlordId: landlord.landlordId,
-        address,
-        tenants: [],
-      });
-      return { landlordId: landlord.landlordId, propertyId: home.propertyId };
-    });
 
   it('does not offer a second free month for a home that has had one', async () => {
     const { landlordId, propertyId } = await landlordWithHome(
@@ -375,5 +379,24 @@ describe('the founding offer on the plan view', () => {
     vi.setSystemTime(new Date(NOW.getTime() + 4 * 86_400_000));
     expect(await view()).toMatchObject({ status: 'none', foundingHomesLeft: 49 });
     vi.setSystemTime(NOW);
+  });
+});
+
+describe('the agreement as shipped', () => {
+  it('lets a landlord join: the captain approved version 2’s words on 7 December 2026', async () => {
+    const { propertyId } = await landlordWithHome('lena', '+447700900983', '33 Test Road, Beeston, NG9 2AB');
+    const shipped = appWith(null);
+    const view = () =>
+      ok<ApiResponse<'myPlan'>>(request('myPlan', undefined, { as: 'lena', using: shipped }));
+
+    expect(await view()).toMatchObject({ open: true, agreementVersion: 2, status: 'none' });
+    await ok(
+      request(
+        'myPlanJoin',
+        { agreementVersion: 2, propertyIds: [propertyId] },
+        { as: 'lena', using: shipped },
+      ),
+    );
+    expect(await view()).toMatchObject({ status: 'joining' });
   });
 });
