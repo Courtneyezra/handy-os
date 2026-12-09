@@ -28,7 +28,7 @@ async function deskReadFor(
   minutes: number,
   key: string,
   /** A checkout paid while the guarantee line was still charged: its lines and what it took. */
-  paid?: { lines: PricedLine[]; amountPence: number },
+  paid?: { lines: PricedLine[]; amountPence: number; optionAddedAfterBooking?: boolean },
 ) {
   // A database of its own: a second job in one business shares the handymen's room and is not approved.
   const t = await createTestDatabase();
@@ -125,6 +125,19 @@ async function deskReadFor(
           randomUUID(),
         ],
       );
+      if (paid.optionAddedAfterBooking) {
+        // The photo report she added after paying: a line of the version and a note of it in its pricing.
+        await t.admin(
+          `insert into quote_lines select (jsonb_populate_record(null::quote_lines, to_jsonb(l) ||
+             jsonb_build_object('id', $2::text, 'line_key', 'service_option:photo_report', 'price_basis', 'service_option', 'position', 99, 'labour_pence', 1500))).*
+           from quote_lines l where l.quote_version_id = $1 order by l.position limit 1`,
+          [draft.versionId, randomUUID()],
+        );
+        await t.admin(
+          `update quote_versions set pricing = pricing || '{"optionsAddedAfterBooking":["photo_report"]}'::jsonb where id = $1`,
+          [draft.versionId],
+        );
+      }
       await t.admin('set session_replication_role = origin');
     }
     const held = (await scoped((scope) => loadCaseFile(scope, business.caseFileId)))!;
@@ -199,4 +212,27 @@ it('tells the desk what a job paid with the guarantee line was charged, not a fr
   });
   expect(read?.totalPence).toBe(20_000);
   expect(read?.depositPence).toBe(6_000);
+}, 240_000);
+
+it('adds an option she bought after booking to what the desk says a guarantee-line job was charged', async () => {
+  const lines: PricedLine[] = [
+    { category: 'door_fitting', kind: 'labour', grossPence: 17_900, vatRate: 'standard', vatRateBps: 2_000 },
+    {
+      category: 'fixed_price_cover_fee',
+      kind: 'fee',
+      grossPence: 2_100,
+      vatRate: 'standard',
+      vatRateBps: 2_000,
+    },
+  ];
+  const before = await deskReadFor(160, 'paid-plain', { lines, amountPence: 6_000 });
+  const after = await deskReadFor(160, 'paid-option', {
+    lines,
+    amountPence: 6_000,
+    optionAddedAfterBooking: true,
+  });
+  expect(before.read?.totalPence).toBe(20_000);
+  // The £15 option goes on top of the checkout's £200, as on her page; the deposit paid stays £60.
+  expect(after.read?.totalPence).toBe(21_500);
+  expect(after.read?.depositPence).toBe(6_000);
 }, 240_000);

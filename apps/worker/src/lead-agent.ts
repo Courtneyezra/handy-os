@@ -30,6 +30,7 @@ import {
   outOfAreaWords,
   systemActor,
   type LeadState,
+  type PricedLine,
 } from '@handy-os/contracts';
 import { deskEmailFor, refusedMobile, type Providers } from '@handy-os/comms';
 import {
@@ -80,6 +81,7 @@ import {
   recordHomeIssue,
   reopenSortedIssue,
   startQuoteWait,
+  hasAcceptedExtraWork,
 } from '@handy-os/orchestration';
 import {
   flexOptionsOf,
@@ -105,6 +107,8 @@ import {
   offerKeyOfJob,
   readLiveOffer,
   tagJobWithOffer,
+  addedAfterBooking,
+  isFixedPriceCoverLine,
 } from '@handy-os/quoting';
 import {
   diaryMinutes,
@@ -227,9 +231,18 @@ async function readQuote(
     // The total and deposit the page opens at, with the £50 step, so the desk never says a different price.
     const shown = await shownPrice(scope, version);
     // A job paid while the guarantee line was still charged keeps it on its checkout and invoice, so
-    // the desk states what she was charged, not the price a fresh read of the quote would give.
+    // the desk states what she was charged, as her page does: the checkout's lines and the options
+    // added after booking, until extra work is accepted and the page shows the job as it now stands.
     const paid = await loadPaidCheckout(scope, quote.jobId);
-    const paidWithCover = paid?.lines.some((line) => line.category === 'fixed_price_cover_fee') ?? false;
+    const charged =
+      paid &&
+      (paid.lines as PricedLine[]).some(isFixedPriceCoverLine) &&
+      !(await hasAcceptedExtraWork(scope, quote.jobId))
+        ? [
+            ...(paid.lines as PricedLine[]),
+            ...addedAfterBooking((await loadQuoteVersion(scope, paid.quoteVersionId)) ?? version),
+          ]
+        : null;
     const page = await quotePageFacts(scope, quote.jobId, version, now);
     const booking = await loadJobBooking(scope, quote.jobId);
     const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
@@ -296,9 +309,8 @@ async function readQuote(
             : [];
         }),
       ],
-      totalPence:
-        paid && paidWithCover ? sumPence(paid.lines.map((line) => line.grossPence)) : shown.totalPence,
-      depositPence: paid && paidWithCover ? (paid.amountPence ?? shown.depositPence) : shown.depositPence,
+      totalPence: charged ? sumPence(charged.map((line) => line.grossPence)) : shown.totalPence,
+      depositPence: charged ? paid!.amountPence : shown.depositPence,
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
       ...(lock.state === 'live' && lock.lockedUntil ? { heldUntil: lock.lockedUntil.toISOString() } : {}),

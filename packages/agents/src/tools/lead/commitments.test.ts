@@ -240,7 +240,7 @@ describe('a guarantee or a promise', () => {
   });
 });
 
-// The founder dropped the Fixed-price guarantee line (Dec 2026): no quote carries one, so its name is
+// The founder dropped the Fixed-price guarantee line (Dec 2026): no new quote carries one, so its name is
 // a guarantee the business has not signed (ruling 140), whatever the quote read says.
 describe('the dropped Fixed-price guarantee', () => {
   it.each([

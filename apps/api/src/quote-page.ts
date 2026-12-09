@@ -265,13 +265,12 @@ import {
   routeBanded,
   addServiceOptionLinesAfterBooking,
   isServiceOptionLine,
-  optionsAddedAfterBooking,
+  addedAfterBooking,
   optionWorkPence,
   priceServiceOptions,
   shownPrice,
   steppedCharge,
   QuoteLinesFixedError,
-  SERVICE_OPTION_CATEGORY,
   ServiceOptionUnavailableError,
   serviceOptionsLeft,
   serviceOptionsOffered,
@@ -721,22 +720,6 @@ async function bookedExtras(
   if (!offered.length) return null;
   return { version, offered, workPence: optionWorkPence(version, chargedLines) };
 }
-
-/** The extras a customer added after paying, as invoice lines, so the page shows them with the job. */
-const addedAfterBooking = (version: QuoteVersionView): PricedLine[] => {
-  const added = optionsAddedAfterBooking(version);
-  return pricedLinesOfQuote(
-    version.lines
-      .filter((line) => isServiceOptionLine(line) && added.some((o) => line.lineKey.endsWith(`:${o}`)))
-      .map((line) => ({
-        category: SERVICE_OPTION_CATEGORY,
-        labourPence: line.labourPence,
-        materialsPence: 0,
-        adjustmentPence: 0,
-        vatRateBps: line.vatRateBps,
-      })),
-  );
-};
 
 /** Why extras were not added, to roll the transaction back: nothing of an addition stays half done. */
 class ExtrasRefused extends Error {

@@ -524,6 +524,7 @@ export {
   serviceOptionLineKey,
   serviceOptionOfLine,
   serviceOptionQuotedLines,
+  addedAfterBooking,
   optionsAddedAfterBooking,
   optionWorkPence,
   recordedServiceOptions,
