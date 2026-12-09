@@ -221,14 +221,14 @@ describe('the quote page with line answers and date tiers', () => {
       totalAfterPriceStep(Math.round((base - Math.round(labour * 0.15)) / 100) * 100),
     );
     expect(flex!.depositPence).toBeLessThan(pickADay!.depositPence);
-    // Priority: 20% of the labour, at least £20 and at most £60, on the next working day or within 48 hours.
-    const premium = Math.min(6_000, Math.max(2_000, Math.round((labour * 0.2) / 100) * 100));
+    // Priority: 30% of the labour, at least £35 and at most £100, on the next working day or within 48 hours.
+    const premium = Math.min(10_000, Math.max(3_500, Math.round((labour * 0.3) / 100) * 100));
     expect(priority).toMatchObject({
       label: 'Priority',
       chooser: 'exact_date',
       discountPence: 0,
       premiumPence: premium,
-      premiumLabel: '+20% on labour',
+      premiumLabel: '+30% on labour',
       totalPence: totalAfterPriceStep(base + premium),
     });
     expect(priority!.days.map((day) => day.day)).toEqual(['2026-10-07', '2026-10-08']);
@@ -1425,7 +1425,7 @@ describe('the £50 step on a choice', () => {
     [['line_2'], 'flex', ['photo_report'], 19_900, 400], // a picked extra is in the total the step looks at
     [['line_2', 'line_3'], undefined, ['photo_report', 'key_collection'], 14_900, 400],
     [['line_2', 'line_3'], undefined, [], 11_300, 0], // £113 stays exact
-    [['line_1'], 'priority', ['key_collection'], 24_900, 400], // Priority's £228 and a £25 extra make £253
+    [['line_1'], 'priority', ['key_collection'], 27_200, 0], // Priority's price and a £25 extra, no step
   ])('prices %j at %s with %j as %i, the step taking %i', async (declined, tier, options, total, step) => {
     const fixture = await quoted();
     const priced = await price(fixture.token, { declined, options, ...(tier ? { tier } : {}) });

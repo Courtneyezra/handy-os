@@ -111,6 +111,8 @@ const FlexTierRuleSchema = z.strictObject({
       newDayPence: z.number().int().min(0).max(10_000),
       farRoundTripMinutes: z.number().int().min(0).max(240),
       farNewDayPence: z.number().int().min(0).max(10_000),
+      weekendPence: z.number().int().min(0).max(10_000).optional(),
+      eveningPence: z.number().int().min(0).max(10_000).optional(),
     })
     .optional(),
 });
@@ -356,8 +358,8 @@ export const CommercialPolicySchema = z.strictObject({
   scalesBps: factorScales,
   measuredSince: z.partialRecord(z.enum(COMMERCIAL_FACTORS), z.iso.datetime()),
   priorityBps: z.number().int().min(2500).max(3000),
-  weekendPence: z.number().int().min(0).max(4000),
-  eveningPence: z.number().int().min(0).max(4000),
+  weekendPence: z.number().int().min(0).max(10_000),
+  eveningPence: z.number().int().min(0).max(10_000),
 });
 const AcceptanceSampleSchema = z
   .strictObject({ viewed: pence, paid: pence })

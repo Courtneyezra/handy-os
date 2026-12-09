@@ -296,7 +296,10 @@ export {
   type LineWords,
 } from './quote-line-rules';
 export {
+  EVENING_LONGEST_JOB_MINUTES,
+  fitsEvening,
   flexTierPrices,
+  visitExtraPence,
   routeBandLabel,
   routeBandOf,
   tierDiscountLabel,

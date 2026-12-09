@@ -66,8 +66,9 @@ export interface FlexTierRule {
  * Commercial overrides are owned by packages/quoting/README.md#confirmed-commercial-pricing-off-by-default.
  */
 export interface RouteBands {
-  /** Weekend service premium, frozen with the date. Evening pricing is deferred; see the quoting guide. */
+  /** What a Saturday or Sunday visit adds, frozen with the date. */
   weekendPence?: number;
+  /** What an evening visit adds, on a weekday or at a weekend, frozen with the date. */
   eveningPence?: number;
   /** A day he works where the job adds at most this much driving is nearby, at `nearbyPence`. */
   nearbyMaxAddedMinutes: number;
@@ -79,6 +80,25 @@ export interface RouteBands {
   /** Opening a day whose round trip from his base is longer than this costs `farNewDayPence`. */
   farRoundTripMinutes: number;
   farNewDayPence: number;
+}
+
+/** The longest job, in minutes, that may be booked into an evening: an evening holds three hours. */
+export const EVENING_LONGEST_JOB_MINUTES = 180;
+
+/** Whether a job of `jobMinutes` fits an evening. */
+export const fitsEvening = (jobMinutes: number): boolean => jobMinutes <= EVENING_LONGEST_JOB_MINUTES;
+
+/**
+ * What the time of one visit adds: the weekend extra for a Saturday or Sunday, the evening extra for
+ * an evening, both for a weekend evening (£20 + £50 = £70 at the launch figures). A job of several
+ * visits pays it for each visit that falls in such a time, so the caller sums one call per visit.
+ * An evening that the job is too long for adds nothing here: the page does not offer it.
+ */
+export function visitExtraPence(
+  bands: Pick<RouteBands, 'weekendPence' | 'eveningPence'>,
+  visit: { weekend: boolean; evening: boolean },
+): number {
+  return (visit.weekend ? (bands.weekendPence ?? 0) : 0) + (visit.evening ? (bands.eveningPence ?? 0) : 0);
 }
 
 /** Which band a day is in. Mirrors `ROUTE_BAND_KINDS` in @handy-os/contracts, which this package may not import. */

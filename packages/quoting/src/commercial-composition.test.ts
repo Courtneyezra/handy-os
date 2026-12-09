@@ -167,7 +167,10 @@ describe('commercial composition with the neutral date and extras comparator', (
       tiers: DEFAULT_FLEX_CONFIG.tiers.map((rule) =>
         rule.tier === 'priority'
           ? { ...rule, premium: { labourBps: 1000, minPence: 1000, maxPence: 5000 } }
-          : rule,
+          : rule.routeBands
+            ? // This test is about Priority: the frozen neutral carries no weekend or evening extra.
+              { ...rule, routeBands: { ...rule.routeBands, weekendPence: 0, eveningPence: 0 } }
+            : rule,
       ),
     };
     for (const hourlyPence of [10000, 20000, 35000, 40000, 50000, 100000]) {
