@@ -47,6 +47,28 @@ export function presentationFacts(
   };
 }
 
+/**
+ * Two quiet lines under the earliest day, read from this link's record (`view.context`): the
+ * customer's own deadline words, only when the day they sit under is on or before the date they gave, and the
+ * business's finished-job count in their district. Neither is boxed, labelled or put in quote
+ * marks, and each is left out when the record has nothing to say. The page never promises a day
+ * beyond the ones it offers.
+ */
+export function ContextNotes({ view, day }: { view: QuotePageView; day: string | null }) {
+  const deadline = view.context?.deadline;
+  const localProof = view.context?.localProof;
+  // The day the page names as earliest, not the first day of any way to book: Pick a Day and Flex
+  // never offer Priority's days, so those could fit a date the line's own day misses.
+  const fits = Boolean(deadline && day && day <= deadline.byDate);
+  if (!fits && !localProof) return null;
+  return (
+    <p className="ex-context" data-testid="context-notes">
+      {fits && deadline && <span>{`Fits your date: ${deadline.label}`}</span>}
+      {localProof && <span>{`${localProof.jobs}+ jobs finished in ${localProof.district}`}</span>}
+    </p>
+  );
+}
+
 /** What leads the price card, above the price. Nothing for the standard order. */
 export function PresentationLead({
   view,

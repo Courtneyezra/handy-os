@@ -91,7 +91,7 @@ import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from '.
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
-import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
+import { ContextNotes, presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
 import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { useSheetPhase, useStepBack } from './sheetMotion';
@@ -798,6 +798,7 @@ export function ExpressPage({
             ? ` · from ${pounds(flex.totalPence)} when ${who ?? 'we are'} ${who ? 'is ' : ''}nearby`
             : ''}
         </p>
+        <ContextNotes view={view} day={todayOffer?.day ?? strip[0]?.day ?? null} />
         <ul aria-label="Pick a day">
           {todayOffer && (
             <li>

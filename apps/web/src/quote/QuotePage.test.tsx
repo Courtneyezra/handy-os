@@ -316,6 +316,14 @@ describe('a long explanation in the hero', () => {
 });
 
 describe('the customer’s quote', () => {
+  it('welcomes a returning customer back by name, and greets a new one as before', async () => {
+    renderQuote([{ ...OPEN, context: { returning: true } }]);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome back Test,' })).toBeInTheDocument();
+    cleanup();
+    renderQuote([OPEN]);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Hi Test,' })).toBeInTheDocument();
+  });
+
   it('shows the price, the jobs, the handyman and one deposit to pay', async () => {
     renderQuote([OPEN]);
     // The old page's value hero: the greeting, the job's outcome in italics, and who checked it.
