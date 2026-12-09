@@ -3482,6 +3482,26 @@ describe('three ways to book', () => {
     expect(afterBooking()).toHaveTextContent('is booked for Wed 7 Oct');
   });
 
+  // The founder's day-to-pick test: the page arrives with no day, so Pick a day's tap picks none.
+  it('prices Pick a day at what its tap books where the customer must pick the day', async () => {
+    const { user, api } = show(
+      expressView({ welcomeGift: undefined }, { variation: { defaultDay: 'required' }, ways: 'three_ways' }),
+    );
+    await ready();
+    const arrival = bar().textContent;
+    const day = () => within(waysGroup()).getByRole('radio', { name: /Pick a day/ });
+    const pickADay = EXPRESS_VIEW.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.totalPence;
+    expect(day()).toHaveTextContent(pounds(pickADay));
+    await user.click(way(/Priority/));
+    await waitFor(() => expect(total()).toBe('£237'));
+    expect(day()).toHaveTextContent(pounds(pickADay));
+    await user.click(day());
+    // No day was picked for her: the bar reads as it did on arrival.
+    await waitFor(() => expect(day()).toHaveAttribute('aria-checked', 'true'));
+    expect(bar().textContent).toBe(arrival);
+    expect(api.checkouts).toHaveLength(0);
+  });
+
   it('keeps every way’s price and saving where its tap books it while another way is chosen', async () => {
     const { user } = show(THREE);
     await ready();

@@ -252,7 +252,13 @@ test('the three ways on the instant price take an extra added before Book', asyn
   const figures = async () =>
     (await radios.allTextContents()).map((text) => Number(/£(\d+(?:\.\d\d)?)/.exec(text)?.[1]));
   const before = await figures();
-  expect(before.length).toBeGreaterThanOrEqual(2);
+  // Handy's price on this quote offers all three ways, Let us pick among them.
+  await expect(radios).toHaveCount(3);
+  const names = (await radios.allTextContents()).map(
+    (text) => /^(?:Recommended)?(Let us pick|Pick a day|Priority)/.exec(text)?.[1],
+  );
+  expect(names).toEqual(['Let us pick', 'Pick a day', 'Priority']);
+  await expect(dayStrip(page)).toBeVisible();
   await ways.scrollIntoViewIfNeeded();
   await shot(page, info, 'ways-instant-01-arrival');
   await page.getByRole('button', { name: 'Add Photo report' }).tap();
@@ -271,11 +277,8 @@ test('the three ways on the instant price take an extra added before Book', asyn
   expect((await figures())[chosenAt]).toBe(total);
   await shot(page, info, 'ways-instant-02-extra-added');
   // Let us pick names no day, so the strip of days is not offered under it.
-  const relax = radios.filter({ hasText: 'Let us pick' });
-  if (await relax.count()) {
-    await relax.tap();
-    await expect(dayStrip(page)).toHaveCount(0);
-  }
+  await radios.filter({ hasText: 'Let us pick' }).tap();
+  await expect(dayStrip(page)).toHaveCount(0);
 });
 
 test('the same job sold fast-track reads its premium back on the booking sheet', async ({

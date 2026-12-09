@@ -467,7 +467,9 @@ export function ExpressPage({
     view.express?.ways === 'three_ways' && !rangeOnly && !view.checkout && !noDays
       ? waysToBook({
           choice,
-          standard: state.standard,
+          // The Pick a day way's tap is the page's arrival rule: a day already chosen only where the
+          // test variant presets one, else no day, which the customer must pick.
+          standard: variation.defaultDay === 'preset' ? state.standard : { kind: 'none' },
           dateTiers: quote.dateTiers,
           tiers,
           duePence: due?.totalPence ?? null,
