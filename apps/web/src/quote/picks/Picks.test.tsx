@@ -859,7 +859,7 @@ describe('the lines she keeps', () => {
 });
 
 describe('an unsure scope', () => {
-  it('still sells the instant price, bookable now, fixed once checked', async () => {
+  it('still sells the instant price, bookable now, as an all-in fixed price', async () => {
     const page = show(
       picksView({
         instant: {
@@ -876,8 +876,9 @@ describe('an unsure scope', () => {
     );
     await bookable(page);
     // The deposit follows it once the quote is priced; no dangling dot before then.
-    expect(section()).toHaveTextContent('Fixed once checked');
-    expect(section()).not.toHaveTextContent('All-in fixed price.');
+    expect(section()).toHaveTextContent('All-in fixed price.');
+    expect(section()).not.toHaveTextContent('Fixed once checked');
+    expect(document.body).not.toHaveTextContent('Fixed-price guarantee');
     expectNoPriceCard();
   });
 });
@@ -899,7 +900,7 @@ describe('no instant price', () => {
 describe('the screens around the page name no price of Handy’s and no AI', () => {
   it.each([
     ['a sure price', undefined],
-    ['a price still to be checked', 2_000],
+    ['a legacy quote already charged a guarantee line', 2_000],
   ])('on the booked page for %s', async (_, fixedPriceCoverPence) => {
     const { quote } = expressView();
     show(

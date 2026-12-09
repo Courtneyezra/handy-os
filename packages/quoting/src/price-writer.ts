@@ -4461,7 +4461,7 @@ export const PICKS_APPROVER = agentActor('picks');
 /**
  * Customer picks: approve Handy's current draft as the price the customer is sent, with nobody
  * approving it (the founder's decision, 21 Nov 2026). Whether the page offers it to book now (checked
- * first, with the fixed-price guarantee on top, on an unsure scope) or shows only the guide range and named
+ * first, at the same price, on an unsure scope) or shows only the guide range and named
  * offers is `instantPriceOf`'s, read when the page is opened. A held version (outside the envelope) is not approved here: Ben decides it.
  * A big or complex draft goes like any other (the founder, December 2026: all of them are priced by the
  * system until there is a plan for handing them over). One still held from before is passed here. A

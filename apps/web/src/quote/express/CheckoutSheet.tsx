@@ -177,8 +177,6 @@ export interface CheckoutSheetProps {
   heldUntil: string | null;
   who: string | null;
   handyPrice: HandyPrice | null;
-  /** The instant price on an unsure scope: it is fixed once the photos are checked. */
-  checkFirst: boolean;
   offered: readonly ServiceOptionOffer[];
   /** The price card already offers the extras: the sheet does not offer them again. */
   extrasOnCard?: boolean;
@@ -486,8 +484,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
           <div>
             <h1 id={`${ids}-title`}>Book your visit</h1>
             <p>
-              {jobCount} job{jobCount === 1 ? '' : 's'} ·{' '}
-              {props.checkFirst ? 'fixed once checked' : 'fixed price'}
+              {jobCount} job{jobCount === 1 ? '' : 's'} · fixed price
             </p>
           </div>
           <button

@@ -1894,7 +1894,7 @@ export async function quotePicksView(
     );
 
   // What booking Handy's price now costs: the base price, with the fast-track premium where it is sold
-  // so, and the fixed-price guarantee where it is sold checked first (a percent of Handy's price).
+  // so.
   const handyVersionView = instant && !booked ? await loadQuoteVersion(scope, guide.versionId) : null;
   const instantPrice = handyVersionView ? await instantFastTrackPrice(scope, handyVersionView) : null;
 

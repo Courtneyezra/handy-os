@@ -1867,9 +1867,8 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ premiumBps: z.number().int().min(0).max(5000) }),
   },
   /**
-   * Handy's price for this job is sold at once on a scope the quote agent was unsure of (the founder's
-   * decision of 22 Nov 2026), with the fixed-price guarantee it carries: a percent of Handy's price
-   * (`quoting.fixed_price_cover_percent`). Set once: the price never moves between visits.
+   * Retired: the fixed-price guarantee set on a job sold at once on an unsure scope (22 Nov 2026). No
+   * longer appended; stays in the vocabulary because the event record cannot be erased.
    */
   'quote.fixed_price_cover_set': {
     subject: 'quotes',

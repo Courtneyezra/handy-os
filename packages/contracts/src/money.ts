@@ -55,8 +55,8 @@ export const LINE_CATEGORIES = [
   /** The fast-track booking of Handy's instant price: the business's fee, never the handyman's. */
   'fast_track_fee',
   /**
-   * The fixed-price guarantee on Handy's instant price for a job whose scope the quote agent was unsure
-   * of (the founder's decision of 22 Nov 2026): the business's fee, never the handyman's.
+   * The retired fixed-price guarantee on Handy's instant price for an unsure scope (22 Nov 2026, dropped
+   * Dec 2026): no longer written, kept so a quote paid with it still reads back as it was charged.
    */
   'fixed_price_cover_fee',
 ] as const;

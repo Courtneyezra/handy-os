@@ -26,7 +26,6 @@ const summary = (pricedBy: QuoteSummary['pricedBy']): QuoteSummary => ({
     kind: 'instant',
     firstDay: '2026-12-02',
     dateOptions: [],
-    checkFirst: false,
     payInFullPercent: 3,
     guaranteeMonths: 12,
   },

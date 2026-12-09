@@ -226,8 +226,6 @@ export function ExpressPage({
   // Ben has kept this job to the guide, or it is not judged yet: no price to book on the page.
   const rangeOnly = Boolean(picks && !picks.instant);
   const guide = picks?.guide ?? null;
-  // The instant price on an unsure scope: its price is fixed once her photos are checked.
-  const checkFirst = Boolean(picks?.instant?.checkFirst);
   // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
   const offer = variation.giftCard === 'shown' ? view.welcomeGift : undefined;
   const dropGift = useCallback(() => {
@@ -1019,22 +1017,13 @@ export function ExpressPage({
                         />
                         {!rangeOnly && (
                           <div className="text-xs mt-3 leading-snug">
-                            <span className="font-bold text-white">
-                              {checkFirst ? 'Fixed once checked' : 'All-in fixed price.'}
-                            </span>{' '}
-                            {checkFirst && due && state.paymentOption !== 'pay_in_full' ? (
-                              // Kept to one line on a phone: the photo check takes the room "Just" had.
+                            <span className="font-bold text-white">All-in fixed price.</span>{' '}
+                            {due && (
                               <span style={{ color: 'var(--quote-green)' }}>
-                                · {pounds(due.todayPence)} to reserve today
+                                {state.paymentOption === 'pay_in_full'
+                                  ? `Pay ${pounds(due.todayPence)} in full today.`
+                                  : `Just ${pounds(due.todayPence)} to reserve today.`}
                               </span>
-                            ) : (
-                              due && (
-                                <span style={{ color: 'var(--quote-green)' }}>
-                                  {state.paymentOption === 'pay_in_full'
-                                    ? `Pay ${pounds(due.todayPence)} in full today.`
-                                    : `Just ${pounds(due.todayPence)} to reserve today.`}
-                                </span>
-                              )
                             )}
                           </div>
                         )}
@@ -1220,7 +1209,6 @@ export function ExpressPage({
                 heldUntil={heldUntil}
                 who={who}
                 handyPrice={handyPrice}
-                checkFirst={checkFirst}
                 offered={offeredOptions}
                 extrasOnCard={threeWays}
                 noDays={noDays ? { href: noDaysLink } : null}

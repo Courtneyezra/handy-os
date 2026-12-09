@@ -22,7 +22,6 @@ import { createApp } from '@handy-os/api';
 import { TraceCollector, span, withTrace, withTraceAttributes } from '@handy-os/telemetry';
 import { tracedQueue } from '../bench/traced-queue';
 import { captureInspection, emptyInspection, type JourneyInspection } from './inspection';
-import { quoteFigures } from './quote-figures';
 import {
   beginInboundCall,
   createTwilioCustomerMediaProvider,
@@ -83,12 +82,7 @@ import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { assignLead, configuredVroom, setContractorProfile } from '@handy-os/orchestration';
-import {
-  instantFastTrackPrice,
-  loadQuoteVersion,
-  quoteLinkStandingOf,
-  setQuotingSetting,
-} from '@handy-os/quoting';
+import { quoteLinkStandingOf, setQuotingSetting } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 import {
   createWorker,
@@ -1147,11 +1141,9 @@ async function preparePlay(
       job_id: string;
       total_pence: number;
       deposit_pence: number;
-      cover_pence: number | null;
       sent: boolean;
     }>(
-      `select v.id, q.job_id, v.total_pence, v.deposit_pence, q.fixed_price_cover_pence as cover_pence,
-              v.approved_at is not null as sent
+      `select v.id, q.job_id, v.total_pence, v.deposit_pence, v.approved_at is not null as sent
          from quote_versions v
          join quotes q on q.business_id=v.business_id and q.id=v.quote_id
          join jobs j on j.business_id=q.business_id and j.id=q.job_id
@@ -1189,17 +1181,6 @@ async function preparePlay(
         )
       : [];
     const current = lines.filter((l) => l.quote_version_id === versions[0]?.id);
-    // What she pays with the quote's guarantee line, read as the worker reads it for read_quote.
-    const withCover = await withBusiness(database.db, business, (scope) =>
-      Promise.all(
-        versions
-          .filter((v) => v.cover_pence)
-          .map(async (v) => {
-            const view = await loadQuoteVersion(scope, v.id);
-            return view ? instantFastTrackPrice(scope, view) : null;
-          }),
-      ),
-    );
     const [booking] = await database.admin<{ first_day: string }>(
       `select to_char(k.first_day, 'YYYY-MM-DD') as first_day from bookings k
          join jobs j on j.business_id=k.business_id and j.id=k.job_id
@@ -1312,13 +1293,15 @@ async function preparePlay(
             })),
           }
         : null,
-      quoteAmounts: quoteFigures(
-        lines.map((l) => l.amount),
-        versions,
-        withCover,
-      ),
+      quoteAmounts: [
+        ...lines.map((l) => Number(l.amount)),
+        ...versions.flatMap((v) => [
+          Number(v.total_pence),
+          Number(v.deposit_pence),
+          Number(v.total_pence) - Number(v.deposit_pence),
+        ]),
+      ],
       repriced: repriced[0]?.action.replace('quote.reprice_', '') ?? null,
-      quoteCover: versions[0]?.cover_pence ? Number(versions[0].cover_pence) : null,
       callLineFrom: houseRules.quoteCallLine ? houseRules.callThresholdPence : null,
       quoteLink: versions[0]
         ? (

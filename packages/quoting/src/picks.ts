@@ -10,10 +10,7 @@
  *                         fast-track on
  *   fastTrackOf           the job's fast-track premium, or none
  *   fastTrackLineOf       the fast-track booking as its own charged line, on Handy's instant price only
- *   setFixedPriceCoverOnce fix the job's fixed-price guarantee, once, when it is first sold at once on
- *                         a scope the quote agent was unsure of
- *   fixedPriceCoverLineOf the guarantee as its own charged line, on Handy's instant price only
- *   instantFeeLinesOf     both fee lines Handy's instant price carries on top of the work
+ *   instantFeeLinesOf     the fee line Handy's instant price carries on top of the work (fast-track)
  *   instantFastTrackPrice what the customer pays booking Handy's price now, with its deposit
  *
  * Fast-track (the founder's decision of 22 Nov 2026): on a job sold fast-track Handy's instant
@@ -23,10 +20,9 @@
  *
  * Handy AI always bookable (the founder's decision of 22 Nov 2026): every judged job is sold at once.
  * The verdict now decides whether it is "check first": on a scope the quote agent was unsure of, the
- * price carries the fixed-price guarantee as its own line (`fixed_price_cover_fee`, a fee: never the
- * handyman's labour), `quoting.fixed_price_cover_percent` of Handy's price (15% unless set) to the
- * nearest pound, and the booked handyman checks the work against it. The guide band is round the
- * base price. Ben's override still wins: guide only means no instant price, instant means
+ * booked handyman checks the work against Handy's price, which costs the customer no more than a
+ * sure job (the founder dropped the 15% fixed-price guarantee, Dec 2026). The guide band is round
+ * the base price. Ben's override still wins: guide only means no instant price, instant means
  * Handy's base price with no check. A job not judged yet stays to the guide range.
  *
  * The verdict and Ben's override sit on the quote row, each against the scope version it was made
@@ -53,11 +49,7 @@ import { quotePaymentTerms } from './economics';
 import { jobMaterialsOf, materialsMarkupBpsOf, type JobMaterialsLine } from './job-materials';
 import { ownPriceOf, payOf } from './pay';
 import { PICKS_APPROVER } from './price-writer';
-import {
-  loadFastTrackConfig,
-  loadFixedPriceCoverPercent,
-  loadPriceBandPercent,
-} from './quote-agent-settings';
+import { loadFastTrackConfig, loadPriceBandPercent } from './quote-agent-settings';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { reviewOf } from './review';
 import { loadPricingSettings } from './settings';
@@ -125,8 +117,8 @@ export interface InstantPrice {
   /** Sell Handy's price now, as the first available handyman. Otherwise the guide range only. */
   instant: boolean;
   /**
-   * Sold at once on a scope the quote agent was unsure of, with no override from Ben: at the top of the
-   * guide range, and the job's photos are checked before a handyman goes.
+   * Sold at once on a scope the quote agent was unsure of, with no override from Ben: at the same price as
+   * a sure scope, and the job's photos are checked before a handyman goes.
    */
   checkFirst: boolean;
   reason: InstantPriceReason;
@@ -215,7 +207,7 @@ export interface InstantJudgementInput {
 /**
  * Record the verdict on the job's scope: the model's, which the rule may only take instant away from.
  * Either way the job is now sold at once: a confident verdict at Handy's price, an unsure one checked
- * first with the fixed-price guarantee on top, its guarantee fixed on the job.
+ * first, at the same price.
  */
 export async function judgeInstantPrice(
   scope: BusinessScope,
@@ -243,7 +235,6 @@ export async function judgeInstantPrice(
   });
   const sale = { quoteId: input.quoteId, jobId: input.jobId, by: input.by, now: input.now };
   await setFastTrackOnce(scope, sale);
-  if (!verdict.instant) await setFixedPriceCoverOnce(scope, sale);
   return verdict;
 }
 
@@ -302,10 +293,7 @@ export async function overrideInstantPrice(
   });
   const sale = { quoteId: row.quoteId, jobId: input.jobId, by: input.by, now };
   if (input.instant === true) await setFastTrackOnce(scope, sale);
-  const answer = await instantPriceOf(scope, input.jobId);
-  // Handed back to an unsure verdict: sold checked first, its guarantee fixed if it never was.
-  if (answer.checkFirst) await setFixedPriceCoverOnce(scope, sale);
-  return answer;
+  return instantPriceOf(scope, input.jobId);
 }
 
 // ---------------------------------------------------------------- fast-track
@@ -385,11 +373,11 @@ export async function fastTrackOf(scope: BusinessScope, jobId: string): Promise<
 export const isFastTrackLine = (line: Pick<PricedLine, 'category'>): boolean =>
   line.category === 'fast_track_fee';
 
-/** The fixed-price guarantee's own charged line. */
+/** The fixed-price guarantee's own charged line: no longer written, but quotes paid before it was dropped keep it. */
 export const isFixedPriceCoverLine = (line: Pick<PricedLine, 'category'>): boolean =>
   line.category === 'fixed_price_cover_fee';
 
-/** A fee Handy's instant price carries on top of the work: fast-track or the fixed-price guarantee. */
+/** A fee line on top of the work: fast-track, or the guarantee a quote paid before it was dropped still carries. */
 export const isInstantFeeLine = (line: Pick<PricedLine, 'category'>): boolean =>
   isFastTrackLine(line) || isFixedPriceCoverLine(line);
 
@@ -446,104 +434,29 @@ export async function fastTrackLineOf(
   return { category: 'fast_track_fee', kind: 'fee', grossPence: premium, ...workRate(work) };
 }
 
-// ---------------------------------------------------------------- the fixed-price guarantee
-
-/** The guarantee on Handy's price at a whole percent: to the nearest pound, a half pound up. */
-export const fixedPriceCoverPence = (handyPricePence: number, percent: number): number =>
-  Math.round((handyPricePence * percent) / 100 / 100) * 100;
-
-/**
- * Fix the job's fixed-price guarantee the first time it is sold at once on a scope the quote agent was
- * unsure of: `quoting.fixed_price_cover_percent` of Handy's price as they stand now, to the nearest
- * pound. Set once, so the price
- * never moves between visits. Answers the guarantee in pence, or null when the job has no price yet.
- */
-export async function setFixedPriceCoverOnce(
-  scope: BusinessScope,
-  input: { quoteId: string; jobId: string; by: Actor; now?: Date },
-): Promise<number | null> {
-  const [row] = await scope.tx
-    .select({ coverPence: quotes.fixedPriceCoverPence })
-    .from(quotes)
-    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.id, input.quoteId)))
-    .for('update');
-  if (!row) return null;
-  if (row.coverPence !== null) return row.coverPence;
-  const range = await guideRangeOf(scope, input.jobId);
-  if (!range) return null;
-  const coverPence = fixedPriceCoverPence(range.handyPricePence, await loadFixedPriceCoverPercent(scope));
-  await scope.tx
-    .update(quotes)
-    .set({ fixedPriceCoverPence: coverPence })
-    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.id, input.quoteId)));
-  await appendEvent(scope, {
-    type: 'quote.fixed_price_cover_set',
-    actor: input.by,
-    subjectId: input.quoteId,
-    payload: { coverPence },
-    idempotencyKey: `quote.fixed_price_cover_set:${input.quoteId}`,
-    occurredAt: input.now,
-    jobId: input.jobId,
-  });
-  return coverPence;
-}
-
-/** The job's fixed-price guarantee in pence as it was fixed, or null when it never was. */
-export async function fixedPriceCoverOf(scope: BusinessScope, jobId: string): Promise<number | null> {
-  if (!isUuid(jobId)) return null;
-  const [row] = await scope.tx
-    .select({ coverPence: quotes.fixedPriceCoverPence })
-    .from(quotes)
-    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
-  return row?.coverPence ?? null;
-}
-
-/**
- * The fixed-price guarantee as its own line, on the work's charged lines, at the work's VAT rate. Null
- * unless the version is Handy's own price sold at once checked first (an unsure verdict Ben has not
- * overridden) with a guarantee above nothing. A handyman's own price, or a price a person approved,
- * never has one; nor does Handy's base price when Ben sells it at once himself.
- */
-export async function fixedPriceCoverLineOf(
-  scope: BusinessScope,
-  version: Pick<QuoteVersionView, 'jobId' | 'approvedBy'>,
-  workLines: readonly PricedLine[],
-): Promise<PricedLine | null> {
-  const work = workLines.filter((line) => !isInstantFeeLine(line));
-  if (!isHandysOwnPrice(version) || work.length === 0) return null;
-  if (!(await instantPriceOf(scope, version.jobId)).checkFirst) return null;
-  const cover = await fixedPriceCoverOf(scope, version.jobId);
-  if (!cover) return null;
-  return { category: 'fixed_price_cover_fee', kind: 'fee', grossPence: cover, ...workRate(work) };
-}
-
-/** The fee lines Handy's instant price carries on top of the work: fast-track, then the guarantee. */
+/** The fee lines Handy's instant price carries on top of the work: fast-track. */
 export async function instantFeeLinesOf(
   scope: BusinessScope,
   version: Pick<QuoteVersionView, 'jobId' | 'approvedBy'>,
   workLines: readonly PricedLine[],
 ): Promise<PricedLine[]> {
   const fast = await fastTrackLineOf(scope, version, workLines);
-  const cover = await fixedPriceCoverLineOf(scope, version, workLines);
-  return [...(fast ? [fast] : []), ...(cover ? [cover] : [])];
+  return fast ? [fast] : [];
 }
 
 export interface InstantFastTrackPrice {
   /**
-   * What booking Handy's price now costs: the base price, the premium where it is sold fast-track, and
-   * the fixed-price guarantee where it is sold checked first.
+   * What booking Handy's price now costs: the base price, and the premium where it is sold fast-track.
    */
   totalPence: number;
   depositPence: number;
   /** The premium inside `totalPence`: null when it is not sold fast-track. */
   premiumPence: number | null;
-  /** The fixed-price guarantee inside `totalPence`: null when it is not sold checked first. */
-  coverPence: number | null;
 }
 
 /**
  * What the customer pays booking Handy's price now, on every line of the version: the base price and
- * each fee's own line (fast-track, the guarantee), with the deposit those lines take; with neither,
+ * the fast-track line when sold fast-track, with the deposit those lines take; without it,
  * the version's own total and deposit.
  */
 export async function instantFastTrackPrice(
@@ -554,7 +467,6 @@ export async function instantFastTrackPrice(
     totalPence: version.totalPence,
     depositPence: version.depositPence,
     premiumPence: null,
-    coverPence: null,
   };
   const work = pricedLinesOfQuote(version.lines.filter((line) => line.status !== 'declined'));
   const fees = await instantFeeLinesOf(scope, version, work);
@@ -565,6 +477,5 @@ export async function instantFastTrackPrice(
     totalPence: version.totalPence + sumPence(fees.map((fee) => fee.grossPence)),
     depositPence: plan.dueOnAcceptancePence,
     premiumPence: fees.find(isFastTrackLine)?.grossPence ?? null,
-    coverPence: fees.find(isFixedPriceCoverLine)?.grossPence ?? null,
   };
 }

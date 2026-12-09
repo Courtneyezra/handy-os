@@ -306,13 +306,6 @@ export interface QuoteSummary {
   heldUntil?: string | null;
   picker?: 'no_days';
   /**
-   * The quote's own Fixed-price guarantee line, when Handy's price carries one (a scope the quote
-   * agent was unsure of): what the line adds, and the total and deposit the quote page shows with it.
-   * `totalPence` and `depositPence` stay the standard price's, without it. Absent when the quote
-   * carries no such line.
-   */
-  fixedPriceCover?: { coverPence: number; totalWithCoverPence: number; depositWithCoverPence: number };
-  /**
    * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026:
    * the desk said things the page does not show, Flex and Relax dates on an instant page among them).
    * Absent where the host does not read it; the desk then names no page option at all.
@@ -338,8 +331,6 @@ export interface QuotePageFacts {
   /** The first day the instant page offers to book, `YYYY-MM-DD`; null where it offers none, and on other pages. */
   firstDay: string | null;
   dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];
-  /** Handy's price on a scope the quote agent was unsure of: fixed only after a photo check. */
-  checkFirst: boolean;
   /** What paying in full takes off, as a whole percent; null where the page offers no saving. */
   payInFullPercent: number | null;
   /** The months the page's guarantee runs for (`Protection.tsx`). */
@@ -562,15 +553,9 @@ export interface LeadToolState {
   quotePence: number[];
   quotePaymentSentence?: string | null;
   /**
-   * The Fixed-price guarantee line `read_quote` read on the case's own quote this turn, or null when
-   * it carries none: what lets a reply name that line (`guaranteeIn`), and the one sentence that may
-   * say the quote's two prices (null where the customer left a line out, so no total is said).
-   */
-  quoteCover?: { coverPence: number; sentence: string | null } | null;
-  /**
    * The sentences `read_quote` wrote from what the customer's own quote page shows (`pageSentences`),
    * each of which a reply may say verbatim: the page's dates, its guarantee, its fixed price, the
-   * pay-in-full saving and what the Fixed-price guarantee line gives. Empty until read this turn.
+   * pay-in-full saving. Empty until read this turn.
    */
   quotePageSentences?: string[];
   /** The one sentence `read_quote` wrote to say until when the price is held: a reply may say it verbatim, date included. */
