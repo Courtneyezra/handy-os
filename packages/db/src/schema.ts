@@ -432,6 +432,10 @@ export const properties = pgTable(
     accessNotes: text('access_notes'),
     parkingNotes: text('parking_notes'),
     propertyType: text('property_type'),
+    /** What the landlord said, for the rental database; null until they have. */
+    bedrooms: integer('bedrooms'),
+    /** The landlord said the home has no gas supply, so there is no gas safety record to keep. */
+    noGas: boolean('no_gas').notNull().default(false),
     ownerPartyId: uuid('owner_party_id'),
     /** The agent or manager, when it is not the owner. */
     managingPartyId: uuid('managing_party_id'),
@@ -657,6 +661,12 @@ export const homePapers = pgTable(
     kind: text('kind', { enum: HOME_PAPER_KINDS }).notNull(),
     /** When it runs out. */
     dueOn: date('due_on').notNull(),
+    /** A gas safety record's issue date, which the rental database asks for; typed by the landlord. */
+    issuedOn: date('issued_on'),
+    /** An energy certificate's reference number, or a licence's number. */
+    reference: text('reference'),
+    /** For an energy certificate: whether the tenant was given it. */
+    givenToTenant: boolean('given_to_tenant'),
     documentId: uuid('document_id').notNull(),
     addedBy: text('added_by').notNull(),
     createdAt: createdAt(),
@@ -666,7 +676,11 @@ export const homePapers = pgTable(
     within('home_papers_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
     within('home_papers_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
     within('home_papers_document_fk', [t.businessId, t.documentId], [documents.businessId, documents.id]),
-    unique('home_papers_filed_key').on(t.businessId, t.propertyId, t.kind, t.documentId, t.dueOn),
+    // The typed answers are in the key so filing the same file again with a corrected one is kept, while
+    // an identical retry still dedupes.
+    unique('home_papers_filed_key')
+      .on(t.businessId, t.propertyId, t.kind, t.documentId, t.dueOn, t.issuedOn, t.reference, t.givenToTenant)
+      .nullsNotDistinct(),
     index('home_papers_home_idx').on(t.businessId, t.propertyId),
     oneOf('home_papers_kind_check', t.kind, HOME_PAPER_KINDS),
     isActor('home_papers_added_by_check', t.addedBy),

@@ -8,6 +8,7 @@
  * on Ofcom's drama numbers.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
 import { attributeTurnToJob, receiveMessage, sendTenantWelcomes } from '@handy-os/comms';
 import {
   createFakeProviders,
@@ -46,7 +47,7 @@ import { addTestJob } from '@handy-os/orchestration/testing';
 import { approveOrEditQuote, createQuoteLink, deliverApprovedQuote } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { planHomeVisits } from '@handy-os/scheduling';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app';
 
@@ -516,5 +517,278 @@ describe("a repair's price on the landlord's page", () => {
 
     const repair = (await myPage()).repairs.find((each) => each.jobId === priced);
     expect(repair).toMatchObject({ state: 'needs_yes', quotePath: quotePagePath(token) });
+  });
+});
+
+describe('the rental database pack', () => {
+  const pdfBytes = (words: string) => Buffer.from(`%PDF-1.4 ${words}`);
+  /** The landlord's own filing: a signed upload, the bytes, then the paper. Returns the status of the first refusal. */
+  async function fileOwn(
+    propertyId: string,
+    paper: Record<string, unknown>,
+    as: Login = 'priya',
+    words = JSON.stringify(paper),
+  ) {
+    const bytes = pdfBytes(words);
+    const params = { propertyId };
+    const asked = await call(as, 'POST', path('myPreparePaper', params), {
+      contentType: 'application/pdf',
+      byteLength: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    });
+    if (asked.status !== 200) return asked.status;
+    const granted = (await asked.json()) as ApiResponse<'myPreparePaper'>;
+    const put = await app.request(granted.url, { method: 'PUT', headers: granted.headers, body: bytes });
+    expect(put.ok).toBe(true);
+    return (await call(as, 'POST', path('myAddPaper', params), { documentId: granted.documentId, ...paper }))
+      .status;
+  }
+  /** The words a PDF draws: its page streams inflated, and each hex-encoded string read back. */
+  const pdfWords = (pdf: Buffer): string[] =>
+    [...pdf.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].flatMap(([, stream]) => {
+      try {
+        const content = inflateSync(Buffer.from(stream!, 'latin1')).toString('latin1');
+        return [...content.matchAll(/<([0-9A-Fa-f]+)>/g)].map(([, hex]) =>
+          Buffer.from(hex!, 'hex').toString('latin1'),
+        );
+      } catch {
+        return [];
+      }
+    });
+  const answersAt = async (propertyId: string) =>
+    Object.fromEntries(
+      (await myPage()).homes
+        .find((home) => home.propertyId === propertyId)!
+        .rental!.map((row) => [row.id, row.answer]),
+    );
+  let notOnPlan: string;
+
+  it("answers the database's questions from the landlord's own filing and facts, for a home on the plan", async () => {
+    expect(
+      await fileOwn(priya.ash, { kind: 'gas_safety', issuedOn: '2026-03-16', dueOn: '2027-03-15' }),
+    ).toBe(200);
+    expect(await fileOwn(priya.ash, { kind: 'electrical', dueOn: '2030-06-01' })).toBe(200);
+    expect(
+      await fileOwn(priya.ash, {
+        kind: 'energy',
+        dueOn: '2034-01-09',
+        reference: '1234-5678-9012-3456-7890',
+        givenToTenant: true,
+      }),
+    ).toBe(200);
+    expect(
+      await fileOwn(priya.ash, { kind: 'licence', dueOn: '2031-05-04', reference: 'LIC/2026/0042' }),
+    ).toBe(200);
+    await ok(
+      call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
+        bedrooms: 3,
+        dwellingType: 'Terraced house',
+        noGas: false,
+      }),
+    );
+    expect(await answersAt(priya.ash)).toEqual({
+      address: ASH,
+      dwelling_type: 'Terraced house',
+      bedrooms: '3',
+      let: 'No',
+      gas: '16 March 2026',
+      electrical: '1 June 2030',
+      epc_reference: '1234-5678-9012-3456-7890',
+      epc_given: 'Yes',
+      licence: 'LIC/2026/0042',
+    });
+  });
+
+  it('answers a home with no gas supply as that, whatever gas paper is filed', async () => {
+    await ok(
+      call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
+        bedrooms: 3,
+        dwellingType: 'Terraced house',
+        noGas: true,
+      }),
+    );
+    expect((await answersAt(priya.ash)).gas).toBe('No gas supply');
+    await ok(
+      call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
+        bedrooms: 3,
+        dwellingType: 'Terraced house',
+        noGas: false,
+      }),
+    );
+  });
+
+  it('says what is missing for a home with no papers, and keeps the answers to a home on the plan', async () => {
+    const page = await myPage();
+    const elm = page.homes.find((home) => home.propertyId === priya.elm)!;
+    const energy = elm.rental!.find((row) => row.id === 'epc_reference')!;
+    expect(elm.rental!.find((row) => row.id === 'bedrooms')).toMatchObject({
+      answer: null,
+      missing: 'Add the number of bedrooms.',
+    });
+    // Maya's tenancy at the Elm ended earlier in this file.
+    expect(elm.rental!.find((row) => row.id === 'let')!.answer).toBe('No');
+    expect(energy.answer).toBeNull();
+  });
+
+  it('gives no answers, and takes no filing, no facts and no record, for a home that is not on the plan', async () => {
+    notOnPlan = (
+      await ok<{ propertyId: string }>(
+        call('priya', 'POST', path('myAddHome'), {
+          address: '21 Test Avenue, Beeston, NG9 2AF',
+          ownerName: null,
+          tenants: [],
+        }),
+      )
+    ).propertyId;
+    expect((await myPage()).homes.find((home) => home.propertyId === notOnPlan)!.rental).toBeNull();
+    const refused = await call('priya', 'POST', path('myHomeSetFacts', { propertyId: notOnPlan }), {
+      bedrooms: 2,
+      dwellingType: null,
+      noGas: false,
+    });
+    expect([refused.status, await refused.json()]).toEqual([422, { error: 'not_on_plan' }]);
+    expect(await fileOwn(notOnPlan, { kind: 'electrical', dueOn: '2030-06-01' })).toBe(422);
+    expect((await call('priya', 'GET', path('myHomeRecord', { propertyId: notOnPlan }))).status).toBe(404);
+  });
+
+  it("is closed to another landlord's home", async () => {
+    expect(await fileOwn(robin.home, { kind: 'electrical', dueOn: '2030-06-01' })).toBe(404);
+    expect(
+      (
+        await call('priya', 'POST', path('myHomeSetFacts', { propertyId: robin.home }), {
+          bedrooms: 2,
+          dwellingType: null,
+          noGas: false,
+        })
+      ).status,
+    ).toBe(404);
+    expect((await call('priya', 'GET', path('myHomeRecord', { propertyId: robin.home }))).status).toBe(404);
+  });
+
+  it('refuses a licence with no number, a mistyped certificate reference and an impossible bedroom count', async () => {
+    expect(await fileOwn(priya.ash, { kind: 'licence', dueOn: '2031-05-04' })).toBe(400);
+    expect(await fileOwn(priya.ash, { kind: 'energy', dueOn: '2034-01-09', reference: '12345' })).toBe(400);
+    expect(
+      await fileOwn(priya.ash, { kind: 'electrical', dueOn: '2030-06-01', issuedOn: '2026-01-01' }),
+    ).toBe(400);
+    expect(
+      (
+        await call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
+          bedrooms: 99,
+          dwellingType: null,
+          noGas: false,
+        })
+      ).status,
+    ).toBe(400);
+    for (const facts of [
+      { bedrooms: -1, dwellingType: null, noGas: false },
+      { bedrooms: 2, dwellingType: 'Castle', noGas: false },
+    ])
+      expect(
+        (await call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), facts)).status,
+      ).toBe(400);
+  });
+
+  it("makes a PDF of the home's record holding the same answers", async () => {
+    const record = await ok<ApiResponse<'myHomeRecord'>>(
+      call('priya', 'GET', path('myHomeRecord', { propertyId: priya.ash })),
+    );
+    const bytes = Buffer.from(record.pdfBase64, 'base64');
+    expect(record.filename).toBe('home-record.pdf');
+    expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(pdfWords(bytes)).toEqual(
+      expect.arrayContaining(['16 March 2026', '1234-5678-9012-3456-7890', 'LIC/2026/0042', ASH]),
+    );
+  });
+
+  it('keeps a correction filed with the same file and date, on the panel and in the PDF alike', async () => {
+    expect(
+      await fileOwn(
+        priya.ash,
+        { kind: 'licence', dueOn: '2031-05-04', reference: 'LIC/2026/0043' },
+        'priya',
+        'the licence scan',
+      ),
+    ).toBe(200);
+    vi.advanceTimersByTime(1000);
+    expect(
+      await fileOwn(
+        priya.ash,
+        { kind: 'licence', dueOn: '2031-05-04', reference: 'LIC/2026/0044' },
+        'priya',
+        'the licence scan',
+      ),
+    ).toBe(200);
+    expect((await answersAt(priya.ash)).licence).toBe('LIC/2026/0044');
+    const record = await ok<ApiResponse<'myHomeRecord'>>(
+      call('priya', 'GET', path('myHomeRecord', { propertyId: priya.ash })),
+    );
+    const words = pdfWords(Buffer.from(record.pdfBase64, 'base64'));
+    expect(words).toContain('LIC/2026/0044');
+    expect(words).not.toContain('LIC/2026/0043');
+    const rows = async () =>
+      (
+        (await scoped((scope) =>
+          scope.tx.execute<{ n: number }>(
+            sql`select count(*)::int as n from home_papers where property_id = ${priya.ash} and kind = 'licence'`,
+          ),
+        )) as { rows: Array<{ n: number }> }
+      ).rows[0]!.n;
+    const before = await rows();
+    expect(
+      await fileOwn(
+        priya.ash,
+        { kind: 'licence', dueOn: '2031-05-04', reference: 'LIC/2026/0044' },
+        'priya',
+        'the licence scan',
+      ),
+    ).toBe(200);
+    expect(await rows()).toBe(before);
+  });
+
+  it("marks a paper's entry updated, once and only on the landlord's own home", async () => {
+    const paperOf = async () =>
+      (await myPage()).homes
+        .find((home) => home.propertyId === priya.ash)!
+        .papers.find((paper) => paper.kind === 'licence')!;
+    const paper = await paperOf();
+    expect(paper.updatePending).toBe(true);
+    const params = { propertyId: priya.ash, paperId: paper.paperId };
+    await ok(call('priya', 'POST', path('myPaperEntryUpdated', params)));
+    await ok(call('priya', 'POST', path('myPaperEntryUpdated', params)));
+    expect((await paperOf()).updatePending).toBe(false);
+    const events = async () =>
+      (
+        (await scoped((scope) =>
+          scope.tx.execute<{ n: number }>(
+            sql`select count(*)::int as n from events where type = 'home_paper.entry_updated' and subject_id = ${paper.paperId}`,
+          ),
+        )) as { rows: Array<{ n: number }> }
+      ).rows[0]!.n;
+    expect(await events()).toBe(1);
+    const offPlan = await call(
+      'priya',
+      'POST',
+      path('myPaperEntryUpdated', { propertyId: notOnPlan, paperId: paper.paperId }),
+    );
+    expect([offPlan.status, await offPlan.json()]).toEqual([422, { error: 'not_on_plan' }]);
+    expect(
+      (await call('priya', 'POST', path('myPaperEntryUpdated', { ...params, propertyId: robin.home })))
+        .status,
+    ).toBe(404);
+  });
+
+  it('queues, for a paper filed, the message at once and the reminder 21 days on', async () => {
+    const queued = (await scoped((scope) =>
+      scope.tx.execute<{ notice: string; run_at: Date }>(
+        sql`select j.payload->>'notice' as notice, j.run_at from queue.jobs j
+          join home_papers p on (j.payload->>'paperId')::uuid = p.id
+          where j.type = 'home_paper.notice' and p.property_id = ${priya.ash} and p.kind = 'gas_safety'
+          order by j.run_at`,
+      ),
+    )) as { rows: Array<{ notice: string; run_at: Date }> };
+    const [filed, update] = queued.rows;
+    expect([filed?.notice, update?.notice]).toEqual(['filed', 'update_due']);
+    expect(new Date(update!.run_at).getTime() - new Date(filed!.run_at).getTime()).toBe(21 * 86_400_000);
   });
 });

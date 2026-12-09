@@ -46,6 +46,7 @@ import {
   closeRetiredCards,
   returnRetiredOfferThreads,
   configuredVroom,
+  queueExpiringPapers,
   videoForReading,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
@@ -93,6 +94,7 @@ const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
 const TENANT_WELCOME_INTERVAL_MS = 60_000;
 const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
 const HOME_VISIT_INTERVAL_MS = 60_000;
+const HOME_PAPER_INTERVAL_MS = 6 * 60 * 60_000;
 const LANDLORD_PLAN_INTERVAL_MS = 5 * 60_000;
 const STRICT_HANDOFFS_INTERVAL_MS = 15 * 60_000;
 
@@ -365,6 +367,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     LANDLORD_PLAN_INTERVAL_MS,
   );
+  // Landlords' papers: each plan home's paper that runs out within 60 days is queued for its reminder.
+  const homePapers = startDeskLoop(
+    () =>
+      withBusiness(handle.db, context, (scope) => queueExpiringPapers(scope, new Date())).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'home papers' }, error),
+      ),
+    HOME_PAPER_INTERVAL_MS,
+  );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -464,6 +475,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const tenantWelcomesStopped = tenantWelcomes.stop();
     const homeVisitsStopped = homeVisits.stop();
     const landlordPlansStopped = landlordPlans.stop();
+    const homePapersStopped = homePapers.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const callCardsStopped = callCards.stop();
@@ -480,6 +492,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         retentionStopped,
         tenantWelcomesStopped,
         landlordPlansStopped,
+        homePapersStopped,
         homeVisitsStopped,
         stallWatchStopped,
         strictHandoffsStopped,

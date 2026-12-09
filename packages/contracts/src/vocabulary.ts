@@ -297,9 +297,13 @@ export type HomeIssueStatus = (typeof HOME_ISSUE_STATUSES)[number];
 /** The longest title an issue keeps. */
 export const HOME_ISSUE_TITLE_MAX = 120;
 
-/** A paper kept for a let home, each with the date it runs out. */
-export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy'] as const;
+/** A paper kept for a let home, each with the date it runs out. `licence` is a council licence. */
+export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy', 'licence'] as const;
 export type HomePaperKind = (typeof HOME_PAPER_KINDS)[number];
+
+/** The messages a landlord gets about a paper on the plan (words in ./api-landlord-page). */
+export const HOME_PAPER_NOTICES = ['expiring', 'filed', 'update_due'] as const;
+export type HomePaperNotice = (typeof HOME_PAPER_NOTICES)[number];
 
 /**
  * Where the things a handyman or a tenant needs in a hurry are in a let home. The alarms are two
