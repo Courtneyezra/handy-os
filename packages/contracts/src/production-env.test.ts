@@ -47,6 +47,10 @@ describe('loadProductionConfig', () => {
     const config = loadProductionConfig(validEnv());
     expect(config.openRouterApiKey).toBe('sk-or-example');
     expect(config.geminiApiKey).toBeUndefined();
+    expect(config.deepgramBillingApiKey).toBeUndefined();
+    expect(
+      loadProductionConfig(validEnv({ DEEPGRAM_BILLING_API_KEY: ' dg_billing ' })).deepgramBillingApiKey,
+    ).toBe('dg_billing');
     expect(() => loadProductionConfig(validEnv({ OPENROUTER_API_KEY: '' }))).toThrow(/OPENROUTER_API_KEY/);
   });
 

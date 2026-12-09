@@ -1017,3 +1017,7 @@ export const CALL_ALERT_KINDS = [
   'customer_no_answer',
 ] as const;
 export type CallAlertKind = (typeof CALL_ALERT_KINDS)[number];
+
+/** The prepaid services whose balance the watch reads, and whose low balance has a push backup. */
+export const BALANCE_SERVICES = ['OpenRouter', 'Twilio', 'Deepgram'] as const;
+export type BalanceService = (typeof BALANCE_SERVICES)[number];

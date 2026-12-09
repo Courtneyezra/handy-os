@@ -18,6 +18,7 @@ import {
   AGENT_NAMES,
   ASSIGNMENT_ROLES,
   BRIDGE_STATUSES,
+  BALANCE_SERVICES,
   CALL_ALERT_KINDS,
   CALL_DIRECTIONS,
   CALL_STATUSES,
@@ -1489,6 +1490,21 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       kind: z.enum(CALL_ALERT_KINDS),
+      recipients: z.number().int().min(1),
+      delivered: z.number().int().min(0),
+    }),
+  },
+  /**
+   * The office was sent a push backup that a prepaid service (OpenRouter, Twilio, Deepgram) is low or
+   * out, because WhatsApp could not be trusted to carry the warning. One per service, level (0 when
+   * it is out) and day. Never the alert's words or an amount.
+   */
+  'service.balance_alert_sent': {
+    subject: 'businesses',
+    version: 1,
+    payload: z.strictObject({
+      service: z.enum(BALANCE_SERVICES),
+      level: z.number().min(0),
       recipients: z.number().int().min(1),
       delivered: z.number().int().min(0),
     }),

@@ -187,6 +187,8 @@ export interface ProductionConfig {
   googleMapsApiKey?: string;
   /** The Pushover application token the office's call alerts are sent with. Absent, no alert is sent. */
   pushoverAppToken?: string;
+  /** A Deepgram key allowed to read billing, used only by the balance watch. Absent, Deepgram's balance is not watched. */
+  deepgramBillingApiKey?: string;
   objectStorage: ObjectStorageConfig;
   prewarmPrompts?: boolean;
   port: number;
@@ -333,6 +335,7 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     geminiApiKey: env.GEMINI_API_KEY?.trim() || undefined,
     googleMapsApiKey: env.GOOGLE_MAPS_API_KEY?.trim() || undefined,
     pushoverAppToken: env.PUSHOVER_APP_TOKEN?.trim() || undefined,
+    deepgramBillingApiKey: env.DEEPGRAM_BILLING_API_KEY?.trim() || undefined,
     objectStorage: {
       endpoint: value.OBJECT_STORAGE_ENDPOINT.replace(/\/$/, ''),
       bucket: value.OBJECT_STORAGE_BUCKET,

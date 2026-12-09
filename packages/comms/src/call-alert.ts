@@ -1,5 +1,5 @@
 /**
- * THE CALL ALERT: a push notification to the office about a call, in place of a whisper (the founder,
+ * THE CALL ALERT, and the one door a push to the office leaves through: a push notification about a call, in place of a whisper (the founder,
  * 23 Nov 2026). Nobody is spoken to before a call is connected, so who is ringing is told here.
  *
  *   office_ringing   the office leg of a call has started ringing (a call that came in, or one the
@@ -24,6 +24,9 @@
  * once. A ringing alert also raises Ben's `call_thread` card: the same chat on the desk (HAO-503 H6). Who is told is the setting `call.alert_pushover_keys`; the provider's token is the host's
  * (`PUSHOVER_APP_TOKEN`). With no provider or nobody to tell it does nothing.
  *
+ * The balance watch's push backup (`sendBalanceAlert`, below) leaves through this same door: it
+ * is the other kind of alert, about a prepaid service running low, and belongs to no call.
+ *
  * This is the one door a push leaves through: the lint refuses `sendPush` anywhere else. It is not
  * the outbound gate, which sends a party a message on their channel under consent and window rules;
  * a push goes to staff devices and is on no conversation. The alert's words are personal data sent
@@ -36,6 +39,7 @@ import {
   knownName,
   greetingFirstName,
   systemActor,
+  type BalanceService,
   type CallAlertKind,
   type JobStage,
 } from '@handy-os/contracts';
@@ -531,4 +535,75 @@ export async function sendCallAlert(
       );
   });
   return { outcome: 'sent', recipients: prepared.recipients.length, delivered };
+}
+
+export interface BalanceAlert {
+  service: BalanceService;
+  /** The level that was passed, or 0 when the service is out. */
+  level: number;
+  /** The business day (see ./alarm-send.ts), so the backup repeats each morning. */
+  day: string;
+  title: string;
+  body: string;
+  urgent: boolean;
+}
+
+export type BalanceAlertResult = 'sent' | 'already_sent' | 'skipped' | 'failed';
+
+/**
+ * The backup for a balance warning that WhatsApp may not carry (./alarm-send.ts): Twilio carries
+ * every WhatsApp, so a Twilio that is out cannot warn about itself. A push goes to the same keys as
+ * a call alert, once per service, level and day, and the event records that it went, so a deploy
+ * does not repeat it. A push that reached nobody is recorded nowhere and is tried on the next pass.
+ */
+export async function sendBalanceAlert(
+  db: Database,
+  context: BusinessContext,
+  alert: BalanceAlert,
+  deps: CallAlertDeps,
+): Promise<BalanceAlertResult> {
+  if (!deps.push) return 'skipped';
+  const push = deps.push;
+  const key = `service.balance_alert_sent:${alert.service}:${alert.day}:${alert.level}`;
+  const prepared = await withBusiness(db, context, async (scope) => {
+    const recipients = (await loadCallSettings(scope)).alertPushoverKeys;
+    if (!recipients.length) return 'skipped' as const;
+    const [sent] = await scope.tx
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.type, 'service.balance_alert_sent'),
+          eq(events.idempotencyKey, key),
+        ),
+      )
+      .limit(1);
+    return sent ? ('already_sent' as const) : recipients;
+  });
+  if (typeof prepared === 'string') return prepared;
+  const results = await Promise.allSettled(
+    prepared.map((userKey) =>
+      push.sendPush({ userKey, title: alert.title, body: alert.body, urgent: alert.urgent }),
+    ),
+  );
+  const delivered = results.filter((result) => result.status === 'fulfilled').length;
+  if (!delivered) return 'failed';
+  const now = (deps.now ?? (() => new Date()))();
+  await withBusiness(db, context, (scope) =>
+    appendEvent(scope, {
+      type: 'service.balance_alert_sent',
+      actor: ALERT,
+      subjectId: scope.businessId,
+      payload: {
+        service: alert.service,
+        level: alert.level,
+        recipients: prepared.length,
+        delivered,
+      },
+      idempotencyKey: key,
+      occurredAt: now,
+    }),
+  );
+  return 'sent';
 }
