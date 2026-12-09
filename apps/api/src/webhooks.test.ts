@@ -698,7 +698,29 @@ describe('the Resend inbound email webhook', () => {
       ]);
     });
 
-    it('keeps nothing of a desk-only email, and nothing when the email is blind-copied elsewhere', async () => {
+    it('gives the desk mail also sent to maintenance@ even when the log cannot read its attachment', async () => {
+      const { email, event } = received({
+        to: [seeded.first.businessEmail, 'maintenance@handyservices.app'],
+        attachments: [
+          { id: 'gone', filename: 'x.pdf', contentType: 'application/pdf', size: 5, inline: false },
+        ],
+      });
+      expect((await resend(event)).status).toBe(502);
+      expect(String(errors.pop())).toMatch(/could not be read/);
+      expect(await emailTurns(email.id)).toEqual([
+        { business_id: seeded.first.businessId, channel: 'email' },
+      ]);
+      expect(await logged(email.id)).toEqual([]);
+      providers.email.attachments.set(`${email.id}/gone`, {
+        bytes: new Uint8Array(5),
+        contentType: 'application/pdf',
+      });
+      expect((await resend(event)).status).toBe(200);
+      expect(await logged(email.id)).toHaveLength(1);
+      expect(await emailTurns(email.id)).toHaveLength(1);
+    });
+
+    it('keeps nothing of a desk-only email, and keeps one blind-copied to maintenance@', async () => {
       const desk = received();
       expect((await resend(desk.event)).status).toBe(200);
       expect(await logged(desk.email.id)).toEqual([]);

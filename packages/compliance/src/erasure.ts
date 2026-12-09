@@ -430,7 +430,10 @@ async function filesOf(
     ...recordings.map((row) => row.id),
     ...bridged.flatMap((row) => [row.recording, row.transcript]),
   ].filter((id): id is string => id !== null);
-  const alsoTheirs = [...callDocuments, ...(await visitPhotos(scope, partyIds))];
+  const mailFiles = (await keptEmailsOf(scope, partyIds)).flatMap((row) =>
+    row.attachments.flatMap((file) => (file.documentId ? [file.documentId] : [])),
+  );
+  const alsoTheirs = [...callDocuments, ...mailFiles, ...(await visitPhotos(scope, partyIds))];
   return tx
     .select({ id: documents.id, storageKey: documents.storageKey })
     .from(documents)
@@ -442,6 +445,38 @@ async function filesOf(
         alsoTheirs.length
           ? or(inArray(documents.partyId, partyIds), inArray(documents.id, alsoTheirs))
           : inArray(documents.partyId, partyIds),
+      ),
+    );
+}
+
+/**
+ * The kept staff emails that are theirs: stamped with their party when kept, or sent from an email
+ * address of theirs, which covers mail kept before the sender was on record as anyone.
+ */
+async function keptEmailsOf(scope: BusinessScope, partyIds: string[]) {
+  const { tx, businessId } = scope;
+  const addresses = (
+    await tx
+      .select({ value: partyIdentifiers.value })
+      .from(partyIdentifiers)
+      .where(
+        and(
+          eq(partyIdentifiers.businessId, businessId),
+          eq(partyIdentifiers.kind, 'email'),
+          inArray(partyIdentifiers.partyId, partyIds),
+        ),
+      )
+  ).map((row) => row.value);
+  return tx
+    .select({ id: emailLog.id, attachments: emailLog.attachments })
+    .from(emailLog)
+    .where(
+      and(
+        eq(emailLog.businessId, businessId),
+        isNull(emailLog.redactedAt),
+        addresses.length
+          ? or(inArray(emailLog.partyId, partyIds), inArray(emailLog.fromAddress, addresses))
+          : inArray(emailLog.partyId, partyIds),
       ),
     );
 }
@@ -563,17 +598,8 @@ async function completeRequest(
     : [];
   await count('inbound_receipts', ids(unrecorded), (id) => redactInboundReceipt(scope, id, how));
 
-  // Mail kept from a staff address that a customer sent.
-  const keptEmails = await tx
-    .select({ id: emailLog.id })
-    .from(emailLog)
-    .where(
-      and(
-        eq(emailLog.businessId, businessId),
-        isNull(emailLog.redactedAt),
-        inArray(emailLog.partyId, partyIds),
-      ),
-    );
+  // Mail kept from a staff address that they sent, linked to them or not.
+  const keptEmails = await keptEmailsOf(scope, partyIds);
   await count('email_log', ids(keptEmails), (id) => redactEmailLog(scope, id, how));
 
   const files = await tx

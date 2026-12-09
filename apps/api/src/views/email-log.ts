@@ -5,15 +5,31 @@
 import { partyActor, type EmailLogItem, type EmailLogOpened, type EmailLogView } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 
-const { documents, emailLog, jobs, parties } = schema;
+const { documents, emailLog, jobs, parties, roleAssignments } = schema;
+
+/** Roles that make a sender someone else than a customer: staff and handymen. */
+const NOT_CUSTOMER_ROLES = ['owner', 'admin', 'operator', 'contractor'] as const;
 
 /** The list is the newest this many; the unread count still covers every unread email. */
 const LIST_LIMIT = 200;
 
-const item = (row: typeof emailLog.$inferSelect): EmailLogItem => ({
+const item = (
+  row: Pick<
+    typeof emailLog.$inferSelect,
+    | 'id'
+    | 'fromAddress'
+    | 'fromName'
+    | 'toAddresses'
+    | 'subject'
+    | 'receivedAt'
+    | 'readAt'
+    | 'unverified'
+    | 'attachments'
+  >,
+): EmailLogItem => ({
   id: row.id,
   from: row.fromAddress,
   fromName: row.fromName,
@@ -26,17 +42,28 @@ const item = (row: typeof emailLog.$inferSelect): EmailLogItem => ({
 });
 
 export async function emailLogList(scope: BusinessScope): Promise<EmailLogView> {
+  // Only the list's columns: the bodies are read when one is opened.
   const rows = await scope.tx
-    .select()
+    .select({
+      id: emailLog.id,
+      fromAddress: emailLog.fromAddress,
+      fromName: emailLog.fromName,
+      toAddresses: emailLog.toAddresses,
+      subject: emailLog.subject,
+      receivedAt: emailLog.receivedAt,
+      readAt: emailLog.readAt,
+      unverified: emailLog.unverified,
+      attachments: emailLog.attachments,
+    })
     .from(emailLog)
     .where(eq(emailLog.businessId, scope.businessId))
     .orderBy(desc(emailLog.receivedAt))
     .limit(LIST_LIMIT);
-  const unread = await scope.tx
-    .select({ id: emailLog.id })
+  const [unread] = await scope.tx
+    .select({ n: count() })
     .from(emailLog)
     .where(and(eq(emailLog.businessId, scope.businessId), isNull(emailLog.readAt)));
-  return { emails: rows.map(item), unread: unread.length };
+  return { emails: rows.map(item), unread: unread?.n ?? 0 };
 }
 
 export async function emailLogOne(
@@ -69,7 +96,21 @@ export async function emailLogOne(
     });
   }
   let customer: EmailLogOpened['customer'] = null;
-  if (row.partyId) {
+  const [staffRole] = row.partyId
+    ? await scope.tx
+        .select({ id: roleAssignments.id })
+        .from(roleAssignments)
+        .where(
+          and(
+            eq(roleAssignments.businessId, scope.businessId),
+            eq(roleAssignments.partyId, row.partyId),
+            isNull(roleAssignments.revokedAt),
+            inArray(roleAssignments.role, [...NOT_CUSTOMER_ROLES]),
+          ),
+        )
+        .limit(1)
+    : [];
+  if (row.partyId && !staffRole) {
     const [party] = await scope.tx
       .select({ name: parties.displayName, erasedAt: parties.erasedAt })
       .from(parties)

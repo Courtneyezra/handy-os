@@ -404,6 +404,8 @@ tracker and the web form:
   **Quotes of the ring line or more** counts the week's big quotes once per job: those a ring fell due for,
   by whether Ben rang, and the rest, with how many of each were paid.
 
+**Email** (`/desk/email`, under More, `email.read`) lists the mail kept from the staff addresses newest first with an unread mark and an unread count on the menu; opening one shows its words, attachments and, when a customer sent it, a link to their latest job, and marks it read. It is read only.
+
 **Stuck work** (`/desk/queue`) lists exhausted queued work, newest first, with its attempt counts,
 last error and payload identifiers. It offers no retry action. The
 [screen regression](src/screens/DeskDeadLetters.test.tsx) covers the list and empty state;

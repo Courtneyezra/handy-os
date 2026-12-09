@@ -1551,7 +1551,7 @@ export const emailLog = pgTable(
     bodyText: text('body_text'),
     messageId: text('message_id'),
     receivedAt: at('received_at').notNull(),
-    /** Failed both SPF and DKIM, or carried no passing result: kept, and marked so a person is wary. */
+    /** The receiving server's result named neither SPF nor DKIM as passing: kept, and marked so a person is wary. */
     unverified: boolean('unverified').notNull().default(false),
     source: text('source', { enum: EMAIL_LOG_SOURCES }).notNull(),
     /** The customer whose address sent it, when one holds that address. */

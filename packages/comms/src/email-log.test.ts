@@ -182,6 +182,16 @@ describe('what is kept of one email', () => {
     expect((await store.get(doc!.storage_key))?.bytes).toEqual(png);
   });
 
+  it('keeps the words of an email sent as HTML only', async () => {
+    const email = mail({ text: null, html: '<p>Boiler <b>service</b> due</p><p>Thanks&nbsp;Sam</p>' });
+    await keep(email);
+    const [row] = await t.admin<{ body_text: string }>(
+      'select body_text from email_log where provider_email_id = $1',
+      [email.id],
+    );
+    expect(row!.body_text).toBe('Boiler service due\nThanks Sam');
+  });
+
   it('names a file that is too large without copying it', async () => {
     const email = mail({
       attachments: [

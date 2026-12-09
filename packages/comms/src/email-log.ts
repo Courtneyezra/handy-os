@@ -22,6 +22,7 @@ import {
 import { parseEmail } from '@handy-os/identity';
 import type { ObjectStore } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
+import { emailText } from './inbound';
 import { parseMailbox } from './prefilter';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { CommsSettingError } from './settings';
@@ -229,7 +230,7 @@ export async function keepStaffEmail(
       toAddresses: addressesIn(email.to),
       ccAddresses: addressesIn(email.cc),
       subject: email.subject,
-      bodyText: email.text,
+      bodyText: emailText(email) || null,
       messageId: email.messageId,
       receivedAt,
       unverified,

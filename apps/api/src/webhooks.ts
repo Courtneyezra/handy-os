@@ -73,6 +73,7 @@ import {
   verifyTwilioSignature,
   type CallTranscriber,
   type InboundMedia,
+  type ReceivedEmail,
   type Providers,
   type VoiceProvider,
 } from '@handy-os/comms';
@@ -590,15 +591,13 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     if (!emailId) return json(400, { error: 'email.received without an email_id' });
     let result;
     try {
-      let email = deps.providersFor(businessId).email;
-      // Only production keeps staff mail (staging holds no real person's mail). Mail also sent to a
-      // desk address goes on to the desk below, so this is before the other-address drop.
-      if (!deps.stagingAllowlist && deps.emailLogStore)
-        await keepStaffEmail(deps.db, { businessId }, await email.fetchReceived(emailId), 'webhook', {
-          email,
-          store: deps.emailLogStore,
-          ...(deps.now ? { now: deps.now } : {}),
-        });
+      const provider = deps.providersFor(businessId).email;
+      // The desk and the email log read the one email, whichever asks first.
+      let fetched: Promise<ReceivedEmail> | undefined;
+      let email: typeof provider = {
+        ...provider,
+        fetchReceived: (id) => (fetched ??= provider.fetchReceived(id)),
+      };
       if (deps.stagingAllowlist) {
         const received = await email.fetchReceived(emailId);
         // Mail for the other environment's mailbox reaches this webhook too; its sender is nobody's
@@ -629,6 +628,15 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         };
       }
       result = await receiveEmail(deps.db, { businessId }, { emailId }, { email, now: deps.now });
+      // Only production keeps staff mail (staging holds no real person's mail). The desk has the
+      // email first, so a log that cannot keep it answers 502 without holding mail back from the
+      // desk; the retry finds the desk's turn a duplicate and keeps the log's copy.
+      if (!deps.stagingAllowlist && deps.emailLogStore)
+        await keepStaffEmail(deps.db, { businessId }, await email.fetchReceived(emailId), 'webhook', {
+          email: provider,
+          store: deps.emailLogStore,
+          ...(deps.now ? { now: deps.now } : {}),
+        });
     } catch (error) {
       // Nothing was recorded, so the provider's retry reads it again.
       deps.onError?.(error, 'resend/inbound-email');

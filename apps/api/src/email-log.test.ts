@@ -7,7 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { API_ROUTES, BUSINESS_HEADER, systemActor } from '@handy-os/contracts';
 import { keepStaffEmail, type ReceivedEmail } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { withBusiness } from '@handy-os/db';
+import { randomUUID } from 'node:crypto';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -164,6 +165,46 @@ describe('the email page routes', () => {
     const url = withFile.attachments[0]!.url;
     expect(url).toMatch(/^https?:\/\//);
     expect(withFile.attachments[0]).toMatchObject({ filename: 'quote.pdf' });
+  });
+
+  it('does not call a handyman or staff member a customer', async () => {
+    const provider = createFakeProviders().email;
+    const handymanAddress = 'handyman@email-log-test.example.invalid';
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.partyIdentifiers).values({
+        id,
+        businessId: scope.businessId,
+        partyId: seeded.first.parties.contractor,
+        kind: 'email',
+        value: handymanAddress,
+        source: 'seed',
+        isPrimary: true,
+      });
+      await appendEvent(scope, {
+        type: 'party.identifier_added',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { partyId: seeded.first.parties.contractor, kind: 'email' },
+        idempotencyKey: `party.identifier_added:${id}`,
+        partyId: seeded.first.parties.contractor,
+      });
+    });
+    await keepStaffEmail(
+      t.db,
+      seeded.first,
+      email('from-handyman', { from: handymanAddress, receivedAt: '2026-12-08T11:00:00.000Z' }),
+      'webhook',
+      { email: provider, store },
+    );
+    const [row] = await t.admin<{ id: string }>(
+      "select id from email_log where business_id = $1 and provider_email_id = 'from-handyman'",
+      [seeded.first.businessId],
+    );
+    const opened = API_ROUTES.deskEmailOne.response.parse(
+      await (await call(API_ROUTES.deskEmailOne.path.replace(':emailId', row!.id), 'operator')).json(),
+    );
+    expect(opened.customer).toBeNull();
   });
 
   it('refuses whoever lacks the email capability, and answers 404 for an unknown email', async () => {

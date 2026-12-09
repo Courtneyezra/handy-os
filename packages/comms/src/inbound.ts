@@ -409,7 +409,7 @@ const header = (email: ReceivedEmail, name: string): string | null => {
 };
 
 /** An email's words: its text part, or its HTML with the markup taken off. */
-function emailText(email: ReceivedEmail): string {
+export function emailText(email: ReceivedEmail): string {
   if (email.text?.trim()) return email.text.replace(/\r\n/g, '\n').trim();
   return (email.html ?? '')
     .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, '')
