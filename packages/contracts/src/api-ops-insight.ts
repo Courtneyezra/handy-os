@@ -206,6 +206,8 @@ export const OpsConfigSection = z.object({
               newDayPence: z.number().int(),
               farRoundTripMinutes: z.number().int(),
               farNewDayPence: z.number().int(),
+              weekendPence: z.number().int().optional(),
+              eveningPence: z.number().int().optional(),
             })
             .optional(),
         }),
