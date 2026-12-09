@@ -124,27 +124,25 @@ describe('the question count by stage', () => {
           updateAskedBefore,
         },
       });
-    const vague = await runLeadTool(
-      'send_message',
-      { text: 'Shall we update your quote?', template: null },
-      ALL,
-      toolContext(asked(true)),
+    const sendTo = (text: string, updateAskedBefore: boolean) =>
+      runLeadTool('send_message', { text, template: null }, ALL, toolContext(asked(updateAskedBefore)));
+    // A re-ask that does not name the quote is caught by the vague check, not the explicit one.
+    const vagueText = 'Shall we update it to include the mirror?';
+    expect((await sendTo(vagueText, true)).refused).toMatch(
+      /asks again whether to change their quote.*do not ask it again/,
     );
-    expect(vague.refused).toMatch(/already asked them whether to update/);
-    const limitFresh = await runLeadTool(
-      'send_message',
-      { text: 'How wide is the grass area?', template: null },
-      ALL,
-      toolContext(asked(false)),
+    expect((await sendTo(vagueText, false)).refused).toMatch(
+      /does not name their quote: ask in so many words/,
     );
-    const limitAsked = await runLeadTool(
-      'send_message',
-      { text: 'How wide is the grass area?', template: null },
-      ALL,
-      toolContext(asked(true)),
-    );
-    expect(limitFresh.refused).toMatch(/flag_human/);
-    expect(limitAsked.refused).toMatch(/flag_human/);
-    expect(limitAsked.refused).not.toEqual(limitFresh.refused);
+    const stands = 'Your quote stays as it is.';
+    const standsAsked = (await sendTo(stands, true)).refused;
+    expect(standsAsked).toMatch(/already asked whether to update it: do not ask again/);
+    expect(standsAsked).not.toMatch(/Ask once/);
+    expect((await sendTo(stands, false)).refused).toMatch(/Ask once whether to update/);
+    const limitText = 'How wide is the grass area?';
+    const limitAsked = (await sendTo(limitText, true)).refused;
+    expect(limitAsked).toMatch(/update question is already asked and waits/);
+    expect(limitAsked).not.toMatch(/Ask only whether to update/);
+    expect((await sendTo(limitText, false)).refused).toMatch(/Ask only whether to update their quote/);
   });
 });

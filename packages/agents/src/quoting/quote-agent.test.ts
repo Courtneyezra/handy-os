@@ -118,7 +118,13 @@ describe('the quote agent', () => {
           ...ANSWER,
           open_questions: [
             { ...ANSWER.open_questions[0]!, other_answer: other },
-            { question: 'Which colour?', impact: 'low' as const, field: null, choice: true },
+            {
+              question: 'Which colour?',
+              impact: 'low' as const,
+              field: null,
+              choice: true,
+              other_answer: null,
+            },
             {
               question: 'Is the wall brick?',
               impact: 'medium' as const,

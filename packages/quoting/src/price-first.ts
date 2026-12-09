@@ -11,7 +11,7 @@ export interface PriceFirstReading {
   impact: 'high' | 'medium' | 'low';
   swingPct: number | null;
   twoAnswers: boolean;
-  /** The desk really asked it: its question reopened the gate once the draft was settled. */
+  /** The desk really asked it: its question reopened the gate on a draft held for the customer's answers. */
   asked: boolean;
 }
 

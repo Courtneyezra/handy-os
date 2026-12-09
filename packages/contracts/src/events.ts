@@ -1949,7 +1949,7 @@ export const EVENT_REGISTRY = {
    * with how far the total would move if its assumption were wrong, priced as an either-or option is, in
    * basis points of the total (0 where the model said no answer could change the price; null where it
    * could not be measured), whether it has two clear answers, and whether the count-based desk
-   * would ask it (its impact reopens the gate). Ids and numbers only: it changes no quote and sends nothing.
+   * would ask it (its impact reopens the gate on a draft held for the customer's answers). Ids and numbers only: it changes no quote and sends nothing.
    */
   'quote.price_first_recorded': {
     subject: 'quote_versions',

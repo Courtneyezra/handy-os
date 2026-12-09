@@ -312,7 +312,8 @@ export interface QuoteAgentDraft {
     twoAnswers: boolean;
     /**
      * The line as it would stand under the other answer, `insteadOf` the quote's line it replaces: priced
-     * the way an either-or option is and written nowhere. Null when the answer cannot move the price.
+     * the way an either-or option is and written nowhere. Null when the model gave no measurable line: no answer could move the price (see `unchanging`), none was
+     * given, it matched no line of the quote, or an item is off the price list.
      */
     other: DraftLine | null;
     /** The model said no answer could change the price (an explicit null on a question with one answer): recorded as no swing. */
