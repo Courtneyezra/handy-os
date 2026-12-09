@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** The captain's words for the landing page (HAO-723): the offer in the hero, tagged, under snow that respects reduced motion. */
+import { FormEnquiryRequest } from '@handy-os/contracts';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -106,7 +107,7 @@ it('posts the offer key with the form and counts the press under it', async () =
   await person.type(screen.getByLabelText('Phone number'), '07700 900456');
   await person.click(screen.getByRole('button', { name: 'Request Call Back' }));
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(JSON.parse(sent[0]!).offer).toBe('christmas-2026');
+  expect(FormEnquiryRequest.parse(JSON.parse(sent[0]!)).offer).toBe('christmas-2026');
   await person.click(screen.getByRole('link', { name: /WhatsApp Us/ }));
   expect(captured).toContainEqual([
     'landing_cta_click',
