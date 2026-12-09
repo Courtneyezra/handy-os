@@ -955,11 +955,7 @@ export function ExpressPage({
                               onPick={(way) => chooseFrom('card', way.choice)}
                             />
                             {chosenWay === 'relax' && flexibleOffer && (
-                              <FlexibleDetail
-                                offer={flexibleOffer}
-                                choice={choice}
-                                onChoose={(next) => chooseFrom('card', next)}
-                              />
+                              <FlexibleDetail offer={flexibleOffer} />
                             )}
                             {(chosenWay === 'day' || (todayOffer && chosenWay !== 'relax')) && stripBlock}
                           </>
