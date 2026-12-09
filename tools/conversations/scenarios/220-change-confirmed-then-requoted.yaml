@@ -4,7 +4,8 @@
 # now, how much will that be"). Since #296 the change re-priced itself at once: she got a fixed "Your quote has been
 # updated" message AND a desk message repeating the totals and the link. The founder, 26 Nov 2026: answer her question,
 # confirm the change in one line ("Just the floor then? Shall we update your quote?"), re-price only on her yes, and
-# send ONE message. Retold here on a tap, where the fake quote agent can price the change.
+# send ONE message. Retold here on a tap, where the fake quote agent can price the change. She asks for the change
+# without asking its price: asked "how much", the desk prices it at once on the same quote (HAO-846).
 id: 220-change-confirmed-then-requoted
 title: A change to quoted work is confirmed first, then re-priced as one message
 rulings: [243, 245, 261, 269, founder-24nov, founder-26nov]
@@ -32,7 +33,7 @@ turns:
     sample: ['That''s everything we need.']
     checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise, 'no_phrase:"Handy Services"', 'no_phrase:"Hi Imogen"']
 # She asks about a change. Nothing is re-priced, held or frozen: the desk answers and asks once.
-- customer: ['What if I get you to do the one in the utility room as well, so two taps, how much would that be?']
+- customer: ['Could you do the one in the utility room as well, so two taps?']
   media: []
   expect:
     sample: ['We can do both on the one visit.', 'Two taps then, shall we update your quote?']

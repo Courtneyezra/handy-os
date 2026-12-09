@@ -8,7 +8,9 @@
  * quote drafter again for the work as it now stands, through the one price writer, before it
  * replies (`Desk.repriceScopeChange` in @handy-os/agents). Since 26 Nov 2026 the desk first answers
  * her and asks once whether to update her quote, and re-prices only on her yes (`./requote.ts` in
- * @handy-os/agents); a change that moves nothing is told as standing and never frozen. A price that
+ * @handy-os/agents), except where she asked its price: since HAO-846 that is priced onto the open
+ * quote at once and Ben is told. A pending ask waits for her yes or no. A change that moves nothing
+ * is told as standing and never frozen. A price that
  * has not reached her yet is re-priced on the turn without asking. This file is the host's side of it:
  *
  * - `repricesItself`: would the desk re-price a change on this job itself? Only then is she asked.

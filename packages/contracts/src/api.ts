@@ -8,6 +8,7 @@ import {
   standardQuotePresentation,
 } from './customer-picture';
 import { MeasuringAgentEdit, MeasuringAgentView } from './measuring-agent';
+import { PriceFirstReport } from './price-first';
 import { CustomerPriceEdit, CustomerPriceView } from './customer-price';
 import {
   QUOTE_PAGE_EXPERIMENTS,
@@ -4388,6 +4389,12 @@ export const API_ROUTES = {
     path: '/v1/founder/measuring-agent',
     anyOf: ['business.manage'],
     response: MeasuringAgentView,
+  },
+  /** The price-first test's weekly comparison at the 5%, 10% and 20% lines. Recording only. The owner. */
+  priceFirstReport: {
+    path: '/v1/founder/price-first',
+    anyOf: ['business.manage'],
+    response: PriceFirstReport,
   },
   /** Set the agent's mode, lock or unlock a test, or undo its changes to one, newest first. */
   measuringAgentEdit: {

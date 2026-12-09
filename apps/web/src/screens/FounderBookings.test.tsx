@@ -1,11 +1,38 @@
 // @vitest-environment jsdom
 /** Who books (HAO-611 piece 7): the founder's read of bookings by customer group, way and page test. */
-import type { FounderBookings as BookingsView, MeasuringAgentView } from '@handy-os/contracts';
+import type {
+  FounderBookings as BookingsView,
+  MeasuringAgentView,
+  PriceFirstReport,
+} from '@handy-os/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
 import userEvent from '@testing-library/user-event';
 import { answer, refusal, renderApp } from '../test/harness';
+
+function priceFirst(): PriceFirstReport {
+  const window = (drafts: number) => ({
+    from: '2026-12-02T12:00:00.000Z',
+    to: '2026-12-09T12:00:00.000Z',
+    drafts,
+    minorEditShare: drafts ? 0.75 : null,
+    quotesSent: drafts ? 4 : 0,
+    lines: [0.05, 0.1, 0.2].map((line) => ({
+      line,
+      questions: drafts * 2,
+      wouldAsk: drafts,
+      asked: drafts,
+      skipped: drafts ? 1 : 0,
+      pricedBothWays: 0,
+      addedByPriceFirst: 0,
+      skippedDrafts: drafts ? 1 : 0,
+      skippedMoved: 0,
+      skippedUnread: drafts ? 1 : 0,
+    })),
+  });
+  return { week: window(3), test: window(0) };
+}
 
 function bookings(over: Partial<BookingsView> = {}): BookingsView {
   return {
@@ -190,7 +217,12 @@ describe('the measuring agent on the who-books screen', () => {
   it('shows what the last run read and moved, and the split in force', async () => {
     renderApp({
       at: '/founder/bookings',
-      answers: { ...owner, ...answer('founderBookings', bookings()), ...answer('measuringAgent', agent()) },
+      answers: {
+        ...owner,
+        ...answer('founderBookings', bookings()),
+        ...answer('measuringAgent', agent()),
+        ...answer('priceFirstReport', priceFirst()),
+      },
     });
     const panel = await screen.findByRole('region', { name: 'Measuring agent' });
     expect(
@@ -216,6 +248,7 @@ describe('the measuring agent on the who-books screen', () => {
         ...owner,
         ...answer('founderBookings', bookings()),
         ...answer('measuringAgent', agent({ log: [] })),
+        ...answer('priceFirstReport', priceFirst()),
         ...answer('measuringAgentEdit', agent()),
       },
     });
@@ -230,7 +263,12 @@ describe('the measuring agent on the who-books screen', () => {
   it('offers an undo only for a test the agent changed', async () => {
     renderApp({
       at: '/founder/bookings',
-      answers: { ...owner, ...answer('founderBookings', bookings()), ...answer('measuringAgent', agent()) },
+      answers: {
+        ...owner,
+        ...answer('founderBookings', bookings()),
+        ...answer('measuringAgent', agent()),
+        ...answer('priceFirstReport', priceFirst()),
+      },
     });
     const panel = await screen.findByRole('region', { name: 'Measuring agent' });
     expect(
@@ -252,6 +290,7 @@ describe('the measuring agent on the who-books screen', () => {
       answers: {
         ...owner,
         ...answer('founderBookings', bookings()),
+        ...answer('priceFirstReport', priceFirst()),
         ...answer('measuringAgent', {
           ...base,
           log: [],
@@ -266,5 +305,23 @@ describe('the measuring agent on the who-books screen', () => {
       within(panel).getByRole('button', { name: /Undo the agent's latest change to Welcome gift card/ }),
     ).toBeInTheDocument();
     expect(within(panel).getAllByRole('button', { name: /Undo/ })).toHaveLength(1);
+  });
+
+  // Intent: HAO-846, the founder reads the weekly price-first comparison at the 5%, 10% and 20% lines.
+  it('shows the price-first comparison at each line, with the minor-edit share', async () => {
+    renderApp({
+      at: '/founder/bookings',
+      answers: {
+        ...owner,
+        ...answer('founderBookings', bookings()),
+        ...answer('measuringAgent', agent()),
+        ...answer('priceFirstReport', priceFirst()),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Price-first test' });
+    expect(within(panel).getByText(/75% of 4 quotes sent went with only minor edits/)).toBeInTheDocument();
+    for (const line of ['5%', '10%', '20%'])
+      expect(within(panel).getByRole('rowheader', { name: `${line} of the total` })).toBeInTheDocument();
+    expect(within(panel).getByText('Nothing recorded in this period.')).toBeInTheDocument();
   });
 });

@@ -940,7 +940,11 @@ back to the frozen link.
   ("Just the floor then? Shall we update your quote?"), or says the quote stands where the change
   moves nothing (she supplies a part she already supplied, a note). The desk records the turn it
   asked about (`CaseFile.requoteAskedTurnId`); her yes to that question on her next message re-prices
-  from the change's own words, and anything else lets it go. Only a change the host would re-price
+  from the change's own words. Since HAO-846 the ask waits for her yes or no (`pendingSettled`): a
+  message about something else leaves it open, and it lapses after `PENDING_UPDATE_DAYS`. Where she
+  asked the change's price, nothing is asked: it is priced onto the open quote at once on stated
+  assumptions and Ben is told with a note that holds nothing (`pricesAtOnce`). The ask never counts
+  against the question limit, which is 5 before the quote and 2 per added job after it. Only a change the host would re-price
   itself is asked about (`reprice.repricesItself`); the rest is held as before. A price that has not
   reached her is not asked about on a message (`reprice.unsent`): the change is re-priced on its turn.
   A call that changes the work is asked about either way, and an unsent price approved before the call
