@@ -158,7 +158,7 @@ test('customer can read date choices and booking protection before paying', asyn
 // chosen on arrival, and Book names the way chosen (the approved quote page plan, piece 3).
 test('customer chooses between three ways to book on the price card', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
-  await page.goto(`/quote/${fixture.quote.token}`);
+  await page.goto(`/quote/${fixture.choice.token}`);
   const ways = page.getByRole('radiogroup', { name: 'How would you like to book?' });
   await expect(ways.getByRole('radio')).toHaveCount(3);
   await expect(ways.getByRole('radio', { name: /Pick a day/ })).toHaveAttribute('aria-checked', 'true');
@@ -172,8 +172,9 @@ test('customer chooses between three ways to book on the price card', async ({ p
   await ways.getByRole('radio', { name: /Priority/ }).tap();
   await expect(book).toHaveText(/Book Priority/);
   await expect.poll(totalOf).not.toBe(first);
+  await expect(ways.getByRole('radio', { name: /Priority/ })).toContainText('Within 48 hours');
   await expect(page.getByRole('list', { name: 'What happens after you book' })).toContainText(
-    'within 48 hours',
+    'is booked for Thu 8 Oct',
   );
   await shot(page, info, 'ways-02-priority');
   await ways.getByRole('radio', { name: /Let us pick/ }).tap();
