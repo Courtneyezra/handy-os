@@ -41,6 +41,16 @@ export {
   type ProgressResult,
 } from './job-progress';
 export {
+  endTenantPicks,
+  isWeekday,
+  openTenantPicks,
+  pickTenantDay,
+  sendTenantPickLink,
+  TENANT_PICK_FIRST_DAY_AHEAD,
+  tenantPickView,
+  type TenantPickOutcome,
+} from './tenant-picks';
+export {
   approvableCardOf,
   approveWithSavedCard,
   bookWithinLandlordLimit,

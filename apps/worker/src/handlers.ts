@@ -71,6 +71,8 @@ import {
   sendNightVisitNotices,
   sendLandlordBookedNotice,
   sendLandlordFinishedNotice,
+  sendTenantPickLink,
+  endTenantPicks,
   sendHomePaperNotice,
   sendLandlordPlanNotice,
 } from '@handy-os/orchestration';
@@ -446,6 +448,21 @@ export function queueHandlers({
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
       });
     },
+    'tenant_picks.link_notice': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the tenant's pick link has no transport configured");
+      const outcome = await sendTenantPickLink(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+      if (outcome === 'retry') throw new Error('the tenant pick link has not gone');
+      return outcome;
+    },
+    'tenant_picks.window_end': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        endTenantPicks(scope, work.payload.jobId, now),
+      ),
     'booking.confirm_notice': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the booking confirmation's transport is not configured");

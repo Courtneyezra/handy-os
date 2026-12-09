@@ -21,7 +21,7 @@ import { quoteTokenOf } from './quote/token';
 import { chooseSession } from './session/choose';
 import { watchForUpdates } from './lib/update';
 import { initAnalytics, trackPage } from './analytics/analytics';
-import { landlordTokenOf, visitReportTokenOf } from '@handy-os/contracts';
+import { landlordTokenOf, tenantPickTokenOf, visitReportTokenOf } from '@handy-os/contracts';
 
 type Adapter = ComponentType<{ children: ReactNode }>;
 
@@ -48,11 +48,13 @@ const quoteToken = quoteTokenOf(window.location.pathname);
 const enquiryBusinessId = enquiryBusinessIdOf(window.location.pathname);
 const landlordToken = landlordTokenOf(window.location.pathname);
 const reportToken = visitReportTokenOf(window.location.pathname);
+const tenantPickToken = tenantPickTokenOf(window.location.pathname);
 if (
   quoteToken ||
   enquiryBusinessId ||
   landlordToken ||
   reportToken ||
+  tenantPickToken ||
   isPrivacyPath(window.location.pathname)
 )
   trackPage(window.location.pathname);
@@ -84,6 +86,14 @@ if (quoteToken) {
     root.render(
       <StrictMode>
         <VisitReportApp token={reportToken} api={api} />
+      </StrictMode>,
+    ),
+  );
+} else if (tenantPickToken) {
+  void import('./tenant/TenantPickApp').then(({ TenantPickApp }) =>
+    root.render(
+      <StrictMode>
+        <TenantPickApp token={tenantPickToken} api={api} />
       </StrictMode>,
     ),
   );

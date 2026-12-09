@@ -20,6 +20,7 @@ export * from './api-offers';
 export * from './api-handymen';
 export * from './api-home-visits';
 export * from './api-night-visits';
+export * from './api-tenant-picks';
 export * from './api-desk-home';
 export * from './api-desk-team';
 export * from './api-feed';

@@ -1086,6 +1086,13 @@
       "when": 1796790000154,
       "tag": "0154_night_visit_pay",
       "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1796821203867,
+      "tag": "0155_tenant_picks",
+      "breakpoints": true
     }
   ]
 }

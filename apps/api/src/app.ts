@@ -175,6 +175,7 @@ import {
 } from './handymen';
 import { mountHomeVisits, mountVisitReport } from './home-visits';
 import { mountNightVisits } from './night-visits';
+import { mountTenantPicks } from './tenant-picks';
 import { mountLandlordPage } from './landlord-page';
 import { mountPublicOffer } from './public-offer';
 import { mountLandlordForm } from './landlord-form';
@@ -525,6 +526,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   // The live offer, for the public website: no sign-in, no personal data.
   mountPublicOffer(app, auth.db, () => auth.now?.() ?? new Date());
   mountVisitReport(app, auth.db, photos, () => auth.now?.() ?? new Date());
+  mountTenantPicks(app, auth.db, () => auth.now?.() ?? new Date());
 
   // Apart from the routes too: the login claiming an invitation is nobody here until it has. The
   // provider's session says which login; the invitation link's token says which business and which
