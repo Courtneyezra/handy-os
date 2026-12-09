@@ -18,7 +18,6 @@ import { createFakePaymentProvider, createFakeDocumentStore, memoryObjectStore }
 import { importPastJob } from '@handy-os/orchestration';
 import { samplePhoto } from '@handy-os/orchestration/testing';
 import { ERASED_WORDS } from '@handy-os/compliance';
-import { WIDENED_TIMEFRAME_LABEL } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
 import { createQuotePageRoutes } from './quote-page';
 import {
@@ -133,15 +132,14 @@ describe('the customer’s own words and local proof on the quote page', () => {
   });
 
   it.each([
-    ['the router’s fixed label', 'Wanted urgently'],
-    ['the widen button’s fixed label', WIDENED_TIMEFRAME_LABEL.this_week],
-    ['an erased label', ERASED_WORDS],
-  ])('does not quote %s as the customer’s words', async (_name, label) => {
+    ['an undated time frame', { urgency: 'urgent', byDate: null, label: 'Wanted urgently' }],
+    ['an erased label', { urgency: 'by_date', byDate: '2026-10-09', label: ERASED_WORDS }],
+  ] as const)('does not send %s as the customer’s words', async (_name, timeframe) => {
     const { token, jobId } = await newcomerQuote();
     await withBusiness(t.db, seeded.first, async (scope) => {
       await scope.tx
         .update(schema.jobs)
-        .set({ customerTimeframe: { urgency: 'urgent', byDate: null, label } })
+        .set({ customerTimeframe: { ...timeframe } })
         .where(eq(schema.jobs.id, jobId));
       await appendEvent(scope, {
         type: 'job.customer_timeframe_recorded',
@@ -164,8 +162,8 @@ describe('the customer’s own words and local proof on the quote page', () => {
         .set({
           tenantPartyId: tenant,
           customerTimeframe: {
-            urgency: 'urgent',
-            byDate: null,
+            urgency: 'by_date',
+            byDate: '2026-10-09',
             label: 'the boiler is out and I have a baby',
           },
         })

@@ -269,12 +269,15 @@ describe('the Handy Guarantee', () => {
     expect(notes.previousElementSibling).toHaveTextContent('Earliest:');
   });
 
-  it('says nothing about the date when no day on offer is before it, or the customer gave none', async () => {
+  it('says nothing about the date when the earliest day is after it', async () => {
     show(expressView({ context: { deadline: { label: 'before my sister arrives', byDate: '2000-01-01' } } }));
     await ready();
     expect(screen.queryByTestId('context-notes')).toBeNull();
-    cleanup();
-    show(expressView({ context: { deadline: { label: 'this week', byDate: null } } }));
+  });
+
+  it('says nothing about the date when only Priority’s day is on or before it', async () => {
+    // Priority offers 7 Oct; Pick a Day and Flex start on 12 Oct, which is the day under "Earliest".
+    show(expressView({ context: { deadline: { label: 'before the 9th', byDate: '2026-10-09' } } }));
     await ready();
     expect(screen.queryByTestId('context-notes')).toBeNull();
   });

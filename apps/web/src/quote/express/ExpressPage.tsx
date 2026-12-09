@@ -798,7 +798,7 @@ export function ExpressPage({
             ? ` · from ${pounds(flex.totalPence)} when ${who ?? 'we are'} ${who ? 'is ' : ''}nearby`
             : ''}
         </p>
-        <ContextNotes view={view} facts={facts} />
+        <ContextNotes view={view} day={todayOffer?.day ?? strip[0]?.day ?? null} />
         <ul aria-label="Pick a day">
           {todayOffer && (
             <li>

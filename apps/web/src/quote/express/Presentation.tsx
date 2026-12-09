@@ -23,8 +23,6 @@ interface Facts {
   hasMaterials: boolean;
   /** The first day on offer, and whether the work fits one part of a day. */
   soonest: string | null;
-  /** The first day on offer in any way to book, Priority's included. */
-  earliest: string | null;
   oneVisit: boolean;
 }
 
@@ -42,7 +40,6 @@ export function presentationFacts(
   return {
     jobs: lines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined).length,
     soonest: days.map((day) => day.day).sort()[0] ?? null,
-    earliest: allDays.map((day) => day.day).sort()[0] ?? null,
     oneVisit: allDays.length > 0 && allDays.every((day) => !day.slots.includes('full_day')),
     nearbyDays: tierNamed(availability.tiers, 'flex')?.days.map((day) => day.day) ?? [],
     includesMaterials: lines.some((line) => line.includesMaterials),
@@ -52,15 +49,17 @@ export function presentationFacts(
 
 /**
  * Two quiet lines under the earliest day, read from this link's record (`view.context`): the
- * customer's own deadline words, only when a day on offer is before the date they gave, and the
+ * customer's own deadline words, only when the day they sit under is on or before the date they gave, and the
  * business's finished-job count in their district. Neither is boxed, labelled or put in quote
  * marks, and each is left out when the record has nothing to say. The page never promises a day
  * beyond the ones it offers.
  */
-export function ContextNotes({ view, facts }: { view: QuotePageView; facts: Facts | null }) {
+export function ContextNotes({ view, day }: { view: QuotePageView; day: string | null }) {
   const deadline = view.context?.deadline;
   const localProof = view.context?.localProof;
-  const fits = Boolean(deadline?.byDate && facts?.earliest && facts.earliest <= deadline.byDate);
+  // The day the page names as earliest, not the first day of any way to book: Pick a Day and Flex
+  // never offer Priority's days, so those could fit a date the line's own day misses.
+  const fits = Boolean(deadline && day && day <= deadline.byDate);
   if (!fits && !localProof) return null;
   return (
     <p className="ex-context" data-testid="context-notes">

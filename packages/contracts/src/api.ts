@@ -2516,7 +2516,7 @@ export const QuotePageView = z.object({
       deadline: z
         .object({
           label: z.string().min(1).max(200),
-          byDate: z.iso.date().nullable(),
+          byDate: z.iso.date(),
         })
         .optional(),
       /** The business has finished an earlier job for this customer. */
