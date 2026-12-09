@@ -239,19 +239,19 @@ describe('the price factors on a quote agent draft', () => {
         farNewDayPence: 3000,
       },
     });
-    // Priority is its own entry: the published premium, 20% of the labour, at least £20, at most £60.
+    // Priority is its own entry: the published premium, 30% of the labour, at least £35, at most £100.
     expect(recordOf(v).factors.find((f) => f.name === 'priority_tier')).toMatchObject({
       version: 1,
       stage: 'customer_choice',
       appliesTo: 'labour',
       effectPence: 0,
-      inputs: { labourBps: 2000, minPence: 2000, maxPence: 6000 },
-      // £210.50 of labour: 20% is £42.10, to the pound £42 (the config rounds), inside the bounds.
-      options: [{ tier: 'priority', effectPence: 4200, label: '+20% on labour' }],
+      inputs: { labourBps: 3000, minPence: 3500, maxPence: 10000 },
+      // £210.50 of labour: 30% is £63.15, to the pound £63 (the config rounds), inside the bounds.
+      options: [{ tier: 'priority', effectPence: 6300, label: '+30% on labour' }],
       settingsVersion: expect.stringMatching(/^date_tier:/),
     });
     expect((v.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'priority')!.totalPence).toBe(
-      v.totalPence + 4200,
+      v.totalPence + 6300,
     );
     // The basis prices it again, entry for entry.
     const basis = recordOf(v).factorBasis;

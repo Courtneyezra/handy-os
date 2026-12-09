@@ -27,6 +27,7 @@ import {
   PRICE_FACTOR_VERSIONS,
   routeBandLabel,
   routeBandOf,
+  visitExtraPence,
   tierCapacityDiscounts,
   tierDiscountLabel,
   tierPremiumLabel,
@@ -49,6 +50,8 @@ export interface FlexDay {
   jobsThatDay?: number;
   /** Pick a Day's route band for the day, priced when the day was stored and held from then. */
   band?: RouteBand;
+  /** An evening visit: the day's evening part, which adds the evening extra. */
+  evening?: boolean;
 }
 
 /** The days each tier offers, as `suggest_slots` gave them. */
@@ -287,17 +290,21 @@ function routeBandsOf(stored: unknown): RouteBands | undefined {
     : undefined;
 }
 
+const weekendReason = (weekend: boolean, evening: boolean): string =>
+  weekend && evening ? 'Weekend evening service' : evening ? 'Evening service' : 'Weekend service';
+
 /**
  * Pick a Day's days with their route bands: a date the version has priced keeps that band, so a date
  * the customer has seen holds its price (the price lock) even after it left the offer and came back;
  * `priced` is the version's record of them. A new day is priced from what the route measured; one
  * the route did not measure has no band, and a banded tier does not offer it. A tier without bands
- * keeps its days as they are.
+ * keeps its days as they are. A weekend or evening day adds its extra once for each of the job's `visits`.
  */
 export function bandedDays(
   bands: RouteBands | undefined,
   days: readonly FlexDay[],
   priced: Readonly<Record<string, RouteBand>> = {},
+  visits = 1,
 ): FlexDay[] {
   if (!bands) return days.map((d) => ({ ...d }));
   return days.map((d) => {
@@ -305,10 +312,11 @@ export function bandedDays(
     if (kept) return { ...d, band: { ...kept } };
     if (d.addedDriveMinutes === undefined || d.jobsThatDay === undefined) return { ...d };
     const weekend = [0, 6].includes(new Date(`${d.date}T12:00:00Z`).getUTCDay());
-    const weekendPence = weekend ? (bands.weekendPence ?? 0) : 0;
+    // Every visit of the job pays the time extra, so a job of several visits pays it that many times.
+    const extraPence = visitExtraPence(bands, { weekend, evening: Boolean(d.evening) }) * visits;
     const reasons = [
       d.routeReason,
-      ...(weekendPence ? [`Weekend service +${formatPence(weekendPence)}`] : []),
+      ...(extraPence ? [`${weekendReason(weekend, Boolean(d.evening))} +${formatPence(extraPence)}`] : []),
     ];
     const band = routeBandOf(bands, {
       jobsThatDay: d.jobsThatDay,
@@ -317,7 +325,7 @@ export function bandedDays(
     return {
       ...d,
       routeReason: reasons.join('. '),
-      band: { ...band, pence: band.pence + weekendPence },
+      band: { ...band, pence: band.pence + extraPence },
     };
   });
 }
@@ -613,7 +621,11 @@ export function assertCommercialEnvelope(
       const c = option.routeBands;
       const n = control.routeBands;
       for (const key of ['nearbyPence', 'workedPence', 'newDayPence', 'farNewDayPence'] as const)
-        check(option.tier, option.totalPence + c[key] + (c.weekendPence ?? 0), control.totalPence + n[key]);
+        check(
+          option.tier,
+          option.totalPence + c[key] + (c.weekendPence ?? 0),
+          control.totalPence + n[key] + (n.weekendPence ?? 0),
+        );
     }
     for (const day of option.days) {
       if (!day.band) continue;

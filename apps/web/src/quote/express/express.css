@@ -2574,6 +2574,12 @@ a.ex-book {
   background: color-mix(in srgb, var(--amber-500) 16%, transparent);
   border-color: var(--amber-500);
 }
+.ex-way[data-full] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: transparent;
+  border-style: dashed;
+}
 .ex-way-tag {
   position: absolute;
   top: -9px;

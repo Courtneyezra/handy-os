@@ -220,9 +220,9 @@ describe('the quote agent’s draft', () => {
     ]);
     const flex = version.flexOptions as FlexOptions;
     expect(flex.tiers.map((o) => [o.tier, o.totalPence, o.discountPence, o.days.length])).toEqual([
-      // Priority: 20% of the £115.50 labour, £23.10, within its £20 least and £60 most: £23 more,
-      // to the pound. Its days are the diary's when the customer looks, not the route's.
-      ['priority', 15000, 0, 0],
+      // Priority: 30% of the £115.50 labour is £34.65, under its £35 least, so £35 more. Its days
+      // are the diary's when the customer looks, not the route's.
+      ['priority', 16200, 0, 0],
       ['pick_a_day', 12700, 0, 1],
       // The discount is on the £115.50 of labour only, at the published depths whatever the diary
       // (the tier-capacity hook is off by default): Flex 10% and Relax 15%, £11.55 and £17.33 off,
@@ -230,7 +230,7 @@ describe('the quote agent’s draft', () => {
       ['flex', 11500, 1200, 1],
       ['relax', 11000, 1700, 1],
     ]);
-    expect(flex.tiers[0]).toMatchObject({ premiumPence: 2300, premiumLabel: '+20% on labour' });
+    expect(flex.tiers[0]).toMatchObject({ premiumPence: 3500, premiumLabel: '+30% on labour' });
     expect(flex.tiers[2]).toMatchObject({
       label: 'Flex',
       chooser: 'up_to_dates',

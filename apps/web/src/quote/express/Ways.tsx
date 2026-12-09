@@ -7,7 +7,7 @@ import type { QuoteSheetSettings, ServiceOption, ServiceOptionOffer } from '@han
 import { Check, Zap } from 'lucide-react';
 import { pounds } from '../format';
 import { optionPriceWords } from '../ServiceOptions';
-import { WAY_NAMES, wayOfChoice, type VisitChoice, type Way } from './choice';
+import { WAY_NAMES, wayNote, wayOfChoice, type VisitChoice, type Way } from './choice';
 import type { ExpressChoice } from './useExpressChoice';
 
 /** The way the page itself recommends: the middle one, chosen on arrival. */
@@ -35,6 +35,8 @@ export function WaysToBook({
           role="radio"
           className="ex-way"
           data-way={way.id}
+          data-full={way.fullUntil ? '' : undefined}
+          disabled={way.fullUntil !== undefined}
           data-recommended={way.id === RECOMMENDED || undefined}
           aria-checked={chosen === way.id}
           onClick={() => onPick(way)}
@@ -44,7 +46,7 @@ export function WaysToBook({
             {way.id === 'priority' && <Zap size={13} strokeWidth={2.8} aria-hidden="true" />}
             {WAY_NAMES[way.id]}
           </span>
-          {way.pricePence === null ? (
+          {way.fullUntil ? null : way.pricePence === null ? (
             <span className="ex-way-price ex-shimmer" role="status" aria-label="Updating the price" />
           ) : (
             <span className="ex-way-price">{pounds(way.pricePence)}</span>
@@ -52,7 +54,9 @@ export function WaysToBook({
           {way.savePence > 0 && chosen !== way.id && (
             <span className="ex-way-save">Save {pounds(way.savePence)}</span>
           )}
-          <span className="ex-way-note">{notes[way.id]}</span>
+          <span className="ex-way-note">
+            {way.fullUntil ? wayNote(way.id, null, way.fullUntil) : notes[way.id]}
+          </span>
         </button>
       ))}
     </div>

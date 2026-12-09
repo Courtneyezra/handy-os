@@ -466,6 +466,11 @@ export interface Way {
   pricePence: number | null;
   /** What Let us pick takes off the Pick a day price. */
   savePence: number;
+  /**
+   * Priority with no day in its reach: the earliest day the diary has instead. The box is shown
+   * greyed, "Full until" that day, and a tap on it books nothing.
+   */
+  fullUntil?: string;
 }
 
 /** Handy's own Priority and Let us pick, where the instant price is the page's. */
@@ -523,11 +528,27 @@ export function waysToBook(input: {
       : { kind: 'priority', day: priorityDay!.day, slot: priorityDay!.slots[0]! };
     ways.push({ id: 'priority', choice, pricePence: priceOf('priority', choice), savePence: 0 });
   }
-  return ways.length < 2 ? [] : ways;
+  if (ways.length < 2) return [];
+  // Priority is the page's dearest way and leaving it out when the diary is full hides what the
+  // customer could have had: it stays, greyed, until the day the diary opens.
+  const opens = dayOn
+    ? dateTiers
+        .filter((tier) => tier.tier === 'pick_a_day' || tier.tier === 'flex')
+        .flatMap((tier) => tier.days.map((d) => d.day))
+        .sort()[0]
+    : undefined;
+  if (!priorityOn && opens)
+    ways.push({ id: 'priority', choice: { kind: 'none' }, pricePence: null, savePence: 0, fullUntil: opens });
+  return ways;
 }
 
 /** The few words under a way's name. */
-export function wayNote(id: WayId, relax: { through: string } | { windowDays: number } | null): string {
+export function wayNote(
+  id: WayId,
+  relax: { through: string } | { windowDays: number } | null,
+  fullUntil?: string,
+): string {
+  if (id === 'priority' && fullUntil) return `Full until ${longDay(fullUntil)}`;
   if (id === 'day') return 'You choose the date';
   if (id === 'priority') return 'Within 48 hours';
   if (relax && 'through' in relax) return `We pick a day up to ${longDay(relax.through)}`;
