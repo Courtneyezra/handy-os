@@ -29,6 +29,7 @@ interface Fixture {
   quote: { token: string; jobId: string };
   dashboard: { jobs: { worktop: string; doors: string } };
   choice: { token: string; jobId: string };
+  waysChoice: { token: string; jobId: string };
   scoping: { takeover: string; marked: string };
   erasable: { partyId: string; jobId: string };
   welcome: { token: string; jobId: string };
@@ -158,7 +159,7 @@ test('customer can read date choices and booking protection before paying', asyn
 // chosen on arrival, and Book names the way chosen (the approved quote page plan, piece 3).
 test('customer chooses between three ways to book on the price card', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
-  await page.goto(`/quote/${fixture.choice.token}`);
+  await page.goto(`/quote/${fixture.waysChoice.token}`);
   const ways = page.getByRole('radiogroup', { name: 'How would you like to book?' });
   await expect(ways.getByRole('radio')).toHaveCount(3);
   await expect(ways.getByRole('radio', { name: /Pick a day/ })).toHaveAttribute('aria-checked', 'true');
