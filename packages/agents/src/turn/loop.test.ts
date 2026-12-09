@@ -203,6 +203,7 @@ describe('the lead turn loop', () => {
     expect(result.decisions.map((d) => [d.action, d.autonomy])).toEqual([
       ['update_brief', 'auto'],
       ['send_message', 'auto'],
+      ['send_message.refused', 'never'],
       ['turn.replied', 'auto'],
     ]);
     // Words never reach the decision log: each call's length does.

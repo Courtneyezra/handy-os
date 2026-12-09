@@ -1701,8 +1701,14 @@ async function leadTurn(
     if (!result.reply) {
       const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
       if (refused) {
-        hooks.hold('send_refused', `the lead reply was refused: ${refused.refused}`);
-        held = true;
+        // Every send was refused, so no reply reached the staged-reply rewrite. It runs once on the last
+        // draft before the customer is handed to Ben (the 9 Dec video-ask lock held a turn with none).
+        const draft = typeof refused.args.text === 'string' ? refused.args.text : '';
+        if (draft && (await rewrite(draft, refused.refused!))) return answer();
+        if (!result.reply) {
+          hooks.hold('send_refused', `the lead reply was refused: ${refused.refused}`);
+          held = true;
+        }
       }
       // A form lead with no mobile and no email address cannot be answered by the desk at all: the
       // enquiry is Ben's, said so on his card, whether or not the agent tried to reply.

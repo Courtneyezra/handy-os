@@ -951,6 +951,21 @@ describe('the guards', () => {
     expect(await ask("Lovely, thanks.\n\nWhat's the postcode for the job?", scoped)).toBeUndefined();
   });
 
+  // HAO-828: the customer's 9 Dec lead was refused for asking to "record a short video".
+  it('reads a request to record, film or make a video as a media ask, and not a mention of one', () => {
+    for (const ask of [
+      'Could you record a short video of the tap?',
+      'Please film a video of the leak for us.',
+      'Can you do a quick video of the sink?',
+      'A video walkthrough of the room would be useful.',
+      'A video of the pipes would be really helpful.',
+      'Getting a video of it running would be great.',
+    ])
+      expect(RE_MEDIA_ASK.test(ask), ask).toBe(true);
+    for (const not of ['We have a video on our website.', 'Is it a mixer tap?', 'The tap is great.'])
+      expect(RE_MEDIA_ASK.test(not), not).toBe(false);
+  });
+
   // The postcode ask's invitation (prompt.ts, "Invitations") rides inside the ask's own sentence, so
   // it still counts as the one ask it was: no second question, and the postcode alone.
   it('takes the postcode ask with its invitation as the same single ask', async () => {
