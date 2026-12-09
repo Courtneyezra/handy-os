@@ -24,8 +24,9 @@
  * once. A ringing alert also raises Ben's `call_thread` card: the same chat on the desk (HAO-503 H6). Who is told is the setting `call.alert_pushover_keys`; the provider's token is the host's
  * (`PUSHOVER_APP_TOKEN`). With no provider or nobody to tell it does nothing.
  *
- * The balance watch's push backup (`sendBalanceAlert`, below) leaves through this same door: it
- * is the other kind of alert, about a prepaid service running low, and belongs to no call.
+ * Two other pushes leave through this same door and belong to no call: the balance watch's backup
+ * (`sendBalanceAlert`, below), about a prepaid service running low, and the office's push that a
+ * night make-safe visit nobody on call took is Ben's to staff (`sendNightVisitAlert`, below).
  *
  * This is the one door a push leaves through: the lint refuses `sendPush` anywhere else. It is not
  * the outbound gate, which sends a party a message on their channel under consent and window rules;
