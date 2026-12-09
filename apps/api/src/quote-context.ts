@@ -32,9 +32,9 @@ export async function contextOnPage(
   if (!job) return {};
 
   const timeframe = job.timeframe;
-  // Only a date the customer gave: the page shows the words only against a date, and every undated
-  // label is the router's or the widen button's own wording. On a tenant's repair the words are the
-  // tenant's, not the landlord's who reads this page. An erased label is not words to repeat.
+  // Only a date the customer gave: the page shows the words only against a date. On a tenant's
+  // repair the words are the tenant's, not the landlord's who reads this page. An erased label is
+  // not words to repeat.
   const deadline =
     !job.tenant && timeframe?.urgency === 'by_date' && timeframe.byDate && timeframe.label !== ERASED_WORDS
       ? { label: timeframe.label, byDate: timeframe.byDate }
