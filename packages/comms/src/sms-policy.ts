@@ -14,6 +14,10 @@ import {
   HOME_VISIT_OFF_WORDS,
   HOME_VISIT_REPORT_WORDS,
   LANDLORD_BOOKED_WORDS,
+  NIGHT_VISIT_LANDLORD_WORDS,
+  NIGHT_VISIT_SAFE_LANDLORD_WORDS,
+  NIGHT_VISIT_SAFE_TENANT_WORDS,
+  NIGHT_VISIT_TENANT_WORDS,
   LANDLORD_EMERGENCY_WORDS,
   LANDLORD_FINISHED_WORDS,
   LANDLORD_INVITATION_WORDS,
@@ -166,6 +170,17 @@ export const APPROVED_SMS_TEMPLATES = {
   landlord_paper: {
     sender: 'system.notification',
     matches: (body: string) => Object.values(HOME_PAPER_WORDS).some((words) => renderedFrom(words, body)),
+  },
+  /** A night make-safe visit: who is coming and when, then that the home is safe. */
+  night_visit: {
+    sender: 'system.notification',
+    matches: (body: string) =>
+      [
+        NIGHT_VISIT_TENANT_WORDS,
+        NIGHT_VISIT_LANDLORD_WORDS,
+        NIGHT_VISIT_SAFE_TENANT_WORDS,
+        NIGHT_VISIT_SAFE_LANDLORD_WORDS,
+      ].some((words) => renderedFrom(words, body)),
   },
   landlord_booked: {
     sender: 'system.notification',

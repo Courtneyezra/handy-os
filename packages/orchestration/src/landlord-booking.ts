@@ -69,6 +69,17 @@ async function isEmergency(
   scope: BusinessScope,
   job: { id: string; tenantPartyId: string; createdAt: Date },
 ): Promise<boolean> {
+  return (await emergencyReadingOf(scope, job)) !== null;
+}
+
+/**
+ * The emergency the desk noted for this repair: the kinds its notes name (`emergency (water)…`),
+ * empty when only a card an earlier version raised records it, or null when it is no emergency.
+ */
+export async function emergencyReadingOf(
+  scope: BusinessScope,
+  job: { id: string; tenantPartyId: string; createdAt: Date },
+): Promise<{ kinds: string[] } | null> {
   const theirs = await scope.tx
     .select({ id: conversations.id })
     .from(conversations)
@@ -77,8 +88,8 @@ async function isEmergency(
   // A which-job emergency is noted on the tenant's file before any job is set on it, so the tenant's
   // own files count too, bounded by when the note was written (each fact keeps its time), not by
   // when the file was last saved: every save moves that. The job's own file needs no bound.
-  const [noted] = await scope.tx
-    .select({ id: schema.caseFiles.id })
+  const noted = await scope.tx
+    .select({ id: schema.caseFiles.id, record: schema.caseFiles.record, jobId: schema.caseFiles.jobId })
     .from(schema.caseFiles)
     .where(
       and(
@@ -90,9 +101,22 @@ async function isEmergency(
             and (${schema.caseFiles.jobId} = ${job.id}
               or (f ->> 'at')::timestamptz >= ${since.toISOString()}::timestamptz))`,
       ),
-    )
-    .limit(1);
-  if (noted) return true;
+    );
+  if (noted.length) {
+    const kinds = new Set<string>();
+    for (const file of noted) {
+      const facts = (file.record as { facts?: { key?: string; value?: unknown; at?: string }[] } | null)
+        ?.facts;
+      for (const fact of facts ?? []) {
+        if (fact.key !== LEAD_FLAG_FACT || typeof fact.value !== 'string') continue;
+        if (!fact.value.startsWith(EMERGENCY_NOTE_PREFIX)) continue;
+        if (file.jobId !== job.id && !(fact.at && Date.parse(fact.at) >= since.getTime())) continue;
+        const kind = /^emergency \(([^)]+)\)/.exec(fact.value)?.[1];
+        if (kind) kinds.add(kind);
+      }
+    }
+    return { kinds: [...kinds] };
+  }
   const [card] = await scope.tx
     .select({ id: exceptions.id })
     .from(exceptions)
@@ -116,7 +140,7 @@ async function isEmergency(
       ),
     )
     .limit(1);
-  return card !== undefined;
+  return card === undefined ? null : { kinds: [] };
 }
 
 /** Whether this checkout is one `by` opened (the automatic booking, or the landlord's Approve), rather than the customer. */
@@ -160,7 +184,7 @@ async function ownOpenCheckout(scope: BusinessScope, jobId: string, by: Actor) {
  * charge owing and the tenant's home on it. The booking and the price page's Approve share it, so
  * the page offers Approve only where it can go through.
  */
-async function cardPlanOf(scope: BusinessScope, job: { customerPartyId: string; propertyId: string }) {
+export async function cardPlanOf(scope: BusinessScope, job: { customerPartyId: string; propertyId: string }) {
   const [landlord] = await scope.tx
     .select({ id: landlords.id })
     .from(landlords)

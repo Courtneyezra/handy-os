@@ -12,6 +12,7 @@
  * drama numbers.
  */
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
+
 import {
   COMMUNICATION_SYSTEM,
   QUOTING_INTAKE_SYSTEM,
@@ -19,14 +20,20 @@ import {
   TENANT_PHOTO_ASK_LINE,
   TENANT_PRICE_SENDING_LINE,
 } from '@handy-os/agents';
-import { ProviderSendError, receiveMessage } from '@handy-os/comms';
-import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
+import { HANDYMAN_NOTICE_TEMPLATE, ProviderSendError, receiveMessage } from '@handy-os/comms';
+import {
+  createFakeProviders,
+  createFakePushProvider,
+  setTestSetting,
+  type FakeProviders,
+} from '@handy-os/comms/testing';
 import {
   exceptionKey,
   APPROVED_TEMPLATE_SETTING,
   LANDLORD_PRICE_TEMPLATE,
   QUOTE_READY_TEMPLATE,
   QUOTE_WAIT_NO_HANDYMAN_LINE,
+  partyActor,
   systemActor,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
@@ -44,20 +51,42 @@ import {
   raiseNoBookableDates,
   saveCaseFile,
 } from '@handy-os/desk';
-import { emergencyNote } from '@handy-os/agents';
+import { emergencyNote, type QuoteAgentOutput } from '@handy-os/agents';
 import { noteEmergency } from './call-case-routing';
 import {
   addHome,
+  addIdentifier,
   addLandlord,
   endTenancy,
   handRepairToLandlord,
   liveTenanciesOf,
   partyForTypedPhone,
 } from '@handy-os/identity';
-import { createFakePaymentProvider, leavePlan, runLandlordPlanClock, setPlanLimits } from '@handy-os/money';
+import {
+  loadJourneys,
+  playJourney,
+  type Beat,
+  type BeatObservation,
+  type JourneyDoor,
+} from '@handy-os/evals';
+import {
+  acceptContractorAgreement,
+  createFakePaymentProvider,
+  leavePlan,
+  runLandlordPlanClock,
+  setContractorTaxProfile,
+  setMoneySetting,
+  setPlanLimits,
+} from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import {
+  acceptNightVisit,
   assignLead,
+  escalateNightVisitRest,
+  makeNightVisitSafe,
+  nightVisitForHandyman,
+  nightVisitsOfHome,
+  reachNightVisit,
   readUnsentQuote,
   readUnsentQuotes,
   vetHandyman,
@@ -71,14 +100,17 @@ import {
   unansweredLandlordSince,
   QUOTE_LINK_RETRY_DELAY_MS,
 } from '@handy-os/quoting';
+import { setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
-import { dateChangePicker, holdDateChange } from '@handy-os/scheduling';
+import { dateChangePicker, holdDateChange, setOnCallNight } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import { leadScopedTurn } from './lead-agent';
 import { deadQueueHandlers, queueHandlers } from './handlers';
+import { priceNightVisitRest } from './night-visit-rest';
+import { draftWithQuoteAgent } from './quote-agent-lane';
 import { createWorker } from './queue';
 import { draftScopedQuote, quotingLane } from './quote-draft';
 
@@ -101,6 +133,7 @@ let business: SeededBusiness;
 let providers: FakeProviders;
 // One for the whole file, so that no two charges of a saved card share a reference.
 const payments = createFakePaymentProvider();
+const push = createFakePushProvider();
 let joiner: string;
 const insureJoiner = (insuredUntil: string) =>
   withBusiness(t.db, business, (scope) =>
@@ -212,6 +245,7 @@ async function queuePass() {
       providers,
       comms: { providers, now },
       payments,
+      push,
       webBaseUrl: ORIGIN,
     }),
     deadHandlers: deadQueueHandlers({ db: t.db }),
@@ -1456,5 +1490,943 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
       readUnsentQuotes(scope, [versionId], now()),
     );
     expect([...onScreen]).toEqual([]);
+  }, 120_000);
+});
+
+/**
+ * A tenant's danger-now emergency at a landlord-plan home outside daytime, with someone on call: a
+ * make-safe visit at the founder's emergency rate, paid from the saved card within £250, offered for
+ * ten minutes to each on-call handyman and then to Ben (HAO-765, piece 3; the captain's "round the
+ * clock, bank holidays included" and "if nobody accepts, today's path"). The journey
+ * night-make-safe plays the same visit beat by beat at the end.
+ */
+const DESK_ANSWER: QuoteAgentOutput = {
+  lines: [
+    {
+      line_key: null,
+      description: 'Rehang the back door',
+      hours: 1,
+      materials: [],
+      confidence: 0.9,
+      category: 'door_fitting',
+      not_included: [],
+      assumptions: [],
+    },
+  ],
+  open_questions: [{ question: 'Is the frame rotten?', impact: 'high', field: null }],
+  no_catalogue_match: [],
+  explanation: 'We will rehang the door.',
+};
+
+const REST_ANSWER: QuoteAgentOutput = {
+  lines: [
+    {
+      line_key: null,
+      description: 'Replace the cracked cast iron stack behind the bath',
+      hours: 3,
+      materials: [],
+      confidence: 0.8,
+      category: 'door_fitting',
+      not_included: [],
+      assumptions: [],
+    },
+  ],
+  open_questions: [],
+  no_catalogue_match: [],
+  explanation: 'We will replace the cracked stack.',
+};
+
+describe('a night make-safe visit for a tenant’s emergency', () => {
+  const MIN = 60_000;
+  const NIGHT_PAY_PENCE = 3_800;
+  let onCall: string[];
+
+  // Set by the first home reported with a rate, so the one test of a business without it runs before.
+  let rateSet = false;
+  const ensureRate = async () => {
+    if (rateSet) return;
+    rateSet = true;
+    await withBusiness(t.db, business, (scope) =>
+      setQuotingSetting(
+        scope,
+        'quoting.emergency_rate',
+        { version: 2, hourlyPence: 9_000, minimumChargePence: 9_000 },
+        by,
+      ),
+    );
+  };
+
+  beforeAll(async () => {
+    onCall = [
+      await addTestHandyman(t.db, business, {
+        skills: ['door_fitting'],
+        displayName: 'Ada Nightly',
+        now: now(),
+      }),
+      await addTestHandyman(t.db, business, {
+        skills: ['door_fitting'],
+        displayName: 'Bo Nightly',
+        now: now(),
+      }),
+    ];
+    await withBusiness(t.db, business, async (scope) => {
+      await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', by);
+      // A handyman's ask goes out of the WhatsApp window only as the approved notice template, which needs the app's origin.
+      await writeSetting(scope, { key: 'app.public_origin', value: 'https://quotes.example.invalid', by });
+      await writeSetting(scope, {
+        key: APPROVED_TEMPLATE_SETTING,
+        value: { [HANDYMAN_NOTICE_TEMPLATE]: { approved: true, id: `HX${'6'.repeat(32)}` } },
+        by,
+      });
+    });
+    for (const [index, partyId] of onCall.entries())
+      await withBusiness(t.db, business, async (scope) => {
+        await addIdentifier(scope, {
+          partyId,
+          address: { kind: 'phone_e164', value: `+44163296050${index}` },
+          source: 'staff',
+          by,
+        });
+        await vetHandyman(scope, { partyId, approved: true, insuredUntil: '2028-01-01', by }, now());
+        // What a handyman needs before he can be paid, so accepting a visit is not refused as unpayable.
+        await setContractorTaxProfile(scope, {
+          partyId,
+          legalName: 'Night Handyman',
+          address: { line1: '2 Test Street', town: 'Nottingham', postcode: 'NG1 1AA' },
+          utr: '0000000002',
+          cisStatus: 'registered_net',
+          cisVerificationReference: 'V0000000002',
+          cisVerifiedAt: now(),
+          by,
+        });
+        await acceptContractorAgreement(scope, { partyId, acceptedAt: now(), by: partyActor(partyId) });
+      });
+  });
+
+  const mark = (night: string, parties = onCall) =>
+    withBusiness(t.db, business, async (scope) => {
+      for (const partyId of parties) await setOnCallNight(scope, { partyId, night, by }, now());
+    });
+
+  /** A plan home with a water emergency reported, priced as the standing price would be. */
+  async function reported(
+    words = 'Water is pouring through my kitchen ceiling',
+    { rate = true, onPlan = true, joinedDaysAgo = 0 } = {},
+  ) {
+    if (rate) await ensureRate();
+    const handyman = await addTestHandyman(t.db, business, { skills: ['door_fitting'], now: now() });
+    await withBusiness(t.db, business, (scope) =>
+      vetHandyman(scope, { partyId: handyman, approved: true, insuredUntil: '2028-01-01', by }, now()),
+    );
+    const repair = await aReportedRepair(words);
+    const [landlord] = await t.admin<{ id: string }>(
+      'select id from landlords where business_id = $1 and party_id = $2',
+      [business.businessId, repair.landlordPartyId],
+    );
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx
+        .update(schema.properties)
+        .set({ ...TEST_CENTRE, locationSource: 'postcode' })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.address_recorded',
+        actor: by,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `night-visit-test:placed:${repair.propertyId}`,
+      });
+    });
+    if (onPlan)
+      await joinedPlan(t.db, business, {
+        landlordId: landlord!.id,
+        propertyIds: [repair.propertyId],
+        at: new Date(Date.now() - joinedDaysAgo * 24 * HOUR),
+        provider: payments,
+      });
+    return { ...repair, landlordId: landlord!.id };
+  }
+
+  /** The worker's pass after the standing price is judged, stopping before any ask can run out. */
+  async function priceAtNight(repair: Awaited<ReturnType<typeof reported>>, pence = 18_000) {
+    await price(repair.jobId, { pence });
+    const { quoteId } = await quoteOf(repair.jobId);
+    await withBusiness(t.db, business, (scope) =>
+      judgeInstantPrice(scope, {
+        quoteId,
+        jobId: repair.jobId,
+        scopeVersion: 1,
+        modelConfident: true,
+        note: null,
+        lineConfidences: [0.95],
+        openQuestionImpacts: [],
+        by,
+        attemptKey: `night-visit-test:${repair.jobId}`,
+        now: now(),
+      }),
+    );
+    await queuePass();
+    // The price link is held for QUOTE_LINK_RETRY_DELAY_MS; the repair's auto-book step, which opens a visit, runs when it goes.
+    pass(QUOTE_LINK_RETRY_DELAY_MS + MIN);
+    await queuePass();
+    const [booker] = await t.admin<{ status: string; attempts: number }>(
+      "select status, attempts from queue.jobs where business_id = $1 and type = 'landlord_plan.auto_book' and payload ->> 'jobId' = $2",
+      [business.businessId, repair.jobId],
+    );
+    expect(booker, 'the repair’s auto-book step was queued').toBeDefined();
+    expect(booker!.status === 'done' || booker!.attempts > 0, 'the repair’s auto-book step ran').toBe(true);
+  }
+
+  /** The before and after photos a handyman files on the visit's job. */
+  const filePhotos = (visitJobId: string, partyId: string) =>
+    withBusiness(t.db, business, async (scope) => {
+      for (const kind of ['before', 'after'] as const) {
+        const id = randomUUID();
+        await scope.tx.insert(schema.documents).values({
+          id,
+          businessId: scope.businessId,
+          kind,
+          storageKey: `night-visit-test/${id}.jpg`,
+          durability: 'stored',
+          retentionClass: 'job_record',
+          jobId: visitJobId,
+          partyId,
+        });
+        await appendEvent(scope, {
+          type: 'document.recorded',
+          actor: by,
+          subjectId: id,
+          payload: { kind },
+          idempotencyKey: `night-visit-test:photo:${id}`,
+          jobId: visitJobId,
+        });
+      }
+    });
+
+  const cardsOf = (reason: string) =>
+    t.admin<{ id: string }>(
+      'select id from exceptions where business_id = $1 and reason = $2 and resolved_at is null',
+      [business.businessId, reason],
+    );
+  const versionsOf = (jobId: string) =>
+    t.admin<{ id: string }>(
+      `select v.id from quote_versions v join quotes q on q.id = v.quote_id and q.business_id = v.business_id
+        where v.business_id = $1 and q.job_id = $2`,
+      [business.businessId, jobId],
+    );
+
+  const visitOf = async (repairJobId: string) => {
+    const [row] = await t.admin<{
+      id: string;
+      visit_job_id: string;
+      status: string;
+      offered_to: string | null;
+      price_pence: number;
+      pay_pence: number;
+      property_id: string;
+    }>('select * from night_visits where business_id = $1 and job_id = $2', [
+      business.businessId,
+      repairJobId,
+    ]);
+    return row ?? null;
+  };
+  const chargesFor = (jobId: string) =>
+    payments.cardCharges().filter((charge) => 'jobId' in charge.about && charge.about.jobId === jobId);
+  const liveDaysOf = async (jobId: string) =>
+    (
+      await t.admin<{ day: string }>(
+        "select to_char(first_day, 'YYYY-MM-DD') as day from bookings where business_id = $1 and job_id = $2 and status <> 'released'",
+        [business.businessId, jobId],
+      )
+    ).map((row) => row.day);
+  const phoneOf = async (partyId: string) => {
+    const [row] = await t.admin<{ value: string }>(
+      "select value from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'",
+      [business.businessId, partyId],
+    );
+    return row!.value;
+  };
+  const planIdOf = async (landlordId: string) =>
+    (
+      await t.admin<{ id: string }>(
+        'select id from landlord_plans where business_id = $1 and landlord_id = $2',
+        [business.businessId, landlordId],
+      )
+    )[0]!.id;
+  const plan = () => ({ db: t.db, context: business, provider: payments });
+  const inTwoHours = () => new Date(Date.now() + 2 * HOUR);
+
+  it('runs today’s path when the business has set no emergency rate', async () => {
+    goTo(Date.parse('2027-08-02T21:30:00Z'));
+    await mark('2027-08-02');
+    const repair = await reported(undefined, { rate: false });
+    await priceAtNight(repair);
+    expect(await visitOf(repair.jobId)).toBeNull();
+    await runUntil(new Date(Date.now() + 5 * MIN));
+    expect(await liveDaysOf(repair.jobId)).toHaveLength(1);
+  }, 120_000);
+
+  it('offers no visit to a home that is not on the plan, has left it, or owes a month of it', async () => {
+    // A skipped visit is no failed one: no queued work may have failed on the way.
+    const failedWork = async () =>
+      Number(
+        (
+          await t.admin<{ n: string }>(
+            'select count(*) as n from queue.jobs where business_id = $1 and last_error is not null',
+            [business.businessId],
+          )
+        )[0]!.n,
+      );
+    const failedBefore = await failedWork();
+    goTo(Date.parse('2027-08-03T21:30:00Z'));
+    await mark('2027-08-03');
+    const notOnIt = await reported(undefined, { onPlan: false });
+    await priceAtNight(notOnIt);
+    expect(await visitOf(notOnIt.jobId)).toBeNull();
+
+    goTo(Date.parse('2027-08-04T21:30:00Z'));
+    await mark('2027-08-04');
+    const left = await reported();
+    const planId = await planIdOf(left.landlordId);
+    await withBusiness(t.db, business, (scope) => leavePlan(scope, { planId, leave: true, by, now: now() }));
+    await priceAtNight(left);
+    expect(await visitOf(left.jobId)).toBeNull();
+
+    // Joined 35 days ago, so the second month fell due and the card was declined.
+    goTo(Date.parse('2027-08-05T21:30:00Z'));
+    await mark('2027-08-05');
+    const owing = await reported(undefined, { joinedDaysAgo: 35 });
+    payments.declineCards('insufficient_funds');
+    try {
+      await runLandlordPlanClock(plan(), now());
+    } finally {
+      payments.declineCards(null);
+    }
+    await priceAtNight(owing);
+    expect(await visitOf(owing.jobId)).toBeNull();
+    for (const repair of [notOnIt, left, owing]) expect(chargesFor(repair.jobId)).toEqual([]);
+    expect(await failedWork()).toBe(failedBefore);
+  }, 180_000);
+
+  it('offers no visit over the landlord’s limit, and takes nothing when the limit is lowered before he accepts', async () => {
+    goTo(Date.parse('2027-08-09T21:30:00Z'));
+    await mark('2027-08-09');
+    const over = await reported();
+    const overPlan = await planIdOf(over.landlordId);
+    const limits = (planId: string, pence: number) =>
+      withBusiness(t.db, business, (scope) =>
+        setPlanLimits(scope, {
+          planId,
+          spendingLimitPence: pence,
+          emergencyLimitPence: pence,
+          by,
+          now: now(),
+        }),
+      );
+    await limits(overPlan, 8_000);
+    await priceAtNight(over);
+    expect(await visitOf(over.jobId)).toBeNull();
+
+    goTo(Date.parse('2027-08-10T21:30:00Z'));
+    await mark('2027-08-10');
+    const lowered = await reported();
+    await priceAtNight(lowered);
+    const visit = (await visitOf(lowered.jobId))!;
+    expect(visit.status).toBe('offered');
+    await limits(await planIdOf(lowered.landlordId), 8_000);
+    await expect(
+      acceptNightVisit(
+        plan(),
+        { visitJobId: visit.visit_job_id, partyId: visit.offered_to!, arrivalAt: inTwoHours() },
+        now(),
+      ),
+    ).rejects.toMatchObject({ refusal: 'card_declined' });
+    expect(chargesFor(visit.visit_job_id)).toEqual([]);
+  }, 180_000);
+
+  it('lets an on-call handyman take the visit while Ben has it, closes Ben’s card, and shows the address only to him', async () => {
+    goTo(Date.parse('2027-08-11T21:30:00Z'));
+    await mark('2027-08-11');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    await runUntil(new Date(Date.now() + 25 * MIN));
+    expect((await visitOf(repair.jobId))?.status).toBe('with_ben');
+    expect(await cardsOf('night_visit')).toHaveLength(1);
+
+    // A handyman who is not on call tonight is refused; one who is on call is not.
+    await expect(
+      acceptNightVisit(
+        plan(),
+        { visitJobId: visit.visit_job_id, partyId: joiner, arrivalAt: inTwoHours() },
+        now(),
+      ),
+    ).rejects.toMatchObject({ refusal: 'not_offered' });
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        nightVisitForHandyman(scope, { visitJobId: visit.visit_job_id, partyId: joiner }, now()),
+      ),
+    ).rejects.toMatchObject({ refusal: 'not_found' });
+    const taker = onCall[1]!;
+    const before = await withBusiness(t.db, business, (scope) =>
+      nightVisitForHandyman(scope, { visitJobId: visit.visit_job_id, partyId: taker }, now()),
+    );
+    expect(before.address).toBeNull();
+    await acceptNightVisit(
+      plan(),
+      { visitJobId: visit.visit_job_id, partyId: taker, arrivalAt: new Date(Date.now() + 30 * MIN) },
+      now(),
+    );
+    expect((await visitOf(repair.jobId))?.status).toBe('accepted');
+    expect(await cardsOf('night_visit')).toEqual([]);
+    const after = await withBusiness(t.db, business, (scope) =>
+      nightVisitForHandyman(scope, { visitJobId: visit.visit_job_id, partyId: taker }, now()),
+    );
+    expect(after.address?.line1).toContain('Test Road');
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        nightVisitForHandyman(scope, { visitJobId: visit.visit_job_id, partyId: onCall[0]! }, now()),
+      ),
+    ).rejects.toMatchObject({ refusal: 'not_found' });
+  }, 180_000);
+
+  it('sends a handyman for a ceiling coming down, and none for an injury alone', async () => {
+    goTo(Date.parse('2027-08-16T21:30:00Z'));
+    await mark('2027-08-16');
+    const ceiling = await reported('Part of the ceiling is coming down in the kitchen');
+    await priceAtNight(ceiling);
+    expect((await visitOf(ceiling.jobId))?.status).toBe('offered');
+
+    goTo(Date.parse('2027-08-17T21:30:00Z'));
+    await mark('2027-08-17');
+    const hurt = await reported('My husband is hurt after the back door came off its hinges');
+    await priceAtNight(hurt);
+    expect(await visitOf(hurt.jobId)).toBeNull();
+  }, 180_000);
+
+  it('asks the first on-call handyman and takes nothing from the card until he accepts', async () => {
+    goTo(Date.parse('2027-05-10T21:30:00Z')); // Monday 10:30pm in the UK
+    await mark('2027-05-10');
+    const repair = await reported();
+    await priceAtNight(repair);
+
+    const visit = await visitOf(repair.jobId);
+    expect(visit?.status).toBe('offered');
+    expect(onCall).toContain(visit!.offered_to);
+    expect(visit!.price_pence).toBe(9_000);
+    expect(chargesFor(visit!.visit_job_id)).toEqual([]);
+    expect(chargesFor(repair.jobId)).toEqual([]);
+    expect(await liveDaysOf(repair.jobId)).toEqual([]);
+    // The ask reaches the handyman asked, with a link to his own page for the visit and no address.
+    const asked = sentTo(await phoneOf(visit!.offered_to!)).join('\n');
+    expect(asked).toContain(`/night-visits/${visit!.visit_job_id}`);
+    expect(asked).not.toContain('Test Road');
+    // What he is shown is his pay, never the landlord's price.
+    const view = await withBusiness(t.db, business, (scope) =>
+      nightVisitForHandyman(scope, { visitJobId: visit!.visit_job_id, partyId: visit!.offered_to! }, now()),
+    );
+    // The £90 minimum has £15 VAT inside it; the default 50% share of the £75 left is £37.50, paid to the whole pound.
+    expect(visit!.pay_pence).toBe(NIGHT_PAY_PENCE);
+    expect(view).toMatchObject({ payPence: visit!.pay_pence, address: null });
+    expect(view).not.toHaveProperty('pricePence');
+  }, 120_000);
+
+  it('repeats the ask every two minutes, then asks the second handyman, then rings Ben, then ends it', async () => {
+    goTo(Date.parse('2027-05-13T21:30:00Z'));
+    await mark('2027-05-13');
+    await setTestSetting(t.db, business, 'call.alert_pushover_keys', ['u'.repeat(30)]);
+    push.sent.length = 0;
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const first = visit.offered_to!;
+    const second = onCall.find((partyId) => partyId !== first)!;
+    const link = `/night-visits/${visit.visit_job_id}`;
+    const countOf = async (partyId: string) =>
+      sentTo(await phoneOf(partyId)).filter((body) => body.includes(link)).length;
+
+    await runUntil(new Date(Date.now() + 5 * MIN));
+    expect(await countOf(first)).toBeGreaterThanOrEqual(3);
+    expect(await countOf(second)).toBe(0);
+
+    await runUntil(new Date(Date.now() + 8 * MIN));
+    expect((await visitOf(repair.jobId))?.offered_to).toBe(second);
+    expect(await countOf(second)).toBeGreaterThanOrEqual(1);
+    const asked = await countOf(first);
+    await runUntil(new Date(Date.now() + 2 * MIN));
+    expect(await countOf(first)).toBe(asked);
+
+    await runUntil(new Date(Date.now() + 10 * MIN));
+    expect((await visitOf(repair.jobId))?.status).toBe('with_ben');
+    // Visits of earlier tests still come due as the clock moves on, so only this visit's ring is counted.
+    expect(push.sent.filter((sent) => sent.url?.endsWith(visit.visit_job_id))).toHaveLength(1);
+    const [card] = await t.admin<{ reason: string }>(
+      "select reason from exceptions where business_id = $1 and job_id = $2 and kind = 'unassigned' and resolved_at is null",
+      [business.businessId, visit.visit_job_id],
+    );
+    expect(card?.reason).toBe('night_visit');
+
+    await runUntil(new Date(Date.now() + 11 * MIN));
+    expect((await visitOf(repair.jobId))?.status).toBe('off');
+    const [open] = await t.admin<{ n: number }>(
+      "select count(*)::int as n from exceptions where business_id = $1 and job_id = $2 and kind = 'unassigned' and resolved_at is null",
+      [business.businessId, visit.visit_job_id],
+    );
+    expect(open?.n).toBe(0);
+  }, 120_000);
+
+  it('keeps a charge that is still being taken from being passed on, and takes up its handyman’s retry after his ten minutes', async () => {
+    goTo(Date.parse('2027-05-14T21:30:00Z'));
+    await mark('2027-05-14');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const slow = {
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async () => ({ status: 'pending' as const, reference: 'pending-night-1' }),
+      },
+    };
+    const handyman = visit.offered_to!;
+    const ask = (provider: typeof payments) =>
+      acceptNightVisit(
+        { db: t.db, context: business, provider },
+        { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: new Date(Date.now() + 45 * MIN) },
+        now(),
+      );
+    expect(await ask(slow)).toBe('waiting');
+
+    await runUntil(new Date(Date.now() + 12 * MIN));
+    const held = (await visitOf(repair.jobId))!;
+    expect(held.status).toBe('offered');
+    expect(held.offered_to).toBe(handyman);
+    expect(await ask(slow)).toBe('waiting');
+  }, 120_000);
+
+  it('ends the visit and runs today’s path when the landlord’s card is declined', async () => {
+    goTo(Date.parse('2027-05-15T21:30:00Z'));
+    await mark('2027-05-15');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    payments.declineCards('insufficient_funds');
+    try {
+      await expect(
+        acceptNightVisit(
+          plan(),
+          { visitJobId: visit.visit_job_id, partyId: visit.offered_to!, arrivalAt: inTwoHours() },
+          now(),
+        ),
+      ).rejects.toMatchObject({ refusal: 'card_declined' });
+    } finally {
+      payments.declineCards(null);
+    }
+    expect((await visitOf(repair.jobId))?.status).toBe('off');
+    await runUntil(new Date(Date.now() + 5 * MIN));
+    expect(await liveDaysOf(repair.jobId)).toHaveLength(1);
+  }, 120_000);
+
+  it('charges the make-safe price once on accepting, makes him the lead and tells tenant and landlord who is coming', async () => {
+    goTo(Date.parse('2027-05-11T21:30:00Z'));
+    await mark('2027-05-11');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const arrival = new Date(Date.now() + 45 * MIN);
+
+    const first = await acceptNightVisit(
+      plan(),
+      { visitJobId: visit.visit_job_id, partyId: visit.offered_to!, arrivalAt: arrival },
+      now(),
+    );
+    const again = await acceptNightVisit(
+      plan(),
+      { visitJobId: visit.visit_job_id, partyId: visit.offered_to!, arrivalAt: arrival },
+      now(),
+    );
+    expect([first, again]).toEqual(['accepted', 'accepted']);
+    expect(chargesFor(visit.visit_job_id).map((charge) => charge.amountPence)).toEqual([9_000]);
+    expect((await visitOf(repair.jobId))?.status).toBe('accepted');
+    expect(chargesFor(repair.jobId)).toEqual([]);
+
+    await runUntil(new Date(Date.now() + 5 * MIN));
+    const clock = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/London',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+      .format(arrival)
+      .replace(/\s/g, '')
+      .toLowerCase();
+    expect(sentTo(repair.tenantPhone).join('\n')).toContain(`expects to arrive at ${clock}`);
+    expect(sentTo(repair.landlordPhone).join('\n')).toContain('The make-safe visit is £90');
+  }, 120_000);
+
+  it('refuses a handyman who was not asked, and one who answers after his ten minutes', async () => {
+    goTo(Date.parse('2027-05-12T21:30:00Z'));
+    await mark('2027-05-12');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const other = onCall.find((partyId) => partyId !== visit.offered_to)!;
+    await expect(
+      acceptNightVisit(
+        plan(),
+        { visitJobId: visit.visit_job_id, partyId: other, arrivalAt: inTwoHours() },
+        now(),
+      ),
+    ).rejects.toMatchObject({ refusal: 'not_offered' });
+    pass(11 * MIN);
+    await expect(
+      acceptNightVisit(
+        plan(),
+        { visitJobId: visit.visit_job_id, partyId: visit.offered_to!, arrivalAt: inTwoHours() },
+        now(),
+      ),
+    ).rejects.toMatchObject({ refusal: 'too_late' });
+    expect(chargesFor(visit.visit_job_id)).toEqual([]);
+  }, 120_000);
+
+  it('runs today’s path unchanged, keeping the emergency charge for the repair alone, when nobody accepts', async () => {
+    goTo(Date.parse('2027-05-17T21:30:00Z'));
+    await mark('2027-05-17');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    await runUntil(new Date(Date.now() + 45 * MIN));
+
+    expect((await visitOf(repair.jobId))?.status).toBe('off');
+    expect(chargesFor(visit.visit_job_id)).toEqual([]);
+    // The home's record keeps no visit nobody took, though the visit itself is kept.
+    const recordOf = (only?: 'taken') =>
+      withBusiness(t.db, business, (scope) =>
+        nightVisitsOfHome(scope, repair.propertyId, async () => null, only),
+      );
+    expect((await recordOf()).map((row) => row.status)).toEqual(['off']);
+    expect(await recordOf('taken')).toEqual([]);
+    // The repair is booked as it always was, with its own deposit charged once.
+    expect(await liveDaysOf(repair.jobId)).toHaveLength(1);
+    expect(chargesFor(repair.jobId)).toHaveLength(1);
+  }, 120_000);
+
+  it('offers nothing for a gas smell, for a home with nobody on call, or in the working day', async () => {
+    goTo(Date.parse('2027-05-18T21:30:00Z'));
+    await mark('2027-05-18');
+    const gas = await reported('I can smell gas in the kitchen');
+    await priceAtNight(gas);
+    expect(await visitOf(gas.jobId)).toBeNull();
+
+    goTo(Date.parse('2027-05-19T21:30:00Z')); // nobody marked on this night
+    const unmarked = await reported();
+    await priceAtNight(unmarked);
+    expect(await visitOf(unmarked.jobId)).toBeNull();
+
+    goTo(Date.parse('2027-05-20T10:00:00Z')); // Thursday 11:00
+    await mark('2027-05-19');
+    const day = await reported();
+    await priceAtNight(day);
+    expect(await visitOf(day.jobId)).toBeNull();
+  }, 120_000);
+
+  it('does not ask a handyman who could not be paid, and runs today’s path when only such handymen are on call', async () => {
+    const unpayable = await addTestHandyman(t.db, business, {
+      skills: ['door_fitting'],
+      displayName: 'Cy Unpaid',
+      now: now(),
+    });
+    goTo(Date.parse('2027-05-24T21:30:00Z')); // Monday night: only a handyman with no tax profile or agreement is on call
+    await mark('2027-05-24', [unpayable]);
+    const alone = await reported();
+    await priceAtNight(alone);
+    expect(await visitOf(alone.jobId)).toBeNull();
+
+    goTo(Date.parse('2027-05-25T21:30:00Z')); // Tuesday night: he marked first, so he would have headed the chain
+    await mark('2027-05-25', [unpayable]);
+    await mark('2027-05-25');
+    const mixed = await reported();
+    await priceAtNight(mixed);
+    const visit = await visitOf(mixed.jobId);
+    expect(visit?.status).toBe('offered');
+    expect(onCall).toContain(visit!.offered_to);
+  }, 120_000);
+
+  it('covers a weekend daytime and a bank holiday with the marks of the night that begins that day', async () => {
+    goTo(Date.parse('2027-05-22T10:00:00Z')); // Saturday 11:00
+    await mark('2027-05-22');
+    const weekend = await reported();
+    await priceAtNight(weekend);
+    expect((await visitOf(weekend.jobId))?.status).toBe('offered');
+
+    goTo(Date.parse('2027-05-31T11:00:00Z')); // Spring bank holiday Monday 12:00
+    await mark('2027-05-31');
+    const holiday = await reported();
+    await priceAtNight(holiday);
+    expect((await visitOf(holiday.jobId))?.status).toBe('offered');
+  }, 120_000);
+
+  it('needs before and after photos to mark it safe, records the visit on the home, then books the repair in working hours apart from it', async () => {
+    goTo(Date.parse('2027-06-01T21:30:00Z'));
+    await mark('2027-06-01');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const handyman = visit.offered_to!;
+    await acceptNightVisit(
+      plan(),
+      { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: new Date(Date.now() + 30 * MIN) },
+      now(),
+    );
+    pass(40 * MIN);
+    await withBusiness(t.db, business, (scope) =>
+      reachNightVisit(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
+    );
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        makeNightVisitSafe(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
+      ),
+    ).rejects.toMatchObject({ refusal: 'photos_needed' });
+    await filePhotos(visit.visit_job_id, handyman);
+    await withBusiness(t.db, business, (scope) =>
+      makeNightVisitSafe(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
+    );
+
+    const record = await withBusiness(t.db, business, (scope) =>
+      nightVisitsOfHome(scope, repair.propertyId, async () => null),
+    );
+    expect(record).toHaveLength(1);
+    expect(record[0]).toMatchObject({ status: 'safe', pricePence: 9_000 });
+    expect(record[0]!.photos.map((photo) => photo.kind).sort()).toEqual(['after', 'before']);
+    expect(record[0]!.safeAt).not.toBeNull();
+    // Call-out pay is owed to the handyman for the visit, at the pay the offer showed.
+    const [payout] = await t.admin<{ labour_pence: number; contractor_party_id: string }>(
+      'select labour_pence, contractor_party_id from payouts where business_id = $1 and job_id = $2',
+      [business.businessId, visit.visit_job_id],
+    );
+    expect(payout).toMatchObject({ labour_pence: NIGHT_PAY_PENCE, contractor_party_id: handyman });
+
+    await runUntil(new Date(Date.now() + 2 * HOUR));
+    expect(sentTo(repair.tenantPhone).join('\n')).toContain('has made your home safe');
+    // The repair's own booking and deposit are separate from the make-safe charge.
+    expect(chargesFor(visit.visit_job_id)).toHaveLength(1);
+    expect(chargesFor(repair.jobId)).toHaveLength(1);
+    expect(await liveDaysOf(repair.jobId)).toHaveLength(1);
+  }, 120_000);
+  it('has Handy price what is left from the handyman’s video on the repair, and gives Ben a card with the video when it cannot', async () => {
+    goTo(Date.parse('2027-06-08T21:30:00Z'));
+    await mark('2027-06-08');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const handyman = visit.offered_to!;
+    await acceptNightVisit(
+      plan(),
+      { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: new Date(Date.now() + 30 * MIN) },
+      now(),
+    );
+    pass(40 * MIN);
+    await withBusiness(t.db, business, (scope) =>
+      reachNightVisit(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
+    );
+    await filePhotos(visit.visit_job_id, handyman);
+    const videoId = randomUUID();
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx.insert(schema.documents).values({
+        id: videoId,
+        businessId: scope.businessId,
+        kind: 'extra_work_video',
+        storageKey: `night-visit-test/${videoId}.mp4`,
+        durability: 'stored',
+        retentionClass: 'job_record',
+        jobId: visit.visit_job_id,
+        partyId: handyman,
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: by,
+        subjectId: videoId,
+        payload: { kind: 'extra_work_video' },
+        idempotencyKey: `night-visit-test:video:${videoId}`,
+        jobId: visit.visit_job_id,
+      });
+      await makeNightVisitSafe(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now());
+    });
+    const queued = (type: string) =>
+      t.admin<{ payload: Record<string, unknown>; dedupe_key: string }>(
+        'select payload, dedupe_key from queue.jobs where business_id = $1 and type = $2',
+        [business.businessId, type],
+      );
+    // What is left is Handy's to price, not booked at the standing price and not yet Ben's.
+    expect((await queued('night_visit.price_rest')).map((job) => job.payload)).toEqual([
+      { visitId: visit.id },
+    ]);
+    expect(
+      (await queued('landlord_plan.auto_book')).filter((job) =>
+        job.dedupe_key.endsWith(`night_safe:${visit.id}`),
+      ),
+    ).toEqual([]);
+    expect(await cardsOf('night_visit_more')).toEqual([]);
+
+    // The desk drafts the repair meanwhile under the default attempt key: that draft is not Handy's price of what is left.
+    const deskRedraft = await draftWithQuoteAgent(
+      t.db,
+      business,
+      { jobId: repair.jobId, holdForAnswers: true },
+      { client: new FakeModelClient({ specialist: () => DESK_ANSWER }), vroom: null, now },
+    );
+    // Held for the customer's answers, so no price on the repair is approved; it still sits under the default attempt key.
+    expect(deskRedraft.awaitingAnswers).toBe(true);
+    const standing = await versionsOf(repair.jobId);
+    const client = new FakeModelClient({ specialist: () => REST_ANSWER });
+    const seen: string[] = [];
+    const drafted = await priceNightVisitRest(t.db, business, { visitId: visit.id }, now(), {
+      quoteAgent: { client, vroom: null, now },
+      describe: async (call) => {
+        seen.push(call.kind);
+        return {
+          ok: true as const,
+          description: 'A cracked cast iron stack behind the bath that needs a plumber.',
+          confidence: 'high' as const,
+          model: 'vision-test',
+          usage: null,
+          durationMs: 1,
+        };
+      },
+    });
+    expect(drafted).toBe('drafted');
+    expect(seen).toEqual(['video']);
+    expect(client.calls[0]!.user).toContain('A cracked cast iron stack behind the bath');
+    // A new price on the repair, never on the visit's job, so it cannot join the night charge.
+    expect((await versionsOf(repair.jobId)).length).toBeGreaterThan(standing.length);
+    expect(await versionsOf(visit.visit_job_id)).toHaveLength(1);
+
+    // The next working morning the sweep approves the draft, the door fitter on the books being vouched for that day.
+    await runUntil(new Date(Date.now() + 14 * HOUR));
+    await insureJoiner('2028-01-01');
+    await watchUnsentQuotes(t.db, business, { now: now() });
+    await runUntil(new Date(Date.now() + 2 * HOUR));
+    const [booking] = await t.admin<{ first_day: string }>(
+      "select to_char(first_day, 'YYYY-MM-DD') as first_day from bookings where business_id = $1 and job_id = $2 and status <> 'released'",
+      [business.businessId, repair.jobId],
+    );
+    const versions = await t.admin<{ status: string; deposit_pence: number }>(
+      `select v.status, v.deposit_pence from quote_versions v join quotes q on q.id = v.quote_id and q.business_id = v.business_id
+        where v.business_id = $1 and q.job_id = $2 order by v.version_no`,
+      [business.businessId, repair.jobId],
+    );
+    // The new version stands, booked on a weekday after the night with its own deposit, charged once.
+    expect(versions.at(-1)!.status).toBe('approved');
+    expect(booking!.first_day > '2027-06-08').toBe(true);
+    expect([1, 2, 3, 4, 5]).toContain(new Date(`${booking!.first_day}T12:00:00Z`).getUTCDay());
+    expect(chargesFor(repair.jobId).map((charge) => charge.amountPence)).toEqual([
+      versions.at(-1)!.deposit_pence,
+    ]);
+
+    // Handy gives up: Ben has a card, and it carries the video.
+    await withBusiness(t.db, business, (scope) =>
+      escalateNightVisitRest(scope, { visitId: visit.id }, now()),
+    );
+    const [card] = await t.admin<{ context: { nightVisitVideoId: string } }>(
+      "select context from exceptions where business_id = $1 and reason = 'night_visit_more' and resolved_at is null",
+      [business.businessId],
+    );
+    expect(card?.context).toEqual({ nightVisitVideoId: videoId });
+  }, 120_000);
+
+  it('plays the night-make-safe journey from the report to the home made safe', async () => {
+    const journey = loadJourneys().journeys.find((item) => item.id === 'night-make-safe')!;
+    const [ada, bo] = onCall as [string, string];
+    const firstNames = new Map([
+      ['ada', ada],
+      ['bo', bo],
+    ]);
+    const partyOf = (name: string) => {
+      const found = firstNames.get(name.trim().toLowerCase());
+      if (!found) throw new Error(`the night door has no handyman called ${name}`);
+      return found;
+    };
+    const nameOf = (partyId: string | null) =>
+      partyId === null ? null : ([...firstNames].find(([, id]) => id === partyId)?.[0] ?? null);
+    let repair: Awaited<ReturnType<typeof reported>>;
+    let arrival = new Date(0);
+
+    const door: JourneyDoor = {
+      async prepare() {
+        goTo(Date.parse('2027-07-06T21:30:00Z')); // Tuesday 10:30pm in the UK
+        // Ada is marked a second before Bo, so she is the first asked.
+        await mark('2027-07-06', [ada]);
+        pass(1_000);
+        await mark('2027-07-06', [bo]);
+        repair = await reported();
+      },
+      async play(beat: Beat): Promise<BeatObservation> {
+        const told = sentTo(repair.tenantPhone).length;
+        if (beat.do === 'night_report') await priceAtNight(repair);
+        else if (beat.do === 'night_wait') await runUntil(new Date(Date.now() + beat.minutes * MIN));
+        else if (beat.do === 'night_accept') {
+          const visit = (await visitOf(repair.jobId))!;
+          arrival = new Date(Date.now() + beat.arriveInMinutes * MIN);
+          await acceptNightVisit(
+            plan(),
+            { visitJobId: visit.visit_job_id, partyId: partyOf(beat.handyman), arrivalAt: arrival },
+            now(),
+          );
+          await runUntil(new Date(Date.now() + 5 * MIN));
+        } else if (beat.do === 'night_reach') {
+          const visit = (await visitOf(repair.jobId))!;
+          await runUntil(arrival);
+          await withBusiness(t.db, business, (scope) =>
+            reachNightVisit(
+              scope,
+              { visitJobId: visit.visit_job_id, partyId: partyOf(beat.handyman) },
+              now(),
+            ),
+          );
+        } else if (beat.do === 'night_safe') {
+          if (beat.video) throw new Error('the night door files no video of what is left');
+          const visit = (await visitOf(repair.jobId))!;
+          const handyman = partyOf(beat.handyman);
+          await filePhotos(visit.visit_job_id, handyman);
+          await withBusiness(t.db, business, (scope) =>
+            makeNightVisitSafe(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
+          );
+          await runUntil(new Date(Date.now() + 2 * HOUR));
+        } else throw new Error(`the night door does not play ${beat.do}`);
+
+        const visit = await visitOf(repair.jobId);
+        const record = await withBusiness(t.db, business, (scope) =>
+          nightVisitsOfHome(scope, repair.propertyId, async () => null),
+        );
+        const kinds = (record[0]?.photos ?? []).map((photo) => photo.kind);
+        return {
+          received: sentTo(repair.tenantPhone).slice(told),
+          channel: null,
+          template: null,
+          elapsedMs: 0,
+          hasQuoteLink: false,
+          quote: 'none',
+          booked: false,
+          forBen: false,
+          notices: [],
+          quoteLines: [],
+          quoteAmounts: [],
+          recordedOnJob: record[0]?.status === 'safe' && kinds.includes('before') && kinds.includes('after'),
+          nightVisit: (visit?.status as BeatObservation['nightVisit']) ?? 'none',
+          askedNow: nameOf(visit?.offered_to ?? null),
+          chargedPence: visit
+            ? chargesFor(visit.visit_job_id).reduce((sum, charge) => sum + charge.amountPence, 0)
+            : 0,
+        };
+      },
+    };
+
+    const report = await playJourney(door, journey);
+    expect(report.pending).toBeNull();
+    expect(report.failures).toEqual([]);
   }, 120_000);
 });

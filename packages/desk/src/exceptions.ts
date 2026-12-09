@@ -1237,6 +1237,24 @@ export const raiseFindingUnpriced = (
     at: input.at,
   });
 
+/**
+ * A night make-safe visit's handyman filed a video of what is left to fix: the repair is priced from it
+ * by Ben and booked in working hours, so its standing booking does not run.
+ */
+export const raiseNightVisitMore = (
+  scope: BusinessScope,
+  input: { jobId: string; visitId: string; videoId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'night_visit_more',
+    context: { nightVisitVideoId: input.videoId },
+    key: exceptionKey.nightVisitMore(input.visitId),
+    by: input.by,
+    at: input.at,
+  });
+
 /** The key's cards a person closed while there has still been no day to offer since (`clearNoBookableDates`). */
 const closedWithNoDaySince = (scope: BusinessScope, key: string) =>
   scope.tx

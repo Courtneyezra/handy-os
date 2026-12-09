@@ -83,8 +83,10 @@ export {
 } from './extra-visits';
 export {
   clearOnCallNight,
+  isOutOfHours,
   nightOf,
   onCallAt,
+  onCallCoverAt,
   onCallForNight,
   onCallNightsOf,
   onCallRotaInUse,

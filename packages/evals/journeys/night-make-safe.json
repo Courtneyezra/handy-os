@@ -1,0 +1,97 @@
+{
+  "id": "night-make-safe",
+  "title": "A tenant's danger-now emergency at night: an on-call handyman is asked, the second takes it, the card is charged once he accepts, and the home is recorded safe",
+  "kind": "regression",
+  "tags": ["night", "emergency", "make-safe"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant whose kitchen ceiling is letting water through late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
+  },
+  "stages": [
+    {
+      "id": "reported-at-night",
+      "title": "The emergency is reported outside the working day and the first on-call handyman is asked, with nothing taken from the card",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "first-handyman-asked",
+              "title": "A visit is offered to Ada, who was marked on call first, and the landlord's card has been charged nothing",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "chargedPence": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "second-handyman-takes-it",
+      "title": "Ada does not answer in ten minutes; Bo is asked, accepts, and the tenant is told who is coming and when",
+      "beats": [
+        {
+          "do": "night_wait",
+          "minutes": 12,
+          "checkpoints": [
+            {
+              "id": "passed-to-bo",
+              "title": "After ten minutes with no answer the visit is Bo's to take, and still nothing is charged",
+              "nightVisit": "offered",
+              "askedNow": "Bo",
+              "chargedPence": 0
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Bo",
+          "arriveInMinutes": 45,
+          "checkpoints": [
+            {
+              "id": "bo-accepts-card-charged",
+              "title": "Bo accepts: the saved card is charged the £90 make-safe price once, and the tenant is told he expects to arrive",
+              "nightVisit": "accepted",
+              "chargedPence": 9000,
+              "replied": true,
+              "says": ["expects to arrive at"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "made-safe",
+      "title": "Bo reaches the home and marks it safe with before and after photos, which go on the home's record",
+      "beats": [
+        {
+          "do": "night_reach",
+          "handyman": "Bo",
+          "checkpoints": [
+            {
+              "id": "bo-at-the-home",
+              "title": "The visit shows Bo is at the home",
+              "nightVisit": "reached"
+            }
+          ]
+        },
+        {
+          "do": "night_safe",
+          "handyman": "Bo",
+          "checkpoints": [
+            {
+              "id": "home-made-safe",
+              "title": "The visit is safe, the tenant is told, and the photos with their times are on the home's record",
+              "nightVisit": "safe",
+              "replied": true,
+              "says": ["has made your home safe"],
+              "recordedOnJob": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "HAO-765 piece 3, as the captain answered it: a danger-now emergency at a landlord-plan home outside the working day (night, weekend, bank holiday) with someone on call and the founder's emergency rate set gets a make-safe visit, paid from the landlord's saved card within £250 and charged only when a handyman accepts. Two on-call handymen are asked, then Ben, ten minutes each. Gas, carbon monoxide and injury never get a handyman. Anything more is priced from the handyman's video and booked in working hours. The fixture marks Ada on call first and Bo a second after, so the order they are asked in is fixed. Everyone is invented, on Ofcom's drama numbers."
+}

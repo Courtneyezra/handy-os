@@ -174,6 +174,7 @@ import {
   setHandymanActive,
 } from './handymen';
 import { mountHomeVisits, mountVisitReport } from './home-visits';
+import { mountNightVisits } from './night-visits';
 import { mountLandlordPage } from './landlord-page';
 import { mountPublicOffer } from './public-offer';
 import { mountLandlordForm } from './landlord-form';
@@ -656,6 +657,10 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   mountHomeVisits(app, auth.db, photos, landlordDeps, notices);
+  mountNightVisits(app, auth.db, {
+    payments: payments ?? quotePage?.payments ?? null,
+    ...(landlordDeps.now ? { now: landlordDeps.now } : {}),
+  });
   mountLandlordPage(app, auth.db, photos, landlordDeps);
   mountLandlordPlan(app, auth.db, {
     ...landlordDeps,

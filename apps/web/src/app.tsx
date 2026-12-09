@@ -52,6 +52,7 @@ import { HandymanStatements } from './screens/HandymanStatements';
 import { HandymanMe } from './screens/HandymanMe';
 import { HandymanWork } from './screens/HandymanWork';
 import { HomeVisit } from './screens/HomeVisit';
+import { NightVisit } from './screens/NightVisit';
 import { JobMessages } from './screens/JobMessages';
 import { SuggestedDay } from './screens/SuggestedDay';
 import { JobPage } from './screens/JobPage';
@@ -314,6 +315,13 @@ function ScreenRoutes({
         {({ visitId }) => (
           <Gate me={me} route="handymanVisit">
             <HomeVisit visitId={visitId} />
+          </Gate>
+        )}
+      </Route>
+      <Route path="/night-visits/:visitId">
+        {({ visitId }) => (
+          <Gate me={me} route="handymanNightVisit">
+            <NightVisit visitId={visitId} />
           </Gate>
         )}
       </Route>

@@ -136,6 +136,8 @@ export const UNASSIGNED_REASONS = [
   'no_offers',
   'ben_owns',
   'dropped_claim',
+  // A night make-safe visit nobody on call took within their minutes: Ben's phone rings for it.
+  'night_visit',
 ] as const;
 export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
 
@@ -489,6 +491,8 @@ export const EXCEPTION_CONTEXT = {
   held: z.strictObject({
     /** The home visit a card about a tenant is for (`late_visit`, `late_visit_untold`). */
     homeVisitId: id.optional(),
+    /** The video of what is left to fix that a night visit's handyman filed (`night_visit_more`). */
+    nightVisitVideoId: id.optional(),
     economics: z
       .strictObject({
         grandfathered: z.boolean().optional(),
@@ -670,6 +674,8 @@ export const exceptionKey = {
     `late_visit:${visitId}:${day}:${why}`,
   /** A home visit's finding Handy gave up pricing: one card per finding. */
   findingUnpriced: (checkId: string) => `finding_unpriced:${checkId}`,
+  /** A night make-safe visit whose handyman filed a video of what is left: one card per visit. */
+  nightVisitMore: (visitId: string) => `night_visit_more:${visitId}`,
   /** A sent quote whose handyman's diary has no day to offer: one card per quote version. */
   noBookableDates: (versionId: string) => `no_bookable_dates:${versionId}`,
   /** Gas or other regulated work asked about on a conversation: Ben is told once per conversation. */

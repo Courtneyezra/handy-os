@@ -79,6 +79,8 @@ export interface QuoteAgentLaneInput {
   handymanPartyId?: string | null;
   /** The intake's lines, where the desk ran it: what the customer described. */
   intakeLines?: QuoteIntakeLine[];
+  /** A name for this draft's attempt where it is not the job's first or a redraft of one version (`night-rest:<visit>`): the price writer keeps one draft per attempt key. */
+  attemptKey?: string;
   /** A redraft from the draft that stands and the answer kept on it: the handyman's, or the customer's to a reopened gate. */
   sourceVersionId?: string;
   /** A re-price of Handy's standing price: kept as it stands when the redraft charges the same (`draftAgentQuote`). */
@@ -190,7 +192,8 @@ export async function draftWithQuoteAgent(
   if (input.caseFile && input.caseFile.id !== pictureSnapshot?.file.id)
     throw new CaseFileConflictError(input.caseFile.id);
   if (pictureFile && pictureSnapshot) restoreQuotePresentations(pictureFile, pictureSnapshot.file);
-  const receiptKey = `quote:${agentDraftAttemptKey(input.jobId, input.sourceVersionId)}`;
+  const attemptKey = input.attemptKey ?? agentDraftAttemptKey(input.jobId, input.sourceVersionId);
+  const receiptKey = `quote:${attemptKey}`;
   const presentation = pictureFile
     ? recordPresentation(
         pictureFile,
@@ -260,7 +263,7 @@ export async function draftWithQuoteAgent(
           : null,
       pricingContext: { travelDistanceMiles: job.travelDistanceMiles },
       flexDays: draft.flexDates as FlexDays,
-      attemptKey: agentDraftAttemptKey(input.jobId, input.sourceVersionId),
+      attemptKey,
       sourceVersionId: input.sourceVersionId,
       ...(input.keepIfUnchanged ? { keepIfUnchanged: true } : {}),
       awaitingAnswers,

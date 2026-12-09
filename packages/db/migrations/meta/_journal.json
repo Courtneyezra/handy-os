@@ -1065,6 +1065,27 @@
       "when": 1796781953336,
       "tag": "0151_rental_database_pack",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1796790000152,
+      "tag": "0152_night_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1796790000153,
+      "tag": "0153_guard_night_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1796790000154,
+      "tag": "0154_night_visit_pay",
+      "breakpoints": true
     }
   ]
 }

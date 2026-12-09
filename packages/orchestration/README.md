@@ -406,3 +406,28 @@ that suit the handyman's route, each with a plain-English route reason and no pr
 
 The sidecar's build and Railway configuration are documented in
 [the routing sidecar guide](../../deploy/vroom/README.md).
+
+## Night make-safe visits (`night-make-safe.ts`, `night-notices.ts`)
+
+HAO-765, piece 3. A tenant's danger-now emergency at a landlord-plan home with a saved card in good
+standing, out of hours (night, weekend or bank holiday) with someone on call and `quoting.emergency_rate`
+set, gets a make-safe visit. It never opens for a gas smell, and only when the visit's price is within the
+plan's emergency limit.
+
+- **The visit is its own job.** Its price (`writeMakeSafeQuote`, one "Make-safe visit" line of
+  `night.make_safe_minutes`, default 60, at the emergency rate) and its card charge belong to that job,
+  never to the tenant's repair. Nothing is charged until a handyman accepts.
+- **The ask runs on the queue.** The first two on call who could be paid (tax profile, agreement and HMRC check) are asked in turn for `night.accept_minutes`
+  (default 10) each, then Ben is alerted for the same time. With nobody payable on call no visit opens and
+  the repair's own booking runs as it always did. When nobody accepts, the visit is `off`, its
+  job is cancelled, nothing was charged and the repair's own booking runs as it always did.
+- **Accepting charges the saved card** at the quoted price (no pay-in-full discount), then makes him the
+  lead and tells the tenant and the landlord who is coming and the time he gave. No arrival is promised.
+- **Safe needs a before and an after photo.** The visit, its times and photos are the home's record
+  (`nightVisitsOfHome`). Marking it safe writes the handyman's call-out pay. With no video of what is left, the repair's booking
+  runs in working hours, priced as it always was and charged separately; with one, Handy prices what is left from the
+  video as a new price on the repair (never on the visit's job), and Ben gets a card with the video only when
+  Handy cannot.
+- The notices are fixed words (`NIGHT_VISIT_*_WORDS`) so they can go by text outside WhatsApp's window.
+
+Proved in `apps/worker/src/tenant-repair.test.ts` (the night make-safe describe).

@@ -97,6 +97,7 @@ import {
   HOME_CHECK_STATES,
   HOME_VISIT_SLOTS,
   HOME_VISIT_STATUSES,
+  NIGHT_VISIT_STATUSES,
   LANDLORD_KINDS,
   LOGIN_PROVIDERS,
   MASKED_SESSION_CLOSE_REASONS,
@@ -1257,6 +1258,70 @@ export const onCallNights = pgTable(
     isActor('on_call_nights_set_by_check', t.setBy),
     isActor('on_call_nights_cleared_by_check', t.clearedBy),
     check('on_call_nights_cleared_check', sql`(${t.clearedAt} is null) = (${t.clearedBy} is null)`),
+  ],
+);
+
+/**
+ * A night make-safe visit: one for a tenant's danger-now emergency at a landlord-plan home when
+ * someone is on call. It keeps the offer chain (who was asked, when each ask ends) and the four
+ * moments the home's record holds: reported, accepted, reached and made safe. One per job.
+ */
+export const nightVisits = pgTable(
+  'night_visits',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The tenant's repair the emergency was reported on. */
+    jobId: uuid('job_id').notNull(),
+    /** The visit's own job: priced, charged and done on its own, so the repair is untouched. */
+    visitJobId: uuid('visit_job_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    planId: uuid('plan_id').notNull(),
+    /** Opened when a handyman accepts: the make-safe charge. */
+    checkoutId: uuid('checkout_id'),
+    status: text('status', { enum: NIGHT_VISIT_STATUSES }).notNull(),
+    /** The handymen to ask, in order: at most the first two on call. */
+    chain: jsonb('chain').$type<string[]>().notNull(),
+    /** Those already asked. */
+    asked: jsonb('asked').$type<string[]>().notNull().default([]),
+    /** The handyman asked now, and when that ask ends; the end of Ben's own minutes while with him. */
+    offeredTo: uuid('offered_to'),
+    offerExpiresAt: at('offer_expires_at'),
+    benAlertedAt: at('ben_alerted_at'),
+    /** A handyman who accepted while his charge is being settled, and the arrival time he gave. */
+    pendingBy: uuid('pending_by'),
+    pendingArrivalAt: at('pending_arrival_at'),
+    handymanPartyId: uuid('handyman_party_id'),
+    /** The arrival time the accepting handyman gave. */
+    arrivalAt: at('arrival_at'),
+    minutes: integer('minutes').notNull(),
+    pricePence: integer('price_pence').notNull(),
+    /** What the handyman is paid for the visit, at the labour share the price was approved with. */
+    payPence: integer('pay_pence').notNull().default(0),
+    reportedAt: at('reported_at').notNull(),
+    acceptedAt: at('accepted_at'),
+    reachedAt: at('reached_at'),
+    safeAt: at('safe_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('night_visits_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('night_visits_visit_job_fk', [t.businessId, t.visitJobId], [jobs.businessId, jobs.id]),
+    within('night_visits_pending_fk', [t.businessId, t.pendingBy], [parties.businessId, parties.id]),
+    unique('night_visits_visit_job_key').on(t.businessId, t.visitJobId),
+    within('night_visits_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within('night_visits_plan_fk', [t.businessId, t.planId], [landlordPlans.businessId, landlordPlans.id]),
+    within('night_visits_offered_fk', [t.businessId, t.offeredTo], [parties.businessId, parties.id]),
+    within('night_visits_handyman_fk', [t.businessId, t.handymanPartyId], [parties.businessId, parties.id]),
+    unique('night_visits_job_key').on(t.businessId, t.jobId),
+    index('night_visits_home_idx').on(t.businessId, t.propertyId, t.reportedAt),
+    oneOf('night_visits_status_check', t.status, NIGHT_VISIT_STATUSES),
+    check(
+      'night_visits_stage_check',
+      sql`(${t.acceptedAt} is null) = (${t.handymanPartyId} is null) and (${t.acceptedAt} is null) = (${t.arrivalAt} is null) and (${t.reachedAt} is null or ${t.acceptedAt} is not null) and (${t.safeAt} is null or ${t.reachedAt} is not null)`,
+    ),
+    check('night_visits_price_check', sql`${t.minutes} > 0 and ${t.pricePence} > 0`),
   ],
 );
 

@@ -168,6 +168,22 @@ export const LANDLORD_BOOKED_WORDS =
   'Hi {{1}}, the repair your tenant reported was within your limit, so we have booked it and taken the {{3}} deposit from your saved card. See the price and the booking here: {{2}}';
 
 /**
+ * What a night make-safe visit tells the tenant and the landlord, fixed so the words can go by text
+ * to someone outside WhatsApp's window. The arrival time is the one the handyman gave: no promise beyond it.
+ * Tenant: `{{1}}` first name, `{{2}}` the handyman, `{{3}}` his time. Landlord: `{{1}}` first name, `{{2}}` the
+ * home, `{{3}}` the handyman, `{{4}}` his time, `{{5}}` the price.
+ */
+export const NIGHT_VISIT_TENANT_WORDS =
+  'Hi {{1}}, {{2}} from Handy Services is coming to make your home safe tonight and expects to arrive at {{3}}. Please stay clear of the danger until then.';
+export const NIGHT_VISIT_LANDLORD_WORDS =
+  'Hi {{1}}, your tenant at {{2}} reported an emergency. {{3}} from Handy Services will make the home safe tonight and expects to arrive at {{4}}. The make-safe visit is {{5}}, charged to your saved card within your emergency limit. Anything more is priced separately and booked in working hours.';
+/** After it: tenant `{{1}}` first name, `{{2}}` the handyman; landlord adds `{{3}}` the home. */
+export const NIGHT_VISIT_SAFE_TENANT_WORDS =
+  'Hi {{1}}, {{2}} has made your home safe. Anything more will be priced and booked in working hours, and we will be in touch about it.';
+export const NIGHT_VISIT_SAFE_LANDLORD_WORDS =
+  'Hi {{1}}, {{2}} has made {{3}} safe. The repair itself will be priced and booked in working hours.';
+
+/**
  * Why a plan change was refused (422):
  *
  *   joining_closed       the agreement is not approved yet
