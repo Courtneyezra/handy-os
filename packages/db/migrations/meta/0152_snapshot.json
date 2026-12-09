@@ -1,6 +1,6 @@
 {
-  "id": "f4023ea0-be3e-41a9-b3cd-289d84e17c69",
-  "prevId": "93599605-508b-4baa-a0c7-f9889bfdc65b",
+  "id": "c0b461fd-0b7c-4eb5-abdf-92faac9d1df5",
+  "prevId": "ef28ba5d-592c-4323-93ab-c9d45fd4b0cc",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6735,6 +6735,24 @@
           "primaryKey": false,
           "notNull": true
         },
+        "issued_on": {
+          "name": "issued_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reference": {
+          "name": "reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "given_to_tenant": {
+          "name": "given_to_tenant",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "document_id": {
           "name": "document_id",
           "type": "uuid",
@@ -6850,13 +6868,16 @@
       "uniqueConstraints": {
         "home_papers_filed_key": {
           "name": "home_papers_filed_key",
-          "nullsNotDistinct": false,
+          "nullsNotDistinct": true,
           "columns": [
             "business_id",
             "property_id",
             "kind",
             "document_id",
-            "due_on"
+            "due_on",
+            "issued_on",
+            "reference",
+            "given_to_tenant"
           ]
         }
       },
@@ -6864,7 +6885,7 @@
       "checkConstraints": {
         "home_papers_kind_check": {
           "name": "home_papers_kind_check",
-          "value": "\"home_papers\".\"kind\" in ('gas_safety', 'electrical', 'energy')"
+          "value": "\"home_papers\".\"kind\" in ('gas_safety', 'electrical', 'energy', 'licence')"
         },
         "home_papers_added_by_check": {
           "name": "home_papers_added_by_check",
@@ -8937,6 +8958,12 @@
         "escalated_to_operator_at": {
           "name": "escalated_to_operator_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "offer_key": {
+          "name": "offer_key",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -13692,6 +13719,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "bedrooms": {
+          "name": "bedrooms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "no_gas": {
+          "name": "no_gas",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "owner_party_id": {
           "name": "owner_party_id",
           "type": "uuid",
@@ -17214,6 +17254,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "offer_key": {
+          "name": "offer_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "lines": {
           "name": "lines",

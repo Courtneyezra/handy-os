@@ -1069,8 +1069,22 @@
     {
       "idx": 152,
       "version": "7",
-      "when": 1796754294989,
-      "tag": "0152_night_visit_pay",
+      "when": 1796790000152,
+      "tag": "0152_night_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1796790000153,
+      "tag": "0153_guard_night_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1796790000154,
+      "tag": "0154_night_visit_pay",
       "breakpoints": true
     }
   ]
