@@ -344,7 +344,7 @@ export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thre
 
 /** A sentence asking the customer for a photo or a video. */
 export const RE_MEDIA_ASK =
-  /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:would help|will help|that'?d help)\b/i;
+  /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:record|film|shoot|capture|do|make|get)\b[^.?!\n]*\bvideos?\b|\bvideo[ -]?walk-?through\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:(?:would|will|that'?d|it'?d)\s+(?:(?:really|also|very|so|be)\s+)*(?:help|helpful|useful|great))\b/i;
 
 /** Words a field's label uses to frame the question, not to name what it is about. */
 export const FRAMING_WORDS: ReadonlySet<string> = new Set(['whether', 'which', 'what']);
