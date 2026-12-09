@@ -1785,6 +1785,7 @@ export class Desk implements DeskLike {
     // the re-price cannot be done. A price that has not reached her is re-priced without asking: the
     // send waiting behind this turn would otherwise take the old one out while the question is open.
     const reprice = this.deps.reprice;
+    let addedNoted = false;
     const repriceable =
       !!amendedQuote &&
       !restrictedEvidence &&
@@ -1798,27 +1799,21 @@ export class Desk implements DeskLike {
       !!this.deps.quoting;
     if (
       repriceable &&
-      (confirmed ||
-        priceNow ||
-        !reprice?.repricesItself ||
-        (await reprice.repricesItself(file).catch(() => false)))
+      (confirmed || !reprice?.repricesItself || (await reprice.repricesItself(file).catch(() => false)))
     ) {
       if (confirmed || priceNow || (await reprice?.unsent?.(file))) {
         const owed = priceNow && pendingChange ? this.recordAddedWork(file, turn, pendingChange) : recorded;
         ctx.repriced =
           (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls, owed)) ??
           undefined;
-        if (priceNow && ctx.repriced === 'updated')
-          flagRefusedReply(
+        if (priceNow && ctx.repriced === 'updated') {
+          addedNoted = true;
+          await this.noteForBen(
             file,
-            {
-              asked: turn.body,
-              reason: `Added work priced onto the open quote at once: ${pendingChange?.added.join('; ')}. What the customer did not say is stated as assumptions on its lines; the handyman checks them on arrival.`,
-              missing: missingFor('no_source', 'the assumptions on the added work'),
-              turnId: turn.id,
-            },
-            this.fileDeps(),
+            turn,
+            `added work priced onto the open quote at once: ${pendingChange?.added.join('; ')}; what the customer did not say is stated as assumptions on its lines, for the handyman to check on arrival`,
           );
+        }
       } else {
         file.requoteAskedTurnId = turn.id;
         const read = classifiedRoute?.scopeAmendment;
@@ -1832,6 +1827,24 @@ export class Desk implements DeskLike {
       amendedQuote && !ctx.repriced
         ? await reviewAmendment(amendedQuote, scopeEvidence !== 'explicit', scopeEvidence === 'clarify')
         : null;
+    // Her question about the change is still open on a later message of hers: the reply says so again.
+    if (!ctx.repriced && file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id) {
+      ctx.repriced = 'confirm';
+      if (file.requoteChange?.added.length) ctx.updatePending = true;
+    }
+    // New work read as a further job on a case holding her quote stays on that quote (the captain,
+    // HAO-846: "Ben is told"): a note that holds nothing, once per turn.
+    if (
+      !addedNoted &&
+      file.stage === 'quoted' &&
+      classifiedRoute &&
+      classifiedRoute.continuity === 'further_job'
+    )
+      await this.noteForBen(
+        file,
+        turn,
+        'new work placed on the open quote instead of a second job; the quote is updated when the customer says yes, or at once if they asked for a price',
+      );
     if (file.scopeReviewTurnId === turn.id) {
       for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
         if (request.outcome === 'unresolved') {

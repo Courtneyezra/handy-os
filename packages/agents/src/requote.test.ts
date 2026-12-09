@@ -39,6 +39,17 @@ describe('confirm before re-pricing (the founder, 26 Nov 2026)', () => {
       confirmsRequote({ turns: [...stood, yes], requoteAskedTurnId: 't1' } as unknown as CaseFile, yes),
     ).toBe(false);
   });
+
+  it('does not read a later "Ok thanks" as a yes to an update asked several messages ago', () => {
+    const later = [
+      ...asked,
+      turn('t3', 'inbound', 'Where do I park for the visit?'),
+      turn('t4', 'outbound', 'Anywhere on the street is fine.'),
+    ];
+    const thanks = turn('t5', 'inbound', 'Ok thanks');
+    const file = { turns: [...later, thanks], requoteAskedTurnId: 't1' } as unknown as CaseFile;
+    expect(confirmsRequote(file, thanks)).toBe(false);
+  });
 });
 
 describe('her answer to a pending change (6 Dec 2026, HAO-527)', () => {

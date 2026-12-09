@@ -26,7 +26,8 @@ import {
   type QuoteAgentRun,
   type settleAssumedQuestions,
 } from '@handy-os/agents';
-import { systemActor } from '@handy-os/contracts';
+import { GATE_TAXONOMY, systemActor } from '@handy-os/contracts';
+import { note } from '@handy-os/telemetry';
 import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -298,18 +299,27 @@ export async function draftWithQuoteAgent(
   );
   const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!stored) throw new Error('the draft was not stored');
-  // The price-first test records only: a failure to record it must never cost the customer a quote.
+  // The price-first test records only: a failure to record it is noted on the trace and must never cost the customer a quote.
   if (drafted.created && run.draft.priceFirst?.length)
     await withBusiness(db, context, (scope) =>
       recordPriceFirst(scope, {
         quoteId: drafted.quoteId,
         versionId: drafted.versionId,
         jobId: input.jobId,
-        questions: run.draft!.priceFirst!,
+        questions: run.draft!.priceFirst!.map(({ question, ...rest }) => ({
+          ...rest,
+          asked: draft.openQuestions.some(
+            (q) => q.question === question && GATE_TAXONOMY.reopenImpacts.includes(q.impact),
+          ),
+        })),
         by: systemActor('price-first-test'),
         now,
       }),
-    ).catch(() => undefined);
+    ).catch((error: unknown) =>
+      note('step', 'price-first test not recorded', {
+        metadata: { jobId: input.jobId, versionId: drafted.versionId, error: String(error) },
+      }),
+    );
   return {
     drafted,
     run,

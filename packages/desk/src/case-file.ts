@@ -923,9 +923,10 @@ export interface CaseFile {
   briefCompletedAt?: string;
   scopeReviewTurnId?: string;
   /**
-   * The turn whose change to quoted work the desk asked her to confirm before re-pricing (the
-   * founder, 26 Nov 2026): a yes to that question on her next message re-prices; anything else lets
-   * it go. Nothing is held or frozen while it waits.
+   * The turn whose change to quoted work the desk asked her to confirm before re-pricing. Where she
+   * asked for no price the desk asks "shall we update?" once; a yes on her next message re-prices.
+   * Added work she asked a price for is priced at once and never waits here (HAO-846). A pending
+   * ask waits for her yes or no (see `pendingSettled`); nothing is held or frozen while it waits.
    */
   requoteAskedTurnId?: string;
   /**

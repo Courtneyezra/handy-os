@@ -118,9 +118,14 @@ describe('the quote agent', () => {
       }),
     );
     expect(swung.draft!.priceFirst).toEqual([
-      { impact: 'high', swingPct: 18, twoAnswers: false },
-      { impact: 'low', swingPct: 3, twoAnswers: true },
-      { impact: 'medium', swingPct: null, twoAnswers: false },
+      {
+        question: 'Is there an isolation valve under the sink?',
+        impact: 'high',
+        swingPct: 18,
+        twoAnswers: false,
+      },
+      { question: 'Which colour?', impact: 'low', swingPct: 3, twoAnswers: true },
+      { question: 'Is the wall brick?', impact: 'medium', swingPct: null, twoAnswers: false },
     ]);
     expect(swung.draft!.lines).toEqual(plain.draft!.lines);
   });

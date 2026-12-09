@@ -2392,7 +2392,7 @@ const stageReply: (
     );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget && c.addedWork)
       return refuse(
-        `the ${budget} questions for the work they added are spent: ask nothing more about it. The quote is priced on stated assumptions (what they did not say is written on its lines) and the handyman checks them on arrival; say that plainly, and ask only whether to update their quote if it has not been re-priced`,
+        `the ${budget} questions for the work they added are spent: ask nothing more about it. Ask only whether to update their quote if it has not been re-priced: it is then priced on stated assumptions (what they did not say is written on its lines, and the handyman checks them on arrival). Tell Ben with flag_human, a note that holds nothing`,
       );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(

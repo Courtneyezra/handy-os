@@ -113,6 +113,28 @@ describe('case attachment: contact plus recency plus content', () => {
       caseId: null,
       attachment: 'new',
     });
+    // The reading names a job whenever the words do ("fit a mirror in the bathroom"); it still stays on the quote,
+    // beside a job still being scoped, and "another quote for these" is not a separate job.
+    const attachNamed = (text: string, openCases: OpenCase[]) =>
+      attachCase({
+        intent: 'new_enquiry',
+        readCaseId: null,
+        readJob: 'fit a bathroom mirror',
+        text,
+        openCases,
+        at: AT,
+      });
+    expect(attachNamed('Can you also fit a mirror in the bathroom?', [gate])).toEqual({
+      caseId: 'case:gate',
+      attachment: 'by_content',
+    });
+    expect(
+      attachNamed('Can you also fit a mirror?', [gate, open('case:g', 'garden shed', 'scoping', 3)]),
+    ).toEqual({ caseId: 'case:gate', attachment: 'by_content' });
+    expect(attach('Could I have another quote for these?', [gate])).toEqual({
+      caseId: 'case:gate',
+      attachment: 'by_content',
+    });
     // Still scoping, or two jobs open: nothing changes, the router and the which-job question stand.
     expect(attach('Fit these as well', [open('case:g', 'garden gate', 'scoping', 3)])).toEqual({
       caseId: null,
@@ -172,7 +194,7 @@ describe('case attachment: contact plus recency plus content', () => {
           readCaseId: null,
           readJob,
           text: 'Please resend my quote for fitting work',
-          openCases: [{ ...tap, label: 'fit kitchen tap' }],
+          openCases: [{ ...fence, label: 'fit kitchen tap' }],
           at: AT,
         }),
       ).toEqual({ caseId: null, attachment: 'new' });
@@ -192,7 +214,7 @@ describe('case attachment: contact plus recency plus content', () => {
         readCaseId: null,
         readJob: 'fitting a new garden fence',
         text,
-        openCases: [tap],
+        openCases: [fence],
         at: AT,
       }),
     ).toEqual({
@@ -201,7 +223,7 @@ describe('case attachment: contact plus recency plus content', () => {
     });
     expect(
       await routeCase(
-        input(text, { openCases: [tap] }),
+        input(text, { openCases: [fence] }),
         new FakeModelClient({
           router: () =>
             reading({

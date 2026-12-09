@@ -67,7 +67,7 @@ const RE_ABOUT_SENT_QUOTE =
 
 /** Words that say the new work is another job and not an addition to the open quote. */
 const RE_SEPARATE_JOB =
-  /\b(?:separate|different|unrelated|another|second|other)\s+(?:job|quote|enquiry|property|house|address|place|flat)\b|\bnew\s+(?:job|enquiry|property|house|address)\b|\bat (?:my|a|our) (?:other|different|new)\b|\bfor (?:a|my) (?:friend|neighbour|mum|dad|mother|father|sister|brother|tenant|landlord)\b/i;
+  /\b(?:separate|different|unrelated|another|second|other)\s+(?:job|enquiry|property|house|address|place|flat)\b|\bnew\s+(?:job|enquiry|property|house|address)\b|\bat (?:my|a|our) (?:other|different|new)\b|\bfor (?:a|my) (?:friend|neighbour|mum|dad|mother|father|sister|brother|tenant|landlord)\b/i;
 
 export function attachCase({ intent, readCaseId, readJob, text, openCases, at }: AttachInput): Attached {
   if (NO_CASE_INTENTS.has(intent)) return { caseId: null, attachment: 'none' };
@@ -75,6 +75,11 @@ export function attachCase({ intent, readCaseId, readJob, text, openCases, at }:
   const named = openCases.find((c) => c.ref === readCaseId) ?? null;
   if (intent === 'new_enquiry') {
     if (named) return { caseId: named.ref, attachment: 'by_content' };
+    // Added work stays on the one case holding a sent quote, whether or not the words name a job (the
+    // reading names one whenever they do): the desk prices it there, and nobody is asked which job.
+    const sentQuote = only(openCases.filter((c) => ['quoted', 'quote'].includes(c.stage.toLowerCase())));
+    if (sentQuote && !readCaseId && !RE_SEPARATE_JOB.test(text))
+      return { caseId: sentQuote.ref, attachment: 'by_content' };
     if (readCaseId || readJob?.trim()) return { caseId: null, attachment: 'new' };
     // A message about the only quoted case's quote or its link carries on with it, however long ago
     // it was sent: the live golden 145's "the link says expired. Can I still book?" was read as new
@@ -83,14 +88,6 @@ export function attachCase({ intent, readCaseId, readJob, text, openCases, at }:
       ? only(openCases.filter((c) => STAGES_OF_INTENT.quote_followup!.includes(c.stage.toLowerCase())))
       : null;
     if (quoted) return { caseId: quoted.ref, attachment: 'by_content' };
-    // Added work stays on the open quote: the desk prices it there, and a person is not asked which job.
-    const sentQuote = only(openCases);
-    if (
-      sentQuote &&
-      ['quoted', 'quote'].includes(sentQuote.stage.toLowerCase()) &&
-      !RE_SEPARATE_JOB.test(text)
-    )
-      return { caseId: sentQuote.ref, attachment: 'by_content' };
     return { caseId: null, attachment: 'new' };
   }
   if (openCases.length === 1) return { caseId: openCases[0]!.ref, attachment: 'only_open' };

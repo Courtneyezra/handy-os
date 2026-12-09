@@ -52,7 +52,11 @@ function inbound(file: CaseFile, body: string, when: string) {
   return result.value;
 }
 
-function deskWith(read: Parameters<typeof routerReading>[0], reprice: { begin: ReturnType<typeof vi.fn> }) {
+function deskWith(
+  read: Parameters<typeof routerReading>[0],
+  reprice: { begin: ReturnType<typeof vi.fn> },
+  leadFlagCard: () => Promise<void> = async () => undefined,
+) {
   return new Desk({
     client: new FakeModelClient({
       router: () => routerReading(read),
@@ -68,6 +72,7 @@ function deskWith(read: Parameters<typeof routerReading>[0], reprice: { begin: R
       settle: async () => 'updated',
     },
     quoting: {} as never,
+    leadFlagCard,
   } as never);
 }
 
@@ -77,6 +82,7 @@ it('prices added work at once when the customer asks for a price, and tells Ben 
   const file = quotedGate();
   const turn = inbound(file, SIGNS, '2026-12-09T13:09:00Z');
   const begin = vi.fn(async () => ({ settled: 'updated' as const }));
+  const card = vi.fn(async () => undefined);
   await deskWith(
     {
       intent: 'after_quote',
@@ -84,10 +90,12 @@ it('prices added work at once when the customer asks for a price, and tells Ben 
       scopeAmendment: { words: SIGNS, added: ['two A-frame signs anchored into grass'], askedPrice: true },
     },
     { begin },
+    card,
   ).handleTurn(file, turn);
   expect(begin).toHaveBeenCalledTimes(1);
+  expect(card).toHaveBeenCalledTimes(1);
   expect(file.requoteAskedTurnId).toBeUndefined();
-  expect(file.flags.map((f) => f.reason).join(' ')).toMatch(/priced onto the open quote at once/);
+  expect(file.facts.map((f) => String(f.value)).join(' ')).toMatch(/priced onto the open quote at once/);
   expect(file.held.filter((item) => item.reason.startsWith('scope_changed:'))).toEqual([]);
 });
 

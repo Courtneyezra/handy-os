@@ -1,16 +1,18 @@
 /**
  * The price-first test (the captain, HAO-846), recording only. Beside the count of questions, each
  * quote draft's open questions are recorded with how far the total would move if the assumption were
- * wrong, so 5%, 10% and 20% lines can be compared afterwards (`priceFirstComparison` in
+ * wrong (the model's own estimate, not a second priced draft), so 5%, 10% and 20% lines can be compared afterwards (`priceFirstComparison` in
  * @handy-os/domain). Nothing here changes a quote or sends a message.
  */
-import { GATE_TAXONOMY, type Actor } from '@handy-os/contracts';
+import type { Actor } from '@handy-os/contracts';
 import { appendEvent, type BusinessScope } from '@handy-os/db';
 
 export interface PriceFirstReading {
   impact: 'high' | 'medium' | 'low';
   swingPct: number | null;
   twoAnswers: boolean;
+  /** The desk really asked it: its question reopened the gate once the draft was settled. */
+  asked: boolean;
 }
 
 export async function recordPriceFirst(
@@ -35,7 +37,7 @@ export async function recordPriceFirst(
         impact: q.impact,
         swingBp: q.swingPct === null ? null : Math.round(Math.min(100, Math.max(0, q.swingPct)) * 100),
         twoAnswers: q.twoAnswers,
-        asked: GATE_TAXONOMY.reopenImpacts.includes(q.impact),
+        asked: q.asked,
       })),
     },
     idempotencyKey: `quote.price_first_recorded:${input.versionId}`,

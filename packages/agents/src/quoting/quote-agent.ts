@@ -306,7 +306,12 @@ export interface QuoteAgentDraft {
    * The price-first test's reading of each open question the model returned (the captain, HAO-846):
    * recorded as a decision event by the quote lane, never used to price, ask or send anything.
    */
-  priceFirst?: Array<{ impact: OpenQuestionImpact; swingPct: number | null; twoAnswers: boolean }>;
+  priceFirst?: Array<{
+    question: string;
+    impact: OpenQuestionImpact;
+    swingPct: number | null;
+    twoAnswers: boolean;
+  }>;
   explanation: string;
   /** The quote page's headline, at most six words, and the work in one line. Empty when none came back. */
   headline: string;
@@ -399,7 +404,7 @@ export const quoteAgentOutputSchema = z.object({
        * The price-first test: how far the total would move, as a percent of it, if the assumption you
        * wrote for this question were wrong. Recorded only; never used to decide anything.
        */
-      swing_pct: z.number().min(0).max(100).nullable().optional(),
+      swing_pct: z.number().nullable().optional(),
     }),
   ),
   /**
@@ -1039,6 +1044,7 @@ export function settleDraft(
     ...draft,
     ...(agreed.length ? { removedLines: [...off] } : {}),
     priceFirst: output.open_questions.map((q) => ({
+      question: clamp(q.question, 200),
       impact: q.impact,
       swingPct: q.swing_pct ?? null,
       twoAnswers: q.choice === true,

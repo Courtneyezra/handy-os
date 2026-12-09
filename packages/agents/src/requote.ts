@@ -58,6 +58,17 @@ export function askedToUpdate(
   return !!asked && RE_REQUOTE_ASK.test(asked);
 }
 
+/** No customer message came between the one the desk asked about and this one: this is the reply to the ask. */
+function answeredRightAfterAsk(
+  file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>,
+  turn: Pick<Turn, 'id'>,
+): boolean {
+  const from = file.turns.findIndex((t) => t.id === file.requoteAskedTurnId);
+  const to = file.turns.findIndex((t) => t.id === turn.id);
+  if (from < 0 || to < 0) return true;
+  return !file.turns.slice(from + 1, to).some((t) => t.direction === 'inbound');
+}
+
 /**
  * Whether this turn is her yes to the desk's question about the change it asked her to confirm: the
  * question was asked on the turn after the change, and she has said yes to it. The router's reading
@@ -69,7 +80,10 @@ export function confirmsRequote(
   answer?: 'yes' | 'no',
 ): boolean {
   if (!askedToUpdate(file, turn)) return false;
-  return answer ? answer === 'yes' : requoteConfirmedBy(turn.body);
+  if (answer) return answer === 'yes';
+  // The question now waits for two days, so a bare "Ok thanks" a day later, to something else, is no yes:
+  // the word pattern reads only her reply right after the ask (the router's reading covers the rest).
+  return answeredRightAfterAsk(file, turn) && requoteConfirmedBy(turn.body);
 }
 
 /** How long a pending "shall we update your quote?" waits for her yes or no. */

@@ -39,15 +39,15 @@ describe('the question count by stage', () => {
 
   it('tells the lead to price on stated assumptions, not to stop, when the added work is out of questions', async () => {
     const run = await send('How wide is the grass area?', 2);
-    expect(run.refused).toMatch(/priced on stated assumptions/);
+    expect(run.refused).toMatch(/priced on stated assumptions.*flag_human/);
     expect(run.refused).not.toMatch(/offer_call|not known/);
   });
 
   it('never counts the update question: accepted with the added work already at its limit', async () => {
     expect(jobDetailAsks(UPDATE_ASK)).toEqual([]);
-    expect((await send(UPDATE_ASK, 2)).refused ?? '').not.toMatch(/question budget/);
+    expect((await send(UPDATE_ASK, 2)).refused ?? '').not.toMatch(/spent/);
     const spentGate = toolContext(leadCase({ state: 'quoted', questionsAsked: 5 }));
     const run = await runLeadTool('send_message', { text: UPDATE_ASK, template: null }, ALL, spentGate);
-    expect(run.refused ?? '').not.toMatch(/question budget/);
+    expect(run.refused ?? '').not.toMatch(/spent/);
   });
 });

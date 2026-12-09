@@ -1,3 +1,4 @@
+import { jobsNamed } from '../job-coverage';
 import { presentationOf, nextPictureQuestion, whosePlaceSaid } from '@handy-os/desk';
 /**
  * The desk's conversation record as the lead agent reads it, and the agent's brief written back.
@@ -385,6 +386,17 @@ function callStartOf(
   };
 }
 
+/**
+ * The jobs added since the first quote was sent: those on the job list now that were not on it then, and
+ * the ones her pending "shall we update?" is about. Zero before any quote.
+ */
+export function addedJobsSince(file: CaseFile, quotedAt: number): number {
+  if (!quotedAt) return 0;
+  const then = jobsNamed({ ...file, facts: file.facts.filter((f) => Date.parse(f.at) <= quotedAt) });
+  const listed = Math.max(0, jobsNamed(file).length - then.length);
+  return listed + (file.requoteChange?.added.length ?? 0);
+}
+
 export function leadCaseOf(
   file: CaseFile,
   turn: Turn,
@@ -397,7 +409,10 @@ export function leadCaseOf(
   const since = opts.now.getTime() - DAY_MS;
   // The first quote sent ends the scoping count; questions after it are about added work.
   const quotedAtIso = file.stageHistory.find((c) => c.to === 'quoted')?.at;
-  const quotedAt = quotedAtIso ? Date.parse(quotedAtIso) : 0;
+  const quotedAt0 = quotedAtIso ? Date.parse(quotedAtIso) : 0;
+  const addedJobs = addedJobsSince(file, quotedAt0);
+  // Only a case with work added since the quote has the added-work count; before that the case's own count stands.
+  const quotedAt = addedJobs ? quotedAt0 : 0;
   return {
     caseId: file.id,
     presentation: presentationOf(file),
@@ -428,7 +443,7 @@ export function leadCaseOf(
     questionsAsked: messages
       .filter((m) => m.from === 'agent' && (!quotedAt || Date.parse(m.at ?? '') > quotedAt))
       .reduce((n, m) => n + scopingQuestionsIn(m.text).length, 0),
-    ...(quotedAt ? { addedWork: { jobs: file.requoteChange?.added.length ?? 0 } } : {}),
+    ...(quotedAt ? { addedWork: { jobs: addedJobs } } : {}),
     settledQuestions: settledQuestionsOf(file, byTurn),
     callOffered: party.callOffered || !!file.callOffer,
     ...callStartOf(file, byTurn),

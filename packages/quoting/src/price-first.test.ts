@@ -102,9 +102,9 @@ it('records each open question with its swing in basis points and changes nothin
         jobId,
         by: systemActor('price-first-test'),
         questions: [
-          { impact: 'high', swingPct: 25, twoAnswers: false },
-          { impact: 'medium', swingPct: 4.5, twoAnswers: true },
-          { impact: 'low', swingPct: null, twoAnswers: false },
+          { impact: 'high', swingPct: 25, twoAnswers: false, asked: true },
+          { impact: 'medium', swingPct: 4.5, twoAnswers: true, asked: false },
+          { impact: 'low', swingPct: null, twoAnswers: false, asked: false },
         ],
       }),
     );
