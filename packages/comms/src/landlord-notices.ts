@@ -36,7 +36,8 @@ interface LandlordNotice {
 const planNotice = (notice: (typeof LANDLORD_PLAN_NOTICES)[number]): LandlordNotice => ({
   words: LANDLORD_PLAN_WORDS[notice],
   template: LANDLORD_PLAN_TEMPLATES[notice],
-  slots: { '1': '1' },
+  // The day the new terms start is the third slot of its words; every other notice takes only the name.
+  slots: notice === 'terms_change' ? { '1': '1', '2': '3' } : { '1': '1' },
 });
 
 export const LANDLORD_NOTICES: readonly LandlordNotice[] = [

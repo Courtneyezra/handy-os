@@ -22,6 +22,7 @@ export const LANDLORD_PLAN_TEMPLATES = {
   reminder: 'landlord_plan_reminder_v1',
   ended: 'landlord_plan_ended_v1',
   ended_owing: 'landlord_plan_ended_owing_v1',
+  terms_change: 'landlord_plan_terms_change_v1',
 } as const;
 
 interface Copy {
@@ -99,6 +100,12 @@ export const LANDLORD_NOTICE_COPY: Readonly<Record<string, Copy>> = {
   [LANDLORD_PLAN_TEMPLATES.ended]: planCopy(
     'Hi {{1}}, your Handy Services landlord plan has ended and nothing more will be taken each month. Your plan is on your homes page.',
   ),
+  [LANDLORD_PLAN_TEMPLATES.terms_change]: {
+    ...planCopy(
+      'Hi {{1}}, your Handy Services landlord plan has new terms from {{2}}: a handyman on call can make your home safe at night, and we prepare the answers for your rental database entry. The price stays £30 a month for each home. You can read them, and leave before then, on your homes page.',
+    ),
+    variables: { '1': 'name', '2': 'day' },
+  },
   [LANDLORD_PLAN_TEMPLATES.ended_owing]: planCopy(
     'Hi {{1}}, your Handy Services landlord plan has ended, but a payment that did not go through, and any month before it ended, will still be taken from your card once the failed payment is made. Nothing is taken for after it ended. You can change your card on your homes page.',
   ),
