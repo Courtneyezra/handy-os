@@ -159,6 +159,17 @@ A closed-window notice missing approval or origin, an unconfigured provider, a r
 send or a delivery failure puts the notice on Ben's queue;
 closed-window free text is never sent as SMS. No template submission is performed by the worker.
 
+Landlord notices (repair booked, booked and paid, visit day, repair finished, plan payments and
+reminders, price reminder, tenant emergency, home check booked and its report) go on WhatsApp to a
+landlord whose number is proven on WhatsApp: as their fixed words inside the 24-hour window, and
+outside it as one utility template each (`LANDLORD_NOTICE_COPY` in
+[`packages/contracts/src/landlord-notice-templates.ts`](../packages/contracts/src/landlord-notice-templates.ts)),
+sent only once configured in `comms.approved_templates` with `"approved": true`. Until then, and for a
+number not proven on WhatsApp, a notice goes as it did, and a WhatsApp send that fails falls back to
+the same words by text. Submit the templates with `pnpm exec tsx tools/submit-landlord-templates.ts`
+(it prints the requests; `--send` sends them to Twilio and needs `TWILIO_ACCOUNT_SID`,
+`TWILIO_AUTH_TOKEN` and `APP_ORIGIN`).
+
 Customer picks' alerts to handymen (a paid job up to claim) go by the same
 route as his notices, as `system.handyman_notice`. Outside his window they use the proposed
 `picks_job_alert_v1` utility copy (`PICKS_JOB_ALERT_TEMPLATE` in the same file) once it is approved and
