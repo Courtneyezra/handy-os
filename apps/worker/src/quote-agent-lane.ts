@@ -58,6 +58,7 @@ import {
   loadFlexConfig,
   loadQuoteVersion,
   longestPickMinutes,
+  recordPriceFirst,
   type DraftedQuote,
   type FlexDays,
 } from '@handy-os/quoting';
@@ -297,6 +298,18 @@ export async function draftWithQuoteAgent(
   );
   const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!stored) throw new Error('the draft was not stored');
+  // The price-first test records only: a failure to record it must never cost the customer a quote.
+  if (drafted.created && run.draft.priceFirst?.length)
+    await withBusiness(db, context, (scope) =>
+      recordPriceFirst(scope, {
+        quoteId: drafted.quoteId,
+        versionId: drafted.versionId,
+        jobId: input.jobId,
+        questions: run.draft!.priceFirst!,
+        by: systemActor('price-first-test'),
+        now,
+      }),
+    ).catch(() => undefined);
   return {
     drafted,
     run,

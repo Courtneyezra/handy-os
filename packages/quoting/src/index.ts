@@ -139,6 +139,7 @@ export {
   type DeliverQuoteInput,
 } from './deliver-quote';
 export { queueQuoteFollowUps, quoteFollowUpJobKey } from './follow-up-queue';
+export { recordPriceFirst, type PriceFirstReading } from './price-first';
 export {
   landlordQuoteOf,
   landlordQuoteWords,

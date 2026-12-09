@@ -58,6 +58,7 @@ import {
   gate,
   listedValue,
   questionBudgetOf,
+  ADDED_JOB_QUESTIONS,
   requiredFields,
   tradeDetailsAsked,
   transition as jobTransition,
@@ -643,7 +644,11 @@ const nameOnlyAsk = (q: string): boolean => asksForName(q) && !/\bpost\s?code\b/
 export function jobDetailAsks(text: string): string[] {
   // A name asked on its own is no question about the job: it is asked only once scoping needs
   // nothing more (below), and the quote never waits for it.
-  return questionParts(text).filter((q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q));
+  // "Shall we update your quote?" is the desk's confirmation, never a question about the job: it does
+  // not count against any budget (the captain, HAO-846; Niro's was refused with all 5 spent).
+  return questionParts(text).filter(
+    (q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q) && !RE_REQUOTE_ASK.test(q),
+  );
 }
 
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
@@ -760,9 +765,12 @@ const listed = (open: OpenQuestion[]) => open.map((q) => `${q.id} "${q.text}"`).
  * against its own kind of work (`questionBudgetOf` in @handy-os/domain).
  */
 export function caseQuestionBudget(
-  leadCase: Pick<LeadCase, 'brief'>,
+  leadCase: Pick<LeadCase, 'brief' | 'addedWork'>,
   config: Pick<LeadToolContext['config'], 'questionBudget'>,
 ): number {
+  // The 5 belong to scoping the job before its quote; work added after it gets 2 per added job (HAO-846).
+  if (leadCase.addedWork && config.questionBudget > 0)
+    return ADDED_JOB_QUESTIONS * Math.max(1, leadCase.addedWork.jobs);
   return questionBudgetOf(GATE_TAXONOMY, leadCase.brief, config.questionBudget);
 }
 
@@ -2376,8 +2384,16 @@ const stageReply: (
     // the move to ready refused for want of a postcode, and the turn failed with no quote).
     const budget = caseQuestionBudget(c, ctx.config);
     const budgeted = scoped.filter(
-      (q) => !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q) && (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
+      (q) =>
+        !RE_MEDIA_ASK.test(q) &&
+        !nameOnlyAsk(q) &&
+        !RE_REQUOTE_ASK.test(q) &&
+        (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
     );
+    if (budgeted.length && c.questionsAsked + budgeted.length > budget && c.addedWork)
+      return refuse(
+        `the ${budget} questions for the work they added are spent: ask nothing more about it. The quote is priced on stated assumptions (what they did not say is written on its lines) and the handyman checks them on arrival; say that plainly, and ask only whether to update their quote if it has not been re-priced`,
+      );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(
         `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) only if the customer is struggling to explain or the job is still unnamed (ruling 289), none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${

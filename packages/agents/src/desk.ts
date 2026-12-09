@@ -46,7 +46,7 @@ import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
  */
 import { randomUUID } from 'node:crypto';
 import { rethrowObsoleteWork } from './currentness';
-import { confirmsRequote } from './requote';
+import { confirmsRequote, pendingSettled, pricesAtOnce } from './requote';
 import {
   ANSWER_THE_REST,
   ANSWERED_BESIDE_BENS_LINE,
@@ -1759,14 +1759,21 @@ export class Desk implements DeskLike {
     // Her yes to the desk's question about a change she asked about last turn (`./requote.ts`).
     // The re-price drafts from the words of the change itself, not from her yes.
     const confirmed = confirmsRequote(file, turn, classifiedRoute?.requoteAnswer);
+    // A change that itself asks for a price for added work is priced at once, with no "shall we
+    // update?" first (the captain, HAO-846, superseding the 26 Nov rule for a clear request).
+    const addedAtOnce = confirmed ? null : pricesAtOnce(classifiedRoute?.scopeAmendment);
+    const priceNow = !!addedAtOnce;
     const changeTurn = confirmed ? file.turns.find((t) => t.id === file.requoteAskedTurnId) : undefined;
-    const pendingChange = confirmed ? file.requoteChange : undefined;
-    if (file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id) {
+    const pendingChange = confirmed ? file.requoteChange : addedAtOnce ? { added: addedAtOnce } : undefined;
+    // Her pending "shall we update?" waits for her yes or no, or two days (HAO-846): a message
+    // that answers neither leaves it open, and the router reads her answer against it on the next.
+    if (pendingSettled(file, turn, classifiedRoute?.requoteAnswer, confirmed, this.now())) {
       delete file.requoteAskedTurnId;
       delete file.requoteChange;
     }
     // Her yes puts the work the change added on the job list, so the re-price owes each job a line.
-    const recorded = pendingChange && changeTurn ? this.recordAddedWork(file, changeTurn, pendingChange) : [];
+    const recorded =
+      confirmed && pendingChange && changeTurn ? this.recordAddedWork(file, changeTurn, pendingChange) : [];
     const amendedQuote =
       scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id || confirmed
         ? await quoteToAmend()
@@ -1791,13 +1798,28 @@ export class Desk implements DeskLike {
       !!this.deps.quoting;
     if (
       repriceable &&
-      (confirmed || !reprice?.repricesItself || (await reprice.repricesItself(file).catch(() => false)))
+      (confirmed ||
+        priceNow ||
+        !reprice?.repricesItself ||
+        (await reprice.repricesItself(file).catch(() => false)))
     ) {
-      if (confirmed || (await reprice?.unsent?.(file)))
+      if (confirmed || priceNow || (await reprice?.unsent?.(file))) {
+        const owed = priceNow && pendingChange ? this.recordAddedWork(file, turn, pendingChange) : recorded;
         ctx.repriced =
-          (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls, recorded)) ??
+          (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls, owed)) ??
           undefined;
-      else {
+        if (priceNow && ctx.repriced === 'updated')
+          flagRefusedReply(
+            file,
+            {
+              asked: turn.body,
+              reason: `Added work priced onto the open quote at once: ${pendingChange?.added.join('; ')}. What the customer did not say is stated as assumptions on its lines; the handyman checks them on arrival.`,
+              missing: missingFor('no_source', 'the assumptions on the added work'),
+              turnId: turn.id,
+            },
+            this.fileDeps(),
+          );
+      } else {
         file.requoteAskedTurnId = turn.id;
         const read = classifiedRoute?.scopeAmendment;
         file.requoteChange = { added: read?.added ?? [] };

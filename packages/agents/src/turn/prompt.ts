@@ -514,7 +514,7 @@ export function renderCase(
           `photo: not asked for yet, and the job is described, so ask once now for a short video of ${videoShots(c)}, with them talking us through it${emailedTo(c)}, as a light request in your own words that says why: so we can price it without a visit; a photo only for a label, a serial plate or a single measurement (ruling 282), unless you offer the call on this turn`,
         ]
       : []),
-    `questions asked on this case: ${c.questionsAsked} of ${caseQuestionBudget(c, config)}`,
+    `questions asked ${c.addedWork ? 'about the added work since the quote was sent' : 'on this case'}: ${c.questionsAsked} of ${caseQuestionBudget(c, config)}`,
     `questions the customer has not answered yet: ${
       unansweredQuestions(c)
         .map(

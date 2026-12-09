@@ -395,6 +395,9 @@ export function leadCaseOf(
   const channel = channelOf(turn);
   const reply: ReplyChannel = leadReplyChannel(turn.channel, party);
   const since = opts.now.getTime() - DAY_MS;
+  // The first quote sent ends the scoping count; questions after it are about added work.
+  const quotedAtIso = file.stageHistory.find((c) => c.to === 'quoted')?.at;
+  const quotedAt = quotedAtIso ? Date.parse(quotedAtIso) : 0;
   return {
     caseId: file.id,
     presentation: presentationOf(file),
@@ -423,8 +426,9 @@ export function leadCaseOf(
     workingHours: isWithinClock(opts.now, OFFICE_HOURS),
     brief: leadBriefOf(file, byTurn),
     questionsAsked: messages
-      .filter((m) => m.from === 'agent')
+      .filter((m) => m.from === 'agent' && (!quotedAt || Date.parse(m.at ?? '') > quotedAt))
       .reduce((n, m) => n + scopingQuestionsIn(m.text).length, 0),
+    ...(quotedAt ? { addedWork: { jobs: file.requoteChange?.added.length ?? 0 } } : {}),
     settledQuestions: settledQuestionsOf(file, byTurn),
     callOffered: party.callOffered || !!file.callOffer,
     ...callStartOf(file, byTurn),

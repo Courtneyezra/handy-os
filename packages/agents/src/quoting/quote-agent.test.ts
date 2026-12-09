@@ -96,6 +96,35 @@ describe('the quote agent', () => {
     }
   });
 
+  // The price-first test (the captain, HAO-846) reads each open question's swing from the same call and prices nothing by it.
+  it("carries each open question's swing and either-or flag on the draft for the price-first record, and changes no line", async () => {
+    const plain = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines: [] },
+      tools(),
+      new FakeModelClient({ specialist: () => ANSWER }),
+    );
+    const swung = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines: [] },
+      tools(),
+      new FakeModelClient({
+        specialist: () => ({
+          ...ANSWER,
+          open_questions: [
+            { ...ANSWER.open_questions[0]!, swing_pct: 18 },
+            { question: 'Which colour?', impact: 'low' as const, field: null, choice: true, swing_pct: 3 },
+            { question: 'Is the wall brick?', impact: 'medium' as const, field: null },
+          ],
+        }),
+      }),
+    );
+    expect(swung.draft!.priceFirst).toEqual([
+      { impact: 'high', swingPct: 18, twoAnswers: false },
+      { impact: 'low', swingPct: 3, twoAnswers: true },
+      { impact: 'medium', swingPct: null, twoAnswers: false },
+    ]);
+    expect(swung.draft!.lines).toEqual(plain.draft!.lines);
+  });
+
   it('reads its tools, makes one call that shows no money, and settles the draft in code', async () => {
     const client = new FakeModelClient({ specialist: () => ANSWER });
     const run = await runQuoteAgent(

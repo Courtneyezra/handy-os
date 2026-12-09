@@ -7,7 +7,9 @@
  *   no open case       a new case
  *   a new job          a new case, whatever is open, unless the reading named an open one (the
  *                      router keeps more work on the only case still being scoped first: `./index.ts`)
- *                      or the words are about the only quoted case's quote or its link
+ *                      or the words are about the only quoted case's quote or its link, or the only
+ *                      open case holds a sent quote and the words do not say the work is separate
+ *                      (the captain, HAO-846: Niro's signs were split onto a second job nobody priced)
  *   one open case      that case
  *   several            the one the reading named; else the one whose job the words name; else the one
  *                      the intent fits by stage (a booked job's question to the booked case); else the
@@ -63,6 +65,10 @@ const only = <T>(xs: readonly T[]): T | null => (xs.length === 1 ? xs[0]! : null
 const RE_ABOUT_SENT_QUOTE =
   /\b(?:the|my|your|that) (?:link|quote)\s+(?:(?:has|had|is|was|says|looks|seems|still)\s+)*(?:expired|valid|out of date|not (?:working|opening)|won['’]?t open|will not open|doesn['’]?t (?:work|open)|does not (?:work|open))\b|\b(?:re-?send|reissue|renew|extend|open|accept|book|pay)\b[^.?!]*\b(?:the|my|your|that) (?:quote|link)\b/i;
 
+/** Words that say the new work is another job and not an addition to the open quote. */
+const RE_SEPARATE_JOB =
+  /\b(?:separate|different|unrelated|another|second|other)\s+(?:job|quote|enquiry|property|house|address|place|flat)\b|\bnew\s+(?:job|enquiry|property|house|address)\b|\bat (?:my|a|our) (?:other|different|new)\b|\bfor (?:a|my) (?:friend|neighbour|mum|dad|mother|father|sister|brother|tenant|landlord)\b/i;
+
 export function attachCase({ intent, readCaseId, readJob, text, openCases, at }: AttachInput): Attached {
   if (NO_CASE_INTENTS.has(intent)) return { caseId: null, attachment: 'none' };
   if (!openCases.length) return { caseId: null, attachment: 'new' };
@@ -76,7 +82,16 @@ export function attachCase({ intent, readCaseId, readJob, text, openCases, at }:
     const quoted = RE_ABOUT_SENT_QUOTE.test(text)
       ? only(openCases.filter((c) => STAGES_OF_INTENT.quote_followup!.includes(c.stage.toLowerCase())))
       : null;
-    return quoted ? { caseId: quoted.ref, attachment: 'by_content' } : { caseId: null, attachment: 'new' };
+    if (quoted) return { caseId: quoted.ref, attachment: 'by_content' };
+    // Added work stays on the open quote: the desk prices it there, and a person is not asked which job.
+    const sentQuote = only(openCases);
+    if (
+      sentQuote &&
+      ['quoted', 'quote'].includes(sentQuote.stage.toLowerCase()) &&
+      !RE_SEPARATE_JOB.test(text)
+    )
+      return { caseId: sentQuote.ref, attachment: 'by_content' };
+    return { caseId: null, attachment: 'new' };
   }
   if (openCases.length === 1) return { caseId: openCases[0]!.ref, attachment: 'only_open' };
   if (named) return { caseId: named.ref, attachment: 'by_content' };

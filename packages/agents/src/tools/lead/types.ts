@@ -199,8 +199,14 @@ export interface LeadCase {
   /** Whether it is working hours now: a call is offered for now only inside them (PRD.md requirement 8). */
   workingHours: boolean;
   brief: LeadBrief;
-  /** Questions the agent has already put to the customer on this case. */
+  /**
+   * Questions the agent has put to the customer in the case's current stage: all of them before the
+   * first quote was sent, and only those since once it has (`addedWork`). The "shall we update your
+   * quote?" question never counts.
+   */
   questionsAsked: number;
+  /** Set once the first quote was sent: the budget is then 2 questions for each job added since (`caseQuestionBudget`). */
+  addedWork?: { jobs: number };
   /**
    * The questions the agent marked settled (`update_brief`'s `settled_questions`), by their ids on
    * the thread (`unansweredQuestions`), as the case record keeps them.
