@@ -70,6 +70,7 @@ async function record(
     | 'agent.rationale_redacted'
     | 'feed_post.redacted'
     | 'inbound_receipt.redacted'
+    | 'email_log.redacted'
     | 'tenancy.redacted'
     | 'landlord_note.redacted'
     | 'home_place.redacted'
