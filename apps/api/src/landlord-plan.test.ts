@@ -383,17 +383,17 @@ describe('the founding offer on the plan view', () => {
 });
 
 describe('the agreement as shipped', () => {
-  it('lets a landlord join: the captain approved version 2’s words on 7 December 2026', async () => {
+  it('lets a landlord join: the captain approved version 3’s words on 9 December 2026', async () => {
     const { propertyId } = await landlordWithHome('lena', '+447700900983', '33 Test Road, Beeston, NG9 2AB');
     const shipped = appWith(null);
     const view = () =>
       ok<ApiResponse<'myPlan'>>(request('myPlan', undefined, { as: 'lena', using: shipped }));
 
-    expect(await view()).toMatchObject({ open: true, agreementVersion: 2, status: 'none' });
+    expect(await view()).toMatchObject({ open: true, agreementVersion: 3, status: 'none' });
     await ok(
       request(
         'myPlanJoin',
-        { agreementVersion: 2, propertyIds: [propertyId] },
+        { agreementVersion: 3, propertyIds: [propertyId] },
         { as: 'lena', using: shipped },
       ),
     );

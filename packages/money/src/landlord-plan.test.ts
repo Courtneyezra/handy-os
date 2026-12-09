@@ -85,7 +85,7 @@ async function aLandlord(homeCount: number) {
 }
 
 /** A landlord who joined on 7 October with `joining` of their homes and paid the first month. */
-async function aPlan(homeCount: number, joining = homeCount) {
+async function aPlan(homeCount: number, joining = homeCount, agreementVersion?: number) {
   now = JOINED;
   const landlord = await aLandlord(homeCount);
   const provider = createFakePaymentProvider({ now: () => now });
@@ -94,6 +94,7 @@ async function aPlan(homeCount: number, joining = homeCount) {
     propertyIds: landlord.homes.slice(0, joining),
     at: JOINED,
     provider,
+    ...(agreementVersion === undefined ? {} : { agreementVersion }),
   });
   return { ...landlord, planId, provider, money: { db: t.db, context: business, provider } as PlanMoney };
 }
@@ -652,6 +653,25 @@ describe('reminders', () => {
       [business.businessId],
     );
     expect(queued.map((row) => row.day)).toEqual(['2027-04-07', '2027-09-07', '2028-04-07', '2028-10-07']);
+  });
+});
+
+describe('the notice of version 3, which the agreement promises 30 days ahead', () => {
+  const termsNotices = (planId: string) =>
+    t.admin<{ id: string }>(
+      "select id from queue.jobs where business_id = $1 and type = 'landlord_plan.notice' and payload->>'notice' = 'terms_change' and payload->>'planId' = $2",
+      [business.businessId, planId],
+    );
+
+  it('goes once to a landlord who joined under version 2 and to nobody who joined under version 3', async () => {
+    const old = await aPlan(1, 1, 2);
+    const current = await aPlan(1);
+    for (const plan of [old, current]) {
+      await clock(plan, '2026-11-07');
+      await clock(plan, '2026-11-08');
+    }
+    expect(await termsNotices(old.planId)).toHaveLength(1);
+    expect(await termsNotices(current.planId)).toHaveLength(0);
   });
 });
 
