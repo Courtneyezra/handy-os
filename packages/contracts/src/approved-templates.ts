@@ -1,3 +1,4 @@
+import { LANDLORD_NOTICE_COPY } from './landlord-notice-templates';
 /** Approved Twilio Content API text templates, verified 8 October 2026.
  * Business settings override ContentSids; sample personal values are deliberately excluded.
  */
@@ -364,6 +365,7 @@ export const PROPOSED_TEMPLATES: Readonly<
     }
   >
 > = {
+  ...LANDLORD_NOTICE_COPY,
   [POST_CALL_QUOTE_TEMPLATE]: {
     body: 'Hi {{1}}, thanks for calling about {{2}}. If there is anything else you want to ask or change, reply to this message and we will pick it up from there.',
     category: 'utility',

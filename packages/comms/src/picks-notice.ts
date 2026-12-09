@@ -21,7 +21,7 @@
  *
  * The handyman's name, once one holds the job, is `customer.handyman_assigned`'s message.
  */
-import { FLEXIBLE_DAY_NOTICE_HOURS, systemActor, type PicksCustomerNoticeKind } from '@handy-os/contracts';
+import { FLEXIBLE_DAY_NOTICE_HOURS, LANDLORD_BOOKED_PAID_WORDS, systemActor, type PicksCustomerNoticeKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseMessageUnsent } from '@handy-os/desk';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -47,7 +47,7 @@ export const bookedFlexibleWords = (through: string): string =>
 export const BOOKED_WITH_A_HANDYMAN_WORDS = "You're booked and paid.";
 
 /** `booked_instant` on a tenant's repair, while no handyman holds the job: the landlord, then the tenant. */
-export const LANDLORD_BOOKED_WORDS = "You're booked and paid. We'll arrange the visit with your tenant.";
+export const LANDLORD_BOOKED_WORDS = LANDLORD_BOOKED_PAID_WORDS;
 export const TENANT_APPROVED_WORDS =
   "Your landlord has approved the repair. We'll tell you who's coming as soon as one of our handymen takes the job.";
 
