@@ -257,9 +257,10 @@ test('the three ways on the instant price take an extra added before Book', asyn
   await page.getByRole('button', { name: 'Add Photo report' }).tap();
   // The ways not chosen rise by the extra. Pick a day, chosen on arrival, is the total itself, and
   // can rise by more where the extra takes the total past a £50 step it had been dropped to.
-  const chosenAt = (
-    await radios.evaluateAll((els) => els.map((el) => el.getAttribute('aria-checked')))
-  ).indexOf('true');
+  let chosenAt = -1;
+  for (let i = 0; i < before.length; i += 1)
+    if ((await radios.nth(i).getAttribute('aria-checked')) === 'true') chosenAt = i;
+  expect(chosenAt).toBeGreaterThanOrEqual(0);
   await expect
     .poll(async () => (await figures()).map((amount, i) => (i === chosenAt ? 0 : amount)))
     .toEqual(before.map((amount, i) => (i === chosenAt ? 0 : amount + 15)));
