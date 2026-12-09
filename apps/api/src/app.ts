@@ -226,6 +226,7 @@ import {
 import { deskBrief } from './views/brief';
 import { deskCustomer, deskJobCustomer } from './views/customer';
 import { deadLetters } from './views/dead-letters';
+import { emailLogList, emailLogOne, markEmailRead } from './views/email-log';
 import { founderView } from './views/founder';
 import { founderBookings } from './views/founder-bookings';
 import {
@@ -475,6 +476,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   if (channels) {
     const handle = createChannelRoutes({
       ...(calls ? { voice: calls.voice } : {}),
+      emailLogStore: photos,
       ...channels,
       db: auth.db,
     });
@@ -987,6 +989,10 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   }
   serve('deskDeadLetters', ({ scope }) => deadLetters(scope));
+  serve('deskEmail', ({ scope }) => emailLogList(scope));
+  serve('deskEmailOne', ({ scope, params, requestUrl }) =>
+    isUuid(params.emailId) ? emailLogOne(scope, params.emailId, photos, requestUrl) : Promise.resolve(null),
+  );
   serve('deskJobMoney', async ({ scope, params, now }) => {
     if (!isUuid(params.jobId)) return null;
     try {
@@ -1403,7 +1409,8 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskCallFacts'
       | 'deskInstantPriceOverride'
       | 'deskReissueQuoteHeld'
-      | 'deskNudgeHandyman',
+      | 'deskNudgeHandyman'
+      | 'deskEmailRead',
   >(
     key: K,
     act: (ask: {
@@ -1617,6 +1624,14 @@ export function createApp(options: AppOptions): Hono<Env> {
   };
   raiseOnJob('raiseJobComplaint');
   raiseOnJob('raiseJobRefund');
+  servePost('deskEmailRead', async ({ principal, params, now }) => {
+    if (!isUuid(params.emailId)) throw new DeskActionError(404, 'not_found');
+    const found = await withBusiness(auth.db, principal, (scope) =>
+      markEmailRead(scope, params.emailId!, principal.partyId, now),
+    );
+    if (!found) throw new DeskActionError(404, 'not_found');
+    return { ok: true as const };
+  });
   servePost('deskNudgeHandyman', ({ principal, params, now }) =>
     nudgeHandyman(auth.db, principal, params.jobId ?? '', now),
   );

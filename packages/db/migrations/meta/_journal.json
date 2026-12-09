@@ -1093,6 +1093,20 @@
       "when": 1796821203867,
       "tag": "0155_tenant_picks",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1796832394550,
+      "tag": "0156_email_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1796832407756,
+      "tag": "0157_guard_email_log",
+      "breakpoints": true
     }
   ]
 }

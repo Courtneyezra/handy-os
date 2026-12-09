@@ -496,6 +496,40 @@ export type DeadLetterItem = z.infer<typeof DeadLetterItem>;
 export const DeadLetterView = z.object({ jobs: z.array(DeadLetterItem) });
 export type DeadLetterView = z.infer<typeof DeadLetterView>;
 
+/** One kept staff email in the desk's list. `from` and `subject` are null once erasure or retention removed them. */
+export const EmailLogItem = z.object({
+  id: id,
+  from: z.string().nullable(),
+  fromName: z.string().nullable(),
+  to: z.array(z.string()),
+  subject: z.string().nullable(),
+  receivedAt: at,
+  unread: z.boolean(),
+  /** Failed both SPF and DKIM when it arrived; kept, but not to be trusted. */
+  unverified: z.boolean(),
+  attachmentCount: count,
+});
+export type EmailLogItem = z.infer<typeof EmailLogItem>;
+export const EmailLogView = z.object({ emails: z.array(EmailLogItem), unread: count });
+export type EmailLogView = z.infer<typeof EmailLogView>;
+
+/** One kept email opened: its words, its attachments with short-lived read links, and the customer it came from. */
+export const EmailLogOpened = EmailLogItem.extend({
+  cc: z.array(z.string()),
+  text: z.string().nullable(),
+  attachments: z.array(
+    z.object({
+      filename: z.string().nullable(),
+      contentType: z.string(),
+      size: count,
+      /** Null while the file is not readable: removed, or not yet in the store. */
+      url: z.string().nullable(),
+    }),
+  ),
+  customer: z.object({ partyId: id, name: z.string().nullable(), jobId: id.nullable() }).nullable(),
+});
+export type EmailLogOpened = z.infer<typeof EmailLogOpened>;
+
 export const AssignedJobCard = JobCard.extend({
   /** Why this quote is with Handy rather than the customer. */
   quoteAttention: z.enum(['held', 'approved_not_sent', 'pricing']).optional(),
@@ -4570,6 +4604,17 @@ export const API_ROUTES = {
     response: JobPayView,
   },
   deskPayouts: { path: '/v1/desk/payouts', anyOf: ['desk.view_all'], response: DeskPayoutsView },
+  /** The email log: mail kept from the staff addresses, newest first, with how many are unread. */
+  deskEmail: { path: '/v1/desk/email', anyOf: ['email.read'], response: EmailLogView },
+  deskEmailOne: { path: '/v1/desk/email/:emailId', anyOf: ['email.read'], response: EmailLogOpened },
+  /** Opening a kept email marks it read. */
+  deskEmailRead: {
+    path: '/v1/desk/email/:emailId/read',
+    method: 'POST',
+    anyOf: ['email.read'],
+    body: z.object({}),
+    response: z.object({ ok: z.literal(true) }),
+  },
   /** The queued work the worker gave up on, newest first. */
   deskDeadLetters: { path: '/v1/desk/queue/dead', anyOf: ['desk.view_all'], response: DeadLetterView },
   deskJobMoney: {

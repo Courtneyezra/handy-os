@@ -122,6 +122,8 @@ export interface ReceivedEmail {
   headers: Readonly<Record<string, string>>;
   /** The email's own Message-ID header. */
   messageId: string | null;
+  /** When the provider received it (ISO), when it says. */
+  receivedAt?: string | null;
   attachments: readonly ReceivedAttachment[];
 }
 
@@ -129,6 +131,13 @@ export interface EmailProvider {
   sendEmail(message: EmailMessage): Promise<{ id: string }>;
   /** Throws when the provider cannot be read, so the webhook can answer non-2xx and be retried. */
   fetchReceived(emailId: string): Promise<ReceivedEmail>;
+  /**
+   * The ids of the emails the provider already stores, newest first, a page at a time from `after`.
+   * Absent on a provider that cannot list them.
+   */
+  listReceived?(after?: string): Promise<{ ids: string[]; hasMore: boolean }>;
+  /** One received email's attachment, read back from the provider. Absent on a provider that cannot. */
+  readAttachment?(emailId: string, attachmentId: string): Promise<{ bytes: Uint8Array; contentType: string }>;
 }
 
 export interface Providers {

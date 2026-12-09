@@ -214,6 +214,10 @@ export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 export const STOP_LIFT_REASONS = ['sent_in_error', 'misread', 'customer_asked_to_resume'] as const;
 export type StopLiftReason = (typeof STOP_LIFT_REASONS)[number];
 
+/** Where a kept staff email came from: its webhook, or the first-run import of what the provider stored. */
+export const EMAIL_LOG_SOURCES = ['webhook', 'import'] as const;
+export type EmailLogSource = (typeof EMAIL_LOG_SOURCES)[number];
+
 export const DOCUMENT_KINDS = [
   'customer_photo',
   'customer_video',
@@ -257,6 +261,8 @@ export const DOCUMENT_KINDS = [
   'visit_photo',
   /** A photo of an item in a let home's inventory, filed by the landlord or Ben; it goes with the landlord's files. */
   'home_item_photo',
+  /** A file attached to mail a staff address received; it belongs to that email's log row. */
+  'email_attachment',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 

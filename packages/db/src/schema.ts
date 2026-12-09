@@ -67,6 +67,7 @@ import {
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
   INBOUND_RECEIPT_CHANNELS,
+  EMAIL_LOG_SOURCES,
   INBOUND_RECEIPT_STATUSES,
   E164_PATTERN,
   EXCEPTION_ASSIGNEES,
@@ -1526,6 +1527,52 @@ export const inboundReceipts = pgTable(
     check('inbound_receipts_content_check', sql`(${t.redactedAt} is null) = (${t.sender} is not null)`),
     check('inbound_receipts_sender_check', isE164(t.sender)),
     check('inbound_receipts_settled_check', sql`(${t.status} = 'pending') = (${t.settledAt} is null)`),
+  ],
+);
+
+/**
+ * One email kept in the desk's email log: mail the provider received for a staff address such as
+ * maintenance@. Read only: nothing here is forwarded, answered or turned into a conversation. The
+ * addresses, subject and words are personal data and are removed (with `redactedAt` set) under
+ * erasure or retention; the row stays so nothing pointing at it breaks.
+ */
+export const emailLog = pgTable(
+  'email_log',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The provider's id for the received email: what makes a second delivery of it a replay. */
+    providerEmailId: text('provider_email_id').notNull(),
+    fromAddress: text('from_address'),
+    fromName: text('from_name'),
+    toAddresses: jsonb('to_addresses').$type<string[]>().notNull().default([]),
+    ccAddresses: jsonb('cc_addresses').$type<string[]>().notNull().default([]),
+    subject: text('subject'),
+    bodyText: text('body_text'),
+    messageId: text('message_id'),
+    receivedAt: at('received_at').notNull(),
+    /** The receiving server's result named neither SPF nor DKIM as passing: kept, and marked so a person is wary. */
+    unverified: boolean('unverified').notNull().default(false),
+    source: text('source', { enum: EMAIL_LOG_SOURCES }).notNull(),
+    /** The customer whose address sent it, when one holds that address. */
+    partyId: uuid('party_id'),
+    /** The files: each a `documents` row of kind `email_attachment`, or with no document when too large to keep. */
+    attachments: jsonb('attachments')
+      .$type<
+        Array<{ documentId: string | null; filename: string | null; contentType: string; size: number }>
+      >()
+      .notNull()
+      .default([]),
+    readAt: at('read_at'),
+    redactedAt: at('redacted_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('email_log_provider_email_key').on(t.businessId, t.providerEmailId),
+    within('email_log_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    index('email_log_received_idx').on(t.businessId, t.receivedAt),
+    oneOf('email_log_source_check', t.source, EMAIL_LOG_SOURCES),
   ],
 );
 

@@ -132,6 +132,10 @@ Resend sends every received email to every webhook of the account.
 Proved by `src/inbound.test.ts` ("files mail sent to a texting customer's own desk address"),
 `apps/api/src/webhooks.test.ts` and `apps/worker/src/lead-agent.test.ts`.
 
+## The email log (`src/email-log.ts`)
+
+Mail the provider receives for a staff address (the `comms.email_log_addresses` setting, `maintenance@handyservices.app` by default) is kept for the desk to read, once by the provider's email id, in `email_log`. `keepStaffEmail` matches To, Cc and `received_for`, copies each attachment up to 10 MiB (ten files) into the object store as an `email_attachment` document before the row is written, and marks the email unverified when its `Authentication-Results` names neither SPF nor DKIM as passing. `importStoredEmails` keeps what the provider already stores, once, on the first production start. It is production only, read only, and forwards nothing. Proved by `email-log.test.ts`.
+
 ## The router's pre-filters (`src/prefilter.ts`)
 
 The pre-filters are deterministic and pure. Worker intake runs

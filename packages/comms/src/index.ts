@@ -319,6 +319,21 @@ export {
   type VoiceNoteTranscriber,
   type VoiceNoteTranscript,
 } from './providers/deepgram';
+export {
+  DEFAULT_EMAIL_LOG_ADDRESSES,
+  EMAIL_LOG_ACTOR,
+  EMAIL_LOG_ADDRESSES_SETTING,
+  EMAIL_LOG_IMPORTED_SETTING,
+  failedSenderChecks,
+  importStoredEmails,
+  keepStaffEmail,
+  loadEmailLogAddresses,
+  recipientsOf,
+  sentToListedAddress,
+  setEmailLogAddresses,
+  type EmailLogDeps,
+  type EmailLogOutcome,
+} from './email-log';
 export { createResendProvider, type ResendConfig } from './providers/resend';
 export { createTwilioProvider, lineTypeFromLookup, type TwilioConfig } from './providers/twilio';
 export { createTwilioVoiceProvider, type VoiceCallRequest, type VoiceProvider } from './providers/voice';

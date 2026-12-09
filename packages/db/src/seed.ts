@@ -1813,6 +1813,22 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('inbound_receipt.kept', receiptId, { channel: 'sms' });
     await record('inbound_receipt.settled', receiptId, { status: 'recorded' });
+    // Mail kept from a staff address, read.
+    const emailLogId = randomUUID();
+    await tx.insert(s.emailLog).values({
+      id: emailLogId,
+      businessId,
+      providerEmailId: `seed-email-${emailLogId}`,
+      fromAddress: 'someone@example.invalid',
+      toAddresses: ['maintenance@handyservices.app'],
+      subject: 'Seed email',
+      bodyText: 'Seed words.',
+      receivedAt: paidAt,
+      source: 'webhook',
+      readAt: paidAt,
+    });
+    await record('email_log.kept', emailLogId, { source: 'webhook', unverified: false });
+    await record('email_log.read', emailLogId, {});
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({
