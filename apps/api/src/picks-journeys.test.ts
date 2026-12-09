@@ -1348,9 +1348,11 @@ describe('check first', () => {
     const page = QuotePageView.parse(await (await app.request(`${API}${quotePath('view')}`)).json());
     const jobsPence = page.quote!.lines.reduce((sum, line) => sum + line.pricePence, 0);
     expect(page.quote!.fixedPriceCoverPence).toBeUndefined();
-    expect(page.quote!.totalPence).toBe(jobsPence);
+    // The jobs add to £204, £4 over a £50 step, so the page opens at £199 with no guarantee line added.
+    expect(jobsPence).toBe(range.handyPricePence);
+    expect(page.quote!.totalPence).toBe(19_900);
     const choice = QuoteChoicePrice.parse(await (await publicPost(quotePath('price'), {})).json());
-    expect(choice.totalPence).toBe(range.handyPricePence);
+    expect(choice.totalPence).toBe(19_900);
 
     const started = await publicPost(quotePath('bookInstant'), {
       day: '2026-11-25',
@@ -1363,8 +1365,9 @@ describe('check first', () => {
       [business.businessId, jobId],
     );
     expect(checkout!.lines.filter((line) => line.category === 'fixed_price_cover_fee')).toEqual([]);
-    expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(view.instant!.totalPence);
-    expect(checkout!.due).toBe(view.instant!.depositPence);
+    // Charged at the stepped £199 the page showed, not the picks view's £204.
+    expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(19_900);
+    expect(checkout!.due).toBe(6_700);
     await pay(started);
     await runQueue();
 
@@ -1380,7 +1383,7 @@ describe('check first', () => {
       toHandyman('Joel').filter((body) => body.includes('There are no photos, so check the work')),
     ).toHaveLength(1);
 
-    // No guarantee line is charged: his labour, and so his pay, is the base price's.
+    // No guarantee line is charged: the invoice's labour is the base price's less the £5 the step took off.
     const [invoice] = await t.admin<{ lines: PricedLine[] }>(
       `select lines from invoices where business_id = $1 and job_id = $2`,
       [business.businessId, jobId],
@@ -1388,7 +1391,7 @@ describe('check first', () => {
     expect(invoice!.lines.some((l) => l.category === 'fixed_price_cover_fee')).toBe(false);
     const version = (await scoped((scope) => loadQuoteVersion(scope, range.versionId)))!;
     expect(payoutLines(invoice!.lines).labourPence).toBe(
-      payoutLines(pricedLinesOfQuote(version.lines)).labourPence,
+      payoutLines(pricedLinesOfQuote(version.lines)).labourPence - 500,
     );
     const { post } = await feedPost('Joel');
     expect(post!.picks).toMatchObject({ state: 'claimed', handyPayPence: range.handyPayPence });
