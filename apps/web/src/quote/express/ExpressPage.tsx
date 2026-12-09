@@ -18,7 +18,6 @@
  * reviews, and the comparison. The gallery and the reviews are hidden while the business has none.
  */
 import {
-  FLEXIBLE_DAY_NOTICE_HOURS,
   QUOTE_CHECKOUT_REFUSALS,
   type QuoteBookBlock,
   type QuoteCheckoutRequest,
@@ -73,7 +72,6 @@ import {
   NO_DAY_MESSAGE,
   NO_DAY_WORDS,
   noDayOnOffer,
-  stepsAfterBooking,
   tierNamed,
   WAY_NAMES,
   waysToBook,
@@ -85,7 +83,7 @@ import {
   type Way,
 } from './choice';
 import { FlexibleDetail } from './Choosing';
-import { AfterBooking, ExtrasBeforeBook, extrasOnCard, WaysToBook } from './Ways';
+import { ExtrasBeforeBook, extrasOnCard, WaysToBook } from './Ways';
 import { CardFields } from './CardFields';
 import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from './CheckoutSheet';
 import { ExpressBar } from './ExpressBar';
@@ -1042,18 +1040,6 @@ export function ExpressPage({
                         {threeWays && (
                           <>
                             <ExtrasBeforeBook extras={cardExtras} state={state} onToggle={toggleOption} />
-                            <AfterBooking
-                              steps={stepsAfterBooking({
-                                choice,
-                                who,
-                                todayPence: due?.todayPence ?? null,
-                                paymentOption: state.paymentOption,
-                                noticeHours: instantOn
-                                  ? FLEXIBLE_DAY_NOTICE_HOURS
-                                  : (tierNamed(quote.dateTiers, 'relax')?.confirmNoticeHours ??
-                                    FLEXIBLE_DAY_NOTICE_HOURS),
-                              })}
-                            />
                           </>
                         )}
                         {!rangeOnly && !threeWays && due && cheapest < due.totalPence && (
