@@ -13,6 +13,17 @@ Each area of the console in its own file, mounted from `index.ts` and served by 
 | The config viewers only read; templates, effective discount tiers and the taxonomy are available; business facts and state config name their owner without showing substitute data                               | `../views/ops-config.ts`                           | `insight.test.ts`: "shows the approved templates, and names the package that owns each config not on main"                                                                         |
 | Metrics, evals and config are the desk's to read (`desk.view_all`) and nobody else's                                                                                                                             | `insight.ts`, `serve.ts`                           | `insight.test.ts`: "are the desk's to read and nobody else's"                                                                                                                      |
 
+## The Offers page
+
+`deskOffers` reads the calendar, and `deskOfferSave` and `deskOfferEnd` add, change and end an offer, in
+`offers.ts`. They are the founder's and Ben's alone (`offers.manage`), and each write is
+`setOffers` or `endOfferNow` in `@handy-os/quoting`, the `marketing.offers` setting's one writer. Days
+are UK days: an offer opens at the start of its first day and closes at the end of its last. An overlap,
+a last day before the first and a first day already gone are refused (`overlap`, `ends_before_start`,
+`past_start`). Once an offer has started its dates and gift are fixed and only its words and snow change
+(`terms_fixed`); End now takes only a live offer (`finished` otherwise). Proved by `offers.test.ts` and
+the web test `DeskOffers.test.tsx`.
+
 Balance failure webhooks check the outstanding invoice balance under the same invoice lock used by
 settlement. A paid invoice clears its failure card even after delayed failures. Proved by
 `../quote-page.test.ts`: "links the balance invoice once the work is finished…".

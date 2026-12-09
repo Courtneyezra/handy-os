@@ -16,6 +16,7 @@ export * from './api-ops-money';
 export * from './api-ops-threads';
 export * from './api-eval-scoreboard';
 export * from './api-knowledge';
+export * from './api-offers';
 export * from './api-handymen';
 export * from './api-home-visits';
 export * from './api-desk-home';
