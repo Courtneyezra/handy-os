@@ -49,6 +49,23 @@ export function ThreadEntry({
           </>
         )}
       </span>
+      {message.media?.map((file) =>
+        file.kind === 'video' ? (
+          <video
+            key={file.url}
+            className="hs-msg-media"
+            src={file.url}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label="Customer's video"
+          />
+        ) : (
+          <a key={file.url} href={file.url} target="_blank" rel="noreferrer">
+            <img className="hs-msg-media" src={file.url} alt="Customer's photo" />
+          </a>
+        ),
+      )}
       {message.body}
       {message.button && <small>{`Button: ${message.button}`}</small>}
       {undelivered && <span className="th-delivery">{UNDELIVERED_WORDS[undelivered]}</span>}
