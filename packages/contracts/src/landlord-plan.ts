@@ -168,7 +168,7 @@ export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> =
   ended:
     'Hi {{1}}, your Handy Services landlord plan has ended and nothing more will be taken each month. {{2}}',
   terms_change:
-    'Hi {{1}}, from {{3}} your Handy Services landlord plan has new terms: a handyman on call can make your home safe at night, and we prepare the answers for your rental database entry. The price stays £30 a month for each home. You can read them and leave before {{3}} here: {{2}}',
+    'Hi {{1}}, your Handy Services landlord plan has new terms from {{3}}: a handyman on call can make your home safe at night, and we prepare the answers for your rental database entry. The price stays £30 a month for each home. You can read them, and leave before then, here: {{2}}',
   ended_owing:
     'Hi {{1}}, your Handy Services landlord plan has ended, but a payment that did not go through, and any month before it ended, will still be taken from your card once the failed payment is made. Nothing is taken for after it ended. You can change your card here: {{2}}',
 };
