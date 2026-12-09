@@ -1670,8 +1670,15 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       }),
     );
     await queuePass();
-    pass(MIN);
+    // The price link is held for QUOTE_LINK_RETRY_DELAY_MS; the repair's auto-book step, which opens a visit, runs when it goes.
+    pass(QUOTE_LINK_RETRY_DELAY_MS + MIN);
     await queuePass();
+    const [booker] = await t.admin<{ status: string; attempts: number }>(
+      "select status, attempts from queue.jobs where business_id = $1 and type = 'landlord_plan.auto_book' and payload ->> 'jobId' = $2",
+      [business.businessId, repair.jobId],
+    );
+    expect(booker, 'the repair’s auto-book step was queued').toBeDefined();
+    expect(booker!.status === 'done' || booker!.attempts > 0, 'the repair’s auto-book step ran').toBe(true);
   }
 
   /** The before and after photos a handyman files on the visit's job. */
