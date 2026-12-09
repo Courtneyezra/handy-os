@@ -47,8 +47,15 @@ describe('confirm before re-pricing (the founder, 26 Nov 2026)', () => {
       turn('t4', 'outbound', 'Anywhere on the street is fine.'),
     ];
     const thanks = turn('t5', 'inbound', 'Ok thanks');
-    const file = { turns: [...later, thanks], requoteAskedTurnId: 't1' } as unknown as CaseFile;
+    // Added work is pending, the case the two-day wait is for: only the reply right after the ask can be its yes.
+    const file = {
+      turns: [...later, thanks],
+      requoteAskedTurnId: 't1',
+      requoteChange: { added: ['a mirror in the bathroom'] },
+    } as unknown as CaseFile;
     expect(confirmsRequote(file, thanks)).toBe(false);
+    const right = turn('t3b', 'inbound', 'Ok thanks');
+    expect(confirmsRequote({ ...file, turns: [...asked, right] } as unknown as CaseFile, right)).toBe(true);
   });
 });
 

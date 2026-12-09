@@ -273,6 +273,10 @@ export async function draftWithQuoteAgent(
       scopeConfident: draft.scopeConfident,
       scopeNote: draft.scopeNote || null,
       surveyNeeded: draft.surveyNeeded,
+      testAlternatives: agentDraftLines(
+        (run.draft.priceFirst ?? []).flatMap((q) => (q.other ? [q.other] : [])),
+        intakeLines,
+      ),
     },
     now,
     async (scope) => {
@@ -306,12 +310,21 @@ export async function draftWithQuoteAgent(
         quoteId: drafted.quoteId,
         versionId: drafted.versionId,
         jobId: input.jobId,
-        questions: run.draft!.priceFirst!.map(({ question, ...rest }) => ({
-          ...rest,
-          asked: draft.openQuestions.some(
-            (q) => q.question === question && GATE_TAXONOMY.reopenImpacts.includes(q.impact),
-          ),
-        })),
+        questions: run.draft!.priceFirst!.map((q) => {
+          // The total with the other answer in its line's place, as an either-or option is priced; the
+          // swing is its distance from the quote's own total, as a percent of it.
+          const priced = q.other && drafted.priceFirst?.find((p) => p.lineKey === q.other!.lineKey);
+          return {
+            impact: q.impact,
+            twoAnswers: q.twoAnswers,
+            swingPct: priced
+              ? (Math.abs(priced.otherTotalPence - priced.quoteTotalPence) / priced.quoteTotalPence) * 100
+              : null,
+            asked: draft.openQuestions.some(
+              (o) => o.question === q.question && GATE_TAXONOMY.reopenImpacts.includes(o.impact),
+            ),
+          };
+        }),
         by: systemActor('price-first-test'),
         now,
       }),

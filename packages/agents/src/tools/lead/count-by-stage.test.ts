@@ -8,6 +8,7 @@ import { LEAD_TOOLS as ALL } from '@handy-os/contracts';
 import { runLeadTool } from './index';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import { caseQuestionBudget, jobDetailAsks } from './tools';
+import { quoteLinkLines } from '../../turn/prompt';
 
 const UPDATE_ASK = 'Shall we add them to your quote?';
 
@@ -49,5 +50,63 @@ describe('the question count by stage', () => {
     const spentGate = toolContext(leadCase({ state: 'quoted', questionsAsked: 5 }));
     const run = await runLeadTool('send_message', { text: UPDATE_ASK, template: null }, ALL, spentGate);
     expect(run.refused ?? '').not.toMatch(/spent/);
+  });
+
+  // Intent: HAO-855 review, the added-work refusal says to tell Ben; the change refusal on flag_human
+  // must not turn that same note away while the update question waits.
+  it('lets the lead note Ben after the added-work limit, while the update question waits', async () => {
+    const waiting = leadCase({
+      ...quotedWithAddedWork(2),
+      quote: { ref: 'q-1', status: 'sent', link: 'open', change: 'confirm', updatePending: true },
+    });
+    const ctx = toolContext(waiting);
+    const refused = await runLeadTool(
+      'send_message',
+      { text: 'How wide is the grass area?', template: null },
+      ALL,
+      ctx,
+    );
+    expect(refused.refused).toMatch(/flag_human/);
+    const note = await runLeadTool(
+      'flag_human',
+      { reason: 'other', note: 'signs priced on assumptions: width of the grass not given' },
+      ALL,
+      ctx,
+    );
+    expect(note.refused).toBeUndefined();
+    // Without that invitation the change refusal still turns a flag away once.
+    const plain = toolContext(waiting);
+    const first = await runLeadTool('flag_human', { reason: 'other', note: 'about the signs' }, ALL, plain);
+    expect(first.refused).toMatch(/the change to their quote is ours/);
+  });
+
+  // Intent: the founder's rule, the desk asks "once, in one line": a later message gets its own line.
+  it('does not let the lead ask the update question again on a later message', async () => {
+    const waiting = leadCase({
+      ...quotedWithAddedWork(0),
+      quote: {
+        ref: 'q-1',
+        status: 'sent',
+        link: 'open',
+        change: 'confirm',
+        updatePending: true,
+        updateAskedBefore: true,
+      },
+    });
+    const again = await runLeadTool(
+      'send_message',
+      { text: UPDATE_ASK, template: null },
+      ALL,
+      toolContext(waiting),
+    );
+    expect(again.refused).toMatch(/already asked them whether to update/);
+    const answer = await runLeadTool(
+      'send_message',
+      { text: 'Parking on the street is fine.', template: null },
+      ALL,
+      toolContext(waiting),
+    );
+    expect(answer.refused).toBeUndefined();
+    expect(quoteLinkLines(waiting).join('\n')).toMatch(/already asked them[\s\S]*do not ask it again/i);
   });
 });

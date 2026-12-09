@@ -348,6 +348,12 @@ export interface DraftedQuote {
    * it did: `versionId` is the standing version, untouched.
    */
   unchanged?: boolean;
+  /**
+   * The price-first test's other answers, priced in place of the line each names and written nowhere
+   * (`AgentDraftInput.testAlternatives`): the quote's total and the total with that other answer.
+   * Present only on the draft that was just written.
+   */
+  priceFirst?: Array<{ lineKey: string; quoteTotalPence: number; otherTotalPence: number }>;
 }
 
 /**

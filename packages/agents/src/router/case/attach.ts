@@ -67,7 +67,7 @@ const RE_ABOUT_SENT_QUOTE =
 
 /** Words that say the new work is another job and not an addition to the open quote. */
 const RE_SEPARATE_JOB =
-  /\b(?:separate|different|unrelated|another|second|other)\s+(?:job|enquiry|property|house|address|place|flat)\b|\bnew\s+(?:job|enquiry|property|house|address)\b|\bat (?:my|a|our) (?:other|different|new)\b|\bfor (?:a|my) (?:friend|neighbour|mum|dad|mother|father|sister|brother|tenant|landlord)\b/i;
+  /\b(?:separate|different|unrelated|another|second|other)\s+(?:job|enquiry|property|house|address|place|flat)\b|\b(?:separate|different|unrelated)\s+quote\b|\bnew\s+(?:job|enquiry|property|house|address)\b|\bat (?:my|a|our) (?:other|different|new)\b|\bfor (?:a|my) (?:friend|neighbour|mum|dad|mother|father|sister|brother|tenant|landlord)\b/i;
 
 export function attachCase({ intent, readCaseId, readJob, text, openCases, at }: AttachInput): Attached {
   if (NO_CASE_INTENTS.has(intent)) return { caseId: null, attachment: 'none' };

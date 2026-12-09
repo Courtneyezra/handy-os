@@ -113,6 +113,11 @@ describe('case attachment: contact plus recency plus content', () => {
       caseId: null,
       attachment: 'new',
     });
+    // "A separate quote" is as separate as "a separate job" (the reviewer, HAO-855).
+    expect(attach('Can you do a separate quote for the shed?', [gate])).toEqual({
+      caseId: null,
+      attachment: 'new',
+    });
     // The reading names a job whenever the words do ("fit a mirror in the bathroom"); it still stays on the quote,
     // beside a job still being scoped, and "another quote for these" is not a separate job.
     const attachNamed = (text: string, openCases: OpenCase[]) =>

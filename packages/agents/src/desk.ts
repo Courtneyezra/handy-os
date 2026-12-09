@@ -606,6 +606,8 @@ interface RunContext {
   repriced?: RepriceOutcome | 'confirm';
   /** She was asked whether to update her quote for work she added: her sent quote's link has no line for it. */
   updatePending?: boolean;
+  /** The update question was asked on an earlier message and still waits: this reply does not ask it again. */
+  updateAskedBefore?: boolean;
   /** This run starts the draft owed to the turn and nothing else (`DeskHooks.redraft`). */
   redraft?: boolean;
   runId: string;
@@ -1831,6 +1833,7 @@ export class Desk implements DeskLike {
     // Her question about the change is still open on a later message of hers: the reply says so again.
     if (!ctx.repriced && file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id) {
       ctx.repriced = 'confirm';
+      ctx.updateAskedBefore = true;
       if (file.requoteChange?.added.length) ctx.updatePending = true;
     }
     // New work read as a further job on a case holding her quote stays on that quote (the captain,
@@ -4696,6 +4699,7 @@ export class Desk implements DeskLike {
         jobId: ctx.jobId ?? file.contactJobId ?? null,
         ...(ctx.repriced ? { repriced: ctx.repriced } : {}),
         ...(ctx.updatePending ? { updatePending: true } : {}),
+        ...(ctx.updateAskedBefore ? { updateAskedBefore: true } : {}),
         ...(ctx.redraft ? { redraft: true } : {}),
         ...(ctx.complaintCarded ? { complaintCarded: true } : {}),
         ...(ctx.complaintWithHandyman ? { complaintWithHandyman: ctx.complaintWithHandyman } : {}),

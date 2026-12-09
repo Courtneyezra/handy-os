@@ -1750,13 +1750,21 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
     RE_QUOTE_COMING.test(text)
   )
     return 'their quote has already been sent to them: never say it is coming, on its way, following or due within the hour. Answer what they asked; if they want the link again, read it with read_quote';
+  if (
+    quote.change === 'confirm' &&
+    quote.updateAskedBefore &&
+    sentencesOf(text).some((s) => RE_REQUOTE_ASK.test(s))
+  )
+    return 'you already asked them whether to update their quote and it still waits for their yes or no: answer what they asked on this turn and do not ask it again';
+  if (quote.change === 'confirm' && quote.updateAskedBefore && RE_REQUOTE_DONE.test(text))
+    return 'nothing has been re-priced: their quote changes only once they say yes to the question you already asked. Answer what they asked and do not ask it again';
   if (quote.change === 'confirm' && RE_REQUOTE_DONE.test(text))
     return 'nothing has been re-priced: their quote changes only once they say yes. Answer their question and ask once, in one line, whether to update their quote (for example "Just the floor then? Shall we update your quote?"), or say their quote stands as it is where the change moves nothing';
   // Her yes is read against the desk's question only where it names her quote (`RE_REQUOTE_ASK`, which
   // the conversation checks read too): "Shall we update it to include the handle?" (a live run of
   // scenario 139, 6 Dec 2026) asks, but leaves nothing that reading can find.
   const vague =
-    quote.change === 'confirm'
+    quote.change === 'confirm' && !quote.updateAskedBefore
       ? sentencesOf(text).find(
           (s) => s.endsWith('?') && RE_CHANGE_QUESTION.test(s) && !RE_REQUOTE_ASK.test(s),
         )
@@ -2390,10 +2398,13 @@ const stageReply: (
         !RE_REQUOTE_ASK.test(q) &&
         (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
     );
-    if (budgeted.length && c.questionsAsked + budgeted.length > budget && c.addedWork)
+    if (budgeted.length && c.questionsAsked + budgeted.length > budget && c.addedWork) {
+      // The note this refusal asks for is not "a change flag" the update question's refusal turns away.
+      ctx.state.addedWorkFlagInvited = true;
       return refuse(
         `the ${budget} questions for the work they added are spent: ask nothing more about it. Ask only whether to update their quote if it has not been re-priced: it is then priced on stated assumptions (what they did not say is written on its lines, and the handyman checks them on arrival). Tell Ben with flag_human, a note that holds nothing`,
       );
+    }
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(
         `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) only if the customer is struggling to explain or the job is still unnamed (ruling 289), none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${
@@ -2926,7 +2937,8 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
     if (
       change &&
       (args.reason === 'other' || args.reason === 'question_for_ben' || args.reason === 'customer_request') &&
-      !ctx.state.changeFlagRefused
+      !ctx.state.changeFlagRefused &&
+      !ctx.state.addedWorkFlagInvited
     ) {
       ctx.state.changeFlagRefused = true;
       return refuse(

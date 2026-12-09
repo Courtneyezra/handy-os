@@ -14,8 +14,9 @@
  * never re-issued.
  *
  * The desk records the turn it asked about (`CaseFile.requoteAskedTurnId`) and the work that change
- * added or took off (`CaseFile.requoteChange`); her next message settles it: a yes to that pending
- * change re-prices; anything else lets it go. A yes is read by the router against the pending change
+ * added or took off (`CaseFile.requoteChange`). The question waits for her yes or no (`pendingSettled`)
+ * or two days (`pendingExpired`): a yes to that pending change re-prices, a no or the two days let it
+ * go, and a message about something else leaves it open and is answered without asking again. A yes is read by the router against the pending change
  * (`Route.requoteAnswer`), so "That would be great thanks" counts and "Shall we add the mirror to
  * your quote?" is a question the desk asked. A plain yes to a reply that asks to update the quote
  * still counts when the reading failed.

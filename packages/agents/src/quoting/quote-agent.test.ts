@@ -96,38 +96,61 @@ describe('the quote agent', () => {
     }
   });
 
-  // The price-first test (the captain, HAO-846) reads each open question's swing from the same call and prices nothing by it.
-  it("carries each open question's swing and either-or flag on the draft for the price-first record, and changes no line", async () => {
+  // The price-first test (the captain, HAO-846): each open question carries the line as it would be under
+  // the other answer, priced like an either-or option and never added to the quote.
+  it("carries each open question's other answer as a line for the price-first record, and changes no line", async () => {
     const plain = await runQuoteAgent(
       { brief: {}, handyman: 'party:h', address: null, intakeLines: [] },
       tools(),
       new FakeModelClient({ specialist: () => ANSWER }),
     );
-    const swung = await runQuoteAgent(
+    const other = {
+      instead_of: 'Replace kitchen mixer tap',
+      description: 'Replace kitchen mixer tap and fit new isolation valves',
+      hours: 2,
+      materials: [{ ref: 'sku:isolation-valve-15mm', quantity: 2 }],
+    };
+    const measured = await runQuoteAgent(
       { brief: {}, handyman: 'party:h', address: null, intakeLines: [] },
       tools(),
       new FakeModelClient({
         specialist: () => ({
           ...ANSWER,
           open_questions: [
-            { ...ANSWER.open_questions[0]!, swing_pct: 18 },
-            { question: 'Which colour?', impact: 'low' as const, field: null, choice: true, swing_pct: 3 },
-            { question: 'Is the wall brick?', impact: 'medium' as const, field: null },
+            { ...ANSWER.open_questions[0]!, other_answer: other },
+            { question: 'Which colour?', impact: 'low' as const, field: null, choice: true },
+            {
+              question: 'Is the wall brick?',
+              impact: 'medium' as const,
+              field: null,
+              other_answer: { ...other, instead_of: 'a line that is not there' },
+            },
+            {
+              question: 'Is there a stopcock?',
+              impact: 'medium' as const,
+              field: null,
+              other_answer: { ...other, materials: [{ ref: 'sku:not-on-the-list', quantity: 1 }] },
+            },
           ],
         }),
       }),
     );
-    expect(swung.draft!.priceFirst).toEqual([
-      {
-        question: 'Is there an isolation valve under the sink?',
-        impact: 'high',
-        swingPct: 18,
-        twoAnswers: false,
-      },
-      { question: 'Which colour?', impact: 'low', swingPct: 3, twoAnswers: true },
-      { question: 'Is the wall brick?', impact: 'medium', swingPct: null, twoAnswers: false },
-    ]);
-    expect(swung.draft!.lines).toEqual(plain.draft!.lines);
+    const [valve, colour, wall, stopcock] = measured.draft!.priceFirst!;
+    expect(valve).toMatchObject({
+      question: 'Is there an isolation valve under the sink?',
+      twoAnswers: false,
+    });
+    expect(valve!.other).toMatchObject({
+      insteadOf: measured.draft!.lines[0]!.lineKey,
+      description: 'Replace kitchen mixer tap and fit new isolation valves',
+      minutes: 120,
+      materials: [{ ref: 'sku:isolation-valve-15mm', quantity: 2 }],
+    });
+    // No answer, no matching line and an item off the price list are each left unmeasured, never guessed.
+    expect([colour!.other, wall!.other, stopcock!.other]).toEqual([null, null, null]);
+    expect(colour!.twoAnswers).toBe(true);
+    expect(measured.draft!.lines).toEqual(plain.draft!.lines);
+    expect(measured.draft!.lines.some((line) => line.insteadOf)).toBe(false);
   });
 
   it('reads its tools, makes one call that shows no money, and settles the draft in code', async () => {

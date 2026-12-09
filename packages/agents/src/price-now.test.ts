@@ -128,3 +128,40 @@ it('keeps the pending question through a message that answers neither way', asyn
   expect(file.requoteAskedTurnId).toBe(asked.id);
   expect(file.requoteChange).toEqual({ added: ['two signs'] });
 });
+
+// Intent: HAO-846 where_added, "Ben is told": added work placed on the open quote notes Ben once, holds
+// nothing, and a price-now note on the same turn is the only one.
+it('notes Ben once when new work is placed on the open quote, and holds nothing', async () => {
+  const file = quotedGate();
+  const words = 'These will be delivered tomorrow, so happy for you to install it on Friday';
+  const turn = inbound(file, words, '2026-12-09T13:09:00Z');
+  const card = vi.fn(async () => undefined);
+  await deskWith(
+    { intent: 'after_quote', proposedStage: 'quoted', continuity: 'further_job' },
+    { begin: vi.fn() },
+    card,
+  ).handleTurn(file, turn);
+  expect(card).toHaveBeenCalledTimes(1);
+  expect(file.facts.map((f) => String(f.value)).join(' ')).toMatch(/placed on the open quote/);
+  // The note went on his desk as a card, so nothing was held for the want of one.
+  expect(
+    file.held.filter((h) => h.reason.startsWith('lead_flag') || h.reason.startsWith('scope_changed:')),
+  ).toEqual([]);
+});
+
+it('adds no second note after a price-now note on the same turn', async () => {
+  const file = quotedGate();
+  const turn = inbound(file, SIGNS, '2026-12-09T13:09:00Z');
+  const card = vi.fn(async () => undefined);
+  await deskWith(
+    {
+      intent: 'after_quote',
+      proposedStage: 'quoted',
+      continuity: 'further_job',
+      scopeAmendment: { words: SIGNS, added: ['two A-frame signs'], askedPrice: true },
+    },
+    { begin: vi.fn(async () => ({ settled: 'updated' as const })) },
+    card,
+  ).handleTurn(file, turn);
+  expect(card).toHaveBeenCalledTimes(1);
+});

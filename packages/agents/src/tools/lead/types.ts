@@ -121,6 +121,12 @@ export interface LeadQuoteRef {
    * and asks whether to update the quote.
    */
   updatePending?: boolean;
+  /**
+   * With `change: 'confirm'`: the question was asked on an earlier message of hers and still waits for
+   * her yes or no. The reply answers what she asked now and does not ask it again (the founder's rule:
+   * the desk asks once, in one line).
+   */
+  updateAskedBefore?: boolean;
 }
 
 export type QuoteLinkState = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted';
@@ -595,6 +601,8 @@ export interface LeadToolState {
    * happens once a turn: a later flag is about something else Ben must decide.
    */
   changeFlagRefused?: boolean;
+  /** The added-work question limit told the lead to note Ben: that note is not turned away as a change flag. */
+  addedWorkFlagInvited?: boolean;
   /**
    * The honest line for an address outside the business's service area, once a tool found it outside
    * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.
