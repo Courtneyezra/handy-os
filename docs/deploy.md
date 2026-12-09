@@ -947,7 +947,7 @@ A wallet payment is a card-only PaymentIntent, created by the API when the custo
 Founder setup, in addition to the list below, before wallets are switched on:
 
 1. In Stripe, enable Apple Pay and Google Pay under payment methods.
-2. Register every domain the quote page is served from under payment method domains. Stripe keeps sandbox and live registrations apart: register the staging address in the sandbox and the production address in live mode. An unregistered domain shows no wallet button; the card path still works.
+2. Register every domain the quote page is served from under payment method domains. The web service serves Stripe's Apple Pay domain association file from `apps/web/public/.well-known/apple-developer-merchantid-domain-association`, so `https://SITE_ADDRESS/.well-known/apple-developer-merchantid-domain-association` must return that file and not the app page (check it with a request after the deploy, then press Verify beside the domain in Stripe). The file is the same for every Stripe account; refresh it from Stripe's published copy if Stripe ever says it changed. Stripe keeps sandbox and live registrations apart: register the staging address in the sandbox and the production address in live mode. An unregistered domain shows no wallet button; the card path still works.
 3. Subscribe the webhook endpoint to the three `payment_intent` events above.
 4. Set `STRIPE_PUBLISHABLE_KEY` on the API and worker, and try a payment on a real phone on staging: the wallet sheet is the phone's own interface and no automated test can drive it.
 
