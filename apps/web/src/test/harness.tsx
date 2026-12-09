@@ -84,12 +84,14 @@ export function fakeApi(answers: Answers): { fetch: typeof fetch; calls: Call[] 
           : rawBody instanceof Blob
             ? { byteLength: rawBody.size, type: rawBody.type }
             : undefined;
-    calls.push({
-      path,
-      method,
-      headers: { ...(init?.headers as Record<string, string>) },
-      ...(raw === undefined ? {} : { body: raw }),
-    });
+    // The header's Services chip reads on every desk page; the tests list what a screen asks for.
+    if (path !== API_ROUTES.deskServices.path)
+      calls.push({
+        path,
+        method,
+        headers: { ...(init?.headers as Record<string, string>) },
+        ...(raw === undefined ? {} : { body: raw }),
+      });
     const found = await (answers[method === 'GET' ? path : `${method} ${path}`] ?? answers[path]);
     if (found instanceof Response) return found.clone();
     // A PUT is the signed upload, not an API route. An unlisted one succeeds empty.
