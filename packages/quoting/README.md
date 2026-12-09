@@ -888,9 +888,11 @@ which of the page's four A/B tests are running (`QUOTE_PAGE_EXPERIMENTS` in cont
 default day, the bar's theme, the gift card), and `walletVisitDays` offers the visit day inside the
 wallet sheet. `checkout` is the ready-to-pay sheet behind Book: whether the page uses it
 (`readyToPay`; off brings back the two panels), the extras offered before paying (`extrasOffered`),
-the day already chosen (`dayPreset`) and whether Priority has its own row (`priorityRow`). It starts
-on, with one extra, the soonest cheaper day and the row, and the founder changes it from the settings
-page. The tests and the visit day are off by default, so every link sees the Express baseline. A
+the day already chosen (`dayPreset`) and whether Priority has its own row (`priorityRow`). `ways`
+is how the price card offers the visit: `three_ways` (Let us pick, Pick a day as Recommended,
+Priority, with extras before Book and the steps after it) or `one_book`, the page as it was; a
+setting saved without it reads as three ways. It starts on, with one extra, the soonest cheaper day,
+the row and three ways, and the founder changes it from the settings page. The tests and the visit day are off by default, so every link sees the Express baseline. A
 running test
 splits quote links over its variants by a stable hash of the link (`quotePageVariation`): evenly
 (`assignVariant` in domain) until the measuring agent (`measuring-agent.ts`) sets a split for the link's

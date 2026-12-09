@@ -3430,3 +3430,149 @@ describe('the list adds up to the total', () => {
     expect(within(price).getByRole('region', { name: 'Materials' })).not.toHaveTextContent(/Materials £\d/);
   });
 });
+
+/**
+ * Piece 3 of the quote page plan: three ways to book on the price card (Let us pick, Pick a day as
+ * Recommended, Priority), extras before Book, and the steps after booking. The way is chosen on the
+ * card, and Book names it.
+ */
+describe('three ways to book', () => {
+  const THREE = expressView({ welcomeGift: undefined }, { ways: 'three_ways' });
+  const waysGroup = () => screen.getByRole('radiogroup', { name: 'How would you like to book?' });
+  const way = (name: RegExp) => within(waysGroup()).getByRole('radio', { name });
+  const afterBooking = () => screen.getByRole('list', { name: 'What happens after you book' });
+
+  it('offers the three ways at the API’s prices, with Pick a day recommended and chosen on arrival', async () => {
+    show(THREE);
+    await ready();
+    expect(
+      within(waysGroup())
+        .getAllByRole('radio')
+        .map((r) => r.textContent),
+    ).toEqual([
+      expect.stringMatching(/^Let us pick£171Save £9/),
+      expect.stringMatching(/^RecommendedPick a day£180/),
+      expect.stringMatching(/^Priority£237/),
+    ]);
+    expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'true');
+    expect(way(/Let us pick/)).toHaveAttribute('aria-checked', 'false');
+    expect(total()).toBe('£180');
+    expect(within(bar()).getByRole('button', { name: 'Book Pick a day' })).toBeInTheDocument();
+  });
+
+  it('keeps today’s one Book where the business has the ways off', async () => {
+    show(expressView({ welcomeGift: undefined }, { ways: 'one_book' }));
+    await ready();
+    expect(screen.queryByRole('radiogroup', { name: 'How would you like to book?' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'What happens after you book' })).toBeNull();
+    expect(within(bar()).getByRole('button', { name: 'Book' })).toBeInTheDocument();
+  });
+
+  it('moves the total, the receipt and Book to the way tapped, and back', async () => {
+    const { user } = show(THREE);
+    await ready();
+    await user.click(way(/Priority/));
+    await waitFor(() => expect(total()).toBe('£237'));
+    expect(within(bar()).getByRole('button', { name: 'Book Priority' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent('Priority');
+    await user.click(way(/Let us pick/));
+    await waitFor(() => expect(total()).toBe('£171'));
+    expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent('Let us pick saving');
+    // Let us pick takes no day: the strip of days goes.
+    expect(screen.queryByRole('list', { name: 'Pick a day' })).toBeNull();
+    await user.click(way(/Pick a day/));
+    await waitFor(() => expect(total()).toBe('£180'));
+    expect(screen.getByRole('list', { name: 'Pick a day' })).toBeInTheDocument();
+  });
+
+  it('shows the steps after booking for the way chosen, with the deposit the bar shows', async () => {
+    const { user } = show(THREE);
+    await ready();
+    expect(afterBooking()).toHaveTextContent(`Pay ${today()} today to secure your visit`);
+    expect(afterBooking()).toHaveTextContent('Move it free up to 24 hours before');
+    await user.click(way(/Let us pick/));
+    await waitFor(() => expect(total()).toBe('£171'));
+    // The fixture's Let us pick tier confirms its day 24 hours ahead, which the card says, not the standing 48.
+    expect(afterBooking()).toHaveTextContent('We tell you the day at least 24 hours before');
+    await user.click(way(/Priority/));
+    await waitFor(() => expect(total()).toBe('£237'));
+    expect(afterBooking()).toHaveTextContent(`Pay ${today()} today to secure your visit`);
+    expect(afterBooking()).toHaveTextContent('is booked for Wed 7 Oct');
+  });
+
+  // The founder's day-to-pick test: the page arrives with no day, so Pick a day's tap picks none.
+  it('prices Pick a day at what its tap books where the customer must pick the day', async () => {
+    const { user, api } = show(
+      expressView({ welcomeGift: undefined }, { variation: { defaultDay: 'required' }, ways: 'three_ways' }),
+    );
+    await ready();
+    const arrival = bar().textContent;
+    const day = () => within(waysGroup()).getByRole('radio', { name: /Pick a day/ });
+    const pickADay = EXPRESS_VIEW.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.totalPence;
+    expect(day()).toHaveTextContent(pounds(pickADay));
+    await user.click(way(/Priority/));
+    await waitFor(() => expect(total()).toBe('£237'));
+    expect(day()).toHaveTextContent(pounds(pickADay));
+    await user.click(day());
+    // No day was picked for her: the bar reads as it did on arrival.
+    await waitFor(() => expect(day()).toHaveAttribute('aria-checked', 'true'));
+    expect(bar().textContent).toBe(arrival);
+    expect(api.checkouts).toHaveLength(0);
+  });
+
+  it('keeps every way’s price and saving where its tap books it while another way is chosen', async () => {
+    const { user } = show(THREE);
+    await ready();
+    const prices = () =>
+      within(waysGroup())
+        .getAllByRole('radio')
+        .map((r) =>
+          /^(?:Recommended)?(.*?)£(\d+)/
+            .exec(r.textContent ?? '')
+            ?.slice(1)
+            .join(' £'),
+        );
+    const arrival = prices();
+    await user.click(way(/Priority/));
+    await waitFor(() => expect(total()).toBe('£237'));
+    expect(prices()).toEqual(arrival);
+    await user.click(way(/Let us pick/));
+    await waitFor(() => expect(total()).toBe('£171'));
+    expect(prices()).toEqual(arrival);
+  });
+
+  it('offers extras before Book, which move the total and go in the booking', async () => {
+    const { user, api } = show(THREE);
+    await ready();
+    const before = total();
+    await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    await waitFor(() => expect(total()).not.toBe(before));
+    expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent('Photo report£15');
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({ tier: 'flex', options: ['photo_report'] });
+  });
+
+  it('books the way chosen', async () => {
+    const { user, api } = show(THREE);
+    await ready();
+    await user.click(way(/Let us pick/));
+    await waitFor(() => expect(total()).toBe('£171'));
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({ tier: 'relax' });
+  });
+
+  it('shows no choice where the quote can book only one way', async () => {
+    const onlyDays = EXPRESS_VIEW.quote!.dateTiers.filter((t) => t.tier === 'pick_a_day');
+    show(
+      expressView(
+        { welcomeGift: undefined, quote: { ...EXPRESS_VIEW.quote!, dateTiers: onlyDays } },
+        { ways: 'three_ways' },
+      ),
+    );
+    await ready();
+    expect(screen.queryByRole('radiogroup', { name: 'How would you like to book?' })).toBeNull();
+    expect(within(bar()).getByRole('button', { name: 'Book' })).toBeInTheDocument();
+  });
+});

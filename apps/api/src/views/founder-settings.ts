@@ -197,6 +197,10 @@ async function statements(
       facts: [
         { label: 'Ready-to-pay sheet', value: checkout.readyToPay ? 'on' : 'off' },
         {
+          label: 'Ways to book',
+          value: checkout.ways === 'three_ways' ? 'three ways on the price card' : 'one Book',
+        },
+        {
           label: 'Extras before paying',
           value: {
             one_then_after: 'one suggested extra',

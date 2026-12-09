@@ -423,6 +423,11 @@ const PRESET_WORDS = {
   soonest_standard: 'the soonest standard day',
 } as const;
 
+const WAYS_WORDS = {
+  three_ways: 'three ways: Let us pick, Pick a day and Priority',
+  one_book: 'one Book on the day already chosen',
+} as const;
+
 const quotePage: Editable<'quote_page'> = {
   async current(scope) {
     return (await loadQuotePageConfig(scope)).checkout;
@@ -438,6 +443,7 @@ const quotePage: Editable<'quote_page'> = {
         EXTRAS_WORDS[before.extrasOffered],
         EXTRAS_WORDS[after.extrasOffered],
       ),
+      ...changed('Ways to book', WAYS_WORDS[before.ways], WAYS_WORDS[after.ways]),
       ...changed('Day already chosen', PRESET_WORDS[before.dayPreset], PRESET_WORDS[after.dayPreset]),
       ...changed(
         'Priority in its own row',
@@ -453,7 +459,9 @@ const quotePage: Editable<'quote_page'> = {
         'No price changes. Open quotes show the new checkout the next time the page is read.',
         ...(edit.readyToPay
           ? []
-          : ['With two panels the other three choices wait until the sheet is back on.']),
+          : [
+              'With two panels the extras, the day already chosen and the Priority row wait until the sheet is back on. Ways to book does not.',
+            ]),
       ],
     };
   },

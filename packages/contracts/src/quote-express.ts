@@ -65,11 +65,20 @@ export const QuoteSheetSettings = z.object({
 });
 export type QuoteSheetSettings = z.infer<typeof QuoteSheetSettings>;
 
+/**
+ * How the price card offers the visit: the three ways to book (Let us pick, Pick a day, Priority) with
+ * extras and the steps after booking, or one Book on the day already chosen, as the page was before.
+ */
+export const QUOTE_WAYS_TO_BOOK = ['three_ways', 'one_book'] as const;
+export type QuoteWaysToBook = (typeof QUOTE_WAYS_TO_BOOK)[number];
+
 /** The business's checkout on the quote page: the ready-to-pay sheet and how it is set out. */
 export const QuoteCheckoutSettings = z.strictObject({
   /** Off: the grown bar and Review and pay, in place of the one sheet. */
   readyToPay: z.boolean(),
   ...QuoteSheetSettings.shape,
+  /** Defaulted so a setting saved before the ways existed reads as the new layout. */
+  ways: z.enum(QUOTE_WAYS_TO_BOOK).default('three_ways'),
 });
 export type QuoteCheckoutSettings = z.infer<typeof QuoteCheckoutSettings>;
 

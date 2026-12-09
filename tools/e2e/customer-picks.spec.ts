@@ -18,6 +18,7 @@ interface Fixture {
     tiered: { token: string };
     tieredUrgent: { token: string };
     tieredToday: { token: string };
+    tieredWays: { token: string };
   };
 }
 
@@ -234,6 +235,50 @@ test('today is sold at Priority’s price while a handyman can still come, and p
   // Today is already inside the 24 hours a free move needs.
   await expect(booked).not.toContainText('Move it free');
   await shot(page, info, 'picks-01j-today-booked');
+});
+
+// Intent: on Handy's instant price the price card offers its ways to book, the extras sit above Book,
+// and each way's price rises with an extra as its tap books it (the approved quote page plan, piece 3).
+test('the three ways on the instant price take an extra added before Book', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await fixtureClock(page);
+  await page.goto(`/quote/${fixture.customerPage.tieredWays.token}`);
+  const ways = page.getByRole('radiogroup', { name: 'How would you like to book?' });
+  await expect(ways.getByRole('radio').first()).toBeVisible();
+  const radios = ways.getByRole('radio');
+  const figures = async () =>
+    (await radios.allTextContents()).map((text) => Number(/£(\d+(?:\.\d\d)?)/.exec(text)?.[1]));
+  const before = await figures();
+  // Handy's price on this quote offers all three ways, Let us pick among them.
+  await expect(radios).toHaveCount(3);
+  const names = (await radios.allTextContents()).map(
+    (text) => /^(?:Recommended)?(Let us pick|Pick a day|Priority)/.exec(text)?.[1],
+  );
+  expect(names).toEqual(['Let us pick', 'Pick a day', 'Priority']);
+  await expect(dayStrip(page)).toBeVisible();
+  await ways.scrollIntoViewIfNeeded();
+  await shot(page, info, 'ways-instant-01-arrival');
+  await page.getByRole('button', { name: 'Add Photo report' }).tap();
+  // The ways not chosen rise by the extra. Pick a day, chosen on arrival, is the total itself, and
+  // can rise by more where the extra takes the total past a £50 step it had been dropped to.
+  let chosenAt = -1;
+  for (let i = 0; i < before.length; i += 1)
+    if ((await radios.nth(i).getAttribute('aria-checked')) === 'true') chosenAt = i;
+  expect(chosenAt).toBeGreaterThanOrEqual(0);
+  await expect
+    .poll(async () => (await figures()).map((amount, i) => (i === chosenAt ? 0 : amount)))
+    .toEqual(before.map((amount, i) => (i === chosenAt ? 0 : amount + 15)));
+  const total = Number(
+    ((await page.getByTestId('quote-total').first().textContent()) ?? '').replace(/[^\d.]/g, ''),
+  );
+  expect((await figures())[chosenAt]).toBe(total);
+  await shot(page, info, 'ways-instant-02-extra-added');
+  // Let us pick names no day, so the strip of days is not offered under it.
+  await radios.filter({ hasText: 'Let us pick' }).tap();
+  await expect(dayStrip(page)).toHaveCount(0);
 });
 
 test('the same job sold fast-track reads its premium back on the booking sheet', async ({
