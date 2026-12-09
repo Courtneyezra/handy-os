@@ -228,7 +228,6 @@ import { deskCustomer, deskJobCustomer } from './views/customer';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
 import { founderBookings } from './views/founder-bookings';
-import { priceFirstView } from './views/price-first';
 import {
   founderSetting,
   founderSettings,
@@ -1299,7 +1298,6 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('founderView', ({ scope, now }) => founderView(scope, now));
   serve('founderBookings', ({ scope, now }) => founderBookings(scope, now));
   serve('measuringAgent', ({ scope }) => measuringAgentView(scope));
-  serve('priceFirstReport', ({ scope, now }) => priceFirstView(scope, now));
   app.post(API_ROUTES.measuringAgentEdit.path, async (c) => {
     const principal = c.get('principal');
     const route = API_ROUTES.measuringAgentEdit;

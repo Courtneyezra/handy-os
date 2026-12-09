@@ -228,9 +228,6 @@ export {
 export {
   PRICE_FIRST_LINES,
   priceFirstComparison,
-  priceFirstReport,
-  type PriceFirstDraft,
-  type PriceFirstLineReport,
   type PriceFirstQuestion,
   type PriceFirstTally,
 } from './price-first';

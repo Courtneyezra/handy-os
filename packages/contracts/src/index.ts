@@ -48,7 +48,6 @@ export * from './public-error';
 export * from './queue';
 export * from './quote-express';
 export * from './measuring-agent';
-export * from './price-first';
 export * from './customer-price';
 export * from './quote-refusals';
 export * from './roles';

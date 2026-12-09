@@ -20,7 +20,6 @@ import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { FounderSettingEditor } from './FounderSettingEditor';
 import { MeasuringAgentPanel } from './MeasuringAgentPanel';
-import { PriceFirstPanel } from './PriceFirstPanel';
 
 const DIMENSION_LABEL: Record<FounderBookingsView['dimensions'][number]['dimension'], string> = {
   property: 'Whose property',
@@ -227,7 +226,6 @@ export function FounderBookings() {
       )}
       <Tests tests={data.tests} />
       <MeasuringAgentPanel />
-      <PriceFirstPanel />
     </div>
   );
 }
