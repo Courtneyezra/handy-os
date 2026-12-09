@@ -7,62 +7,49 @@
  * then it reaches only someone who has written on WhatsApp in the last day, and the gate refuses
  * the rest. The template must be one Meta files as utility: Meta held back every send of the
  * marketing-filed `credit_alarm_v1`, so the owner was never told (7 Dec 2026). It goes at whatever
- * hour the balance falls below a level, and again each morning while it stays there.
+ * hour the balance falls below a level, and again each morning while it stays there. When no
+ * WhatsApp reaches anyone, a push goes to the call alert's keys instead (./call-alert.ts), as for
+ * Twilio and Deepgram (./service-balance.ts).
  *
  * Proved by credit-alarm.test.ts.
  */
 import { CREDIT_ALARM_TEMPLATE, PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
-import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
-import { sendMessage, type GateDeps, type SendResult } from './gate';
-import { staffParty } from './waiting-notice';
+import type { BusinessContext, Database } from '@handy-os/db';
+import { balanceDay, balancePushWords, warnOwnerAndBen } from './alarm-send';
+import { sendBalanceAlert, type CallAlertDeps } from './call-alert';
+import type { GateDeps } from './gate';
 
 /** In US dollars, lowest first. OpenRouter already refuses to read videos below $1. */
 const LEVELS_USD = [3, 10];
-/** A day runs from 08:00 UTC, so the daily repeat is never sent at midnight. */
-const DAY_STARTS_MS = 8 * 60 * 60_000;
-/** How many times a day one person's message is tried at a level when it does not go. */
-const MAX_TRIES = 12;
 
-/** Tell the owner and Ben that `remainingUsd` is left, if that is low. Throws when neither was told. */
+/** Tell the owner and Ben that `remainingUsd` is left, if that is low. Throws when nobody was told. */
 export async function alarmLowCredit(
   db: Database,
   context: BusinessContext,
   remainingUsd: number,
-  deps: GateDeps,
+  deps: GateDeps & Pick<CallAlertDeps, 'push'>,
 ): Promise<void> {
   const level = LEVELS_USD.find((usd) => remainingUsd < usd);
   if (level === undefined) return;
   const now = (deps.now ?? (() => new Date()))();
-  const day = new Date(now.getTime() - DAY_STARTS_MS).toISOString().slice(0, 10);
+  const day = balanceDay(now);
   const left = `$${Math.max(0, remainingUsd).toFixed(2)}`;
-  let told = false;
-  for (const step of ['owner', 'approver'] as const) {
-    const toPartyId = await withBusiness(db, context, (scope) => staffParty(scope, step));
-    if (!toPartyId) continue;
-    let result: SendResult;
-    let tries = 0;
-    // The gate answers a key it has seen from its record, so each pass skips the tries that failed.
-    do
-      result = await sendMessage(
-        db,
-        context,
-        {
-          sender: 'system.credit_alarm',
-          approver: systemActor('credit_alarm'),
-          toPartyId,
-          channel: 'whatsapp',
-          body: PROPOSED_TEMPLATES[CREDIT_ALARM_TEMPLATE]!.body.replace('{{1}}', left),
-          template: { id: CREDIT_ALARM_TEMPLATE, variables: { '1': left } },
-          idempotencyKey: `credit_alarm:${day}:${level}:${toPartyId}:${tries}`,
-        },
-        deps,
-      );
-    while (
-      result.duplicate &&
-      (result.outcome === 'failed' || result.outcome === 'refused') &&
-      ++tries < MAX_TRIES
-    );
-    told ||= result.outcome === 'sent';
-  }
-  if (!told) throw new Error(`OpenRouter credit is down to ${left} and nobody could be texted`);
+  const told = await warnOwnerAndBen(db, context, deps, `credit_alarm:${day}:${level}`, (toPartyId, key) => ({
+    sender: 'system.credit_alarm',
+    approver: systemActor('credit_alarm'),
+    toPartyId,
+    channel: 'whatsapp',
+    body: PROPOSED_TEMPLATES[CREDIT_ALARM_TEMPLATE]!.body.replace('{{1}}', left),
+    template: { id: CREDIT_ALARM_TEMPLATE, variables: { '1': left } },
+    idempotencyKey: key,
+  }));
+  if (told) return;
+  const backup = await sendBalanceAlert(
+    db,
+    context,
+    { service: 'OpenRouter', level, day, ...balancePushWords('OpenRouter', left, false) },
+    deps,
+  );
+  if (backup !== 'sent' && backup !== 'already_sent')
+    throw new Error(`OpenRouter credit is down to ${left} and nobody could be texted`);
 }

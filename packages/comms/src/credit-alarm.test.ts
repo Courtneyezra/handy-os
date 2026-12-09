@@ -16,6 +16,7 @@ import {
 } from '@handy-os/db/testing';
 import { alarmLowCredit } from './credit-alarm';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
+import { createFakePushProvider } from './providers/pushover';
 import { setTestSetting } from './test-settings';
 import { setWaitingNoticeSetting } from './waiting-notice';
 
@@ -94,6 +95,19 @@ it('fails rather than staying quiet when the business has no number to message',
   await expect(alarmLowCredit(t.db, other, 0.54, { providers, now: () => now })).rejects.toThrow(
     'nobody could be texted',
   );
+});
+
+it('pushes to the call alert keys instead, once, when no WhatsApp reaches anyone', async () => {
+  now = new Date('2026-12-10T12:00:00Z');
+  const KEY = 'f'.repeat(30);
+  await setTestSetting(t.db, business, 'call.alert_pushover_keys', [KEY]);
+  providers.messaging.failNext('whatsapp', OWNER, 63018);
+  providers.messaging.failNext('whatsapp', BEN, 63018);
+  const push = createFakePushProvider();
+  await alarmLowCredit(t.db, business, 0.54, { providers, push, now: () => now });
+  expect(push.sent).toMatchObject([{ userKey: KEY, title: 'OpenRouter balance is low: $0.54' }]);
+  await alarmLowCredit(t.db, business, 0.54, { providers, push, now: () => now });
+  expect(push.sent).toHaveLength(1);
 });
 
 // Last: the refusal is kept on the record, so later sends to those numbers would read it.
