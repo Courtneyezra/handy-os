@@ -1,6 +1,11 @@
 import { MODEL_SETTINGS } from './model-route';
 import { describe, expect, it } from 'vitest';
-import { PRODUCTION_ENV_KEYS, ProductionConfigError, loadProductionConfig } from './production-env';
+import {
+  PRODUCTION_ENV_KEYS,
+  ProductionConfigError,
+  isInventedPhone,
+  loadProductionConfig,
+} from './production-env';
 
 const SECRET = 'sk_live_secretvalue';
 
@@ -283,4 +288,16 @@ it('requires explicit production opt-in for pre-warm and excludes CI', () => {
   expect(
     loadProductionConfig(validEnv({ HANDY_PREWARM_PROMPTS: '1', NODE_ENV: 'production' })).prewarmPrompts,
   ).toBe(true);
+});
+
+describe('invented test contacts (HAO-840: staging keeps them and never messages them)', () => {
+  it.each(['+447700900000', '+447700900999', '+441632960123'])('%s is an invented number', (phone) => {
+    expect(isInventedPhone(phone)).toBe(true);
+  });
+  it.each(['+447700901000', '+447911123456', '+441632961000', '+4477009001234', '07700900123'])(
+    '%s is not an invented number',
+    (phone) => {
+      expect(isInventedPhone(phone)).toBe(false);
+    },
+  );
 });
