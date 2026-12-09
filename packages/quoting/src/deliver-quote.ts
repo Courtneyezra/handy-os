@@ -5,7 +5,7 @@ import {
   QuoteInputPendingError,
   StaleQuoteScopeError,
 } from './price-writer';
-import { houseRulesOf, spokeToUs } from './follow-up-record';
+import { houseRulesOf, SPOKE_RECENTLY_MS, spokeToUs } from './follow-up-record';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { instantPriceOf } from './picks';
 import { shownPrice } from './choice-charge';
@@ -102,7 +102,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, like, not } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
 import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
 import { createQuoteLink } from './quote-links';
@@ -865,6 +865,12 @@ async function tryQuoteLink(
     const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
     const rules = await houseRulesOf(scope);
     const spoke = await spokeToUs(scope, job.customerPartyId);
+    // The message picks up from a call only while it is fresh; an old call is not "good to speak with you".
+    const spokeRecently =
+      spoke &&
+      (await spokeToUs(scope, job.customerPartyId, {
+        since: new Date((input.now ?? new Date()).getTime() - SPOKE_RECENTLY_MS),
+      }));
     const instant = (await instantPriceOf(scope, input.jobId)).instant;
     const topic = jobTopic(objective?.title);
     const landlordTemplate = landlord?.home
@@ -898,7 +904,7 @@ async function tryQuoteLink(
           ? landlordTemplate
           : null,
       // Someone who has spoken to us has had their call: the message picks up from it instead.
-      spoke,
+      spoke: spokeRecently,
       callLine:
         !spoke &&
         rules.quoteCallLine &&
@@ -1136,6 +1142,11 @@ export async function requeueQuoteFollowUps(
         eq(schema.quotes.jobId, input.jobId),
         eq(schema.quoteVersions.status, 'approved'),
         isNotNull(schema.quoteVersions.approvedBy),
+        // A customer's own refresh of a lapsed quote is read on the page the moment it is made, so it
+        // is never sent again as a new quote.
+        not(
+          and(isNotNull(schema.quoteVersions.reissueKind), like(schema.quoteVersions.createdBy, 'party:%'))!,
+        ),
       ),
     )
     .orderBy(desc(schema.quoteVersions.versionNo))
@@ -1208,6 +1219,11 @@ export async function unsentApprovedVersion(
         eq(schema.quotes.jobId, jobId),
         eq(schema.quoteVersions.status, 'approved'),
         isNotNull(schema.quoteVersions.approvedBy),
+        // A customer's own refresh of a lapsed quote is read on the page the moment it is made, so it
+        // is never sent again as a new quote.
+        not(
+          and(isNotNull(schema.quoteVersions.reissueKind), like(schema.quoteVersions.createdBy, 'party:%'))!,
+        ),
       ),
     )
     .orderBy(desc(schema.quoteVersions.versionNo))

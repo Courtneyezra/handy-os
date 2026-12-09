@@ -255,7 +255,12 @@ const eventsAbout = (subjectId: string) =>
   );
 
 /** A phone call that connected for `seconds` between the customer and us, as the bridge records one. */
-async function recordCall(scope: BusinessScope, customerPartyId: string, seconds: number) {
+async function recordCall(
+  scope: BusinessScope,
+  customerPartyId: string,
+  seconds: number,
+  occurredAt: Date = new Date(),
+) {
   const bridgeId = randomUUID();
   await scope.tx.insert(schema.bridgeCalls).values({
     id: bridgeId,
@@ -265,6 +270,7 @@ async function recordCall(scope: BusinessScope, customerPartyId: string, seconds
     whisper: '',
     customerPartyId,
     durationSeconds: seconds,
+    occurredAt,
   });
   await appendEvent(scope, {
     type: 'bridge.noted',
@@ -1861,6 +1867,39 @@ describe('sending the approved quote', () => {
     expect(under.total).toBe(20_400);
     expect(under.body).toContain(QUOTE_CALL_LINE);
     expect((await sendWithCallRules(20_000, true)).body).not.toContain(QUOTE_CALL_LINE);
+  });
+
+  it('does not say it was good to speak when the call was weeks ago, and offers no call either (HAO-681 fault 2)', async () => {
+    await withBusiness(t.db, seeded.second, (scope) =>
+      writeSetting(scope, { key: 'calls.offer_threshold_pence', value: 10_000, by: TEST }),
+    );
+    await withBusiness(t.db, seeded.second, (scope) =>
+      writeSetting(scope, { key: 'calls.quote_call_line', value: true, by: TEST }),
+    );
+    const { jobId, quoteId, versionId: draftId } = await draftedJob(seeded.second);
+    const { versionId } = await approveOrEditQuote(t.db, seeded.second, {
+      versionId: draftId,
+      byPartyId: seeded.second.parties.operator,
+    });
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      const [job] = await scope.tx
+        .select({ customerPartyId: schema.jobs.customerPartyId })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await recordCall(scope, job!.customerPartyId, 120, new Date(Date.now() - 14 * 24 * 3_600_000));
+    });
+    const providers = createFakeProviders('session-quote-');
+    await deliverApprovedQuote(t.db, seeded.second, {
+      providers,
+      jobId,
+      quoteId,
+      versionId,
+      publicSiteOrigin: 'https://quotes.example.invalid',
+      now: new Date(),
+    });
+    const body = (providers.messaging.sent[0] as { body: string }).body;
+    expect(body).not.toContain(QUOTE_SPOKE_LINE);
+    expect(body).not.toContain(QUOTE_CALL_LINE);
   });
 
   it('picks up from an earlier call, and offers none, for a customer who has spoken to us for 20 seconds or more', async () => {
