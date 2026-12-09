@@ -14,6 +14,7 @@ import { renderCase } from './prompt';
 import {
   POSTCODE_ASK,
   POSTCODE_ASK_INVITING,
+  RE_MEDIA_ASK,
   letGoQuestions,
   postcodeInviteDue,
   unansweredQuestions,
@@ -649,5 +650,62 @@ describe('the video ask', () => {
   it('falls back to plain words for work with no shots named', () => {
     const none = { brief: { category: null, fields: {}, questions: [] } } as unknown as Shots;
     expect(videoShots(none)).toBe('the job and the area around it');
+  });
+  // HAO-828: on 9 Dec the lock refused "record a short video" because the video-ask words did not
+  // know "record", and the turn ended unsent. The send check and the lock read the same words.
+  describe('the video ask wordings', () => {
+    const video = { kind: 'ask_video', shots: 'the tap' } as const;
+    const send = (text: string) => offStep(video, 'send_message', { text, template: null }, []);
+    it.each([
+      'Could you record a short video of the tap, talking us through it?',
+      'Could you film a short video of the tap running? That would be really useful.',
+      'Would you be able to do a quick video of the sink area?',
+      'If you can make a video of the pipework underneath, that would be great.',
+      'A short video walkthrough of the kitchen would be helpful.',
+    ])('lets the lock take %s', (text) => {
+      expect(send(text)).toBeNull();
+      expect(RE_MEDIA_ASK.test(text)).toBe(true);
+    });
+    it('still refuses a question about the job on the video step', () => {
+      expect(send('Is the tap a mixer?')).toMatch(/video/);
+    });
+  });
+
+  it('ends a turn refused twice in a sent video ask worded "record a short video"', async () => {
+    const twoQuestions = 'Is it a mixer tap? And is there room under the sink?';
+    const asked =
+      'Could you record a short video of the tap, talking us through it? That would be really useful.';
+    const say = (text: string) => ({ tools: [{ name: 'send_message', input: { text, template: null } }] });
+    const steps = [
+      say(twoQuestions),
+      say(twoQuestions + ' '),
+      say(asked),
+      { final: { rationale: 'asked for the video', outcome: 'replied', declined: false } },
+    ];
+    const client = new FakeModelClient({ lead: ({ n }) => steps[n - 1] ?? steps.at(-1)! });
+    const c = tap({
+      thread: thread(
+        ['customer', 'Please replace my kitchen mixer tap'],
+        ['agent', 'Is there plenty of room under the sink?'],
+        ['customer', 'Yes plenty'],
+      ),
+    });
+    expect(kind(c)).toBe('ask_video');
+    const result = await runLeadTurn({
+      leadCase: c,
+      config,
+      trigger: 'inbound',
+      ports: { knowledge: () => [] },
+      client,
+      context: { caseId: 'c', turnId: 't', runId: 'r' },
+      now: NOW,
+    });
+    expect(result.reply?.text).toBe(asked);
+    const refusals = result.toolCalls.filter((call) => call.refused);
+    expect(refusals).toHaveLength(2);
+    // Each refusal's reason, in the code's words, is on the run record.
+    const recorded = result.decisions.filter((d) => d.action === 'send_message.refused');
+    expect(recorded.map((d) => d.rationale)).toEqual(refusals.map((call) => call.refused!.slice(0, 300)));
+    expect(JSON.stringify(recorded)).not.toContain('mixer');
   });
 });

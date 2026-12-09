@@ -343,6 +343,19 @@ function decisionsOf(
         ]
       : [],
   );
+  // A refused send leaves no other trace on the case: the code's own reason (never the draft's words)
+  // goes in the rationale row, so a stalled turn can be read without the tracing service.
+  calls.forEach((call, i) => {
+    if (call.name !== 'send_message' || !call.refused) return;
+    decisions.push({
+      action: 'send_message.refused',
+      tool: 'send_message',
+      arguments: { chars: typeof call.args.text === 'string' ? call.args.text.length : 0 },
+      autonomy: 'never',
+      rationale: oneLine(call.refused, 'the send was refused'),
+      step: i + 1,
+    });
+  });
   decisions.push({
     action: `turn.${outcome}`,
     tool: null,
