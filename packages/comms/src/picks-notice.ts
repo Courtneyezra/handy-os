@@ -21,7 +21,12 @@
  *
  * The handyman's name, once one holds the job, is `customer.handyman_assigned`'s message.
  */
-import { FLEXIBLE_DAY_NOTICE_HOURS, LANDLORD_BOOKED_PAID_WORDS, systemActor, type PicksCustomerNoticeKind } from '@handy-os/contracts';
+import {
+  FLEXIBLE_DAY_NOTICE_HOURS,
+  LANDLORD_BOOKED_PAID_WORDS,
+  systemActor,
+  type PicksCustomerNoticeKind,
+} from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseMessageUnsent } from '@handy-os/desk';
 import { and, eq, isNull } from 'drizzle-orm';
