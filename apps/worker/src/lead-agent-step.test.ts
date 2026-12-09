@@ -1,9 +1,10 @@
 /**
  * The £50 price step on the desk's own reads: a total £1 to £5 over a £50 step is told as just under it.
  */
+import { randomUUID } from 'node:crypto';
 import { type LeadCase } from '@handy-os/agents';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type PricedLine } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { loadCaseFile } from '@handy-os/desk';
@@ -23,7 +24,12 @@ const BY = systemActor('test');
 /** Monday 30 November 2026: Tuesday and Wednesday are the days inside 48 hours. */
 const NOW = new Date('2026-11-30T10:00:00Z');
 /** The desk's read of a quote drafted from one door-fitting line of this many minutes. */
-async function deskReadFor(minutes: number, key: string) {
+async function deskReadFor(
+  minutes: number,
+  key: string,
+  /** A checkout paid while the guarantee line was still charged: its lines and what it took. */
+  paid?: { lines: PricedLine[]; amountPence: number },
+) {
   // A database of its own: a second job in one business shares the handymen's room and is not approved.
   const t = await createTestDatabase();
   try {
@@ -88,6 +94,39 @@ async function deskReadFor(minutes: number, key: string) {
         now: NOW,
       }),
     ).toBe(true);
+    if (paid) {
+      // The invoice and payment it points at are not what this reads, so their rows are left out.
+      await t.admin('set session_replication_role = replica');
+      const invoiceId = randomUUID();
+      await t.admin(
+        `insert into invoices (business_id, id, job_id, customer_party_id, number, lines, payment_option, total_gross_pence, vat_pence, due_on_acceptance_pence, cis_in_scope)
+         values ($1, $2, $3, $4, 900001, $5, 'deposit_then_balance', $6, 0, $7, false)`,
+        [
+          business.businessId,
+          invoiceId,
+          jobId,
+          business.parties.customer,
+          JSON.stringify(paid.lines),
+          paid.lines.reduce((sum, line) => sum + line.grossPence, 0),
+          paid.amountPence,
+        ],
+      );
+      await t.admin(
+        `insert into checkouts (business_id, job_id, quote_version_id, payment_option, lines, terms, amount_pence, expires_at, status, paid_at, invoice_id, payment_id)
+         values ($1, $2, $3, 'deposit_then_balance', $4, '{}', $5, $6, 'paid', $6, $7, $8)`,
+        [
+          business.businessId,
+          jobId,
+          draft.versionId,
+          JSON.stringify(paid.lines),
+          paid.amountPence,
+          NOW,
+          invoiceId,
+          randomUUID(),
+        ],
+      );
+      await t.admin('set session_replication_role = origin');
+    }
     const held = (await scoped((scope) => loadCaseFile(scope, business.caseFileId)))!;
     const leadCase: LeadCase = {
       caseId: held.file.id,
@@ -135,4 +174,29 @@ it('tells the desk the page’s price: a total £203 as just under it, an exact 
   const exact = await deskReadFor(170, 'exact');
   expect(exact.read?.totalPence).toBe(exact.rawTotalPence);
   expect(exact.read?.totalPence).toBe(19_000);
+}, 240_000);
+
+it('tells the desk what a job paid with the guarantee line was charged, not a fresh read of the quote', async () => {
+  // £179 of work and a £21 guarantee line were charged as £200 with a £60 deposit, before the line was dropped.
+  const { read } = await deskReadFor(160, 'paid', {
+    lines: [
+      {
+        category: 'door_fitting',
+        kind: 'labour',
+        grossPence: 17_900,
+        vatRate: 'standard',
+        vatRateBps: 2_000,
+      },
+      {
+        category: 'fixed_price_cover_fee',
+        kind: 'fee',
+        grossPence: 2_100,
+        vatRate: 'standard',
+        vatRateBps: 2_000,
+      },
+    ],
+    amountPence: 6_000,
+  });
+  expect(read?.totalPence).toBe(20_000);
+  expect(read?.depositPence).toBe(6_000);
 }, 240_000);

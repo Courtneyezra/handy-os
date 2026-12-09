@@ -8,6 +8,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { gate } from '@handy-os/domain';
+import { loadPaidCheckout, sumPence } from '@handy-os/money';
 import {
   gateBriefOf,
   leadCaseOf,
@@ -225,6 +226,10 @@ async function readQuote(
       );
     // The total and deposit the page opens at, with the £50 step, so the desk never says a different price.
     const shown = await shownPrice(scope, version);
+    // A job paid while the guarantee line was still charged keeps it on its checkout and invoice, so
+    // the desk states what she was charged, not the price a fresh read of the quote would give.
+    const paid = await loadPaidCheckout(scope, quote.jobId);
+    const paidWithCover = paid?.lines.some((line) => line.category === 'fixed_price_cover_fee') ?? false;
     const page = await quotePageFacts(scope, quote.jobId, version, now);
     const booking = await loadJobBooking(scope, quote.jobId);
     const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
@@ -291,8 +296,9 @@ async function readQuote(
             : [];
         }),
       ],
-      totalPence: shown.totalPence,
-      depositPence: shown.depositPence,
+      totalPence:
+        paid && paidWithCover ? sumPence(paid.lines.map((line) => line.grossPence)) : shown.totalPence,
+      depositPence: paid && paidWithCover ? (paid.amountPence ?? shown.depositPence) : shown.depositPence,
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
       ...(lock.state === 'live' && lock.lockedUntil ? { heldUntil: lock.lockedUntil.toISOString() } : {}),
