@@ -28,7 +28,12 @@ async function deskReadFor(
   minutes: number,
   key: string,
   /** A checkout paid while the guarantee line was still charged: its lines and what it took. */
-  paid?: { lines: PricedLine[]; amountPence: number; optionAddedAfterBooking?: boolean },
+  paid?: {
+    lines: PricedLine[];
+    amountPence: number;
+    optionAddedAfterBooking?: boolean;
+    extraWorkAccepted?: boolean;
+  },
 ) {
   // A database of its own: a second job in one business shares the handymen's room and is not approved.
   const t = await createTestDatabase();
@@ -125,6 +130,11 @@ async function deskReadFor(
           randomUUID(),
         ],
       );
+      if (paid.extraWorkAccepted)
+        await t.admin(
+          `insert into extra_work (business_id, job_id, quote_version_id, line_key, status, booked_minutes, accepted_by) values ($1, $2, $3, 'extra', 'accepted', 160, $4)`,
+          [business.businessId, jobId, draft.versionId, business.parties.customer],
+        );
       if (paid.optionAddedAfterBooking) {
         // The photo report she added after paying: a line of the version and a note of it in its pricing.
         await t.admin(
@@ -235,4 +245,24 @@ it('adds an option she bought after booking to what the desk says a guarantee-li
   // The £15 option goes on top of the checkout's £200, as on her page; the deposit paid stays £60.
   expect(after.read?.totalPence).toBe(21_500);
   expect(after.read?.depositPence).toBe(6_000);
+}, 240_000);
+
+it('tells the desk the quote as it now stands once extra work is accepted, as her page does', async () => {
+  const lines: PricedLine[] = [
+    { category: 'door_fitting', kind: 'labour', grossPence: 17_900, vatRate: 'standard', vatRateBps: 2_000 },
+    {
+      category: 'fixed_price_cover_fee',
+      kind: 'fee',
+      grossPence: 2_100,
+      vatRate: 'standard',
+      vatRateBps: 2_000,
+    },
+  ];
+  const { read } = await deskReadFor(160, 'paid-extra', {
+    lines,
+    amountPence: 6_000,
+    extraWorkAccepted: true,
+  });
+  // The quote's own £179, not the £200 the checkout charged with the guarantee line.
+  expect(read?.totalPence).toBe(17_900);
 }, 240_000);
