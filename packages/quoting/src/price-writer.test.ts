@@ -1869,37 +1869,49 @@ describe('sending the approved quote', () => {
     expect((await sendWithCallRules(20_000, true)).body).not.toContain(QUOTE_CALL_LINE);
   });
 
-  it('does not say it was good to speak when the call was weeks ago, and offers no call either (HAO-681 fault 2)', async () => {
-    await withBusiness(t.db, seeded.second, (scope) =>
-      writeSetting(scope, { key: 'calls.offer_threshold_pence', value: 10_000, by: TEST }),
-    );
-    await withBusiness(t.db, seeded.second, (scope) =>
-      writeSetting(scope, { key: 'calls.quote_call_line', value: true, by: TEST }),
-    );
-    const { jobId, quoteId, versionId: draftId } = await draftedJob(seeded.second);
-    const { versionId } = await approveOrEditQuote(t.db, seeded.second, {
-      versionId: draftId,
-      byPartyId: seeded.second.parties.operator,
-    });
+  it('picks up from a call only while it is recent: one two weeks old is not "good to speak with you", and still offers no call (HAO-681 fault 2)', async () => {
     await withBusiness(t.db, seeded.second, async (scope) => {
-      const [job] = await scope.tx
-        .select({ customerPartyId: schema.jobs.customerPartyId })
-        .from(schema.jobs)
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-      await recordCall(scope, job!.customerPartyId, 120, new Date(Date.now() - 14 * 24 * 3_600_000));
+      await writeSetting(scope, { key: 'calls.offer_threshold_pence', value: 10_000, by: TEST });
+      await writeSetting(scope, { key: 'calls.quote_call_line', value: true, by: TEST });
     });
-    const providers = createFakeProviders('session-quote-');
-    await deliverApprovedQuote(t.db, seeded.second, {
-      providers,
-      jobId,
-      quoteId,
-      versionId,
-      publicSiteOrigin: 'https://quotes.example.invalid',
-      now: new Date(),
-    });
-    const body = (providers.messaging.sent[0] as { body: string }).body;
-    expect(body).not.toContain(QUOTE_SPOKE_LINE);
-    expect(body).not.toContain(QUOTE_CALL_LINE);
+    // Mid-chat the fixed words never mention a call, so this reads what the message's writer is told:
+    // `spoke` is what has it open "good to speak with you".
+    const toldAfterCall = async (daysAgo: number) => {
+      const { jobId, quoteId, versionId: draftId } = await draftedJob(seeded.second);
+      const { versionId } = await approveOrEditQuote(t.db, seeded.second, {
+        versionId: draftId,
+        byPartyId: seeded.second.parties.operator,
+      });
+      await withBusiness(t.db, seeded.second, async (scope) => {
+        const [job] = await scope.tx
+          .select({ customerPartyId: schema.jobs.customerPartyId })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await recordCall(scope, job!.customerPartyId, 120, new Date(Date.now() - daysAgo * 24 * 3_600_000));
+      });
+      const composed: QuoteMessageFacts[] = [];
+      await deliverApprovedQuote(t.db, seeded.second, {
+        providers: createFakeProviders('session-quote-'),
+        jobId,
+        quoteId,
+        versionId,
+        publicSiteOrigin: 'https://quotes.example.invalid',
+        now: new Date(),
+        compose: async (facts: QuoteMessageFacts) => {
+          composed.push(facts);
+          return `Composed for WhatsApp: ${facts.link}`;
+        },
+      });
+      expect(composed).toHaveLength(1);
+      return composed[0]!;
+    };
+    const weeksAgo = await toldAfterCall(14);
+    expect(weeksAgo.spoke ?? false).toBe(false);
+    expect(weeksAgo.callLine).toBeNull();
+    // The customer is the same, so the call two weeks ago stays on her record beside this one.
+    const daysAgo = await toldAfterCall(2);
+    expect(daysAgo.spoke).toBe(true);
+    expect(daysAgo.callLine).toBeNull();
   });
 
   it('picks up from an earlier call, and offers none, for a customer who has spoken to us for 20 seconds or more', async () => {

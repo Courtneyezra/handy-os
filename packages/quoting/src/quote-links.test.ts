@@ -223,12 +223,12 @@ describe('reissuing a lapsed quote', () => {
       hoursOn(49),
     );
     expect(await unsent()).toBeNull();
-    // Ben's or the desk's reissue is still sent: nobody has shown the customer it.
+    // Ben's reissue from the desk is a person's too, but nobody has shown it to the customer: it is sent.
     await open(refreshed.versionId, hoursOn(49));
     const bens = await reissueQuote(
       t.db,
       seeded.first,
-      { versionId: refreshed.versionId, by: DESK },
+      { versionId: refreshed.versionId, by: partyActor(seeded.first.parties.operator), ourDelay: true },
       hoursOn(49 + 49),
     );
     expect(await unsent()).toEqual({ quoteId: refreshed.quoteId, versionId: bens.versionId });

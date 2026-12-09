@@ -170,7 +170,8 @@ export const SPOKE_RECENTLY_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Whether the customer has had a phone call with a person that connected for at least
- * `SPOKE_TO_US_SECONDS`, whoever rang. A voicemail never connects a bridge, and a chat is not a call.
+ * `SPOKE_TO_US_SECONDS`, whoever rang, at any time or only since `recent.since`. A voicemail never
+ * connects a bridge, and a chat is not a call.
  */
 export async function spokeToUs(
   scope: BusinessScope,

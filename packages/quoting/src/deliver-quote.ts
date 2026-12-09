@@ -63,6 +63,7 @@ import {
   LANDLORD_PRICE_TEMPLATE,
   APPROVED_TEMPLATES,
   greetingFirstName,
+  partyActor,
   systemActor,
   type Actor,
   type JobStage,
@@ -102,7 +103,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, like, not } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
 import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
 import { createQuoteLink } from './quote-links';
@@ -160,7 +161,7 @@ export interface QuoteMessageFacts {
   link: string;
   /** The house rules' call line (D4), to ride after the link, or null. */
   callLine: string | null;
-  /** She has spoken to us on the phone: the message picks up from the call and offers none. */
+  /** She has spoken to us on the phone within `SPOKE_RECENTLY_MS`: the message picks up from the call and offers none. */
   spoke?: boolean;
   /** An earlier version of this quote already went to her: this one replaces it. */
   updated: boolean;
@@ -865,7 +866,6 @@ async function tryQuoteLink(
     const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
     const rules = await houseRulesOf(scope);
     const spoke = await spokeToUs(scope, job.customerPartyId);
-    // The message picks up from a call only while it is fresh; an old call is not "good to speak with you".
     const spokeRecently =
       spoke &&
       (await spokeToUs(scope, job.customerPartyId, {
@@ -903,7 +903,8 @@ async function tryQuoteLink(
         landlordTemplate && (await resolveApprovedTemplate(scope, landlordTemplate, job.customerPartyId))
           ? landlordTemplate
           : null,
-      // Someone who has spoken to us has had their call: the message picks up from it instead.
+      // Someone who has spoken to us has had their call, so none is offered; the message picks up
+      // from it only while it is recent, since weeks later "good to speak with you" reads as a mistake.
       spoke: spokeRecently,
       callLine:
         !spoke &&
@@ -1142,11 +1143,6 @@ export async function requeueQuoteFollowUps(
         eq(schema.quotes.jobId, input.jobId),
         eq(schema.quoteVersions.status, 'approved'),
         isNotNull(schema.quoteVersions.approvedBy),
-        // A customer's own refresh of a lapsed quote is read on the page the moment it is made, so it
-        // is never sent again as a new quote.
-        not(
-          and(isNotNull(schema.quoteVersions.reissueKind), like(schema.quoteVersions.createdBy, 'party:%'))!,
-        ),
       ),
     )
     .orderBy(desc(schema.quoteVersions.versionNo))
@@ -1204,7 +1200,13 @@ export async function unsentApprovedVersion(
   jobId: string,
 ): Promise<{ quoteId: string; versionId: string } | null> {
   const [standing] = await scope.tx
-    .select({ id: schema.quoteVersions.id, quoteId: schema.quoteVersions.quoteId })
+    .select({
+      id: schema.quoteVersions.id,
+      quoteId: schema.quoteVersions.quoteId,
+      reissueKind: schema.quoteVersions.reissueKind,
+      createdBy: schema.quoteVersions.createdBy,
+      customerPartyId: schema.jobs.customerPartyId,
+    })
     .from(schema.quoteVersions)
     .innerJoin(
       schema.quotes,
@@ -1213,21 +1215,24 @@ export async function unsentApprovedVersion(
         eq(schema.quotes.id, schema.quoteVersions.quoteId),
       ),
     )
+    .innerJoin(
+      schema.jobs,
+      and(eq(schema.jobs.businessId, schema.quotes.businessId), eq(schema.jobs.id, schema.quotes.jobId)),
+    )
     .where(
       and(
         eq(schema.quoteVersions.businessId, scope.businessId),
         eq(schema.quotes.jobId, jobId),
         eq(schema.quoteVersions.status, 'approved'),
         isNotNull(schema.quoteVersions.approvedBy),
-        // A customer's own refresh of a lapsed quote is read on the page the moment it is made, so it
-        // is never sent again as a new quote.
-        not(
-          and(isNotNull(schema.quoteVersions.reissueKind), like(schema.quoteVersions.createdBy, 'party:%'))!,
-        ),
       ),
     )
     .orderBy(desc(schema.quoteVersions.versionNo))
     .limit(1);
-  if (!standing || (await quoteLinkWasSent(scope, standing.id))) return null;
+  if (!standing) return null;
+  // The customer's own refresh of her lapsed quote is made on its page, where she is reading it: it
+  // has no link to send. A reissue Ben or the desk makes has not been shown to her yet, so it goes.
+  if (standing.reissueKind && standing.createdBy === partyActor(standing.customerPartyId)) return null;
+  if (await quoteLinkWasSent(scope, standing.id)) return null;
   return { quoteId: standing.quoteId, versionId: standing.id };
 }
