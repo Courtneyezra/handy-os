@@ -43,6 +43,7 @@ import {
   type BridgeDeps,
   sendTenantWelcomes,
   closeCallCards,
+  importStoredEmails,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
 import {
@@ -317,6 +318,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   await scheduleMeasuringAgent(handle.db, { businessId: config.businessId }, new Date());
   await scheduleBookingReminders(handle.db, { businessId: config.businessId }, new Date());
   await scheduleWeekNudges(handle.db, { businessId: config.businessId }, new Date());
+  // Production only: staging keeps no real person's mail. Once per business, off the critical path;
+  // a run cut short is reported and starts over on the next boot.
+  if (!config.stagingAllowlist)
+    void importStoredEmails(handle.db, context, {
+      email: providers.email,
+      store: media.store,
+      pause: () => new Promise((resolve) => setTimeout(resolve, 300)),
+      onFailure: (error) => reportFailure({ about: 'email log import' }, error),
+    }).catch((error: unknown) => reportFailure({ about: 'email log import' }, error));
   if (materialsImport)
     await scheduleMaterialsImport(handle.db, { businessId: config.businessId }, new Date());
   // The prompt cache is warmed once per deploy (decision 8), off the critical path: a prompt that

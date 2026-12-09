@@ -337,6 +337,7 @@ describe('GET /v1/me', () => {
     expect(operator).toMatchObject({ businessName: 'Second Test Business', roles: ['operator'] });
     expect(operator.capabilities).toEqual([
       'desk.view_all',
+      'email.read',
       'desk.reply',
       'approvals.decide',
       'threads.hold',

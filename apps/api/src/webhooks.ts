@@ -67,11 +67,13 @@ import {
   type InboundMessage,
   recordCallRecording,
   recordCallStatus,
+  keepStaffEmail,
   sipDialledNumber,
   verifySvixSignature,
   verifyTwilioSignature,
   type CallTranscriber,
   type InboundMedia,
+  type ReceivedEmail,
   type Providers,
   type VoiceProvider,
 } from '@handy-os/comms';
@@ -94,7 +96,7 @@ import {
   verifyClerkWebhook,
 } from '@handy-os/identity';
 import { readOffers, requeueRefusedQuoteLink } from '@handy-os/quoting';
-import { noteBalanceNoticeUnreached } from '@handy-os/money';
+import { noteBalanceNoticeUnreached, type ObjectStore } from '@handy-os/money';
 import type { Auth } from './auth';
 /** One business's provider secrets. Where they are kept is the host's concern; they are never in the database. */
 export interface ChannelSecrets {
@@ -113,6 +115,8 @@ export interface ChannelRouteDeps {
   secretsFor(businessId: string): Promise<ChannelSecrets | null> | ChannelSecrets | null;
   /** The business's providers: what a failed WhatsApp falls back through, and where a received email is read. */
   providersFor(businessId: string): Providers;
+  /** Where a kept staff email's attachments are copied. Absent, the email log keeps nothing. */
+  emailLogStore?: ObjectStore;
   now?: () => Date;
   /** Turns a stored recording into words on the job. Absent, the recording is kept without a transcript. */
   transcriber?: CallTranscriber;
@@ -587,7 +591,13 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     if (!emailId) return json(400, { error: 'email.received without an email_id' });
     let result;
     try {
-      let email = deps.providersFor(businessId).email;
+      const provider = deps.providersFor(businessId).email;
+      // The desk and the email log read the one email, whichever asks first.
+      let fetched: Promise<ReceivedEmail> | undefined;
+      let email: typeof provider = {
+        ...provider,
+        fetchReceived: (id) => (fetched ??= provider.fetchReceived(id)),
+      };
       if (deps.stagingAllowlist) {
         const received = await email.fetchReceived(emailId);
         // Mail for the other environment's mailbox reaches this webhook too; its sender is nobody's
@@ -618,8 +628,17 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         };
       }
       result = await receiveEmail(deps.db, { businessId }, { emailId }, { email, now: deps.now });
+      // Only production keeps staff mail (staging holds no real person's mail). The desk has the
+      // email first, so a log that cannot keep it answers 502 without holding mail back from the
+      // desk; the retry finds the desk's turn a duplicate and keeps the log's copy.
+      if (!deps.stagingAllowlist && deps.emailLogStore)
+        await keepStaffEmail(deps.db, { businessId }, await email.fetchReceived(emailId), 'webhook', {
+          email: provider,
+          store: deps.emailLogStore,
+          ...(deps.now ? { now: deps.now } : {}),
+        });
     } catch (error) {
-      // Nothing was recorded, so the provider's retry reads it again.
+      // The desk's turn may already be recorded when only the log failed; the retry finds it a duplicate and keeps the log's copy.
       deps.onError?.(error, 'resend/inbound-email');
       return json(502, { error: 'the received email could not be read or kept; retry later' });
     }

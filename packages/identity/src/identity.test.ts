@@ -67,6 +67,7 @@ describe('roles and permissions as data', () => {
       'desk.reply',
       'desk.view_all',
       'diaries.manage',
+      'email.read',
       'feed.manage',
       'handymen.manage',
       'knowledge.approve',

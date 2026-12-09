@@ -99,6 +99,8 @@ export interface FakeEmailProvider extends EmailProvider {
   /** The received emails `fetchReceived` can read, by id. */
   readonly inbox: Map<string, ReceivedEmail>;
   failNext(to: string): void;
+  /** The attachments `readAttachment` can read, by `<emailId>/<attachmentId>`. */
+  readonly attachments: Map<string, { bytes: Uint8Array; contentType: string }>;
   /** Make every read of received email fail, as when the provider is down. */
   unreadable: boolean;
 }
@@ -107,11 +109,13 @@ export function createFakeEmailProvider(idPrefix = ''): FakeEmailProvider {
   refuseProductionHost('the fake email provider');
   const sent: FakeEmailProvider['sent'] = [];
   const inbox = new Map<string, ReceivedEmail>();
+  const attachments = new Map<string, { bytes: Uint8Array; contentType: string }>();
   const failures = new Set<string>();
   let n = 0;
   return {
     sent,
     inbox,
+    attachments,
     unreadable: false,
     failNext: (to) => void failures.add(to),
     async sendEmail(message) {
@@ -124,6 +128,15 @@ export function createFakeEmailProvider(idPrefix = ''): FakeEmailProvider {
       const email = this.unreadable ? undefined : inbox.get(emailId);
       if (!email) throw new Error(`fake email provider: received email ${emailId} could not be read`);
       return email;
+    },
+    async listReceived() {
+      if (this.unreadable) throw new Error('fake email provider: received emails could not be listed');
+      return { ids: [...inbox.keys()], hasMore: false };
+    },
+    async readAttachment(emailId, attachmentId) {
+      const file = this.unreadable ? undefined : attachments.get(`${emailId}/${attachmentId}`);
+      if (!file) throw new Error(`fake email provider: attachment ${attachmentId} could not be read`);
+      return file;
     },
   };
 }

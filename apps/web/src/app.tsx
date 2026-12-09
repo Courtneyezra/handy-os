@@ -43,6 +43,7 @@ import { OpsMetrics } from './screens/OpsMetrics';
 import { OpsReview } from './screens/OpsReview';
 import { Gallery } from './screens/Gallery';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
+import { DeskEmail } from './screens/DeskEmail';
 import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskVisitPay } from './screens/DeskVisitPay';
 import { DeskJobs } from './screens/DeskJobs';
@@ -465,6 +466,11 @@ function ScreenRoutes({
       <Route path="/desk/cis-return">
         <Gate me={me} route="deskCisReturn">
           <DeskCisReturn />
+        </Gate>
+      </Route>
+      <Route path="/desk/email">
+        <Gate me={me} route="deskEmail">
+          <DeskEmail />
         </Gate>
       </Route>
       <Route path="/desk/queue">

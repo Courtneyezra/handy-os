@@ -32,6 +32,8 @@ export const CAPABILITIES = [
   'settings.manage',
   /** See every job, conversation and exception in the business. */
   'desk.view_all',
+  /** Read the email log: mail received at a staff address such as maintenance@. */
+  'email.read',
   /** Reply to a customer by hand from the desk. */
   'desk.reply',
   /** Decide what is held for a person: a price outside guardrails, a complaint, a refund. */
@@ -102,6 +104,7 @@ export const CAPABILITIES = [
 export type Capability = (typeof CAPABILITIES)[number];
 
 const STAFF: readonly Capability[] = [
+  'email.read',
   'roles.manage',
   'settings.manage',
   'desk.view_all',
@@ -124,6 +127,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
   owner: ['business.manage', 'knowledge.approve_reserved', 'offers.manage', ...STAFF],
   admin: STAFF,
   operator: [
+    'email.read',
     'desk.view_all',
     'desk.reply',
     'approvals.decide',
