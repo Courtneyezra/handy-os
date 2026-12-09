@@ -638,7 +638,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
           ...(deps.now ? { now: deps.now } : {}),
         });
     } catch (error) {
-      // Nothing was recorded, so the provider's retry reads it again.
+      // The desk's turn may already be recorded when only the log failed; the retry finds it a duplicate and keeps the log's copy.
       deps.onError?.(error, 'resend/inbound-email');
       return json(502, { error: 'the received email could not be read or kept; retry later' });
     }

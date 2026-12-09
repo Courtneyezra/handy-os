@@ -769,6 +769,15 @@ describe('the Resend inbound email webhook', () => {
         });
         expect((await resend(event)).status).toBe(200);
         expect(await logged(email.id)).toEqual([]);
+        // Mail also sent to the desk's address gets past staging's own-mailbox check, so only the
+        // staging guard keeps it out of the log.
+        const both = received({
+          from: 'tester@example.invalid',
+          to: [seeded.first.businessEmail, 'maintenance@handyservices.app'],
+        });
+        expect((await resend(both.event)).status).toBe(200);
+        expect(await emailTurns(both.email.id)).toHaveLength(1);
+        expect(await logged(both.email.id)).toEqual([]);
       } finally {
         routes = original;
       }
