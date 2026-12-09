@@ -3163,6 +3163,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       extrasOffered: 'one_then_after',
       dayPreset: 'soonest_cheaper',
       priorityRow: true,
+      ways: 'three_ways',
     };
     expect(await setting()).toMatchObject({ source: 'default', edit: sent });
 

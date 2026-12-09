@@ -90,6 +90,7 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     flags.priorityRow = e.priorityRow;
     fields.extras = e.extrasOffered;
     fields.preset = e.dayPreset;
+    fields.ways = e.ways;
   } else if (id === 'quote_page_tests') {
     Object.assign(flags, edit as FounderSettingEdit<'quote_page_tests'>);
   } else if (id === 'welcome_gift') {
@@ -189,6 +190,7 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
       extrasOffered: fields.extras,
       dayPreset: fields.preset,
       priorityRow: flags.priorityRow ?? false,
+      ways: fields.ways,
     };
   if (id === 'quote_page_tests')
     return {
@@ -447,6 +449,16 @@ function Fields({
   if (id === 'quote_page')
     return (
       <>
+        <Field label="Ways to book on the price card">
+          <select
+            className="hs-field"
+            value={form.fields.ways!}
+            onChange={(e) => field('ways')(e.target.value)}
+          >
+            <option value="three_ways">Three ways: Let us pick, Pick a day, Priority</option>
+            <option value="one_book">One Book on the day already chosen</option>
+          </select>
+        </Field>
         {flag('readyToPay', 'Book opens one ready-to-pay sheet (off: the two panels used before)')}
         <Field label="Extras offered before paying">
           <select
@@ -470,7 +482,11 @@ function Fields({
           </select>
         </Field>
         {flag('priorityRow', 'Priority has a row of its own in the sheet')}
-        <p className="hs-tiny">The last three apply to the sheet only.</p>
+        <p className="hs-tiny">
+          Ways to book works with or without the sheet. With the sheet on, the extras setting also decides
+          which extras the price card offers. Without it, the extras, the day already chosen and the Priority
+          row wait.
+        </p>
       </>
     );
   if (id === 'welcome_gift')

@@ -952,3 +952,51 @@ describe('while the instant price is still being read', () => {
     expect(screen.getByRole('list', { name: 'Pick a day' })).toBeInTheDocument();
   });
 });
+
+// The three ways to book on the price card, on Handy's instant price (the approved quote page plan,
+// piece 3): which ways exist comes from the instant offers, and what a way costs from the tiers as
+// priced now, which carry the extras the customer added.
+describe('the three ways on the instant price', () => {
+  const OFFERS = {
+    totalPence: 18_000,
+    depositPence: 5_400,
+    fastTrack: null,
+    checkFirst: false,
+    days: [],
+    priority: { totalPence: 23_700, depositPence: 7_100, premiumPence: 3_800, through: '2026-10-08' },
+    today: {
+      day: '2026-10-06',
+      slots: ['pm' as const],
+      totalPence: 23_700,
+      depositPence: 7_100,
+      premiumPence: 3_800,
+    },
+    flexible: { totalPence: 17_100, depositPence: 5_100, through: '2026-10-20', days: ['2026-10-12'] },
+  };
+  const THREE = expressView({}, { ways: 'three_ways' });
+  const ways = () => screen.getByRole('radiogroup', { name: 'How would you like to book?' });
+  const way = (name: RegExp) => within(ways()).getByRole('radio', { name });
+
+  it('shows no strip of days under Let us pick, though today is on offer', async () => {
+    const page = show(picksView({ instant: OFFERS }), THREE);
+    await bookable(page);
+    expect(screen.getByRole('list', { name: 'Pick a day' })).toBeInTheDocument();
+    fireEvent.click(way(/Let us pick/));
+    await waitFor(() => expect(way(/Let us pick/)).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.queryByRole('list', { name: 'Pick a day' })).toBeNull();
+  });
+
+  it('prices Let us pick and Priority with an added extra, as their taps book them', async () => {
+    const page = show(picksView({ instant: OFFERS }), THREE);
+    await bookable(page);
+    const figures = () =>
+      within(ways())
+        .getAllByRole('radio')
+        .map((r) => Number(/£(\d+)/.exec(r.textContent ?? '')?.[1]));
+    const before = figures();
+    expect(before).toEqual([171, 180, 237]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Photo report' }));
+    // Each way rises by the extra's £15 together, where the offers alone would leave two behind.
+    await waitFor(() => expect(figures()).toEqual([186, 195, 252]));
+  });
+});
