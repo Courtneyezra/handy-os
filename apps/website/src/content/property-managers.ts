@@ -283,7 +283,10 @@ export const landlordOffer: { path: string; title: string; description: string; 
         },
         { title: coolingOff, text: 'Cancel and we pay back every monthly fee.' },
         { title: 'No gas work', text: 'Use a Gas Safe registered engineer for gas and boilers.' },
-        { title: 'No promise of night call-outs' },
+        {
+          title: 'Night visits only make safe',
+          text: 'When there is danger now and a handyman is on call, they make the home safe and anything more is booked in working hours. No other arrival time is promised, and never for a gas smell.',
+        },
       ],
     },
     faq: {
