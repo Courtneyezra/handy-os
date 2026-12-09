@@ -54,6 +54,7 @@ export * from './send-lines';
 export * from './settings';
 export * from './vocabulary';
 export * from './approved-templates';
+export * from './landlord-notice-templates';
 export * from './customer-context';
 export * from './scoping';
 export * from './gate-taxonomy';
