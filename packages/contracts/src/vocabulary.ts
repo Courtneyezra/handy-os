@@ -849,8 +849,11 @@ export type BookingMoveKind = (typeof BOOKING_MOVE_KINDS)[number];
  */
 export const DESK_MOVE_REASONS = ['desk', 'handyman_notice'] as const;
 export type DeskMoveReason = (typeof DESK_MOVE_REASONS)[number];
-/** `running_late` is the system's alone: it lets a visit be moved after its start has passed. */
-export const BOOKING_MOVE_REASONS = [...DESK_MOVE_REASONS, 'running_late'] as const;
+/**
+ * `running_late` is the system's alone: it lets a visit be moved after its start has passed.
+ * `tenant_picks` keeps the day we named open for a tenant to move, free, until their days run out.
+ */
+export const BOOKING_MOVE_REASONS = [...DESK_MOVE_REASONS, 'running_late', 'tenant_picks'] as const;
 export type BookingMoveReason = (typeof BOOKING_MOVE_REASONS)[number];
 
 /** How late a handyman can say he is running: 15, 30 or 60 minutes, or one of the longer waits. */

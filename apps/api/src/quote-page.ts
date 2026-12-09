@@ -2688,7 +2688,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!found.hasCard) return json(409, { error: 'no_saved_card' }, cors);
     const outcome = await approveWithSavedCard(
       { db: deps.db, context: { businessId }, provider: payments },
-      { jobId: found.jobId, versionId: found.versionId },
+      {
+        jobId: found.jobId,
+        versionId: found.versionId,
+        ...(read.data.tenantPicks ? { tenantPicks: true } : {}),
+      },
       now,
     );
     if (outcome === 'declined') return json(402, { error: 'card_declined' }, cors);

@@ -27,6 +27,7 @@ import {
   LANDLORD_REMINDER_WORDS,
   LANDLORD_VISIT_WORDS,
   TENANT_BOOKED_WORDS,
+  TENANT_PICK_WORDS,
   TENANT_WELCOME_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
@@ -144,6 +145,11 @@ export const APPROVED_SMS_TEMPLATES = {
   tenant_booked: {
     sender: 'system.notification',
     matches: (body: string) => renderedFrom(TENANT_BOOKED_WORDS, body),
+  },
+  /** The tenant's link to pick their day, once their landlord has paid and left it to them. */
+  tenant_pick_link: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(TENANT_PICK_WORDS, body),
   },
   tenant_finished: fixedSms(
     'system.notification',

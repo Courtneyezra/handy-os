@@ -2237,7 +2237,11 @@ export const QuotePriceAdjustment = z.object({
 export type QuotePriceAdjustment = z.infer<typeof QuotePriceAdjustment>;
 
 /** The price a landlord pressed Approve on: the charge is refused if another now stands. */
-export const QuoteApproveRequest = z.strictObject({ versionId: z.uuid() });
+export const QuoteApproveRequest = z.strictObject({
+  versionId: z.uuid(),
+  /** The landlord leaves the day to their tenant, who is sent a link to pick a weekday daytime. */
+  tenantPicks: z.boolean().optional(),
+});
 export type QuoteApproveRequest = z.infer<typeof QuoteApproveRequest>;
 
 /**

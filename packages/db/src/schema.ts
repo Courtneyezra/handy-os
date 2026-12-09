@@ -852,6 +852,12 @@ export const jobs = pgTable(
     tenantPartyId: uuid('tenant_party_id'),
     /** When the tenant said they are in: the only days such a repair is offered. */
     tenantDays: jsonb('tenant_days').$type<TenantDay[]>(),
+    /**
+     * Set when the landlord paid and left the day to the tenant: the tenant's own link (a token that
+     * carries the business, as a quote link's) and when it was made. Null on every other job.
+     */
+    tenantPickToken: text('tenant_pick_token'),
+    tenantPicksAt: at('tenant_picks_at'),
     stage: text('stage', { enum: JOB_STAGES }).notNull().default('enquiry'),
     /** The handyman's last tap: on my way, arrived, complete. Null until he sets off. */
     progressStep: text('progress_step', { enum: PROGRESS_STEPS }),
@@ -875,6 +881,7 @@ export const jobs = pgTable(
     within('jobs_customer_party_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
     within('jobs_tenant_party_fk', [t.businessId, t.tenantPartyId], [parties.businessId, parties.id]),
     index('jobs_tenant_idx').on(t.businessId, t.tenantPartyId),
+    uniqueIndex('jobs_tenant_pick_token_key').on(t.businessId, t.tenantPickToken),
     index('jobs_property_idx').on(t.businessId, t.propertyId),
     index('jobs_customer_idx').on(t.businessId, t.customerPartyId),
     oneOf('jobs_stage_check', t.stage, JOB_STAGES),
