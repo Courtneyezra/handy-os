@@ -2435,9 +2435,9 @@ describe('a paid instant job keeps its day', () => {
     type Job = Awaited<ReturnType<typeof herJob>>;
     /** Booked on Monday 23 November at 17:00: the last day it can be promised by, a fortnight on. */
     const DONE_BY = '2026-12-07';
-    /** She crosses out the Friday and the following Monday. */
-    const NOT_DAYS = ['2026-11-27', '2026-11-30'];
-    const FLEXIBLE = { tier: 'relax', notDays: NOT_DAYS, paymentOption: 'deposit_then_balance' };
+    /** Let us pick books any weekday, with none crossed out: the weekend is never offered. */
+    const NOT_DAYS = ['2026-11-28', '2026-11-29', '2026-12-05', '2026-12-06'];
+    const FLEXIBLE = { tier: 'relax', paymentOption: 'deposit_then_balance' };
     /** What the drafted quote's three lines pay a handyman: her saving is never taken from it. */
     const PAY = 146_00;
     const TRAVEL_THAT_REFUSES_THE_SAVING = 10_00;
@@ -2493,8 +2493,8 @@ describe('a paid instant job keeps its day', () => {
       const offer = before.instant!.flexible!;
       expect(offer.through).toBe(DONE_BY);
       // The soonest she can be told of in time is the day after tomorrow, but Priority covers 25 Nov
-      // (inside 48 hours), so the days she may cross out begin after it.
-      expect(offer.days).toEqual(everyDay('2026-11-26', DONE_BY));
+      // (inside 48 hours), so the days begin after it; weekdays only, none to cross out.
+      expect(offer.days).toEqual(everyDay('2026-11-26', DONE_BY).filter((day) => !NOT_DAYS.includes(day)));
       expect(offer.totalPence).toBeLessThan(before.instant!.totalPence);
 
       await job.pay(await job.book(FLEXIBLE));
@@ -2531,12 +2531,13 @@ describe('a paid instant job keeps its day', () => {
     it('lets the holder shut the time held for it, moving the hold, and gives Ben the job only when nowhere takes it', async () => {
       const KEPT = '2026-12-02';
       const job = await herJob({ drafted: true, only: 'Dev' });
-      await job.pay(
-        await job.book({
-          ...FLEXIBLE,
-          notDays: everyDay('2026-11-25', DONE_BY).filter((day) => day !== KEPT),
-        }),
+      // Dev has only the one day open, so it is the day held.
+      await takesOff(
+        job,
+        'Dev',
+        everyDay('2026-11-25', DONE_BY).filter((day) => day !== KEPT),
       );
+      await job.pay(await job.book(FLEXIBLE));
       await job.runQueue();
       const told = job.toHer().length;
       const held = async () => (await placesOf(job.jobId)).filter((place) => place.status === 'held');
@@ -2580,8 +2581,12 @@ describe('a paid instant job keeps its day', () => {
       const KEPT = '2026-12-02';
       const SPARE = '2026-12-03';
       const job = await herJob({ drafted: true, only: 'Dev' });
-      const notDays = everyDay('2026-11-25', DONE_BY).filter((day) => day !== KEPT && day !== SPARE);
-      await job.pay(await job.book({ ...FLEXIBLE, notDays }));
+      await takesOff(
+        job,
+        'Dev',
+        everyDay('2026-11-25', DONE_BY).filter((day) => day !== KEPT && day !== SPARE),
+      );
+      await job.pay(await job.book(FLEXIBLE));
       await job.runQueue();
       const other = await anotherJob(job.app);
       await job.pay(await other.book({ ...HER_CHOICE, day: KEPT, slot: 'pm' }));
@@ -2606,14 +2611,6 @@ describe('a paid instant job keeps its day', () => {
       ).toEqual([{ job: job.jobId }]);
     }, 300_000);
 
-    it('says no handyman is free when she crosses out every day he could be held on', async () => {
-      const job = await herJob({ drafted: true });
-      const response = await job.book({ ...FLEXIBLE, notDays: everyDay('2026-11-25', DONE_BY) });
-      expect([response.status, await response.json()]).toEqual([409, { error: 'no_day_left' }]);
-      expect(await claimsOf(job.jobId)).toEqual([]);
-      expect(await placesOf(job.jobId)).toEqual([]);
-    }, 300_000);
-
     it('is neither offered nor sold when the minimum profit refuses its saving, while her day still is', async () => {
       // Other travel cost at which her price clears the minimum profit in full, and not 15% off labour.
       const job = await herJob({ drafted: true, travelPence: TRAVEL_THAT_REFUSES_THE_SAVING });
@@ -2634,7 +2631,7 @@ describe('a paid instant job keeps its day', () => {
       expect(await placesOf(job.jobId)).toEqual([]);
     }, 300_000);
 
-    it('shows each suitable handyman the days that fit, alerts each once and leaves out the days she crossed out', async () => {
+    it('shows each suitable handyman the days that fit, alerts each once and leaves out the weekend', async () => {
       const job = await paidFlexibly();
       const picks = await offeredTo(job, 'Dev');
       expect(picks).toMatchObject({ action: 'pick', day: null, slot: null, handyPayPence: PAY });

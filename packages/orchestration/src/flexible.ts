@@ -8,7 +8,7 @@ import { FLEXIBLE_DAY_NOTICE_HOURS, FLEXIBLE_PICK_DAYS, type DiarySlot } from '@
 import { schema, type BusinessScope } from '@handy-os/db';
 import { customerWindow } from '@handy-os/domain';
 import { DEFAULT_FLEX_CONFIG, loadFlexConfig } from '@handy-os/quoting';
-import { addDays, capacityOverDays, loadJobBooking, ukDay } from '@handy-os/scheduling';
+import { addDays, capacityOverDays, loadJobBooking, ukDay, weekdayOf } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { readDayPlanSettings } from './settings';
 import { suggestSlots, type SuggestedSlot } from './suggest-slots';
@@ -26,6 +26,9 @@ export async function flexibleThrough(scope: BusinessScope, jobId: string, now: 
   const window = customerWindow(job?.timeframe ?? null, ukDay(now));
   return window.whole || window.through > latest ? latest : window.through;
 }
+
+/** Let us pick books any weekday: Saturday and Sunday are left to the choices that charge for them. */
+export const isWeekend = (day: string): boolean => [0, 6].includes(weekdayOf(day));
 
 /** The days from one to another, both included. */
 export function daysFrom(first: string, last: string): string[] {
@@ -121,7 +124,7 @@ export async function flexibleDays(
       { deadline },
     );
     for (const day of days) {
-      if (excluded.has(day.date)) continue;
+      if (excluded.has(day.date) || isWeekend(day.date)) continue;
       found.push({
         partyId,
         day: day.date,

@@ -13,7 +13,7 @@ import { ArrowDown, Check, Gift, Lock, ShieldCheck, Tag, Zap } from 'lucide-reac
 import type { Ref } from 'react';
 import { visitLines } from '../eitherOr';
 import { pounds, SLOT_LABELS } from '../format';
-import { dateOf, longDay, shortDay, tapDay, tierNamed, type Quote, type VisitChoice } from './choice';
+import { dateOf, longDay, tapDay, tierNamed, type Quote, type VisitChoice } from './choice';
 import type { ExpressChoice } from './useExpressChoice';
 
 const DOWS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -327,7 +327,7 @@ export function LetUsPick({ state, handyPrice, onChoose, off }: Choosing & { off
   );
 }
 
-/** Handy's price booked with no day: any day up to the last one, less those she crosses out. */
+/** Handy's price booked with no day: any weekday up to the last one, with no days crossed out. */
 function AnyDayUpTo({
   offer,
   choice,
@@ -359,59 +359,22 @@ function AnyDayUpTo({
         </span>
         <span className="ex-row-price">{pounds(offer.totalPence)}</span>
       </button>
-      <FlexibleDetail offer={offer} choice={choice} onChoose={onChoose} />
+      <FlexibleDetail offer={offer} />
     </>
   );
 }
 
-/** What Let us pick on Handy's price tells the customer, and the days she may cross out once it is chosen. */
+/** What Let us pick on Handy's price tells the customer, with no days to cross out. */
 export function FlexibleDetail({
   offer,
-  choice,
-  onChoose,
 }: {
   offer: NonNullable<NonNullable<QuotePicksView['instant']>['flexible']>;
-  choice: VisitChoice;
-  onChoose: (choice: VisitChoice) => void;
 }) {
-  const on = choice.kind === 'relax';
-  const out = choice.kind === 'relax' ? (choice.notDays ?? []).filter((day) => offer.days.includes(day)) : [];
   return (
-    <>
-      <p className="ex-flex-note">
-        Done by {longDay(offer.through)}. We tell you the day at least {FLEXIBLE_DAY_NOTICE_HOURS} hours
-        before.
-      </p>
-      {on && (
-        <div className="ex-flex-days">
-          <h3>Cross out any days that do not suit</h3>
-          <div className="ex-parts" role="group" aria-label="Days that do not suit">
-            {offer.days.map((day) => {
-              const crossed = out.includes(day);
-              return (
-                <button
-                  key={day}
-                  type="button"
-                  className="ex-part ex-flex-day"
-                  aria-pressed={crossed}
-                  aria-label={`${longDay(day)}${crossed ? ', crossed out' : ''}`}
-                  // One day has to be left to do the job on.
-                  disabled={!crossed && out.length === offer.days.length - 1}
-                  onClick={() =>
-                    onChoose({
-                      kind: 'relax',
-                      notDays: crossed ? out.filter((d) => d !== day) : [...out, day],
-                    })
-                  }
-                >
-                  {shortDay(day)}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </>
+    <p className="ex-flex-note">
+      Done by {longDay(offer.through)}. Any weekday in that time, and we tell you the day at least{' '}
+      {FLEXIBLE_DAY_NOTICE_HOURS} hours before.
+    </p>
   );
 }
 

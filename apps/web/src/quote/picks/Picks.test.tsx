@@ -633,7 +633,7 @@ describe('today on the instant price', () => {
   });
 });
 
-// The accepted flexible plan: Handy's price offers "Let us pick" with the day crossed out, done by a
+// The accepted flexible plan: Handy's price offers "Let us pick" with no days to cross out, done by a
 // last day, and only where the API offers it.
 describe('Let us pick on the instant price', () => {
   const FLEXIBLE = {
@@ -660,22 +660,17 @@ describe('Let us pick on the instant price', () => {
   };
   const row = () => within(bar()).findByRole('button', { name: /^Let us pick/ });
 
-  it('names its price and last day, takes the days she crosses out, and books with them', async () => {
+  it('names its price and last day, names any weekday, offers no days to cross out, and books with none', async () => {
     const page = show(offered(FLEXIBLE));
     await bookable(page);
     await grow();
     expect(await row()).toHaveTextContent('£171');
     expect(bar()).toHaveTextContent(
-      /Done by Tue(sday)? 20 Oct(ober)?\. We tell you the day at least 48 hours before\./,
+      /Done by Tue(sday)? 20 Oct(ober)?\. Any weekday in that time, and we tell you the day at least 48 hours before\./,
     );
 
     fireEvent.click(await row());
-    const days = within(bar()).getByRole('group', { name: 'Days that do not suit' });
-    const [monday, tuesday] = within(days).getAllByRole('button');
-    fireEvent.click(tuesday!);
-    expect(tuesday).toHaveAttribute('aria-pressed', 'true');
-    // One day has to be left to do the job on.
-    expect(monday).toBeDisabled();
+    expect(within(bar()).queryByRole('group', { name: 'Days that do not suit' })).toBeNull();
     fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£171'));
     const review = await onSheet();
@@ -683,10 +678,9 @@ describe('Let us pick on the instant price', () => {
     if (tick) fireEvent.click(tick);
     payByCard();
     await waitFor(() => expect(page.paid).toHaveLength(1));
-    expect(page.client.fake.instantBookings).toEqual([
-      expect.objectContaining({ tier: 'relax', notDays: ['2026-10-13'] }),
-    ]);
+    expect(page.client.fake.instantBookings).toEqual([expect.objectContaining({ tier: 'relax' })]);
     expect(page.client.fake.instantBookings[0]).not.toHaveProperty('day');
+    expect(page.client.fake.instantBookings[0]).not.toHaveProperty('notDays');
   });
 
   it('says no handyman is free when the days she left have none, and nothing about a time taken', async () => {
