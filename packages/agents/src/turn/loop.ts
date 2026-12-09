@@ -349,7 +349,7 @@ function decisionsOf(
     if (call.name !== 'send_message' || !call.refused) return;
     decisions.push({
       action: 'send_message.refused',
-      tool: 'send_message',
+      tool: null,
       arguments: { chars: typeof call.args.text === 'string' ? call.args.text.length : 0 },
       autonomy: 'never',
       rationale: oneLine(call.refused, 'the send was refused'),
