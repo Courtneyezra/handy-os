@@ -3474,11 +3474,33 @@ describe('three ways to book', () => {
     expect(afterBooking()).toHaveTextContent('Move it free up to 24 hours before');
     await user.click(way(/Let us pick/));
     await waitFor(() => expect(total()).toBe('£171'));
-    expect(afterBooking()).toHaveTextContent('We tell you the day at least 48 hours before');
+    // The fixture's Let us pick tier confirms its day 24 hours ahead, which the card says, not the standing 48.
+    expect(afterBooking()).toHaveTextContent('We tell you the day at least 24 hours before');
     await user.click(way(/Priority/));
     await waitFor(() => expect(total()).toBe('£237'));
     expect(afterBooking()).toHaveTextContent(`Pay ${today()} today to secure your visit`);
     expect(afterBooking()).toHaveTextContent('is booked for Wed 7 Oct');
+  });
+
+  it('keeps every way’s price and saving where its tap books it while another way is chosen', async () => {
+    const { user } = show(THREE);
+    await ready();
+    const prices = () =>
+      within(waysGroup())
+        .getAllByRole('radio')
+        .map((r) =>
+          /^(?:Recommended)?(.*?)£(\d+)/
+            .exec(r.textContent ?? '')
+            ?.slice(1)
+            .join(' £'),
+        );
+    const arrival = prices();
+    await user.click(way(/Priority/));
+    await waitFor(() => expect(total()).toBe('£237'));
+    expect(prices()).toEqual(arrival);
+    await user.click(way(/Let us pick/));
+    await waitFor(() => expect(total()).toBe('£171'));
+    expect(prices()).toEqual(arrival);
   });
 
   it('offers extras before Book, which move the total and go in the booking', async () => {
@@ -3493,14 +3515,13 @@ describe('three ways to book', () => {
     expect(api.checkouts[0]).toMatchObject({ tier: 'flex', options: ['photo_report'] });
   });
 
-  it('reports the way Book was tapped on, and books the way chosen', async () => {
+  it('books the way chosen', async () => {
     const { user, api } = show(THREE);
     await ready();
     await user.click(way(/Let us pick/));
     await waitFor(() => expect(total()).toBe('£171'));
     await user.click(bookButton());
     await user.click(screen.getByRole('button', { name: /by card/ }));
-    expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'book_tapped', way: 'relax' }));
     expect(api.checkouts[0]).toMatchObject({ tier: 'relax' });
   });
 

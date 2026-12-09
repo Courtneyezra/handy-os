@@ -459,7 +459,9 @@ const quotePage: Editable<'quote_page'> = {
         'No price changes. Open quotes show the new checkout the next time the page is read.',
         ...(edit.readyToPay
           ? []
-          : ['With two panels the other three choices wait until the sheet is back on.']),
+          : [
+              'With two panels the extras, the day already chosen and the Priority row wait until the sheet is back on. Ways to book does not.',
+            ]),
       ],
     };
   },

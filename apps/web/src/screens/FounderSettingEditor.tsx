@@ -482,7 +482,11 @@ function Fields({
           </select>
         </Field>
         {flag('priorityRow', 'Priority has a row of its own in the sheet')}
-        <p className="hs-tiny">The last three apply to the sheet only.</p>
+        <p className="hs-tiny">
+          Ways to book works with or without the sheet. With the sheet on, the extras setting also decides
+          which extras the price card offers. Without it, the extras, the day already chosen and the Priority
+          row wait.
+        </p>
       </>
     );
   if (id === 'welcome_gift')

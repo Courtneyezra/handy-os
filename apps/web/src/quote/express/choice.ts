@@ -8,7 +8,6 @@
  */
 import {
   DATE_CHANGE_FREE_HOURS,
-  FLEXIBLE_DAY_NOTICE_HOURS,
   type DiarySlot,
   type FlexTier,
   type PaymentOption,
@@ -494,35 +493,35 @@ export function waysToBook(input: {
   const priorityDay = offers ? null : tierNamed(dateTiers, 'priority')?.days[0];
   const priorityOn = offers ? offers.priorityPence !== null : Boolean(priorityDay);
   const dayOn = dateTiers.some((tier) => tier.tier === 'pick_a_day' || tier.tier === 'flex');
-  const pickPence = tierNamed(tiers, 'pick_a_day')?.totalPence ?? null;
-  const priceOf = (id: WayId, own: number | null) => (chosen === id ? duePence : own);
-  const relaxPence = offers
-    ? (offers.flexible?.totalPence ?? null)
-    : (tierNamed(tiers, 'relax')?.totalPence ?? null);
-  const relaxPrice = priceOf('relax', relaxPence);
+  // Every way is priced where its tap books it: the tier of its own choice in the tiers as priced
+  // now, the source of the bar's due. The instant offers only say which ways exist, since they leave
+  // out the extras the tiers carry.
+  const tierPrice = (id: WayId, wayChoice: VisitChoice): number | null =>
+    (id === 'day'
+      ? priceTierOf(wayChoice, tiers)
+      : tierNamed(tiers, tierOfChoice(wayChoice, tiers) ?? 'relax')
+    )?.totalPence ?? null;
+  const priceOf = (id: WayId, wayChoice: VisitChoice) =>
+    chosen === id ? duePence : tierPrice(id, wayChoice);
+  const relaxChoice: VisitChoice = { kind: 'relax' };
+  const relaxPrice = priceOf('relax', relaxChoice);
   // Saved against the Pick a day price the card shows, so the two figures on it agree.
-  const dayPrice = priceOf('day', pickPence);
+  const dayPrice = priceOf('day', standard);
   const ways: Way[] = [];
   if (relaxOn)
     ways.push({
       id: 'relax',
-      choice: { kind: 'relax' },
+      choice: relaxChoice,
       pricePence: relaxPrice,
-      savePence: relaxPence !== null && dayPrice !== null ? Math.max(0, dayPrice - relaxPence) : 0,
+      savePence: relaxPrice !== null && dayPrice !== null ? Math.max(0, dayPrice - relaxPrice) : 0,
     });
   if (dayOn) ways.push({ id: 'day', choice: standard, pricePence: dayPrice, savePence: 0 });
-  if (priorityOn)
-    ways.push({
-      id: 'priority',
-      choice: offers
-        ? { kind: 'priority_48h' }
-        : { kind: 'priority', day: priorityDay!.day, slot: priorityDay!.slots[0]! },
-      pricePence: priceOf(
-        'priority',
-        offers ? offers.priorityPence : (tierNamed(tiers, 'priority')?.totalPence ?? null),
-      ),
-      savePence: 0,
-    });
+  if (priorityOn) {
+    const choice: VisitChoice = offers
+      ? { kind: 'priority_48h' }
+      : { kind: 'priority', day: priorityDay!.day, slot: priorityDay!.slots[0]! };
+    ways.push({ id: 'priority', choice, pricePence: priceOf('priority', choice), savePence: 0 });
+  }
   return ways.length < 2 ? [] : ways;
 }
 
@@ -543,8 +542,10 @@ export function stepsAfterBooking(input: {
   who: string | null;
   todayPence: number | null;
   paymentOption: PaymentOption;
+  /** How far ahead Let us pick tells the day: the business's own on a tier, else the standing 48. */
+  noticeHours: number;
 }): string[] {
-  const { choice, paymentOption, todayPence } = input;
+  const { choice, paymentOption, todayPence, noticeHours } = input;
   const who = input.who ?? 'Your handyman';
   const pay =
     todayPence === null
@@ -567,7 +568,7 @@ export function stepsAfterBooking(input: {
       case 'today':
         return `${who} is booked for today`;
       case 'relax':
-        return `We tell you the day at least ${FLEXIBLE_DAY_NOTICE_HOURS} hours before`;
+        return `We tell you the day at least ${noticeHours} hours before`;
       default:
         return 'Choose a day and your handyman is booked for it';
     }

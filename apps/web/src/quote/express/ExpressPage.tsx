@@ -18,6 +18,7 @@
  * reviews, and the comparison. The gallery and the reviews are hidden while the business has none.
  */
 import {
+  FLEXIBLE_DAY_NOTICE_HOURS,
   QUOTE_CHECKOUT_REFUSALS,
   type QuoteBookBlock,
   type QuoteCheckoutRequest,
@@ -462,35 +463,19 @@ export function ExpressPage({
     : null;
   // The three ways to book on the price card, where the business has them on. With fewer than two
   // the quote can book there is no choice to show, and the page is the one-Book page.
-  const ways = useMemo(
-    () =>
-      view.express?.ways === 'three_ways' && !rangeOnly && !view.checkout && !noDays
-        ? waysToBook({
-            choice,
-            standard: state.standard,
-            dateTiers: quote.dateTiers,
-            tiers,
-            duePence: due?.totalPence ?? null,
-            offers: instantOn
-              ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
-              : null,
-          })
-        : [],
-    [
-      view.express?.ways,
-      view.checkout,
-      rangeOnly,
-      noDays,
-      choice,
-      state.standard,
-      quote.dateTiers,
-      tiers,
-      due?.totalPence,
-      instantOn,
-      priorityOffer?.totalPence,
-      flexibleOffer,
-    ],
-  );
+  const ways =
+    view.express?.ways === 'three_ways' && !rangeOnly && !view.checkout && !noDays
+      ? waysToBook({
+          choice,
+          standard: state.standard,
+          dateTiers: quote.dateTiers,
+          tiers,
+          duePence: due?.totalPence ?? null,
+          offers: instantOn
+            ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
+            : null,
+        })
+      : [];
   const threeWays = ways.length > 0;
   const chosenWay = wayOfChoice(choice);
   const relaxTier = tierNamed(quote.dateTiers, 'relax');
@@ -530,7 +515,7 @@ export function ExpressPage({
   };
   // Book is the bar's, for everyone: it opens the sheet, where the ways to pay are.
   const book = () => {
-    track(threeWays ? { name: 'book_tapped', way: wayOfChoice(choice) } : { name: 'book_tapped' });
+    track({ name: 'book_tapped' });
     if (sheetSettings) {
       if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
       return openSheet('book');
@@ -975,7 +960,7 @@ export function ExpressPage({
                                 onChoose={(next) => chooseFrom('card', next)}
                               />
                             )}
-                            {(chosenWay === 'day' || todayOffer) && stripBlock}
+                            {(chosenWay === 'day' || (todayOffer && chosenWay !== 'relax')) && stripBlock}
                           </>
                         )}
                         <Lines
@@ -1060,6 +1045,10 @@ export function ExpressPage({
                                 who,
                                 todayPence: due?.todayPence ?? null,
                                 paymentOption: state.paymentOption,
+                                noticeHours: instantOn
+                                  ? FLEXIBLE_DAY_NOTICE_HOURS
+                                  : (tierNamed(quote.dateTiers, 'relax')?.confirmNoticeHours ??
+                                    FLEXIBLE_DAY_NOTICE_HOURS),
                               })}
                             />
                           </>

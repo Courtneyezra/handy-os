@@ -344,12 +344,36 @@ describe('the three ways to book', () => {
     expect(waysToBook(input({ dateTiers: without('priority', 'relax') }))).toEqual([]);
   });
 
-  it('takes Handy’s own Priority and Let us pick where the price is the instant one', () => {
+  // The page's own account of the bug: a way not chosen showed the tier's price while its tap booked
+  // the standard choice, which is the cheaper nearby day, so the saving moved after a tap.
+  it('prices a way not chosen where its tap books it, so nothing shifts when another way is chosen', () => {
+    const priority: VisitChoice = { kind: 'priority_48h' };
+    const chosen = waysToBook(input({ choice: priority, duePence: 23_700 }));
+    expect(chosen.map((w) => [w.id, w.pricePence, w.savePence])).toEqual([
+      ['relax', 17_100, 900],
+      ['day', 18_000, 0],
+      ['priority', 23_700, 0],
+    ]);
+    // Not Pick a Day's own tier, which the standard choice (a nearby day) is not booked at.
+    expect(tierNamed(TIERS, 'pick_a_day')?.totalPence).not.toBe(18_000);
+  });
+
+  it('takes which ways Handy’s instant price offers from its offers, and prices them at the tiers with the extras added', () => {
+    // The offers leave out the extras the customer added; the tiers as priced now carry them.
+    const extra = 1_500;
+    const withExtra = TIERS.map((tier) => ({ ...tier, totalPence: tier.totalPence + extra }));
     const offers = { priorityPence: 21_000, flexible: { totalPence: 16_000 } };
-    expect(waysToBook(input({ offers })).map((w) => [w.id, w.pricePence, w.choice.kind])).toEqual([
-      ['relax', 16_000, 'relax'],
-      ['day', 18_000, 'nearby'],
-      ['priority', 21_000, 'priority_48h'],
+    expect(
+      waysToBook(input({ offers, tiers: withExtra, duePence: 18_000 + extra })).map((w) => [
+        w.id,
+        w.pricePence,
+        w.savePence,
+        w.choice.kind,
+      ]),
+    ).toEqual([
+      ['relax', 18_600, 900, 'relax'],
+      ['day', 19_500, 0, 'nearby'],
+      ['priority', 25_200, 0, 'priority_48h'],
     ]);
     expect(waysToBook(input({ offers: { priorityPence: null, flexible: null } }))).toEqual([]);
   });
@@ -371,13 +395,17 @@ describe('the three ways to book', () => {
     const steps = (
       choice: VisitChoice,
       paymentOption: 'deposit_then_balance' | 'pay_in_full' = 'deposit_then_balance',
-    ) => stepsAfterBooking({ choice, who: null, todayPence: 5_400, paymentOption });
+      noticeHours = 48,
+    ) => stepsAfterBooking({ choice, who: null, todayPence: 5_400, paymentOption, noticeHours });
     expect(steps({ kind: 'day', day: '2026-10-12', slot: 'am' })).toEqual([
       'Pay £54 today to secure your visit',
       'Your handyman is booked for Mon 12 Oct',
       'Move it free up to 24 hours before',
     ]);
     expect(steps({ kind: 'relax' })[1]).toBe('We tell you the day at least 48 hours before');
+    expect(steps({ kind: 'relax' }, 'deposit_then_balance', 24)[1]).toBe(
+      'We tell you the day at least 24 hours before',
+    );
     expect(steps({ kind: 'priority_48h' })[1]).toBe('Your handyman is booked within 48 hours');
     expect(steps({ kind: 'day', day: '2026-10-12', slot: 'am' }, 'pay_in_full')[0]).toBe(
       'Pay £54 in full today to secure your visit',

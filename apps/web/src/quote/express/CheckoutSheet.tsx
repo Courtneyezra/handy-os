@@ -20,12 +20,11 @@ import {
   type ServiceOption,
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
-import { Check, ChevronDown, ChevronRight, Lock, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Lock, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
 import type { QuoteClient } from '../api';
 import { pounds, SLOT_LABELS } from '../format';
-import { optionPriceWords } from '../ServiceOptions';
 import { SharedWindowNote, useWidening } from '../WindowNote';
 import { ADDRESS_FORM } from './AddressForm';
 import {
@@ -51,6 +50,7 @@ import {
   type VisitChoice,
 } from './choice';
 import type { Due, ExpressChoice } from './useExpressChoice';
+import { ExtrasList } from './Ways';
 import type { WalletKind } from './wallet';
 
 /** A press that could not pay, and how many there have been: the same one again is said again. */
@@ -600,37 +600,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
           {extras.length > 0 && !view.checkout && (
             <section className="ex-sec" aria-labelledby={`${ids}-extras`}>
               <h2 id={`${ids}-extras`}>Add to this visit · optional</h2>
-              <ul className="ex-extras">
-                {extras.map((offer) => {
-                  const on = state.adding.includes(offer.option);
-                  const price = state.optionPrices?.find((p) => p.option === offer.option)?.pricePence;
-                  return (
-                    <li key={offer.option} data-on={on || undefined}>
-                      <span className="ex-extra-words">
-                        <b>
-                          {offer.label} <em>{state.pricing ? '…' : optionPriceWords(offer, price)}</em>
-                        </b>
-                        <span>{offer.summary}</span>
-                      </span>
-                      <button
-                        type="button"
-                        className="ex-add"
-                        aria-pressed={on}
-                        aria-label={`${on ? 'Remove' : 'Add'} ${offer.label}`}
-                        onClick={() => props.onToggleOption(offer.option)}
-                      >
-                        {on ? (
-                          <>
-                            <Check size={14} strokeWidth={3} aria-hidden="true" /> Added
-                          </>
-                        ) : (
-                          '+ Add'
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <ExtrasList extras={extras} state={state} onToggle={props.onToggleOption} />
               {more && (
                 <button type="button" className="ex-link" onClick={() => setMoreExtras(true)}>
                   More extras

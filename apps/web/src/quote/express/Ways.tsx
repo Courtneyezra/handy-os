@@ -67,6 +67,53 @@ export function extrasOnCard(
   return offered.filter((offer, i) => i < 1 || adding.includes(offer.option));
 }
 
+/** The extras on offer, each with its price and a button to add it: the card's list and the sheet's. */
+export function ExtrasList({
+  extras,
+  state,
+  onToggle,
+  label,
+}: {
+  extras: readonly ServiceOptionOffer[];
+  state: ExpressChoice;
+  onToggle: (option: ServiceOption) => void;
+  label?: string;
+}) {
+  return (
+    <ul className="ex-extras" {...(label ? { 'aria-label': label } : {})}>
+      {extras.map((offer) => {
+        const on = state.adding.includes(offer.option);
+        const price = state.optionPrices?.find((p) => p.option === offer.option)?.pricePence;
+        return (
+          <li key={offer.option} data-on={on || undefined}>
+            <span className="ex-extra-words">
+              <b>
+                {offer.label} <em>{state.pricing ? '…' : optionPriceWords(offer, price)}</em>
+              </b>
+              <span>{offer.summary}</span>
+            </span>
+            <button
+              type="button"
+              className="ex-add"
+              aria-pressed={on}
+              aria-label={`${on ? 'Remove' : 'Add'} ${offer.label}`}
+              onClick={() => onToggle(offer.option)}
+            >
+              {on ? (
+                <>
+                  <Check size={14} strokeWidth={3} aria-hidden="true" /> Added
+                </>
+              ) : (
+                '+ Add'
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function ExtrasBeforeBook({
   extras,
   state,
@@ -80,37 +127,7 @@ export function ExtrasBeforeBook({
   return (
     <div className="ex-extras-card">
       <h3>While we’re there · optional</h3>
-      <ul className="ex-extras" aria-label="Add to this visit">
-        {extras.map((offer) => {
-          const on = state.adding.includes(offer.option);
-          const price = state.optionPrices?.find((p) => p.option === offer.option)?.pricePence;
-          return (
-            <li key={offer.option} data-on={on || undefined}>
-              <span className="ex-extra-words">
-                <b>
-                  {offer.label} <em>{state.pricing ? '…' : optionPriceWords(offer, price)}</em>
-                </b>
-                <span>{offer.summary}</span>
-              </span>
-              <button
-                type="button"
-                className="ex-add"
-                aria-pressed={on}
-                aria-label={`${on ? 'Remove' : 'Add'} ${offer.label}`}
-                onClick={() => onToggle(offer.option)}
-              >
-                {on ? (
-                  <>
-                    <Check size={14} strokeWidth={3} aria-hidden="true" /> Added
-                  </>
-                ) : (
-                  '+ Add'
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <ExtrasList extras={extras} state={state} onToggle={onToggle} label="Add to this visit" />
     </div>
   );
 }
