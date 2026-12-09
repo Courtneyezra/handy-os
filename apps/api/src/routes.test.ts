@@ -23,6 +23,7 @@ import {
   raiseCommunicationRecovery,
   raiseConversationHolds,
   raiseException,
+  raiseNightVisitMore,
   raisePaidVersionReplaced,
   raiseRefund,
   raiseUnassigned,
@@ -873,6 +874,60 @@ describe('Ben’s call to a new lead on the desk (WP2)', () => {
       } finally {
         await withBusiness(t.db, seeded.first, (scope) =>
           resolveException(scope, { key, resolution: 'cleared', by: systemActor('test'), at: NOW }),
+        );
+      }
+    });
+  });
+
+  it('shows Ben the video a night visit filed beside its card, as a signed link he can play', async () => {
+    await isolatedRouteFixtures(async () => {
+      const [job] = await t.admin<{ id: string }>('select id from jobs where business_id = $1 limit 1', [
+        seeded.first.businessId,
+      ]);
+      const videoId = randomUUID();
+      const visitId = randomUUID();
+      const storageKey = `tests/night-visit/${videoId}`;
+      await files.put(storageKey, new Uint8Array([1, 2, 3]), 'video/mp4');
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx.insert(schema.documents).values({
+          id: videoId,
+          businessId: scope.businessId,
+          kind: 'extra_work_video',
+          storageKey,
+          durability: 'stored',
+          retentionClass: 'job_record',
+          jobId: job!.id,
+        });
+        await appendEvent(scope, {
+          type: 'document.recorded',
+          subjectId: videoId,
+          actor: systemActor('test'),
+          payload: { kind: 'extra_work_video' },
+          idempotencyKey: `test:${videoId}`,
+          jobId: job!.id,
+        });
+        await raiseNightVisitMore(scope, {
+          jobId: job!.id,
+          visitId,
+          videoId,
+          by: systemActor('test'),
+          at: NOW,
+        });
+      });
+      try {
+        const { items } = await read('deskExceptions', { as: 'operator' });
+        const card = items.find((item) => item.kind === 'held' && item.reason === 'night_visit_more');
+        expect(card).toMatchObject({
+          nightVisitVideo: { documentId: videoId, url: expect.stringContaining('http') },
+        });
+      } finally {
+        await withBusiness(t.db, seeded.first, (scope) =>
+          resolveException(scope, {
+            key: `night_visit_more:${visitId}`,
+            resolution: 'cleared',
+            by: systemActor('test'),
+            at: NOW,
+          }),
         );
       }
     });
