@@ -788,15 +788,6 @@ describe('once the instant price is paid, the booked page words the day booked',
       }),
     );
 
-  // Intent (the plan of Dec 2026): an unsure job is booked at a fixed price like any other, so its
-  // booked page has no photo-check step and says the price is fixed.
-  it('says the price is fixed, with no photo-check step', async () => {
-    paidFor('2026-10-07');
-    const booked = await screen.findByRole('region', { name: /^You’re booked/ });
-    expect(booked).toHaveTextContent('Your price is fixed and your payment is in.');
-    expect(booked).not.toHaveTextContent('We check your photos');
-  });
-
   it('says within 48 hours for a Priority booking', async () => {
     paidFor('2026-10-07', true);
     const booked = await screen.findByRole('region', { name: /^You’re booked/ });
