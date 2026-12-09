@@ -156,7 +156,8 @@ off over several hours.
 | 730 days   | Every photo and video a customer sent, whatever job it belongs to; the words, subject and attachments of every message either way, the handyman's own conversations with the desk included, and of a kept message that never became one; and the desk's whole record of a conversation closed that long ago. |
 | 30 days    | Anything recorded as `transient`. Nothing is recorded that way today.                                                                                                                                                                                                                                        |
 
-**What it never touches.** It changes `turns`, `inbound_receipts`, `documents` and `case_files` and
+**What it never touches.** It changes `turns`, `inbound_receipts`, `email_log` (a kept staff email's sender, subject, words and
+attachments, past the conversation period; its files go as `email_attachment` documents), `documents` and `case_files` and
 no other table: not a person's name, number or address, not a job, a quote or its lines, an invoice, a payment, the
 ledger or a completion. Among documents it never removes an invoice, a quote, a certificate, a
 receipt or a price photo, whatever class one was recorded under, nor (recorded as job records, as

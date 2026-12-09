@@ -42,6 +42,7 @@ import {
   TEST,
 } from '@handy-os/money/testing';
 import { recordImportedQuote, setOffers } from '@handy-os/quoting';
+import { memoryObjectStore } from '@handy-os/money';
 import { createApp } from './app';
 import { createChannelRoutes, MAX_WEBHOOK_BYTES, type ChannelSecrets } from './webhooks';
 
@@ -69,6 +70,7 @@ beforeAll(async () => {
     publicBaseUrl: `${BASE}/`,
     secretsFor: (businessId) => secrets.get(businessId) ?? null,
     providersFor: () => providers,
+    emailLogStore: memoryObjectStore({ durability: 'stored' }),
     now: () => NOW,
     onError: (error) => errors.push(error),
   });
@@ -648,6 +650,108 @@ describe('the Resend inbound email webhook', () => {
   }
   const emailTurns = (emailId: string) =>
     t.admin(`select business_id, channel from turns where delivery_id = $1`, [emailId]);
+
+  describe('the email log', () => {
+    const logged = (emailId: string) =>
+      t.admin<{ business_id: string; subject: string; attachments: Array<{ filename: string }> }>(
+        'select business_id, subject, attachments from email_log where provider_email_id = $1',
+        [emailId],
+      );
+
+    it('keeps an outside email to maintenance@ once with its attachment, and answers a repeat 200', async () => {
+      const pdf = new Uint8Array(Buffer.from('%PDF-1.4 test'));
+      const { email, event } = received({
+        to: ['maintenance@handyservices.app'],
+        subject: 'Boiler service invoice',
+        attachments: [
+          {
+            id: 'att-1',
+            filename: 'invoice.pdf',
+            contentType: 'application/pdf',
+            size: pdf.length,
+            inline: false,
+          },
+        ],
+      });
+      providers.email.attachments.set(`${email.id}/att-1`, { bytes: pdf, contentType: 'application/pdf' });
+      expect((await resend(event)).status).toBe(200);
+      expect((await resend(event)).status).toBe(200);
+      const kept = await logged(email.id);
+      expect(kept).toHaveLength(1);
+      expect(kept[0]).toMatchObject({
+        business_id: seeded.first.businessId,
+        subject: 'Boiler service invoice',
+        attachments: [{ filename: 'invoice.pdf' }],
+      });
+      // Nothing for the desk to answer: it is not a customer's turn.
+      expect(await emailTurns(email.id)).toEqual([]);
+    });
+
+    it('still gives mail also sent to the desk address to the desk', async () => {
+      const { email, event } = received({
+        to: [seeded.first.businessEmail, 'maintenance@handyservices.app'],
+      });
+      expect((await resend(event)).status).toBe(200);
+      expect(await logged(email.id)).toHaveLength(1);
+      expect(await emailTurns(email.id)).toEqual([
+        { business_id: seeded.first.businessId, channel: 'email' },
+      ]);
+    });
+
+    it('keeps nothing of a desk-only email, and nothing when the email is blind-copied elsewhere', async () => {
+      const desk = received();
+      expect((await resend(desk.event)).status).toBe(200);
+      expect(await logged(desk.email.id)).toEqual([]);
+      const blind = received({
+        to: ['someone@elsewhere.example.invalid'],
+        receivedFor: ['maintenance@handyservices.app'],
+      });
+      expect((await resend(blind.event)).status).toBe(200);
+      expect(await logged(blind.email.id)).toHaveLength(1);
+    });
+
+    it('answers an error so the provider retries when the email or its attachment cannot be read', async () => {
+      const { email, event } = received({
+        to: ['maintenance@handyservices.app'],
+        attachments: [
+          { id: 'lost', filename: 'x.pdf', contentType: 'application/pdf', size: 5, inline: false },
+        ],
+      });
+      expect((await resend(event)).status).toBe(502);
+      // The file's last test counts the failures reported behind the routes: this one is expected.
+      expect(String(errors.pop())).toMatch(/could not be read/);
+      expect(await logged(email.id)).toEqual([]);
+      providers.email.attachments.set(`${email.id}/lost`, {
+        bytes: new Uint8Array(5),
+        contentType: 'application/pdf',
+      });
+      expect((await resend(event)).status).toBe(200);
+      expect(await logged(email.id)).toHaveLength(1);
+    });
+
+    it('keeps nothing in staging', async () => {
+      const original = routes;
+      routes = createChannelRoutes({
+        db: t.db,
+        publicBaseUrl: BASE,
+        secretsFor: (businessId) => secrets.get(businessId) ?? null,
+        providersFor: () => providers,
+        emailLogStore: memoryObjectStore({ durability: 'stored' }),
+        now: () => NOW,
+        stagingAllowlist: { phones: [], emails: ['tester@example.invalid'] },
+      });
+      try {
+        const { email, event } = received({
+          from: 'tester@example.invalid',
+          to: ['maintenance@handyservices.app'],
+        });
+        expect((await resend(event)).status).toBe(200);
+        expect(await logged(email.id)).toEqual([]);
+      } finally {
+        routes = original;
+      }
+    });
+  });
 
   it('reconciles a lost email acknowledgement from signed tags, with acceptance separate from delivery', async () => {
     const { email, event } = received();

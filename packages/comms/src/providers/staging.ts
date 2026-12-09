@@ -45,6 +45,12 @@ export function stagingProviders(providers: Providers, allow: StagingAllowlist):
         return providers.email.sendEmail(message);
       },
       fetchReceived: (emailId) => providers.email.fetchReceived(emailId),
+      ...(providers.email.listReceived
+        ? { listReceived: (after?: string) => providers.email.listReceived!(after) }
+        : {}),
+      ...(providers.email.readAttachment
+        ? { readAttachment: (emailId: string, id: string) => providers.email.readAttachment!(emailId, id) }
+        : {}),
     },
   };
 }

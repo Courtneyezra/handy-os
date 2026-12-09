@@ -7,7 +7,7 @@
 import { routeOpenTo, type ApiRouteKey, type Capability } from '@handy-os/contracts';
 import { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'wouter';
-import { useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 
 interface Item {
   href: string;
@@ -19,6 +19,7 @@ interface Item {
 /** The weekly and occasional pages, in the order Ben reaches for them. */
 const MORE: readonly Item[] = [
   { href: '/desk/activity', label: 'Live conversations', route: 'deskHome' },
+  { href: '/desk/email', label: 'Email', route: 'deskEmail' },
   { href: '/desk/jobs', label: 'All jobs', route: 'deskJobs' },
   { href: '/desk/handymen', label: 'Handymen, details and numbers', route: 'deskHandymen' },
   { href: '/desk/landlords', label: 'Landlords', route: 'deskLandlords' },
@@ -59,8 +60,16 @@ export function DeskTabs() {
   useEffect(() => {
     if (menu.current) menu.current.open = false;
   }, [location]);
+  // The log's unread count rides on the menu, for whoever may read it.
+  const email = useRoute('deskEmail', undefined, {
+    enabled: !!me.data && routeOpenTo('deskEmail', me.data.capabilities),
+    refetchInterval: LIVE_REFRESH_MS,
+  });
   if (!me.data) return null;
   const { capabilities } = me.data;
+  const unread = email.data?.unread ?? 0;
+  const named = (item: Item) =>
+    item.route === 'deskEmail' && unread > 0 ? `${item.label} (${unread} unread)` : item.label;
   const { more, builder } = deskPages(capabilities);
   const current = more.find((item) => location === item.href || location.startsWith(`${item.href}/`));
   return (
@@ -71,6 +80,11 @@ export function DeskTabs() {
         </Link>
       )}
       {current && <span className="hs-desk-here">{current.label}</span>}
+      {unread > 0 && !current && (
+        <Link href="/desk/email" className="hs-desk-here">
+          Email ({unread} unread)
+        </Link>
+      )}
       {more.length + builder.length > 0 && (
         <details ref={menu} className="hs-desk-more">
           <summary>More</summary>
@@ -81,7 +95,7 @@ export function DeskTabs() {
                 href={item.href}
                 aria-current={location === item.href ? 'page' : undefined}
               >
-                {item.label}
+                {named(item)}
               </Link>
             ))}
             {builder.length > 0 && (

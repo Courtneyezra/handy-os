@@ -28,6 +28,7 @@ import {
   STOP_LIFT_REASONS,
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
+  EMAIL_LOG_SOURCES,
   FOUND_WORK_BEN_REASONS,
   ERASURE_VERIFICATIONS,
   ESCALATION_REASONS,
@@ -202,6 +203,7 @@ export const DOMAIN_TABLES = [
   'picks_alerts',
   'gap_offers',
   'inbound_receipts',
+  'email_log',
   'landlords',
   'landlord_notes',
   'tenancies',
@@ -1367,6 +1369,17 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ status: z.enum(INBOUND_RECEIPT_STATUSES).exclude(['pending']) }),
   },
+  /**
+   * Mail to a staff address was kept in the email log: taken from the provider's webhook, or
+   * imported from what the provider already stored.
+   */
+  'email_log.kept': {
+    subject: 'email_log',
+    version: 1,
+    payload: z.strictObject({ source: z.enum(EMAIL_LOG_SOURCES), unverified: z.boolean() }),
+  },
+  /** Someone with the email page opened a kept email, so it is no longer unread. */
+  'email_log.read': { subject: 'email_log', version: 1, payload: z.strictObject({}) },
   // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
   'turn.send_unknown': {
     subject: 'turns',
@@ -2558,6 +2571,8 @@ export const EVENT_REGISTRY = {
   'turn.redacted': { subject: 'turns', version: 1, payload: redaction },
   /** A kept message's sender, words and attachments were removed: it was taken in, aged out or erased. */
   'inbound_receipt.redacted': { subject: 'inbound_receipts', version: 1, payload: redaction },
+  /** A kept staff email's sender, subject, words and attachments were removed under erasure or retention. */
+  'email_log.redacted': { subject: 'email_log', version: 1, payload: redaction },
   'casefile.redacted': { subject: 'case_files', version: 1, payload: redaction },
   'document.erased': { subject: 'documents', version: 1, payload: redaction },
   'bridge.redacted': { subject: 'bridge_calls', version: 1, payload: redaction },

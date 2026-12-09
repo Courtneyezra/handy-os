@@ -40,6 +40,7 @@ import {
   markDocumentErased,
   redactCaseFile,
   redactInboundReceipt,
+  redactEmailLog,
   redactTurn,
   type Redaction,
 } from './redact';
@@ -50,7 +51,7 @@ import {
   type RetentionPolicy,
 } from './retention-policy';
 
-const { caseFiles, documents, inboundReceipts, turns } = schema;
+const { caseFiles, documents, emailLog, inboundReceipts, turns } = schema;
 
 export const RETENTION_ACTOR: Actor = systemActor('retention');
 
@@ -58,6 +59,7 @@ const DOCUMENT_KINDS_BY_RETENTION: ReadonlyArray<[RetentionKind, readonly Docume
   ['call_recording', ['call_recording']],
   ['transcript', ['voice_note_transcript']],
   ['customer_media', ['customer_photo', 'customer_video']],
+  ['conversation', ['email_attachment']],
 ];
 
 export interface RetentionReport {
@@ -73,6 +75,8 @@ interface Due {
   turns: string[];
   /** Kept messages that never became turns, past the conversation period. */
   receipts: string[];
+  /** Kept staff emails past the conversation period. */
+  emails: string[];
   caseFiles: string[];
 }
 
@@ -213,6 +217,7 @@ export async function sweepRetention(
     }
     for (const id of found.turns) if (await redactTurn(scope, id, how)) turnCount += 1;
     for (const id of found.receipts) if (await redactInboundReceipt(scope, id, how)) turnCount += 1;
+    for (const id of found.emails) if (await redactEmailLog(scope, id, how)) turnCount += 1;
     for (const id of found.caseFiles) if (await redactCaseFile(scope, id, how)) fileCount += 1;
     return { ran: true, documents: documentCount, turns: turnCount, caseFiles: fileCount };
   });
@@ -283,6 +288,19 @@ async function due(scope: BusinessScope, policy: RetentionPolicy, now: Date, lim
     .orderBy(asc(inboundReceipts.receivedAt))
     .limit(limit);
 
+  const emailIds = await tx
+    .select({ id: emailLog.id })
+    .from(emailLog)
+    .where(
+      and(
+        eq(emailLog.businessId, businessId),
+        isNull(emailLog.redactedAt),
+        lt(emailLog.receivedAt, cutoff('conversation')),
+      ),
+    )
+    .orderBy(asc(emailLog.receivedAt))
+    .limit(limit);
+
   const fileIds = await tx
     .select({ id: caseFiles.id })
     .from(caseFiles)
@@ -303,6 +321,7 @@ async function due(scope: BusinessScope, policy: RetentionPolicy, now: Date, lim
     documents: [...unique.values()],
     turns: [...new Set(turnIds)],
     receipts: receiptIds.map((row) => row.id),
+    emails: emailIds.map((row) => row.id),
     caseFiles: fileIds.map((row) => row.id),
   };
 }

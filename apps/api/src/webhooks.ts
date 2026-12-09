@@ -67,6 +67,7 @@ import {
   type InboundMessage,
   recordCallRecording,
   recordCallStatus,
+  keepStaffEmail,
   sipDialledNumber,
   verifySvixSignature,
   verifyTwilioSignature,
@@ -94,7 +95,7 @@ import {
   verifyClerkWebhook,
 } from '@handy-os/identity';
 import { readOffers, requeueRefusedQuoteLink } from '@handy-os/quoting';
-import { noteBalanceNoticeUnreached } from '@handy-os/money';
+import { noteBalanceNoticeUnreached, type ObjectStore } from '@handy-os/money';
 import type { Auth } from './auth';
 /** One business's provider secrets. Where they are kept is the host's concern; they are never in the database. */
 export interface ChannelSecrets {
@@ -113,6 +114,8 @@ export interface ChannelRouteDeps {
   secretsFor(businessId: string): Promise<ChannelSecrets | null> | ChannelSecrets | null;
   /** The business's providers: what a failed WhatsApp falls back through, and where a received email is read. */
   providersFor(businessId: string): Providers;
+  /** Where a kept staff email's attachments are copied. Absent, the email log keeps nothing. */
+  emailLogStore?: ObjectStore;
   now?: () => Date;
   /** Turns a stored recording into words on the job. Absent, the recording is kept without a transcript. */
   transcriber?: CallTranscriber;
@@ -588,6 +591,14 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     let result;
     try {
       let email = deps.providersFor(businessId).email;
+      // Only production keeps staff mail (staging holds no real person's mail). Mail also sent to a
+      // desk address goes on to the desk below, so this is before the other-address drop.
+      if (!deps.stagingAllowlist && deps.emailLogStore)
+        await keepStaffEmail(deps.db, { businessId }, await email.fetchReceived(emailId), 'webhook', {
+          email,
+          store: deps.emailLogStore,
+          ...(deps.now ? { now: deps.now } : {}),
+        });
       if (deps.stagingAllowlist) {
         const received = await email.fetchReceived(emailId);
         // Mail for the other environment's mailbox reaches this webhook too; its sender is nobody's

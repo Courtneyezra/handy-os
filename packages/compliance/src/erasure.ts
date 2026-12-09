@@ -91,6 +91,7 @@ import {
   redactQuoteWords,
   redactTurn,
   redactInboundReceipt,
+  redactEmailLog,
   type Redaction,
 } from './redact';
 
@@ -114,6 +115,7 @@ const {
   parties,
   partyIdentifiers,
   inboundReceipts,
+  emailLog,
   properties,
   quoteVersions,
   quotes,
@@ -560,6 +562,19 @@ async function completeRequest(
         )
     : [];
   await count('inbound_receipts', ids(unrecorded), (id) => redactInboundReceipt(scope, id, how));
+
+  // Mail kept from a staff address that a customer sent.
+  const keptEmails = await tx
+    .select({ id: emailLog.id })
+    .from(emailLog)
+    .where(
+      and(
+        eq(emailLog.businessId, businessId),
+        isNull(emailLog.redactedAt),
+        inArray(emailLog.partyId, partyIds),
+      ),
+    );
+  await count('email_log', ids(keptEmails), (id) => redactEmailLog(scope, id, how));
 
   const files = await tx
     .select({ id: caseFiles.id })

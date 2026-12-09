@@ -127,6 +127,10 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'voice.emoji': value('desk'),
   'call.speed_to_lead_minutes': value('api'),
   'comms.approved_templates': value('comms'),
+  /** The staff mailboxes whose inbound mail the desk's email log keeps (`EMAIL_LOG_ADDRESSES_SETTING`). */
+  'comms.email_log_addresses': value('comms'),
+  /** When the email log imported the mail the provider already stored: set once, on the first production run. */
+  'comms.email_log_imported_at': value('comms'),
   'router.known_suppliers': value('comms'),
   'router.low_confidence': value('worker'),
   'app.public_origin': value('comms'),
