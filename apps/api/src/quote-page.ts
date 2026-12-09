@@ -176,6 +176,7 @@ import {
   attachClaimCheckout,
   instantBookingPaid,
   noteBookedWithinLimit,
+  noteNightVisitPaid,
   PicksBookRefusal,
   picksDiary,
   picksToday,
@@ -2918,6 +2919,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         // A landlord's saved card that answered late: they are told as they would have been at once.
         // With the day gone nothing is booked to tell them of, and Ben has it.
         if (place?.dated) await noteBookedWithinLimit(scope, settled.checkoutId, now);
+        await noteNightVisitPaid(scope, settled.checkoutId, now);
         return place && !place.dated ? 'paid_without_date' : 'booked';
       }
       const settledBookingId = settled.bookingId;

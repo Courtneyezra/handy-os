@@ -213,6 +213,7 @@ function heldLabel(item: Held): string {
         late_visit: 'Running late',
         late_visit_untold: 'Tenant not told',
         visit_finding_unpriced: 'Repair to price',
+        night_visit_more: 'Repair to price',
         booking_change: 'Booking change',
         no_bookable_dates: 'No day to offer',
         late_start: 'Late start',
@@ -229,6 +230,7 @@ function heldLabel(item: Held): string {
 
 const UNASSIGNED_LABELS: Record<string, string> = {
   dropped_claim: 'Handyman dropped it',
+  night_visit: 'Night make-safe visit: ring a handyman',
   nobody_to_offer: 'Nobody fits',
   ben_owns: 'Yours to place',
   awaiting_handyman_days: 'Waiting for working days',
@@ -1079,6 +1081,26 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         rename: done('Close, it is sorted'),
       };
     }
+    case 'night_visit_more':
+      return {
+        ...base,
+        decision: 'Price what is left from the handyman’s video',
+        facts: [waiting],
+        panels: (
+          <>
+            {job}
+            <Panel title="The handyman’s video">
+              {item.nightVisitVideo?.url ? (
+                <video src={item.nightVisitVideo.url} controls preload="metadata" width="100%" />
+              ) : (
+                <p>The video is not available to open here.</p>
+              )}
+            </Panel>
+          </>
+        ),
+        way: page('Price it', item.job ? `/desk/jobs/${item.job.jobId}/manual-quote` : undefined),
+        rename: done('Close, it is priced'),
+      };
     case 'visit_finding_unpriced':
       return {
         ...base,

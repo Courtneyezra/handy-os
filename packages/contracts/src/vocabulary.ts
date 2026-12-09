@@ -264,6 +264,15 @@ export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 export const HOME_VISIT_STATUSES = ['planned', 'booked', 'done'] as const;
 export type HomeVisitStatus = (typeof HOME_VISIT_STATUSES)[number];
 
+/**
+ * A night make-safe visit: `offered` while the on-call chain is being asked, `with_ben` once every
+ * handyman on it has passed or Ben alone is left, then `accepted`, `reached` and `safe` as the
+ * handyman who took it gets there and makes the emergency safe. `off`: nobody took it, or the card
+ * was declined, and the repair's own booking runs as it always did.
+ */
+export const NIGHT_VISIT_STATUSES = ['offered', 'with_ben', 'accepted', 'reached', 'safe', 'off'] as const;
+export type NightVisitStatus = (typeof NIGHT_VISIT_STATUSES)[number];
+
 /** The half day a home visit is booked in. */
 export const HOME_VISIT_SLOTS = ['am', 'pm'] as const;
 export type HomeVisitSlot = (typeof HOME_VISIT_SLOTS)[number];

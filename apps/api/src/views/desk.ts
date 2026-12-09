@@ -232,6 +232,10 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       })),
     });
   }
+  const nightVideos = new Map<string, { documentId: string; url: null }>();
+  for (const row of open)
+    if (row.kind === 'held' && row.context.nightVisitVideoId)
+      nightVideos.set(row.key, { documentId: row.context.nightVisitVideoId, url: null });
   // A call card's words: the turn it names, else the conversation's latest call (a withheld caller's own).
   const callWords = new Map<string, string>();
   for (const row of open) {
@@ -540,6 +544,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...item,
             ...(recoveries.get(item.id) ? { recovery: recoveries.get(item.id) } : {}),
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
+            ...(nightVideos.get(item.id) ? { nightVisitVideo: nightVideos.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
             ...(callThreads.get(item.id) ? { callThread: callThreads.get(item.id) } : {}),
             ...(callWaiting.has(item.id) ? { callWaiting: callWaiting.get(item.id) } : {}),
@@ -1107,6 +1112,7 @@ export async function withReceiptPhotos(
 ): Promise<ExceptionsView> {
   const ids = view.items.flatMap((item) => {
     if (item.kind === 'held' && item.callTask) return item.callTask.media.map((media) => media.documentId);
+    if (item.kind === 'held' && item.nightVisitVideo) return [item.nightVisitVideo.documentId];
     if (item.kind === 'found_work')
       return [...item.photos, ...(item.video ? [item.video] : [])].map((file) => file.documentId);
     if (item.kind !== 'receipt_to_check' || !item.id.startsWith(RECEIPT_PREFIX)) return [];
@@ -1128,6 +1134,17 @@ export async function withReceiptPhotos(
   }
   const items = await Promise.all(
     view.items.map(async (item) => {
+      if (item.kind === 'held' && item.nightVisitVideo) {
+        const document = keys.get(item.nightVisitVideo.documentId);
+        const signed = document ? await signDocumentRead(store, document) : null;
+        return {
+          ...item,
+          nightVisitVideo: {
+            documentId: item.nightVisitVideo.documentId,
+            url: signed ? absoluteObjectUrl(requestUrl, signed) : null,
+          },
+        };
+      }
       if (item.kind === 'held' && item.callTask)
         return {
           ...item,

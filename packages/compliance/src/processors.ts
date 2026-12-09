@@ -200,7 +200,7 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'pushover',
     name: 'Pushover',
     purpose:
-      'Alerts to our office staff about a phone call: that someone is ringing, or rang while the line was busy or their handyman could not answer',
+      'Alerts to our office staff about a phone call: that someone is ringing, or rang while the line was busy or their handyman could not answer, and that a night make-safe visit nobody on call took is Ben’s to staff',
     data: ['customer names', 'job titles and areas', 'the text of the last message a customer sent'],
     location: 'United States; UK International Data Transfer Addendum',
     noTraining: true,

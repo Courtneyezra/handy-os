@@ -131,7 +131,7 @@ export function workerComposition(
           ...(config.stripePublishableKey ? { publishableKey: config.stripePublishableKey } : {}),
         })
       : createUnavailablePaymentProvider();
-  // The office's call alerts and the balance watch's backup: sent only when the host has a Pushover application token.
+  // The office's call alerts, the balance watch's backup and the night visit's push to the office: sent only when the host has a Pushover application token.
   const push = config.pushoverAppToken
     ? createPushoverProvider({ appToken: config.pushoverAppToken, ...fetched })
     : null;

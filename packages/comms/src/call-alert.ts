@@ -24,8 +24,9 @@
  * once. A ringing alert also raises Ben's `call_thread` card: the same chat on the desk (HAO-503 H6). Who is told is the setting `call.alert_pushover_keys`; the provider's token is the host's
  * (`PUSHOVER_APP_TOKEN`). With no provider or nobody to tell it does nothing.
  *
- * The balance watch's push backup (`sendBalanceAlert`, below) leaves through this same door: it
- * is the other kind of alert, about a prepaid service running low, and belongs to no call.
+ * Two other pushes leave through this same door and belong to no call: the balance watch's backup
+ * (`sendBalanceAlert`, below), about a prepaid service running low, and the office's push that a
+ * night make-safe visit nobody on call took is Ben's to staff (`sendNightVisitAlert`, below).
  *
  * This is the one door a push leaves through: the lint refuses `sendPush` anywhere else. It is not
  * the outbound gate, which sends a party a message on their channel under consent and window rules;
@@ -606,4 +607,81 @@ export async function sendBalanceAlert(
     }),
   );
   return 'sent';
+}
+
+/**
+ * Push the office that a night make-safe visit nobody on call took is Ben's to staff: the same door
+ * and the same recipients as a call alert, sent once for a visit. The words name the area, never the door.
+ */
+export async function sendNightVisitAlert(
+  db: Database,
+  context: BusinessContext,
+  alert: { visitId: string },
+  deps: CallAlertDeps,
+): Promise<CallAlertResult> {
+  if (!deps.push) return { outcome: 'skipped', reason: 'no_provider' };
+  const push = deps.push;
+  const key = `night_visit.alert_sent:${alert.visitId}`;
+  const prepared = await withBusiness(db, context, async (scope) => {
+    const recipients = (await loadCallSettings(scope)).alertPushoverKeys;
+    if (!recipients.length) return { ok: false as const, reason: 'no_recipients' as const };
+    const [sent] = await scope.tx
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.subjectId, alert.visitId),
+          eq(events.type, 'night_visit.alerted'),
+          eq(events.idempotencyKey, key),
+        ),
+      )
+      .limit(1);
+    if (sent) return { ok: false as const, reason: 'already_sent' as const };
+    const [visit] = await scope.tx
+      .select({ visitJobId: schema.nightVisits.visitJobId, propertyId: schema.nightVisits.propertyId })
+      .from(schema.nightVisits)
+      .where(
+        and(eq(schema.nightVisits.businessId, scope.businessId), eq(schema.nightVisits.id, alert.visitId)),
+      );
+    if (!visit) return { ok: false as const, reason: 'no_bridge' as const };
+    const [home] = await scope.tx
+      .select({ address: properties.address, postcode: properties.postcode })
+      .from(properties)
+      .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, visit.propertyId)));
+    const origin = await originOf(scope);
+    return {
+      ok: true as const,
+      recipients,
+      visitJobId: visit.visitJobId,
+      words: {
+        title: 'Night emergency: nobody on call took it',
+        body: `A make-safe visit in ${areaOf(home?.address ?? null, home?.postcode ?? null)} needs a handyman now. Ring one on call and have them accept it in the app.`,
+        ...(origin ? { url: `${origin}/jobs/${visit.visitJobId}`, urlTitle: 'Open on the desk' } : {}),
+        urgent: true,
+      },
+    };
+  });
+  if (!prepared.ok) return { outcome: 'skipped', reason: prepared.reason };
+  const results = await Promise.allSettled(
+    prepared.recipients.map((userKey) => push.sendPush({ ...prepared.words, userKey })),
+  );
+  const delivered = results.filter((result) => result.status === 'fulfilled').length;
+  if (!delivered) {
+    const failed = results.find((result) => result.status === 'rejected');
+    throw new Error('the night visit alert reached nobody', { cause: failed?.reason });
+  }
+  const now = (deps.now ?? (() => new Date()))();
+  await withBusiness(db, context, async (scope) => {
+    await appendEvent(scope, {
+      type: 'night_visit.alerted',
+      actor: ALERT,
+      subjectId: alert.visitId,
+      payload: { recipients: prepared.recipients.length, delivered },
+      idempotencyKey: key,
+      occurredAt: now,
+      jobId: prepared.visitJobId,
+    });
+  });
+  return { outcome: 'sent', recipients: prepared.recipients.length, delivered };
 }

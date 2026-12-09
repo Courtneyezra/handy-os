@@ -1,0 +1,1 @@
+ALTER TABLE "night_visits" ADD COLUMN "pay_pence" integer DEFAULT 0 NOT NULL;

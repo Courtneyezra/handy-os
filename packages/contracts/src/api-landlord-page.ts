@@ -22,6 +22,7 @@ import {
   HOME_PAPER_KINDS,
   HOME_VISIT_SLOTS,
   type HomePaperNotice,
+  NIGHT_VISIT_STATUSES,
 } from './vocabulary';
 
 const id = z.uuid();
@@ -179,6 +180,21 @@ export const MyHome = z.object({
   /** What was paid for repairs here this calendar year. */
   yearPence: pence,
   file: HomeFileView,
+  /** The night make-safe visits made here, newest first, with the moments and photos the record keeps. */
+  nightVisits: z.array(
+    z.object({
+      visitId: id,
+      state: z.enum(NIGHT_VISIT_STATUSES),
+      handyman: z.string().nullable(),
+      pricePence: pence,
+      reportedAt: at,
+      acceptedAt: at.nullable(),
+      arrivalAt: at.nullable(),
+      reachedAt: at.nullable(),
+      safeAt: at.nullable(),
+      photos: z.array(z.object({ photoId: id, kind: z.string(), url: z.string().nullable() })),
+    }),
+  ),
 });
 export type MyHome = z.infer<typeof MyHome>;
 

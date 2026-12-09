@@ -70,6 +70,7 @@ export {
   callAlertWords,
   queueCallAlert,
   sendCallAlert,
+  sendNightVisitAlert,
   type CallAlertDeps,
   type CallAlertResult,
 } from './call-alert';

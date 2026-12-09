@@ -390,6 +390,16 @@ async function placedDay(
   return { day: choice.day, slot: choice.slot };
 }
 
+async function isNightVisitJob(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [visit] = await scope.tx
+    .select({ id: schema.nightVisits.id })
+    .from(schema.nightVisits)
+    .where(
+      and(eq(schema.nightVisits.businessId, scope.businessId), eq(schema.nightVisits.visitJobId, jobId)),
+    );
+  return !!visit;
+}
+
 /** Ben places a job with a handyman himself: from his unassigned card, or any open job nobody holds. */
 export async function assignByOperator(
   scope: BusinessScope,
@@ -402,6 +412,10 @@ export async function assignByOperator(
   const job = await lockJobRow(scope, input.jobId);
   if (!isJobOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
   if (await liveLead(scope, job.id)) throw new JobAlreadyAssignedError(job.id);
+  // A night make-safe visit takes its handyman only through his own accept, which charges the
+  // landlord's card first: placing one here would send him to a home nobody has paid for.
+  if (await isNightVisitJob(scope, job.id))
+    throw new TypeError('a night make-safe visit is taken by the handyman accepting it, not placed');
   const contractor = await loadPrincipal(scope, input.contractorPartyId);
   if (!contractor || !can(contractor, 'jobs.view_assigned'))
     throw new TypeError(`party ${input.contractorPartyId} is not a handyman of this business`);

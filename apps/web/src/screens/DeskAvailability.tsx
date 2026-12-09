@@ -571,7 +571,8 @@ function UsualEvenings({ view, keeper }: { view: HandymanAvailabilityView; keepe
 }
 
 /**
- * The nights he is on call for out-of-hours emergencies, 6pm to 8am, bank holidays included. A night
+ * The nights he is on call for out-of-hours emergencies, 6pm to 8am, bank holidays included; a
+ * night marked on a weekend or bank holiday covers that whole day. A night
  * is paid by call-out only, so marking one is free for him to change; each press is saved at once.
  */
 function OnCallNights({ view, keeper }: { view: HandymanAvailabilityView; keeper: Keeper }) {
@@ -592,7 +593,10 @@ function OnCallNights({ view, keeper }: { view: HandymanAvailabilityView; keeper
       <p aria-hidden="true">
         <b>On call for emergencies · 6pm to 8am</b>
       </p>
-      <p className="hs-diary-hint">Paid per call-out. Tap a night you will take an out-of-hours emergency.</p>
+      <p className="hs-diary-hint">
+        Paid per call-out. Tap a night you will take an out-of-hours emergency. A weekend or bank holiday you
+        mark is covered all day.
+      </p>
       <div className="hs-evening-days">
         {nights.map((night) => (
           <button

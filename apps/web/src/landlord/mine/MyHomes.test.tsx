@@ -6,7 +6,7 @@
  * and leaving. Who may read what is the API's, proved there.
  * Everyone here is invented, on Ofcom's drama numbers.
  */
-import type { MyLandlordView, MyPlan, MyRepair } from '@handy-os/contracts';
+import type { MyHome, MyLandlordView, MyPlan, MyRepair } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -101,6 +101,7 @@ const view: MyLandlordView = {
         },
       ],
       yearPence: 4300,
+      nightVisits: [],
       file: {
         access: { getting_in: 'Key safe by the gate', parking: null },
         places: [
@@ -134,6 +135,7 @@ const view: MyLandlordView = {
       openRepairs: 0,
       papers: [],
       yearPence: 0,
+      nightVisits: [],
       file: { access: { getting_in: null, parking: null }, places: [], inventory: [] },
     },
   ],
@@ -379,6 +381,52 @@ describe('a signed-in landlord’s homes', () => {
     );
   });
 
+  it('keeps a made-safe night visit on the home with its times and photos, and says so while one is still under way', async () => {
+    const visit: MyHome['nightVisits'][number] = {
+      visitId: id(970),
+      state: 'safe',
+      handyman: 'Sam',
+      pricePence: 9000,
+      reportedAt: '2026-12-04T22:30:00.000Z',
+      acceptedAt: '2026-12-04T22:36:00.000Z',
+      arrivalAt: '2026-12-04T23:15:00.000Z',
+      reachedAt: '2026-12-04T23:12:00.000Z',
+      safeAt: '2026-12-04T23:40:00.000Z',
+      photos: [
+        { photoId: id(971), kind: 'before', url: 'https://files.invalid/before.jpg' },
+        { photoId: id(972), kind: 'after', url: 'https://files.invalid/after.jpg' },
+      ],
+    };
+    const withVisits = (nightVisits: MyHome['nightVisits']) =>
+      answer('myLandlord', {
+        ...view,
+        homes: [{ ...view.homes[0]!, nightVisits }, view.homes[1]!],
+      });
+    const done = renderApp({ answers: { ...base, ...withVisits([visit]) }, at: `/my-homes/homes/${HOME}` });
+    const section = await screen.findByRole('region', { name: 'Night visits' });
+    expect(section).toHaveTextContent(
+      'Sam made this home safe after an emergency was reported. Charged £90.',
+    );
+    expect(within(section).getByRole('list', { name: 'Times' })).toHaveTextContent('Made safe');
+    expect(within(section).getByAltText('Before the visit')).toHaveAttribute(
+      'src',
+      'https://files.invalid/before.jpg',
+    );
+    expect(within(section).getByAltText('After the visit')).toBeVisible();
+    done.unmount();
+
+    renderApp({
+      answers: {
+        ...base,
+        ...withVisits([{ ...visit, state: 'accepted', reachedAt: null, safeAt: null, photos: [] }]),
+      },
+      at: `/my-homes/homes/${HOME}`,
+    });
+    const under = await screen.findByRole('region', { name: 'Night visits' });
+    expect(under).toHaveTextContent('Sam is dealing with an emergency reported at this home.');
+    expect(under).not.toHaveTextContent('made this home safe');
+  });
+
   it('adds a home with its tenant and marks it new', async () => {
     const added = {
       propertyId: NEW_HOME,
@@ -391,6 +439,7 @@ describe('a signed-in landlord’s homes', () => {
       openRepairs: 0,
       papers: [],
       yearPence: 0,
+      nightVisits: [],
       file: { access: { getting_in: null, parking: null }, places: [], inventory: [] },
     };
     const answers = {
