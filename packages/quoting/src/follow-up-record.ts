@@ -165,11 +165,19 @@ export async function customerWroteAfter(
 /** The least a call must have connected for the customer to have spoken to us (the captain's plan for human contact on quotes). */
 export const SPOKE_TO_US_SECONDS = 20;
 
+/** How long after a call a message may still pick up from it ("good to speak with you"). */
+export const SPOKE_RECENTLY_MS = 7 * 24 * 60 * 60 * 1000;
+
 /**
  * Whether the customer has had a phone call with a person that connected for at least
- * `SPOKE_TO_US_SECONDS`, whoever rang. A voicemail never connects a bridge, and a chat is not a call.
+ * `SPOKE_TO_US_SECONDS`, whoever rang, at any time or only since `recent.since`. A voicemail never
+ * connects a bridge, and a chat is not a call.
  */
-export async function spokeToUs(scope: BusinessScope, partyId: string): Promise<boolean> {
+export async function spokeToUs(
+  scope: BusinessScope,
+  partyId: string,
+  recent?: { since: Date },
+): Promise<boolean> {
   const [call] = await scope.tx
     .select({ id: bridgeCalls.id })
     .from(bridgeCalls)
@@ -179,6 +187,7 @@ export async function spokeToUs(scope: BusinessScope, partyId: string): Promise<
         eq(bridgeCalls.customerPartyId, partyId),
         inArray(bridgeCalls.status, ['connected', 'completed']),
         gte(bridgeCalls.durationSeconds, SPOKE_TO_US_SECONDS),
+        ...(recent ? [gte(bridgeCalls.occurredAt, recent.since)] : []),
       ),
     )
     .limit(1);

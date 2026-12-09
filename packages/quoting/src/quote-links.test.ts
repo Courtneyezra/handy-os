@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { agentActor, exceptionKey, systemActor } from '@handy-os/contracts';
+import { agentActor, exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   openException,
@@ -25,6 +25,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { DEFAULT_COST_ASSUMPTIONS, setCostAssumptions } from './economics';
 import type { IntakeLine } from './estimator';
+import { unsentApprovedVersion } from './deliver-quote';
 import { approveOrEditQuote, reissueQuote, reviewQuoteScope } from './price-writer';
 import {
   businessOfQuoteLinkToken,
@@ -209,6 +210,28 @@ describe('reissuing a lapsed quote', () => {
     await open(versionId, OPENED);
     expect(await failure(reissue(hoursOn(47)))).toMatch(/QuoteNotLapsedError/);
     expect((await version(versionId)).status).toBe('approved');
+  });
+
+  it('does not offer the customer’s own refresh to be sent again as a new quote (HAO-681 fault 2)', async () => {
+    const { jobId, versionId } = await approvedQuote();
+    await open(versionId, OPENED);
+    const unsent = () => withBusiness(t.db, seeded.first, (scope) => unsentApprovedVersion(scope, jobId));
+    const refreshed = await reissueQuote(
+      t.db,
+      seeded.first,
+      { versionId, by: partyActor(seeded.first.parties.customer) },
+      hoursOn(49),
+    );
+    expect(await unsent()).toBeNull();
+    // Ben's reissue from the desk is a person's too, but nobody has shown it to the customer: it is sent.
+    await open(refreshed.versionId, hoursOn(49));
+    const bens = await reissueQuote(
+      t.db,
+      seeded.first,
+      { versionId: refreshed.versionId, by: partyActor(seeded.first.parties.operator), ourDelay: true },
+      hoursOn(49 + 49),
+    );
+    expect(await unsent()).toEqual({ quoteId: refreshed.quoteId, versionId: bens.versionId });
   });
 
   it('issues it once at five per cent more, rounded up to the pound, with the lines still adding up', async () => {
