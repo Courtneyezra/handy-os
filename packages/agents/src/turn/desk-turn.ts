@@ -252,6 +252,8 @@ export interface DeskHooks {
   repriced?: 'unchanged' | 'updated' | 'repricing' | 'confirm';
   /** With `confirm`: the change added work, which her sent quote has no line for, so the reply neither sends her link unasked nor says the price stands. */
   updatePending?: boolean;
+  /** With `confirm`: the question was asked on an earlier message and still waits, so the reply answers and does not ask again. */
+  updateAskedBefore?: boolean;
   /**
    * The draft owed to this turn is being run again by rule (`case.draft_retry`): the turn was read
    * and answered or covered by the holding line already, so the lead is asked nothing and only the
@@ -1083,6 +1085,7 @@ async function leadTurn(
                 ? {
                     change: 'confirm' as const,
                     ...(hooks.updatePending ? { updatePending: true } : {}),
+                    ...(hooks.updateAskedBefore ? { updateAskedBefore: true } : {}),
                   }
                 : {
                     // A tenant's repair has no link of theirs to open.

@@ -1874,6 +1874,12 @@ export interface AgentDraftInput {
    * redrafted, or refused, as before.
    */
   keepIfUnchanged?: boolean;
+  /**
+   * The price-first test (HAO-846), recording only: each open question's other answer as a line that
+   * would stand in place of the line it names (`insteadOf`). Each is priced the way an either-or option
+   * is, under the same inputs, and written nowhere: it is no part of the quote.
+   */
+  testAlternatives?: AgentDraftLine[];
 }
 
 /**
@@ -2114,12 +2120,12 @@ async function cardPricer(
   if (factorConfig.commercial?.enabled && card.areas.enabled)
     throw new QuoteEditRejectedError(['Commercial pricing requires the legacy area-rate hook to be off.']);
 
-  const price = (lines: readonly CardLine[]) => {
+  const price = (lines: readonly CardLine[], testOptions: readonly CardLine[] = []) => {
     const counted = lines.filter(({ line }) => !line.insteadOf);
     const options = lines.filter(({ line }) => line.insteadOf);
     // The envelope search writes on its inputs, so every pricing starts from what was read.
     const factorInputs = structuredClone(read);
-    const allRateLines = lines.map(({ line, materials }) => ({
+    const rateLineOf = ({ line, materials }: CardLine) => ({
       lineId: line.lineKey,
       description: line.description,
       category: line.category,
@@ -2131,7 +2137,8 @@ async function cardPricer(
         ? { typedPricePence: line.typedPricePence }
         : {}),
       materials,
-    }));
+    });
+    const allRateLines = lines.map(rateLineOf);
     const countedKeys = new Set(counted.map(({ line }) => line.lineKey));
     const rateLines = allRateLines.filter((line) => countedKeys.has(line.lineId));
     // The commercial envelope is checked on one set of lines; a quote with a choice has several.
@@ -2202,7 +2209,24 @@ async function cardPricer(
         ...totals.factorBasis,
         alternatives: alternatives.map(({ option, basis }) => ({ replaces: option.insteadOf!, line: basis })),
       };
-    return { totals, alternatives };
+    // The price-first test's other answers: priced in their pair's place, as an option is, and kept nowhere.
+    const testTotals: Array<{ lineKey: string; otherTotalPence: number }> = [];
+    for (const { line: other, materials } of testOptions) {
+      if (!countedKeys.has(other.insteadOf ?? '')) continue;
+      try {
+        const result = priceLinesAtPriceCard(
+          rateLines.map((line) =>
+            line.lineId === other.insteadOf ? rateLineOf({ line: other, materials }) : line,
+          ),
+          card,
+          { config: factorConfig, inputs: structuredClone(factorInputs) },
+        );
+        testTotals.push({ lineKey: other.lineKey, otherTotalPence: result.finalPricePence });
+      } catch {
+        // A test line that cannot be priced leaves its question unmeasured; it never costs the quote.
+      }
+    }
+    return { totals, alternatives, testTotals };
   };
 
   /** What a version keeps of the card it was priced at. */
@@ -2376,7 +2400,15 @@ export async function draftAgentQuote(
       now,
     });
     const { settings } = pricer;
-    const { totals, alternatives } = pricer.price(lines);
+    const testLines: CardLine[] = [];
+    for (const line of input.testAlternatives ?? []) {
+      try {
+        testLines.push({ line, materials: await draftMaterials(line, skuLookup) });
+      } catch {
+        // An item the price list does not hold leaves that question unmeasured; it never costs the quote.
+      }
+    }
+    const { totals, alternatives, testTotals } = pricer.price(lines, testLines);
     const versionId = randomUUID();
     const quoteId = quote.id;
     let versionNo = 0;
@@ -2479,7 +2511,15 @@ export async function draftAgentQuote(
     await onDraft?.(scope, { quoteId, versionId, versionNo, created: true });
     if (input.holdForRestart && !input.awaitingAnswers) await holdRestartedDraft(scope, versionId, now);
     else if (!input.awaitingAnswers) await priceDraft(scope, input.jobId, versionId, now);
-    return { quoteId, versionId, versionNo, created: true };
+    return {
+      quoteId,
+      versionId,
+      versionNo,
+      created: true,
+      ...(testTotals.length
+        ? { priceFirst: testTotals.map((t) => ({ ...t, quoteTotalPence: totals.finalPricePence })) }
+        : {}),
+    };
   });
 }
 

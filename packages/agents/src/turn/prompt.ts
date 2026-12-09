@@ -143,16 +143,25 @@ export function quoteLinkLines(c: Pick<LeadCase, 'quote' | 'tenantRepair'>): str
         ? [
             'quote change: they said yes and we re-priced it for the change. The updated quote message, with its link, goes to them as your reply on this turn, so it is the one message they get: write only a short answer to anything else they asked, or nothing. Never say the updated quote is coming, on its way or will follow, and give no figure.',
           ]
-        : quote.change === 'confirm'
+        : quote.change === 'confirm' && quote.updateAskedBefore
           ? [
-              'quote change: on this turn they asked about a change to the work on their quote. Nothing is re-priced until they say yes. Answer their question first (a line price only as read with read_quote on this turn, for that line of their quote). Then, if the change alters the work we priced, ask once, in one short line, whether to update their quote, in their words: "Just the floor then? Shall we update your quote?". If it alters nothing we priced (they supply a part the quote already has them supplying, or it is only a note), say their quote stands as it is and ask nothing. Never say it has been re-priced or updated, and never that a new quote is coming. The change is ours: flag nothing to Ben for it.',
+              'quote change: you already asked them whether to update their quote and it still waits for their yes or no. Answer only what they asked on this turn. Do not ask whether to update it again, never say it has been re-priced or updated, and never that a new quote is coming. The change is ours: flag nothing to Ben for it.',
             ]
-          : [];
-  const added = quote.updatePending
-    ? [
-        'added work: the change adds work their quote has no line for, and their link still shows the quote without it. Never say their price or quote stands or stays as it is, and do not send the link unless they ask for it; ask once whether to update their quote with it, and say the updated quote comes with its link once they say yes.',
-      ]
-    : [];
+          : quote.change === 'confirm'
+            ? [
+                'quote change: on this turn they asked about a change to the work on their quote. Nothing is re-priced until they say yes. Answer their question first (a line price only as read with read_quote on this turn, for that line of their quote). Then, if the change alters the work we priced, ask once, in one short line, whether to update their quote, in their words: "Just the floor then? Shall we update your quote?". If it alters nothing we priced (they supply a part the quote already has them supplying, or it is only a note), say their quote stands as it is and ask nothing. Never say it has been re-priced or updated, and never that a new quote is coming. The change is ours: flag nothing to Ben for it.',
+              ]
+            : [];
+  const added =
+    quote.updatePending && quote.updateAskedBefore
+      ? [
+          'added work: the work they added is not on their quote yet, and their link still shows the quote without it. Never say their price or quote stands or stays as it is, and do not send the link unless they ask for it. The update question is already asked: do not ask it again.',
+        ]
+      : quote.updatePending
+        ? [
+            'added work: the change adds work their quote has no line for, and their link still shows the quote without it. Never say their price or quote stands or stays as it is, and do not send the link unless they ask for it; ask once whether to update their quote with it, and say the updated quote comes with its link once they say yes.',
+          ]
+        : [];
   const revision = quote.revising
     ? [
         'quote revision: they asked for a change to the work, and we have redone their quote with it for a check. Once it has passed, the new link is sent to them here. Their link still works for the quote as it was, and they can book on it meanwhile. Say plainly that we are getting their quote redone with the change and will send the new link here; give no figure and promise no time, and never say it has been updated.',
@@ -514,7 +523,7 @@ export function renderCase(
           `photo: not asked for yet, and the job is described, so ask once now for a short video of ${videoShots(c)}, with them talking us through it${emailedTo(c)}, as a light request in your own words that says why: so we can price it without a visit; a photo only for a label, a serial plate or a single measurement (ruling 282), unless you offer the call on this turn`,
         ]
       : []),
-    `questions asked on this case: ${c.questionsAsked} of ${caseQuestionBudget(c, config)}`,
+    `questions asked ${c.addedWork ? 'about the added work since the quote was sent' : 'on this case'}: ${c.questionsAsked} of ${caseQuestionBudget(c, config)}`,
     `questions the customer has not answered yet: ${
       unansweredQuestions(c)
         .map(

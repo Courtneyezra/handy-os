@@ -97,17 +97,80 @@ describe('case attachment: contact plus recency plus content', () => {
     ).toEqual({ caseId: 'case:tap', attachment: 'by_content' });
   });
 
+  // HAO-846 (the captain: where_added same_quote): Niro's signs were read as a new job, a second job
+  // was opened that nobody priced, and every later message waited for Ben to say which job it was.
+  it('added work stays on the only open case when it holds a sent quote, unless the words say it is separate', () => {
+    const attach = (text: string, openCases: OpenCase[]) =>
+      attachCase({ intent: 'new_enquiry', readCaseId: null, text, openCases, at: AT });
+    const gate = open('case:gate', 'garden gate', 'quoted', 3);
+    expect(
+      attach('These will be delivered tomorrow, so happy for you to install it on Friday', [gate]),
+    ).toEqual({
+      caseId: 'case:gate',
+      attachment: 'by_content',
+    });
+    expect(attach('Could you also quote for a separate job at my other house?', [gate])).toEqual({
+      caseId: null,
+      attachment: 'new',
+    });
+    // "A separate quote" is as separate as "a separate job" (the reviewer, HAO-855).
+    expect(attach('Can you do a separate quote for the shed?', [gate])).toEqual({
+      caseId: null,
+      attachment: 'new',
+    });
+    // The reading names a job whenever the words do ("fit a mirror in the bathroom"); it still stays on the quote,
+    // beside a job still being scoped, and "another quote for these" is not a separate job.
+    const attachNamed = (text: string, openCases: OpenCase[]) =>
+      attachCase({
+        intent: 'new_enquiry',
+        readCaseId: null,
+        readJob: 'fit a bathroom mirror',
+        text,
+        openCases,
+        at: AT,
+      });
+    expect(attachNamed('Can you also fit a mirror in the bathroom?', [gate])).toEqual({
+      caseId: 'case:gate',
+      attachment: 'by_content',
+    });
+    expect(
+      attachNamed('Can you also fit a mirror?', [gate, open('case:g', 'garden shed', 'scoping', 3)]),
+    ).toEqual({ caseId: 'case:gate', attachment: 'by_content' });
+    expect(attach('Could I have another quote for these?', [gate])).toEqual({
+      caseId: 'case:gate',
+      attachment: 'by_content',
+    });
+    // Still scoping, or two jobs open: nothing changes, the router and the which-job question stand.
+    expect(attach('Fit these as well', [open('case:g', 'garden gate', 'scoping', 3)])).toEqual({
+      caseId: null,
+      attachment: 'new',
+    });
+    expect(attach('Fit these as well', [gate, open('case:shed', 'shed', 'quoted', 3)])).toEqual({
+      caseId: null,
+      attachment: 'new',
+    });
+  });
+
   it('words about the only quoted case’s quote or its link carry on with it, read as new work or not (golden 145)', () => {
     const expired = 'Hi, I meant to book the gutters but the link says expired. Can I still book?';
     expect(
       attachCase({ intent: 'new_enquiry', readCaseId: null, text: expired, openCases: [tap], at: AT }),
     ).toEqual({ caseId: 'case:tap', attachment: 'by_content' });
-    // A new job in other words is still a new case; with two quoted cases the words do not say which.
+    // New work in other words is added to the only quoted case (HAO-846) unless the words call it a separate job.
     expect(
       attachCase({
         intent: 'new_enquiry',
         readCaseId: null,
         text: 'Can I get a quote for a fence?',
+        openCases: [tap],
+        at: AT,
+      }),
+    ).toEqual({ caseId: 'case:tap', attachment: 'by_content' });
+    expect(
+      attachCase({
+        intent: 'new_enquiry',
+        readCaseId: null,
+        text: 'Can I get a quote for a separate job, a fence?',
         openCases: [tap],
         at: AT,
       }),
@@ -136,7 +199,7 @@ describe('case attachment: contact plus recency plus content', () => {
           readCaseId: null,
           readJob,
           text: 'Please resend my quote for fitting work',
-          openCases: [{ ...tap, label: 'fit kitchen tap' }],
+          openCases: [{ ...fence, label: 'fit kitchen tap' }],
           at: AT,
         }),
       ).toEqual({ caseId: null, attachment: 'new' });
@@ -156,7 +219,7 @@ describe('case attachment: contact plus recency plus content', () => {
         readCaseId: null,
         readJob: 'fitting a new garden fence',
         text,
-        openCases: [tap],
+        openCases: [fence],
         at: AT,
       }),
     ).toEqual({
@@ -165,7 +228,7 @@ describe('case attachment: contact plus recency plus content', () => {
     });
     expect(
       await routeCase(
-        input(text, { openCases: [tap] }),
+        input(text, { openCases: [fence] }),
         new FakeModelClient({
           router: () =>
             reading({
@@ -1535,7 +1598,7 @@ describe('routeCase', () => {
     // Past scoping, gone quiet, beside another case, or on a form, new work is a new case as before.
     const newCase = async (over: Partial<CaseRouterInput>) =>
       expect(await routeCase(input(JOBS, over), sure)).toMatchObject({ caseId: null, attachment: 'new' });
-    for (const stage of ['ready', 'quoted', 'booked']) await newCase({ openCases: [{ ...vague, stage }] });
+    for (const stage of ['ready', 'booked']) await newCase({ openCases: [{ ...vague, stage }] });
     await newCase({ openCases: [open('case:some-jobs', 'enquiry', 'scoping', 49)] });
     await newCase({ openCases: [vague, open('case:tap', 'kitchen tap', 'first_contact', 1)] });
     await newCase({ openCases: [vague], channel: 'form' });

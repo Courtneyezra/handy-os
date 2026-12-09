@@ -257,6 +257,48 @@ describe('the quote agent’s draft', () => {
     expect(again).toEqual({ ...drafted, created: false });
   });
 
+  // The price-first test (HAO-846): another answer's line is priced like an either-or option, in its pair's
+  // place, and written nowhere.
+  it('prices a test alternative in its pair’s place without writing it into the quote', async () => {
+    const jobId = await newJob(seeded.first);
+    const input = draftInput(jobId);
+    const heavier = {
+      lineKey: 'price-first-1',
+      insteadOf: 'line-1',
+      description: 'Replace the kitchen tap cartridge and the valves',
+      category: 'plumbing_minor' as const,
+      minutes: 180,
+      materials: [{ ref: 'sku:MAT-TAP-CART-35', quantity: 1 }],
+      confidence: 0.5,
+      assumptions: [],
+    };
+    const plain = await draftAgentQuote(t.db, seeded.first, input);
+    const measured = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, {
+        attemptKey: `test:${jobId}:2`,
+        sourceVersionId: plain.versionId,
+        testAlternatives: [
+          heavier,
+          { ...heavier, lineKey: 'price-first-2', materials: [{ ref: 'sku:NOT-ON-THE-LIST', quantity: 1 }] },
+          { ...heavier, lineKey: 'price-first-3', insteadOf: 'no-such-line' },
+        ],
+      }),
+    );
+    expect(measured.priceFirst).toHaveLength(1);
+    const [first] = measured.priceFirst!;
+    expect(first!.lineKey).toBe('price-first-1');
+    // 90 more minutes of labour: the quote's total with the other answer is higher than its own.
+    expect(first!.otherTotalPence).toBeGreaterThan(first!.quoteTotalPence);
+    const stored = await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, measured.versionId),
+    );
+    expect(stored!.lines.map((l) => l.lineKey)).toEqual(['line-1']);
+    expect(stored!.alternatives ?? []).toEqual([]);
+    expect(stored!.totalPence).toBe(first!.quoteTotalPence);
+  });
+
   it('refuses an item that is not on the price list, and a draft with no lines', async () => {
     const jobId = await newJob(seeded.first);
     const invented = draftInput(jobId, {
