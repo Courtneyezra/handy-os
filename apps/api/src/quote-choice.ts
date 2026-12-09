@@ -717,7 +717,7 @@ export async function resolveChoice(
   if (instant && rule?.chooser === 'business_picks') {
     // The page offers it only with a saving (`flexibleSaleAllowed`): none is sold at the full price.
     if (request.day || request.days || !charged.discountPence) throw new ChoiceRefused('tier_unavailable');
-    return { ...resolved, places: [], priorityThrough: null, flexible: { notDays: instant.notDays ?? [] } };
+    return { ...resolved, places: [], priorityThrough: null, flexible: { notDays: [] } };
   }
   // Today is not the calendar's: it is sold only as Priority, above.
   if (instant && request.day === instant.today.day) throw new ChoiceRefused('tier_unavailable');
