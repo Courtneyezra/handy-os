@@ -119,3 +119,19 @@ New people, places and kinds of work.
 - Derby, with outside tradesmen vetted on the Feed first.
 - Multi-trade projects as staged jobs with staged payments, after the landlord service.
 - Other firms running on Handy OS, once Handy Services runs itself.
+
+### Where we stand
+
+This part is rewritten each morning from the changes merged in the 24 hours before.
+Every day's entry is kept, newest first, in the [roadmap log](docs/roadmap-log.md).
+
+**9 December 2026.** 20 changes reached people: 12 served Now, 1 served Next, and 7 served nothing on this roadmap.
+
+| Vision part                     | Since the day before | Why                                                                                                      |
+| ------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------- |
+| Handy sells the job             | Steady               | Nothing changed who sells, owns or guarantees a job.                                                     |
+| The price card sets every pound | Closer, one question | A named part is costed from a shop price; prices that follow the customer's group are new to the Vision. |
+| The desk keeps people moving    | Closer               | Seven changes make the quote and the replies around it carry on from the chat and the call.              |
+| People see only what needs them | Closer               | The office is warned before a call we place, and Ben's 8am brief names who is on call.                   |
+| The system keeps its own rules  | Closer               | Two production faults were fixed at their root.                                                          |
+| Scope                           | Drifting             | Seasonal offers, a landlord's papers record and night cover are outside the scope the Vision sets.       |
