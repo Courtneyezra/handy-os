@@ -12,7 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { QuoteFailure } from '../api';
-import { expressView, fakeApi } from '../express/fixtures';
+import { expressView, fakeApi, GIFT_BATH } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
 import { QUOTE_QUERY_KEY } from '../express/useQuoteView';
 import { ExpressSkeleton } from '../express/Skeleton';
@@ -249,7 +249,7 @@ describe('the instant price is booked only on days the booking accepts', () => {
     payByCard();
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
-      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'am' },
+      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'am', gift: GIFT_BATH },
     ]);
   });
 
@@ -286,7 +286,13 @@ describe('the instant price is booked only on days the booking accepts', () => {
     payByCard();
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-12', slot: 'am' },
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'pick_a_day',
+        day: '2026-10-12',
+        slot: 'am',
+        gift: GIFT_BATH,
+      },
     ]);
   });
 
@@ -370,7 +376,12 @@ describe('Priority on the instant price', () => {
     fireEvent.click(pay());
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'priority', startWithinCancellationPeriod: true },
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'priority',
+        startWithinCancellationPeriod: true,
+        gift: GIFT_BATH,
+      },
     ]);
   });
 
@@ -497,6 +508,7 @@ describe('today on the instant price', () => {
         day: '2026-10-06',
         slot: 'pm',
         startWithinCancellationPeriod: true,
+        gift: GIFT_BATH,
       },
     ]);
   });
@@ -549,6 +561,7 @@ describe('today on the instant price', () => {
         day: '2026-10-06',
         slot: 'pm',
         startWithinCancellationPeriod: true,
+        gift: GIFT_BATH,
       },
     ]);
   });

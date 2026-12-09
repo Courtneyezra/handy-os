@@ -41,7 +41,7 @@ import {
   REPAIR_LINES,
   TEST,
 } from '@handy-os/money/testing';
-import { recordImportedQuote } from '@handy-os/quoting';
+import { recordImportedQuote, setOffers } from '@handy-os/quoting';
 import { createApp } from './app';
 import { createChannelRoutes, MAX_WEBHOOK_BYTES, type ChannelSecrets } from './webhooks';
 
@@ -1117,6 +1117,95 @@ describe('the web form', () => {
     );
     expect(posted.headers.get('access-control-allow-origin')).toBe('https://app.handy.example.invalid');
     expect(posted.status).toBe(201);
+  });
+});
+
+/**
+ * The offer a first contact came from (HAO-723): a form's offer field or an offer button's fixed
+ * WhatsApp words count only while the offer is live, and never make a form fail.
+ */
+describe('the offer on a first contact', () => {
+  const DAY = 86_400_000;
+  const offer = (overrides: Record<string, unknown> = {}) => ({
+    key: 'christmas-2026',
+    name: 'Christmas offer',
+    pageWords: 'Book a job over £100 and get one small job on us.',
+    whatsappWords: 'Hi Handy, I’d like the Christmas offer: one small job on us',
+    start: new Date(NOW.getTime() - DAY).toISOString(),
+    end: new Date(NOW.getTime() + 10 * DAY).toISOString(),
+    snow: true,
+    gift: {
+      minQuotePence: 10_000,
+      firstTimeOnly: false,
+      excludeQuotedCategories: true,
+      maxMinutes: 45,
+      handymanPayBps: 10_000,
+    },
+    ...overrides,
+  });
+  const use = (value: Record<string, unknown>) =>
+    withBusiness(t.db, seeded.first, (scope) => setOffers(scope, { offers: [value] }, systemActor('test')));
+  const form = (over: Record<string, unknown>) =>
+    routes(
+      new Request(`http://internal:8080/v1/forms/${seeded.first.businessId}/enquiry`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          submissionId: randomUUID(),
+          phone: mobile(),
+          message: 'Could I get a price for hanging three shelves?',
+          ...over,
+        }),
+      }),
+    );
+  const tagOf = async (submissionId: string) => {
+    const [turn] = await t.admin<{ offer_key: string | null }>(
+      `select offer_key from turns where delivery_id = $1`,
+      [submissionId],
+    );
+    if (!turn) throw new Error('no turn was recorded');
+    return turn.offer_key;
+  };
+
+  it('is recorded on a form that names the live offer, and not on one that names none', async () => {
+    await use(offer());
+    const tagged = randomUUID();
+    const plain = randomUUID();
+    expect((await form({ submissionId: tagged, offer: 'christmas-2026' })).status).toBe(201);
+    expect((await form({ submissionId: plain })).status).toBe(201);
+    expect(await tagOf(tagged)).toBe('christmas-2026');
+    expect(await tagOf(plain)).toBeNull();
+  });
+
+  it('is accepted and ignored for an offer nobody holds or one that has closed, so a cached page never fails', async () => {
+    const unknown = randomUUID();
+    expect((await form({ submissionId: unknown, offer: 'easter-2030' })).status).toBe(201);
+    expect(await tagOf(unknown)).toBeNull();
+    await use(
+      offer({
+        start: new Date(NOW.getTime() - 5 * DAY).toISOString(),
+        end: new Date(NOW.getTime() - DAY).toISOString(),
+      }),
+    );
+    const late = randomUUID();
+    expect((await form({ submissionId: late, offer: 'christmas-2026' })).status).toBe(201);
+    expect(await tagOf(late)).toBeNull();
+  });
+
+  it('is recorded on a WhatsApp that opens with the offer button’s words, and on no other', async () => {
+    await use(offer());
+    const words = offer().whatsappWords;
+    const named = mobile();
+    const other = mobile();
+    const sidNamed = sid();
+    const sidOther = sid();
+    await twilio(
+      'messages',
+      whatsappFields(named, seeded.first, { MessageSid: sidNamed, Body: `${words}. My tap drips` }),
+    );
+    await twilio('messages', whatsappFields(other, seeded.first, { MessageSid: sidOther }));
+    expect(await tagOf(sidNamed)).toBe('christmas-2026');
+    expect(await tagOf(sidOther)).toBeNull();
   });
 });
 

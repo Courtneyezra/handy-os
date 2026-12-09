@@ -33,11 +33,12 @@ import {
   pictureOf,
   setStaffPicture,
   saveCaseFile,
+  readOffers,
   threadHolds,
   type ThreadHoldState,
   type ThreadHolds,
 } from '@handy-os/desk';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { OpsRefusal, opsRead, opsWrite, type OpsContext } from './serve';
 import { askForCallSummary, threadMessages } from './thread-messages';
 
@@ -135,8 +136,27 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
           )
           .orderBy(schema.quoteVersions.createdAt, schema.quoteVersions.versionNo)
       : [];
+    const [tagged] = jobIds.length
+      ? await scope.tx
+          .select({ offerKey: jobs.offerKey })
+          .from(jobs)
+          .where(
+            and(
+              eq(jobs.businessId, scope.businessId),
+              inArray(jobs.id, jobIds),
+              sql`${jobs.offerKey} is not null`,
+            ),
+          )
+          .limit(1)
+      : [];
+    const offerKey = tagged?.offerKey ?? null;
+    // Named from the setting, which keeps an ended offer; a key the setting no longer holds shows as itself.
+    const offerName = offerKey
+      ? ((await readOffers(scope)).offers.find((o) => o.key === offerKey)?.name ?? offerKey)
+      : null;
     return {
       ...(await viewOf(scope, state)),
+      ...(offerKey && offerName ? { offer: { key: offerKey, name: offerName } } : {}),
       messages,
       why: {
         cases: whyCases,

@@ -615,6 +615,24 @@ describe('the business’s example work', () => {
 });
 
 describe('the welcome gift card', () => {
+  // HAO-723: the card customer-picks contacts see names the offer the gift comes from.
+  it('names the seasonal offer on the card when the API sends its name, and the welcome gift when it does not', async () => {
+    const seasonal = {
+      ...EXPRESS_VIEW,
+      welcomeGift: { ...EXPRESS_VIEW.welcomeGift!, offerName: 'Christmas offer' },
+    };
+    const first = show(seasonal);
+    await ready();
+    const card = screen.getByRole('region', { name: 'One extra job, free' });
+    expect(card).toHaveTextContent('Christmas offer');
+    expect(card).not.toHaveTextContent('Welcome gift');
+    cleanup();
+    first.queries.clear();
+    show();
+    await ready();
+    expect(screen.getByRole('region', { name: 'One extra job, free' })).toHaveTextContent('Welcome gift');
+  });
+
   it('offers three free jobs worth what the dearest is, and says only that the price is held', async () => {
     const { api } = show();
     await ready();

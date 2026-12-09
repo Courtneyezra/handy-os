@@ -426,7 +426,12 @@ export function QuoteCard({
       }}
       gift={
         giftOption && offer
-          ? { option: giftOption, paused: giftPaused, minQuotePence: offer.minQuotePence }
+          ? {
+              option: giftOption,
+              paused: giftPaused,
+              minQuotePence: offer.minQuotePence,
+              name: offer.offerName,
+            }
           : null
       }
       onRemoveGift={onGiftChange && !view.checkout ? () => onGiftChange(null) : undefined}
@@ -1130,7 +1135,7 @@ export function Lines({
   onCross: (key: string) => void;
   /** Keep this option of an either-or pair. */
   onKeep: (line: QuotePageLine) => void;
-  gift: { option: GiftOption; paused: boolean; minQuotePence: number } | null;
+  gift: { option: GiftOption; paused: boolean; minQuotePence: number; name?: string } | null;
   onRemoveGift: (() => void) | undefined;
   giftStillYours: ReactNode;
   options: ReactNode;
@@ -1214,7 +1219,7 @@ export function Lines({
           );
         })}
         {gift && (
-          <li aria-label="Your welcome gift">
+          <li aria-label={gift.name ?? 'Your welcome gift'}>
             <GiftRow {...gift} onRemove={onRemoveGift} />
           </li>
         )}
@@ -1590,11 +1595,13 @@ function GiftRow({
   option,
   paused,
   minQuotePence,
+  name,
   onRemove,
 }: {
   option: GiftOption;
   paused: boolean;
   minQuotePence: number;
+  name?: string;
   onRemove: (() => void) | undefined;
 }) {
   return (
@@ -1609,7 +1616,7 @@ function GiftRow({
         </div>
         <div className="min-w-0 flex-1">
           <span className="block text-[10px] font-extrabold uppercase tracking-widest text-[#a3d65f]">
-            Your welcome gift
+            {name ?? 'Your welcome gift'}
           </span>
           <span className="block text-[14px] font-bold leading-snug break-words text-balance text-white">
             {option.label}
@@ -1670,7 +1677,7 @@ function GiftStillYours({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[10px] font-extrabold uppercase tracking-widest text-[#a3d65f]">
-            Your welcome gift — still yours
+            {offer.offerName ? `${offer.offerName} — still yours` : 'Your welcome gift — still yours'}
           </span>
           <span className="block text-[14px] font-bold leading-snug text-white">One small job, on us</span>
         </span>
