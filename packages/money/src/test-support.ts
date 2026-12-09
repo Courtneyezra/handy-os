@@ -205,17 +205,19 @@ export async function joinedPlan(
     provider?: FakePaymentProvider;
     /** The founding offer's size in homes; none unless a test asks for it. */
     foundingHomes?: number;
+    /** The version the landlord agrees to; the current one unless a test joins under an earlier one. */
+    agreementVersion?: number;
   },
 ): Promise<{ planId: string; provider: FakePaymentProvider }> {
   const provider = input.provider ?? createFakePaymentProvider({ now: () => input.at });
   const { planId } = await withBusiness(db, context, (scope) =>
     startPlan(scope, {
       landlordId: input.landlordId,
-      agreementVersion: LANDLORD_AGREEMENT.version,
+      agreementVersion: input.agreementVersion ?? LANDLORD_AGREEMENT.version,
       propertyIds: input.propertyIds,
       by: TEST,
       now: input.at,
-      agreement: { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-01-01' },
+      agreement: { version: input.agreementVersion ?? LANDLORD_AGREEMENT.version, approvedOn: '2026-01-01' },
       ...(input.foundingHomes === undefined ? {} : { foundingHomes: input.foundingHomes }),
     }),
   );

@@ -1089,6 +1089,9 @@ async function advancePlan(scope: BusinessScope, planId: string, now: Date): Pro
     const month = reminderMonthDue(number);
     if (!plan.endsOn && month !== null && month === number)
       await queuePlanNotice(scope, plan.id, 'reminder', `${plan.id}:${month}`, now);
+    // A landlord who joined under an earlier version is told once, 30 days before the new one starts for them.
+    if (!plan.endsOn && plan.agreementVersion < LANDLORD_AGREEMENT.version && LANDLORD_AGREEMENT.approvedOn)
+      await queuePlanNotice(scope, plan.id, 'terms_change', `${plan.id}:v${LANDLORD_AGREEMENT.version}`, now);
   }
   if (owedCharge(await planCharges(scope, plan.id))) return;
   const [next] = await monthsToRaise(scope, plan, now);

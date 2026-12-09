@@ -7,6 +7,9 @@
  */
 import { z } from 'zod';
 
+/** The notice the agreement promises before a change to its price or terms starts. */
+export const LANDLORD_TERMS_NOTICE_DAYS = 30;
+
 export const LANDLORD_PLAN = {
   /** For each home on the plan, VAT included. */
   monthlyFeePence: 3000,
@@ -144,12 +147,14 @@ export const LANDLORD_PLAN_NOTICES = [
   'reminder',
   'ended',
   'ended_owing',
+  'terms_change',
 ] as const;
 export type LandlordPlanNotice = (typeof LANDLORD_PLAN_NOTICES)[number];
 
 /**
  * Their words: `{{1}}` first name, `{{2}}` the address of their homes page, where they sign in, change
- * their card, set their limits and leave.
+ * their card, set their limits and leave. `terms_change` also has `{{3}}`, the day the new terms start: the
+ * agreement promises 30 days' notice (`LANDLORD_TERMS_NOTICE_DAYS`).
  */
 export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> = {
   joined:
@@ -162,6 +167,8 @@ export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> =
     'Hi {{1}}, a reminder that you pay £30 a month for each home on your Handy Services landlord plan. You can see your payments or leave here: {{2}}',
   ended:
     'Hi {{1}}, your Handy Services landlord plan has ended and nothing more will be taken each month. {{2}}',
+  terms_change:
+    'Hi {{1}}, from {{3}} your Handy Services landlord plan has new terms: a handyman on call can make your home safe at night, and we prepare the answers for your rental database entry. The price stays £30 a month for each home. You can read them and leave before {{3}} here: {{2}}',
   ended_owing:
     'Hi {{1}}, your Handy Services landlord plan has ended, but a payment that did not go through, and any month before it ended, will still be taken from your card once the failed payment is made. Nothing is taken for after it ended. You can change your card here: {{2}}',
 };
