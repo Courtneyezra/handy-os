@@ -33,6 +33,7 @@ export * from './ids';
 export * from './knowledge-base';
 export * from './lead-agent';
 export * from './model-route';
+export * from './offers';
 export * from './money';
 export * from './pay';
 export * from './person-name';

@@ -293,7 +293,8 @@ function WelcomeGift({
         <span className="hs-ah-underline text-[#a3d65f]">on us</span>
       </h1>
       <p className="mt-1.5 text-[13px] leading-snug text-slate-300 hs-prep-rise hs-prep-d2">
-        Your welcome gift, done on the same visit. Choose one:
+        {gift.offerName ? `${gift.offerName}: your gift` : 'Your welcome gift'}, done on the same visit.
+        Choose one:
       </p>
       <div className="mt-3 bg-white rounded-2xl border border-slate-200 shadow-lg p-2 hs-prep-rise hs-ah-d3">
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="gift-heading">

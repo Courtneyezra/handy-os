@@ -67,6 +67,7 @@ export {
 export {
   assignByOperator,
   assignLead,
+  giftTask,
   isJobOpen,
   JobAlreadyAssignedError,
   JobNotBookedError,

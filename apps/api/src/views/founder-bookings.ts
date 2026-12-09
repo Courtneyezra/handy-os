@@ -21,6 +21,7 @@ import {
   type QuoteWay,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { readOffers } from '@handy-os/desk';
 import { loadQuotePageConfig, pictureWord, testsRunning } from '@handy-os/quoting';
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { firstQuoteSends } from './founder';
@@ -138,6 +139,8 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
   const pictures = new Map<string, unknown>();
   const districts = new Map<string, string | null>();
   const channels = new Map<string, string>();
+  const offerOfJob = new Map<string, string>();
+  const offerNames = new Map((await readOffers(scope)).offers.map((offer) => [offer.key, offer.name]));
   if (jobIds.length) {
     for (const row of await scope.tx
       .select({ jobId: caseFiles.jobId, record: caseFiles.record })
@@ -147,7 +150,7 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
       if (row.jobId) pictures.set(row.jobId, row.record);
     }
     for (const row of await scope.tx
-      .select({ jobId: jobs.id, postcode: properties.postcode })
+      .select({ jobId: jobs.id, postcode: properties.postcode, offerKey: jobs.offerKey })
       .from(jobs)
       .leftJoin(
         properties,
@@ -155,6 +158,7 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
       )
       .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, jobIds)))) {
       districts.set(row.jobId, districtOf(row.postcode));
+      if (row.offerKey) offerOfJob.set(row.jobId, offerNames.get(row.offerKey) ?? row.offerKey);
     }
     for (const row of await scope.tx
       .select({ jobId: turns.jobId, channel: turns.channel })
@@ -189,6 +193,7 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
     count(tallies.priceFocus, pictureWord(record, 'priceSensitivity', 'none'), paid);
     count(tallies.area, districts.get(jobId) ?? UNKNOWN, paid);
     count(tallies.channel, channels.get(jobId) ?? UNKNOWN, paid);
+    count(tallies.offer, offerOfJob.get(jobId) ?? 'No offer', paid);
     const seen = firstOpen.get(jobId);
     for (const test of QUOTE_PAGE_EXPERIMENT_NAMES) {
       const variant = seen?.variation?.[test];

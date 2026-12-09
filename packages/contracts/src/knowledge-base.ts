@@ -92,6 +92,8 @@ export const KB_TOKENS = {
   insurance_cover: 'The insurance policy setting, while it is current (insurance.policy)',
   area_summary: 'The area we cover (area.coverage; Nottingham and Derby until the business sets its own)',
   cancellation_terms: 'What cancelling a booking costs (policy.cancellation)',
+  current_offer:
+    'The seasonal offer on now (marketing.offers); empty when none is live, so its entry is not said',
 } as const;
 export type KbToken = keyof typeof KB_TOKENS;
 

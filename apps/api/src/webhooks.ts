@@ -63,6 +63,7 @@ import {
   receiveForm,
   receiveMessage,
   keepInboundForRetry,
+  type InboundDeps,
   type InboundMessage,
   recordCallRecording,
   recordCallStatus,
@@ -77,6 +78,8 @@ import {
 import {
   FormEnquiryRequest,
   isUuid,
+  liveOffer,
+  offerNamedByWords,
   systemActor,
   type CallStatus,
   type StagingAllowlist,
@@ -90,7 +93,7 @@ import {
   ClerkWebhookVerificationError,
   verifyClerkWebhook,
 } from '@handy-os/identity';
-import { requeueRefusedQuoteLink } from '@handy-os/quoting';
+import { readOffers, requeueRefusedQuoteLink } from '@handy-os/quoting';
 import { noteBalanceNoticeUnreached } from '@handy-os/money';
 import type { Auth } from './auth';
 /** One business's provider secrets. Where they are kept is the host's concern; they are never in the database. */
@@ -207,7 +210,19 @@ type TwilioRoute = 'messages' | 'message-status' | 'voice-status' | 'recording-s
  */
 export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) => Promise<Response> {
   const base = deps.publicBaseUrl.replace(/\/+$/, '');
-  const inbound = { now: deps.now };
+  // The offer a contact names counts only while it is live: a page cached past the close, or a key
+  // nobody holds, is accepted and ignored, so a form never fails over an offer.
+  const inbound: InboundDeps = {
+    now: deps.now,
+    offerOf: async (scope, claim, at) => {
+      const offers = await readOffers(scope);
+      if (claim.channel === 'form') {
+        const live = liveOffer(offers, at);
+        return live && live.key === claim.offer ? live.key : null;
+      }
+      return offerNamedByWords(offers, claim.body, at)?.key ?? null;
+    },
+  };
   const phoneAllowed = (raw: string) =>
     !deps.stagingAllowlist || deps.stagingAllowlist.phones.includes(parsePhone(raw) ?? '');
   const emailAllowed = (raw: string) =>

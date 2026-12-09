@@ -1156,6 +1156,7 @@ const updateBrief: LeadToolDef<{
   service_address?: { value: string; confidence: number; evidence_message: number } | null;
   customer_timeframe?: { value: string; confidence: number; evidence_message: number } | null;
   customer_name?: { value: string; confidence: number; evidence_message: number } | null;
+  offer_mention?: { evidence_message: number } | null;
   settled_questions?: string[] | null;
 }> = {
   name: 'update_brief',
@@ -1188,7 +1189,9 @@ const updateBrief: LeadToolDef<{
           })
         : fields;
       // The provider schema carries the name as two plain values (`briefProviderSchema`).
-      const { customer_name_message: nameMessage, ...rest } = input;
+      const { customer_name_message: nameMessage, offer_mention_message: offerMessage, ...rest } = input;
+      const offerMention =
+        typeof offerMessage === 'number' && offerMessage > 0 ? { evidence_message: offerMessage } : null;
       const customerName =
         typeof input.customer_name === 'string'
           ? input.customer_name.trim()
@@ -1199,7 +1202,13 @@ const updateBrief: LeadToolDef<{
               }
             : null
           : input.customer_name;
-      return { ...rest, fields: scopedFields, notes, customer_name: customerName };
+      return {
+        ...rest,
+        fields: scopedFields,
+        notes,
+        customer_name: customerName,
+        offer_mention: offerMention,
+      };
     },
     z.strictObject({
       category: z.string().nullable(),
@@ -1250,6 +1259,7 @@ const updateBrief: LeadToolDef<{
         })
         .nullable()
         .optional(),
+      offer_mention: z.strictObject({ evidence_message: z.number().int() }).nullable().optional(),
       settled_questions: z.array(z.string()).nullable().optional(),
     }),
   ),
@@ -1268,6 +1278,15 @@ const updateBrief: LeadToolDef<{
       // case, or one taken from elsewhere, must never overwrite what the customer typed.
       if (!source.text.toLowerCase().includes(customerName.toLowerCase()))
         return refuse('customer_name: the cited message must contain the name exactly as typed');
+    }
+    if (args.offer_mention) {
+      if (!ctx.leadCase.offer)
+        return refuse('offer_mention_message: no offer is on, so there is none to name');
+      const source = ctx.leadCase.thread.find((m) => m.n === args.offer_mention!.evidence_message);
+      if (!source || (source.from !== 'customer' && source.from !== 'call'))
+        return refuse(
+          'offer_mention_message: cite a message the customer said or a call heard, never one of ours',
+        );
     }
     if (args.category !== null && !RE_KEY.test(args.category))
       return refuse('a category is a lower-case slug such as tap_replacement');
@@ -1445,6 +1464,8 @@ const updateBrief: LeadToolDef<{
       ctx.effects.push({ kind: 'customer_name', name: customerName });
       ctx.leadCase.customerName = customerName;
     }
+    if (args.offer_mention)
+      ctx.effects.push({ kind: 'offer_mention', turnN: args.offer_mention.evidence_message });
     if (settled.length) (ctx.leadCase.settledQuestions ??= []).push(...settled);
     for (const key of invalidated) {
       delete ctx.leadCase.brief.fields[key];

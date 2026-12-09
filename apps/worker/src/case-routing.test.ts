@@ -2049,3 +2049,44 @@ describe("the router's model judgements at the desk", () => {
     expect(await cardsOn(arrived.conversationId)).toEqual([{ kind: 'complaint', reason: 'complaint' }]);
   });
 });
+
+describe('a first contact that came from a seasonal offer (HAO-723)', () => {
+  const jobOf = async (conversationId: string) =>
+    t.admin<{ offer_key: string | null; events: string }>(
+      `select j.offer_key, (select count(*) from events e where e.subject_id = j.id and e.type = 'job.offer_tagged')::text as events
+         from jobs j join conversations c on c.business_id = j.business_id and c.job_id = j.id
+        where c.id = $1`,
+      [conversationId],
+    );
+
+  it('tags the job the desk opens for it, once, with its event, and leaves a contact with none untagged', async () => {
+    const offerOf = async () => 'christmas-2026';
+    const tagged = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId: randomUUID(),
+        name: 'Offer Lead',
+        phone: mobile(),
+        message: 'Can you hang three shelves?',
+        offer: 'christmas-2026',
+      },
+      { now, offerOf },
+    );
+    const plain = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId: randomUUID(),
+        name: 'Plain Lead',
+        phone: mobile(),
+        message: 'Can you fix a squeaky door?',
+      },
+      { now },
+    );
+    if (tagged.outcome !== 'recorded' || plain.outcome !== 'recorded') throw new Error('not recorded');
+    await workDeskQueue(t.db, business, worker(models()));
+    expect(await jobOf(tagged.conversationId)).toEqual([{ offer_key: 'christmas-2026', events: '1' }]);
+    expect(await jobOf(plain.conversationId)).toEqual([{ offer_key: null, events: '0' }]);
+  });
+});

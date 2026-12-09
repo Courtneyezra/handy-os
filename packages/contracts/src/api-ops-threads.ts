@@ -104,6 +104,8 @@ export type ThreadUndelivered = z.infer<typeof ThreadUndelivered>;
 
 export const ConversationThreadView = ThreadView.extend({
   why: ThreadWhy.optional(),
+  /** The seasonal offer the customer came from, named for Ben's label. Absent for a contact with none. */
+  offer: z.object({ key: z.string().min(1), name: z.string().min(1) }).optional(),
   messages: z.array(
     z.object({
       id: z.string(),

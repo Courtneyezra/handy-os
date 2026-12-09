@@ -174,6 +174,15 @@
       "source": "The captain's answer D7 to the settings design report, 25 Oct 2026: an honest one-line answer, these words, signed by the founder on the Knowledge base page.",
       "factCheck": "needed",
       "factCheckNote": "The captain's own words (D7); before signing, check it is true that Ben and the team see every conversation."
+    },
+    {
+      "key": "current_offer_on",
+      "topic": "pricing",
+      "question": "Is there an offer on?",
+      "words": "Yes, we've got an offer on at the moment. {current_offer}",
+      "source": "The Offers setting (marketing.offers), the approved HAO-723 plan: the desk learns the live offer from this entry and says nothing about an offer when none is live.",
+      "factCheck": "needed",
+      "factCheckNote": "The offer is filled in from the Offers setting (marketing.offers), so the desk says nothing about an offer until one is live. Check the words below match the offer being advertised before approving."
     }
   ]
 }

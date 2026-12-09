@@ -55,7 +55,7 @@ export function GiftCard({
           <Gift size={24} strokeWidth={2.2} />
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="ex-gift-ribbon">Welcome gift</div>
+          <div className="ex-gift-ribbon">{offer.offerName ?? 'Welcome gift'}</div>
           <h3 id="ex-gift-title">One extra job, free</h3>
           <div className="ex-gift-sub">
             Worth up to {pounds(worth)} · {handymanName ?? 'We'} {handymanName ? 'does' : 'do'} it on the same

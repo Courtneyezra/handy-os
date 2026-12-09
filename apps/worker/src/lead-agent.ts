@@ -101,6 +101,9 @@ import {
   type QuoteMessageComposer,
   requeueQuoteFollowUps,
   shownPrice,
+  offerKeyOfJob,
+  readLiveOffer,
+  tagJobWithOffer,
 } from '@handy-os/quoting';
 import {
   diaryMinutes,
@@ -538,6 +541,20 @@ export function leadAgentFor(
           idempotencyKey: `party.name_confirmed:lead:${turnId}:${randomUUID()}`,
         }),
       ),
+    tagOffer: (_file, jobId) =>
+      withBusiness(db, context, async (scope) => {
+        const at = now();
+        const live = await readLiveOffer(scope, at);
+        if (!live) return;
+        await tagJobWithOffer(scope, {
+          jobId,
+          offerKey: live.key,
+          source: 'lead',
+          by: systemActor('lead'),
+          at,
+          whileLive: true,
+        });
+      }),
     async earlierLocation(file) {
       return withBusiness(db, context, async (scope) => {
         const [owner] = await scope.tx
@@ -579,6 +596,15 @@ export function leadAgentFor(
           by: systemActor('lead'),
         });
         if (deskEmail) leadCase = { ...leadCase, deskEmail };
+        const live = await readLiveOffer(scope, now());
+        if (live)
+          leadCase = {
+            ...leadCase,
+            offer: {
+              name: live.name,
+              contact: !!leadCase.jobId && (await offerKeyOfJob(scope, leadCase.jobId)) === live.key,
+            },
+          };
         // A call is offered once in a conversation, not once a case: another case on the same
         // conversation that offered one counts (the captain's bench, 22 Oct 2026).
         if (!leadCase.callOffered) {

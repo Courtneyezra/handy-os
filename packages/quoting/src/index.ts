@@ -505,6 +505,16 @@ export {
   wayOfChoice,
 } from './quote-page';
 export {
+  endOfferNow,
+  readLiveOffer,
+  loadOfferByKey,
+  readOffers,
+  offerKeyOfJob,
+  OffersSettingError,
+  setOffers,
+  tagJobWithOffer,
+} from './offers';
+export {
   grantWelcomeGift,
   hadWelcomeOrPaidJob,
   welcomeGiftOffer,

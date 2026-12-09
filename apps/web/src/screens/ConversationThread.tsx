@@ -11,6 +11,11 @@ export function ConversationThread({ conversationId }: { conversationId: string 
   if (thread.isError) return <Failed what="the conversation" onRetry={() => void thread.refetch()} />;
   return (
     <section className="hs-stack" aria-label="Conversation">
+      {thread.data.offer && (
+        <p role="note" aria-label="Offer">
+          <strong>Offer:</strong> {thread.data.offer.name}
+        </p>
+      )}
       {thread.data.why && <ConversationWhy why={thread.data.why} />}
       {thread.data.messages.length ? (
         thread.data.messages.map((message) => (

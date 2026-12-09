@@ -15,6 +15,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  offerDeskWords,
   areaSummaryWords,
   cancellationWords,
   DATE_CHANGE_FEE_PENCE,
@@ -37,6 +38,7 @@ import {
 import { REISSUE_UPLIFT_BPS } from '@handy-os/domain';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, ne } from 'drizzle-orm';
+import { readLiveOffer } from './offers';
 import { OFFICE_HOURS } from './uk-clock';
 import { readCancellationPolicy, readServiceAreas } from './business-policy';
 
@@ -194,6 +196,12 @@ async function areaSummary(scope: BusinessScope): Promise<string> {
   return areaSummaryWords(await readServiceAreas(scope));
 }
 
+/** The live offer in words for the `current_offer` token; null when none is live, so the entry is not said. */
+async function currentOfferWords(scope: BusinessScope, now: Date): Promise<string | null> {
+  const offer = await readLiveOffer(scope, now);
+  return offer ? offerDeskWords(offer) : null;
+}
+
 /** Each token's value now (`KB_TOKENS`); null where it has none yet. */
 export async function knowledgeTokenValues(
   scope: BusinessScope,
@@ -206,6 +214,7 @@ export async function knowledgeTokenValues(
     insurance_cover: await insuranceCover(scope, now),
     area_summary: await areaSummary(scope),
     cancellation_terms: cancellationWords(await readCancellationPolicy(scope)),
+    current_offer: await currentOfferWords(scope, now),
   };
 }
 

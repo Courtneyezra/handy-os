@@ -388,7 +388,8 @@ function emptyBrief(input: Record<string, unknown>, category: string | null): bo
       'customer_timeframe',
       'customer_name',
       'settled_questions',
-    ].every((key) => none(input[key]))
+    ].every((key) => none(input[key])) &&
+    !(typeof input.offer_mention_message === 'number' && input.offer_mention_message > 0)
   );
 }
 
@@ -697,6 +698,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     config.tools,
     leadCase.brief.category,
     leadCase.brief.reopened?.fields.map((f) => f.key),
+    !!leadCase.offer,
   );
   const replyLockedReason =
     'the customer reply was staged in an earlier round and is locked; give your structured closing answer, or flag/hand off to Ben; no more customer bubbles or other tools';

@@ -26,6 +26,7 @@ export * from './safety-lines';
 export * from './hold-reasons';
 export * from './identity';
 export * from './knowledge-base';
+export * from './offers';
 export * from './business-policy';
 export * from './setting-proposals';
 export * from './lift-stop';

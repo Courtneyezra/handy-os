@@ -459,6 +459,37 @@ describe('the knowledge base store', () => {
     }
   });
 
+  it('says the live offer through its seeded entry once Ben approves it, and nothing when no offer is live', async () => {
+    const inSecond = <T>(fn: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, seeded.second, fn);
+    const seededEntry = (await inSecond(listKnowledgeBase)).find((e) => e.key === 'current_offer_on')!;
+    expect(seededEntry).toMatchObject({
+      topic: 'pricing',
+      question: 'Is there an offer on?',
+      status: 'draft',
+    });
+    const live = new Date('2026-12-10T10:00:00Z');
+    // A draft is no agent's: nothing is said until Ben approves it.
+    expect((await inSecond((scope) => approvedKnowledge(scope, live))).map((e) => e.key)).not.toContain(
+      'current_offer_on',
+    );
+    await inSecond((scope) => markKnowledgeFactChecked(scope, seededEntry.id, BEN));
+    await inSecond((scope) => approveKnowledgeEntry(scope, seededEntry.id, seededEntry.draft!, BEN, anyone));
+    const said = (await inSecond((scope) => approvedKnowledge(scope, live))).find(
+      (e) => e.key === 'current_offer_on',
+    );
+    expect(said?.words).toBe(
+      "Yes, we've got an offer on at the moment. Christmas offer: Book a job over £100 and get one small job on us, done on the same visit. It runs until 11:59 pm on Sunday 20 December, and it's one small job of up to 45 minutes from our small-jobs list, once per booking, on a booking of £100 or more.",
+    );
+    for (const closed of ['2026-11-30T10:00:00Z', '2026-12-21T10:00:00Z'])
+      expect(
+        (await inSecond((scope) => approvedKnowledge(scope, new Date(closed)))).map((e) => e.key),
+      ).not.toContain('current_offer_on');
+    expect(
+      (await inSecond((scope) => knowledgeTokenValues(scope, new Date('2026-12-21T10:00:00Z'))))
+        .current_offer,
+    ).toBeNull();
+  });
+
   it('fills an entry’s tokens from the current values, and keeps it from the agents while one has none', async () => {
     const at = new Date('2026-10-25T10:00:00Z');
     const values = await inFirst((scope) => knowledgeTokenValues(scope, at));

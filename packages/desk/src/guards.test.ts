@@ -39,6 +39,7 @@ import { EMAIL_SIGN_OFF } from './sign-off';
 import { fixedLine, noFixedLineSource, type FixedLine } from './fixed-lines';
 import { SAFETY_LINES, safetyLine } from './safety-lines';
 import { missingFor } from './hold-reasons';
+import { CHRISTMAS_OFFER, offerDeskWords } from '@handy-os/contracts';
 import type { HoldException } from './route-types';
 
 /** Holds one item as a test states it: the reason stands in for what was asked. */
@@ -2426,5 +2427,30 @@ describe('the optional timeframe question', () => {
       runGuards(input('We can come in two weeks.', { proposedSubject: 'timeframe' })).guards
         .date_time_duration.result,
     ).toBe('fail');
+  });
+});
+
+describe('a reply that cites the offer entry (HAO-723)', () => {
+  const offerRow = {
+    id: 'kb-current-offer',
+    approvedWords: `Yes, we've got an offer on at the moment. ${offerDeskWords(CHRISTMAS_OFFER)}`,
+    reviewed: true,
+  };
+  const asked = (reply: string, over: Partial<GuardInput>) =>
+    runGuards(input(reply, over, 'Is there an offer on?')).guards;
+
+  it('passes the figure and date guards with the entry’s own words, as Ben signed them', () => {
+    const guards = asked(offerRow.approvedWords, { kbIds: [offerRow.id], kbRows: [offerRow] });
+    expect(guards.figure.result).toBe('pass');
+    expect(guards.date_time_duration.result).toBe('pass');
+  });
+
+  it('still refuses a figure or day the entry does not hold, even beside its words', () => {
+    const guards = asked(`${offerRow.approvedWords} It is £50 off until 24 December.`, {
+      kbIds: [offerRow.id],
+      kbRows: [offerRow],
+    });
+    expect(guards.figure.result).toBe('fail');
+    expect(guards.date_time_duration.result).toBe('fail');
   });
 });
