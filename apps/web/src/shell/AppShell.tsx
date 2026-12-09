@@ -12,6 +12,7 @@ import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
 import { FEED_AGAIN, navFor, type NavItem } from './nav';
 import { DeskShell } from './DeskShell';
+import { ServicesChip } from './ServicesChip';
 import { quoteAt } from '../lib/deskQuote';
 
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
@@ -179,9 +180,12 @@ export function AppShell({
         title={me.displayName}
         logo
         right={
-          <Button variant="ghost" block={false} onClick={onSignOut}>
-            Sign out
-          </Button>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ServicesChip me={me} />
+            <Button variant="ghost" block={false} onClick={onSignOut}>
+              Sign out
+            </Button>
+          </span>
         }
       />
       {mainBar && (

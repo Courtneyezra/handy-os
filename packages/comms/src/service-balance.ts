@@ -27,8 +27,8 @@ import { BalanceReadError, type ServiceBalance } from './providers/balances';
 const { events } = schema;
 
 /** Lowest first, in the currency the provider reports. */
-const LEVELS = { Twilio: [5, 20], Deepgram: [3, 10] } as const;
-export type WatchedService = keyof typeof LEVELS;
+export const BALANCE_LEVELS = { Twilio: [5, 20], Deepgram: [3, 10] } as const;
+export type WatchedService = keyof typeof BALANCE_LEVELS;
 
 /** Twilio's codes for a suspended account on a request (20005, 10001) and on a message accepted before it (30002). */
 const SUSPENDED_CODES = [20005, 10001, 30002];
@@ -61,7 +61,7 @@ export async function alarmServiceBalances(
   context: BusinessContext,
   deps: ServiceBalanceDeps,
 ): Promise<void> {
-  for (const service of Object.keys(LEVELS) as WatchedService[]) {
+  for (const service of Object.keys(BALANCE_LEVELS) as WatchedService[]) {
     const read = deps.readers[service];
     if (!read) continue;
     try {
@@ -168,7 +168,7 @@ async function watchOne(
   suspended ||= service === 'Twilio' && (await twilioRefusedSends(db, context, now));
   const out = suspended || (balance !== null && balance.amount <= 0);
   if (!out && unreadable) throw unreadable;
-  const level = out ? 0 : LEVELS[service].find((limit) => balance!.amount < limit);
+  const level = out ? 0 : BALANCE_LEVELS[service].find((limit) => balance!.amount < limit);
   if (level === undefined) return;
   const left = balance && balance.amount > 0 ? money(balance) : out ? 'empty' : money(balance!);
   const day = balanceDay(now);
