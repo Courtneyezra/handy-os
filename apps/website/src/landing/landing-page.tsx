@@ -4,7 +4,7 @@ import { ChatPopup } from './chat-popup';
 import { CityServices } from './city-services';
 import { ComparisonSection } from './comparison';
 import type { LandingConfig } from './config';
-import { LandingContext, landingTags, useShowcase, visitCounter } from './context';
+import { LandingContext, landingTags, useLiveOffer, useShowcase, visitCounter } from './context';
 import { GoogleReviewsSection } from './google-reviews';
 import { LandingHeader } from './header';
 import { Hero, ReviewsBanner } from './hero';
@@ -61,6 +61,7 @@ function HomeTab({ city, cityName }: LandingConfig) {
 export function LandingPage({ config }: { config: LandingConfig }) {
   const { city } = config;
   const showcase = useShowcase(config.showcasePath);
+  const currentOffer = useLiveOffer(config.liveOffer, config.offerPath);
   const [segment, setSegment] = useState<Segment>('home');
   const content = useRef<HTMLDivElement>(null);
 
@@ -69,6 +70,11 @@ export function LandingPage({ config }: { config: LandingConfig }) {
     visitCounter()?.capture('landing_view', landingTags(city));
   }, [city]);
 
+  const offerKey = currentOffer?.key;
+  useEffect(() => {
+    if (offerKey) visitCounter()?.capture('offer_view', { ...landingTags(city), offer: offerKey });
+  }, [city, offerKey]);
+
   const choose = (next: Segment): void => {
     setSegment(next);
     // After the chosen tab has been drawn: it replaces the element this scrolls to.
@@ -76,7 +82,7 @@ export function LandingPage({ config }: { config: LandingConfig }) {
   };
 
   return (
-    <LandingContext.Provider value={{ ...config, showcase }}>
+    <LandingContext.Provider value={{ ...config, showcase, currentOffer }}>
       <LazyMotion features={domAnimation}>
         <div className="min-h-screen bg-slate-50 text-slate-900 font-medium">
           <LandingHeader />
