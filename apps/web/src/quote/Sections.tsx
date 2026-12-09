@@ -269,7 +269,11 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
         className="max-w-2xl lg:max-w-3xl z-10 relative"
       >
         <h1 className="text-5xl md:text-7xl lg:text-8xl font-extrabold tracking-tight mb-4 drop-shadow-sm text-white leading-tight">
-          {view.customerFirstName ? `Hi ${view.customerFirstName},` : 'Hi there,'}
+          {view.customerFirstName
+            ? `${view.context?.returning ? 'Welcome back' : 'Hi'} ${view.customerFirstName},`
+            : view.context?.returning
+              ? 'Welcome back,'
+              : 'Hi there,'}
         </h1>
         <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
           "{headline}"

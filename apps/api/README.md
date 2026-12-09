@@ -24,6 +24,8 @@ it, and the settings it writes, are in [docs/deploy.md](../../docs/deploy.md#the
 
 ## The customer's choices (WP7)
 
+The page view also carries `context` (`src/quote-context.ts`): the customer's own deadline wording, a returning flag, and finished jobs in the job's postcode district from five (rounded down to a step of five). Words and facts only; no price reads it.
+
 The quote page (`src/quote-page.ts`) lets the customer answer each line of the approved quote, pick a
 date tier, hold a place while they pay, and follow the job (PRD requirements 20 to 22). The choice
 itself is `src/quote-choice.ts`. Where the answers and tiers are kept, and what a choice costs, is

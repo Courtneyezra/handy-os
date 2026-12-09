@@ -250,6 +250,44 @@ describe('the Handy Guarantee', () => {
     expect(cards()[1]).toHaveTextContent('We tidy up and take away the debris from the job when we finish.');
   });
 
+  it('says, quietly under the earliest day, that it fits the customer’s own date, and how many local jobs are done', async () => {
+    show(
+      expressView({
+        context: {
+          deadline: { label: 'before my sister arrives on Friday', byDate: '2099-01-01' },
+          localProof: { district: 'NG2', jobs: 10 },
+        },
+      }),
+    );
+    await ready();
+    const notes = screen.getByTestId('context-notes');
+    // In the customer's own case, with no quote marks and no heading.
+    expect(notes).toHaveTextContent('Fits your date: before my sister arrives on Friday');
+    expect(notes).toHaveTextContent('10+ jobs finished in NG2');
+    expect(notes.textContent).not.toMatch(/[“”"]|You told us/);
+    // It sits with the earliest day, not in the price card above it.
+    expect(notes.previousElementSibling).toHaveTextContent('Earliest:');
+  });
+
+  it('says nothing about the date when the earliest day is after it', async () => {
+    show(expressView({ context: { deadline: { label: 'before my sister arrives', byDate: '2000-01-01' } } }));
+    await ready();
+    expect(screen.queryByTestId('context-notes')).toBeNull();
+  });
+
+  it('says nothing about the date when only Priority’s day is on or before it', async () => {
+    // Priority offers 7 Oct; Pick a Day and Flex start on 12 Oct, which is the day under "Earliest".
+    show(expressView({ context: { deadline: { label: 'before the 9th', byDate: '2026-10-09' } } }));
+    await ready();
+    expect(screen.queryByTestId('context-notes')).toBeNull();
+  });
+
+  it('shows no deadline or local proof line when the record gave none', async () => {
+    show(expressView({}));
+    await ready();
+    expect(screen.queryByTestId('context-notes')).toBeNull();
+  });
+
   it('makes the new promises, and evenings or weekends only where the quote carries them', async () => {
     show();
     await ready();
