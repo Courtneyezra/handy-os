@@ -30,6 +30,7 @@ import {
   QuoteCheckoutStarted,
   QuotePageView,
   QuotePicksView,
+  TenantPickView,
   systemActor,
   type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
@@ -1319,13 +1320,13 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       expect(told).not.toMatch(/£/);
       expect(sentTo(repair.landlordPhone).join('\n')).not.toContain('/pick-a-day/');
 
-      const shown = await (await app.request(tenantApi(link!))).json();
+      const shown = TenantPickView.parse(await (await app.request(tenantApi(link!))).json());
       expect(shown.state).toBe('open');
       expect(JSON.stringify(shown)).not.toMatch(/£|pence|price|total/i);
       expect(shown.dates.length).toBeGreaterThan(0);
       for (const date of shown.dates) expect(isWeekday(date.day)).toBe(true);
 
-      const other = shown.dates.find((date: { day: string }) => date.day !== named.days[0])!;
+      const other = shown.dates.find((date) => date.day !== named.days[0])!;
       const picked = await app.request(tenantApi(link!, '/day'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -1335,7 +1336,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       expect((await pageOf(repair.token)).booking!.days[0]).toBe(other.day);
       // Moving costs the landlord nothing more than the one deposit.
       expect(chargesFor(repair.jobId)).toHaveLength(1);
-      expect((await (await app.request(tenantApi(link!))).json()).state).toBe('booked');
+      expect(TenantPickView.parse(await (await app.request(tenantApi(link!))).json()).state).toBe('booked');
     });
 
     it('refuses a weekend or a day nobody offered, and a link that is not theirs', async () => {
