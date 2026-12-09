@@ -407,6 +407,18 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await expect(decline).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/1 job saved for another visit/)).toBeVisible();
   await shot(page, info, 'wp7-02-line-declined');
+  // She adds the photo report on the price card, above Book, at the one price for everyone, then
+  // offers a second nearby day in the sheet.
+  const extras = page.getByRole('list', { name: 'Add to this visit' });
+  await expect(extras).toContainText('Photo report +£15');
+  const add = extras.getByRole('button', { name: 'Add Photo report' });
+  await expect(add).toHaveAttribute('aria-pressed', 'false');
+  await add.tap();
+  await expect(extras.getByRole('button', { name: 'Remove Photo report' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await shot(page, info, 'wp7-02b-photo-report-added');
   // The nearest nearby day is already hers, at the Flex price. Change opens the sheet.
   const bar = bookBar(page);
   await bar.getByRole('button', { name: 'Change' }).tap();
@@ -431,17 +443,8 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   expect(payBox.y + payBox.height).toBeLessThanOrEqual(footBox.y);
   expect(bookBox.y + bookBox.height).toBeLessThanOrEqual(844);
   await shot(page, info, 'wp7-02a-how-to-pay');
-  // She adds the photo report, at the one price for everyone, then offers a second nearby day.
-  const extras = sheet.getByRole('region', { name: /^Add to this visit/ });
-  await expect(extras).toContainText('Photo report +£15');
-  const add = extras.getByRole('button', { name: 'Add Photo report' });
-  await expect(add).toHaveAttribute('aria-pressed', 'false');
-  await add.tap();
-  await expect(extras.getByRole('button', { name: 'Remove Photo report' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await shot(page, info, 'wp7-02b-photo-report-added');
+  // The extras are on the price card, above Book, so the sheet does not offer them again.
+  await expect(sheet.getByRole('region', { name: /^Add to this visit/ })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Change the day' }).tap();
   const calendar = sheet.getByRole('list', { name: 'Dates and prices' });
   await expect(calendar.getByRole('button', { name: /Mon,? 12 Oct/ })).toHaveAttribute(

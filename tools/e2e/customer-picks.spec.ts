@@ -18,6 +18,7 @@ interface Fixture {
     tiered: { token: string };
     tieredUrgent: { token: string };
     tieredToday: { token: string };
+    tieredWays: { token: string };
   };
 }
 
@@ -244,7 +245,7 @@ test('the three ways on the instant price take an extra added before Book', asyn
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
-  await page.goto(`/quote/${fixture.customerPage.tieredToday.token}`);
+  await page.goto(`/quote/${fixture.customerPage.tieredWays.token}`);
   const ways = page.getByRole('radiogroup', { name: 'How would you like to book?' });
   await expect(ways.getByRole('radio').first()).toBeVisible();
   const radios = ways.getByRole('radio');

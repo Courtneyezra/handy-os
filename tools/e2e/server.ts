@@ -596,6 +596,8 @@ const server = serve({
           tieredUrgent: { token: customerPage.tokens.tieredUrgent },
           // The tiered quote again, booked today at Priority's price.
           tieredToday: { token: customerPage.tokens.tieredToday },
+          // The tiered quote once more, for the price card's ways to book.
+          tieredWays: { token: customerPage.tokens.tieredWays },
         },
       });
     // The journey's quote link as the customer was sent it, and what is queued for his job.
