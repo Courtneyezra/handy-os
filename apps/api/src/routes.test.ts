@@ -349,6 +349,7 @@ describe('GET /v1/me', () => {
       'showcase.manage',
       'customers.see_contact',
       'feed.manage',
+      'offers.manage',
     ]);
     expect(handyman.capabilities).not.toContain('customers.see_contact');
   });

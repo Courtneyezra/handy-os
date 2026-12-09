@@ -491,6 +491,13 @@ Voice, hours and work we cover remain fixed in code. The bot line is edited and 
 desk's Knowledge base page; the
 [knowledge-base guide](../../packages/desk/README.md#the-knowledge-base) owns its approval rules.
 
+## Offers
+
+The desk's Offers page (`/desk/offers`, under More) shows the seasonal offers on a month calendar, each
+with its days, and lets the founder or Ben add one, change one or end a live one now. An offer switches on
+and off by its dates; the [Offers routes](../api/src/ops/README.md#the-offers-page) own the rules, and
+`DeskOffers.test.tsx` proves the page.
+
 ## The scoreboard
 
 The **Scoreboard** tab (`/founder/scoreboard`) is for the founder and Ben (`business.manage` or
