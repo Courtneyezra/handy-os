@@ -132,3 +132,48 @@ it('lists the new address in the sitemap and not the old one', async () => {
   expect(sitemap).toContain('https://handy.example.invalid/landlords<');
   expect(sitemap).not.toContain('/property-managers<');
 });
+
+const OPEN_DAY = new Date('2026-12-08T10:00:00Z');
+const CLOSED_DAY = new Date('2026-12-21T10:00:00Z');
+
+async function builtOn(day: Date): Promise<Map<string, string | Uint8Array>> {
+  vi.useFakeTimers({ toFake: ['Date'], now: day });
+  try {
+    const { buildSite } = await import('./site');
+    return await buildSite();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+it('writes the Christmas offer into the home page and both city pages while it is on (HAO-723)', async () => {
+  const files = await builtOn(OPEN_DAY);
+  const home = String(files.get('index.html'));
+  expect(home).toContain('id="offer-strip"');
+  expect(home).not.toMatch(/id="offer-strip"[^>]* hidden/);
+  expect(home).toContain('Christmas offer: book a job over £100 by Sun 20 Dec');
+  expect(home).toContain(`/public/v1/offer/${BUSINESS}`);
+  for (const city of ['nottingham', 'derby']) {
+    const html = String(files.get(`${city}/index.html`));
+    expect(html).toContain('"liveOffer":{"key":"christmas-2026"');
+    expect(html).toContain(`"offerPath":${JSON.stringify(`/public/v1/offer/${BUSINESS}`)}`);
+    expect(html).toContain('Book by Sunday 20 December');
+  }
+});
+
+it('leaves the pages as they were once the offer has closed: no strip shown, no offer in the city pages', async () => {
+  const files = await builtOn(CLOSED_DAY);
+  expect(String(files.get('index.html'))).toMatch(/id="offer-strip"[^>]* hidden/);
+  expect(String(files.get('index.html'))).not.toContain('data-built');
+  for (const city of ['nottingham', 'derby']) {
+    const html = String(files.get(`${city}/index.html`));
+    expect(html).not.toContain('liveOffer');
+    expect(html).not.toContain('Book by Sunday 20 December');
+    expect(html).toContain('Local Handyman');
+  }
+});
+
+it('makes the offer’s key part of what the home page’s form posts', async () => {
+  const home = String((await builtOn(OPEN_DAY)).get('index.html'));
+  expect(home).toContain("form.getAttribute('data-offer')");
+});

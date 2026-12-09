@@ -27,7 +27,7 @@ function jobFromLink(search: string): string {
 }
 
 export function LeadForm() {
-  const { phoneE164, phoneDisplay, whatsappDigits, enquiryPath } = useLanding();
+  const { phoneE164, phoneDisplay, whatsappDigits, enquiryPath, currentOffer } = useLanding();
   const [job, setJob] = useState('');
   const [postcode, setPostcode] = useState('');
   const [phone, setPhone] = useState('');
@@ -74,6 +74,7 @@ export function LeadForm() {
           phone: phone.trim(),
           ...(isPostcode ? { postcode: place } : {}),
           ...(trap ? { honeypot: trap } : {}),
+          ...(currentOffer ? { offer: currentOffer.key } : {}),
           elapsedMs: Date.now() - opened.current,
         }),
       });
@@ -167,6 +168,11 @@ export function LeadForm() {
           <p className="text-slate-300 text-sm">
             Enter your details. We'll verify availability and call you back with a price.
           </p>
+          {currentOffer && (
+            <p className="mt-3 text-sm font-semibold text-amber-300">
+              ❄ The {currentOffer.name} goes with this request
+            </p>
+          )}
         </div>
 
         <form onSubmit={submit} className="space-y-4 relative z-10">

@@ -23,12 +23,14 @@ import { renderHead } from '../seo/layout';
 import { localBusinessLd, serviceLd } from '../seo/render';
 import { isTradePublished } from '../seo/rollout';
 import { absUrl } from '../seo/site-pages';
+import { offerAtBuild } from '../content/christmas-offer';
+import { offerPath } from '../landing/offer';
 import { showcasePath } from './showcase';
 
 const LANDING = fileURLToPath(new URL('../landing', import.meta.url));
 
 /** The city pages' script and the landlord offer page's, by the name each is written under. */
-const SCRIPTS = { landing: 'client.tsx', offer: 'offer-client.tsx' };
+const SCRIPTS = { landing: 'client.tsx', offer: 'offer-client.tsx', strip: 'offer-strip-client.ts' };
 
 interface Rendering {
   renderLanding: (config: LandingConfig) => string;
@@ -104,7 +106,7 @@ async function makeBundle(): Promise<LandingBundle> {
   return {
     files,
     css: sheetFile.text,
-    scriptPaths: { landing: scriptPath('landing'), offer: scriptPath('offer') },
+    scriptPaths: { landing: scriptPath('landing'), offer: scriptPath('offer'), strip: scriptPath('strip') },
     renderLanding: module.exports.renderLanding,
     renderOffer: module.exports.renderOffer,
   };
@@ -128,6 +130,7 @@ export function sharedConfig(): Omit<LandingConfig, 'city' | 'cityName' | 'servi
     whatsappDigits,
     enquiryPath: formEnquiryPath(businessId),
     showcasePath: showcasePath(businessId),
+    offerPath: offerPath(businessId),
     year: new Date().getFullYear(),
   };
 }
@@ -155,8 +158,10 @@ const TRADE_ORDER = [
 const place = (slug: string): number => TRADE_ORDER.indexOf(slug) + 1 || TRADE_ORDER.length + 1;
 
 function pageConfig(city: BrandCity): LandingConfig {
+  const liveOffer = offerAtBuild();
   return {
     ...sharedConfig(),
+    ...(liveOffer ? { liveOffer } : {}),
     city: city.slug,
     cityName: city.name,
     // This page is the city's own handyman page, so it does not link to a second one.

@@ -1,8 +1,19 @@
-import { CheckCircle, Clock, MessageCircle, Shield, Users } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import {
+  CalendarCheck,
+  CheckCircle,
+  Clock,
+  Gift,
+  MessageCircle,
+  Shield,
+  Snowflake,
+  Users,
+} from 'lucide-react';
 import { useCtaClick, useLanding, whatsappUrl } from './context';
 import { LeadForm } from './lead-form';
 import { AxaLogo, GoogleIcon, HERO_BUTTON, Stars, WhatsAppIcon } from './parts';
 import { ROSTER } from './roster';
+import { startSnow } from './snow';
 
 export function ReviewsBanner() {
   const { reviews } = useLanding().showcase;
@@ -19,7 +30,49 @@ export function ReviewsBanner() {
   );
 }
 
+function TrustRow() {
+  return (
+    <div className="flex flex-wrap items-center justify-center lg:justify-start gap-6 text-white/80">
+      <div className="flex items-center gap-2">
+        <Clock className="w-5 h-5 text-amber-400" />
+        <span>Next-day service</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <MessageCircle className="w-5 h-5 text-amber-400" />
+        <span>Quick response</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <Shield className="w-5 h-5 text-amber-400" />
+        <span>Fully insured</span>
+        <AxaLogo className="w-4 h-4 rounded-[2px]" />
+      </div>
+      <div className="flex items-center gap-2">
+        <CheckCircle className="w-5 h-5 text-amber-400" />
+        <span>DBS checked</span>
+      </div>
+    </div>
+  );
+}
+
+/** Snow behind a hero's words and form: the canvas takes no pointer input and screen readers skip it. */
+function Snow() {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => (canvas.current ? startSnow(canvas.current) : undefined), []);
+  return (
+    <canvas
+      ref={canvas}
+      aria-hidden="true"
+      className="absolute inset-0 z-0 w-full h-full pointer-events-none"
+    />
+  );
+}
+
 export function Hero() {
+  const { currentOffer } = useLanding();
+  return currentOffer ? <OfferHero /> : <PlainHero />;
+}
+
+function PlainHero() {
   const { cityName, phoneE164, whatsappDigits } = useLanding();
   const clicked = useCtaClick();
   return (
@@ -106,28 +159,106 @@ export function Hero() {
               </a>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-6 text-white/80">
-              <div className="flex items-center gap-2">
-                <Clock className="w-5 h-5 text-amber-400" />
-                <span>Next-day service</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <MessageCircle className="w-5 h-5 text-amber-400" />
-                <span>Quick response</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Shield className="w-5 h-5 text-amber-400" />
-                <span>Fully insured</span>
-                <AxaLogo className="w-4 h-4 rounded-[2px]" />
-              </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle className="w-5 h-5 text-amber-400" />
-                <span>DBS checked</span>
-              </div>
-            </div>
+            <TrustRow />
           </div>
 
           <div className="order-1 lg:order-2 hidden lg:flex justify-end animate-enter-right">
+            <LeadForm />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** The Christmas offer in the landlord page's format: one big figure and a date, with the form kept beside it. */
+function OfferHero() {
+  const { cityName, phoneE164, whatsappDigits, currentOffer } = useLanding();
+  const clicked = useCtaClick();
+  if (!currentOffer) return null;
+  const { eyebrow, figure, per, note, headline, lede, datePill, terms, whatsapp, snow } = currentOffer;
+  return (
+    <section
+      id="hero"
+      className="relative px-4 lg:px-8 py-10 lg:py-16 font-medium lg:min-h-[750px] flex items-center overflow-hidden"
+    >
+      {snow && <Snow />}
+      <div className="max-w-7xl mx-auto relative z-10 w-full">
+        <div className="grid lg:grid-cols-2 gap-12 items-center">
+          <div className="text-center lg:text-left">
+            <h1 className="text-white/90 font-bold text-lg md:text-xl mb-3 drop-shadow-md">
+              Handyman in {cityName}
+            </h1>
+            <div className="inline-flex items-center gap-2.5 rounded-full mb-5 w-fit pl-1.5 pr-4 py-1.5 bg-white/10 backdrop-blur-md border border-white/15 shadow-lg shadow-black/20">
+              <span className="flex items-center justify-center w-7 h-7 rounded-full bg-amber-400 text-slate-900 shrink-0">
+                <Snowflake className="w-4 h-4" strokeWidth={2.5} />
+              </span>
+              <span className="text-white font-semibold text-xs md:text-sm uppercase tracking-[0.16em]">
+                {eyebrow}
+              </span>
+            </div>
+
+            <p className="flex items-center justify-center lg:justify-start gap-3 md:gap-5 mb-5">
+              <span className="text-[5.5rem] md:text-[8rem] lg:text-[9rem] font-extrabold leading-[0.8] tracking-tight text-amber-400 drop-shadow-xl">
+                {figure}
+              </span>
+              <span className="text-left">
+                <span className="block text-xl md:text-3xl font-bold text-white leading-tight max-w-[9ch]">
+                  {per}
+                </span>
+                <span className="block mt-1.5 text-xs md:text-sm font-semibold uppercase tracking-[0.14em] text-slate-300">
+                  {note}
+                </span>
+              </span>
+            </p>
+
+            <h2 className="text-3xl md:text-5xl font-bold text-white leading-[1.08] mb-4 drop-shadow-xl [text-wrap:balance]">
+              {headline.split(/(?<=\.) /).map((sentence, i) => (
+                <span key={sentence} className={i === 0 ? 'block' : 'block text-amber-400'}>
+                  {sentence}
+                </span>
+              ))}
+            </h2>
+            <p className="text-lg md:text-xl text-slate-200 max-w-xl mx-auto lg:mx-0 mb-5 drop-shadow-md [text-wrap:balance]">
+              {lede}
+            </p>
+
+            <p className="inline-flex items-center gap-2.5 rounded-full mb-6 w-fit pl-1.5 pr-4 py-1.5 bg-amber-400 text-slate-900 font-bold text-xs md:text-sm shadow-lg shadow-amber-400/25">
+              <span className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-amber-400 shrink-0">
+                <CalendarCheck className="w-4 h-4" />
+              </span>
+              {datePill}
+            </p>
+
+            <div className="lg:hidden flex flex-col sm:flex-row gap-4 max-w-xl mx-auto mb-6 text-xl md:text-2xl">
+              <a
+                href={`tel:${phoneE164}`}
+                onClick={() => clicked('hero_call')}
+                className={`${HERO_BUTTON} flex-1 py-4 bg-amber-400 hover:bg-amber-500 text-slate-900 font-bold rounded-full shadow-lg shadow-amber-400/20`}
+              >
+                Call Now
+              </a>
+              <a
+                href={whatsappUrl(whatsappDigits, whatsapp)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => clicked('hero_whatsapp')}
+                className={`${HERO_BUTTON} flex-1 py-4 bg-green-500 hover:bg-green-600 text-white font-bold rounded-full shadow-lg shadow-green-500/20`}
+              >
+                <WhatsAppIcon />
+                WhatsApp Us
+              </a>
+            </div>
+
+            <p className="flex items-start justify-center lg:justify-start gap-2 text-xs text-slate-400 max-w-xl mx-auto lg:mx-0 mb-6 text-left">
+              <Gift className="w-4 h-4 text-amber-400 shrink-0 mt-px" />
+              {terms}
+            </p>
+
+            <TrustRow />
+          </div>
+
+          <div className="hidden lg:flex justify-end animate-enter-right">
             <LeadForm />
           </div>
         </div>

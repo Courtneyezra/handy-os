@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startWeb } from '../deploy/railway/web.mjs';
 import { readSiteConfig, useSiteConfig } from '../apps/website/src/config';
 import { buildSite } from '../apps/website/src/site';
@@ -59,7 +59,14 @@ const site = (path: string, method?: string): Promise<Reply> => get(CONFIG.host,
 
 beforeAll(async () => {
   useSiteConfig(CONFIG);
-  files = await buildSite();
+  // Built after the Christmas offer closes, so these pages are the ones the site serves with no offer on;
+  // the offer's own pages are covered in apps/website/src/site.test.ts.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-05T10:00:00Z') });
+  try {
+    files = await buildSite();
+  } finally {
+    vi.useRealTimers();
+  }
   siteRoot = await mkdtemp(join(tmpdir(), 'handy-site-'));
   appRoot = await mkdtemp(join(tmpdir(), 'handy-app-'));
   for (const [path, body] of files) {

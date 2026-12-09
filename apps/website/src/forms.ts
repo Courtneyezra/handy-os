@@ -24,6 +24,7 @@ var body={submissionId:sid,message:message,elapsedMs:Date.now()-opened};
 if(val('name'))body.name=val('name');if(phone)body.phone=phone;if(email)body.email=email;
 if(val('postcode'))body.postcode=val('postcode');
 if(val('hp'))body.honeypot=val('hp');
+if(form.getAttribute('data-offer'))body.offer=form.getAttribute('data-offer');
 button.disabled=true;say('Sending...',false);
 fetch(POST,{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify(body)})
 .then(function(r){if(!r.ok)throw new Error(String(r.status));form.setAttribute('data-sent','1');
