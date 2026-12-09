@@ -170,9 +170,6 @@ async function bookedWith(options: string[] | undefined) {
   return { page, status: response.status, lines: rows[0]?.lines ?? [] };
 }
 
-const grossOf = (lines: { grossPence: number }[]) =>
-  lines.reduce((total, line) => total + line.grossPence, 0);
-
 it('offers the extras on Handy’s price at the business’s prices, none chosen', async () => {
   const { page } = await bookedWith(undefined);
   expect(page.serviceOptions?.map((o) => [o.option, o.fixedPence])).toEqual([
