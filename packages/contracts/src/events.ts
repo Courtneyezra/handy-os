@@ -640,6 +640,8 @@ export const EVENT_REGISTRY = {
   },
   /** The days the tenant said they are in; the days themselves stay on the job. */
   'job.tenant_days_recorded': { subject: 'jobs', version: 1, payload: none },
+  /** The landlord paid and left the day to the tenant: their link is made and the named day stands until they pick. */
+  'job.tenant_picks_opened': { subject: 'jobs', version: 1, payload: none },
   /**
    * The job moved to a stage the state machine allows (`transition` in @handy-os/domain, the write in
    * @handy-os/desk). `evidence` names the row or event that justified the move, ids only. Version 2
