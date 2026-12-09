@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import {
   knownName,
   POSTCODE_DISTRICT_POINTS,
+  isInventedPhone,
   type Actor,
   type JobStage,
   type LandlordKind,
@@ -56,7 +57,8 @@ interface Writing {
 function typedPhone(raw: string, allowed: readonly string[] | undefined): string {
   const phone = parsePhone(raw);
   if (!phone) throw new LandlordRefusedError('phone_invalid');
-  if (allowed && !allowed.includes(phone)) throw new LandlordRefusedError('not_allowed_in_staging');
+  if (allowed && !allowed.includes(phone) && !isInventedPhone(phone))
+    throw new LandlordRefusedError('not_allowed_in_staging');
   return phone;
 }
 
