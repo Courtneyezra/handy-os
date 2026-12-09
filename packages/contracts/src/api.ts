@@ -2241,8 +2241,9 @@ export type QuoteApproveRequest = z.infer<typeof QuoteApproveRequest>;
  * What a payment in progress is for, beyond the quote's lines: the tier it was started at (null on a
  * quote that offers none) and that tier's label, and what the tier takes off, Priority adds and the
  * day held adds by its route band. The jobs kept and the service options chosen are the quote's
- * lines at the prices charged, and the fast-track and fixed-price guarantee lines are the quote's
- * own (`fastTrackPence`, `fixedPriceCoverPence`).
+ * lines at the prices charged, and the fast-track line is the quote's own (`fastTrackPence`). The
+ * fixed-price guarantee line (`fixedPriceCoverPence`) appears only on a checkout started before the
+ * guarantee was dropped.
  */
 export const QuoteCheckoutPrice = z.object({
   tier: z.enum(FLEX_TIERS).nullable(),

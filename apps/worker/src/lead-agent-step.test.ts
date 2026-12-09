@@ -136,4 +136,3 @@ it('tells the desk the page’s price: a total £203 as just under it, an exact 
   expect(exact.read?.totalPence).toBe(exact.rawTotalPence);
   expect(exact.read?.totalPence).toBe(19_000);
 }, 240_000);
-

@@ -141,8 +141,8 @@ notes forward, and the live record must be given the same revisions.
 | 150    | 6 Dec 2026  | a manager kept as a landlord joins and pays as one; one monthly bill is not built                                        |
 
 Answer 140 (24 Nov 2026) lets the desk state a customer's quote's two prices and its Fixed-price guarantee line as
-facts of it. On 7 Dec 2026 the founder dropped the Fixed-price guarantee from prices, so no quote carries that line
-and the desk has no line to name. The ruling stays as signed in `docs/rulings.md`, with no revised note there, and
+facts of it. On 7 Dec 2026 the founder dropped the Fixed-price guarantee from prices, so no new quote carries that line
+(a quote paid with it before the drop keeps it) and the desk has no line to name. The ruling stays as signed in `docs/rulings.md`, with no revised note there, and
 it still holds for any guarantee the desk would otherwise invent: the desk treats any "Fixed-price guarantee" wording
 as an unapproved guarantee.
 
