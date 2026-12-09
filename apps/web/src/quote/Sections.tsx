@@ -778,9 +778,8 @@ export function SocialProof({ view }: { view: QuotePageView }) {
                 className="inline-flex items-center gap-2 text-[15px] font-semibold text-slate-700"
               >
                 <Stars rating={reviews.rating} className="w-5 h-5" />
-                <span>
-                  {reviews.rating.toFixed(1)} out of 5 from {reviews.count} Google reviews of{' '}
-                  {view.business.name}
+                <span className="whitespace-nowrap">
+                  {reviews.rating.toFixed(1)} out of 5 · {reviews.count} Google reviews
                 </span>
               </a>
             )}
