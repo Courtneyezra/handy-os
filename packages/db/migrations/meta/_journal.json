@@ -1058,6 +1058,13 @@
       "when": 1796754357315,
       "tag": "0150_offer_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1796781953336,
+      "tag": "0151_rental_database_pack",
+      "breakpoints": true
     }
   ]
 }

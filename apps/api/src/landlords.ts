@@ -324,9 +324,14 @@ export async function askPaper(
   propertyId: string,
   request: PreparePaperRequest,
   store: ObjectStore,
+  planOnly = false,
 ): Promise<PreparedPaperView> {
   const { documentId, url, headers } = await withBusiness(db, principal, (scope) =>
-    preparePaper(scope, { ...request, landlordId, propertyId, by: partyActor(principal.partyId) }, store),
+    preparePaper(
+      scope,
+      { ...request, landlordId, propertyId, by: partyActor(principal.partyId), planOnly },
+      store,
+    ),
   );
   return { documentId, url, headers };
 }
@@ -339,11 +344,12 @@ export async function filePaper(
   request: AddPaperRequest,
   store: ObjectStore,
   deps: LandlordDeps,
+  planOnly = false,
 ) {
   await withBusiness(db, principal, (scope) =>
     addPaper(
       scope,
-      { ...request, landlordId, propertyId, by: partyActor(principal.partyId) },
+      { ...request, landlordId, propertyId, by: partyActor(principal.partyId), planOnly },
       store,
       deps.now?.() ?? new Date(),
     ),

@@ -28,6 +28,7 @@ const typedPhone = z.string().trim().min(1).max(40);
  *   name_missing              a tenant, landlord or owner with no name
  *   already_signed_in         the landlord signs in already, so there is nobody to invite
  *   paper_not_uploaded        the paper's file did not arrive as it was named
+ *   not_on_plan               the home is not on the landlord plan, which the rental-database pack is part of
  */
 export const LANDLORD_REFUSALS = [
   'phone_invalid',
@@ -39,6 +40,7 @@ export const LANDLORD_REFUSALS = [
   'name_missing',
   'already_signed_in',
   'paper_not_uploaded',
+  'not_on_plan',
 ] as const;
 export type LandlordRefusal = (typeof LANDLORD_REFUSALS)[number];
 

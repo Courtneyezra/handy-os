@@ -94,6 +94,15 @@ export async function planOfLandlord(
   return rows.find((plan) => plan.status !== 'ended') ?? rows[0] ?? null;
 }
 
+/**
+ * The homes on this landlord's running plan: what the rental-database pack is part of. A plan that
+ * is still joining or has ended covers none; one that is leaving covers its homes until it ends.
+ */
+export async function activePlanHomeIds(scope: BusinessScope, landlordId: string): Promise<string[]> {
+  const plan = await planOfLandlord(scope, landlordId);
+  return plan?.status === 'active' ? planHomeIds(scope, plan.id) : [];
+}
+
 export async function planHomeIds(scope: BusinessScope, planId: string): Promise<string[]> {
   const rows = await scope.tx
     .select({ propertyId: landlordPlanHomes.propertyId })

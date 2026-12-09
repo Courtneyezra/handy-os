@@ -380,3 +380,4 @@ export {
 export * from './landlord-sees';
 export * from './landlord-plan';
 export * from './ring-due';
+export * from './rental-database';

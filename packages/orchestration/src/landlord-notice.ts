@@ -58,7 +58,7 @@ export async function landlordLinkMessage(
 }
 
 /** Fixed words to a landlord on the channel that can carry them, filled from `slots`. */
-async function toLandlord(
+export async function toLandlord(
   scope: BusinessScope,
   input: { landlordPartyId: string; words: string; subject: string; slots: readonly string[] },
   now: Date,
@@ -80,7 +80,7 @@ async function toLandlord(
 
 const PLAN_SLOTS = 5;
 
-async function sendToLandlord(
+export async function sendToLandlord(
   db: Database,
   context: BusinessContext,
   message: Awaited<ReturnType<typeof toLandlord>> & { jobId?: string },

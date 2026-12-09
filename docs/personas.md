@@ -181,8 +181,8 @@ its quote page, where paying books it. A repair shows the tenant's messages and 
 welcome until they move out; a call shows without its words, and a message that
 may be about the landlord is kept from them. Homes show each tenant, the open repairs, the year's repair
 cost and the certificates Ben has added, with the next one marked when it is due within 60 days. Handy
-does no gas work: it keeps the certificates, and sends no reminder about them yet. A moved-out
-tenant's number is not shown. The landlord can add a home, pick a first visit and download costs,
+does no gas work: it keeps the certificates, and reminds the landlord when a paper on a plan home is 60 days from running out, and 21 days after one is kept if the rental-database entry is not marked updated. A moved-out
+tenant's number is not shown. Landlords on the plan also file their own papers and get a rental-database panel per home. The landlord can add a home, pick a first visit and download costs,
 certificates and invoices. A repair that is not paid for leaves the page when its tenant moves out.
 
 **Built: the monthly plan.** A signed-in landlord joins under **Plan**: they choose homes, agree the
@@ -198,7 +198,7 @@ waiting for the tenant's days. Joining is open only under terms whose wording th
 A new landlord comes in from the offer page at `/landlords` (the old `/property-managers` serves the same page): a short form makes them a landlord, or finds the one with that number, and texts their own link, which opens with slides to add a home and its tenants. "Call me first" texts nothing and leaves Ben a note. Visits are
 given only for homes on a paid plan; Ben can still book one himself.
 
-**Not built.** Certificate reminders, and one monthly bill for a manager in place of a saved card. A
+**Not built.** One monthly bill for a manager in place of a saved card. A
 tenant cannot move a booked repair to another day themselves. A landlord's or letting agent's own
 enquiries are treated as any customer's.
 
