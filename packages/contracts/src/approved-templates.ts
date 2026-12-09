@@ -617,7 +617,8 @@ export const PROPOSED_TEMPLATES: Readonly<
    * A prepaid service other than OpenRouter is low: {{1}} the service's name (Twilio, Deepgram), {{2}}
    * what is left with its currency sign as `$8.69` or `£4.20`. Sent by `system.service_balance_alarm`,
    * on WhatsApp only. Worded like `credit_alarm_v2`, as an account alert with no link, so Meta files
-   * it as utility. Needs Meta's approval: submitted through Twilio's content API by the crew.
+   * it as utility. Submitted through Twilio's content API by the crew; approved by Meta as utility on
+   * 8 Dec 2026.
    */
   [SERVICE_BALANCE_ALARM_TEMPLATE]: {
     body: "Account alert: Handy's {{1}} balance is {{2}}. Top up the account to avoid disruption to Handy's service.",
