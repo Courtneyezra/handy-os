@@ -170,8 +170,8 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   founder's `ways` setting is `three_ways` (the default; `one_book` brings back the page as it was)
   and the quote can book at least two of them, the price card shows Let us pick, Pick a day (marked
   Recommended and chosen on arrival, with its date strip) and Priority, each at the API's price, and
-  Book names the way. The extras on offer sit above Book, so the sheet no longer offers them, and
-  the steps after booking (the deposit, what becomes of the day, the free move) are listed on the card.
+  Book names the way. The extras on offer sit above Book, so the sheet no longer offers them. The
+  card no longer lists the steps after booking (founder, 9 Dec 2026).
   The way booked is recorded by the API on `way_chosen`. No price is worked out on the page.
 - **Review and pay for everyone (founder, 16 Nov 2026).** A repair is not an impulse buy, so
   sections 3.3 to 3.6 change: the sticky bar always shows the yellow Book button, wallet or not; the

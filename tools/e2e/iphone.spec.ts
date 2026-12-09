@@ -174,15 +174,9 @@ test('customer chooses between three ways to book on the price card', async ({ p
   await expect(book).toHaveText(/Book Priority/);
   await expect.poll(totalOf).not.toBe(first);
   await expect(ways.getByRole('radio', { name: /Priority/ })).toContainText('Within 48 hours');
-  await expect(page.getByRole('list', { name: 'What happens after you book' })).toContainText(
-    'is booked for Thu 8 Oct',
-  );
   await shot(page, info, 'ways-02-priority');
   await ways.getByRole('radio', { name: /Let us pick/ }).tap();
   await expect(book).toHaveText(/Book Let us pick/);
-  await expect(page.getByRole('list', { name: 'What happens after you book' })).toContainText(
-    'We tell you the day',
-  );
   await shot(page, info, 'ways-03-let-us-pick');
   await ways.getByRole('radio', { name: /Pick a day/ }).tap();
   await expect.poll(totalOf).toBe(first);

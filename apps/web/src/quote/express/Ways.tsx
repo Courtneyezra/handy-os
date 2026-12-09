@@ -1,6 +1,6 @@
 /**
- * The price card's three ways to book (Let us pick, Pick a day, Priority), the extras offered
- * before Book, and the steps that follow it. None of it holds a choice or works out a price: each
+ * The price card's three ways to book (Let us pick, Pick a day, Priority) and the extras offered
+ * before Book. None of it holds a choice or works out a price: each
  * amount is the API's and each tap is reported to the page.
  */
 import type { QuoteSheetSettings, ServiceOption, ServiceOptionOffer } from '@handy-os/contracts';
