@@ -40,6 +40,7 @@ import {
 } from '@handy-os/desk';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { OpsRefusal, opsRead, opsWrite, type OpsContext } from './serve';
+import { withDeskMedia } from '../views/thread-media';
 import { askForCallSummary, threadMessages } from './thread-messages';
 
 const { conversations, jobs, parties, caseFiles } = schema;
@@ -90,7 +91,7 @@ async function conversationOfJob(scope: BusinessScope, jobId: string): Promise<s
 }
 
 export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds): void {
-  opsRead(ctx, 'deskThread', async ({ scope, params }) => {
+  opsRead(ctx, 'deskThread', async ({ scope, params, requestUrl }) => {
     if (!isUuid(params.conversationId)) return null;
     const state = await holds.state(scope, params.conversationId!);
     if (!state) return null;
@@ -103,7 +104,12 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
       .orderBy(caseFiles.openedAt, caseFiles.id);
     const stored = [];
     for (const file of files) stored.push(await loadCaseFile(scope, file.id));
-    const messages = await threadMessages(scope, state.conversationId, stored);
+    const messages = await withDeskMedia(
+      scope,
+      await threadMessages(scope, state.conversationId, stored),
+      ctx.options.photos,
+      requestUrl,
+    );
     const whyCases = [];
     for (const file of stored) {
       if (!file) continue;
