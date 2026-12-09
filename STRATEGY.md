@@ -29,7 +29,7 @@ A handyman never types a price and never sees what the customer pays.
 The customer sees one fixed price including VAT, what each line covers, and a promise that it will not change on the day.
 Handy's price goes to the customer at once, and paying for it books a handyman's confirmed day.
 Where the desk suggests a visit instead of an instant price, the customer can book and pay for it, and the fee comes off the price of the job if they go ahead.
-An unsure scope gets a photo check before anyone goes.
+An unsure scope is sold at the same fixed price as a sure one, with a photo check before anyone goes.
 Work found on the day is priced by Handy from the handyman's video, and the customer agrees it before it starts.
 A dated offer may add a small job as a gift; once it starts, its days and gift hold for everyone promised them.
 Until a handover plan exists, AI quoting prices every job, complex jobs and property managers included.

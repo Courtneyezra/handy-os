@@ -170,9 +170,6 @@ async function bookedWith(options: string[] | undefined) {
   return { page, status: response.status, lines: rows[0]?.lines ?? [] };
 }
 
-const grossOf = (lines: { grossPence: number }[]) =>
-  lines.reduce((total, line) => total + line.grossPence, 0);
-
 it('offers the extras on Handy’s price at the business’s prices, none chosen', async () => {
   const { page } = await bookedWith(undefined);
   expect(page.serviceOptions?.map((o) => [o.option, o.fixedPence])).toEqual([
@@ -191,8 +188,10 @@ it('charges the extras she added as lines of the booking, and nothing for the on
   const extras = await bookedWith(['photo_report', 'key_collection']);
   expect(extras.status).toBe(200);
   expect(extras.lines.length).toBe(plain.lines.length + 2);
-  // £15 and £25: the business's own prices for the two extras.
-  expect(grossOf(extras.lines) - grossOf(plain.lines)).toBe(4_000);
+  // £15 and £25: the business's own prices for the two extras, which come after the work. The £50
+  // step takes a different amount off the work of each total, so the extras are read as their own
+  // lines, not as a difference of totals.
+  expect(extras.lines.slice(plain.lines.length).map((line) => line.grossPence)).toEqual([1_500, 2_500]);
 }, 120_000);
 
 it('refuses an extra the business has switched off, and books nothing', async () => {

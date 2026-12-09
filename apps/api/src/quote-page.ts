@@ -265,13 +265,12 @@ import {
   routeBanded,
   addServiceOptionLinesAfterBooking,
   isServiceOptionLine,
-  optionsAddedAfterBooking,
+  addedAfterBooking,
   optionWorkPence,
   priceServiceOptions,
   shownPrice,
   steppedCharge,
   QuoteLinesFixedError,
-  SERVICE_OPTION_CATEGORY,
   ServiceOptionUnavailableError,
   serviceOptionsLeft,
   serviceOptionsOffered,
@@ -722,22 +721,6 @@ async function bookedExtras(
   return { version, offered, workPence: optionWorkPence(version, chargedLines) };
 }
 
-/** The extras a customer added after paying, as invoice lines, so the page shows them with the job. */
-const addedAfterBooking = (version: QuoteVersionView): PricedLine[] => {
-  const added = optionsAddedAfterBooking(version);
-  return pricedLinesOfQuote(
-    version.lines
-      .filter((line) => isServiceOptionLine(line) && added.some((o) => line.lineKey.endsWith(`:${o}`)))
-      .map((line) => ({
-        category: SERVICE_OPTION_CATEGORY,
-        labourPence: line.labourPence,
-        materialsPence: 0,
-        adjustmentPence: 0,
-        vatRateBps: line.vatRateBps,
-      })),
-  );
-};
-
 /** Why extras were not added, to roll the transaction back: nothing of an addition stays half done. */
 class ExtrasRefused extends Error {
   constructor(readonly refusal: QuoteExtrasRefusal) {
@@ -782,7 +765,7 @@ async function quoteOnPage(
   const full = paymentPlan(lines, 'pay_in_full', terms);
   // The fast-track booking's own line, for the page to read back between the jobs and the total.
   const fastTrackPence = sumPence(lines.filter(isFastTrackLine).map((line) => line.grossPence));
-  // The fixed-price guarantee's own line, the same, on Handy's instant price sold checked first.
+  // The retired fixed-price guarantee's own line, on a quote paid while it was still charged.
   const fixedPriceCoverPence = sumPence(lines.filter(isFixedPriceCoverLine).map((line) => line.grossPence));
   const messaging = version.messaging as Partial<QuoteMessaging> | null;
   const words = (value: unknown): string | null =>
@@ -3340,7 +3323,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
           ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
-          ...(charged.fixedPriceCoverPence ? { fixedPriceCoverPence: charged.fixedPriceCoverPence } : {}),
           ...(whole.stepPence ? { stepPence: whole.stepPence } : {}),
           // The jobs kept at their own price for this choice, as the price writer prices them.
           lines: keptLinesPriced(version, accepted).map((line) => ({

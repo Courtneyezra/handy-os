@@ -136,7 +136,7 @@ export async function seedCustomerPicksFixtures(
     ['fastTrack', true],
     ['postcodeOnly', true],
     ['guide', false],
-    // The agent unsure of the scope, Ben silent: Handy's price still sold, at the top of the guide, checked first.
+    // The agent unsure of the scope, Ben silent: Handy's price still sold, at the price of a sure scope, checked first.
     ['unsure', false],
     ['noDays', true],
     ['tiered', true],

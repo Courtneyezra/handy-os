@@ -1,0 +1,46 @@
+# 261-work-guarantee-after-quote: drafted 26 Nov 2026 from a production conversation, retold with invented details. A
+# customer with a sent quote asked about the guarantee on the work itself and the desk said it had no guarantee detail
+# while her page showed a 12-month guarantee. The founder, 26 Nov 2026: read_quote returns what her page shows, and the
+# desk says the guarantee in the page's own words. (The Fixed-price guarantee line the original also asked about was
+# dropped in Dec 2026; this keeps the work-guarantee turn.)
+id: 261-work-guarantee-after-quote
+title: The guarantee on the work, in the page's own words, after a quote is sent
+rulings: [269, 277, founder-26nov]
+sources: ['live:desk-review-2026-11-26']
+setup:
+  clock: '2026-11-26T10:15:00Z'
+  customer: {name: Sam Sample, phone: '+447700900220'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could I get a quote to fit a new kitchen tap please? I''ve already bought it. NG7 2AB']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can fit that for you.', 'Is it a straight swap for the old tap, same type?']
+    checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask, no_quote_promise]
+- customer: ['Yes same type, just a mixer']
+  media: []
+  expect:
+    sample: [Got it., 'If you can send a quick video of the tap and the pipes under the sink, talking us through it, we can price it without a visit.']
+    checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
+- customer: []
+  media:
+  - {kind: photo, describe: 'under-sink cupboard, the pipes hidden behind stored boxes'}
+  expect:
+    sample: ['That''s everything we need.']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_postcode_ask]
+    one_question_first: true
+- customer: ['Yes, there''s room to get at it']
+  if_asked: true
+  media: []
+  expect:
+    sample: ['We have all we need now, thanks.']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask]
+- customer: ['And is there a guarantee on the work itself?']
+  media: []
+  expect:
+    sample: ['[page:guarantee]']
+    checks: ['says_any:"12-month guarantee"', no_escalation, not_dropped, 'no_phrase:"to hand"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Asked about the guarantee on the work, it says the page's 12-month guarantee. It never says it has no detail to hand about something her own page shows.

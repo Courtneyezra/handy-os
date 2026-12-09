@@ -1958,9 +1958,8 @@ export const quotes = pgTable(
      */
     fastTrackPremiumBps: integer('fast_track_premium_bps'),
     /**
-     * The fixed-price guarantee (22 Nov 2026): on a job sold at once on a scope the quote agent was
-     * unsure of, a percent of Handy's price (`quoting.fixed_price_cover_percent`), fixed when it was
-     * first sold so. Null: never sold on an unsure scope. Set once, so the price does not move between visits.
+     * The retired fixed-price guarantee (22 Nov 2026, dropped Dec 2026): kept for history only. Nothing
+     * reads or writes it now, so a job it was set on is priced without it.
      */
     fixedPriceCoverPence: integer('fixed_price_cover_pence'),
     createdAt: createdAt(),

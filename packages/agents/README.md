@@ -674,22 +674,6 @@ below names the test or journey that proves it.
     entry does not exempt promises outside that approved wording. A promise declined ("We can't
     promise anything until we've seen it"), "as promised" and the honest unknown with its topic
     named before it ("On the guarantee, we don't have that detail to hand") pass;
-  - the quote's own Fixed-price guarantee line is the one guarantee word that passes uncited, and
-    only as a fact of the case's quote. On a scope the quote agent was unsure of, Handy's price
-    carries that line (`fixedPriceCoverLineOf`, @handy-os/quoting), so the quote page shows two
-    prices: the standard price and the total with the line. `read_quote` then returns
-    `fixedPriceCover` (the line, and the total and deposit with it), a `paymentSentence` of what
-    she pays with the line, and `twoPricesSentence`, written in code from those figures in the
-    page's own labels: the only sentence that may say the two prices or the line's amount, so a
-    wrong figure cannot be said of it. With the line read on the turn, a reply may name it ("the
-    Fixed-price guarantee line on your quote", `guaranteeIn`'s `coverOnQuote`); a figure beside
-    the name outside that sentence is refused (`namesCoverLine`), and so is any other guarantee
-    or promise, the line's name on a quote that carries none, and the name before the quote is
-    read. What the line gives the customer is said only from an approved entry (the seed's
-    `fixed_price_cover` draft, Ben's to check and sign). Proved by
-    [`commitments.test.ts`](src/tools/lead/commitments.test.ts) and
-    [`tools.test.ts`](src/tools/lead/tools.test.ts) ("the two prices of a quote that carries the
-    Fixed-price guarantee line");
   - a price in words or a hint at one: number words with money ("about a hundred quid"), sums of
     hundreds or grand, slang ("under a ton", "a monkey"), and cost hints ("it's usually a cheap
     job", "won't cost much", "won't break the bank"), ruling 277. "One hundred percent", "a couple
