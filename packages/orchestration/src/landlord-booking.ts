@@ -37,7 +37,7 @@ import {
   recordCheckoutEconomics,
   steppedCharge,
 } from '@handy-os/quoting';
-import { and, eq, gte, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { isWeekday, openTenantPicks, TENANT_PICK_FIRST_DAY_AHEAD } from './tenant-picks';
 import { addDays, ukDay } from '@handy-os/scheduling';
 import {
@@ -49,8 +49,17 @@ import {
   startInstantBooking,
 } from './picks';
 
-const { checkouts, conversations, events, exceptions, jobs, landlordPlanHomes, landlords, quoteVersions } =
-  schema;
+const {
+  checkouts,
+  conversations,
+  events,
+  exceptions,
+  jobClaims,
+  jobs,
+  landlordPlanHomes,
+  landlords,
+  quoteVersions,
+} = schema;
 
 const BOOKER: Actor = systemActor('landlord_plan');
 /** The landlord's own press of Approve on the price: a booking they asked for, over any limit. */
@@ -275,8 +284,18 @@ async function prepare(
   if (!held) return null;
   const { plan, card } = held;
   const earlier = await ownOpenCheckout(scope, job.id, by);
-  if (earlier.checkout)
-    return earlier.checkout.providerReference ? null : { card, checkout: earlier.checkout };
+  if (earlier.checkout) {
+    if (earlier.checkout.providerReference) return null;
+    // A press cut short is charged again on its own checkout, whose key the provider charges once. On
+    // their own job the day it holds moves first to the one picked this time: the price is the same
+    // on every day, as the page sells no date tiers.
+    if (
+      picked &&
+      !(await movedToPicked(scope, { jobId: job.id, checkout: earlier.checkout, picked, by }, now))
+    )
+      return 'slot_unavailable' as const;
+    return { card, checkout: earlier.checkout };
+  }
   if (earlier.others) return null;
 
   const [standing] = await scope.tx
@@ -373,6 +392,52 @@ async function prepare(
     by,
   });
   return { card, checkout };
+}
+
+/**
+ * Whether the checkout of a press cut short now holds the day picked, moving its claim there when it
+ * held another. False when nobody can start on the day picked; the earlier day is then kept.
+ */
+async function movedToPicked(
+  scope: BusinessScope,
+  input: { jobId: string; checkout: { id: string; expiresAt: Date }; picked: PickedPlace; by: Actor },
+  now: Date,
+): Promise<boolean> {
+  const { jobId, checkout, picked, by } = input;
+  const [held] = await scope.tx
+    .select({ day: jobClaims.day, slot: jobClaims.slot })
+    .from(jobClaims)
+    .where(
+      and(
+        eq(jobClaims.businessId, scope.businessId),
+        eq(jobClaims.jobId, jobId),
+        eq(jobClaims.checkoutId, checkout.id),
+      ),
+    )
+    .orderBy(desc(jobClaims.createdAt))
+    .limit(1);
+  if (held?.day === picked.day && held.slot === picked.slot) return true;
+  const open = (await instantDays(scope, jobId, now, false)).some(
+    ({ day, slots }) => day === picked.day && slots.includes(picked.slot),
+  );
+  if (!open) return false;
+  try {
+    const { claimId } = await startInstantBooking(
+      scope,
+      {
+        jobId,
+        ...picked,
+        by,
+        holdMinutes: Math.max(1, (checkout.expiresAt.getTime() - now.getTime()) / 60_000),
+      },
+      now,
+    );
+    await attachClaimCheckout(scope, { claimId, checkoutId: checkout.id, by }, now);
+    return true;
+  } catch (error) {
+    if (!(error instanceof PicksBookRefusal) || error.refusal !== 'slot_unavailable') throw error;
+    return false;
+  }
 }
 
 /** Safe to repeat: a try cut short charges the same checkout, which the provider takes once. */

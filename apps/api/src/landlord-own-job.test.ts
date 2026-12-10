@@ -32,9 +32,10 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   type FakePaymentProvider,
+  type PaymentProvider,
 } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
-import { memoryObjectStore, vetHandyman } from '@handy-os/orchestration';
+import { approveWithSavedCard, memoryObjectStore, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { createQuoteLink, draftAgentQuote, judgeInstantPrice } from '@handy-os/quoting';
 import { retryBookingConfirmation } from '@handy-os/scheduling';
@@ -372,6 +373,41 @@ describe("a landlord's own job on its price link", () => {
     expect(await checkoutsOf(job.jobId)).toEqual([]);
     expect(await confirmedBookings(job.jobId)).toEqual([]);
     expect((await pageOf(job.token)).state).toBe('open');
+  });
+
+  it('books the day picked on a second press after the first was cut short, and charges once', async () => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(8);
+    const opened = await openedView(job.token);
+    const versionId = opened.quote!.versionId!;
+    const offered = (await picksOf(job.token)).instant!.days;
+    const first = { day: offered[1]!.day, slot: offered[1]!.slots[0]! };
+    const second = { day: offered[3]!.day, slot: offered[3]!.slots[0]! };
+    const cutShort: PaymentProvider = {
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async () => {
+          throw new Error('the connection dropped before the card answered');
+        },
+      },
+    };
+    await expect(
+      approveWithSavedCard(
+        { db: t.db, context: business, provider: cutShort },
+        { jobId: job.jobId, versionId, place: first },
+        new Date(),
+      ),
+    ).rejects.toThrow('connection dropped');
+
+    // They press again a minute later, on another day.
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+    expect((await post('approveSavedCard', job.token, { versionId, ...second })).status).toBe(200);
+    expect(await confirmedBookings(job.jobId)).toEqual([second]);
+    expect(await checkoutsOf(job.jobId)).toEqual([{ status: 'paid' }]);
+    expect(chargesFor(job.jobId)).toEqual([
+      expect.objectContaining({ amountPence: opened.quote!.deposit.duePence }),
+    ]);
   });
 
   it('refuses leaving the day to a tenant there is not', async () => {
