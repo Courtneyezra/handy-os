@@ -24,6 +24,7 @@ import {
   type QuoteLineAnswer,
 } from '@handy-os/contracts';
 import { isTenantsRepair, type BusinessScope } from '@handy-os/db';
+import { landlordOwnJobOf } from '@handy-os/identity';
 import { routeBandLabel, type RouteBand, type RouteBands, type TierPremium } from '@handy-os/domain';
 import {
   chargeQuoteChoice,
@@ -141,9 +142,10 @@ export const recordedQuoteChoices: QuoteChoices = {
       throw error;
     }
   },
-  // A tenant's repair has no date tiers: it is booked on a day the tenant gave, at the price.
+  // A landlord's page has no date tiers: a tenant's repair is booked on a day the tenant gave, and
+  // the landlord's own job on the day they pick, at the price.
   tiersOf: async (scope, version) =>
-    ((await isTenantsRepair(scope, version.jobId))
+    ((await isTenantsRepair(scope, version.jobId)) || (await landlordOwnJobOf(scope, version.jobId))
       ? []
       : (flexOptionsOf(version.flexOptions)?.tiers ?? [])
     ).map((option) => ({

@@ -57,6 +57,7 @@ export {
   approveWithSavedCard,
   bookWithinLandlordLimit,
   noteBookedWithinLimit,
+  type LandlordApproval,
   type LandlordBooking,
 } from './landlord-booking';
 export {

@@ -1541,4 +1541,18 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
     expect(await refused.json()).toEqual({ error: 'no_saved_card' });
     expect(chargesFor(repair.jobId)).toEqual([]);
   });
+
+  it("refuses a day picked by the landlord: their tenant's repair is booked on a day the tenant gave", async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(57);
+    const opened = await openedView(repair.token);
+    const refused = await post(
+      'approveSavedCard',
+      { versionId: opened.quote!.versionId!, day: '2026-12-10', slot: 'am' },
+      repair.token,
+    );
+    expect(refused.status).toBe(422);
+    expect(chargesFor(repair.jobId)).toEqual([]);
+    expect((await pageOf(repair.token)).state).toBe('open');
+  });
 });

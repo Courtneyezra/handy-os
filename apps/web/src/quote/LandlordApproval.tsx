@@ -1,17 +1,24 @@
 /**
- * A landlord's page for a tenant's repair: the price reassures and is approved here, rather than sold.
- * It carries the earlier quote page's style, with no Handy AI card and no looking-for-quotes card.
- * The tenant is never sent this page, so nothing on it is hidden from the person who pays.
+ * A landlord's page for a tenant's repair, or for their own job at a home they keep: the price
+ * reassures and is approved here, rather than sold. It carries the earlier quote page's style, with
+ * no Handy AI card and no looking-for-quotes card. The tenant is never sent this page, so nothing on
+ * it is hidden from the person who pays. On their own job no tenant gives days, so the landlord picks
+ * the day Approve books.
  */
-import type { QuotePageView } from '@handy-os/contracts';
+import type { DiarySlot, QuotePageView } from '@handy-os/contracts';
 import { Button, Card } from '@handy-os/ui';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { QuoteFailure, type QuoteClient } from './api';
 import { YourPhotos } from './express/YourPhotos';
-import { dayLabel, pounds, whatsappLink } from './format';
+import { bookingLabel, dayLabel, pounds, SLOT_LABELS, whatsappLink } from './format';
+import { PICKS_QUERY_KEY } from './picks/usePicks';
 
 type Landlord = NonNullable<QuotePageView['landlord']>;
+type Place = { day: string; slot: DiarySlot };
+
+/** The days shown before "Show more days", as on the pay sheet's first screen. */
+const FIRST_PLACES = 6;
 
 const REFUSALS: Record<string, string> = {
   quote_changed: 'The price has just changed. Please check the new one below and approve it again.',
@@ -21,6 +28,8 @@ const REFUSALS: Record<string, string> = {
   no_saved_card: 'There is no card on your plan. You can pay another way below.',
   card_declined: 'Your card was declined. You can pay another way below.',
   not_bookable: 'We could not book this one by itself. Pay another way below, or message us.',
+  slot_unavailable: 'That day has just gone. Please pick another.',
+  pick_a_day: 'Pick a day first.',
 };
 
 function lockWords(until: string): string {
@@ -43,6 +52,7 @@ function daysWords(days: Landlord['tenantDays']): string {
 export function LandlordApproval({
   view,
   landlord,
+  days,
   client,
   onChanged,
   returnedFromPaying,
@@ -51,6 +61,8 @@ export function LandlordApproval({
 }: {
   view: QuotePageView;
   landlord: Landlord;
+  /** The days a handyman can start Handy's price: the landlord picks one on their own job. */
+  days: QuotePageView['dates'];
   client: QuoteClient;
   onChanged: () => void;
   /** Back from paying on the card page: Approve must not start a second payment. */
@@ -61,19 +73,31 @@ export function LandlordApproval({
   below: ReactNode;
 }) {
   const quote = view.quote!;
+  const own = landlord.ownJob === true;
+  const queries = useQueryClient();
   const [notNow, setNotNow] = useState(false);
   const [other, setOther] = useState(false);
+  const [allDays, setAllDays] = useState(false);
   // With no days given, the tenant picks; with some, the landlord may still leave it to them.
-  const [tenantPicks, setTenantPicks] = useState(landlord.tenantDays.length === 0);
+  const [tenantPicks, setTenantPicks] = useState(!own && landlord.tenantDays.length === 0);
+  const [place, setPlace] = useState<Place | null>(null);
+  const places = days.flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot })));
+  // A day that has gone since it was picked is picked no longer: the days are read again now and then.
+  const picked = place && places.some((p) => p.day === place.day && p.slot === place.slot) ? place : null;
   const approve = useMutation({
     mutationFn: () =>
       client.approveSavedCard!({
         versionId: quote.versionId!,
-        ...(tenantPicks ? { tenantPicks: true } : {}),
+        ...(own && picked ? { day: picked.day, slot: picked.slot } : {}),
+        ...(!own && tenantPicks ? { tenantPicks: true } : {}),
       }),
     onSuccess: onChanged,
     onError: (error) => {
       if (error instanceof QuoteFailure && error.code === 'quote_changed') onChanged();
+      if (error instanceof QuoteFailure && error.code === 'slot_unavailable') {
+        setPlace(null);
+        void queries.invalidateQueries({ queryKey: PICKS_QUERY_KEY });
+      }
     },
   });
   const refusal =
@@ -87,8 +111,11 @@ export function LandlordApproval({
   const paying = view.checkout !== null || returnedFromPaying;
   const canApprove = card !== null && Boolean(client.approveSavedCard) && Boolean(quote.versionId) && !paying;
   const lapsed = approve.error instanceof QuoteFailure && approve.error.code === 'price_expired';
-  // The pay sheet would start a second charge for a payment already being taken.
-  const inProgress = approve.error instanceof QuoteFailure && approve.error.code === 'payment_in_progress';
+  // The pay sheet would start a second charge for a payment already being taken, and a day that has
+  // gone wants another day picked, not another way to pay.
+  const keepsSheet =
+    approve.error instanceof QuoteFailure &&
+    ['payment_in_progress', 'slot_unavailable', 'pick_a_day'].includes(approve.error.code);
   const who = view.handymanName ? `${view.handymanName} will come` : 'We will send a handyman';
   const cardWords = card?.last4
     ? `${card.brand ?? 'your card'} ending ${card.last4}`
@@ -99,15 +126,17 @@ export function LandlordApproval({
       <div className="w-full max-w-xl mx-auto space-y-4">
         <header className="space-y-1">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-slate-500">
-            Your tenant’s repair at {view.repairHome}
+            {own ? 'Your job' : 'Your tenant’s repair'} at {view.repairHome}
           </p>
           <h1 className="text-2xl font-bold text-slate-900">{view.jobTitle}</h1>
           <p className="text-slate-600">
-            Your tenant reported this. Nothing for them to do or pay: you approve it, we arrange access.
+            {own
+              ? 'Pick a day and approve it: we book the handyman.'
+              : 'Your tenant reported this. Nothing for them to do or pay: you approve it, we arrange access.'}
           </p>
         </header>
 
-        <YourPhotos media={view.customerMedia} title="From your tenant" />
+        <YourPhotos media={view.customerMedia} {...(own ? {} : { title: 'From your tenant' })} />
 
         {quote.explanation && (
           <Card className="hs-stack">
@@ -128,16 +157,22 @@ export function LandlordApproval({
               Includes {pounds(quote.vatPence)} VAT. Pay {pounds(quote.deposit.duePence)} now to book and{' '}
               {pounds(quote.deposit.balancePence)} when the work is done.
             </p>
-            <p className="text-slate-700">
-              {who} on{' '}
-              {tenantPicks
-                ? 'a weekday your tenant picks'
-                : landlord.tenantDays.length
-                  ? daysWords(landlord.tenantDays)
-                  : 'a day your tenant gives'}
-              . Arranging access and a photo report are included.
-            </p>
-            {landlord.withinLimit && landlord.limitPence > 0 && (
+            {own ? (
+              <p className="text-slate-700">
+                {who} on {picked ? bookingLabel([picked.day], picked.slot) : 'the day you pick'}.
+              </p>
+            ) : (
+              <p className="text-slate-700">
+                {who} on{' '}
+                {tenantPicks
+                  ? 'a weekday your tenant picks'
+                  : landlord.tenantDays.length
+                    ? daysWords(landlord.tenantDays)
+                    : 'a day your tenant gives'}
+                . Arranging access and a photo report are included.
+              </p>
+            )}
+            {!own && landlord.withinLimit && landlord.limitPence > 0 && (
               <p className="text-slate-600">This is within your {pounds(landlord.limitPence)} limit.</p>
             )}
           </Card>
@@ -159,7 +194,44 @@ export function LandlordApproval({
           </div>
         ) : (
           <div className="space-y-3">
-            {canApprove && (
+            {canApprove && own && (
+              <fieldset className="space-y-2">
+                <legend className="font-bold text-slate-900">Pick a day</legend>
+                {places.length ? (
+                  <div role="radiogroup" aria-label="Pick a day" className="grid grid-cols-2 gap-2">
+                    {(allDays ? places : places.slice(0, FIRST_PLACES)).map(({ day, slot }) => {
+                      const on = picked?.day === day && picked.slot === slot;
+                      return (
+                        <button
+                          key={`${day}:${slot}`}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          disabled={approve.isPending}
+                          onClick={() => setPlace({ day, slot })}
+                          className={`rounded-xl border-2 px-3 py-3 text-left ${
+                            on ? 'border-amber-500 bg-amber-50' : 'border-slate-200 bg-white'
+                          } disabled:opacity-50`}
+                        >
+                          <span className="block font-bold text-slate-900">{dayLabel(day)}</span>
+                          <span className="block text-sm text-slate-600">{SLOT_LABELS[slot].name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-slate-600">
+                    No handyman has a day free online just now. Ask us and we will find one.
+                  </p>
+                )}
+                {!allDays && places.length > FIRST_PLACES && (
+                  <Button variant="line" onClick={() => setAllDays(true)}>
+                    Show more days
+                  </Button>
+                )}
+              </fieldset>
+            )}
+            {canApprove && !own && (
               <div role="radiogroup" aria-label="Who picks the day" className="grid grid-cols-2 gap-2">
                 {(
                   [
@@ -185,7 +257,11 @@ export function LandlordApproval({
               </div>
             )}
             {canApprove && (
-              <Button variant="hy" disabled={approve.isPending || lapsed} onClick={() => approve.mutate()}>
+              <Button
+                variant="hy"
+                disabled={approve.isPending || lapsed || (own && !picked)}
+                onClick={() => approve.mutate()}
+              >
                 {approve.isPending
                   ? 'Approving…'
                   : `Approve and pay ${pounds(quote.deposit.duePence)} with ${cardWords}`}
@@ -213,7 +289,7 @@ export function LandlordApproval({
             )}
           </div>
         )}
-        {!notNow && (!canApprove || other || (refusal !== null && !lapsed && !inProgress)) && payCard}
+        {!notNow && (!canApprove || other || (refusal !== null && !lapsed && !keepsSheet)) && payCard}
       </div>
       {below}
     </div>

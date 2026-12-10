@@ -218,7 +218,7 @@ const provider = createStubAuthProvider(
   ),
 );
 const fake = createFakePaymentProvider({ now });
-// A landlord's two tenants' repairs, priced and sent: the landlord's price-link journey.
+// A landlord's two tenants' repairs and a job of their own, priced and sent: the landlord's price-link journey.
 const landlordApproval = await seedLandlordApprovalFixtures(database.db, business, now, fake);
 /** Where each payment returns to once paid, and where its back link goes: the quote page that started it. */
 const returns = new Map<string, string>();
@@ -589,6 +589,7 @@ const server = serve({
         landlordApproval: {
           saved: { token: landlordApproval.tokens.saved },
           payOnly: { token: landlordApproval.tokens.payOnly },
+          ownJob: { token: landlordApproval.tokens.ownJob },
         },
         customerPage: {
           instant: { token: customerPage.tokens.instant },
