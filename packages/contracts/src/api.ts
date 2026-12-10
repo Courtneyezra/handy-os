@@ -1468,6 +1468,30 @@ export type DeskHandymenView = z.infer<typeof DeskHandymenView>;
  * One customer as the desk sees them: how to reach them, their jobs, and what has happened across
  * all of those jobs, newest first. The timeline carries event types and times, never a person's words.
  */
+/**
+ * What became of a message, where the event's type alone does not say. A message of theirs: they
+ * wrote or rang. One of ours: the first to them (`we_wrote`), a reply, or one that did not or may
+ * not have arrived. A settled message of theirs: what the desk did when it did not simply answer.
+ */
+export const DESK_MESSAGE_OUTCOMES = [
+  'wrote',
+  'called',
+  'we_called',
+  'we_wrote',
+  'we_replied',
+  'not_sent',
+  'send_unknown',
+  'sending',
+  'read_as_not_a_customer',
+  'read_as_not_a_job',
+  'stopped_unread',
+  'no_reply_needed',
+  'no_reply_sent',
+  'passed_to_handyman',
+  'desk_failed',
+] as const;
+export type DeskMessageOutcome = (typeof DESK_MESSAGE_OUTCOMES)[number];
+
 export const DeskCustomerView = z.object({
   partyId: id,
   name: z.string(),
@@ -1476,16 +1500,27 @@ export const DeskCustomerView = z.object({
   /** Present while their messages are ignored as spam: which of their addresses, and since when. */
   ignored: z.object({ addresses: z.array(z.string()).min(1), since: at }).optional(),
   jobs: z.array(z.object({ jobId: id, title: z.string(), stage: z.enum(JOB_STAGES), createdAt: at })),
+  /**
+   * Set while the desk's reading is that they are no customer: no job, nothing sent to them, and
+   * their last settled message was read as spam or a sales pitch, stopped before it was read, or
+   * otherwise read as not from a customer.
+   */
+  notCustomer: z.enum(['spam', 'stopped', 'other']).nullable(),
+  /** The newest events, the record's own bookkeeping left out. */
   timeline: z.array(
     z.object({
       id,
       type: z.string(),
       at,
-      actor: z.enum(EVENT_ACTOR_KINDS),
+      /** Who did it: this person, one of the business's staff or handymen, another person, or the system. */
+      by: z.enum(['them', 'staff', 'handyman', 'someone', 'agent', 'system']),
+      outcome: z.enum(DESK_MESSAGE_OUTCOMES).nullable(),
       /** The job it happened on, when it was about one. */
       jobId: id.nullable(),
     }),
   ),
+  /** How many events there are to show, the ones past `timeline` included. */
+  total: z.number().int().nonnegative(),
 });
 export type DeskCustomerView = z.infer<typeof DeskCustomerView>;
 

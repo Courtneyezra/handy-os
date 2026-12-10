@@ -92,8 +92,10 @@ it('says on the customer card since when their messages are ignored, with Undo',
           name: 'Test Sender',
           contact: [{ kind: 'whatsapp', value: '+447700900801' }],
           ignored: { addresses: ['+447700900801'], since: '2026-10-02T09:15:00Z' },
+          notCustomer: 'spam',
           jobs: [],
           timeline: [],
+          total: 0,
         },
         { partyId },
       ),
@@ -101,7 +103,7 @@ it('says on the customer card since when their messages are ignored, with Undo',
     },
   });
   await userEvent.click(await screen.findByRole('button', { name: /Test Sender/ }));
-  const card = await screen.findByRole('region', { name: 'Customer' });
+  const card = await screen.findByRole('region', { name: 'Not a customer' });
   expect(await within(card).findByText('Ignored as spam since Fri 2 Oct, 10:15')).toBeVisible();
   await userEvent.click(within(card).getByRole('button', { name: 'Undo' }));
   await waitFor(() =>
