@@ -11,7 +11,7 @@
  * message id of an open "which job is this" hold that the added job answers. Both are committed only
  * together with the quote they let through.
  *
- * Needs DATABASE_URL, HANDY_BUSINESS_ID and HANDY_PUBLIC_SITE_ORIGIN; HANDY_VROOM_URL if reachable.
+ * Needs DATABASE_URL and HANDY_BUSINESS_ID; HANDY_VROOM_URL if reachable.
  * The job file is one `ManualQuoteJob` as JSON. Keep it outside the repository.
  *
  *   pnpm exec tsx tools/add-quote-job.ts --job <id> --by <operator party id> --add <job.json> [--release <key>] [--close-held <turn id>]
@@ -106,7 +106,8 @@ try {
         for (const job of preview.jobs) console.log(`  ${job.title}: ${pounds(job.amountPence)}`);
         console.log(`New total ${pounds(preview.totalPence)}, deposit ${pounds(preview.depositPence)}`);
         for (const date of preview.dates) console.log(`  ${date.label}: ${pounds(date.totalPence)}`);
-        console.log(`Message: ${JSON.stringify(preview.message)}`);
+        // The worker words the real message itself and names it by the job's title: check that title too.
+        console.log(`Message as the desk previews it: ${JSON.stringify(preview.message)}`);
         console.log(`Held: ${preview.held ?? 'no'}. Can send: ${preview.canSend}`);
         console.log(`--expect-version ${version.versionNo} --preview-key ${preview.previewKey}`);
         throw rehearsal;
@@ -117,7 +118,7 @@ try {
       const sent = await sendManualQuote(inside, context, {
         ...input,
         previewKey: required('--preview-key', values['preview-key']),
-        publicSiteOrigin: required('HANDY_PUBLIC_SITE_ORIGIN', process.env.HANDY_PUBLIC_SITE_ORIGIN),
+        publicSiteOrigin: process.env.HANDY_PUBLIC_SITE_ORIGIN,
       });
       console.log(`Written: ${sent.created}. Held: ${sent.held ?? 'no'}. Version ${sent.versionId}`);
     })
