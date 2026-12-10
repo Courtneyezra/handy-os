@@ -4,7 +4,7 @@
  * the Flex dates are the slot tool's days, and a redraft keeps the prior attempt's line keys.
  */
 import { describe, expect, it } from 'vitest';
-import { JOB_CATEGORIES } from '@handy-os/contracts';
+import { JOB_CATEGORIES, type JobCategory } from '@handy-os/contracts';
 import { DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS, jobFieldKey } from '@handy-os/domain';
 import { FakeModelClient } from '../models/clients';
 import {
@@ -94,6 +94,55 @@ describe('the quote agent', () => {
       expect(run.error).toBeUndefined();
       expect(run.draft!.lines[0]!.category).toBe(intakeLines.length ? 'plastering' : 'other');
     }
+  });
+
+  // A redraft that put new work on the first line and renumbered the rest gave each line its
+  // neighbour's category, so it went to the wrong handymen at the wrong rate (three quotes,
+  // 18 Nov to 9 Dec 2026).
+  it('keeps each line’s own category when a redraft renumbers the lines', () => {
+    const quoted = (lineKey: string, description: string, category: JobCategory) => ({
+      lineKey,
+      description,
+      category,
+      hours: 2,
+      materials: [],
+    });
+    const redrafted = (line_key: string | null, description: string, category: string) => ({
+      ...ANSWER.lines[0]!,
+      line_key,
+      description,
+      category,
+      materials: [],
+    });
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          redrafted('line-1', 'Replace the bathroom ceiling light', 'electrical_minor'),
+          redrafted('line-2', 'Paint the bedroom ceiling', 'painting'),
+          redrafted(null, 'Lay laminate flooring in the hallway', 'flooring'),
+          // The same work described further keeps the category it was quoted in.
+          redrafted('line-3', 'Re-hang the side garden gate.', 'carpentry'),
+        ],
+      },
+      [],
+      {
+        versionNo: 1,
+        lines: [
+          quoted('line-1', 'Paint the bedroom ceiling', 'painting'),
+          quoted('line-2', 'Lay laminate flooring in the hallway', 'flooring'),
+          quoted('line-3', 'Re-hang the garden gate', 'fencing'),
+        ],
+        openQuestions: [],
+        clarification: null,
+      },
+    );
+    expect(settled.lines.map((line) => [line.description, line.category])).toEqual([
+      ['Replace the bathroom ceiling light', 'electrical_minor'],
+      ['Paint the bedroom ceiling', 'painting'],
+      ['Lay laminate flooring in the hallway', 'flooring'],
+      ['Re-hang the side garden gate.', 'fencing'],
+    ]);
   });
 
   // The price-first test (the captain, HAO-846): each open question carries the line as it would be under
