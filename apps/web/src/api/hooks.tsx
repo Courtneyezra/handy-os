@@ -49,6 +49,12 @@ export const createQueryClient = (): QueryClient =>
   });
 
 /** Read one route of the contract, cached by the route and its parameters. */
+/** Where a route's answer is cached. */
+export const routeKey = (key: ApiRouteKey, params?: Readonly<Record<string, string>>) => [
+  key,
+  params ?? null,
+];
+
 export function useRoute<K extends ApiRouteKey>(
   key: K,
   params?: Readonly<Record<string, string>>,
@@ -58,7 +64,7 @@ export function useRoute<K extends ApiRouteKey>(
   const { refetchInterval, ...rest } = options;
   const interval = pollEvery(refetchInterval);
   return useQuery({
-    queryKey: [key, params ?? null],
+    queryKey: routeKey(key, params),
     queryFn: () => client.get(key, params),
     ...rest,
     ...(interval ? { refetchInterval: interval } : {}),

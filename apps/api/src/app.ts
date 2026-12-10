@@ -366,6 +366,11 @@ export interface AppOptions {
    */
   privacyNotice?: { businessId: string };
   /**
+   * The one business a deployment serves, whose landlords may ask for their private link by number.
+   * Absent, that route is not served.
+   */
+  businessId?: string;
+  /**
    * Where the ops console's eval view reads the nightly runs from. Absent, the environment chooses:
    * Langfuse when `LANGFUSE_*` is set, or none.
    */
@@ -458,6 +463,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     payments,
     channels,
     privacyNotice,
+    businessId,
     evalScoreboards = scoreboardSourceFrom(process.env),
     stagingAllowlist,
     quoteAgent,
@@ -526,7 +532,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   // Apart from the routes too: a landlord's private link, and asking for a fresh one.
   mountLandlordSession(app, auth.db, {
     ...landlordDeps,
-    ...(privacyNotice ? { businessId: privacyNotice.businessId } : {}),
+    ...(businessId ? { businessId } : {}),
     ...(options.background ? { background: options.background } : {}),
     ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
   });

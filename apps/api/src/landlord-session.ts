@@ -27,7 +27,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import type { Env, Hono } from 'hono';
-import type { Auth } from './auth';
+import { cookieNamed, type Auth } from './auth';
 import { NoLandlordFormAddressError, type LandlordDeps } from './landlords';
 
 const COOKIE = 'handy_landlord';
@@ -39,8 +39,7 @@ const MAX_BYTES = 1024;
 
 export interface LandlordSessionDeps extends LandlordDeps {
   /**
-   * The business whose landlords may ask for their link by number: the one a deployment serves.
-   * Absent, nobody can ask.
+   * The business whose landlords may ask for their link by number. Absent, nobody can ask.
    */
   businessId?: string;
   /** Takes the sending of an asked-for link, which the answer does not wait for. */
@@ -55,14 +54,6 @@ const answer = (status: number, body: unknown, headers: Record<string, string> =
   });
 
 const isJson = (request: Request) => /^application\/json\b/i.test(request.headers.get('content-type') ?? '');
-
-const cookieOf = (request: Request): string | null => {
-  for (const pair of (request.headers.get('cookie') ?? '').split(';')) {
-    const at = pair.indexOf('=');
-    if (at > 0 && pair.slice(0, at).trim() === COOKIE) return pair.slice(at + 1).trim() || null;
-  }
-  return null;
-};
 
 /** `Secure` everywhere but a loopback address, where the app is served over plain http. */
 const setCookie = (request: Request, value: string, maxAgeSeconds: number) => {
@@ -80,7 +71,7 @@ export async function landlordSessionOf(auth: Auth, request: Request): Promise<P
   const { pathname } = new URL(request.url);
   if (pathname !== COOKIE_PATH && !pathname.startsWith(`${COOKIE_PATH}/`)) return null;
   if (request.headers.has('authorization')) return null;
-  const token = cookieOf(request);
+  const token = cookieNamed(request, COOKIE);
   const businessId = token ? businessOfLandlordLink(token) : null;
   if (!token || !businessId) return null;
   const found = await withBusiness(auth.db, { businessId }, (scope) =>

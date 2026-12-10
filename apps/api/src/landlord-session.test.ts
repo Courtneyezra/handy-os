@@ -70,7 +70,7 @@ beforeAll(async () => {
     photos: memoryObjectStore(),
     providers,
     delivery: { providers, publicSiteOrigin: WEB },
-    privacyNotice: { businessId: first.businessId },
+    businessId: first.businessId,
     background: (work) => void sending.push(work),
     // Wording taken as approved and no founding offer, so joining takes the first month at once.
     landlordAgreement: { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-01-01' },

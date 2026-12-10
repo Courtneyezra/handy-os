@@ -3,13 +3,14 @@
  * that session, and asking for a fresh link. Once swapped, their page is read like any other route.
  */
 import {
-  API_ROUTES,
   LandlordSendLinkAccepted,
   LandlordSessionView,
   LANDLORD_SEND_LINK_API_PATH,
   LANDLORD_SESSION_API_PATH,
+  type ApiResponse,
 } from '@handy-os/contracts';
 import type { z } from 'zod';
+import { createApiClient } from '../api/client';
 
 /** A post the API refused, or an answer that was not what the contract promises. */
 export class LandlordLinkFailure extends Error {
@@ -74,15 +75,15 @@ export function createLandlordLinkClient({
   };
 }
 
-/** Whether this browser holds a private link's session that still opens. */
-export async function hasLandlordSession({
-  baseUrl = '',
-  fetch: request = fetch,
-}: LandlordLinkClientOptions = {}): Promise<boolean> {
-  try {
-    // No credential is named, so only the link's cookie can answer this.
-    return (await request(`${baseUrl}${API_ROUTES.myLandlord.path}`)).ok;
-  } catch {
-    return false;
-  }
+/**
+ * The landlord's page as the private link's session reads it, or null where this browser holds none that
+ * opens. What it read is handed to the page, so it is not asked for twice.
+ */
+export async function readLandlordSession(
+  options: LandlordLinkClientOptions = {},
+): Promise<ApiResponse<'myLandlord'> | null> {
+  // No sign-in is given to the client, so only the link's cookie can answer this.
+  return createApiClient(options)
+    .get('myLandlord')
+    .catch(() => null);
 }

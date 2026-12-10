@@ -15,7 +15,7 @@ import './styles.css';
 import { StrictMode, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
-import { hasLandlordSession } from './landlord/api';
+import { readLandlordSession } from './landlord/api';
 import { EnquireApp, enquiryBusinessIdOf } from './enquire/EnquireApp';
 import { isPrivacyPath } from './privacy/path';
 import { quoteTokenOf } from './quote/token';
@@ -120,12 +120,12 @@ if (quoteToken) {
   );
 } else if (window.location.pathname.startsWith('/my-homes')) {
   // Your homes opens on the private link's session where the browser holds one, with no login provider.
-  void hasLandlordSession(api).then(async (held) => {
+  void readLandlordSession(api).then(async (held) => {
     if (!held) return renderApp();
     const { LandlordApp } = await import('./landlord/LandlordApp');
     root.render(
       <StrictMode>
-        <LandlordApp api={api} />
+        <LandlordApp held={held} api={api} />
       </StrictMode>,
     );
   });

@@ -4,11 +4,12 @@
  */
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
+import type { ApiResponse } from '@handy-os/contracts';
 import { Button, Card } from '@handy-os/ui';
 import { useLocation } from 'wouter';
 import { trackPage } from '../analytics/analytics';
 import { createApiClient } from '../api/client';
-import { ApiProvider, createQueryClient } from '../api/hooks';
+import { ApiProvider, createQueryClient, routeKey } from '../api/hooks';
 import { createLandlordLinkClient, LandlordLinkFailure, type LandlordLinkClient } from './api';
 import { MyHomesApp } from './mine/MyHomesApp';
 import { LandlordFrame, SendMyLink } from './SendMyLink';
@@ -16,6 +17,8 @@ import { LandlordFrame, SendMyLink } from './SendMyLink';
 export interface LandlordAppProps {
   /** From a link's address; absent when the browser already holds the link's session. */
   token?: string;
+  /** The page as that session has just read it. */
+  held?: ApiResponse<'myLandlord'>;
   api?: { baseUrl?: string; fetch?: typeof fetch };
 }
 
@@ -25,10 +28,14 @@ const SHUT_TITLES: Record<Shut, string> = {
   left: 'You have closed your private page',
 };
 
-function Session({ token, api, client }: LandlordAppProps & { client: LandlordLinkClient }) {
+function Session({ token, held, api, client }: LandlordAppProps & { client: LandlordLinkClient }) {
   const [location, navigate] = useLocation();
   const [shut, setShut] = useState<Shut | null>(null);
-  const [queries] = useState(createQueryClient);
+  const [queries] = useState(() => {
+    const cache = createQueryClient();
+    if (held) cache.setQueryData(routeKey('myLandlord'), held);
+    return cache;
+  });
   const routes = useMemo(() => createApiClient({ ...api }), [api]);
   // Swapped once: asking again on a re-render or a return to the tab would find the same answer.
   const opened = useQuery({
@@ -92,12 +99,12 @@ const useLinkClient = (api: LandlordAppProps['api']) =>
 
 const linkQueries = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-export function LandlordApp({ token, api }: LandlordAppProps) {
+export function LandlordApp({ token, held, api }: LandlordAppProps) {
   const [queries] = useState(linkQueries);
   const client = useLinkClient(api);
   return (
     <QueryClientProvider client={queries}>
-      <Session token={token} api={api} client={client} />
+      <Session token={token} held={held} api={api} client={client} />
     </QueryClientProvider>
   );
 }

@@ -132,6 +132,7 @@ export function createProductionApp(
     providers,
     notices: { providers },
     privacyNotice: { businessId: config.businessId },
+    businessId: config.businessId,
     // The quote message is composed on the model layer, as every delivery's is; should the model be
     // unreachable from here, the short fixed message goes (`quoteMessageComposer`).
     delivery: {
