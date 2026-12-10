@@ -829,6 +829,7 @@ function toItem(
         ...shared,
         kind: 'held',
         reason: row.reason,
+        ...(row.context.handymanPartyId ? { handymanPartyId: row.context.handymanPartyId } : {}),
         ...(row.context.economics ? { economics: row.context.economics } : {}),
         ...(row.context.commercialPullback ? { commercialPullback: row.context.commercialPullback } : {}),
         ...(row.context.deskModel ? { deskModel: row.context.deskModel } : {}),

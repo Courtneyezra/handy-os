@@ -124,6 +124,7 @@ const {
   landlords,
   homeItems,
   homePlaces,
+  gasCards,
   landlordNotes,
   tenancies,
   homeVisits,
@@ -656,6 +657,31 @@ async function completeRequest(
   await count('decision_rationales', ids(rationales), (id) => redactDecisionRationale(scope, id, how));
 
   await count('documents', ids(subject.files), (id) => markDocumentErased(scope, id, how));
+
+  const theirGasCards = await tx
+    .select({ id: gasCards.id })
+    .from(gasCards)
+    .where(
+      and(
+        eq(gasCards.businessId, businessId),
+        inArray(gasCards.partyId, partyIds),
+        isNotNull(gasCards.licenceNumber),
+      ),
+    );
+  await count('gas_cards', ids(theirGasCards), async (id) => {
+    await tx
+      .update(gasCards)
+      .set({ licenceNumber: null })
+      .where(and(eq(gasCards.businessId, businessId), eq(gasCards.id, id)));
+    await appendEvent(scope, {
+      type: 'gas_card.redacted',
+      actor: how.actor,
+      subjectId: id,
+      payload: {},
+      idempotencyKey: `gas_card.redacted:${id}`,
+    });
+    return true;
+  });
 
   const bridges = await tx
     .select({ id: bridgeCalls.id })

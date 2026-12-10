@@ -435,3 +435,14 @@ export {
   fillQuoteJobsForOperator,
   type DeskQuoteDraftDeps,
 } from './desk-quote-draft';
+export {
+  decideGasCard,
+  deskGasCard,
+  GasCardError,
+  handymanGasCard,
+  prepareGasCardPhoto,
+  sendGasCard,
+  sendGasCardRenewal,
+  watchGasCards,
+  type GasCardRefusal,
+} from './gas-card';

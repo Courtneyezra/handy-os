@@ -24,6 +24,7 @@ import { useNow } from '../lib/clock';
 import { Link, useLocation } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
 import { uploadHandymanPhoto } from '../lib/files';
+import { DeskGasCard } from './DeskGasCard';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { MaskedNumberForm, phoneWords } from './DeskHandymen';
@@ -846,6 +847,11 @@ export function DeskHandymanPage({ partyId, canVet = false }: { partyId: string;
           <MaskedNumberForm person={person} spare={list.data.spareMaskedNumbers} />
         ) : null}
       </Section>
+      {canVet && person.stage === 'onboarded' && (
+        <Section title="Gas Safe card">
+          <DeskGasCard partyId={person.partyId} />
+        </Section>
+      )}
       <Section title="Working days">
         <Link href={`/desk/handymen/${person.partyId}/availability`}>Working days and days off</Link>
       </Section>

@@ -169,3 +169,14 @@ export async function uploadVisitPhoto(client: ApiClient, visitId: string, file:
   await client.put(granted.uploadUrl, file, granted.headers);
   return client.post('handymanVisitPhotoStored', { visitId, documentId: granted.documentId }, {});
 }
+
+/** Upload one side of the handyman's Gas Safe card. The document id goes with the card when he sends it. */
+export async function uploadGasCardPhoto(client: ApiClient, file: File): Promise<string> {
+  const granted = await client.post(
+    'handymanGasCardPhoto',
+    {},
+    { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
+  );
+  await client.put(granted.uploadUrl, file, granted.headers);
+  return granted.documentId;
+}

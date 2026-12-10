@@ -209,6 +209,7 @@ export const DOMAIN_TABLES = [
   'landlord_notes',
   'tenancies',
   'home_papers',
+  'gas_cards',
   'home_issues',
   'home_places',
   'home_items',
@@ -1294,6 +1295,24 @@ export const EVENT_REGISTRY = {
       subjectId: id,
     }),
   },
+  /** A handyman sent his Gas Safe card for Ben to check. The licence number stays on the row. */
+  'gas_card.sent': { subject: 'gas_cards', version: 1, payload: z.strictObject({ partyId: id }) },
+  /** Ben checked the card against the register. */
+  'gas_card.checked': {
+    subject: 'gas_cards',
+    version: 1,
+    payload: z.strictObject({ partyId: id, registrationEndsOn: day }),
+  },
+  /** Ben refused the card, or a newer one he sent replaced it before Ben looked. */
+  'gas_card.refused': { subject: 'gas_cards', version: 1, payload: z.strictObject({ partyId: id }) },
+  /** A checked card stopped covering gas work: it ran out, or Ben ended it. */
+  'gas_card.lapsed': {
+    subject: 'gas_cards',
+    version: 1,
+    payload: z.strictObject({ partyId: id, by: z.enum(['ran_out', 'ben']) }),
+  },
+  /** The licence number was removed under erasure. */
+  'gas_card.redacted': { subject: 'gas_cards', version: 1, payload: z.strictObject({}) },
   /** Ben vetted a handyman for customer picks: approved by him, and insured until a day. */
   'contractor.vetted': {
     subject: 'contractor_profiles',

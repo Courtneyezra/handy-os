@@ -491,6 +491,9 @@ export const EXCEPTION_CONTEXT = {
   held: z.strictObject({
     /** The home visit a card about a tenant is for (`late_visit`, `late_visit_untold`). */
     homeVisitId: id.optional(),
+    /** The handyman a Gas Safe card is about (`gas_card_check`, `gas_card_lapsed`), and the card. */
+    handymanPartyId: id.optional(),
+    gasCardId: id.optional(),
     /** The video of what is left to fix that a night visit's handyman filed (`night_visit_more`). */
     nightVisitVideoId: id.optional(),
     economics: z
@@ -680,6 +683,10 @@ export const exceptionKey = {
   noBookableDates: (versionId: string) => `no_bookable_dates:${versionId}`,
   /** Gas or other regulated work asked about on a conversation: Ben is told once per conversation. */
   regulatedWork: (conversationId: string) => `regulated_work:${conversationId}`,
+  /** A handyman's Gas Safe card sent for Ben to check: one card of his queue per card sent. */
+  gasCardCheck: (gasCardId: string) => `gas_card_check:${gasCardId}`,
+  /** A booked gas day that his lapsed card no longer covers: one per booking, Ben's to reassign. */
+  gasCardLapsed: (bookingId: string) => `gas_card_lapsed:${bookingId}`,
   /** Something the lead agent put on Ben's list beside a reply that went: one card per turn. */
   leadFlag: (turnId: string) => `lead_flag:${turnId}`,
   /** A booked customer calling the job off: one card per job, his to settle the deposit (ruling 139). */
