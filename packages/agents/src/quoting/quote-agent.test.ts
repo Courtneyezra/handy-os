@@ -96,6 +96,81 @@ describe('the quote agent', () => {
     }
   });
 
+  // The price-first test (the captain, HAO-846): each open question carries the line as it would be under
+  // the other answer, priced like an either-or option and never added to the quote.
+  it("carries each open question's other answer as a line for the price-first record, and changes no line", async () => {
+    const plain = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines: [] },
+      tools(),
+      new FakeModelClient({ specialist: () => ANSWER }),
+    );
+    const other = {
+      instead_of: 'Replace kitchen mixer tap',
+      description: 'Replace kitchen mixer tap and fit new isolation valves',
+      hours: 2,
+      materials: [{ ref: 'sku:isolation-valve-15mm', quantity: 2 }],
+    };
+    const measured = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines: [] },
+      tools(),
+      new FakeModelClient({
+        specialist: () => ({
+          ...ANSWER,
+          open_questions: [
+            { ...ANSWER.open_questions[0]!, other_answer: other },
+            {
+              question: 'Which colour?',
+              impact: 'low' as const,
+              field: null,
+              choice: true,
+              other_answer: null,
+            },
+            {
+              question: 'Is the wall brick?',
+              impact: 'medium' as const,
+              field: null,
+              other_answer: { ...other, instead_of: 'a line that is not there' },
+            },
+            {
+              question: 'Is there a stopcock?',
+              impact: 'medium' as const,
+              field: null,
+              other_answer: { ...other, materials: [{ ref: 'sku:not-on-the-list', quantity: 1 }] },
+            },
+            { question: 'Is the tap chrome?', impact: 'medium' as const, field: null, other_answer: null },
+            { question: 'Is parking easy?', impact: 'medium' as const, field: null },
+          ],
+        }),
+      }),
+    );
+    const [valve, colour, wall, stopcock, chrome, parking] = measured.draft!.priceFirst!;
+    expect(valve).toMatchObject({
+      question: 'Is there an isolation valve under the sink?',
+      twoAnswers: false,
+    });
+    expect(valve!.other).toMatchObject({
+      insteadOf: measured.draft!.lines[0]!.lineKey,
+      description: 'Replace kitchen mixer tap and fit new isolation valves',
+      minutes: 120,
+      materials: [{ ref: 'sku:isolation-valve-15mm', quantity: 2 }],
+    });
+    // No answer, no matching line and an item off the price list are each left unmeasured, never guessed.
+    expect([colour!.other, wall!.other, stopcock!.other]).toEqual([null, null, null]);
+    expect(colour!.twoAnswers).toBe(true);
+    // Only an explicit null says no answer moves the price (recorded as no swing); an absent answer, an
+    // unmatched line and an off-list item say nothing, so the lane records them as unmeasured.
+    expect([valve, colour, wall, stopcock, chrome, parking].map((q) => q!.unchanging)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(measured.draft!.lines).toEqual(plain.draft!.lines);
+    expect(measured.draft!.lines.some((line) => line.insteadOf)).toBe(false);
+  });
+
   it('reads its tools, makes one call that shows no money, and settles the draft in code', async () => {
     const client = new FakeModelClient({ specialist: () => ANSWER });
     const run = await runQuoteAgent(

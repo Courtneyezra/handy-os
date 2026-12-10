@@ -591,3 +591,58 @@ it('names the call before a follow-up without saying the chat began with it', ()
   expect(c.callBegan).toBeUndefined();
   expect(c).toMatchObject({ callMessage: 2, followedUp: true, followUpMessage: 3 });
 });
+
+// HAO-846 (the captain): the 5 questions belong to scoping before the first quote; work added after it
+// gets 2 per added job. Niro's gate thread had spent all 5 before the signs arrived.
+it('counts questions by stage: the 5 before the quote do not count against the added work', () => {
+  const T = (min: number) => new Date(Date.parse('2026-12-05T10:00:00Z') + min * 60_000).toISOString();
+  const { file } = openConversation({ text: 'Please fit a gate latch', at: T(0) });
+  const party = file.parties[0]!;
+  const say = (direction: 'inbound' | 'outbound', body: string, min: number) => {
+    const r = appendTurn(file, {
+      partyId: party.personId,
+      direction,
+      channel: 'whatsapp',
+      kind: 'text',
+      body,
+      at: T(min),
+      media: [],
+      runId: direction === 'outbound' ? `run-${min}` : null,
+      approver: direction === 'outbound' ? 'agent:lead' : null,
+    });
+    if (!r.ok) throw new Error(r.reason);
+  };
+  for (const [i, ask] of [
+    'What needs doing to the gate?',
+    'Is it one gate or both?',
+    'Is there access at the side?',
+    'Who supplies the hinges?',
+    'Is it one panel?',
+  ].entries())
+    say('outbound', ask, 10 + i);
+  file.stageHistory.push({ from: 'ready', to: 'quoted', at: T(100), why: 'quote sent' } as never);
+  const opts = { now: new Date(T(300)), jobId: null };
+  const latest = (min: number) => {
+    const turn = customerSays(file, 'Two signs please', { at: T(min) });
+    return leadCaseOf(file, turn, party, opts);
+  };
+  // No work added yet: the case's own count stands.
+  const before = latest(120);
+  expect(before).toMatchObject({ questionsAsked: 5 });
+  expect(before.addedWork).toBeUndefined();
+
+  // Work added after the quote: its own count starts at zero, and the update question never counts.
+  recordFact(
+    file,
+    {
+      key: 'job_type',
+      value: 'two signs',
+      source: { kind: 'thread', turnId: file.turns[0]!.id },
+      by: 'scoping',
+    },
+    { now: () => new Date(T(150)) },
+  );
+  say('outbound', 'Shall we add them to your quote?', 160);
+  say('outbound', 'How wide is the grass area?', 161);
+  expect(latest(200)).toMatchObject({ questionsAsked: 1, addedWork: { jobs: 1 } });
+});

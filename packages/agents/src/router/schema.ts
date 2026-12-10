@@ -50,6 +50,8 @@ export const routerOutputSchema = z.object({
       words: z.string().min(1),
       /** Work the turn adds to the quote, each as a short phrase naming the job ("put up a bathroom mirror"). */
       added: z.array(z.string().min(1)).max(6).optional(),
+      /** The turn itself asks what the added work would cost ("a quote for two of these"): it is priced at once, with no "shall we update?" first (the captain, HAO-846). */
+      askedPrice: z.boolean().optional(),
     })
     .nullable()
     .optional(),

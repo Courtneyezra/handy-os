@@ -192,6 +192,7 @@ export {
   questionAbout,
   listedJobs,
   questionBudgetOf,
+  ADDED_JOB_QUESTIONS,
   OPEN_FIELD_VALUES,
   reopenGate,
   requiredFields,
@@ -224,6 +225,12 @@ export {
   type QuoteEditSeverity,
   type QuoteSnapshot,
 } from './gate-precision';
+export {
+  PRICE_FIRST_LINES,
+  priceFirstComparison,
+  type PriceFirstQuestion,
+  type PriceFirstTally,
+} from './price-first';
 export {
   labourAtRate,
   lineMaterialsAtMarkup,

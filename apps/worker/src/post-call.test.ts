@@ -1532,7 +1532,18 @@ describe('an answered call whose words never arrive, and the reminders after the
       const { writes, replied, send } = await askedAboutAnUnsentQuote();
       expect(await send(replied)).toBe('unread');
       await writes('No, leave it as it is');
-      await workAt(after(120_000), changing());
+      // The question waits for two days, so the router's reading of her answer ends it (`requoteAnswer`).
+      await workAt(
+        after(120_000),
+        new FakeModelClient({
+          router: () => routerReading({ turnKind: 'answer', requoteAnswer: 'no' }),
+          specialist: (call) =>
+            call.system === CALL_CHANGE_SYSTEM
+              ? { work: 'changed' }
+              : scopingReading({ facts: [], answeredSubjects: [] }),
+          composer: () => composerWrites('You are welcome.'),
+        }),
+      );
       expect(await send(after(120_000))).toBe('sent');
     });
 

@@ -473,6 +473,12 @@ export function questionAbout(
 }
 
 /**
+ * Questions a customer may be asked about each job they add once their quote has been sent (the
+ * captain, HAO-846): the 5 of the scoping budget belong to the questions before the first quote.
+ */
+export const ADDED_JOB_QUESTIONS = 2;
+
+/**
  * The questions a case may ask before a call or a visit: the taxonomy's budget, and one more for
  * each job on a list that is scoped against its own kind of work.
  */

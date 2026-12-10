@@ -4,7 +4,7 @@ From the founder's review of production conversations on 26 Nov 2026, retold wit
 her quote asked "What if I just stick with the floor for now, how much will that be". The change re-priced itself at
 once and she got two messages: a fixed "Your quote has been updated" and a desk reply repeating the totals and the
 link. The founder's rule: answer her question, confirm the change in one line, re-price only on her yes, and send one
-message. Retold on a tap, where the scripted quote agent can price the change.
+message. Retold on a tap, where the scripted quote agent can price the change. She asks for the change without asking its price: where she asks "how much would that be", the desk prices it at once on the same quote and tells Ben instead (HAO-846), so this confirm path is the one that asks first.
 
 Drafted 26 Nov 2026 with invented details. Clock: Thursday 26 Nov 2026, 10:15.
 
@@ -23,7 +23,7 @@ Each line of a Ben block is one WhatsApp bubble.
 
 Checks: one quote message on the turn, nothing saying it is coming; 1 line, 1 version.
 
-**Customer:** What if I get you to do the one in the utility room as well, so two taps, how much would that be?
+**Customer:** Could you do the one in the utility room as well, so two taps?
 > We can do both on the one visit.
 > Two taps then, shall we update your quote?
 

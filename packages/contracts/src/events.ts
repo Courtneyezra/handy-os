@@ -83,6 +83,7 @@ import {
   JOB_CLAIM_STATUSES,
   PICKS_ALERT_KINDS,
   JOB_OFFER_OUTCOMES,
+  OPEN_QUESTION_IMPACTS,
 } from './vocabulary';
 import {
   AGREEMENT_CLAUSES,
@@ -1954,6 +1955,28 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({
       scopeVersion: z.number().int().nonnegative(),
       instant: z.boolean().nullable(),
+    }),
+  },
+  /**
+   * The price-first test (the captain, HAO-846), recording only: for a quote draft, each open question
+   * with how far the total would move if its assumption were wrong, priced as an either-or option is, in
+   * basis points of the total (0 where the model said no answer could change the price; null where it
+   * could not be measured), whether it has two clear answers, and whether the count-based desk
+   * would ask it (its impact reopens the gate on a draft held for the customer's answers). Ids and numbers only: it changes no quote and sends nothing.
+   */
+  'quote.price_first_recorded': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      questions: z.array(
+        z.strictObject({
+          impact: z.enum(OPEN_QUESTION_IMPACTS),
+          swingBp: z.number().int().min(0).max(10_000).nullable(),
+          twoAnswers: z.boolean(),
+          asked: z.boolean(),
+        }),
+      ),
     }),
   },
   'quote.auto_send_decided': {

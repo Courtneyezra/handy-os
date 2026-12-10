@@ -58,6 +58,7 @@ import {
   gate,
   listedValue,
   questionBudgetOf,
+  ADDED_JOB_QUESTIONS,
   requiredFields,
   tradeDetailsAsked,
   transition as jobTransition,
@@ -643,7 +644,11 @@ const nameOnlyAsk = (q: string): boolean => asksForName(q) && !/\bpost\s?code\b/
 export function jobDetailAsks(text: string): string[] {
   // A name asked on its own is no question about the job: it is asked only once scoping needs
   // nothing more (below), and the quote never waits for it.
-  return questionParts(text).filter((q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q));
+  // "Shall we update your quote?" is the desk's confirmation, never a question about the job: it does
+  // not count against any budget (the captain, HAO-846; Niro's was refused with all 5 spent).
+  return questionParts(text).filter(
+    (q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q) && !RE_REQUOTE_ASK.test(q),
+  );
 }
 
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
@@ -760,9 +765,12 @@ const listed = (open: OpenQuestion[]) => open.map((q) => `${q.id} "${q.text}"`).
  * against its own kind of work (`questionBudgetOf` in @handy-os/domain).
  */
 export function caseQuestionBudget(
-  leadCase: Pick<LeadCase, 'brief'>,
+  leadCase: Pick<LeadCase, 'brief' | 'addedWork'>,
   config: Pick<LeadToolContext['config'], 'questionBudget'>,
 ): number {
+  // The 5 belong to scoping the job before its quote; work added after it gets 2 per added job (HAO-846).
+  if (leadCase.addedWork && config.questionBudget > 0)
+    return ADDED_JOB_QUESTIONS * Math.max(1, leadCase.addedWork.jobs);
   return questionBudgetOf(GATE_TAXONOMY, leadCase.brief, config.questionBudget);
 }
 
@@ -1742,6 +1750,14 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
     RE_QUOTE_COMING.test(text)
   )
     return 'their quote has already been sent to them: never say it is coming, on its way, following or due within the hour. Answer what they asked; if they want the link again, read it with read_quote';
+  if (
+    quote.change === 'confirm' &&
+    quote.updateAskedBefore &&
+    sentencesOf(text).some((s) => RE_REQUOTE_ASK.test(s))
+  )
+    return 'you already asked them whether to update their quote and it still waits for their yes or no: answer what they asked on this turn and do not ask it again';
+  if (quote.change === 'confirm' && quote.updateAskedBefore && RE_REQUOTE_DONE.test(text))
+    return 'nothing has been re-priced: their quote changes only once they say yes to the question you already asked. Answer what they asked and do not ask it again';
   if (quote.change === 'confirm' && RE_REQUOTE_DONE.test(text))
     return 'nothing has been re-priced: their quote changes only once they say yes. Answer their question and ask once, in one line, whether to update their quote (for example "Just the floor then? Shall we update your quote?"), or say their quote stands as it is where the change moves nothing';
   // Her yes is read against the desk's question only where it names her quote (`RE_REQUOTE_ASK`, which
@@ -1754,9 +1770,11 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
         )
       : undefined;
   if (vague)
-    return `"${vague}" does not name their quote: ask in so many words whether to update their quote, for example "Shall we update your quote to include it?"`;
+    return quote.updateAskedBefore
+      ? `"${vague}" asks again whether to change their quote, which you already asked and which still waits for their yes or no: answer what they asked on this turn and do not ask it again`
+      : `"${vague}" does not name their quote: ask in so many words whether to update their quote, for example "Shall we update your quote to include it?"`;
   if (quote.updatePending && RE_QUOTE_STANDS.test(text))
-    return 'the work they added is not on their quote until they say yes to updating it: never say their price or quote stands or stays as it is. Ask once whether to update their quote with it';
+    return `the work they added is not on their quote until they say yes to updating it: never say their price or quote stands or stays as it is.${quote.updateAskedBefore ? ' You already asked whether to update it: do not ask again' : ' Ask once whether to update their quote with it'}`;
   return null;
 }
 
@@ -2376,8 +2394,19 @@ const stageReply: (
     // the move to ready refused for want of a postcode, and the turn failed with no quote).
     const budget = caseQuestionBudget(c, ctx.config);
     const budgeted = scoped.filter(
-      (q) => !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q) && (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
+      (q) =>
+        !RE_MEDIA_ASK.test(q) &&
+        !nameOnlyAsk(q) &&
+        !RE_REQUOTE_ASK.test(q) &&
+        (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
     );
+    if (budgeted.length && c.questionsAsked + budgeted.length > budget && c.addedWork) {
+      // The note this refusal asks for is not "a change flag" the update question's refusal turns away.
+      ctx.state.addedWorkFlagInvited = true;
+      return refuse(
+        `the ${budget} questions for the work they added are spent: ask nothing more about it. ${c.quote?.updateAskedBefore ? 'Your update question is already asked and waits for their yes or no. ' : 'Ask only whether to update their quote if it has not been re-priced. '}Added work is priced on stated assumptions (what they did not say is written on its lines, and the handyman checks them on arrival). Tell Ben with flag_human, a note that holds nothing`,
+      );
+    }
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(
         `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) only if the customer is struggling to explain or the job is still unnamed (ruling 289), none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${
@@ -2910,7 +2939,8 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
     if (
       change &&
       (args.reason === 'other' || args.reason === 'question_for_ben' || args.reason === 'customer_request') &&
-      !ctx.state.changeFlagRefused
+      !ctx.state.changeFlagRefused &&
+      !ctx.state.addedWorkFlagInvited
     ) {
       ctx.state.changeFlagRefused = true;
       return refuse(
