@@ -1649,6 +1649,22 @@
   background: var(--desk-accent);
   color: var(--desk-on-accent);
 }
+/* A sender Ben called spam: said above their record, with the way back beside it. */
+.hs-bens-desk .dk-ignored {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.hs-bens-desk .dk-ignored p {
+  flex: 1 1 220px;
+  margin: 0;
+}
+.hs-bens-desk .dk-ignored span {
+  display: block;
+}
+
 .hs-bens-desk .dk-filters {
   display: flex;
   flex-wrap: wrap;

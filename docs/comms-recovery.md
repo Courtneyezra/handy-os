@@ -129,6 +129,16 @@ Synthetic coverage in `apps/worker/src/customer-waiting.test.ts` includes pendin
 handyman offer-hours allowance before and after crash recovery, intentional silence, held messages,
 queue failures and a 25-hour outage; `apps/web/src/screens/DeskExceptions.test.tsx` covers the card label.
 
+### Closing one as spam
+
+The card for a `router_unattached` turn from someone with no job and no open enquiry also offers
+**Spam: close and ignore this number** (or **address**). It closes the card with nothing sent and
+puts the number or email address on `router.known_suppliers` (`packages/desk/src/spam-sender.ts`).
+The customer card then says **Ignored as spam since** that time, with **Undo**, which takes the
+address off the list. What arrived while it was listed stays unanswered after an Undo. A listed sender
+also leaves Activity's wait for a first reply.
+`tools/v1/spam-sender.test.ts` covers the whole round.
+
 ## Verification
 
 `tools/v1/communication-recovery.test.ts` runs the real inbound consumer and authenticated desk API on

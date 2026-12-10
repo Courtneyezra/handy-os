@@ -136,7 +136,10 @@ proves them. What the record holds about the quote (`follow-up-record.ts`) is re
 
 - **Pre-filter.** A number on the business's `router.known_suppliers` list and a system SMS are
   skipped before anything reads them: no model, no conversation, no reply. A handyman's and staff's
-  numbers are the intake's `not_a_customer`, as before.
+  numbers are the intake's `not_a_customer`, as before. Ben adds to the list by closing a card as
+  [spam](../../docs/comms-recovery.md#closing-one-as-spam). The communication-preference reader runs
+  before this filter, so for a listed sender it calls no model and records only a stop said in so
+  many words.
 - **Not a customer's.** A message from someone with no open case that the router reads as a
   supplier's, spam, a handyman's or a job-seeker's settles `router_unattached`: nothing is sent, and
   the [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben. A
