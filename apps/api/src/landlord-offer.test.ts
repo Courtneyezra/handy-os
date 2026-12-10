@@ -8,7 +8,7 @@
  * member's number is told to call. The real routes over an embedded Postgres with fake providers;
  * everyone here is invented, on Ofcom's drama numbers.
  */
-import { answerLandlordJoin, receiveMessage } from '@handy-os/comms';
+import { answerLandlordJoin, receiveMessage, retireSenderIdentity } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
   FOUNDING_OFFER,
@@ -97,6 +97,8 @@ const landlords = () =>
       )[0]!.n,
   );
 const texts = (to: string) => providers.messaging.sent.filter((message) => message.to === to);
+/** Everything sent to a number, by text or WhatsApp. */
+const sentTo = (phone: string) => texts(phone).concat(texts(`whatsapp:${phone}`));
 
 const send = (path: string, body: unknown) =>
   app().request(`${ORIGIN}${path}`, {
@@ -154,12 +156,24 @@ describe('the landlord offer form', () => {
       `https://wa.me/${seeded.first.businessPhone.slice(1)}?text=Join%20Handy%20${code}`,
     );
     expect(await landlords()).toBe(before + 1);
-    expect(texts('+447700900301')).toHaveLength(0);
+    expect(sentTo('+447700900301')).toHaveLength(0);
     expect(await stateOf(body.confirm!.token)).toBe('waiting');
     const notes = await withBusiness(t.db, seeded.first, (scope) =>
       scope.tx.select({ body: schema.landlordNotes.body }).from(schema.landlordNotes),
     );
     expect(notes.some((note) => note.body.includes('Joined from the offer page'))).toBe(true);
+  });
+
+  it('texts the link where the business has no WhatsApp number', async () => {
+    await withBusiness(t.db, seeded.second, (scope) =>
+      retireSenderIdentity(scope, { channel: 'whatsapp', by: systemActor('test') }),
+    );
+
+    const answered = await post(form({ mobile: '07700 900313' }), seeded.second.businessId);
+
+    expect(await answered.json()).toEqual({ ok: true, callFirst: false });
+    expect(texts('+447700900313')).toHaveLength(1);
+    expect(texts('+447700900313')[0]!.body).toContain(`${APP_ORIGIN}/landlord/`);
   });
 
   it('never makes a second person of a known number, in any spelling', async () => {
@@ -176,6 +190,12 @@ describe('the landlord offer form', () => {
 
     const turnId = await whatsapp('+447700900307', confirm.message);
 
+    // The worker's own handler runs this work: apps/worker/src/landlord-join.test.ts.
+    expect(
+      await t.admin(`select payload from queue.jobs where type = 'landlord.join' and dedupe_key = $1`, [
+        `landlord.join:${turnId}`,
+      ]),
+    ).toEqual([{ payload: { turnId } }]);
     expect(await stateOf(confirm.token)).toBe('confirmed');
     const sent = texts('whatsapp:+447700900307').concat(texts('+447700900307'));
     expect(sent).toHaveLength(1);
@@ -274,7 +294,7 @@ describe('the landlord offer form', () => {
 
     expect(await answered.json()).toEqual({ ok: true, callFirst: true });
     expect(await landlords()).toBe(before + 1);
-    expect(texts('+447700900305')).toHaveLength(0);
+    expect(sentTo('+447700900305')).toHaveLength(0);
   });
 
   it('refuses what is not a phone number, and a business that does not exist', async () => {

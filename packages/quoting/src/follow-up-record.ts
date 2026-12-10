@@ -13,7 +13,7 @@ import {
   type QuotePageInteractionName,
   type QuoteReach,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { schema, type BusinessScope, notLandlordJoin } from '@handy-os/db';
 import { upgradeCaseFile, urgencyReadingOf, type CaseFile, type UrgencyReading } from '@handy-os/desk';
 import { and, asc, eq, gt, gte, inArray } from 'drizzle-orm';
 
@@ -156,6 +156,7 @@ export async function customerWroteAfter(
         eq(events.type, 'turn.recorded'),
         gt(events.seq, since.seq),
         eq(turns.direction, 'inbound'),
+        notLandlordJoin,
         eq(conversations.partyId, partyId),
       ),
     )

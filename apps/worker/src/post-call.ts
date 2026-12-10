@@ -70,6 +70,7 @@ import {
   type BusinessContext,
   type BusinessScope,
   type Database,
+  notLandlordJoin,
 } from '@handy-os/db';
 import {
   factFor,
@@ -133,6 +134,7 @@ async function wroteSince(scope: BusinessScope, conversationId: string, at: Date
         eq(schema.turns.conversationId, conversationId),
         eq(schema.turns.direction, 'inbound'),
         ne(schema.turns.channel, 'call'),
+        notLandlordJoin,
         gt(schema.turns.occurredAt, at),
       ),
     )

@@ -39,6 +39,7 @@ import {
   type BusinessScope,
   type Database,
   isTenantsRepair,
+  notLandlordJoin,
 } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -1156,6 +1157,7 @@ export function leadNudgeDue(
             eq(schema.turns.businessId, scope.businessId),
             eq(schema.turns.conversationId, stored.conversationId),
             eq(schema.turns.direction, 'inbound'),
+            notLandlordJoin,
             gt(schema.turns.occurredAt, sent.occurredAt),
           ),
         )

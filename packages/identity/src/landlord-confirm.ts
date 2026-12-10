@@ -12,12 +12,10 @@ import { parsePhone } from './addresses';
 import { issueLandlordLink, LandlordRefusedError } from './homes';
 import { hashLinkToken, newInvitationToken } from './logins';
 import { findPartyByAddress } from './parties';
+import { can } from './permissions';
 import { loadPrincipal } from './roles';
 
 const { landlords } = schema;
-
-/** The roles of the business's own people. */
-const TEAM_ROLES = ['owner', 'admin', 'operator', 'contractor'];
 
 /** A number a handyman or staff member holds is theirs: the offer form makes no landlord of it. */
 export async function refuseTeamNumber(scope: BusinessScope, typed: string): Promise<void> {
@@ -25,7 +23,7 @@ export async function refuseTeamNumber(scope: BusinessScope, typed: string): Pro
   const held = phone ? await findPartyByAddress(scope, { kind: 'phone_e164', value: phone }) : null;
   if (!held) return;
   const principal = await loadPrincipal(scope, held.partyId);
-  if (principal?.roles.some((role) => TEAM_ROLES.includes(role)))
+  if (principal && (can(principal, 'desk.view_all') || can(principal, 'offers.respond')))
     throw new LandlordRefusedError('held_by_team');
 }
 
