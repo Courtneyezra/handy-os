@@ -16,7 +16,9 @@ import {
   greetingFirstName,
   LANDLORD_BOOKED_WORDS,
   LANDLORD_FINISHED_WORDS,
+  LANDLORD_AGREEMENT,
   LANDLORD_PLAN_WORDS,
+  LANDLORD_TERMS_NOTICE_DAYS,
   systemActor,
   type LandlordPlanNotice,
 } from '@handy-os/contracts';
@@ -58,7 +60,7 @@ export async function landlordLinkMessage(
 }
 
 /** Fixed words to a landlord on the channel that can carry them, filled from `slots`. */
-async function toLandlord(
+export async function toLandlord(
   scope: BusinessScope,
   input: { landlordPartyId: string; words: string; subject: string; slots: readonly string[] },
   now: Date,
@@ -80,7 +82,7 @@ async function toLandlord(
 
 const PLAN_SLOTS = 5;
 
-async function sendToLandlord(
+export async function sendToLandlord(
   db: Database,
   context: BusinessContext,
   message: Awaited<ReturnType<typeof toLandlord>> & { jobId?: string },
@@ -121,6 +123,7 @@ export async function sendLandlordPlanNotice(
       .select({
         status: landlordPlans.status,
         endsOn: landlordPlans.endsOn,
+        agreementVersion: landlordPlans.agreementVersion,
         partyId: landlords.partyId,
         name: parties.displayName,
         erasedAt: parties.erasedAt,
@@ -137,6 +140,11 @@ export async function sendLandlordPlanNotice(
       .where(and(eq(landlordPlans.businessId, scope.businessId), eq(landlordPlans.id, input.planId)));
     if (!found || found.erasedAt) return null;
     if (input.notice === 'reminder' && (found.status !== 'active' || found.endsOn)) return null;
+    if (
+      input.notice === 'terms_change' &&
+      (found.status !== 'active' || found.endsOn || found.agreementVersion >= LANDLORD_AGREEMENT.version)
+    )
+      return null;
     if (input.notice === 'payment_failed' || input.notice === 'payment_gave_up') {
       const owed = owedCharge(await planCharges(scope, input.planId));
       if (!owed || (owed.status !== 'failed' && owed.declines === 0)) return null;
@@ -153,6 +161,13 @@ export async function sendLandlordPlanNotice(
         slots: [
           greetingFirstName(found.name ?? '') ?? 'there',
           `${origin.replace(/\/+$/, '')}/my-homes/plan`,
+          // The new terms start a full notice period after today; a later send only lengthens it.
+          new Date(now.getTime() + LANDLORD_TERMS_NOTICE_DAYS * 86_400_000).toLocaleDateString('en-GB', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+            timeZone: 'Europe/London',
+          }),
         ],
       },
       now,

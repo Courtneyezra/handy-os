@@ -178,6 +178,14 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           stopped: `It came to you ${timeLabel(item.since, now)}. It is yours to price or place.`,
           options: ['Assign a handyman by hand', 'Offer it round again'],
         };
+      // A night make-safe visit is taken by an on-call handyman accepting it in the app, which charges the
+      // landlord's card: Ben cannot place it or offer it round, only ring one and close this when it is sorted.
+      if (item.reason === 'night_visit')
+        return {
+          happened: <p>Nobody on call took the night visit.</p>,
+          stopped: `It came to you ${timeLabel(item.since, now)}. Ring an on-call handyman: they accept it in the app.`,
+          options: ['Close, it is sorted'],
+        };
       return item.reason === 'offers_ran_out'
         ? {
             happened: (
@@ -768,6 +776,17 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           stopped: 'The tenant still expects him at the time they were given.',
           options: ['Call the tenant and say how late he is', 'Mark it done once they know'],
         };
+      if (item.reason === 'night_visit_more')
+        return {
+          happened: (
+            <p>
+              A night visit made the home safe, and the handyman filed a video of what is left to fix. Handy
+              could not price it from the video.
+            </p>
+          ),
+          stopped: 'The repair is not booked until you price it from the video and book it in working hours.',
+          options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
+        };
       if (item.reason === 'visit_finding_unpriced')
         return {
           happened: (
@@ -1239,6 +1258,8 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   if (isNoteItem(item))
     return [{ label: 'Got it', key: 'resolveException', body: { resolution: 'cleared' } }];
   if (item.kind === 'held' && item.reason === 'quote_not_sent') return unsentQuoteChoices(item.unsentQuote);
+  if (item.kind === 'unassigned' && item.reason === 'night_visit')
+    return [{ ...done(item), label: 'Close, it is sorted' }];
   if (item.kind === 'unassigned')
     return [
       { label: 'Give it to this handyman', key: 'reassignException', body: {}, needs: 'handyman' },

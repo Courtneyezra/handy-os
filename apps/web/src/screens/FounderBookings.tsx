@@ -27,6 +27,7 @@ const DIMENSION_LABEL: Record<FounderBookingsView['dimensions'][number]['dimensi
   priceFocus: 'Price focus',
   area: 'Postcode district',
   channel: 'Channel',
+  offer: 'Offer',
 };
 
 const WORDS: Record<string, string> = {

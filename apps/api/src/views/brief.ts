@@ -21,6 +21,8 @@ import {
   availabilityVouchDays,
   heldExtraVisits,
   heldHomeVisits,
+  onCallForNight,
+  onCallRotaInUse,
   standingWeek,
   vettedHandymen,
   type VettedHandyman,
@@ -110,6 +112,16 @@ function coverLines(vetted: readonly VettedHandyman[], day: string): string[] {
   return ending.length
     ? [`Insurance runs out within ${INSURANCE_WARNING_DAYS} days: ${joinAnd(ending)}.`]
     : [];
+}
+
+/**
+ * Who is on call tonight, for the out-of-hours emergencies. Silent until a handyman has marked a
+ * night at all, so a business that has not started a rota is not nagged about one.
+ */
+async function onCallLines(scope: BusinessScope, day: string): Promise<string[]> {
+  const on = await onCallForNight(scope, day);
+  if (on.length) return [`On call tonight: ${joinAnd(on.map((handyman) => handyman.name))}.`];
+  return (await onCallRotaInUse(scope, day)) ? ['Nobody is on call tonight.'] : [];
 }
 
 /**
@@ -274,6 +286,7 @@ export async function deskBrief(
       ...linesOf({ name, now, needsYou: base.needsYou, counted, overnight, today }),
       ...noticeLines(await unreachableNotices(scope)),
       ...coverLines(vetted, window.day),
+      ...(await onCallLines(scope, window.day)),
       ...(await lapsedLines(scope, vetted, now)),
       ...ringLines(await ringList(scope, now)),
       ...unbookedLines(unbooked),

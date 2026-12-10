@@ -21,12 +21,14 @@ export const PAPER_WORDS: Readonly<Record<HomePaperKind, string>> = {
   gas_safety: 'Gas safety certificate',
   electrical: 'Electrical safety report',
   energy: 'Energy certificate',
+  licence: 'Council licence',
 };
 
 const PAPER_SHORT: Readonly<Record<HomePaperKind, string>> = {
   gas_safety: 'Gas check',
   electrical: 'Electrical check',
   energy: 'Energy certificate',
+  licence: 'Council licence',
 };
 
 export const firstName = (name: string): string => name.split(' ')[0]!;

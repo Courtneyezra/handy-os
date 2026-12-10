@@ -1,6 +1,6 @@
 /**
  * Customer picks, the pricing side: the guide range from the band setting, the quote agent's
- * instant-price verdict with Ben's override, the fixed-price guarantee, fast-track, Handy's price
+ * instant-price verdict with Ben's override, fast-track, Handy's price
  * going out unapproved, and re-pricing. An embedded Postgres; no model is called.
  */
 import { randomUUID } from 'node:crypto';
@@ -31,9 +31,6 @@ import {
 import {
   fastTrackLineOf,
   fastTrackOf,
-  fixedPriceCoverLineOf,
-  fixedPriceCoverOf,
-  fixedPriceCoverPence,
   guideRangeOf,
   instantFastTrackPrice,
   instantFeeLinesOf,
@@ -45,10 +42,8 @@ import { shownPrice } from './choice-charge';
 import { addSeedHandymanTrades } from './testing';
 import {
   DEFAULT_FAST_TRACK_CONFIG,
-  DEFAULT_FIXED_PRICE_COVER_PERCENT,
   loadCustomerPriceConfig,
   loadFastTrackConfig,
-  loadFixedPriceCoverPercent,
   loadPriceBandPercent,
   QuotingSettingError,
   setQuotingSetting,
@@ -265,7 +260,8 @@ describe('the instant-price verdict', () => {
   });
 });
 
-describe('the fixed-price guarantee', () => {
+// The founder dropped the 15% fixed-price guarantee (Dec 2026): an unsure job costs what a sure one does.
+describe('the dropped fixed-price guarantee', () => {
   const business = () => seeded.first;
   const unclearDraft = (jobId: string) =>
     draftInput(jobId, {
@@ -276,137 +272,78 @@ describe('the fixed-price guarantee', () => {
     const range = await at(business())((scope) => guideRangeOf(scope, jobId));
     return (await at(business())((scope) => loadQuoteVersion(scope, range!.versionId)))!;
   };
-  const recorded = (jobId: string) =>
-    t.admin<{ payload: { coverPence: number } }>(
+  const coverEvents = (jobId: string) =>
+    t.admin<{ payload: unknown }>(
       `select payload from events where business_id = $1 and job_id = $2 and type = 'quote.fixed_price_cover_set'`,
       [business().businessId, jobId],
     );
 
-  it('is its own setting, 15% by default, to the nearest pound: £204 carries £31', async () => {
-    expect(DEFAULT_FIXED_PRICE_COVER_PERCENT).toBe(15);
-    expect(await at(seeded.second)((scope) => loadFixedPriceCoverPercent(scope))).toBe(15);
-    expect(fixedPriceCoverPence(20_400, 15)).toBe(3_100);
-    expect(fixedPriceCoverPence(20_000, 15)).toBe(3_000);
-    expect(fixedPriceCoverPence(19_950, 0)).toBe(0);
-    for (const bad of [51, -1, 12.5])
-      await expect(
-        at(seeded.second)((scope) => setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', bad, BEN)),
-      ).rejects.toThrow(QuotingSettingError);
-  });
-
-  it('shows the stepped total with the guarantee line in it, and the guarantee as its own price', async () => {
-    // At 12% the £271 base takes a £33 line: £304 in all, £4 over a step, shown as £299.
-    await at(business())((scope) => setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', 12, TEST));
-    try {
-      const jobId = await newJob(business());
-      await draftAgentQuote(t.db, business(), unclearDraft(jobId));
-      const version = await handyVersion(jobId);
-      const shown = await at(business())((scope) => shownPrice(scope, version));
-      expect(shown.coverPence).toBe(3_300);
-      expect(shown.totalPence).toBe(29_900);
-    } finally {
-      await at(business())((scope) =>
-        setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', 15, TEST),
-      );
-    }
-  });
-
-  it('prices an unsure job with the guarantee on top: its own fee line, pay and band on the base', async () => {
+  it('shows an unsure job at its base price, with no guarantee line, as the page opens it', async () => {
     const jobId = await newJob(business());
     await draftAgentQuote(t.db, business(), unclearDraft(jobId));
-    const range = (await at(business())((scope) => guideRangeOf(scope, jobId)))!;
-    const cover = fixedPriceCoverPence(range.handyPricePence, 15);
-    expect(cover).toBeGreaterThan(0);
-    expect(await at(business())((scope) => fixedPriceCoverOf(scope, jobId))).toBe(cover);
-    expect((await recorded(jobId)).map((e) => e.payload)).toEqual([{ coverPence: cover }]);
+    const version = await handyVersion(jobId);
+    // £271 is £21 over a £50 step, too far for the step to take anything off.
+    expect(await at(business())((scope) => shownPrice(scope, version))).toEqual({
+      totalPence: 27_100,
+      depositPence: version.depositPence,
+    });
+  });
+
+  it('prices an unsure job at its base price: no fee line, no cover recorded, pay and band on the base', async () => {
+    const jobId = await newJob(business());
+    await draftAgentQuote(t.db, business(), unclearDraft(jobId));
+    expect(await at(business())((scope) => instantPriceOf(scope, jobId))).toMatchObject({
+      instant: true,
+      checkFirst: true,
+    });
+    expect(await coverEvents(jobId)).toEqual([]);
 
     const version = await handyVersion(jobId);
     const work = pricedLinesOfQuote(version.lines);
-    const line = await at(business())((scope) => fixedPriceCoverLineOf(scope, version, work));
-    const rate = work.reduce((top, l) => (l.vatRateBps > top.vatRateBps ? l : top), work[0]!);
-    expect(line).toEqual({
-      category: 'fixed_price_cover_fee',
-      kind: 'fee',
-      grossPence: cover,
-      vatRate: rate.vatRate,
-      vatRateBps: rate.vatRateBps,
-    });
-    const price = await at(business())((scope) => instantFastTrackPrice(scope, version));
-    const terms = await at(business())((scope) => quotePaymentTerms(scope, version.pricing));
-    expect(price).toEqual({
-      totalPence: range.handyPricePence + cover,
-      depositPence: paymentPlan([...work, line!], 'deposit_then_balance', terms).dueOnAcceptancePence,
+    expect(await at(business())((scope) => instantFeeLinesOf(scope, version, work))).toEqual([]);
+    expect(await at(business())((scope) => instantFastTrackPrice(scope, version))).toEqual({
+      totalPence: version.totalPence,
+      depositPence: version.depositPence,
       premiumPence: null,
-      coverPence: cover,
     });
-    // His pay stays his share of the base price: the guarantee is Handy's fee, never his labour.
+    const range = (await at(business())((scope) => guideRangeOf(scope, jobId)))!;
     const { settings } = await at(business())(loadPricingSettings);
     expect(range.handyPricePence).toBe(version.totalPence);
     expect(range.handyPayPence).toBe(payOf(version, settings.handymanLabourSharePercent));
-    expect(line!.kind).not.toBe('labour');
-
-    // A handyman's own price, or a price a person approved, never carries it.
-    expect(
-      await at(business())((scope) =>
-        fixedPriceCoverLineOf(
-          scope,
-          { ...version, approvedBy: partyActor(business().parties.contractor) },
-          work,
-        ),
-      ),
-    ).toBeNull();
   });
 
-  it('is fixed once: a later setting or a second visit never moves it', async () => {
+  it('adds nothing even to a job that had a guarantee fixed on it before it was dropped', async () => {
     const jobId = await newJob(business());
     await draftAgentQuote(t.db, business(), unclearDraft(jobId));
-    const fixed = await at(business())((scope) => fixedPriceCoverOf(scope, jobId));
-    await at(business())((scope) => setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', 30, TEST));
-    try {
-      await at(business())((scope) => overrideInstantPrice(scope, { jobId, instant: false, by: BEN }));
-      await at(business())((scope) => overrideInstantPrice(scope, { jobId, instant: null, by: BEN }));
-      expect(await at(business())((scope) => fixedPriceCoverOf(scope, jobId))).toBe(fixed);
-      expect(await recorded(jobId)).toHaveLength(1);
-      const version = await handyVersion(jobId);
-      expect((await at(business())((scope) => instantFastTrackPrice(scope, version))).coverPence).toBe(fixed);
-    } finally {
-      await at(business())((scope) =>
-        setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', 15, TEST),
-      );
-    }
-  });
-
-  it('gives way to Ben: guide only sells nothing at once, instant sells the base price unchecked', async () => {
-    const jobId = await newJob(business());
-    await draftAgentQuote(t.db, business(), unclearDraft(jobId));
+    // The guarantee as it was fixed before it was dropped: the row and its event, written together.
+    await at(business())(async (scope) => {
+      const [quote] = await scope.tx
+        .select({ id: schema.quotes.id })
+        .from(schema.quotes)
+        .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
+      await scope.tx
+        .update(schema.quotes)
+        .set({ fixedPriceCoverPence: 3100 })
+        .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.id, quote!.id)));
+      await appendEvent(scope, {
+        type: 'quote.fixed_price_cover_set',
+        actor: TEST,
+        subjectId: quote!.id,
+        payload: { coverPence: 3100 },
+        idempotencyKey: `quote.fixed_price_cover_set:${quote!.id}`,
+        jobId,
+      });
+    });
     const version = await handyVersion(jobId);
     const work = pricedLinesOfQuote(version.lines);
-
-    const guide = await at(business())((scope) =>
-      overrideInstantPrice(scope, { jobId, instant: false, by: BEN }),
-    );
-    expect(guide).toMatchObject({ instant: false, checkFirst: false, reason: 'ben_guide' });
     expect(await at(business())((scope) => instantFeeLinesOf(scope, version, work))).toEqual([]);
-
-    const sold = await at(business())((scope) =>
-      overrideInstantPrice(scope, { jobId, instant: true, by: BEN }),
+    expect((await at(business())((scope) => instantFastTrackPrice(scope, version))).totalPence).toBe(
+      version.totalPence,
     );
-    expect(sold).toMatchObject({ instant: true, checkFirst: false, reason: 'ben_instant' });
-    expect(await at(business())((scope) => fixedPriceCoverLineOf(scope, version, work))).toBeNull();
-    expect(await at(business())((scope) => instantFastTrackPrice(scope, version))).toMatchObject({
-      totalPence: version.totalPence,
-      coverPence: null,
-    });
-  });
-
-  it('is never set on a job Ben sells at once before any verdict, nor on a confident one', async () => {
-    const manual = await newJob(business());
-    await draftAgentQuote(t.db, business(), draftInput(manual, { scopeConfident: undefined }));
-    await at(business())((scope) => overrideInstantPrice(scope, { jobId: manual, instant: true, by: BEN }));
-    expect(await at(business())((scope) => fixedPriceCoverOf(scope, manual))).toBeNull();
-    const sure = await newJob(business());
-    await draftAgentQuote(t.db, business(), draftInput(sure));
-    expect(await at(business())((scope) => fixedPriceCoverOf(scope, sure))).toBeNull();
+    // Handing the job back to the unsure verdict fixes no new guarantee: the one event is the old one.
+    await at(business())((scope) => overrideInstantPrice(scope, { jobId, instant: false, by: BEN }));
+    await at(business())((scope) => overrideInstantPrice(scope, { jobId, instant: null, by: BEN }));
+    expect(await coverEvents(jobId)).toHaveLength(1);
   });
 });
 
@@ -521,7 +458,6 @@ describe('fast-track', () => {
       totalPence: version.totalPence,
       depositPence: version.depositPence,
       premiumPence: null,
-      coverPence: null,
     };
     expect(await at(business())((scope) => instantFastTrackPrice(scope, version))).toEqual(base);
     // Turned on later, a job already on sale at its price keeps it, even when Ben sells it at once again.
@@ -551,7 +487,6 @@ describe('fast-track', () => {
       totalPence: version.totalPence + premium,
       depositPence: paymentPlan([...work, fee!], 'deposit_then_balance', terms).dueOnAcceptancePence,
       premiumPence: premium,
-      coverPence: null,
     });
 
     // The handymen's band and his pay stay on the base price: Handy keeps the premium.
@@ -596,16 +531,13 @@ describe('fast-track', () => {
         openQuestions: [{ question: 'Is the sealant failing?', impact: 'high', field: null }],
       }),
     );
-    // Handy AI always bookable: an unclear job is sold at once too, fast-track on the work and the
-    // fixed-price guarantee on top.
+    // Handy AI always bookable: an unclear job is sold at once too, fast-track on the work alone.
     expect(await at(business())((scope) => fastTrackOf(scope, unclear))).toEqual({ premiumBps: 1000 });
     const unclearVersion = (await handyVersion(unclear))!;
     const unclearWork = pricedLinesOfQuote(unclearVersion.lines);
     const fees = await at(business())((scope) => instantFeeLinesOf(scope, unclearVersion, unclearWork));
-    expect(fees.map((fee) => fee.category)).toEqual(['fast_track_fee', 'fixed_price_cover_fee']);
+    expect(fees.map((fee) => fee.category)).toEqual(['fast_track_fee']);
     expect(fees[0]!.grossPence).toBe(fastTrackPremiumPence(unclearVersion.totalPence, 1000));
-    const range = (await at(business())((scope) => guideRangeOf(scope, unclear)))!;
-    expect(fees[1]!.grossPence).toBe(fixedPriceCoverPence(range.handyPricePence, 15));
     await setFastTrack('off');
   });
 });

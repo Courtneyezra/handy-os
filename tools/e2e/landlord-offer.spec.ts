@@ -16,9 +16,11 @@ const MOBILE = '07700 900871';
 const TENANT = '07700 900872';
 
 // A landlord fills in the offer page's form, which texts their own link; the same number again makes no
-// second person; and the link opens slides that add a home and its tenant. The form's post is made
-// as the page makes it, since the website itself is not part of this harness.
-test('a landlord joins from the offer form and adds a home and tenant on the link’s slides', async ({
+// second person; and the link opens Your homes on slides that add a home and its tenant, with the plan
+// joined from there as far as the payment page (piece 1 of the approved plan for landlords without a
+// login: "texted link, slides, Plan up to the payment page"). The form's post is made as the page makes
+// it, since the website itself is not part of this harness, and the provider's page is a stand-in.
+test('a landlord joins from the offer form, adds a home on the link’s slides and takes the plan', async ({
   request,
   browser,
   baseURL,
@@ -57,6 +59,8 @@ test('a landlord joins from the offer form and adds a home and tenant on the lin
   const his = await context.newPage();
   await his.goto(first.path!);
   await expect(his.getByRole('heading', { name: 'Hello Jo Example' })).toBeVisible();
+  // The link's token has left the address; the session's cookie holds it.
+  await expect(his).toHaveURL(/\/my-homes$/);
   await shot(his, info, 'landlord-offer-01-welcome');
   await his.getByRole('button', { name: 'Start' }).tap();
 
@@ -77,7 +81,22 @@ test('a landlord joins from the offer form and adds a home and tenant on the lin
   await shot(his, info, 'landlord-offer-04-saved');
 
   await his.getByRole('button', { name: "I'm done" }).tap();
-  await expect(his.getByRole('list', { name: 'Homes you have added' })).toContainText('21 Sample Road');
+  const tabs = his.getByRole('navigation', { name: 'Your homes' });
+  await expect(his.getByRole('heading', { name: 'Hello Jo' })).toBeVisible();
+  await shot(his, info, 'landlord-offer-05-your-homes');
+
+  // The session outlives a reload, which the token in the address no longer helps with.
+  await his.reload();
+  await tabs.getByRole('link', { name: 'Plan' }).tap();
+  const join = his.getByRole('form', { name: 'Join the plan' });
+  await expect(join).toContainText('21 Sample Road');
+  await join.getByLabel('I agree to these terms').check();
+  await shot(his, info, 'landlord-offer-06-plan');
+  await his.route('https://pay.example.invalid/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>The payment page</h1>' }),
+  );
+  await join.getByRole('button', { name: 'Save my card and pay' }).tap();
+  await expect(his.getByRole('heading', { name: 'The payment page' })).toBeVisible();
   await context.close();
 });
 

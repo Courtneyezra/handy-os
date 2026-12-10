@@ -67,14 +67,24 @@ describe('roles and permissions as data', () => {
       'desk.reply',
       'desk.view_all',
       'diaries.manage',
+      'email.read',
       'feed.manage',
       'handymen.manage',
       'knowledge.approve',
       'knowledge.approve_reserved',
       'knowledge.edit',
       'landlords.manage',
+      'offers.manage',
       'showcase.manage',
       'threads.hold',
+    ]);
+  });
+
+  // Intent (HAO-723): offers are the founder's and Ben's alone, so an admin does not get them.
+  it('only the founder and Ben manage offers', () => {
+    expect(ROLES.filter((role) => can(principal(role), 'offers.manage')).sort()).toEqual([
+      'operator',
+      'owner',
     ]);
   });
 

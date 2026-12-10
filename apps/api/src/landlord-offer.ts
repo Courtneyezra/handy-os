@@ -18,21 +18,20 @@ import {
 import { landlordFormUrl, sendLandlordLink } from '@handy-os/comms';
 import { schema, withBusiness, type Database } from '@handy-os/db';
 import {
-  issueLandlordLink,
+  issueLandlordLinkUnlessRecent,
   landlordForPhone,
-  LANDLORD_LINK_DAYS,
   LandlordRefusedError,
   noteLandlord,
 } from '@handy-os/identity';
 import { foundingHomesTaken } from '@handy-os/money';
 import { eq } from 'drizzle-orm';
 import type { Env, Hono } from 'hono';
+import { LANDLORD_LINK_REPEAT_AFTER_MS } from './landlord-session';
 import type { LandlordDeps } from './landlords';
 
 const MAX_BYTES = 8 * 1024;
 /** A person cannot fill in five boxes faster than this; a script can. */
 const MIN_OPEN_MS = 1500;
-const LINK_REPEAT_AFTER_MS = 60 * 60_000;
 const BY = systemActor('landlord_offer');
 
 const answer = (status: number, body: unknown) =>
@@ -112,12 +111,13 @@ export function mountLandlordOffer<E extends Env>(app: Hono<E>, db: Database, de
           at: now,
         });
         if (request.callFirst) return { ...landlord, link: null };
-        const issuedAt = landlord.linkExpiresAt
-          ? landlord.linkExpiresAt.getTime() - LANDLORD_LINK_DAYS * 86_400_000
-          : null;
-        if (issuedAt !== null && now.getTime() - issuedAt < LINK_REPEAT_AFTER_MS)
-          return { ...landlord, link: null };
-        const link = await issueLandlordLink(scope, { landlordId: landlord.landlordId, by: BY, now });
+        const link = await issueLandlordLinkUnlessRecent(scope, {
+          landlordId: landlord.landlordId,
+          by: BY,
+          now,
+          minAgeMs: LANDLORD_LINK_REPEAT_AFTER_MS,
+        });
+        if (!link) return { ...landlord, link: null };
         const url = await landlordFormUrl(scope, link.token, deps.publicSiteOrigin);
         return { ...landlord, link: url ? { url, partyId: link.partyId } : null };
       });

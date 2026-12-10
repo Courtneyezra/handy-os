@@ -19,6 +19,7 @@ import {
 import { vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { setOnCallNight } from '@handy-os/scheduling';
 import { deskBrief } from './views/brief';
 
 /** Tuesday 6 October 2026, 08:30 in the UK. */
@@ -127,5 +128,43 @@ describe("the brief's line on who is told that a customer is waiting", () => {
   ])('says whose phone is missing with %s set up', async (_, ben, owner, line) => {
     await phones(ben, owner);
     expect(await cover()).toEqual([line]);
+  });
+});
+
+describe('the brief on tonight’s cover (HAO-765, the on-call rota)', () => {
+  const mark = (partyId: string, night: string, at = NOW) =>
+    withBusiness(t.db, business, (scope) => setOnCallNight(scope, { partyId, night, by: BY }, at));
+
+  it('says nothing before any night has been marked', async () => {
+    expect(await cover()).toEqual([]);
+  });
+
+  it('names who is on call tonight', async () => {
+    const ana = await addTestHandyman(t.db, business, {
+      skills: ['plumbing'],
+      now: NOW,
+      displayName: 'Ana Sample',
+    });
+    const bo = await addTestHandyman(t.db, business, {
+      skills: ['plumbing'],
+      now: NOW,
+      displayName: 'Bo Sample',
+    });
+    // The rota lists a night's handymen by when they marked it. Marks at one instant would tie, and
+    // the tie falls to the party ids, which are random here: so Bo marks the evening before.
+    await mark(bo, '2026-10-06', new Date('2026-10-05T19:00:00Z'));
+    await mark(ana, '2026-10-06');
+    await mark(ana, '2026-10-07');
+    expect(await cover()).toEqual(['On call tonight: Bo Sample and Ana Sample.']);
+  });
+
+  it('says nobody is on call once the rota is in use and tonight is empty', async () => {
+    const ana = await addTestHandyman(t.db, business, {
+      skills: ['plumbing'],
+      now: NOW,
+      displayName: 'Ana Sample',
+    });
+    await mark(ana, '2026-10-07');
+    expect(await cover()).toEqual(['Nobody is on call tonight.']);
   });
 });

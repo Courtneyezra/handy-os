@@ -73,16 +73,25 @@ import {
   NO_DAY_WORDS,
   noDayOnOffer,
   tierNamed,
+  WAY_NAMES,
+  waysToBook,
+  advisedChoice,
+  recommendedWayId,
+  wayNote,
+  wayOfChoice,
   weekdayOf,
   type Quote,
   type VisitChoice,
+  type Way,
 } from './choice';
+import { FlexibleDetail } from './Choosing';
+import { ExtrasBeforeBook, extrasOnCard, WaysToBook } from './Ways';
 import { CardFields } from './CardFields';
 import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from './CheckoutSheet';
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
-import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
+import { ContextNotes, presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
 import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { useSheetPhase, useStepBack } from './sheetMotion';
@@ -217,8 +226,6 @@ export function ExpressPage({
   // Ben has kept this job to the guide, or it is not judged yet: no price to book on the page.
   const rangeOnly = Boolean(picks && !picks.instant);
   const guide = picks?.guide ?? null;
-  // The instant price on an unsure scope: its price is fixed once her photos are checked.
-  const checkFirst = Boolean(picks?.instant?.checkFirst);
   // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
   const offer = variation.giftCard === 'shown' ? view.welcomeGift : undefined;
   const dropGift = useCallback(() => {
@@ -229,19 +236,6 @@ export function ExpressPage({
     setPicked([]);
     setProblem(OPTION_GONE);
   }, []);
-  const state = useExpressChoice({
-    view: offer ? view : { ...view, welcomeGift: undefined },
-    quote,
-    client,
-    declined,
-    gift: offer ? gift : null,
-    picked,
-    presetDay: variation.defaultDay === 'preset',
-    ...(sheetSettings ? { dayPreset: sheetSettings.dayPreset } : {}),
-    onGiftRefused: dropGift,
-    onOptionRefused: dropOptions,
-  });
-  const { choice, due, tiers } = state;
   // Priority on Handy's price, as the API offers it for the jobs she keeps. The page prices the visit
   // from its own quote, which may have been read before a day opened inside the promise: with no
   // Priority tier there, it would show the standard price and book Priority.
@@ -260,6 +254,32 @@ export function ExpressPage({
     (tierNamed(quote.dateTiers, 'priority') &&
       (declined.length > 0 ? kept.data?.instant?.today : picks?.instant?.today)) ||
     null;
+  // Read from the offers, so the way advised is one that can be booked. With the ways off the page
+  // shows no Recommended way to explain a dearer one, so it picks none.
+  const advised =
+    view.express?.ways !== 'three_ways'
+      ? null
+      : picks && declined.length > 0 && !kept.data
+        ? undefined
+        : advisedChoice(
+            view.wayAdvice,
+            quote.dateTiers,
+            picks ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer } : null,
+          );
+  const state = useExpressChoice({
+    view: offer ? view : { ...view, welcomeGift: undefined },
+    quote,
+    client,
+    declined,
+    gift: offer ? gift : null,
+    picked,
+    presetDay: variation.defaultDay === 'preset',
+    ...(sheetSettings ? { dayPreset: sheetSettings.dayPreset } : {}),
+    advised,
+    onGiftRefused: dropGift,
+    onOptionRefused: dropOptions,
+  });
+  const { choice, due, tiers } = state;
   const flexibleChosen = Boolean(picks) && choice.kind === 'relax';
   const flexibleGone = !flexibleOffer && (declined.length === 0 || Boolean(kept.data));
   const priorityChosen = choice.kind === 'priority_48h';
@@ -452,6 +472,42 @@ export function ExpressPage({
   const handyPrice = instantOn
     ? { priorityPence: priorityOffer?.totalPence ?? null, today: todayOffer, flexible: flexibleOffer }
     : null;
+  // The three ways to book on the price card, where the business has them on. With fewer than two
+  // the quote can book there is no choice to show, and the page is the one-Book page.
+  const ways =
+    view.express?.ways === 'three_ways' && !rangeOnly && !view.checkout && !noDays
+      ? waysToBook({
+          choice,
+          // The Pick a day way's tap is the page's arrival rule: a day already chosen only where the
+          // test variant presets one, else no day, which the customer must pick.
+          standard: variation.defaultDay === 'preset' ? state.standard : { kind: 'none' },
+          dateTiers: quote.dateTiers,
+          tiers,
+          priorityWithheld: Boolean(view.wayAdvice?.priorityWithheld),
+          duePence: due?.totalPence ?? null,
+          offers: instantOn
+            ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
+            : null,
+        })
+      : [];
+  const threeWays = ways.length > 0;
+  const chosenWay = wayOfChoice(choice);
+  const relaxTier = tierNamed(quote.dateTiers, 'relax');
+  const wayNotes: Record<Way['id'], string> = {
+    relax: wayNote(
+      'relax',
+      flexibleOffer
+        ? { through: flexibleOffer.through }
+        : relaxTier
+          ? { windowDays: relaxTier.windowDays }
+          : null,
+    ),
+    day: wayNote('day', null),
+    priority: wayNote('priority', null),
+  };
+  const cardExtras = threeWays
+    ? extrasOnCard(offeredOptions, state.adding, sheetSettings?.extrasOffered ?? 'all_before')
+    : [];
   /** What stands between a tap and paying, when something does. */
   const blockedBy = (): QuoteBookBlock => {
     if (noDays) return 'no_days';
@@ -743,6 +799,85 @@ export function ExpressPage({
   const selectedDay = (day: string) =>
     (choice.kind === 'nearby' && choice.days.length === 1 && choice.days[0] === day) ||
     (choice.kind === 'day' && choice.day === day);
+  // For a customer who needs the soonest day and is offered no Priority: the strip may hold no day
+  // at all inside their window, and this names the real one.
+  const soonestDay = !view.checkout && !rangeOnly && !noDays ? view.wayAdvice?.soonestDay : undefined;
+  const soonest = soonestDay === strip[0]?.day ? undefined : soonestDay;
+  const stripBlock =
+    !view.checkout && !rangeOnly && (strip.length > 0 || todayOffer) ? (
+      <div className="ex-strip">
+        <p>
+          <strong>
+            Earliest: {todayOffer ? `today, ${longDay(todayOffer.day)}` : longDay(strip[0]!.day)}
+          </strong>
+          {flex?.days.length
+            ? ` · from ${pounds(flex.totalPence)} when ${who ?? 'we are'} ${who ? 'is ' : ''}nearby`
+            : ''}
+        </p>
+        <ContextNotes view={view} day={todayOffer?.day ?? strip[0]?.day ?? null} />
+        <ul aria-label="Pick a day">
+          {todayOffer && (
+            <li>
+              <button
+                type="button"
+                className="ex-strip-day"
+                data-today
+                aria-pressed={todayChosen}
+                aria-label={`Today, ${longDay(todayOffer.day)}, ${pounds(todayOffer.totalPence)}, Priority${
+                  todayChosen ? ', your day' : ''
+                }`}
+                onClick={() =>
+                  chooseFrom('strip', {
+                    kind: 'today',
+                    day: todayOffer.day,
+                    slot: todayOffer.slots[0]!,
+                  })
+                }
+              >
+                <span className="ex-strip-dow">Today</span>
+                <span className="ex-strip-num">{dateOf(todayOffer.day)}</span>
+                <span className="ex-strip-price">{pounds(todayOffer.totalPence)}</span>
+                {/* The word Priority is wider than a chip on a phone: the bar's Priority bolt says it. */}
+                <span className="ex-strip-tag">
+                  {todayChosen ? 'Your day' : <Zap size={10} strokeWidth={2.8} aria-hidden="true" />}
+                </span>
+              </button>
+            </li>
+          )}
+          {strip.map((cell) => {
+            const on = selectedDay(cell.day);
+            return (
+              <li key={cell.day}>
+                <button
+                  type="button"
+                  className="ex-strip-day"
+                  data-nearby={cell.nearby}
+                  aria-pressed={on}
+                  aria-label={`${longDay(cell.day)}${cell.nearby ? `, ${who ?? 'we are'} nearby` : ''}${
+                    cell.pricePence === null ? '' : `, ${pounds(cell.pricePence)}`
+                  }${on ? ', your day' : ''}`}
+                  onClick={() =>
+                    chooseFrom(
+                      'strip',
+                      cell.nearby
+                        ? { kind: 'nearby', days: [cell.day] }
+                        : { kind: 'day', day: cell.day, slot: cell.standard!.slots[0]! },
+                    )
+                  }
+                >
+                  <span className="ex-strip-dow">{weekdayOf(cell.day)}</span>
+                  <span className="ex-strip-num">{dateOf(cell.day)}</span>
+                  <span className="ex-strip-price">
+                    {cell.pricePence === null ? '' : pounds(cell.pricePence)}
+                  </span>
+                  <span className="ex-strip-tag">{on ? 'Your day' : cell.nearby ? 'Nearby' : ''}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    ) : null;
   const priceProblem = state.priceFailed
     ? state.priceFailed === 'needs_confirmation'
       ? REFUSALS.needs_confirmation!
@@ -829,6 +964,22 @@ export function ExpressPage({
                         )}
                         {/* The insurer's cover, straight under the price. */}
                         <CoverBadge trust={view.trust} />
+                        {threeWays && (
+                          <>
+                            <WaysToBook
+                              ways={ways}
+                              choice={choice}
+                              notes={wayNotes}
+                              recommended={recommendedWayId(view.wayAdvice, ways)}
+                              onPick={(way) => chooseFrom('card', way.choice)}
+                            />
+                            {chosenWay === 'relax' && flexibleOffer && (
+                              <FlexibleDetail offer={flexibleOffer} />
+                            )}
+                            {(chosenWay === 'day' || (todayOffer && chosenWay !== 'relax')) && stripBlock}
+                          </>
+                        )}
+                        {soonest && <p className="ex-soonest">Our soonest day is {longDay(soonest)}</p>}
                         <Lines
                           afterTotal={
                             // The ways to pay, as acceptance marks only, under the total: never a button.
@@ -882,27 +1033,23 @@ export function ExpressPage({
                         />
                         {!rangeOnly && (
                           <div className="text-xs mt-3 leading-snug">
-                            <span className="font-bold text-white">
-                              {checkFirst ? 'Fixed once checked' : 'All-in fixed price.'}
-                            </span>{' '}
-                            {checkFirst && due && state.paymentOption !== 'pay_in_full' ? (
-                              // Kept to one line on a phone: the photo check takes the room "Just" had.
+                            <span className="font-bold text-white">All-in fixed price.</span>{' '}
+                            {due && (
                               <span style={{ color: 'var(--quote-green)' }}>
-                                · {pounds(due.todayPence)} to reserve today
+                                {state.paymentOption === 'pay_in_full'
+                                  ? `Pay ${pounds(due.todayPence)} in full today.`
+                                  : `Just ${pounds(due.todayPence)} to reserve today.`}
                               </span>
-                            ) : (
-                              due && (
-                                <span style={{ color: 'var(--quote-green)' }}>
-                                  {state.paymentOption === 'pay_in_full'
-                                    ? `Pay ${pounds(due.todayPence)} in full today.`
-                                    : `Just ${pounds(due.todayPence)} to reserve today.`}
-                                </span>
-                              )
                             )}
                           </div>
                         )}
                         {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
-                        {!rangeOnly && due && cheapest < due.totalPence && (
+                        {threeWays && (
+                          <>
+                            <ExtrasBeforeBook extras={cardExtras} state={state} onToggle={toggleOption} />
+                          </>
+                        )}
+                        {!rangeOnly && !threeWays && due && cheapest < due.totalPence && (
                           <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                         )}
 
@@ -941,86 +1088,7 @@ export function ExpressPage({
                             )}
                           </p>
                         )}
-                        {!view.checkout && !rangeOnly && (strip.length > 0 || todayOffer) && (
-                          <div className="ex-strip">
-                            <p>
-                              <strong>
-                                Earliest:{' '}
-                                {todayOffer ? `today, ${longDay(todayOffer.day)}` : longDay(strip[0]!.day)}
-                              </strong>
-                              {flex?.days.length
-                                ? ` · from ${pounds(flex.totalPence)} when ${who ?? 'we are'} ${who ? 'is ' : ''}nearby`
-                                : ''}
-                            </p>
-                            <ul aria-label="Pick a day">
-                              {todayOffer && (
-                                <li>
-                                  <button
-                                    type="button"
-                                    className="ex-strip-day"
-                                    data-today
-                                    aria-pressed={todayChosen}
-                                    aria-label={`Today, ${longDay(todayOffer.day)}, ${pounds(todayOffer.totalPence)}, Priority${
-                                      todayChosen ? ', your day' : ''
-                                    }`}
-                                    onClick={() =>
-                                      chooseFrom('strip', {
-                                        kind: 'today',
-                                        day: todayOffer.day,
-                                        slot: todayOffer.slots[0]!,
-                                      })
-                                    }
-                                  >
-                                    <span className="ex-strip-dow">Today</span>
-                                    <span className="ex-strip-num">{dateOf(todayOffer.day)}</span>
-                                    <span className="ex-strip-price">{pounds(todayOffer.totalPence)}</span>
-                                    {/* The word Priority is wider than a chip on a phone: the bar's Priority bolt says it. */}
-                                    <span className="ex-strip-tag">
-                                      {todayChosen ? (
-                                        'Your day'
-                                      ) : (
-                                        <Zap size={10} strokeWidth={2.8} aria-hidden="true" />
-                                      )}
-                                    </span>
-                                  </button>
-                                </li>
-                              )}
-                              {strip.map((cell) => {
-                                const on = selectedDay(cell.day);
-                                return (
-                                  <li key={cell.day}>
-                                    <button
-                                      type="button"
-                                      className="ex-strip-day"
-                                      data-nearby={cell.nearby}
-                                      aria-pressed={on}
-                                      aria-label={`${longDay(cell.day)}${cell.nearby ? `, ${who ?? 'we are'} nearby` : ''}${
-                                        cell.pricePence === null ? '' : `, ${pounds(cell.pricePence)}`
-                                      }${on ? ', your day' : ''}`}
-                                      onClick={() =>
-                                        chooseFrom(
-                                          'strip',
-                                          cell.nearby
-                                            ? { kind: 'nearby', days: [cell.day] }
-                                            : { kind: 'day', day: cell.day, slot: cell.standard!.slots[0]! },
-                                        )
-                                      }
-                                    >
-                                      <span className="ex-strip-dow">{weekdayOf(cell.day)}</span>
-                                      <span className="ex-strip-num">{dateOf(cell.day)}</span>
-                                      <span className="ex-strip-price">
-                                        {cell.pricePence === null ? '' : pounds(cell.pricePence)}
-                                      </span>
-                                      <span className="ex-strip-tag">
-                                        {on ? 'Your day' : cell.nearby ? 'Nearby' : ''}
-                                      </span>
-                                    </button>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          </div>
-                        )}
+                        {!threeWays && stripBlock}
 
                         <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
                           {CHIPS.map((item) => (
@@ -1129,6 +1197,7 @@ export function ExpressPage({
                 problem={shownProblem}
                 dayText={noDays ? 'No dates yet' : null}
                 noDays={noDays ? { href: noDaysLink } : null}
+                wayName={threeWays ? WAY_NAMES[chosenWay] : null}
               />
             )}
             {sheet && sheetSettings && (
@@ -1144,8 +1213,8 @@ export function ExpressPage({
                 heldUntil={heldUntil}
                 who={who}
                 handyPrice={handyPrice}
-                checkFirst={checkFirst}
                 offered={offeredOptions}
+                extrasOnCard={threeWays}
                 noDays={noDays ? { href: noDaysLink } : null}
                 onChoose={(next) => chooseFrom('panel', next)}
                 onPayOption={payOption}

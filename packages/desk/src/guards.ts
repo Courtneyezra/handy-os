@@ -152,7 +152,12 @@ export interface GuardInput {
    * over them unchanged.
    */
   prompted?:
-    'customer_turn' | 'human_action' | 'call_offer_nudge' | 'emergency_callback' | 'emergency_beside';
+    | 'customer_turn'
+    | 'human_action'
+    | 'call_offer_nudge'
+    | 'call_take_back'
+    | 'emergency_callback'
+    | 'emergency_beside';
   /**
    * The quotes a figure may be read from right now (quoting/quoting-tools.ts liveFigureQuotes).
    * A cited quote line whose quote is not in here is refused: facts are append-only, so a revoked,
@@ -330,7 +335,7 @@ function lessLines(reply: string, lines: readonly FixedLine[]): string {
  * the business's own number are the safety line's and the business's.
  */
 function lessFixedLines(input: GuardInput): string {
-  return lessLines(
+  const less = lessLines(
     input.reply,
     input.fixedLines.filter(
       (f) =>
@@ -340,6 +345,16 @@ function lessFixedLines(input: GuardInput): string {
         f.kind === 'emergency' ||
         (f.kind !== 'same_address' && f.kind !== 'details_answer' && KB_BACKED.has(f.kind)),
     ),
+  );
+  // A reviewed knowledge-base row the reply cites is Ben's signed words, as in `ownWords`: the offer's
+  // entry names a minimum, a size and a closing day, which the record behind it holds.
+  return citedRows(input).reduce(
+    (text, row) =>
+      [row.approvedWords, plainText(row.approvedWords)].reduce(
+        (t, words) => (words.trim() ? t.split(words.trim()).join('\n') : t),
+        text,
+      ),
+    less,
   );
 }
 
@@ -833,6 +848,11 @@ export function checkOneReply(input: GuardInput): GuardVerdict {
     return {
       result: 'pass',
       note: 'the one nudge after an unanswered call offer, which answer 250 asks for; nothing else goes twice',
+    };
+  if (input.prompted === 'call_take_back')
+    return {
+      result: 'pass',
+      note: "the one fixed line after the reply to a message that took the customer's own call-now back; it says how the call goes now",
     };
   if (input.prompted === 'emergency_beside')
     return {

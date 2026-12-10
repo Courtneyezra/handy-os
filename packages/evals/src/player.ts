@@ -124,6 +124,12 @@ export interface BeatObservation {
   alerted?: string[];
   /** What the beat's handyman's pay on the job is a share of, when the door looks. */
   payShareOf?: 'handy_price' | 'own_price' | null;
+  /** Where the night make-safe visit stands after the beat, or `none` when no visit was opened; when the door looks. */
+  nightVisit?: 'offered' | 'with_ben' | 'accepted' | 'reached' | 'safe' | 'off' | 'none';
+  /** What the landlord's saved card has been charged for the visit, in pence; when the door looks. */
+  chargedPence?: number;
+  /** The handyman, by first name, the visit is offered to now, or null; when the door looks. */
+  askedNow?: string | null;
 }
 
 /** The customer's price page as they see it. `shown` is every word it shows them, one per line. */
@@ -686,6 +692,15 @@ function scorePicks(checkpoint: Checkpoint, observed: BeatObservation): string[]
       for (const name of checkpoint.notAlerted ?? [])
         if (alerted.some((a) => same(a, name))) fail(`${name} was alerted`);
     }
+  }
+  if (checkpoint.nightVisit !== undefined && observed.nightVisit !== checkpoint.nightVisit)
+    fail(`the night visit is ${observed.nightVisit ?? 'unseen'}, wanted ${checkpoint.nightVisit}`);
+  if (checkpoint.chargedPence !== undefined && observed.chargedPence !== checkpoint.chargedPence)
+    fail(`the card was charged ${observed.chargedPence ?? 'unseen'}p, wanted ${checkpoint.chargedPence}p`);
+  if (checkpoint.askedNow !== undefined) {
+    if (observed.askedNow === undefined) fail('the door did not look at who is asked');
+    else if (observed.askedNow === null || !same(observed.askedNow, checkpoint.askedNow))
+      fail(`the visit is offered to ${observed.askedNow ?? 'nobody'}, wanted ${checkpoint.askedNow}`);
   }
   if (checkpoint.payShareOf !== undefined && observed.payShareOf !== checkpoint.payShareOf)
     fail(`his pay is a share of ${observed.payShareOf ?? 'nothing known'}, wanted ${checkpoint.payShareOf}`);

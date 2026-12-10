@@ -1,5 +1,5 @@
 /** A landlord's homes: who rents each, what is open, its papers and what it cost this year. */
-import type { MyHome, MyLandlordView } from '@handy-os/contracts';
+import type { HomeListView, MyHome, MyLandlordView } from '@handy-os/contracts';
 import { Button, Card, Chip, OutlineIcon } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link } from 'wouter';
@@ -7,18 +7,29 @@ import { refusalOf, usePost } from '../../api/hooks';
 import { phoneWords } from '../../screens/DeskHandymen';
 import { dateWords } from '../../visits/words';
 import { Empty } from '../../ui/states';
-import { AddHomeForm, refusalWords } from '../HomeForms';
+import { AddHomeForm, PasteHomesForm, refusalWords } from '../HomeForms';
 import { HomeFileEditor } from '../HomeFileEditor';
 import { HomeAccess } from '../HomeFileRead';
 import { Address } from './Address';
 import { HomeIssues } from './Issues';
 import { TodoRepair, TodoVisit, needsYou } from './Home';
 import { RepairRow } from './Repairs';
+import { RentalPanel } from './Rental';
 import { Visit } from './Visits';
 import { money } from './money';
 import { costsCsv, openWords, PAPER_WORDS, papersLine } from './words';
 
 const NOT_SAVED = 'That was not saved. Check your connection and try again.';
+
+const timeWords = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/London',
+  });
 
 export const homePath = (propertyId: string) => `/my-homes/homes/${propertyId}`;
 
@@ -66,6 +77,7 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
           <h1>
             <Address address={home.address} />
           </h1>
+          {home.ownerName && <p className="hs-mine-sub">Owner: {home.ownerName}</p>}
           {home.tenants.length === 0 && <p className="hs-mine-sub">Empty</p>}
           {home.tenants.map((tenant, index) => (
             <p key={index} className="hs-mine-sub">
@@ -144,6 +156,10 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
             <p className="hs-mine-sub">No papers kept yet.</p>
           )}
         </section>
+        <section aria-label="Rental database" className="hs-stack">
+          <h2 className="hs-mine-heading">Rental database</h2>
+          <RentalPanel home={home} />
+        </section>
         <section aria-label="Home file" className="hs-stack">
           <h2 className="hs-mine-heading">Home file</h2>
           <p className="hs-mine-sub">
@@ -164,6 +180,40 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
             />
           </Card>
         </section>
+        {home.nightVisits.length > 0 && (
+          <section aria-label="Night visits" className="hs-stack">
+            <h2 className="hs-mine-heading">Night visits</h2>
+            {home.nightVisits.map((night) => (
+              <Card key={night.visitId} className="hs-stack hs-mine-card">
+                <p>
+                  <b>{night.handyman ?? 'A handyman'}</b>{' '}
+                  {night.state === 'safe'
+                    ? 'made this home safe after an emergency was reported.'
+                    : 'is dealing with an emergency reported at this home.'}{' '}
+                  Charged {money(night.pricePence)}.
+                </p>
+                <ul aria-label="Times" className="hs-stack">
+                  <li>Reported {timeWords(night.reportedAt)}</li>
+                  {night.acceptedAt && <li>Accepted {timeWords(night.acceptedAt)}</li>}
+                  {night.arrivalAt && <li>Expected to arrive {timeWords(night.arrivalAt)}</li>}
+                  {night.reachedAt && <li>Arrived {timeWords(night.reachedAt)}</li>}
+                  {night.safeAt && <li>Made safe {timeWords(night.safeAt)}</li>}
+                </ul>
+                {night.photos.map(
+                  (photo) =>
+                    photo.url && (
+                      <img
+                        key={photo.photoId}
+                        src={photo.url}
+                        alt={`${photo.kind === 'before' ? 'Before' : 'After'} the visit`}
+                        className="hs-mine-photo"
+                      />
+                    ),
+                )}
+              </Card>
+            ))}
+          </section>
+        )}
         <section aria-label="Costs and plan" className="hs-stack">
           <h2 className="hs-mine-heading">Costs and plan</h2>
           <Card className="hs-stack hs-mine-card">
@@ -199,6 +249,7 @@ export function Homes({
   onAdded: (propertyId: string) => void;
 }) {
   const add = usePost('myAddHome', {}, ['myLandlord']);
+  const list = usePost('myAddHomeList', {}, ['myLandlord']);
   const [adding, setAdding] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   return (
@@ -246,6 +297,25 @@ export function Homes({
         >
           Add a home
         </Button>
+      )}
+      {adding && (
+        <Card className="hs-stack hs-mine-card">
+          <h2>Or paste a list</h2>
+          <PasteHomesForm
+            manager={view.manager}
+            primary="navy"
+            pending={list.isPending}
+            onSave={(text) =>
+              list
+                .mutateAsync({ text })
+                .then((answer) => answer as HomeListView)
+                .catch((error: unknown) => refusalWords(refusalOf(error), NOT_SAVED))
+            }
+          />
+        </Card>
+      )}
+      {view.homes.length > 0 && (
+        <p className="hs-mine-sub">If a tenant moves out, tell us and we will take them off.</p>
       )}
       {view.costs.length > 0 && (
         <Button variant="line" onClick={() => downloadCosts(view)}>

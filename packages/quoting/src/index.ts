@@ -109,6 +109,7 @@ export {
   deliverApprovedQuote,
   deliverQuoteNow,
   quoteFallbackWords,
+  QUOTE_QUESTIONS_LINE,
   instantPriceLine,
   instantWhenWords,
   NO_DATES_ONLINE,
@@ -138,6 +139,7 @@ export {
   type DeliverQuoteInput,
 } from './deliver-quote';
 export { queueQuoteFollowUps, quoteFollowUpJobKey } from './follow-up-queue';
+export { recordPriceFirst, type PriceFirstReading } from './price-first';
 export {
   landlordQuoteOf,
   landlordQuoteWords,
@@ -155,6 +157,7 @@ export {
   customerWroteAfter,
   followUpOffersCall,
   followUpUrgencyOf,
+  priceFocusedOf,
   urgencyOfCases,
   houseRulesOf,
   quoteFollowUpsSent,
@@ -198,6 +201,9 @@ export {
   keptLinesPriced,
   quoteAsPicked,
   startManualQuote,
+  writeMakeSafeQuote,
+  MAKE_SAFE_LINE_KEY,
+  type MakeSafeQuote,
   assertManualDraftAllowed,
   manualDraftOf,
   loadManualStanding,
@@ -349,11 +355,7 @@ export {
   isFastTrackLine,
   isFixedPriceCoverLine,
   isInstantFeeLine,
-  setFixedPriceCoverOnce,
-  fixedPriceCoverOf,
-  fixedPriceCoverLineOf,
   instantFeeLinesOf,
-  fixedPriceCoverPence,
   type FastTrack,
   type InstantFastTrackPrice,
   guideRangeOf,
@@ -460,8 +462,6 @@ export {
   PriceCardSchema,
   loadPriceBandPercent,
   loadFastTrackConfig,
-  loadFixedPriceCoverPercent,
-  DEFAULT_FIXED_PRICE_COVER_PERCENT,
   DEFAULT_FAST_TRACK_CONFIG,
   FastTrackConfigSchema,
   type FastTrackConfig,
@@ -504,6 +504,16 @@ export {
   wayOfChoice,
 } from './quote-page';
 export {
+  endOfferNow,
+  readLiveOffer,
+  loadOfferByKey,
+  readOffers,
+  offerKeyOfJob,
+  OffersSettingError,
+  setOffers,
+  tagJobWithOffer,
+} from './offers';
+export {
   grantWelcomeGift,
   hadWelcomeOrPaidJob,
   welcomeGiftOffer,
@@ -519,6 +529,7 @@ export {
   serviceOptionLineKey,
   serviceOptionOfLine,
   serviceOptionQuotedLines,
+  addedAfterBooking,
   optionsAddedAfterBooking,
   optionWorkPence,
   recordedServiceOptions,

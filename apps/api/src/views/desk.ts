@@ -59,7 +59,7 @@ import {
   loadQuoteVersion,
 } from '@handy-os/quoting';
 import { invoiceBalance } from '@handy-os/money';
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, max, ne, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, like, lt, max, ne, sql } from 'drizzle-orm';
 import {
   foundWorkForOperator,
   readUnsentQuotes,
@@ -232,6 +232,10 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       })),
     });
   }
+  const nightVideos = new Map<string, { documentId: string; url: null }>();
+  for (const row of open)
+    if (row.kind === 'held' && row.context.nightVisitVideoId)
+      nightVideos.set(row.key, { documentId: row.context.nightVisitVideoId, url: null });
   // A call card's words: the turn it names, else the conversation's latest call (a withheld caller's own).
   const callWords = new Map<string, string>();
   for (const row of open) {
@@ -261,6 +265,26 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
   for (const row of open) {
     if (row.kind !== 'held' || row.reason !== 'call_thread' || !row.conversationId) continue;
     callThreads.set(row.key, await chatSoFar(scope, row.conversationId, row.raisedAt));
+  }
+  // A call-thread card whose call still waits for Ready offers Ring me now.
+  const callWaiting = new Map<string, { bridgeId: string }>();
+  for (const row of open) {
+    if (row.kind !== 'held' || row.reason !== 'call_thread') continue;
+    const bridgeId = row.key.replace(/^call_thread:/, '');
+    if (!isUuid(bridgeId)) continue;
+    const [bridge] = await scope.tx
+      .select({ id: schema.bridgeCalls.id })
+      .from(schema.bridgeCalls)
+      .where(
+        and(
+          eq(schema.bridgeCalls.businessId, scope.businessId),
+          eq(schema.bridgeCalls.id, bridgeId),
+          eq(schema.bridgeCalls.status, 'ringing_assignee'),
+          isNull(schema.bridgeCalls.parentCallSid),
+          like(schema.bridgeCalls.runId, 'ben:%'),
+        ),
+      );
+    if (bridge) callWaiting.set(row.key, { bridgeId });
   }
   // A held price card's draft, priced as the customer would pay it booking now.
   const reviews = new Map<string, NonNullable<Extract<ExceptionItem, { kind: 'held' }>['review']>>();
@@ -520,8 +544,10 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...item,
             ...(recoveries.get(item.id) ? { recovery: recoveries.get(item.id) } : {}),
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
+            ...(nightVideos.get(item.id) ? { nightVisitVideo: nightVideos.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
             ...(callThreads.get(item.id) ? { callThread: callThreads.get(item.id) } : {}),
+            ...(callWaiting.has(item.id) ? { callWaiting: callWaiting.get(item.id) } : {}),
             ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
             ...(unsentQuotes.get(item.id) ? { unsentQuote: unsentQuotes.get(item.id) } : {}),
             ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),
@@ -1086,6 +1112,7 @@ export async function withReceiptPhotos(
 ): Promise<ExceptionsView> {
   const ids = view.items.flatMap((item) => {
     if (item.kind === 'held' && item.callTask) return item.callTask.media.map((media) => media.documentId);
+    if (item.kind === 'held' && item.nightVisitVideo) return [item.nightVisitVideo.documentId];
     if (item.kind === 'found_work')
       return [...item.photos, ...(item.video ? [item.video] : [])].map((file) => file.documentId);
     if (item.kind !== 'receipt_to_check' || !item.id.startsWith(RECEIPT_PREFIX)) return [];
@@ -1107,6 +1134,17 @@ export async function withReceiptPhotos(
   }
   const items = await Promise.all(
     view.items.map(async (item) => {
+      if (item.kind === 'held' && item.nightVisitVideo) {
+        const document = keys.get(item.nightVisitVideo.documentId);
+        const signed = document ? await signDocumentRead(store, document) : null;
+        return {
+          ...item,
+          nightVisitVideo: {
+            documentId: item.nightVisitVideo.documentId,
+            url: signed ? absoluteObjectUrl(requestUrl, signed) : null,
+          },
+        };
+      }
       if (item.kind === 'held' && item.callTask)
         return {
           ...item,

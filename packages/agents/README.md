@@ -75,7 +75,15 @@ On provider failure, refusal or unparseable output, an explicit call request wit
 or deferral words reads as `later`; without those words it becomes `now`. Other failed readings
 return no answer. The recognized fallback vocabulary lives in `RE_DEFERRED_CALL` in
 `src/call-reply.ts`. No time for a call is booked: a `later` answer is told so and the job carries
-on in the chat. Regressions are in `src/call-reply.test.ts`, `src/desk.test.ts`,
+on in the chat. The desk also reads a message that arrives while a call-now it placed waits for the
+office's Ready or rings the office (offer read as `now`): `later`, `at_time`, `declined`, or a direct
+ask to be rung on another number (`asksRingInstead`) takes the call back through the comms writer
+`withdrawCallNow`, which hangs up a ringing office leg. The turn then carries on: on the lanes desk as it
+does for a standing offer, on the production desk the lead answers the message first and the in-chat or
+elsewhere line follows its reply (a decline is the customer's no, with no line). A thanks, an ok or job
+detail keeps the call, and a ring-me ask while the conversation's own call-now waits or rings places no
+second call.
+Regressions are in `src/call-reply.test.ts`, `src/desk.test.ts`,
 `src/turn/desk-turn.test.ts` and the worker's `src/call-first.test.ts`.
 
 ## The quote agent (WP5)
@@ -118,7 +126,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
 - **Its dates are the diary's.** The Flex date options are `suggest_slots`'s days, copied as they
   came. Proved by `src/quoting/quote-agent.test.ts`.
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
-  against the first. Proved by `src/quoting/quote-agent.test.ts`.
+  against the first. A key can still come back on other work when the model renumbers, so the intake's
+  or the earlier draft's category holds only while the line keeps every word of that earlier line, or
+  where the model names none. Proved by `src/quoting/quote-agent.test.ts`.
 - **Every job the customer described is on the draft.** A job the intake listed that no line keeps
   by its key or names by its work is asked for once more, in the one extra call that also names a
   re-price's standing jobs; a TV's cable work or bracket counts as held by the line that mounts the
@@ -666,22 +676,6 @@ below names the test or journey that proves it.
     entry does not exempt promises outside that approved wording. A promise declined ("We can't
     promise anything until we've seen it"), "as promised" and the honest unknown with its topic
     named before it ("On the guarantee, we don't have that detail to hand") pass;
-  - the quote's own Fixed-price guarantee line is the one guarantee word that passes uncited, and
-    only as a fact of the case's quote. On a scope the quote agent was unsure of, Handy's price
-    carries that line (`fixedPriceCoverLineOf`, @handy-os/quoting), so the quote page shows two
-    prices: the standard price and the total with the line. `read_quote` then returns
-    `fixedPriceCover` (the line, and the total and deposit with it), a `paymentSentence` of what
-    she pays with the line, and `twoPricesSentence`, written in code from those figures in the
-    page's own labels: the only sentence that may say the two prices or the line's amount, so a
-    wrong figure cannot be said of it. With the line read on the turn, a reply may name it ("the
-    Fixed-price guarantee line on your quote", `guaranteeIn`'s `coverOnQuote`); a figure beside
-    the name outside that sentence is refused (`namesCoverLine`), and so is any other guarantee
-    or promise, the line's name on a quote that carries none, and the name before the quote is
-    read. What the line gives the customer is said only from an approved entry (the seed's
-    `fixed_price_cover` draft, Ben's to check and sign). Proved by
-    [`commitments.test.ts`](src/tools/lead/commitments.test.ts) and
-    [`tools.test.ts`](src/tools/lead/tools.test.ts) ("the two prices of a quote that carries the
-    Fixed-price guarantee line");
   - a price in words or a hint at one: number words with money ("about a hundred quid"), sums of
     hundreds or grand, slang ("under a ton", "a monkey"), and cost hints ("it's usually a cheap
     job", "won't cost much", "won't break the bank"), ruling 277. "One hundred percent", "a couple
@@ -690,8 +684,11 @@ below names the test or journey that proves it.
   - a payment term with nothing approved behind it (`paymentTermsIn`). Whole sentences of cited
     approved entries may be sent verbatim, including their figures. Otherwise total, deposit,
     balance and split figures are sent only as `read_quote`'s exact `paymentSentence` (null when no
-    deposit figure is available). A line price is checked against the current quote line whose label
-    shares the most content words with the clause; without a unique best match, any current line's
+    deposit figure is available). Once the customer has paid, it states what she was charged, has
+    paid and has left to pay, the figures her quote page shows (`paidJobMoney` in
+    `@handy-os/orchestration`), and the version's own total and deposit are not handed over. A
+    line price is checked against the current quote line whose label shares the most content words
+    with the clause; without a unique best match, any current line's
     amount is allowed. A subsequent read replaces those line prices and the payment sentence; a
     failed read clears their authorization. Numeric and worded shares matched by `paymentTermsIn`
     are refused without approved wording. Figure-free booking steps, honest
@@ -819,7 +816,10 @@ below names the test or journey that proves it.
 - **A sent quote.** The worker reads the case's state and quote from the job's record
   (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
   answered from `read_quote`, to a proven contact, with only the quote's own figures. `read_quote` also reports an
-  empty day picker: name no date or lead time and flag Ben to find a day. The page's earliest start,
+  empty day picker: name no date or lead time and flag Ben to find a day. A page whose only days are
+  Priority's, or today's at its price, still books: its dates sentence says so, the customer books it on
+  the link, and Ben is told only if none of it suits them
+  ([`lead-agent-priority.test.ts`](../../apps/worker/src/lead-agent-priority.test.ts)). The page's earliest start,
   which the quote message named, goes again only when they ask when it can be done, inside the bubble
   that answers them (live scenario 204 sent it as a bubble of its own to "am I booked in?");
   `send_message` refuses it said again once we gave it and they did not ask when (a later run sent
@@ -948,7 +948,11 @@ back to the frozen link.
   ("Just the floor then? Shall we update your quote?"), or says the quote stands where the change
   moves nothing (she supplies a part she already supplied, a note). The desk records the turn it
   asked about (`CaseFile.requoteAskedTurnId`); her yes to that question on her next message re-prices
-  from the change's own words, and anything else lets it go. Only a change the host would re-price
+  from the change's own words. Since HAO-846 the ask waits for her yes or no (`pendingSettled`): a
+  message about something else leaves it open, and it lapses after `PENDING_UPDATE_DAYS`. Where she
+  asked the change's price, nothing is asked: it is priced onto the open quote at once on stated
+  assumptions and Ben is told with a note that holds nothing (`pricesAtOnce`). The ask never counts
+  against the question limit, which is 5 before the quote and 2 per added job after it. Only a change the host would re-price
   itself is asked about (`reprice.repricesItself`); the rest is held as before. A price that has not
   reached her is not asked about on a message (`reprice.unsent`): the change is re-priced on its turn.
   A call that changes the work is asked about either way, and an unsent price approved before the call

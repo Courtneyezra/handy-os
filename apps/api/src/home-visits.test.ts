@@ -16,11 +16,10 @@ import { eraseParty } from '@handy-os/compliance';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
-  LANDLORD_FORM_API_PATH,
+  LANDLORD_SESSION_API_PATH,
   systemActor,
   VISIT_REPORT_API_PATH,
   type ApiResponse,
-  type LandlordFormView,
   type QueueJobPayload,
   type SaveVisitCheckRequest,
   type VisitReportView,
@@ -250,11 +249,16 @@ describe('a home’s visits', () => {
     const link = await ok<{ url: string }>(
       call('ben', 'POST', path('deskLandlordLink', { landlordId: home.landlordId }), { send: false }),
     );
-    const root = `${ORIGIN}${LANDLORD_FORM_API_PATH}/${link.url.split('/').at(-1)}`;
+    const session = await built.request(`${ORIGIN}${LANDLORD_SESSION_API_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: link.url.split('/').at(-1) }),
+    });
+    const cookie = session.headers.get('set-cookie')!.split(';')[0]!;
     const book = (body: unknown) =>
-      built.request(`${root}/visits`, {
+      built.request(`${ORIGIN}${path('myBookVisit')}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', cookie },
         body: JSON.stringify(body),
       });
     // Tomorrow leaves no time for the tenant's notice.
@@ -263,8 +267,10 @@ describe('a home’s visits', () => {
       'day_taken',
     ]);
     await ok(book({ visitId: open.visitId, day: '2026-10-28', slot: 'am' }));
-    const form = await ok<LandlordFormView>(built.request(root));
-    expect(form.homes[0]!.visit).toMatchObject({ status: 'booked', day: '2026-10-28', slot: 'am' });
+    const theirPage = await ok<ApiResponse<'myLandlord'>>(
+      built.request(`${ORIGIN}${path('myLandlord')}`, { headers: { cookie } }),
+    );
+    expect(theirPage.visits[0]!.open).toMatchObject({ status: 'booked', day: '2026-10-28', slot: 'am' });
 
     // Another landlord's visit is not theirs to book.
     const other = await aLetHome('12');

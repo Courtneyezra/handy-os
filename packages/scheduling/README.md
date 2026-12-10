@@ -231,3 +231,16 @@ a missed one is closed (`remindCallback`, and `benMissed` in `apps/worker`, whic
 now." only when the customer could not be told). Closing it frees its time in the diary. The desk
 books no new callbacks; these rules serve the ones booked before it stopped. Proved by `apps/worker/src/call-first.test.ts` and
 `packages/desk/src/call-cards.test.ts`.
+
+## On call
+
+`on-call.ts` holds the rota for out-of-hours emergencies (HAO-765, piece 2). A handyman, or Ben for him,
+marks a night (`setOnCallNight`, `clearOnCallNight`; `on_call_nights`, one row a handyman a night, kept
+when taken back). A night is the evening of its date to 08:00 the next morning, UK time, bank
+holidays included (`nightOf` says which night an instant is in; the daytime between nights is none).
+`onCallForNight` and `onCallAt` answer who is on call, in the order they marked it, leaving out a
+handyman who no longer works with the business. Pay is by call-out only: a mark opens no day in the
+diary and shuts none, so it never meets the clash rules. Nothing here alerts anyone; the night
+make-safe workflow reads it through `onCallCoverAt`: out of hours (`isOutOfHours`: the night, a weekend
+day, an England bank holiday) it answers with that night's marks, and on a weekend or bank-holiday daytime
+with the marks of the night that begins that day. Ben's 8am brief names who is on call tonight.

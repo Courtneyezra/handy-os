@@ -146,6 +146,26 @@ describe("comms's checked setters", () => {
     });
   });
 
+  it('keeps the office ring time to 15 to 60 seconds and the heads-up wait to 30 to 150, 40 and 120 until set', async () => {
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      const fresh = await loadCallSettings(scope);
+      expect([fresh.officeRingSeconds, fresh.headsUpSeconds]).toEqual([40, 120]);
+      for (const bad of [14, 61, 25.5, '40', null])
+        await expect(
+          setCallSetting(scope, 'officeRingSeconds', bad, BY),
+          JSON.stringify(bad),
+        ).rejects.toThrow(CallSettingError);
+      for (const bad of [29, 151, 60.5, '120', null])
+        await expect(setCallSetting(scope, 'headsUpSeconds', bad, BY), JSON.stringify(bad)).rejects.toThrow(
+          CallSettingError,
+        );
+      expect(await setCallSetting(scope, 'officeRingSeconds', 55, BY)).toEqual({ changed: true });
+      expect(await setCallSetting(scope, 'headsUpSeconds', 90, BY)).toEqual({ changed: true });
+      const set = await loadCallSettings(scope);
+      expect([set.officeRingSeconds, set.headsUpSeconds]).toEqual([55, 90]);
+    });
+  });
+
   it('keeps the call alert to a list of Pushover user keys, nobody until set', async () => {
     const key = 'u'.repeat(30);
     await withBusiness(t.db, seeded.second, async (scope) => {

@@ -7,6 +7,9 @@
  */
 import { z } from 'zod';
 
+/** The notice the agreement promises before a change to its price or terms starts. */
+export const LANDLORD_TERMS_NOTICE_DAYS = 30;
+
 export const LANDLORD_PLAN = {
   /** For each home on the plan, VAT included. */
   monthlyFeePence: 3000,
@@ -44,9 +47,10 @@ export const LANDLORD_AGREEMENT: {
     readonly points?: readonly string[];
   }[];
 } = {
-  version: 2,
-  // Version 2 adds the founding offer's words: joining stays closed until the captain approves them.
-  approvedOn: null,
+  version: 3,
+  // Version 3 replaces "We do not promise night call-outs" with night make-safe visits and adds the rental-database
+  // pack (on top of version 2's founding offer): the captain approved the words on this day.
+  approvedOn: '2026-12-09',
   sections: [
     {
       title: 'The price',
@@ -66,9 +70,11 @@ export const LANDLORD_AGREEMENT: {
         'Your tenants report repairs to us, and we send you each price before the work.',
         'Two planned visits a year, each with up to one hour of small fixes.',
         'A record of the home: visit reports, photos, papers, repairs and what they cost.',
+        'The answers for your home’s entry in the rental database, ready to copy, and a reminder before a paper runs out.',
       ],
       paragraphs: [
-        'The monthly fee does not pay for repairs, which each have their own price. It is not insurance. We do no gas work. We do not promise night call-outs.',
+        'The monthly fee does not pay for repairs, which each have their own price. It is not insurance. We do no gas work. We do not register your homes for you: you make each entry and pay its registration fee yourself.',
+        'When your tenant reports an emergency with danger now, outside daytime working hours, and a handyman is on call, we send them to make the home safe and charge the visit to your saved card within your emergency limit. It only makes the home safe: anything more is priced separately and booked in working hours. We tell you and your tenant the time the handyman gives, but we promise no other arrival time, and no cover on a night nobody is on call. We never send a handyman to a gas smell: call the gas emergency line.',
       ],
     },
     {
@@ -81,7 +87,7 @@ export const LANDLORD_AGREEMENT: {
       title: 'Booking without asking you',
       paragraphs: [
         'Your spending limit starts at £150. When a repair is priced at or under it and your tenant has told us when they are in, we book it, take the booking deposit from your saved card and tell you straight away. You pay the rest as for any repair.',
-        'Your emergency limit starts at £250. When your tenant reports an emergency and the repair is priced at or under it, we book the first handyman free and tell you straight away.',
+        'Your emergency limit starts at £250. When your tenant reports an emergency and the repair is priced at or under it, we book the first handyman free, or at night send the handyman on call, and tell you straight away.',
         'You can change either limit at any time, or set it to £0 so we always ask. While a limit is above £0, you ask us to start that work straight away, even inside your first 14 days.',
       ],
     },
@@ -141,12 +147,14 @@ export const LANDLORD_PLAN_NOTICES = [
   'reminder',
   'ended',
   'ended_owing',
+  'terms_change',
 ] as const;
 export type LandlordPlanNotice = (typeof LANDLORD_PLAN_NOTICES)[number];
 
 /**
  * Their words: `{{1}}` first name, `{{2}}` the address of their homes page, where they sign in, change
- * their card, set their limits and leave.
+ * their card, set their limits and leave. `terms_change` also has `{{3}}`, the day the new terms start: the
+ * agreement promises 30 days' notice (`LANDLORD_TERMS_NOTICE_DAYS`).
  */
 export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> = {
   joined:
@@ -159,6 +167,8 @@ export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> =
     'Hi {{1}}, a reminder that you pay £30 a month for each home on your Handy Services landlord plan. You can see your payments or leave here: {{2}}',
   ended:
     'Hi {{1}}, your Handy Services landlord plan has ended and nothing more will be taken each month. {{2}}',
+  terms_change:
+    'Hi {{1}}, your Handy Services landlord plan has new terms from {{3}}: a handyman on call can make your home safe at night, and we prepare the answers for your rental database entry. The price stays £30 a month for each home. You can read them, and leave before then, here: {{2}}',
   ended_owing:
     'Hi {{1}}, your Handy Services landlord plan has ended, but a payment that did not go through, and any month before it ended, will still be taken from your card once the failed payment is made. Nothing is taken for after it ended. You can change your card here: {{2}}',
 };
@@ -166,6 +176,22 @@ export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> =
 /** Sent when a repair is booked within a limit: `{{1}}` first name, `{{2}}` the job's link, `{{3}}` the deposit. */
 export const LANDLORD_BOOKED_WORDS =
   'Hi {{1}}, the repair your tenant reported was within your limit, so we have booked it and taken the {{3}} deposit from your saved card. See the price and the booking here: {{2}}';
+
+/**
+ * What a night make-safe visit tells the tenant and the landlord, fixed so the words can go by text
+ * to someone outside WhatsApp's window. The arrival time is the one the handyman gave: no promise beyond it.
+ * Tenant: `{{1}}` first name, `{{2}}` the handyman, `{{3}}` his time. Landlord: `{{1}}` first name, `{{2}}` the
+ * home, `{{3}}` the handyman, `{{4}}` his time, `{{5}}` the price.
+ */
+export const NIGHT_VISIT_TENANT_WORDS =
+  'Hi {{1}}, {{2}} from Handy Services is coming to make your home safe tonight and expects to arrive at {{3}}. Please stay clear of the danger until then.';
+export const NIGHT_VISIT_LANDLORD_WORDS =
+  'Hi {{1}}, your tenant at {{2}} reported an emergency. {{3}} from Handy Services will make the home safe tonight and expects to arrive at {{4}}. The make-safe visit is {{5}}, charged to your saved card within your emergency limit. Anything more is priced separately and booked in working hours.';
+/** After it: tenant `{{1}}` first name, `{{2}}` the handyman; landlord adds `{{3}}` the home. */
+export const NIGHT_VISIT_SAFE_TENANT_WORDS =
+  'Hi {{1}}, {{2}} has made your home safe. Anything more will be priced and booked in working hours, and we will be in touch about it.';
+export const NIGHT_VISIT_SAFE_LANDLORD_WORDS =
+  'Hi {{1}}, {{2}} has made {{3}} safe. The repair itself will be priced and booked in working hours.';
 
 /**
  * Why a plan change was refused (422):

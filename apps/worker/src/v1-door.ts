@@ -33,6 +33,7 @@ import {
   onInboundDialEnded,
   placeAssignedCall,
   placeBenCall,
+  ringWaitingCall,
   onAssigneeAnswered,
   onAssigneeStatus,
   onOfficeAnswered,
@@ -117,7 +118,12 @@ import {
 } from '@handy-os/orchestration';
 import { addTestHandyman, milesNorth } from '@handy-os/orchestration/testing';
 import type { IntakeLine } from '@handy-os/quoting';
-import { loadQuoteVersion, recordQuoteOpened, setQuotingSetting } from '@handy-os/quoting';
+import {
+  loadQuoteVersion,
+  QUOTE_LINK_RETRY_DELAY_MS,
+  recordQuoteOpened,
+  setQuotingSetting,
+} from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner, priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -2390,6 +2396,14 @@ export function createV1Door(
         const deadline = Date.now() + 60_000;
         for (;;) {
           if (picks) clock.ms = Math.max(clock.ms, Date.now());
+          // A queued quote link waits behind the desk's own reply (HAO-746), which these journeys do not
+          // send: the clock walks to its time, as a running worker's would.
+          const [link] = await admin<{ at: Date | null }>(
+            `select min(run_at) as at from queue.jobs where business_id = $1 and status = 'pending'
+               and type = 'quote.send_link' and run_at <= $2`,
+            [business.businessId, new Date(clock.ms + QUOTE_LINK_RETRY_DELAY_MS)],
+          );
+          if (link?.at) clock.ms = Math.max(clock.ms, new Date(link.at).getTime());
           const ran = await worker.runDue();
           if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
           if (!picks) break;
@@ -2400,6 +2414,7 @@ export function createV1Door(
           if (await priceLinkSent()) break;
           if (Date.now() >= deadline)
             throw new Error(`Timed out after 60 seconds waiting for the price link in ${journey.id}`);
+          // The queued link waits behind the desk's own reply (HAO-746), which these journeys do not send.
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         return;
@@ -2433,6 +2448,8 @@ export function createV1Door(
         conversationId: stored.conversationId,
         runId: `v1:${journey.id}:${randomUUID()}`,
         jobId: stored.jobId,
+        // Ben rings from the conversation by his own click: no heads-up wait.
+        immediate: true,
       },
       deps,
     );
@@ -3002,6 +3019,19 @@ export function createV1Door(
         beat.text === 'Could you call me?' &&
         beat.channel !== 'sms'
       ) {
+        // The customer's ask queues Ben's call behind a heads-up; the door taps Ready as Ben would.
+        const waiting = await admin<{ id: string }>(
+          `select id from bridge_calls where business_id = $1 and status = 'ringing_assignee'
+             and parent_call_sid is null and run_id like 'ben:%'`,
+          [business.businessId],
+        );
+        for (const row of waiting)
+          await ringWaitingCall(
+            db,
+            business,
+            { bridgeId: row.id, via: 'ready', attempt: 0 },
+            { ...bridge, now },
+          );
         const call = voice.placed.slice(voiceAt)[0];
         if (!call || call.to !== '+441632960811' || call.from !== MASKED_POOL)
           throw new Error(

@@ -1,0 +1,41 @@
+.hs-offers-cal {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+.hs-offers-cal > * {
+  min-height: 3.25rem;
+  padding: 4px;
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  overflow: hidden;
+}
+.hs-offers-cal [role='columnheader'] {
+  min-height: 0;
+  text-align: center;
+  color: var(--fg-3, #6b7280);
+}
+.hs-offers-cal [role='gridcell'] {
+  background: var(--bg-2, #f3f4f6);
+}
+.hs-offers-cal [data-outside='true'] {
+  opacity: 0.45;
+}
+.hs-offers-cal [data-today='true'] {
+  outline: 2px solid var(--accent, #d97706);
+}
+.hs-offers-cal [data-offer] {
+  background: var(--accent-dim, #fde9c4);
+}
+.hs-offers-cal [data-offer][data-status='upcoming'] {
+  background: var(--bg-3, #e5e7eb);
+}
+.hs-offers-cal [data-offer][data-status='finished'],
+.hs-offers-cal [data-offer][data-status='ended_early'] {
+  background: var(--bg-3, #e5e7eb);
+  opacity: 0.7;
+}
+.hs-offers-cal small {
+  display: block;
+  overflow-wrap: anywhere;
+}

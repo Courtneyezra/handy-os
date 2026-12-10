@@ -65,6 +65,8 @@ export const PrivacyNoticeView = z.object({
    * use only while it is on: a feature that is switched off is not described.
    */
   customerPrice: z.boolean().default(false),
+  /** Whether the quote page offers three ways to book, one of them picked from what was read. */
+  threeWays: z.boolean().default(false),
   /** The processors in use, in the register's order. */
   processors: z.array(PrivacyNoticeProcessor),
 });

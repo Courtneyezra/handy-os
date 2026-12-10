@@ -3,6 +3,7 @@ import { LANDLORD_PLAN_NOTICES } from './landlord-plan';
 import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import {
   CALL_ALERT_KINDS,
+  HOME_PAPER_NOTICES,
   PICKS_ALERT_KINDS,
   PICKS_CUSTOMER_NOTICE_KINDS,
   QUOTE_FOLLOW_UP_STEPS,
@@ -64,6 +65,8 @@ void (true satisfies ReminderStepsMatch);
 export const HANDYMAN_NOTIFY_KINDS = [
   'quote_to_approve',
   'job_change',
+  // A night make-safe visit offered to the handyman on call: the address comes only once he accepts.
+  'night_visit',
   'date_change',
   'booked',
   // The earlier time he offered a flexible customer: they took it, they did not, or the ask never went.
@@ -180,7 +183,58 @@ export const QUEUE_REGISTRY = {
    * customer's call, or a caller rang while the office was on another call. Ids and a kind only; the
    * words are built when it is sent.
    */
-  'call.alert': { payload: z.strictObject({ bridgeId: id, kind: z.enum(CALL_ALERT_KINDS) }) },
+  'call.alert': {
+    payload: z.strictObject({
+      bridgeId: id,
+      kind: z.enum(CALL_ALERT_KINDS),
+      /** A heads-up is sent again each time it steps back for a live call: this is which try. */
+      attempt: z.number().int().min(0).max(100).optional(),
+    }),
+  },
+  /**
+   * A call the system places waits for the office's Ready (the Pushover heads-up acknowledged, or the
+   * desk's Ring me now). This reads the heads-up's receipts every few seconds and, once nobody has
+   * tapped Ready for the heads-up's length, makes the call a miss. `round` numbers the reads;
+   * receipts are Pushover's opaque ids for the heads-up.
+   */
+  'call.ready_check': {
+    payload: z.strictObject({
+      bridgeId: id,
+      receipts: z.array(z.string().regex(/^[A-Za-z0-9]{1,64}$/)).max(10),
+      round: z.number().int().min(0).max(2000),
+      /** Which heads-up of the call this reads (0 is the first). */
+      attempt: z.number().int().min(0).max(100).optional(),
+      /** When the heads-up's wait ends, an ISO time. */
+      until: z.string().datetime(),
+    }),
+  },
+  /**
+   * The one claim to ring the office for a waiting call: whichever of Ready, Ring me now, an unsent
+   * heads-up or the end of the wait enqueues it first (its dedupe key is the bridge) decides whether
+   * the phone rings or the call is a miss.
+   */
+  'call.ring': {
+    payload: z.strictObject({
+      bridgeId: id,
+      via: z.enum(['ready', 'button', 'direct', 'expired', 'back']),
+      /** Which heads-up of the call this decides (0 is the first). Absent for the end of the line's wait. */
+      attempt: z.number().int().min(0).max(100).optional(),
+    }),
+  },
+  /**
+   * A call we place waits its turn in the office's one line: oldest first, and never ahead of a live
+   * call. This asks every few seconds whether it is at the front and the line is free, and then sends
+   * its heads-up. When the line's wait (`call.line_wait_minutes`) ends it is a miss.
+   */
+  'call.line_check': {
+    payload: z.strictObject({
+      bridgeId: id,
+      round: z.number().int().min(0).max(2000),
+      attempt: z.number().int().min(0).max(100),
+    }),
+  },
+  /** A call has waited in line for two minutes: the customer gets one line saying so. */
+  'call.line_notice': { payload: z.strictObject({ bridgeId: id }) },
   'call.recording.store': { payload: z.strictObject({ documentId: id }) },
   /** A call turn's transcript is stored: write its short summary. Dead after three tries, and the call reads without one. */
   'call.summarise': { payload: z.strictObject({ turnId: id }), maxAttempts: 3 },
@@ -318,6 +372,10 @@ export const QUEUE_REGISTRY = {
        * checks the work, against the customer's photos where there are any.
        */
       about: z.enum(['completion', 'check_photos']).optional(),
+      /** A night visit's offer: how long he has to answer, in minutes. */
+      answerWithinMinutes: z.number().int().positive().optional(),
+      /** A night visit's repeat of the same ask: which one, so each is its own message at the gate. */
+      round: z.number().int().nonnegative().optional(),
     }),
   },
   /**
@@ -405,8 +463,20 @@ export const QUEUE_REGISTRY = {
     /** `key` names the occasion, so each is told once. */
     payload: z.strictObject({ planId: id, notice: z.enum(LANDLORD_PLAN_NOTICES), key: z.string().min(1) }),
   },
+  /** Tell a landlord about one of their home's papers: it runs out soon, or was kept and its entry needs updating. */
+  'home_paper.notice': {
+    payload: z.strictObject({ paperId: id, notice: z.enum(HOME_PAPER_NOTICES) }),
+  },
   /** Book a tenant's repair within its landlord's limit (orchestration `landlord-booking.ts`). */
   'landlord_plan.auto_book': { payload: z.strictObject({ jobId: id, versionId: id }) },
+  /** A night make-safe offer's ten minutes ran out, or its alert is due again (orchestration `night-make-safe.ts`). */
+  'night_visit.tick': { payload: z.strictObject({ visitId: id, offeredTo: id }) },
+  /** A night visit's handyman filed a video of what is left to fix: Handy prices it on the repair (worker `night-visit-rest.ts`). */
+  'night_visit.price_rest': { payload: z.strictObject({ visitId: id }), maxAttempts: 3 },
+  /** Tell the tenant and the landlord who is coming to make the home safe, and when. */
+  'night_visit.told': { payload: z.strictObject({ visitId: id, phase: z.enum(['accepted', 'safe']) }) },
+  /** Push Ben: nobody on call took a night make-safe visit. */
+  'night_visit.alert_ben': { payload: z.strictObject({ visitId: id }) },
   /** Tell a landlord a repair was booked within their limit and its deposit taken. */
   'landlord_plan.booked_notice': {
     payload: z.strictObject({ jobId: id, depositPence: z.number().int().positive() }),
@@ -417,6 +487,10 @@ export const QUEUE_REGISTRY = {
    * nothing once that has gone.
    */
   'booking.confirm_notice': { payload: z.strictObject({ bookingId: id }) },
+  /** The tenant's link to pick their day, after their landlord paid and left it to them. Sent once. */
+  'tenant_picks.link_notice': { payload: z.strictObject({ jobId: id }) },
+  /** The days a tenant may pick have passed: the day we named stands and the booking is no longer asked to move. */
+  'tenant_picks.window_end': { payload: z.strictObject({ jobId: id }) },
   /**
    * The one message to a customer who paid with no full address on their job, with their booking
    * link. Queued by the payment, due `SERVICE_ADDRESS_ASK_AFTER_MS` later and moved into contact

@@ -330,7 +330,7 @@ describe('Ben gives a handyman one of the business’s numbers', () => {
       const refused = await placeBenCall(
         t.db,
         business(),
-        { conversationId: business().conversationId, runId: randomUUID() },
+        { conversationId: business().conversationId, runId: randomUUID(), immediate: true },
         { voice, publicBaseUrl: BASE, now: () => now },
       );
       expect(refused).toMatchObject({ ok: false, reason: 'no_pool_number' });

@@ -57,23 +57,23 @@ price" in `apps/api/src/quote-express.test.ts`.
 The [API guide](../../apps/api/README.md#the-express-pages-server-side) owns interaction storage,
 version attribution and deduplication. The event meanings from section 6 are:
 
-| Event                | When                                                                          | Detail                                         |
-| -------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------- |
-| `quote_opened`       | The quote is on screen, in either arm of the page test                        |                                                |
-| `skeleton_ms`        | With it                                                                       | How long the skeleton showed                   |
-| `gift_shown`         | The gift card is on the page                                                  |                                                |
-| `gift_changed`       | A gift tile is tapped                                                         | `id`, checked against the gifts on offer       |
-| `gift_removed`       | "No thanks"                                                                   |                                                |
-| `day_changed`        | A day or visit is chosen                                                      | `source`: `strip`, `panel`, `card` or `wallet` |
-| `panel_opened`       | Change on the bar; in the sheet, the day choices opening                      |                                                |
-| `addon_toggled`      | An add-on is added or removed                                                 | `id`                                           |
-| `pay_option`         | Deposit or in full is chosen                                                  | `deposit` or `full`                            |
-| `nudge_shown`        | The hesitation nudge appears                                                  |                                                |
-| `book_tapped`        | Book on a sticky bar, a named handyman’s too; the old page’s pay button       |                                                |
-| `wallet_shown`       | The wallet's button is shown, ready, on the sheet or Review and pay           | `apple` or `google`. `card` is no longer sent  |
-| `wallet_day_changed` | Not sent while the wallet offers no visit day                                 |                                                |
-| `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`              |
-| `way_chosen`         | A checkout opens. Written by the API, never accepted from the page            | `way` and `checkoutId`                         |
+| Event                | When                                                                                     | Detail                                               |
+| -------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `quote_opened`       | The quote has loaded, in either arm of the page test (on a first open, during the recap) |                                                      |
+| `skeleton_ms`        | With it                                                                                  | How long the skeleton showed before the quote loaded |
+| `gift_shown`         | The gift card is on the page                                                             |                                                      |
+| `gift_changed`       | A gift tile is tapped                                                                    | `id`, checked against the gifts on offer             |
+| `gift_removed`       | "No thanks"                                                                              |                                                      |
+| `day_changed`        | A day or visit is chosen                                                                 | `source`: `strip`, `panel`, `card` or `wallet`       |
+| `panel_opened`       | Change on the bar; in the sheet, the day choices opening                                 |                                                      |
+| `addon_toggled`      | An add-on is added or removed                                                            | `id`                                                 |
+| `pay_option`         | Deposit or in full is chosen                                                             | `deposit` or `full`                                  |
+| `nudge_shown`        | The hesitation nudge appears                                                             |                                                      |
+| `book_tapped`        | Book on a sticky bar, a named handyman’s too; the old page’s pay button                  |                                                      |
+| `wallet_shown`       | The wallet's button is shown, ready, on the sheet or Review and pay                      | `apple` or `google`. `card` is no longer sent        |
+| `wallet_day_changed` | Not sent while the wallet offers no visit day                                            |                                                      |
+| `paid`               | The payment lands. Written by the API's webhook, never accepted from the page            | `amount`, and `deposit` or `full`                    |
+| `way_chosen`         | A checkout opens. Written by the API, never accepted from the page                       | `way` and `checkoutId`                               |
 
 ### From Book to payment
 
@@ -116,12 +116,12 @@ opened while the test ran. A link's page tests, and its reply style, screen and 
 it is shown them, are kept on `quote_opened`; the way booked (Let us pick, Pick a day or Priority) is
 kept on `way_chosen`, read from the choice the checkout opened with and joined to the paid checkout.
 
-| Test                                       | Switch                   | Baseline                | Other arm                 |
-| ------------------------------------------ | ------------------------ | ----------------------- | ------------------------- |
-| Express vs the page that was live          | `experiments.page`       | Express                 | The live page, unchanged  |
-| Default day vs "pick your day" before Book | `experiments.defaultDay` | A day chosen on arrival | No day: Book asks for one |
-| Dark vs light sticky bar                   | `experiments.barTheme`   | Dark                    | Light                     |
-| Gift promo card vs no gift                 | `experiments.giftCard`   | The card                | No gift offered or booked |
+| Test                                       | Switch                   | Baseline                                         | Other arm                                          |
+| ------------------------------------------ | ------------------------ | ------------------------------------------------ | -------------------------------------------------- |
+| Express vs the page that was live          | `experiments.page`       | Express                                          | The live page, unchanged                           |
+| Default day vs "pick your day" before Book | `experiments.defaultDay` | A day chosen on arrival, unless a way is advised | No day, unless a way is advised: Book asks for one |
+| Dark vs light sticky bar                   | `experiments.barTheme`   | Dark                                             | Light                                              |
+| Gift promo card vs no gift                 | `experiments.giftCard`   | The card                                         | No gift offered or booked                          |
 
 ### The measuring agent
 
@@ -166,6 +166,15 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   with the day and the deposit already chosen, the day choices opening in place, Priority in its own
   row, one suggested extra, and a footer that is the wallet's button or takes the card in the page.
   Its trust row, shared with Review and pay, names the guarantee the Handy Guarantee.
+- **Three ways to book on the price card (the approved quote page plan, piece 3).** Where the
+  founder's `ways` setting is `three_ways` (the default; `one_book` brings back the page as it was)
+  and the quote can book at least two of them, the price card shows Let us pick, Pick a day (with its date
+  strip) and Priority, each at the API's price, and Book names the way. Pick a day is marked
+  Recommended, unless the customer needs the soonest day (Priority, which costs more) or is
+  comparing prices (Let us pick): that way is then marked and chosen on arrival, while it can be
+  booked. The extras on offer sit above Book, so the sheet no longer offers them. The
+  card no longer lists the steps after booking (founder, 9 Dec 2026).
+  The way booked is recorded by the API on `way_chosen`. No price is worked out on the page.
 - **Review and pay for everyone (founder, 16 Nov 2026).** A repair is not an impulse buy, so
   sections 3.3 to 3.6 change: the sticky bar always shows the yellow Book button, wallet or not; the
   wallet's own button no longer replaces it, and "Card and more options" is gone. Book opens Review
@@ -199,6 +208,10 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   pill are gone: the screen shows the Handy mark waving in a turning ring over the outline of the
   quote, which builds line by line, and says nothing. The quote fades in when it arrives. Reduced
   motion stops all of it, which stands in for the shimmer section 9 names.
+  **Recap on a first open (founder, 7 Dec 2026).** On a link's first open, on the Express page, with
+  no payment under way, the card holds a recap of the real work instead of the outline for about 2
+  seconds: a title, where the customer's time frame stood, and steps read from the quote's record. It
+  never names AI, who priced the quote or anyone still looking. Later opens keep the outline.
 - **The Handy mark in the header (founder, 3 Dec 2026).** With no handyman holding the job, the
   header shows the Handy mark where the business's initial was. Screens 02 onward were taken before
   it.

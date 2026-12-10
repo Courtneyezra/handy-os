@@ -31,6 +31,7 @@ async function sendForm(place: string): Promise<{ path: string; enquiry: FormEnq
         whatsappDigits: '447700900123',
         enquiryPath: formEnquiryPath(BUSINESS),
         showcasePath: '/',
+        offerPath: '/offer',
         services: [],
         year: 2026,
         showcase: {},

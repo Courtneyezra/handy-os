@@ -18,6 +18,7 @@ import {
   AGENT_NAMES,
   ASSIGNMENT_ROLES,
   BRIDGE_STATUSES,
+  BALANCE_SERVICES,
   CALL_ALERT_KINDS,
   CALL_DIRECTIONS,
   CALL_STATUSES,
@@ -27,6 +28,7 @@ import {
   STOP_LIFT_REASONS,
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
+  EMAIL_LOG_SOURCES,
   FOUND_WORK_BEN_REASONS,
   ERASURE_VERIFICATIONS,
   ESCALATION_REASONS,
@@ -82,6 +84,7 @@ import {
   JOB_CLAIM_STATUSES,
   PICKS_ALERT_KINDS,
   JOB_OFFER_OUTCOMES,
+  OPEN_QUESTION_IMPACTS,
 } from './vocabulary';
 import {
   AGREEMENT_CLAUSES,
@@ -146,6 +149,8 @@ export const DOMAIN_TABLES = [
   'contractor_rate_cards',
   'availability_patterns',
   'availability_exceptions',
+  'on_call_nights',
+  'night_visits',
   'blocked_dates',
   'settings',
   'travel_times',
@@ -201,6 +206,7 @@ export const DOMAIN_TABLES = [
   'picks_alerts',
   'gap_offers',
   'inbound_receipts',
+  'email_log',
   'landlords',
   'landlord_notes',
   'tenancies',
@@ -381,7 +387,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, kind: z.enum(LANDLORD_KINDS) }),
   },
-  /** A new link to the landlord's own form; the one before it no longer opens. */
+  /** A new private link for the landlord; the one before it no longer opens. */
   'landlord.link_issued': { subject: 'landlords', version: 1, payload: none },
   'landlord.link_revoked': { subject: 'landlords', version: 1, payload: none },
   /** Ben's note on a landlord, and whether it records that he spoke to them. */
@@ -407,6 +413,14 @@ export const EVENT_REGISTRY = {
     subject: 'home_papers',
     version: 1,
     payload: z.strictObject({ propertyId: id, kind: z.enum(HOME_PAPER_KINDS) }),
+  },
+  /** The bedrooms of a home, or that it has no gas supply, were written by its landlord. */
+  'home_facts.set': { subject: 'properties', version: 1, payload: z.strictObject({ propertyId: id }) },
+  /** The landlord said they updated their rental-database entry for a paper, so no day-21 reminder follows. */
+  'home_paper.entry_updated': {
+    subject: 'home_papers',
+    version: 1,
+    payload: z.strictObject({ propertyId: id }),
   },
   /** A tenant's issue was put right with a safe fix, or a request that can wait was put on the home's list. */
   'home_issue.recorded': {
@@ -528,6 +542,12 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ objectiveId: id, stage: z.enum(JOB_STAGES) }),
   },
   'job.customer_timeframe_recorded': { subject: 'jobs', version: 1, payload: none },
+  /** The job came from a seasonal offer: its key and how the desk learned it. One per job. */
+  'job.offer_tagged': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ offerKey: z.string().min(1), source: z.enum(['form', 'whatsapp', 'lead']) }),
+  },
   'landlord_plan.started': {
     subject: 'landlord_plans',
     version: 1,
@@ -617,6 +637,15 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
   },
+  /**
+   * The name on the job's quote and invoice was set, changed or taken off. The name itself stays on
+   * the payer's party row.
+   */
+  'job.payer_named': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ payerPartyId: id, cleared: z.boolean() }),
+  },
   /** A tenant's repair booked without asking, within the limit on its landlord's plan. */
   'job.booked_within_limit': {
     subject: 'jobs',
@@ -625,6 +654,8 @@ export const EVENT_REGISTRY = {
   },
   /** The days the tenant said they are in; the days themselves stay on the job. */
   'job.tenant_days_recorded': { subject: 'jobs', version: 1, payload: none },
+  /** The landlord paid and left the day to the tenant: their link is made and the named day stands until they pick. */
+  'job.tenant_picks_opened': { subject: 'jobs', version: 1, payload: none },
   /**
    * The job moved to a stage the state machine allows (`transition` in @handy-os/domain, the write in
    * @handy-os/desk). `evidence` names the row or event that justified the move, ids only. Version 2
@@ -819,6 +850,73 @@ export const EVENT_REGISTRY = {
     subject: 'availability_exceptions',
     version: 1,
     payload: z.strictObject({ partyId: id, day }),
+  },
+  /** A handyman is on call for the night that starts on `night`, or has taken it back. */
+  'availability.on_call_set': {
+    subject: 'on_call_nights',
+    version: 1,
+    payload: z.strictObject({ partyId: id, night: day }),
+  },
+  'availability.on_call_cleared': {
+    subject: 'on_call_nights',
+    version: 1,
+    payload: z.strictObject({ partyId: id, night: day }),
+  },
+  /**
+   * A night make-safe visit: opened when an emergency at a plan home met someone on call, offered to
+   * each handyman on the chain, taken, reached, made safe, or handed to Ben.
+   */
+  'night_visit.opened': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      visitJobId: id,
+      planId: id,
+      pricePence: z.number().int().positive(),
+    }),
+  },
+  'night_visit.charge_started': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id, checkoutId: id }),
+  },
+  'night_visit.ended': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  'night_visit.offered': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id, expiresAt: z.iso.datetime() }),
+  },
+  'night_visit.passed': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id }),
+  },
+  /** Ben's phone was pushed for a visit nobody on call took: how many devices, never the words. */
+  'night_visit.alerted': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ recipients: z.number().int().min(1), delivered: z.number().int().min(0) }),
+  },
+  'night_visit.with_ben': { subject: 'night_visits', version: 1, payload: z.strictObject({ jobId: id }) },
+  'night_visit.accepted': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id, arrivalAt: z.iso.datetime() }),
+  },
+  'night_visit.reached': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id }),
+  },
+  'night_visit.made_safe': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id }),
   },
   'availability.date_blocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
   'availability.date_unblocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
@@ -1293,6 +1391,17 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ status: z.enum(INBOUND_RECEIPT_STATUSES).exclude(['pending']) }),
   },
+  /**
+   * Mail to a staff address was kept in the email log: taken from the provider's webhook, or
+   * imported from what the provider already stored.
+   */
+  'email_log.kept': {
+    subject: 'email_log',
+    version: 1,
+    payload: z.strictObject({ source: z.enum(EMAIL_LOG_SOURCES), unverified: z.boolean() }),
+  },
+  /** Someone with the email page opened a kept email, so it is no longer unread. */
+  'email_log.read': { subject: 'email_log', version: 1, payload: z.strictObject({}) },
   // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
   'turn.send_unknown': {
     subject: 'turns',
@@ -1475,6 +1584,21 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       kind: z.enum(CALL_ALERT_KINDS),
+      recipients: z.number().int().min(1),
+      delivered: z.number().int().min(0),
+    }),
+  },
+  /**
+   * The office was sent a push backup that a prepaid service (OpenRouter, Twilio, Deepgram) is low or
+   * out, because WhatsApp could not be trusted to carry the warning. One per service, level (0 when
+   * it is out) and day. Never the alert's words or an amount.
+   */
+  'service.balance_alert_sent': {
+    subject: 'businesses',
+    version: 1,
+    payload: z.strictObject({
+      service: z.enum(BALANCE_SERVICES),
+      level: z.number().min(0),
       recipients: z.number().int().min(1),
       delivered: z.number().int().min(0),
     }),
@@ -1837,9 +1961,8 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ premiumBps: z.number().int().min(0).max(5000) }),
   },
   /**
-   * Handy's price for this job is sold at once on a scope the quote agent was unsure of (the founder's
-   * decision of 22 Nov 2026), with the fixed-price guarantee it carries: a percent of Handy's price
-   * (`quoting.fixed_price_cover_percent`). Set once: the price never moves between visits.
+   * Retired: the fixed-price guarantee set on a job sold at once on an unsure scope (22 Nov 2026). No
+   * longer appended; stays in the vocabulary because the event record cannot be erased.
    */
   'quote.fixed_price_cover_set': {
     subject: 'quotes',
@@ -1853,6 +1976,28 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({
       scopeVersion: z.number().int().nonnegative(),
       instant: z.boolean().nullable(),
+    }),
+  },
+  /**
+   * The price-first test (the captain, HAO-846), recording only: for a quote draft, each open question
+   * with how far the total would move if its assumption were wrong, priced as an either-or option is, in
+   * basis points of the total (0 where the model said no answer could change the price; null where it
+   * could not be measured), whether it has two clear answers, and whether the count-based desk
+   * would ask it (its impact reopens the gate on a draft held for the customer's answers). Ids and numbers only: it changes no quote and sends nothing.
+   */
+  'quote.price_first_recorded': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      questions: z.array(
+        z.strictObject({
+          impact: z.enum(OPEN_QUESTION_IMPACTS),
+          swingBp: z.number().int().min(0).max(10_000).nullable(),
+          twoAnswers: z.boolean(),
+          asked: z.boolean(),
+        }),
+      ),
     }),
   },
   'quote.auto_send_decided': {
@@ -2470,6 +2615,8 @@ export const EVENT_REGISTRY = {
   'turn.redacted': { subject: 'turns', version: 1, payload: redaction },
   /** A kept message's sender, words and attachments were removed: it was taken in, aged out or erased. */
   'inbound_receipt.redacted': { subject: 'inbound_receipts', version: 1, payload: redaction },
+  /** A kept staff email's sender, subject, words and attachments were removed under erasure or retention. */
+  'email_log.redacted': { subject: 'email_log', version: 1, payload: redaction },
   'casefile.redacted': { subject: 'case_files', version: 1, payload: redaction },
   'document.erased': { subject: 'documents', version: 1, payload: redaction },
   'bridge.redacted': { subject: 'bridge_calls', version: 1, payload: redaction },

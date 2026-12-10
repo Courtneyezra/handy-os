@@ -14,9 +14,10 @@
  * agent's drafts and every edit of them, because that is the version whose pay is the handyman's
  * own card on the time kept (call C5a): an option's minutes pay him as any line's do.
  */
-import { SERVICE_OPTIONS, type ServiceOption } from '@handy-os/contracts';
+import { SERVICE_OPTIONS, type PricedLine, type ServiceOption } from '@handy-os/contracts';
 import { isTenantsRepair, type BusinessScope } from '@handy-os/db';
 import { serviceOptionPence, type ChosenServiceOption } from '@handy-os/domain';
+import { pricedLinesOfQuote } from '@handy-os/money';
 import {
   CommercialSnapshotSchema,
   loadServiceOptionsConfig,
@@ -224,3 +225,19 @@ export const serviceOptionQuotedLines = (priced: readonly PricedServiceOption[],
 
 /** The job category an option's line is in: none of the trades, so the price list's "other". */
 export const SERVICE_OPTION_CATEGORY = 'other' as const;
+
+/** The extras a customer added after paying, as invoice lines, so the page shows them with the job. */
+export const addedAfterBooking = (version: QuoteVersionView): PricedLine[] => {
+  const added = optionsAddedAfterBooking(version);
+  return pricedLinesOfQuote(
+    version.lines
+      .filter((line) => isServiceOptionLine(line) && added.some((o) => line.lineKey.endsWith(`:${o}`)))
+      .map((line) => ({
+        category: SERVICE_OPTION_CATEGORY,
+        labourPence: line.labourPence,
+        materialsPence: 0,
+        adjustmentPence: 0,
+        vatRateBps: line.vatRateBps,
+      })),
+  );
+};

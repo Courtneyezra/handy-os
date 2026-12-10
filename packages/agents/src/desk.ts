@@ -46,7 +46,7 @@ import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
  */
 import { randomUUID } from 'node:crypto';
 import { rethrowObsoleteWork } from './currentness';
-import { confirmsRequote } from './requote';
+import { confirmsRequote, pendingSettled, pricesAtOnce } from './requote';
 import {
   ANSWER_THE_REST,
   ANSWERED_BESIDE_BENS_LINE,
@@ -59,6 +59,8 @@ import {
   CALL_IN_CHAT_LINE,
   CALL_ELSEWHERE_LINE,
   asksRingElsewhere,
+  asksRingInstead,
+  recordCallNowFailed,
   reopenedByMissedCall,
   CALL_UNCONNECTED_LINE,
   CALL_OFFER_NUDGE_LINE,
@@ -323,7 +325,13 @@ export interface CallOfferActs {
   ringNow(
     file: CaseFile,
     key: string,
+    /** An emergency rings at once, with no heads-up wait; the stored offer may not say so yet. */
+    options?: { emergency?: boolean },
   ): Promise<{ ok: true; bridgeId: string } | { ok: false; detail: string }>;
+  /** Whether a call-now still waits for Ready or rings the office, so the customer's next message can take it back. */
+  callLive?(bridgeId: string): Promise<boolean>;
+  /** Ends a call-now the customer took back, with no unconnected line; false when it is no longer live. */
+  withdraw?(bridgeId: string): Promise<boolean>;
 }
 
 /** Twilio shows the indicator for 25 seconds; asking again every 20 keeps it up. */
@@ -598,6 +606,8 @@ interface RunContext {
   repriced?: RepriceOutcome | 'confirm';
   /** She was asked whether to update her quote for work she added: her sent quote's link has no line for it. */
   updatePending?: boolean;
+  /** The update question was asked on an earlier message and still waits: this reply does not ask it again. */
+  updateAskedBefore?: boolean;
   /** This run starts the draft owed to the turn and nothing else (`DeskHooks.redraft`). */
   redraft?: boolean;
   runId: string;
@@ -783,6 +793,51 @@ export class Desk implements DeskLike {
     offered: CallOfferedAs,
   ): Promise<CallReply | null> {
     return (await this.callReplyRead(file, turn, client, calls, ctx, offered)).reply;
+  }
+
+  /**
+   * A call-now still waiting for Ready or ringing the office is kept for a thanks, an ok or job
+   * detail, and taken back only by a reply that defers, moves or declines it (the captain, HAO-717
+   * review). The message is read once, here, before either turn path reads the offer: a take-back ends
+   * the call through the comms writer and reopens the offer, and the reading it was taken back on is
+   * returned so the standing-offer path answers it (a decline is the customer's no, a deferral is
+   * answered in the chat, a move to another number gets the elsewhere line). `live` is whether the
+   * conversation's own call-now still waits or rings after the read, so no second call is placed for it.
+   */
+  private async takeBackWaitingCall(
+    file: CaseFile,
+    turn: Turn,
+    client: ModelClient,
+    calls: ModelCallRecord[],
+    ctx: RunContext,
+    deps: (CallOfferDeps & { acts?: CallOfferActs }) | null | undefined,
+  ): Promise<{ read: CallReply | null; live: boolean }> {
+    const none = { read: null, live: false };
+    const offer = file.callOffer;
+    if (
+      !deps?.acts?.callLive ||
+      !deps.acts.withdraw ||
+      offer?.state !== 'taken' ||
+      offer.takenAs !== 'now' ||
+      !offer.bridgeId ||
+      !(await deps.acts.callLive(offer.bridgeId))
+    )
+      return none;
+    const kept = { read: null, live: true };
+    const elsewhere = asksRingInstead(turn.body);
+    const read = elsewhere
+      ? ({ kind: 'now', time: '' } as const)
+      : ((await this.callReply(file, turn, client, calls, ctx, 'now')) ?? null);
+    if (!elsewhere && (!read || read.kind === 'now' || read.kind === 'not_an_answer')) return kept;
+    if (!(await deps.acts.withdraw(offer.bridgeId))) return kept;
+    recordCallNowFailed(offer, this.now(), {
+      bridgeId: offer.bridgeId,
+      why: elsewhere
+        ? 'the customer asked to be rung where we cannot ring'
+        : 'the customer took the call back',
+      turnId: turn.id,
+    });
+    return { read, live: false };
   }
 
   /**
@@ -1706,25 +1761,35 @@ export class Desk implements DeskLike {
     // Her yes to the desk's question about a change she asked about last turn (`./requote.ts`).
     // The re-price drafts from the words of the change itself, not from her yes.
     const confirmed = confirmsRequote(file, turn, classifiedRoute?.requoteAnswer);
+    // A change that itself asks for a price for added work is priced at once, with no "shall we
+    // update?" first (the captain, HAO-846, superseding the 26 Nov rule for a clear request).
+    const addedAtOnce = confirmed ? null : pricesAtOnce(classifiedRoute?.scopeAmendment);
+    const priceNow = !!addedAtOnce;
     const changeTurn = confirmed ? file.turns.find((t) => t.id === file.requoteAskedTurnId) : undefined;
-    const pendingChange = confirmed ? file.requoteChange : undefined;
-    if (file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id) {
+    const pendingChange = confirmed ? file.requoteChange : addedAtOnce ? { added: addedAtOnce } : undefined;
+    // Her pending "shall we update?" waits for her yes or no, or two days (HAO-846): a message
+    // that answers neither leaves it open, and the router reads her answer against it on the next.
+    if (pendingSettled(file, turn, classifiedRoute?.requoteAnswer, confirmed, this.now())) {
       delete file.requoteAskedTurnId;
       delete file.requoteChange;
     }
     // Her yes puts the work the change added on the job list, so the re-price owes each job a line.
-    const recorded = pendingChange && changeTurn ? this.recordAddedWork(file, changeTurn, pendingChange) : [];
+    const recorded =
+      confirmed && pendingChange && changeTurn ? this.recordAddedWork(file, changeTurn, pendingChange) : [];
     const amendedQuote =
       scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id || confirmed
         ? await quoteToAmend()
         : null;
     // A change that is not a restricted matter, read by the router alone, to a quote she has is
-    // confirmed before it is re-priced (the founder, 26 Nov 2026): the reply answers her and asks once
+    // confirmed before it is re-priced (the founder, 26 Nov 2026) unless she asked its price, which is
+    // priced at once (HAO-846): the reply answers her and asks once
     // whether to update her quote, and nothing is held, frozen or re-issued meanwhile. Her yes
-    // re-prices it before the reply, and the updated quote is that reply; nothing reaches Ben unless
-    // the re-price cannot be done. A price that has not reached her is re-priced without asking: the
+    // re-prices it before the reply, and the updated quote is that reply. Ben is told by a note
+    // that holds nothing when added work is priced at once or placed on her quote, and gets the change
+    // itself only if the re-price cannot be done. A price that has not reached her is re-priced without asking: the
     // send waiting behind this turn would otherwise take the old one out while the question is open.
     const reprice = this.deps.reprice;
+    let addedNoted = false;
     const repriceable =
       !!amendedQuote &&
       !restrictedEvidence &&
@@ -1740,11 +1805,20 @@ export class Desk implements DeskLike {
       repriceable &&
       (confirmed || !reprice?.repricesItself || (await reprice.repricesItself(file).catch(() => false)))
     ) {
-      if (confirmed || (await reprice?.unsent?.(file)))
+      if (confirmed || priceNow || (await reprice?.unsent?.(file))) {
+        const owed = priceNow && pendingChange ? this.recordAddedWork(file, turn, pendingChange) : recorded;
         ctx.repriced =
-          (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls, recorded)) ??
+          (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls, owed)) ??
           undefined;
-      else {
+        if (priceNow && ctx.repriced === 'updated') {
+          addedNoted = true;
+          await this.noteForBen(
+            file,
+            turn,
+            `added work priced onto the open quote at once: ${pendingChange?.added.join('; ')}; what the customer did not say is stated as assumptions on its lines, for the handyman to check on arrival`,
+          );
+        }
+      } else {
         file.requoteAskedTurnId = turn.id;
         const read = classifiedRoute?.scopeAmendment;
         file.requoteChange = { added: read?.added ?? [] };
@@ -1757,6 +1831,25 @@ export class Desk implements DeskLike {
       amendedQuote && !ctx.repriced
         ? await reviewAmendment(amendedQuote, scopeEvidence !== 'explicit', scopeEvidence === 'clarify')
         : null;
+    // Her question about the change is still open on a later message of hers: the reply says so again.
+    if (!ctx.repriced && file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id) {
+      ctx.repriced = 'confirm';
+      ctx.updateAskedBefore = true;
+      if (file.requoteChange?.added.length) ctx.updatePending = true;
+    }
+    // New work read as a further job on a case holding her quote stays on that quote (the captain,
+    // HAO-846: "Ben is told"): a note that holds nothing, once per turn.
+    if (
+      !addedNoted &&
+      file.stage === 'quoted' &&
+      classifiedRoute &&
+      classifiedRoute.continuity === 'further_job'
+    )
+      await this.noteForBen(
+        file,
+        turn,
+        'new work placed on the open quote instead of a second job; the quote is updated when the customer says yes, or at once if they asked for a price',
+      );
     if (file.scopeReviewTurnId === turn.id) {
       for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
         if (request.outcome === 'unresolved') {
@@ -2151,7 +2244,13 @@ export class Desk implements DeskLike {
             },
           ],
         );
-      if (offerDeps && offer?.state !== 'offered') {
+      const wait = await this.takeBackWaitingCall(file, turn, client, calls, ctx, offerDeps);
+      const takenBackRead = wait.read;
+      // The call line a take-back is answered with goes after the lead's reply, so job words in the
+      // same message are still answered.
+      let takeBackLine: FixedLine | null = null;
+      // A customer's own call-now still waiting or ringing is the call they asked for: no second one.
+      if (offerDeps && offer?.state !== 'offered' && !wait.live) {
         const asked = await this.askedCallTurn(
           file,
           turn,
@@ -2178,7 +2277,7 @@ export class Desk implements DeskLike {
       }
       if (offerDeps && offer?.state === 'offered') {
         const answer = offerAnswerOf(
-          await this.callReply(file, turn, client, calls, ctx, callOfferedAs(offer)),
+          takenBackRead ?? (await this.callReply(file, turn, client, calls, ctx, callOfferedAs(offer))),
           turn.body,
         );
         if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id, true);
@@ -2197,7 +2296,8 @@ export class Desk implements DeskLike {
             stillListing: false,
             busy: false,
           });
-          if (taken.line)
+          if (taken.line && takenBackRead) takeBackLine = taken.line;
+          else if (taken.line)
             return withVoiceFallback(
               await this.offerLineAlone(
                 file,
@@ -2297,6 +2397,18 @@ export class Desk implements DeskLike {
             'emergency_beside',
           )
         : led;
+      const answeredBack = takeBackLine
+        ? await this.offerLineAlone(
+            file,
+            party,
+            turn,
+            { ...ctx, runId: `${ctx.runId}:take_back` },
+            takeBackLine,
+            advised,
+            [],
+            'call_take_back',
+          )
+        : advised;
       if (gasBeside) {
         const match = regulatedMatch(turn.body) ?? 'gas';
         // The lead's reply did not carry it: the gas line goes alone, so the customer still hears it.
@@ -2307,15 +2419,15 @@ export class Desk implements DeskLike {
               turn,
               { ...ctx, runId: `${ctx.runId}:regulated` },
               ctx.gasLine,
-              advised,
+              answeredBack,
               [],
               'emergency_beside',
             )
-          : advised;
+          : answeredBack;
         await this.tellOfRegulatedWork(file, turn, match, !ctx.gasLine || answered.delivered);
         return withVoiceFallback(answered);
       }
-      return withVoiceFallback(advised);
+      return withVoiceFallback(answeredBack);
     }
 
     // A greeting carries no job intent, even if a model would infer an enquiry from it.
@@ -2593,6 +2705,7 @@ export class Desk implements DeskLike {
         return result;
       }
     }
+    const takenBackRead = (await this.takeBackWaitingCall(file, turn, client, calls, ctx, offerDeps)).read;
     const standingOffer =
       offerDeps && offerChannel && file.callOffer?.state === 'offered' ? file.callOffer : null;
     // A price request in place of an answer carries on in text; only the reply reader's no is a refusal.
@@ -2601,7 +2714,8 @@ export class Desk implements DeskLike {
       ? pricedInstead
         ? { kind: 'declined', why: 'they asked for a price with the basic job and location supplied' }
         : offerAnswerOf(
-            await this.callReply(file, turn, client, calls, ctx, callOfferedAs(standingOffer)),
+            takenBackRead ??
+              (await this.callReply(file, turn, client, calls, ctx, callOfferedAs(standingOffer))),
             turn.body,
           )
       : null;
@@ -4586,6 +4700,7 @@ export class Desk implements DeskLike {
         jobId: ctx.jobId ?? file.contactJobId ?? null,
         ...(ctx.repriced ? { repriced: ctx.repriced } : {}),
         ...(ctx.updatePending ? { updatePending: true } : {}),
+        ...(ctx.updateAskedBefore ? { updateAskedBefore: true } : {}),
         ...(ctx.redraft ? { redraft: true } : {}),
         ...(ctx.complaintCarded ? { complaintCarded: true } : {}),
         ...(ctx.complaintWithHandyman ? { complaintWithHandyman: ctx.complaintWithHandyman } : {}),
@@ -5522,7 +5637,7 @@ export class Desk implements DeskLike {
       this.holdBesideEmergency(file, turn, ctx);
       const rung = offerDeps.acts
         ? await offerDeps.acts
-            .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
+            .ringNow(file, `desk:${file.id}:${turn.id}:call_now`, { emergency: true })
             .catch((error: unknown) => {
               rethrowObsoleteWork(error);
               return { ok: false as const, detail: messageOf(error) };
@@ -5677,7 +5792,7 @@ export class Desk implements DeskLike {
     line: FixedLine,
     held: DeskResult,
     beside: FixedLine[] = [],
-    prompted?: 'emergency_callback' | 'emergency_beside',
+    prompted?: 'emergency_callback' | 'emergency_beside' | 'call_take_back',
     plain?: FixedLine,
   ): Promise<DeskResult> {
     const check = (checked: FixedLine) =>

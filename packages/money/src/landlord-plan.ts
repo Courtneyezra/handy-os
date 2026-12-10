@@ -94,6 +94,15 @@ export async function planOfLandlord(
   return rows.find((plan) => plan.status !== 'ended') ?? rows[0] ?? null;
 }
 
+/**
+ * The homes on this landlord's running plan: what the rental-database pack is part of. A plan that
+ * is still joining or has ended covers none; one that is leaving covers its homes until it ends.
+ */
+export async function activePlanHomeIds(scope: BusinessScope, landlordId: string): Promise<string[]> {
+  const plan = await planOfLandlord(scope, landlordId);
+  return plan?.status === 'active' ? planHomeIds(scope, plan.id) : [];
+}
+
 export async function planHomeIds(scope: BusinessScope, planId: string): Promise<string[]> {
   const rows = await scope.tx
     .select({ propertyId: landlordPlanHomes.propertyId })
@@ -1080,6 +1089,9 @@ async function advancePlan(scope: BusinessScope, planId: string, now: Date): Pro
     const month = reminderMonthDue(number);
     if (!plan.endsOn && month !== null && month === number)
       await queuePlanNotice(scope, plan.id, 'reminder', `${plan.id}:${month}`, now);
+    // A landlord who joined under an earlier version is told once, 30 days before the new one starts for them.
+    if (!plan.endsOn && plan.agreementVersion < LANDLORD_AGREEMENT.version && LANDLORD_AGREEMENT.approvedOn)
+      await queuePlanNotice(scope, plan.id, 'terms_change', `${plan.id}:v${LANDLORD_AGREEMENT.version}`, now);
   }
   if (owedCharge(await planCharges(scope, plan.id))) return;
   const [next] = await monthsToRaise(scope, plan, now);

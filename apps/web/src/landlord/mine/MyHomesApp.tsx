@@ -1,17 +1,20 @@
 /**
- * The signed-in landlord's page: Home, Repairs, Homes and Plan, in the customer look. It draws its own
+ * The landlord's page, signed in or on their private link: Home, Repairs, Homes and Plan, in the customer look. It draws its own
  * frame outside the staff shell: a navy bar and tabs that stay on screen (at the foot of a phone, in a
  * side menu on a laptop), and an account menu.
  */
 import { OutlineIcon, Wordmark } from '@handy-os/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { LIVE_REFRESH_MS, useRoute } from '../../api/hooks';
+import { LIVE_REFRESH_MS, refusalOf, usePost, useRoute } from '../../api/hooks';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { whatsappLink } from '../../quote/format';
 import { Failed, Loading } from '../../ui/states';
 import { needsYou } from './Home';
 import { firstName } from './words';
+import { refusalWords } from '../HomeForms';
+import { Onboarding } from '../Onboarding';
+import { LandlordFrame } from '../SendMyLink';
 import { Homes, HomePage } from './Homes';
 import { Plan } from './Plan';
 import { Home } from './Home';
@@ -57,12 +60,14 @@ function AccountMenu({
   name,
   homes,
   whatsapp,
+  signOutWords,
   onSignOut,
   onClose,
 }: {
   name: string;
   homes: number;
   whatsapp: string | null;
+  signOutWords: string;
   onSignOut: () => void;
   onClose: () => void;
 }) {
@@ -93,14 +98,27 @@ function AccountMenu({
         )}
         <PrivacyLink />
         <button type="button" className="hs-mine-menu-row" onClick={onSignOut}>
-          Sign out
+          {signOutWords}
         </button>
       </div>
     </>
   );
 }
 
-export function MyHomesApp({ onSignOut }: { onSignOut: () => void }) {
+const PRIVATE_WORDS =
+  'This is your private page. Do not forward your link: anyone who has it can see your homes and tenants and change your plan.';
+
+export function MyHomesApp({
+  privatePage = false,
+  onEnded,
+  onSignOut,
+}: {
+  /** Opened by the landlord's private link, not a sign-in. */
+  privatePage?: boolean;
+  /** The private link stopped opening while the page was up. */
+  onEnded?: () => void;
+  onSignOut: () => void;
+}) {
   const [location] = useLocation();
   const read = useRoute('myLandlord', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
@@ -115,6 +133,14 @@ export function MyHomesApp({ onSignOut }: { onSignOut: () => void }) {
       : (TABS.find((each) => each.href === location)?.href ?? HOME_PATH);
   const view = read.data;
   const homes = view?.homes.length ?? 0;
+  const add = usePost('myAddHome', {}, ['myLandlord']);
+  // Decided once, on the first read: saving the first home must not take the slides away mid-way.
+  const [slides, setSlides] = useState<'unknown' | 'on' | 'off'>('unknown');
+  if (slides === 'unknown' && view) setSlides(privatePage && view.homes.length === 0 ? 'on' : 'off');
+  const ended = privatePage && refusalOf(read.error) === 'unauthenticated';
+  useEffect(() => {
+    if (ended) onEnded?.();
+  }, [ended, onEnded]);
 
   // What waits for the landlord: on Home, every yes and every visit without a day; on Repairs, the yeses.
   const todo = view ? needsYou(view) : null;
@@ -147,6 +173,29 @@ export function MyHomesApp({ onSignOut }: { onSignOut: () => void }) {
     );
   else if (tab === REPAIRS_PATH) page = <Repairs view={view} />;
   else page = <Home view={view} />;
+
+  if (view && slides === 'on')
+    return (
+      <LandlordFrame>
+        <Onboarding
+          view={view}
+          save={(request) =>
+            add.mutateAsync(request).then(
+              () => ({ saved: true as const }),
+              (error: unknown) => ({
+                saved: false as const,
+                said: refusalWords(
+                  refusalOf(error),
+                  'That was not saved. Check your connection and try again.',
+                ),
+              }),
+            )
+          }
+          onFinish={() => setSlides('off')}
+        />
+        <p className="hs-tiny hs-mut">{PRIVATE_WORDS}</p>
+      </LandlordFrame>
+    );
 
   return (
     <div className="hs hs-cust hs-mine hs-mine-app">
@@ -213,6 +262,7 @@ export function MyHomesApp({ onSignOut }: { onSignOut: () => void }) {
             name={view?.name ?? ''}
             homes={homes}
             whatsapp={view?.whatsapp ?? null}
+            signOutWords={privatePage ? 'Close my page on this device' : 'Sign out'}
             onSignOut={onSignOut}
             onClose={() => setMenu(false)}
           />
@@ -220,7 +270,10 @@ export function MyHomesApp({ onSignOut }: { onSignOut: () => void }) {
       </div>
       <main className="hs-mine-main">
         {title && <h1 className="hs-mine-title">{title}</h1>}
-        <div className="hs-body hs-landlord">{page}</div>
+        <div className="hs-body hs-landlord">
+          {page}
+          {privatePage && <p className="hs-tiny hs-mut">{PRIVATE_WORDS}</p>}
+        </div>
       </main>
     </div>
   );

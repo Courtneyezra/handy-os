@@ -1,7 +1,8 @@
 /**
  * The app: who is signed in, what the API says they are, and the screens that follows.
  *
- * Signed out, a person sees the provider's sign-in and nothing else. Signed in, the API is asked who
+ * Signed out, a person sees the provider's sign-in and nothing else, but for Your homes, which offers a
+ * landlord their private link first. Signed in, the API is asked who
  * they are here (`GET /v1/me`); a login the business has not invited is nobody, and is told so. For
  * everyone else the navigation and the routes are the ones their capabilities open: a screen a
  * person may not ask for is not there for them, as a link or as an address.
@@ -10,6 +11,7 @@ import { joinTokenOf, routeOpenTo, type ApiRouteKey, type MeView } from '@handy-
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'wouter';
+import { SignedOutHomes } from './landlord/LandlordApp';
 import { MyHomesApp } from './landlord/mine/MyHomesApp';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { trackPage } from './analytics/analytics';
@@ -28,6 +30,7 @@ import { DeskLandlords } from './screens/DeskLandlords';
 import { DeskQuotePage } from './screens/DeskQuotePage';
 import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
+import { DeskOffers } from './screens/DeskOffers';
 import { DeskQuality } from './screens/DeskQuality';
 import { DeskActivity } from './screens/DeskActivity';
 import { DeskOverview } from './screens/DeskOverview';
@@ -42,6 +45,7 @@ import { OpsMetrics } from './screens/OpsMetrics';
 import { OpsReview } from './screens/OpsReview';
 import { Gallery } from './screens/Gallery';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
+import { DeskEmail } from './screens/DeskEmail';
 import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskVisitPay } from './screens/DeskVisitPay';
 import { DeskJobs } from './screens/DeskJobs';
@@ -51,6 +55,7 @@ import { HandymanStatements } from './screens/HandymanStatements';
 import { HandymanMe } from './screens/HandymanMe';
 import { HandymanWork } from './screens/HandymanWork';
 import { HomeVisit } from './screens/HomeVisit';
+import { NightVisit } from './screens/NightVisit';
 import { JobMessages } from './screens/JobMessages';
 import { SuggestedDay } from './screens/SuggestedDay';
 import { JobPage } from './screens/JobPage';
@@ -76,6 +81,8 @@ export function App({ api }: AppProps) {
     return linked ?? pendingInvitation();
   });
   const [claimed, setClaimed] = useState<string | null>(null);
+  // A sign-in part way through keeps its step in the hash, which a reload must come back to.
+  const [signingIn, setSigningIn] = useState(() => window.location.hash.startsWith('#/'));
   const signedIn = useMemo(
     () =>
       session.status === 'signed_in' && claimed && claimed !== session.businessId
@@ -84,7 +91,12 @@ export function App({ api }: AppProps) {
     [session, claimed],
   );
   if (signedIn.status === 'loading') return <Splash />;
-  if (signedIn.status === 'signed_out') return <SignIn />;
+  if (signedIn.status === 'signed_out') {
+    // A landlord's way in to Your homes is their private link; a sign-in is for those who have one.
+    if (!pending && !signingIn && location.startsWith('/my-homes'))
+      return <SignedOutHomes api={api} onSignIn={() => setSigningIn(true)} />;
+    return <SignIn />;
+  }
   if (pending)
     return (
       <ClaimInvitation
@@ -316,6 +328,13 @@ function ScreenRoutes({
           </Gate>
         )}
       </Route>
+      <Route path="/night-visits/:visitId">
+        {({ visitId }) => (
+          <Gate me={me} route="handymanNightVisit">
+            <NightVisit visitId={visitId} />
+          </Gate>
+        )}
+      </Route>
       <Route path="/jobs/:jobId/quote">{({ jobId }) => <Redirect to={`/jobs/${jobId}`} replace />}</Route>
       <Route path="/jobs/:jobId/messages">
         {({ jobId }) => (
@@ -419,6 +438,11 @@ function ScreenRoutes({
           <DeskFeed />
         </Gate>
       </Route>
+      <Route path="/desk/offers">
+        <Gate me={me} route="deskOffers">
+          <DeskOffers />
+        </Gate>
+      </Route>
       <Route path="/desk/knowledge">
         <Gate me={me} route="deskKnowledge">
           <DeskKnowledge />
@@ -451,6 +475,11 @@ function ScreenRoutes({
       <Route path="/desk/cis-return">
         <Gate me={me} route="deskCisReturn">
           <DeskCisReturn />
+        </Gate>
+      </Route>
+      <Route path="/desk/email">
+        <Gate me={me} route="deskEmail">
+          <DeskEmail />
         </Gate>
       </Route>
       <Route path="/desk/queue">

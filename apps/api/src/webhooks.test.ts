@@ -41,7 +41,8 @@ import {
   REPAIR_LINES,
   TEST,
 } from '@handy-os/money/testing';
-import { recordImportedQuote } from '@handy-os/quoting';
+import { recordImportedQuote, setOffers } from '@handy-os/quoting';
+import { memoryObjectStore } from '@handy-os/money';
 import { createApp } from './app';
 import { createChannelRoutes, MAX_WEBHOOK_BYTES, type ChannelSecrets } from './webhooks';
 
@@ -69,6 +70,7 @@ beforeAll(async () => {
     publicBaseUrl: `${BASE}/`,
     secretsFor: (businessId) => secrets.get(businessId) ?? null,
     providersFor: () => providers,
+    emailLogStore: memoryObjectStore({ durability: 'stored' }),
     now: () => NOW,
     onError: (error) => errors.push(error),
   });
@@ -649,6 +651,139 @@ describe('the Resend inbound email webhook', () => {
   const emailTurns = (emailId: string) =>
     t.admin(`select business_id, channel from turns where delivery_id = $1`, [emailId]);
 
+  describe('the email log', () => {
+    const logged = (emailId: string) =>
+      t.admin<{ business_id: string; subject: string; attachments: Array<{ filename: string }> }>(
+        'select business_id, subject, attachments from email_log where provider_email_id = $1',
+        [emailId],
+      );
+
+    it('keeps an outside email to maintenance@ once with its attachment, and answers a repeat 200', async () => {
+      const pdf = new Uint8Array(Buffer.from('%PDF-1.4 test'));
+      const { email, event } = received({
+        to: ['maintenance@handyservices.app'],
+        subject: 'Boiler service invoice',
+        attachments: [
+          {
+            id: 'att-1',
+            filename: 'invoice.pdf',
+            contentType: 'application/pdf',
+            size: pdf.length,
+            inline: false,
+          },
+        ],
+      });
+      providers.email.attachments.set(`${email.id}/att-1`, { bytes: pdf, contentType: 'application/pdf' });
+      expect((await resend(event)).status).toBe(200);
+      expect((await resend(event)).status).toBe(200);
+      const kept = await logged(email.id);
+      expect(kept).toHaveLength(1);
+      expect(kept[0]).toMatchObject({
+        business_id: seeded.first.businessId,
+        subject: 'Boiler service invoice',
+        attachments: [{ filename: 'invoice.pdf' }],
+      });
+      // Nothing for the desk to answer: it is not a customer's turn.
+      expect(await emailTurns(email.id)).toEqual([]);
+    });
+
+    it('still gives mail also sent to the desk address to the desk', async () => {
+      const { email, event } = received({
+        to: [seeded.first.businessEmail, 'maintenance@handyservices.app'],
+      });
+      expect((await resend(event)).status).toBe(200);
+      expect(await logged(email.id)).toHaveLength(1);
+      expect(await emailTurns(email.id)).toEqual([
+        { business_id: seeded.first.businessId, channel: 'email' },
+      ]);
+    });
+
+    it('gives the desk mail also sent to maintenance@ even when the log cannot read its attachment', async () => {
+      const { email, event } = received({
+        to: [seeded.first.businessEmail, 'maintenance@handyservices.app'],
+        attachments: [
+          { id: 'gone', filename: 'x.pdf', contentType: 'application/pdf', size: 5, inline: false },
+        ],
+      });
+      expect((await resend(event)).status).toBe(502);
+      expect(String(errors.pop())).toMatch(/could not be read/);
+      expect(await emailTurns(email.id)).toEqual([
+        { business_id: seeded.first.businessId, channel: 'email' },
+      ]);
+      expect(await logged(email.id)).toEqual([]);
+      providers.email.attachments.set(`${email.id}/gone`, {
+        bytes: new Uint8Array(5),
+        contentType: 'application/pdf',
+      });
+      expect((await resend(event)).status).toBe(200);
+      expect(await logged(email.id)).toHaveLength(1);
+      expect(await emailTurns(email.id)).toHaveLength(1);
+    });
+
+    it('keeps nothing of a desk-only email, and keeps one blind-copied to maintenance@', async () => {
+      const desk = received();
+      expect((await resend(desk.event)).status).toBe(200);
+      expect(await logged(desk.email.id)).toEqual([]);
+      const blind = received({
+        to: ['someone@elsewhere.example.invalid'],
+        receivedFor: ['maintenance@handyservices.app'],
+      });
+      expect((await resend(blind.event)).status).toBe(200);
+      expect(await logged(blind.email.id)).toHaveLength(1);
+    });
+
+    it('answers an error so the provider retries when the email or its attachment cannot be read', async () => {
+      const { email, event } = received({
+        to: ['maintenance@handyservices.app'],
+        attachments: [
+          { id: 'lost', filename: 'x.pdf', contentType: 'application/pdf', size: 5, inline: false },
+        ],
+      });
+      expect((await resend(event)).status).toBe(502);
+      // The file's last test counts the failures reported behind the routes: this one is expected.
+      expect(String(errors.pop())).toMatch(/could not be read/);
+      expect(await logged(email.id)).toEqual([]);
+      providers.email.attachments.set(`${email.id}/lost`, {
+        bytes: new Uint8Array(5),
+        contentType: 'application/pdf',
+      });
+      expect((await resend(event)).status).toBe(200);
+      expect(await logged(email.id)).toHaveLength(1);
+    });
+
+    it('keeps nothing in staging', async () => {
+      const original = routes;
+      routes = createChannelRoutes({
+        db: t.db,
+        publicBaseUrl: BASE,
+        secretsFor: (businessId) => secrets.get(businessId) ?? null,
+        providersFor: () => providers,
+        emailLogStore: memoryObjectStore({ durability: 'stored' }),
+        now: () => NOW,
+        stagingAllowlist: { phones: [], emails: ['tester@example.invalid'] },
+      });
+      try {
+        const { email, event } = received({
+          from: 'tester@example.invalid',
+          to: ['maintenance@handyservices.app'],
+        });
+        expect((await resend(event)).status).toBe(200);
+        expect(await logged(email.id)).toEqual([]);
+        // Mail also sent to the desk's address gets past staging's own-mailbox check, so only the
+        // staging guard keeps it out of the log.
+        const both = received({
+          from: 'tester@example.invalid',
+          to: [seeded.first.businessEmail, 'maintenance@handyservices.app'],
+        });
+        expect((await resend(both.event)).status).toBe(200);
+        expect(await emailTurns(both.email.id)).toHaveLength(1);
+        expect(await logged(both.email.id)).toEqual([]);
+      } finally {
+        routes = original;
+      }
+    });
+  });
+
   it('reconciles a lost email acknowledgement from signed tags, with acceptance separate from delivery', async () => {
     const { email, event } = received();
     await resend(event);
@@ -1117,6 +1252,95 @@ describe('the web form', () => {
     );
     expect(posted.headers.get('access-control-allow-origin')).toBe('https://app.handy.example.invalid');
     expect(posted.status).toBe(201);
+  });
+});
+
+/**
+ * The offer a first contact came from (HAO-723): a form's offer field or an offer button's fixed
+ * WhatsApp words count only while the offer is live, and never make a form fail.
+ */
+describe('the offer on a first contact', () => {
+  const DAY = 86_400_000;
+  const offer = (overrides: Record<string, unknown> = {}) => ({
+    key: 'christmas-2026',
+    name: 'Christmas offer',
+    pageWords: 'Book a job over £100 and get one small job on us.',
+    whatsappWords: 'Hi Handy, I’d like the Christmas offer: one small job on us',
+    start: new Date(NOW.getTime() - DAY).toISOString(),
+    end: new Date(NOW.getTime() + 10 * DAY).toISOString(),
+    snow: true,
+    gift: {
+      minQuotePence: 10_000,
+      firstTimeOnly: false,
+      excludeQuotedCategories: true,
+      maxMinutes: 45,
+      handymanPayBps: 10_000,
+    },
+    ...overrides,
+  });
+  const use = (value: Record<string, unknown>) =>
+    withBusiness(t.db, seeded.first, (scope) => setOffers(scope, { offers: [value] }, systemActor('test')));
+  const form = (over: Record<string, unknown>) =>
+    routes(
+      new Request(`http://internal:8080/v1/forms/${seeded.first.businessId}/enquiry`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          submissionId: randomUUID(),
+          phone: mobile(),
+          message: 'Could I get a price for hanging three shelves?',
+          ...over,
+        }),
+      }),
+    );
+  const tagOf = async (submissionId: string) => {
+    const [turn] = await t.admin<{ offer_key: string | null }>(
+      `select offer_key from turns where delivery_id = $1`,
+      [submissionId],
+    );
+    if (!turn) throw new Error('no turn was recorded');
+    return turn.offer_key;
+  };
+
+  it('is recorded on a form that names the live offer, and not on one that names none', async () => {
+    await use(offer());
+    const tagged = randomUUID();
+    const plain = randomUUID();
+    expect((await form({ submissionId: tagged, offer: 'christmas-2026' })).status).toBe(201);
+    expect((await form({ submissionId: plain })).status).toBe(201);
+    expect(await tagOf(tagged)).toBe('christmas-2026');
+    expect(await tagOf(plain)).toBeNull();
+  });
+
+  it('is accepted and ignored for an offer nobody holds or one that has closed, so a cached page never fails', async () => {
+    const unknown = randomUUID();
+    expect((await form({ submissionId: unknown, offer: 'easter-2030' })).status).toBe(201);
+    expect(await tagOf(unknown)).toBeNull();
+    await use(
+      offer({
+        start: new Date(NOW.getTime() - 5 * DAY).toISOString(),
+        end: new Date(NOW.getTime() - DAY).toISOString(),
+      }),
+    );
+    const late = randomUUID();
+    expect((await form({ submissionId: late, offer: 'christmas-2026' })).status).toBe(201);
+    expect(await tagOf(late)).toBeNull();
+  });
+
+  it('is recorded on a WhatsApp that opens with the offer button’s words, and on no other', async () => {
+    await use(offer());
+    const words = offer().whatsappWords;
+    const named = mobile();
+    const other = mobile();
+    const sidNamed = sid();
+    const sidOther = sid();
+    await twilio(
+      'messages',
+      whatsappFields(named, seeded.first, { MessageSid: sidNamed, Body: `${words}. My tap drips` }),
+    );
+    await twilio('messages', whatsappFields(other, seeded.first, { MessageSid: sidOther }));
+    expect(await tagOf(sidNamed)).toBe('christmas-2026');
+    expect(await tagOf(sidOther)).toBeNull();
   });
 });
 

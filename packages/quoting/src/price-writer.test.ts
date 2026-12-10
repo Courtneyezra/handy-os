@@ -47,6 +47,7 @@ import {
   deliverApprovedQuote,
   deliverQuoteNow,
   type QuoteMessageFacts,
+  QUOTE_QUESTIONS_LINE,
   quoteLink,
   lastSentQuote,
   quoteReadyWords,
@@ -254,7 +255,12 @@ const eventsAbout = (subjectId: string) =>
   );
 
 /** A phone call that connected for `seconds` between the customer and us, as the bridge records one. */
-async function recordCall(scope: BusinessScope, customerPartyId: string, seconds: number) {
+async function recordCall(
+  scope: BusinessScope,
+  customerPartyId: string,
+  seconds: number,
+  occurredAt: Date = new Date(),
+) {
   const bridgeId = randomUUID();
   await scope.tx.insert(schema.bridgeCalls).values({
     id: bridgeId,
@@ -264,6 +270,7 @@ async function recordCall(scope: BusinessScope, customerPartyId: string, seconds
     whisper: '',
     customerPartyId,
     durationSeconds: seconds,
+    occurredAt,
   });
   await appendEvent(scope, {
     type: 'bridge.noted',
@@ -1713,8 +1720,10 @@ describe('sending the approved quote', () => {
   });
 
   it('sends the short fixed message when the composer fails, is not wired, or drops the link', async () => {
-    const short =
-      /^Hi \S+ 👋\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\nHandy Services$/;
+    // The test customer has heard from us already, so the words carry on from the chat (HAO-746).
+    const short = new RegExp(
+      `^Thanks \\S+, your quote is ready\\.\\n\\n👉 See your quote: https://quotes\\.example\\.invalid/q/\\S+\\n\\n${QUOTE_QUESTIONS_LINE}$`,
+    );
     expect((await sendInstant(() => Promise.reject(new Error('402')))).wire.body).toMatch(short);
     expect((await sendInstant()).wire.body).toMatch(short);
     expect((await sendInstant(async () => 'Hi 👋 your quote is ready. Handy Services')).wire.body).toMatch(
@@ -1843,12 +1852,12 @@ describe('sending the approved quote', () => {
     const send = sendWithCallRules;
     const low = await send(10_000, true);
     expect(low.total).toBeGreaterThanOrEqual(10_000);
-    expect(low.body).toContain(`${QUOTE_CALL_LINE}\n\nHandy Services`);
+    expect(low.body).toContain(`${QUOTE_CALL_LINE}\n\n${QUOTE_QUESTIONS_LINE}`);
     expect(low.body).not.toMatch(/£/);
     const high = await send(200_000, true);
     expect(high.total).toBeLessThan(200_000);
     expect(high.body).not.toContain(QUOTE_CALL_LINE);
-    expect(high.body.endsWith('\n\nHandy Services')).toBe(true);
+    expect(high.body.endsWith(QUOTE_QUESTIONS_LINE)).toBe(true);
     expect((await send(10_000, false)).body).not.toContain(QUOTE_CALL_LINE);
   });
 
@@ -1858,6 +1867,51 @@ describe('sending the approved quote', () => {
     expect(under.total).toBe(20_400);
     expect(under.body).toContain(QUOTE_CALL_LINE);
     expect((await sendWithCallRules(20_000, true)).body).not.toContain(QUOTE_CALL_LINE);
+  });
+
+  it('picks up from a call only while it is recent: one two weeks old is not "good to speak with you", and still offers no call (HAO-681 fault 2)', async () => {
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      await writeSetting(scope, { key: 'calls.offer_threshold_pence', value: 10_000, by: TEST });
+      await writeSetting(scope, { key: 'calls.quote_call_line', value: true, by: TEST });
+    });
+    // Mid-chat the fixed words never mention a call, so this reads what the message's writer is told:
+    // `spoke` is what has it open "good to speak with you".
+    const toldAfterCall = async (daysAgo: number) => {
+      const { jobId, quoteId, versionId: draftId } = await draftedJob(seeded.second);
+      const { versionId } = await approveOrEditQuote(t.db, seeded.second, {
+        versionId: draftId,
+        byPartyId: seeded.second.parties.operator,
+      });
+      await withBusiness(t.db, seeded.second, async (scope) => {
+        const [job] = await scope.tx
+          .select({ customerPartyId: schema.jobs.customerPartyId })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await recordCall(scope, job!.customerPartyId, 120, new Date(Date.now() - daysAgo * 24 * 3_600_000));
+      });
+      const composed: QuoteMessageFacts[] = [];
+      await deliverApprovedQuote(t.db, seeded.second, {
+        providers: createFakeProviders('session-quote-'),
+        jobId,
+        quoteId,
+        versionId,
+        publicSiteOrigin: 'https://quotes.example.invalid',
+        now: new Date(),
+        compose: async (facts: QuoteMessageFacts) => {
+          composed.push(facts);
+          return `Composed for WhatsApp: ${facts.link}`;
+        },
+      });
+      expect(composed).toHaveLength(1);
+      return composed[0]!;
+    };
+    const weeksAgo = await toldAfterCall(14);
+    expect(weeksAgo.spoke ?? false).toBe(false);
+    expect(weeksAgo.callLine).toBeNull();
+    // The customer is the same, so the call two weeks ago stays on her record beside this one.
+    const daysAgo = await toldAfterCall(2);
+    expect(daysAgo.spoke).toBe(true);
+    expect(daysAgo.callLine).toBeNull();
   });
 
   it('picks up from an earlier call, and offers none, for a customer who has spoken to us for 20 seconds or more', async () => {
@@ -1898,10 +1952,10 @@ describe('sending the approved quote', () => {
     expect(brief).toContain(QUOTE_CALL_LINE);
     // The customer is the same on each, so the call that connected stays on the record.
     const spoke = await send(20, 10_000);
-    expect(spoke).toContain(`\n\n${QUOTE_SPOKE_LINE}\n\n`);
     expect(spoke).not.toContain(QUOTE_CALL_LINE);
-    // Under the call threshold she is still picked up from the call.
-    expect(await send(null, 200_000)).toContain(QUOTE_SPOKE_LINE);
+    // She has heard from us already, so the message carries on from the chat and says nothing of the call.
+    expect(spoke).not.toContain(QUOTE_SPOKE_LINE);
+    expect(await send(null, 200_000)).not.toContain(QUOTE_SPOKE_LINE);
   });
 
   it('queues the link again when it does not go, and the retry sends it once under a fresh key', async () => {

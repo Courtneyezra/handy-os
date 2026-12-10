@@ -30,6 +30,7 @@ import {
   QuoteCheckoutStarted,
   QuotePageView,
   QuotePicksView,
+  TenantPickView,
   systemActor,
   type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
@@ -65,11 +66,13 @@ import {
   closeUnsentQuote,
   completeJob,
   confirmJobFile,
+  endTenantPicks,
   memoryObjectStore,
   prepareJobFile,
   reportProgress,
   sendLandlordBookedNotice,
   sendLandlordFinishedNotice,
+  sendTenantPickLink,
   vetHandyman,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
@@ -414,6 +417,10 @@ async function runQueue() {
           { jobId: p.jobId!, depositPence: Number(p.depositPence) },
           { ...deps, publicSiteOrigin: WEB },
         );
+      if (work.type === 'tenant_picks.link_notice')
+        await sendTenantPickLink(t.db, business, { jobId: p.jobId! }, { ...deps, publicSiteOrigin: WEB });
+      if (work.type === 'tenant_picks.window_end')
+        await scoped((scope) => endTenantPicks(scope, p.jobId!, new Date()));
       if (work.type === 'landlord.finished_notice')
         await sendLandlordFinishedNotice(t.db, business, p.jobId!, { ...deps, publicSiteOrigin: WEB });
     }
@@ -1274,6 +1281,113 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
 
     await runQueue();
     expect(sentTo(repair.tenantPhone).join('\n')).not.toMatch(MONEY_OR_LINK);
+  });
+
+  describe('when the landlord leaves the day to their tenant', () => {
+    const tenantApi = (link: string, tail = '') => `${API}/public/v1/tenant-pick/${link}${tail}`;
+    const tenantTokenOf = async (jobId: string) =>
+      (
+        await scoped((scope) =>
+          scope.tx
+            .select({ token: schema.jobs.tenantPickToken })
+            .from(schema.jobs)
+            .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId))),
+        )
+      )[0]!.token;
+    const isWeekday = (day: string) => ![0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay());
+
+    it('books a named weekday three days ahead, sends the tenant a link with no price, and lets them move it free', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(51);
+      const opened = await openedView(repair.token);
+      const pressed = await post(
+        'approveSavedCard',
+        { versionId: opened.quote!.versionId!, tenantPicks: true },
+        repair.token,
+      );
+      expect(pressed.status).toBe(200);
+      const named = (await pageOf(repair.token)).booking!;
+      // Friday 4 December: three days ahead is Monday the 7th at the earliest, and never a weekend.
+      expect(named.days[0]! >= '2026-12-07').toBe(true);
+      expect(isWeekday(named.days[0]!)).toBe(true);
+
+      await runQueue();
+      const link = await tenantTokenOf(repair.jobId);
+      expect(link).toMatch(/^[A-Za-z0-9_-]{38}$/);
+      const told = sentTo(repair.tenantPhone).join('\n');
+      expect(told).toContain(`${WEB}/pick-a-day/${link}`);
+      expect(told).toContain('pencilled in');
+      expect(told).not.toMatch(/£/);
+      expect(sentTo(repair.landlordPhone).join('\n')).not.toContain('/pick-a-day/');
+
+      const shown = TenantPickView.parse(await (await app.request(tenantApi(link!))).json());
+      expect(shown.state).toBe('open');
+      expect(JSON.stringify(shown)).not.toMatch(/£|pence|price|total/i);
+      expect(shown.dates.length).toBeGreaterThan(0);
+      for (const date of shown.dates) expect(isWeekday(date.day)).toBe(true);
+
+      const other = shown.dates.find((date) => date.day !== named.days[0])!;
+      const picked = await app.request(tenantApi(link!, '/day'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ day: other.day, slot: other.slots[0] }),
+      });
+      expect(picked.status).toBe(200);
+      expect((await pageOf(repair.token)).booking!.days[0]).toBe(other.day);
+      // Moving costs the landlord nothing more than the one deposit.
+      expect(chargesFor(repair.jobId)).toHaveLength(1);
+      expect(TenantPickView.parse(await (await app.request(tenantApi(link!))).json()).state).toBe('booked');
+    });
+
+    it('refuses a weekend or a day nobody offered, and a link that is not theirs', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(53);
+      const opened = await openedView(repair.token);
+      await post(
+        'approveSavedCard',
+        { versionId: opened.quote!.versionId!, tenantPicks: true },
+        repair.token,
+      );
+      const link = (await tenantTokenOf(repair.jobId))!;
+      const choose = (body: unknown, at = link) =>
+        app.request(tenantApi(at, '/day'), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      // Saturday the 12th is never offered, and the landlord's own quote link opens no tenant page.
+      expect((await choose({ day: '2026-12-12', slot: 'am' })).status).toBe(409);
+      expect((await app.request(tenantApi(repair.token))).status).toBe(404);
+    });
+
+    it('leaves the named day standing once the three days pass, and takes no later pick', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(55);
+      const opened = await openedView(repair.token);
+      await post(
+        'approveSavedCard',
+        { versionId: opened.quote!.versionId!, tenantPicks: true },
+        repair.token,
+      );
+      const link = (await tenantTokenOf(repair.jobId))!;
+      const named = (await pageOf(repair.token)).booking!.days[0];
+      const later = new Date(NOW.getTime() + 3 * 24 * 60 * 60_000 + 60_000);
+      vi.setSystemTime(later);
+      try {
+        await runQueue();
+        const shown = await (await app.request(tenantApi(link))).json();
+        expect(shown).toMatchObject({ state: 'booked', booked: { day: named } });
+        const late = await app.request(tenantApi(link, '/day'), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ day: '2026-12-15', slot: 'am' }),
+        });
+        expect(late.status).toBe(409);
+        expect((await pageOf(repair.token)).booking!.days[0]).toBe(named);
+      } finally {
+        vi.setSystemTime(NOW);
+      }
+    });
   });
 
   it('tells the landlord a £203 repair is within a £200 limit, as the booking would judge it', async () => {

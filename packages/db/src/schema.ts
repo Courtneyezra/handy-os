@@ -68,6 +68,7 @@ import {
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
   INBOUND_RECEIPT_CHANNELS,
+  EMAIL_LOG_SOURCES,
   INBOUND_RECEIPT_STATUSES,
   E164_PATTERN,
   EXCEPTION_ASSIGNEES,
@@ -98,6 +99,7 @@ import {
   HOME_CHECK_STATES,
   HOME_VISIT_SLOTS,
   HOME_VISIT_STATUSES,
+  NIGHT_VISIT_STATUSES,
   LANDLORD_KINDS,
   LOGIN_PROVIDERS,
   MASKED_SESSION_CLOSE_REASONS,
@@ -433,6 +435,10 @@ export const properties = pgTable(
     accessNotes: text('access_notes'),
     parkingNotes: text('parking_notes'),
     propertyType: text('property_type'),
+    /** What the landlord said, for the rental database; null until they have. */
+    bedrooms: integer('bedrooms'),
+    /** The landlord said the home has no gas supply, so there is no gas safety record to keep. */
+    noGas: boolean('no_gas').notNull().default(false),
     ownerPartyId: uuid('owner_party_id'),
     /** The agent or manager, when it is not the owner. */
     managingPartyId: uuid('managing_party_id'),
@@ -465,7 +471,7 @@ export const landlords = pgTable(
     businessId: businessId(),
     partyId: uuid('party_id').notNull(),
     kind: text('kind', { enum: LANDLORD_KINDS }).notNull(),
-    /** The sha256 of the live link to their own form, hex. Never the token itself. */
+    /** The sha256 of the live private link, hex. Never the token itself. */
     linkTokenHash: text('link_token_hash'),
     linkExpiresAt: at('link_expires_at'),
     addedBy: text('added_by').notNull(),
@@ -658,6 +664,12 @@ export const homePapers = pgTable(
     kind: text('kind', { enum: HOME_PAPER_KINDS }).notNull(),
     /** When it runs out. */
     dueOn: date('due_on').notNull(),
+    /** A gas safety record's issue date, which the rental database asks for; typed by the landlord. */
+    issuedOn: date('issued_on'),
+    /** An energy certificate's reference number, or a licence's number. */
+    reference: text('reference'),
+    /** For an energy certificate: whether the tenant was given it. */
+    givenToTenant: boolean('given_to_tenant'),
     documentId: uuid('document_id').notNull(),
     addedBy: text('added_by').notNull(),
     createdAt: createdAt(),
@@ -667,7 +679,11 @@ export const homePapers = pgTable(
     within('home_papers_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
     within('home_papers_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
     within('home_papers_document_fk', [t.businessId, t.documentId], [documents.businessId, documents.id]),
-    unique('home_papers_filed_key').on(t.businessId, t.propertyId, t.kind, t.documentId, t.dueOn),
+    // The typed answers are in the key so filing the same file again with a corrected one is kept, while
+    // an identical retry still dedupes.
+    unique('home_papers_filed_key')
+      .on(t.businessId, t.propertyId, t.kind, t.documentId, t.dueOn, t.issuedOn, t.reference, t.givenToTenant)
+      .nullsNotDistinct(),
     index('home_papers_home_idx').on(t.businessId, t.propertyId),
     oneOf('home_papers_kind_check', t.kind, HOME_PAPER_KINDS),
     isActor('home_papers_added_by_check', t.addedBy),
@@ -838,6 +854,19 @@ export const jobs = pgTable(
     tenantPartyId: uuid('tenant_party_id'),
     /** When the tenant said they are in: the only days such a repair is offered. */
     tenantDays: jsonb('tenant_days').$type<TenantDay[]>(),
+    /**
+     * The payer named on the quote: a party holding a name and nothing else, whom the quote page
+     * greets and the invoice prints in the customer's place. Written only by `setPayerName`
+     * (@handy-os/identity), which keeps the one party for the job's life, so erasing the customer
+     * always finds the name.
+     */
+    payerPartyId: uuid('payer_party_id'),
+    /**
+     * Set when the landlord paid and left the day to the tenant: the tenant's own link (a token that
+     * carries the business, as a quote link's) and when it was made. Null on every other job.
+     */
+    tenantPickToken: text('tenant_pick_token'),
+    tenantPicksAt: at('tenant_picks_at'),
     stage: text('stage', { enum: JOB_STAGES }).notNull().default('enquiry'),
     /** The handyman's last tap: on my way, arrived, complete. Null until he sets off. */
     progressStep: text('progress_step', { enum: PROGRESS_STEPS }),
@@ -849,6 +878,8 @@ export const jobs = pgTable(
     keepAnEye: boolean('keep_an_eye').notNull().default(false),
     /** When the offer chain ran out and the job went to the operator. */
     escalatedToOperatorAt: at('escalated_to_operator_at'),
+    /** The seasonal offer the customer came from (`marketing.offers`), set once, with its event. */
+    offerKey: text('offer_key'),
     closedAt: at('closed_at'),
     createdAt: createdAt(),
   },
@@ -858,7 +889,9 @@ export const jobs = pgTable(
     within('jobs_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
     within('jobs_customer_party_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
     within('jobs_tenant_party_fk', [t.businessId, t.tenantPartyId], [parties.businessId, parties.id]),
+    within('jobs_payer_party_fk', [t.businessId, t.payerPartyId], [parties.businessId, parties.id]),
     index('jobs_tenant_idx').on(t.businessId, t.tenantPartyId),
+    uniqueIndex('jobs_tenant_pick_token_key').on(t.businessId, t.tenantPickToken),
     index('jobs_property_idx').on(t.businessId, t.propertyId),
     index('jobs_customer_idx').on(t.businessId, t.customerPartyId),
     oneOf('jobs_stage_check', t.stage, JOB_STAGES),
@@ -1217,6 +1250,98 @@ export const availabilityExceptions = pgTable(
   ],
 );
 
+/**
+ * One night a handyman is on call for out-of-hours emergencies: the night that starts on `night`'s
+ * evening and runs to the next morning, bank holidays included. Marking it is the handyman's own
+ * choice (call-out pay only, no standby fee). Taking a mark back keeps the row, saying who and when.
+ */
+export const onCallNights = pgTable(
+  'on_call_nights',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    /** The calendar day, in the business's time zone, the night begins on. */
+    night: date('night').notNull(),
+    setBy: text('set_by').notNull(),
+    setAt: at('set_at').notNull().defaultNow(),
+    clearedBy: text('cleared_by'),
+    clearedAt: at('cleared_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('on_call_nights_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('on_call_nights_night_key').on(t.businessId, t.partyId, t.night),
+    isActor('on_call_nights_set_by_check', t.setBy),
+    isActor('on_call_nights_cleared_by_check', t.clearedBy),
+    check('on_call_nights_cleared_check', sql`(${t.clearedAt} is null) = (${t.clearedBy} is null)`),
+  ],
+);
+
+/**
+ * A night make-safe visit: one for a tenant's danger-now emergency at a landlord-plan home when
+ * someone is on call. It keeps the offer chain (who was asked, when each ask ends) and the four
+ * moments the home's record holds: reported, accepted, reached and made safe. One per job.
+ */
+export const nightVisits = pgTable(
+  'night_visits',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The tenant's repair the emergency was reported on. */
+    jobId: uuid('job_id').notNull(),
+    /** The visit's own job: priced, charged and done on its own, so the repair is untouched. */
+    visitJobId: uuid('visit_job_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    planId: uuid('plan_id').notNull(),
+    /** Opened when a handyman accepts: the make-safe charge. */
+    checkoutId: uuid('checkout_id'),
+    status: text('status', { enum: NIGHT_VISIT_STATUSES }).notNull(),
+    /** The handymen to ask, in order: at most the first two on call. */
+    chain: jsonb('chain').$type<string[]>().notNull(),
+    /** Those already asked. */
+    asked: jsonb('asked').$type<string[]>().notNull().default([]),
+    /** The handyman asked now, and when that ask ends; the end of Ben's own minutes while with him. */
+    offeredTo: uuid('offered_to'),
+    offerExpiresAt: at('offer_expires_at'),
+    benAlertedAt: at('ben_alerted_at'),
+    /** A handyman who accepted while his charge is being settled, and the arrival time he gave. */
+    pendingBy: uuid('pending_by'),
+    pendingArrivalAt: at('pending_arrival_at'),
+    handymanPartyId: uuid('handyman_party_id'),
+    /** The arrival time the accepting handyman gave. */
+    arrivalAt: at('arrival_at'),
+    minutes: integer('minutes').notNull(),
+    pricePence: integer('price_pence').notNull(),
+    /** What the handyman is paid for the visit, at the labour share the price was approved with. */
+    payPence: integer('pay_pence').notNull().default(0),
+    reportedAt: at('reported_at').notNull(),
+    acceptedAt: at('accepted_at'),
+    reachedAt: at('reached_at'),
+    safeAt: at('safe_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('night_visits_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('night_visits_visit_job_fk', [t.businessId, t.visitJobId], [jobs.businessId, jobs.id]),
+    within('night_visits_pending_fk', [t.businessId, t.pendingBy], [parties.businessId, parties.id]),
+    unique('night_visits_visit_job_key').on(t.businessId, t.visitJobId),
+    within('night_visits_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within('night_visits_plan_fk', [t.businessId, t.planId], [landlordPlans.businessId, landlordPlans.id]),
+    within('night_visits_offered_fk', [t.businessId, t.offeredTo], [parties.businessId, parties.id]),
+    within('night_visits_handyman_fk', [t.businessId, t.handymanPartyId], [parties.businessId, parties.id]),
+    unique('night_visits_job_key').on(t.businessId, t.jobId),
+    index('night_visits_home_idx').on(t.businessId, t.propertyId, t.reportedAt),
+    oneOf('night_visits_status_check', t.status, NIGHT_VISIT_STATUSES),
+    check(
+      'night_visits_stage_check',
+      sql`(${t.acceptedAt} is null) = (${t.handymanPartyId} is null) and (${t.acceptedAt} is null) = (${t.arrivalAt} is null) and (${t.reachedAt} is null or ${t.acceptedAt} is not null) and (${t.safeAt} is null or ${t.reachedAt} is not null)`,
+    ),
+    check('night_visits_price_check', sql`${t.minutes} > 0 and ${t.pricePence} > 0`),
+  ],
+);
+
 /** A day the whole business takes no work, whoever is free. */
 export const blockedDates = pgTable(
   'blocked_dates',
@@ -1304,6 +1429,8 @@ export const turns = pgTable(
     routerQuestions: jsonb('router_questions').$type<string[]>().notNull().default([]),
     /** Document ids and unopened attachment labels sent with it. */
     media: jsonb('media').notNull().default([]),
+    /** The seasonal offer an inbound turn named (a form's field, or an offer button's words), only while it was live. */
+    offerKey: text('offer_key'),
     /** The business's fixed lines an outbound turn's words carry, kept by the gate with the send. */
     lines: jsonb('lines').$type<SendLine[]>().notNull().default([]),
     /** Who stood behind an outbound turn. Nothing leaves without one. */
@@ -1409,6 +1536,52 @@ export const inboundReceipts = pgTable(
     check('inbound_receipts_content_check', sql`(${t.redactedAt} is null) = (${t.sender} is not null)`),
     check('inbound_receipts_sender_check', isE164(t.sender)),
     check('inbound_receipts_settled_check', sql`(${t.status} = 'pending') = (${t.settledAt} is null)`),
+  ],
+);
+
+/**
+ * One email kept in the desk's email log: mail the provider received for a staff address such as
+ * maintenance@. Read only: nothing here is forwarded, answered or turned into a conversation. The
+ * addresses, subject and words are personal data and are removed (with `redactedAt` set) under
+ * erasure or retention; the row stays so nothing pointing at it breaks.
+ */
+export const emailLog = pgTable(
+  'email_log',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The provider's id for the received email: what makes a second delivery of it a replay. */
+    providerEmailId: text('provider_email_id').notNull(),
+    fromAddress: text('from_address'),
+    fromName: text('from_name'),
+    toAddresses: jsonb('to_addresses').$type<string[]>().notNull().default([]),
+    ccAddresses: jsonb('cc_addresses').$type<string[]>().notNull().default([]),
+    subject: text('subject'),
+    bodyText: text('body_text'),
+    messageId: text('message_id'),
+    receivedAt: at('received_at').notNull(),
+    /** The receiving server's result named neither SPF nor DKIM as passing: kept, and marked so a person is wary. */
+    unverified: boolean('unverified').notNull().default(false),
+    source: text('source', { enum: EMAIL_LOG_SOURCES }).notNull(),
+    /** The customer whose address sent it, when one holds that address. */
+    partyId: uuid('party_id'),
+    /** The files: each a `documents` row of kind `email_attachment`, or with no document when too large to keep. */
+    attachments: jsonb('attachments')
+      .$type<
+        Array<{ documentId: string | null; filename: string | null; contentType: string; size: number }>
+      >()
+      .notNull()
+      .default([]),
+    readAt: at('read_at'),
+    redactedAt: at('redacted_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('email_log_provider_email_key').on(t.businessId, t.providerEmailId),
+    within('email_log_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    index('email_log_received_idx').on(t.businessId, t.receivedAt),
+    oneOf('email_log_source_check', t.source, EMAIL_LOG_SOURCES),
   ],
 );
 
@@ -1913,9 +2086,8 @@ export const quotes = pgTable(
      */
     fastTrackPremiumBps: integer('fast_track_premium_bps'),
     /**
-     * The fixed-price guarantee (22 Nov 2026): on a job sold at once on a scope the quote agent was
-     * unsure of, a percent of Handy's price (`quoting.fixed_price_cover_percent`), fixed when it was
-     * first sold so. Null: never sold on an unsure scope. Set once, so the price does not move between visits.
+     * The retired fixed-price guarantee (22 Nov 2026, dropped Dec 2026): kept for history only. Nothing
+     * reads or writes it now, so a job it was set on is priced without it.
      */
     fixedPriceCoverPence: integer('fixed_price_cover_pence'),
     createdAt: createdAt(),

@@ -5,6 +5,7 @@
  */
 import { FOUNDING_OFFER, LANDLORD_PLAN, landlordOfferPath } from '@handy-os/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { landlordOffer } from './content/property-managers';
 import { showcasePath } from './pages/showcase';
 
 const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
@@ -51,10 +52,12 @@ it('carries the approved plan’s evidence: both sourced renter facts, the Awaab
   const html = String((await built()).get('landlords/index.html'));
 
   expect(html).toContain(
-    '68% waited more than 24 hours for their letting agent (Citizens Advice, 3 June 2026)',
+    'Of renters in agent-managed homes who reported an emergency repair, 68% waited more than 24 hours for a reply (Citizens Advice, 3 June 2026)',
   );
   expect(html).toContain('46% were unhappy with the answer (English Housing Survey 2024–25)');
-  expect(html).toContain('consultation closes on 18 December 2026');
+  expect(html).toContain(
+    'The government plans to extend Awaab’s Law to private rentals, and names 2027 as the earliest start.',
+  );
   expect(html).toContain('£2M insured');
   // The Google rating and reviews come from the same public read as the city pages, whose team it shows.
   expect(html).toContain(`"showcasePath":${JSON.stringify(showcasePath(BUSINESS))}`);
@@ -62,6 +65,29 @@ it('carries the approved plan’s evidence: both sourced renter facts, the Awaab
   // The approved plan names Ben and the handymen, by name and photo, as the page's proof.
   expect(html).toMatch(/<section id="team"[\s\S]*?alt="Ben"[\s\S]*?Ben, from[\s\S]*?Handy Example/);
   expect(html).toContain('A free home’s first visit is booked once its first month is paid.');
+});
+
+// HAO-760: the problem section sits under the hero and still carries every message and both numbers with no script.
+it('shows the go-between story under the hero with every message and both numbers, with no script', async () => {
+  const html = String((await built()).get('landlords/index.html'));
+  const story = /<section id="story"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+  const text = story
+    .replace(/<script[\s\S]*?<\/script>/g, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ');
+  const { story: words } = landlordOffer.content;
+
+  expect(html.indexOf('<section id="story"')).toBeGreaterThan(html.indexOf('id="hero"'));
+  expect(html.indexOf('<section id="story"')).toBeLessThan(html.indexOf('<section id="demo"'));
+  expect(text).toContain('Every repair makes you the go-between.');
+  for (const message of words.usual.messages) expect(text).toContain(message.text);
+  for (const line of words.handy.captions) expect(text).toContain(line);
+  // The two numbers are the messages that go through the landlord and the one tap.
+  expect(words.tiles.messages.figure).toBe(String(words.usual.messages.length));
+  expect(text).toContain(`${words.tiles.messages.figure} ${words.tiles.messages.label}`);
+  expect(text).toContain(`${words.tiles.tap.figure} ${words.tiles.tap.label}`);
+  expect(text).toContain('An invented example.');
+  expect(html).not.toContain('id="compare"');
 });
 
 // One simple example of a repair, with no price.
@@ -105,4 +131,49 @@ it('lists the new address in the sitemap and not the old one', async () => {
 
   expect(sitemap).toContain('https://handy.example.invalid/landlords<');
   expect(sitemap).not.toContain('/property-managers<');
+});
+
+const OPEN_DAY = new Date('2026-12-08T10:00:00Z');
+const CLOSED_DAY = new Date('2026-12-21T10:00:00Z');
+
+async function builtOn(day: Date): Promise<Map<string, string | Uint8Array>> {
+  vi.useFakeTimers({ toFake: ['Date'], now: day });
+  try {
+    const { buildSite } = await import('./site');
+    return await buildSite();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+it('writes the Christmas offer into the home page and both city pages while it is on (HAO-723)', async () => {
+  const files = await builtOn(OPEN_DAY);
+  const home = String(files.get('index.html'));
+  expect(home).toContain('id="offer-strip"');
+  expect(home).not.toMatch(/id="offer-strip"[^>]* hidden/);
+  expect(home).toContain('Christmas offer: book a job over £100 by Sun 20 Dec');
+  expect(home).toContain(`/public/v1/offer/${BUSINESS}`);
+  for (const city of ['nottingham', 'derby']) {
+    const html = String(files.get(`${city}/index.html`));
+    expect(html).toContain('"liveOffer":{"key":"christmas-2026"');
+    expect(html).toContain(`"offerPath":${JSON.stringify(`/public/v1/offer/${BUSINESS}`)}`);
+    expect(html).toContain('Book by Sunday 20 December');
+  }
+});
+
+it('leaves the pages as they were once the offer has closed: no strip shown, no offer in the city pages', async () => {
+  const files = await builtOn(CLOSED_DAY);
+  expect(String(files.get('index.html'))).toMatch(/id="offer-strip"[^>]* hidden/);
+  expect(String(files.get('index.html'))).not.toContain('data-built');
+  for (const city of ['nottingham', 'derby']) {
+    const html = String(files.get(`${city}/index.html`));
+    expect(html).not.toContain('liveOffer');
+    expect(html).not.toContain('Book by Sunday 20 December');
+    expect(html).toContain('Local Handyman');
+  }
+});
+
+it('makes the offer’s key part of what the home page’s form posts', async () => {
+  const home = String((await builtOn(OPEN_DAY)).get('index.html'));
+  expect(home).toContain("form.getAttribute('data-offer')");
 });

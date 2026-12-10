@@ -27,6 +27,8 @@ export {
   checkMissedCall,
   benMissedMessage,
   placeBenCall,
+  ringWaitingCall,
+  waitingForReady,
   beginOfficeDial,
   NOT_A_NUMBER_LINE,
   NOT_OFFICE_LINE,
@@ -38,6 +40,9 @@ export {
   HANDYMAN_BUSY,
   isCallNowRun,
   benCallSuperseded,
+  callNowLive,
+  WITHDRAWN,
+  withdrawCallNow,
   type AssigneeAnswer,
   type BridgeDeps,
   type BridgeLegStatus,
@@ -60,10 +65,12 @@ export {
   loadCallSettings,
   type CallSettings,
 } from './call-settings';
+export { checkReady, lineCheck, readyCall, type LineCheckResult, type ReadyCheckResult } from './call-ready';
 export {
   callAlertWords,
   queueCallAlert,
   sendCallAlert,
+  sendNightVisitAlert,
   type CallAlertDeps,
   type CallAlertResult,
 } from './call-alert';
@@ -242,6 +249,13 @@ export {
 } from './handyman-invitation';
 export { sendLandlordInvitation } from './landlord-invitation';
 export { alarmLowCredit } from './credit-alarm';
+export { alarmServiceBalances, BALANCE_LEVELS, type ServiceBalanceDeps } from './service-balance';
+export {
+  BalanceReadError,
+  readDeepgramBalance,
+  readTwilioBalance,
+  type ServiceBalance,
+} from './providers/balances';
 export {
   landlordFormUrl,
   sendLandlordLink,
@@ -305,6 +319,21 @@ export {
   type VoiceNoteTranscriber,
   type VoiceNoteTranscript,
 } from './providers/deepgram';
+export {
+  DEFAULT_EMAIL_LOG_ADDRESSES,
+  EMAIL_LOG_ACTOR,
+  EMAIL_LOG_ADDRESSES_SETTING,
+  EMAIL_LOG_IMPORTED_SETTING,
+  failedSenderChecks,
+  importStoredEmails,
+  keepStaffEmail,
+  loadEmailLogAddresses,
+  recipientsOf,
+  sentToListedAddress,
+  setEmailLogAddresses,
+  type EmailLogDeps,
+  type EmailLogOutcome,
+} from './email-log';
 export { createResendProvider, type ResendConfig } from './providers/resend';
 export { createTwilioProvider, lineTypeFromLookup, type TwilioConfig } from './providers/twilio';
 export { createTwilioVoiceProvider, type VoiceCallRequest, type VoiceProvider } from './providers/voice';

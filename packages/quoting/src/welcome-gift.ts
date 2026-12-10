@@ -11,10 +11,17 @@
  *
  * Every check fails closed: a customer whose history cannot be read is not offered a gift.
  */
-import type { JobCategory, WelcomeGiftGrant } from '@handy-os/contracts';
+import {
+  offerHonoursQuote,
+  type JobCategory,
+  type OfferGift,
+  type WelcomeGiftGrant,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { vatWithin } from '@handy-os/domain';
+import { vettedHandymen } from '@handy-os/scheduling';
 import { and, asc, eq, gt, inArray, isNotNull, lte, ne, or } from 'drizzle-orm';
+import { loadOfferByKey, offerKeyOfJob } from './offers';
 import { loadWelcomeGiftConfig } from './quote-agent-settings';
 import type { QuoteLineView } from './quotes';
 import { isServiceOptionLine } from './service-options';
@@ -34,6 +41,10 @@ export interface WelcomeGiftOffer {
   options: WelcomeGiftOption[];
   /** The lines kept must come to this, VAT included, for the gift to stay on the visit. */
   minQuotePence: number;
+  /** The seasonal offer this gift is, when the customer came from one and it still holds for this quote. */
+  seasonalOffer?: { key: string; name: string };
+  /** What the handyman is paid for the gift, in basis points of his normal rate. */
+  handymanPayBps: number;
 }
 
 /** The gift named is not one this customer and these lines can have. */
@@ -44,9 +55,15 @@ export class WelcomeGiftUnavailableError extends Error {
   }
 }
 
-type GiftVersion = { lines: ReadonlyArray<Pick<QuoteLineView, 'category' | 'priceBasis' | 'linePence'>> };
+type GiftVersion = {
+  lines: ReadonlyArray<Pick<QuoteLineView, 'category' | 'priceBasis' | 'linePence'>>;
+  /** When the quote was made: a seasonal offer holds for a quote made while it was live. */
+  createdAt?: Date;
+};
 
 interface GiftCustomer {
+  /** The clock; a seasonal offer's dates are read against it. */
+  now?: Date;
   /** The quote whose categories are excluded when the business enables that rule. */
   version: GiftVersion;
   jobId: string;
@@ -111,25 +128,38 @@ export async function hadWelcomeOrPaidJob(
   return Boolean(gifted);
 }
 
-/** Eligible services within the assigned handyman's skills, subject to the configured category exclusion. */
+/**
+ * Eligible services within the assigned handyman's skills, subject to the configured category
+ * exclusion. With no handyman yet, only a seasonal offer's gift is offered (`anyHandyman`), from the
+ * small jobs any of the business's handymen does: Ben matches it if the one who books it does not.
+ */
 export async function welcomeGiftPool(
   scope: BusinessScope,
   version: GiftVersion,
   maxMinutes: number,
   handymanPartyId: string | null,
   excludeQuotedCategories: boolean,
+  anyHandyman = false,
+  now: Date = new Date(),
 ): Promise<WelcomeGiftOption[]> {
-  if (!handymanPartyId) return [];
-  const [profile] = await scope.tx
-    .select({ skills: contractorProfiles.skills })
-    .from(contractorProfiles)
-    .where(
-      and(
-        eq(contractorProfiles.businessId, scope.businessId),
-        eq(contractorProfiles.partyId, handymanPartyId),
-      ),
-    );
-  if (!profile?.skills.length) return [];
+  if (!handymanPartyId && !anyHandyman) return [];
+  // With no handyman yet, the trades of those cleared to take work today (approved, insured, working).
+  const skills = new Set<string>(
+    handymanPartyId
+      ? (
+          await scope.tx
+            .select({ skills: contractorProfiles.skills })
+            .from(contractorProfiles)
+            .where(
+              and(
+                eq(contractorProfiles.businessId, scope.businessId),
+                eq(contractorProfiles.partyId, handymanPartyId),
+              ),
+            )
+        ).flatMap((profile) => profile.skills)
+      : (await vettedHandymen(scope, now)).flatMap((handyman) => handyman.skills),
+  );
+  if (!skills.size) return [];
   const quoted = new Set<string>(
     version.lines.filter((line) => !isServiceOptionLine(line)).map((line) => line.category),
   );
@@ -155,10 +185,7 @@ export async function welcomeGiftPool(
     )
     .orderBy(asc(skus.name));
   return rows
-    .filter(
-      (row) =>
-        profile.skills.includes(row.category) && (!excludeQuotedCategories || !quoted.has(row.category)),
-    )
+    .filter((row) => skills.has(row.category) && (!excludeQuotedCategories || !quoted.has(row.category)))
     .map((row) => ({
       id: row.id,
       label: row.name,
@@ -177,8 +204,9 @@ export async function welcomeGiftOffer(
   scope: BusinessScope,
   input: GiftCustomer,
 ): Promise<WelcomeGiftOffer | null> {
-  const config = await loadWelcomeGiftConfig(scope);
-  if (!config.enabled) return null;
+  const rules = await giftRules(scope, input);
+  if (!rules) return null;
+  const { config, seasonalOffer } = rules;
   if (sumOf(input.version.lines.filter((line) => !isServiceOptionLine(line))) < config.minQuotePence)
     return null;
   if (config.firstTimeOnly && (await hadWelcomeOrPaidJob(scope, input))) return null;
@@ -188,8 +216,35 @@ export async function welcomeGiftOffer(
     config.maxMinutes,
     input.handymanPartyId,
     config.excludeQuotedCategories,
+    !!seasonalOffer,
+    input.now,
   );
-  return options.length ? { options, minQuotePence: config.minQuotePence } : null;
+  return options.length
+    ? {
+        options,
+        minQuotePence: config.minQuotePence,
+        handymanPayBps: config.handymanPayBps,
+        ...(seasonalOffer ? { seasonalOffer } : {}),
+      }
+    : null;
+}
+
+/**
+ * The rules that apply to this customer's quote: the seasonal offer's when the job came from one and
+ * the offer holds for this quote (made while it was live, before its advertised close), otherwise the
+ * welcome gift's own. An offer outside its dates is as if the job had no tag.
+ */
+async function giftRules(
+  scope: BusinessScope,
+  input: GiftCustomer,
+): Promise<{ config: OfferGift; seasonalOffer?: { key: string; name: string } } | null> {
+  const key = await offerKeyOfJob(scope, input.jobId);
+  const offer = key ? await loadOfferByKey(scope, key) : null;
+  const now = input.now ?? new Date();
+  if (offer && offerHonoursQuote(offer, input.version.createdAt ?? now, now))
+    return { config: offer.gift, seasonalOffer: { key: offer.key, name: offer.name } };
+  const config = await loadWelcomeGiftConfig(scope);
+  return config.enabled ? { config } : null;
 }
 
 /**
@@ -200,6 +255,7 @@ export async function grantWelcomeGift(
   scope: BusinessScope,
   input: Omit<GiftCustomer, 'version'> & {
     version: {
+      createdAt?: Date;
       lines: ReadonlyArray<Pick<QuoteLineView, 'lineKey' | 'vatRateBps'> & GiftVersion['lines'][number]>;
     };
     giftId: string;
@@ -215,7 +271,7 @@ export async function grantWelcomeGift(
   );
   if (sumOf(kept) < offer.minQuotePence)
     throw new WelcomeGiftUnavailableError('the jobs kept come to less than the gift needs');
-  const { handymanPayBps } = await loadWelcomeGiftConfig(scope);
+  const { handymanPayBps } = offer;
   // The work is taxed as the quote's own work would be; the customer is charged none of it.
   const rateBps = Math.max(0, ...kept.map((line) => line.vatRateBps));
   return {

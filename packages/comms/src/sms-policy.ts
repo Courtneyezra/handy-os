@@ -14,14 +14,20 @@ import {
   HOME_VISIT_OFF_WORDS,
   HOME_VISIT_REPORT_WORDS,
   LANDLORD_BOOKED_WORDS,
+  NIGHT_VISIT_LANDLORD_WORDS,
+  NIGHT_VISIT_SAFE_LANDLORD_WORDS,
+  NIGHT_VISIT_SAFE_TENANT_WORDS,
+  NIGHT_VISIT_TENANT_WORDS,
   LANDLORD_EMERGENCY_WORDS,
   LANDLORD_FINISHED_WORDS,
   LANDLORD_INVITATION_WORDS,
   LANDLORD_LINK_WORDS,
+  HOME_PAPER_WORDS,
   LANDLORD_PLAN_WORDS,
   LANDLORD_REMINDER_WORDS,
   LANDLORD_VISIT_WORDS,
   TENANT_BOOKED_WORDS,
+  TENANT_PICK_WORDS,
   TENANT_WELCOME_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
@@ -44,6 +50,7 @@ import {
   emergencyDelivery,
   whichJobLine,
   CALL_IN_CHAT_LINE,
+  CALL_LINE_WAIT_LINE,
   CALL_UNCONNECTED_LINE,
   CALL_HOLDING_LINE,
   EMERGENCY_HOLDING_LINE,
@@ -139,6 +146,11 @@ export const APPROVED_SMS_TEMPLATES = {
     sender: 'system.notification',
     matches: (body: string) => renderedFrom(TENANT_BOOKED_WORDS, body),
   },
+  /** The tenant's link to pick their day, once their landlord has paid and left it to them. */
+  tenant_pick_link: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(TENANT_PICK_WORDS, body),
+  },
   tenant_finished: fixedSms(
     'system.notification',
     /^.+ has finished\. Is everything working properly now\?$/,
@@ -159,6 +171,22 @@ export const APPROVED_SMS_TEMPLATES = {
   landlord_plan: {
     sender: 'system.notification',
     matches: (body: string) => Object.values(LANDLORD_PLAN_WORDS).some((words) => renderedFrom(words, body)),
+  },
+  /** A paper kept for a plan home runs out, or its rental-database entry needs updating. */
+  landlord_paper: {
+    sender: 'system.notification',
+    matches: (body: string) => Object.values(HOME_PAPER_WORDS).some((words) => renderedFrom(words, body)),
+  },
+  /** A night make-safe visit: who is coming and when, then that the home is safe. */
+  night_visit: {
+    sender: 'system.notification',
+    matches: (body: string) =>
+      [
+        NIGHT_VISIT_TENANT_WORDS,
+        NIGHT_VISIT_LANDLORD_WORDS,
+        NIGHT_VISIT_SAFE_TENANT_WORDS,
+        NIGHT_VISIT_SAFE_LANDLORD_WORDS,
+      ].some((words) => renderedFrom(words, body)),
   },
   landlord_booked: {
     sender: 'system.notification',
@@ -386,6 +414,7 @@ export async function emergencyFollowupSms(
     EMERGENCY_UNBRIDGED_LINE,
     CALL_IN_CHAT_LINE,
     CALL_UNCONNECTED_LINE,
+    CALL_LINE_WAIT_LINE,
   ].some((line) => oneLine(line) === said);
 }
 

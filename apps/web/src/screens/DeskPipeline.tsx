@@ -63,6 +63,7 @@ const UNASSIGNED_WORDS: Record<UnassignedReason, string> = {
   no_offers: 'Nobody picked it up',
   ben_owns: 'Yours to place',
   dropped_claim: 'Handed back',
+  night_visit: 'Night make-safe visit, nobody took it',
 };
 
 /** Why a held card stopped, in words: never the reason's code. */

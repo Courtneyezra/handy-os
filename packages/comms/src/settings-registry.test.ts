@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { APPROVED_TEMPLATE_SETTING, isRegisteredSettingKey } from '@handy-os/contracts';
 import { CALL_SETTING_KEYS } from './call-settings';
+import { EMAIL_LOG_ADDRESSES_SETTING, EMAIL_LOG_IMPORTED_SETTING } from './email-log';
 import { KNOWN_SUPPLIERS_SETTING } from './prefilter';
 import { SENDER_KEYS, senderSwitchKey } from './sender-registry';
 
@@ -12,6 +13,8 @@ describe("comms's settings", () => {
       'call.first_enabled',
       'app.public_origin',
       APPROVED_TEMPLATE_SETTING,
+      EMAIL_LOG_ADDRESSES_SETTING,
+      EMAIL_LOG_IMPORTED_SETTING,
       KNOWN_SUPPLIERS_SETTING,
       ...SENDER_KEYS.map(senderSwitchKey),
     ];

@@ -75,36 +75,44 @@ const availabilityQuote = await seedQuoteFixture(database.db, business, { handym
 // WP7: a three-line quote, drafted as the quote agent drafts it with its explanation and date
 // tiers, whose customer answers each line and picks a tier.
 const chooser = await seedFixtureHandyman(database.db, business, 'Alex Example', now());
-const choice = await seedQuoteFixture(database.db, business, {
-  handyman: chooser,
-  choice: {
-    // As long as the quote agent may write one (600 characters), so the hero has to cut it short.
-    explanation:
-      'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.\n\nFor the tap we turn the water off under the sink, change the worn cartridge and check for drips. The shelves go up level, fixed with plugs that suit your wall, once we have checked for pipes and cables.\n\nThe back door is eased where it catches, then opened and closed until it shuts cleanly. We lay a dust sheet where we work and clear away afterwards. If we find anything else, we tell you first, and nothing extra starts without your yes.',
-    now: now(),
-    // The tap line's "What we'll do", as the quote agent drafts it. The engine-drafted quotes have none.
-    steps: [
-      'Protect the area: dust sheet down under the sink before any work starts',
-      'Isolate water: turn off the supply at the valve under the sink',
-      'Fit new cartridge: swap the worn cartridge for a new one',
-      'Test and tidy: check for drips and clear away',
-    ],
-  },
-});
-await offerFlexDays(
-  database.db,
-  business,
-  choice,
-  {
-    // Thursday 8 and Friday 9 October are Priority's (the next working day, within 48 hours):
-    // Flex's days begin past them.
-    flex: [
-      { date: '2026-10-13', routeReason: 'Already nearby that morning' },
-      { date: '2026-10-12', routeReason: 'On his way back from a job' },
-      { date: '2026-10-14', routeReason: 'First job of his day' },
-    ],
-  },
-  now(),
+const seedChoiceQuote = async (handyman: typeof chooser) => {
+  const choice = await seedQuoteFixture(database.db, business, {
+    handyman,
+    choice: {
+      // As long as the quote agent may write one (600 characters), so the hero has to cut it short.
+      explanation:
+        'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.\n\nFor the tap we turn the water off under the sink, change the worn cartridge and check for drips. The shelves go up level, fixed with plugs that suit your wall, once we have checked for pipes and cables.\n\nThe back door is eased where it catches, then opened and closed until it shuts cleanly. We lay a dust sheet where we work and clear away afterwards. If we find anything else, we tell you first, and nothing extra starts without your yes.',
+      now: now(),
+      // The tap line's "What we'll do", as the quote agent drafts it. The engine-drafted quotes have none.
+      steps: [
+        'Protect the area: dust sheet down under the sink before any work starts',
+        'Isolate water: turn off the supply at the valve under the sink',
+        'Fit new cartridge: swap the worn cartridge for a new one',
+        'Test and tidy: check for drips and clear away',
+      ],
+    },
+  });
+  await offerFlexDays(
+    database.db,
+    business,
+    choice,
+    {
+      // Thursday 8 and Friday 9 October are Priority's (the next working day, within 48 hours):
+      // Flex's days begin past them.
+      flex: [
+        { date: '2026-10-13', routeReason: 'Already nearby that morning' },
+        { date: '2026-10-12', routeReason: 'On his way back from a job' },
+        { date: '2026-10-14', routeReason: 'First job of his day' },
+      ],
+    },
+    now(),
+  );
+  return choice;
+};
+const choice = await seedChoiceQuote(chooser);
+// The price card's ways to book on a tiered quote, which books nothing: the Flex journey books `choice`.
+const waysChoice = await seedChoiceQuote(
+  await seedFixtureHandyman(database.db, business, 'Wren Example', now()),
 );
 // The old app's first impression: a customer the business has had nothing from, so the loading
 // stage lands on the handyman and the welcome offer follows before the quote.
@@ -493,6 +501,7 @@ const app = createApp({
   photos,
   quoteAgent: { client: deskQuoteModel(), vroom: null },
   privacyNotice: { businessId: business.businessId },
+  businessId: business.businessId,
   quotePage: {
     payments,
     documents,
@@ -570,6 +579,7 @@ const server = serve({
         productionQuote,
         dashboard,
         choice,
+        waysChoice,
         scoping,
         erasable,
         welcome,
@@ -596,6 +606,8 @@ const server = serve({
           tieredUrgent: { token: customerPage.tokens.tieredUrgent },
           // The tiered quote again, booked today at Priority's price.
           tieredToday: { token: customerPage.tokens.tieredToday },
+          // The tiered quote once more, for the price card's ways to book.
+          tieredWays: { token: customerPage.tokens.tieredWays },
         },
       });
     // The journey's quote link as the customer was sent it, and what is queued for his job.

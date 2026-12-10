@@ -82,7 +82,6 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.cost_assumptions': value('quoting'),
   'quoting.price_band_percent': value('quoting'),
   'quoting.fast_track': value('quoting'),
-  'quoting.fixed_price_cover_percent': value('quoting'),
 
   'vat.scheme': value('money'),
   'vat.flat_rate_bps': value('money'),
@@ -118,6 +117,9 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'call.ringback_minutes': value('comms'),
   'call.min_talk_seconds': value('comms'),
   'call.alert_pushover_keys': value('comms'),
+  'call.office_ring_seconds': value('comms'),
+  'call.heads_up_seconds': value('comms'),
+  'call.line_wait_minutes': value('comms'),
   'calls.offer_policy': value('desk'),
   'calls.offer_threshold_pence': value('desk'),
   'calls.quote_call_line': flag('desk'),
@@ -125,6 +127,10 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'voice.emoji': value('desk'),
   'call.speed_to_lead_minutes': value('api'),
   'comms.approved_templates': value('comms'),
+  /** The staff mailboxes whose inbound mail the desk's email log keeps (`EMAIL_LOG_ADDRESSES_SETTING`). */
+  'comms.email_log_addresses': value('comms'),
+  /** When the email log imported the mail the provider already stored: set once, on the first production run. */
+  'comms.email_log_imported_at': value('comms'),
   'router.known_suppliers': value('comms'),
   'router.low_confidence': value('worker'),
   'app.public_origin': value('comms'),
@@ -143,6 +149,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'routing.grouped_days_first': flag('orchestration'),
   'routing.outside_provider': value('orchestration'),
   'matching.offer_timeout_minutes': value('orchestration'),
+  'night.accept_minutes': value('orchestration'),
+  'night.make_safe_minutes': value('orchestration'),
   'matching.fill_first_below_percent': value('orchestration'),
   'matching.offer_floor_days': value('orchestration'),
   'matching.soft_radius_miles': value('orchestration'),
@@ -159,6 +167,9 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quote_wait.closed_line': value('orchestration'),
   'quote_wait.no_handyman_line': value('orchestration'),
   'quote_wait.review_line': value('orchestration'),
+
+  // The business's seasonal offers, each with the dates it is live (`OffersSetting`); read through @handy-os/desk, set through @handy-os/quoting.
+  'marketing.offers': value('quoting'),
 
   'policy.refund_limit_pence': value('desk'),
   'policy.cancellation': value('desk'),

@@ -114,6 +114,16 @@ export type InboundOutcome =
 
 export interface InboundDeps {
   now?: () => Date;
+  /**
+   * The seasonal offer (`marketing.offers`) a form or a WhatsApp message came from: a form's offer
+   * field, or the fixed words an offer's WhatsApp button sends. Returns the offer's key only while it is live, else
+   * null. Supplied by the API, which reads the setting; comms never does.
+   */
+  offerOf?: (
+    scope: BusinessScope,
+    claim: { channel: Channel; body: string; offer?: string | null },
+    at: Date,
+  ) => Promise<string | null>;
 }
 
 const clock = (deps: InboundDeps) => (deps.now ?? (() => new Date()))();
@@ -204,6 +214,8 @@ interface NewInboundTurn {
   deliveryId: string;
   media?: readonly InboundMedia[];
   at: Date;
+  /** The seasonal offer it names, already checked live (`InboundDeps.offerOf`). */
+  offerKey?: string | null;
   /** The job it is about, when that is known on arrival: a text or a call to the job's masked number. */
   jobId?: string | null;
 }
@@ -233,6 +245,7 @@ export async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTu
     deliveryId: turn.deliveryId,
     retentionClass: 'conversation',
     jobId: turn.jobId ?? null,
+    offerKey: turn.offerKey ?? null,
     occurredAt: turn.at,
   });
   if (scopeReadersRequired)
@@ -347,6 +360,10 @@ export async function receiveMessage(
       media: message.channel === 'sms' ? [] : (message.media ?? []),
       at,
       jobId: maskedJobId,
+      offerKey:
+        message.channel === 'whatsapp' && deps.offerOf
+          ? await deps.offerOf(scope, { channel: 'whatsapp', body: message.body }, at)
+          : null,
     });
     const optOut = await recordOptOutIfAsked(scope, {
       text: message.body,
@@ -392,7 +409,7 @@ const header = (email: ReceivedEmail, name: string): string | null => {
 };
 
 /** An email's words: its text part, or its HTML with the markup taken off. */
-function emailText(email: ReceivedEmail): string {
+export function emailText(email: ReceivedEmail): string {
   if (email.text?.trim()) return email.text.replace(/\r\n/g, '\n').trim();
   return (email.html ?? '')
     .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, '')
@@ -560,6 +577,8 @@ export interface FormEnquiry {
   /** The job, in the customer's words. */
   message: string;
   postcode?: string | null;
+  /** The offer key the page named; kept only if that offer is live (`InboundDeps.offerOf`). */
+  offer?: string | null;
   /** The bot check's signals (`formBotReason`): the hidden field, and how long the form was open. */
   honeypot?: string | null;
   elapsedMs?: number | null;
@@ -628,6 +647,9 @@ export async function receiveForm(
       body: [form.message.trim(), postcode ? `Postcode: ${postcode}` : ''].filter(Boolean).join('\n\n'),
       deliveryId: form.submissionId,
       at,
+      offerKey: deps.offerOf
+        ? await deps.offerOf(scope, { channel: 'form', body: form.message, offer: form.offer ?? null }, at)
+        : null,
     });
     return { outcome: 'recorded', ...turn, partyId: from!.partyId, newParty, optOut: null };
   });

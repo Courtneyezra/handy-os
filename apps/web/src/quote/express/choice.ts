@@ -3,20 +3,22 @@
  * calendar does, what the API is asked to book, and the words and rows that describe it.
  *
  * Nothing here works out a price. Every amount is one the API answered (`QuotePageView`,
- * `QuoteChoicePrice`); this module only says which of them belongs to the choice.
+ * `QuoteChoicePrice`); this module only says which of them belongs to the choice. The one sum is
+ * the "Save £x" on Let us pick, the difference of two prices the API answered.
  */
-import type {
-  DiarySlot,
-  FlexTier,
-  PaymentOption,
-  QuoteBookInstantRequest,
-  QuoteCheckoutRequest,
-  QuoteDayPreset,
-  QuotePageView,
-  ServiceOption,
+import {
+  DATE_CHANGE_FREE_HOURS,
+  type DiarySlot,
+  type FlexTier,
+  type PaymentOption,
+  type QuoteBookInstantRequest,
+  type QuoteCheckoutRequest,
+  type QuoteDayPreset,
+  type QuotePageView,
+  type ServiceOption,
 } from '@handy-os/contracts';
 import { priceStepDropPence } from '@handy-os/domain';
-import { SLOT_LABELS } from '../format';
+import { pounds, SLOT_LABELS } from '../format';
 
 export type Quote = NonNullable<QuotePageView['quote']>;
 export type Tier = Quote['dateTiers'][number];
@@ -89,8 +91,8 @@ const dayCostsExtra = (day: TierDay): boolean => (day.band?.pence ?? 0) > 0;
  * The visit chosen on arrival (the handoff's section 2). `soonest_cheaper`: the nearest day the
  * handyman is nearby, which is the cheaper Flex price, then the first exact day that adds nothing.
  * `soonest_standard` asks for them the other way round. Failing both, nothing, and the page asks
- * for a day. Never Priority and never a day with a route band: nothing that costs extra is
- * pre-selected, whatever a tier is marked as.
+ * for a day. Never Priority and never a day with a route band: this default pre-selects nothing
+ * that costs extra, whatever a tier is marked as. The advised way (`advisedChoice`) may replace it.
  */
 export function defaultChoice(
   tiers: readonly Tier[],
@@ -355,7 +357,7 @@ export interface PriceParts {
   routeBandPence: number;
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. */
   fastTrackPence?: number;
-  /** What the fixed-price guarantee adds as its own line, on the instant price for an unsure scope. */
+  /** The retired fixed-price guarantee's own line: only a quote paid while it was charged still carries one. */
   fixedPriceCoverPence?: number;
   /** What the £50 price step took off, so the total sits just under it. */
   stepPence?: number;
@@ -373,6 +375,7 @@ export function impliedStepPence(rowsPence: number, totalPence: number): number 
 }
 
 export const FAST_TRACK_ROW = 'Fast-track booking';
+/** Kept so a quote paid with the retired fixed-price guarantee still adds up to what it was charged. */
 export const FIXED_PRICE_COVER_ROW = 'Fixed-price guarantee';
 /** The rows the job list does not hold: the receipt shows them between the jobs and its total. */
 export const receiptRows = (rows: readonly PriceRow[]): PriceRow[] => rows.filter((row) => !row.listed);
@@ -428,4 +431,208 @@ export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
   if (parts.giftLabel)
     rows.push({ label: `${parts.giftLabel} · welcome gift`, pence: 0, good: true, free: true, listed: true });
   return rows;
+}
+
+/**
+ * The three ways to book, on the price card: the way a choice belongs to. Nothing chosen is Pick a
+ * day, the way the page arrives on.
+ */
+export type WayId = 'relax' | 'day' | 'priority';
+
+export const WAY_NAMES: Record<WayId, string> = {
+  relax: 'Let us pick',
+  day: 'Pick a day',
+  priority: 'Priority',
+};
+
+export function wayOfChoice(choice: VisitChoice): WayId {
+  switch (choice.kind) {
+    case 'relax':
+      return 'relax';
+    case 'priority':
+    case 'priority_48h':
+    case 'today':
+      return 'priority';
+    default:
+      return 'day';
+  }
+}
+
+export interface Way {
+  id: WayId;
+  /** The choice a tap on the way makes. */
+  choice: VisitChoice;
+  /** The way's price: the chosen visit's own when it is the way chosen, else the API's for the way. Null while priced. */
+  pricePence: number | null;
+  /** What Let us pick takes off the Pick a day price. */
+  savePence: number;
+  /**
+   * Priority with no day in its reach: the earliest day the diary has instead. The box is shown
+   * greyed, "Full until" that day, and a tap on it books nothing.
+   */
+  fullUntil?: string;
+}
+
+/** Handy's own Priority and Let us pick, where the instant price is the page's. */
+export interface WayOffers {
+  priorityPence: number | null;
+  flexible: { totalPence: number } | null;
+}
+
+/**
+ * The ways the quote can be booked, in the order Let us pick, Pick a day, Priority, each priced by
+ * the API. A way the quote cannot book is left out, and fewer than two leaves no choice to show.
+ * `dateTiers` is the quote's own tiers, which say what is on offer; `tiers` are as priced now, empty
+ * while the API is pricing, so a way's price shows as unknown then and its place stays.
+ */
+export function waysToBook(input: {
+  choice: VisitChoice;
+  standard: VisitChoice;
+  dateTiers: readonly Tier[];
+  tiers: readonly Tier[];
+  duePence: number | null;
+  offers: WayOffers | null;
+  /** This job is sold no Priority at all (`wayAdvice`), so none is shown as full either. */
+  priorityWithheld?: boolean;
+}): Way[] {
+  const { choice, standard, dateTiers, tiers, duePence, offers, priorityWithheld } = input;
+  const chosen = wayOfChoice(choice);
+  const relaxOn = offers ? Boolean(offers.flexible) : Boolean(tierNamed(dateTiers, 'relax'));
+  const priorityDay = offers ? null : tierNamed(dateTiers, 'priority')?.days[0];
+  const priorityOn = offers ? offers.priorityPence !== null : Boolean(priorityDay);
+  const dayOn = dateTiers.some((tier) => tier.tier === 'pick_a_day' || tier.tier === 'flex');
+  // Every way is priced where its tap books it: the tier of its own choice in the tiers as priced
+  // now, the source of the bar's due. The instant offers only say which ways exist, since they leave
+  // out the extras the tiers carry.
+  const tierPrice = (id: WayId, wayChoice: VisitChoice): number | null =>
+    (id === 'day'
+      ? priceTierOf(wayChoice, tiers)
+      : tierNamed(tiers, tierOfChoice(wayChoice, tiers) ?? 'relax')
+    )?.totalPence ?? null;
+  const priceOf = (id: WayId, wayChoice: VisitChoice) =>
+    chosen === id ? duePence : tierPrice(id, wayChoice);
+  const relaxChoice: VisitChoice = { kind: 'relax' };
+  const relaxPrice = priceOf('relax', relaxChoice);
+  // Saved against the Pick a day price the card shows, so the two figures on it agree.
+  const dayPrice = priceOf('day', standard);
+  const ways: Way[] = [];
+  if (relaxOn)
+    ways.push({
+      id: 'relax',
+      choice: relaxChoice,
+      pricePence: relaxPrice,
+      savePence: relaxPrice !== null && dayPrice !== null ? Math.max(0, dayPrice - relaxPrice) : 0,
+    });
+  if (dayOn) ways.push({ id: 'day', choice: standard, pricePence: dayPrice, savePence: 0 });
+  if (priorityOn) {
+    const choice: VisitChoice = offers
+      ? { kind: 'priority_48h' }
+      : { kind: 'priority', day: priorityDay!.day, slot: priorityDay!.slots[0]! };
+    ways.push({ id: 'priority', choice, pricePence: priceOf('priority', choice), savePence: 0 });
+  }
+  if (ways.length < 2) return [];
+  // Priority is the page's dearest way and leaving it out when the diary is full hides what the
+  // customer could have had: it stays, greyed, until the day the diary opens.
+  const opens = dayOn
+    ? dateTiers
+        .filter((tier) => tier.tier === 'pick_a_day' || tier.tier === 'flex')
+        .flatMap((tier) => tier.days.map((d) => d.day))
+        .sort()[0]
+    : undefined;
+  if (!priorityOn && !priorityWithheld && opens)
+    ways.push({ id: 'priority', choice: { kind: 'none' }, pricePence: null, savePence: 0, fullUntil: opens });
+  return ways;
+}
+
+type Advice = NonNullable<QuotePageView['wayAdvice']>;
+const ADVISED: Record<Advice['recommend'], WayId> = {
+  let_us_pick: 'relax',
+  pick_a_day: 'day',
+  priority: 'priority',
+};
+
+/** The way marked Recommended: the advised one while it can be booked, else Pick a day. */
+export function recommendedWayId(advice: Advice | undefined, ways: readonly Way[]): WayId {
+  const id = advice ? ADVISED[advice.recommend] : 'day';
+  return ways.some((way) => way.id === id && !way.fullUntil) ? id : 'day';
+}
+
+/**
+ * The choice the page opens on for the advised way, from what can be booked now: Priority for a
+ * customer who needs the soonest day, Let us pick for one watching the price. Null leaves the page's
+ * ordinary default (`defaultChoice`), as does an advised way nobody can take.
+ */
+export function advisedChoice(
+  advice: Advice | undefined,
+  dateTiers: readonly Tier[],
+  offers: WayOffers | null,
+): VisitChoice | null {
+  if (advice?.recommend === 'priority') {
+    if (offers) return offers.priorityPence !== null ? { kind: 'priority_48h' } : null;
+    const day = tierNamed(dateTiers, 'priority')?.days[0];
+    return day ? { kind: 'priority', day: day.day, slot: day.slots[0]! } : null;
+  }
+  if (advice?.recommend === 'let_us_pick')
+    return (offers ? offers.flexible : tierNamed(dateTiers, 'relax')) ? { kind: 'relax' } : null;
+  return null;
+}
+
+/** The few words under a way's name. */
+export function wayNote(
+  id: WayId,
+  relax: { through: string } | { windowDays: number } | null,
+  fullUntil?: string,
+): string {
+  if (id === 'priority' && fullUntil) return `Full until ${longDay(fullUntil)}`;
+  if (id === 'day') return 'You choose the date';
+  if (id === 'priority') return 'Within 48 hours';
+  if (relax && 'through' in relax) return `We pick a day up to ${longDay(relax.through)}`;
+  return relax && 'windowDays' in relax ? `We pick a day within ${relax.windowDays} days` : 'We pick the day';
+}
+
+/**
+ * What happens once the customer books, for the choice made: the deposit or the full payment, what
+ * becomes of the day, and the free move. Today is booked the same day, so it has no move to offer.
+ */
+export function stepsAfterBooking(input: {
+  choice: VisitChoice;
+  who: string | null;
+  todayPence: number | null;
+  paymentOption: PaymentOption;
+  /** How far ahead Let us pick tells the day: the business's own on a tier, else the standing 48. */
+  noticeHours: number;
+}): string[] {
+  const { choice, paymentOption, todayPence, noticeHours } = input;
+  const who = input.who ?? 'Your handyman';
+  const pay =
+    todayPence === null
+      ? 'Pay to secure your visit'
+      : paymentOption === 'pay_in_full'
+        ? `Pay ${pounds(todayPence)} in full today to secure your visit`
+        : `Pay ${pounds(todayPence)} today to secure your visit`;
+  const day = ((): string => {
+    switch (choice.kind) {
+      case 'day':
+        return `${who} is booked for ${longDay(choice.day)}`;
+      case 'nearby':
+        return choice.days.length === 1
+          ? `${who} confirms the time on ${longDay(choice.days[0]!)}`
+          : `${who} confirms one of the days you chose`;
+      case 'priority':
+        return `${who} is booked for ${longDay(choice.day)}`;
+      case 'priority_48h':
+        return `${who} is booked within 48 hours`;
+      case 'today':
+        return `${who} is booked for today`;
+      case 'relax':
+        return `We tell you the day at least ${noticeHours} hours before`;
+      default:
+        return 'Choose a day and your handyman is booked for it';
+    }
+  })();
+  return [
+    pay,
+    day,
+    ...(choice.kind === 'today' ? [] : [`Move it free up to ${DATE_CHANGE_FREE_HOURS} hours before`]),
+  ];
 }

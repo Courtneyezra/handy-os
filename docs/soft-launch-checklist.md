@@ -98,8 +98,8 @@ Verified approved in the business's Twilio account: the first six on 14 Nov 2026
 (approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, `visit_running_late_v1`,
 `quote_ready_picks_v3`, `extra_work_ask_v1` and `tenant_welcome_v1` on 4 Dec 2026, and
 `landlord_repair_price_v1`, `pick_day_ask_v1` and `ben_missed_you_v3` on 5 Dec 2026,
-`credit_alarm_v1` on 6 Dec 2026 (approved by Meta as marketing, now retired), and `credit_alarm_v2`
-on 7 Dec 2026. They are
+`credit_alarm_v1` on 6 Dec 2026 (approved by Meta as marketing, now retired), `credit_alarm_v2`
+on 7 Dec 2026, `video_request_call_v1` on 8 Dec 2026, and `service_balance_alarm_v1` on 9 Dec 2026. They are
 "proposed" purposes in code (`packages/contracts/src/approved-templates.ts`): they have no default
 id, and the setter takes one only with `"approved": true`.
 
@@ -123,7 +123,9 @@ id, and the setter takes one only with `"approved": true`.
   "landlord_repair_price_v1": { "id": "HX6cdf2d3982bf357d0414b020480c0809", "approved": true },
   "pick_day_ask_v1": { "id": "HX4b670fe0a1271dd4fd9ccca0c835a633", "approved": true },
   "credit_alarm_v1": { "id": "HX1d740930b4c12cdc71d8150d302defc5", "approved": true },
-  "credit_alarm_v2": { "id": "HXc1c4364f518e0b47a790ecee5e1c0c6c", "approved": true }
+  "credit_alarm_v2": { "id": "HXc1c4364f518e0b47a790ecee5e1c0c6c", "approved": true },
+  "video_request_call_v1": { "id": "HXbb547b4900e723f7e8c1a63fd2c5d78f", "approved": true },
+  "service_balance_alarm_v1": { "id": "HX36c44da426e570003afb9b632e0e3ef5", "approved": true }
 }
 ```
 
@@ -141,11 +143,16 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   setter still accepts its entry. Production's `comms.approved_templates` has held `credit_alarm_v2`
   since 7 Dec 2026 (the setting's version 14), and its first alarm was delivered to the owner on
   8 Dec 2026. A map without it tells nobody whose 24-hour window has shut.
+- `service_balance_alarm_v1` (the Twilio or Deepgram balance is low, to the owner and Ben) is a utility
+  account alert worded like `credit_alarm_v2`, submitted to Meta through Twilio's content API and
+  approved by Meta as utility on 8 Dec 2026. Production's `comms.approved_templates` has held it since
+  9 Dec 2026 (the setting's version 16), and a balance message on it was delivered to the owner that
+  day. A map without it tells only someone whose 24-hour window is open, and the push backup still
+  goes.
 - `video_request_call_v1` (the call-aware video ask after a call that named the job: "thanks for the
   call just now about {{1}}...") was **submitted to Meta as utility on 7 Dec 2026** (Twilio content
-  `HXbb547b4900e723f7e8c1a63fd2c5d78f`). Until it is approved and written to
-  `comms.approved_templates` as `{ "id": "<that HX>", "approved": true }`, the call bridge sends the
-  approved `video_request`. The setting is written as its own later step.
+  `HXbb547b4900e723f7e8c1a63fd2c5d78f`), approved by Meta as utility, and production's setting has
+  held it since 8 Dec 2026. A map without it sends the approved `video_request` instead.
 - `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
   submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
   alerts go as the approved `handy_handyman_notice`, so they work at launch either way.

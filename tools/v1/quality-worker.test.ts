@@ -253,7 +253,7 @@ it('records a reply refused twice as handed to Ben, and stops before asking the 
   expect(report.rows[0]!.observation.errors).toEqual([]);
   expect(report.rows[0]!.observation.handoverReasons).toContain('communication_unresolved_hold');
   expect(report.rows[0]!.observation.deliveredMessages).toEqual([]);
-  // One customer turn: the tool round, its closing answer and the one rewrite round with its own, and
-  // no second turn.
-  expect(fake.calls.filter((call) => call.role === 'lead')).toHaveLength(4);
+  // One customer turn: the tool round and its closing answers, then the one rewrite before the hold
+  // (a send refused with nothing staged gets it too), and no second turn.
+  expect(fake.calls.filter((call) => call.role === 'lead')).toHaveLength(6);
 }, 120000);

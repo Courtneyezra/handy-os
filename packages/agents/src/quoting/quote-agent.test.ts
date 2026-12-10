@@ -4,7 +4,7 @@
  * the Flex dates are the slot tool's days, and a redraft keeps the prior attempt's line keys.
  */
 import { describe, expect, it } from 'vitest';
-import { JOB_CATEGORIES } from '@handy-os/contracts';
+import { JOB_CATEGORIES, type JobCategory } from '@handy-os/contracts';
 import { DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS, jobFieldKey } from '@handy-os/domain';
 import { FakeModelClient } from '../models/clients';
 import {
@@ -94,6 +94,130 @@ describe('the quote agent', () => {
       expect(run.error).toBeUndefined();
       expect(run.draft!.lines[0]!.category).toBe(intakeLines.length ? 'plastering' : 'other');
     }
+  });
+
+  // A redraft that put new work on the first line and renumbered the rest gave each line its
+  // neighbour's category, so it went to the wrong handymen at the wrong rate (three quotes,
+  // 18 Nov to 9 Dec 2026).
+  it('keeps each line’s own category when a redraft renumbers the lines', () => {
+    const quoted = (lineKey: string, description: string, category: JobCategory) => ({
+      lineKey,
+      description,
+      category,
+      hours: 2,
+      materials: [],
+    });
+    const redrafted = (line_key: string | null, description: string, category: string) => ({
+      ...ANSWER.lines[0]!,
+      line_key,
+      description,
+      category,
+      materials: [],
+    });
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          redrafted('line-1', 'Replace the bathroom ceiling light', 'electrical_minor'),
+          redrafted('line-2', 'Paint the bedroom ceiling', 'painting'),
+          redrafted(null, 'Lay laminate flooring in the hallway', 'flooring'),
+          // The same work described further keeps the category it was quoted in.
+          redrafted('line-3', 'Re-hang the side garden gate.', 'carpentry'),
+        ],
+      },
+      [],
+      {
+        versionNo: 1,
+        lines: [
+          quoted('line-1', 'Paint the bedroom ceiling', 'painting'),
+          quoted('line-2', 'Lay laminate flooring in the hallway', 'flooring'),
+          quoted('line-3', 'Re-hang the garden gate', 'fencing'),
+        ],
+        openQuestions: [],
+        clarification: null,
+      },
+    );
+    expect(settled.lines.map((line) => [line.description, line.category])).toEqual([
+      ['Replace the bathroom ceiling light', 'electrical_minor'],
+      ['Paint the bedroom ceiling', 'painting'],
+      ['Lay laminate flooring in the hallway', 'flooring'],
+      ['Re-hang the side garden gate.', 'fencing'],
+    ]);
+  });
+
+  // The price-first test (the captain, HAO-846): each open question carries the line as it would be under
+  // the other answer, priced like an either-or option and never added to the quote.
+  it("carries each open question's other answer as a line for the price-first record, and changes no line", async () => {
+    const plain = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines: [] },
+      tools(),
+      new FakeModelClient({ specialist: () => ANSWER }),
+    );
+    const other = {
+      instead_of: 'Replace kitchen mixer tap',
+      description: 'Replace kitchen mixer tap and fit new isolation valves',
+      hours: 2,
+      materials: [{ ref: 'sku:isolation-valve-15mm', quantity: 2 }],
+    };
+    const measured = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines: [] },
+      tools(),
+      new FakeModelClient({
+        specialist: () => ({
+          ...ANSWER,
+          open_questions: [
+            { ...ANSWER.open_questions[0]!, other_answer: other },
+            {
+              question: 'Which colour?',
+              impact: 'low' as const,
+              field: null,
+              choice: true,
+              other_answer: null,
+            },
+            {
+              question: 'Is the wall brick?',
+              impact: 'medium' as const,
+              field: null,
+              other_answer: { ...other, instead_of: 'a line that is not there' },
+            },
+            {
+              question: 'Is there a stopcock?',
+              impact: 'medium' as const,
+              field: null,
+              other_answer: { ...other, materials: [{ ref: 'sku:not-on-the-list', quantity: 1 }] },
+            },
+            { question: 'Is the tap chrome?', impact: 'medium' as const, field: null, other_answer: null },
+            { question: 'Is parking easy?', impact: 'medium' as const, field: null },
+          ],
+        }),
+      }),
+    );
+    const [valve, colour, wall, stopcock, chrome, parking] = measured.draft!.priceFirst!;
+    expect(valve).toMatchObject({
+      question: 'Is there an isolation valve under the sink?',
+      twoAnswers: false,
+    });
+    expect(valve!.other).toMatchObject({
+      insteadOf: measured.draft!.lines[0]!.lineKey,
+      description: 'Replace kitchen mixer tap and fit new isolation valves',
+      minutes: 120,
+      materials: [{ ref: 'sku:isolation-valve-15mm', quantity: 2 }],
+    });
+    // No answer, no matching line and an item off the price list are each left unmeasured, never guessed.
+    expect([colour!.other, wall!.other, stopcock!.other]).toEqual([null, null, null]);
+    expect(colour!.twoAnswers).toBe(true);
+    // Only an explicit null says no answer moves the price (recorded as no swing); an absent answer, an
+    // unmatched line and an off-list item say nothing, so the lane records them as unmeasured.
+    expect([valve, colour, wall, stopcock, chrome, parking].map((q) => q!.unchanging)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(measured.draft!.lines).toEqual(plain.draft!.lines);
+    expect(measured.draft!.lines.some((line) => line.insteadOf)).toBe(false);
   });
 
   it('reads its tools, makes one call that shows no money, and settles the draft in code', async () => {

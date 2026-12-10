@@ -25,23 +25,29 @@ export * from './types';
 export const isLeadTool = (name: string): name is LeadTool =>
   (LEAD_TOOLS as readonly string[]).includes(name);
 
+/** What update_brief adds while an offer is live: when to cite a message as naming it. */
+const OFFER_MENTION_WORDS =
+  'offer_mention_message: the number of a customer message that says they came for, saw or want the current offer in their own words, otherwise 0; never for a message that only asks what offers there are.';
+
 /** The provider's strict definitions of the tools mounted in a state, in the vocabulary's order. */
 export function leadToolDefinitions(
   mounted: readonly LeadTool[],
   category: string | null = null,
   reopened: readonly string[] = [],
+  offerLive = false,
 ): ProviderToolDefinition[] {
   return LEAD_TOOLS.filter((name) => mounted.includes(name)).map((name) => {
     const def = LEAD_TOOL_DEFS[name];
     const inputSchema = {
       ...(z.toJSONSchema(
-        name === 'update_brief' ? briefProviderSchema(category, reopened) : def.input,
+        name === 'update_brief' ? briefProviderSchema(category, reopened, offerLive) : def.input,
       ) as Record<string, unknown>),
     };
     delete inputSchema.$schema;
     return providerToolDefinition({
       name,
-      description: def.description,
+      description:
+        name === 'update_brief' && offerLive ? `${def.description} ${OFFER_MENTION_WORDS}` : def.description,
       inputSchema: inputSchema as unknown as ToolInputSchema,
     });
   });

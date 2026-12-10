@@ -176,7 +176,7 @@ import {
   type QuoteLineView,
   type QuoteVersionView,
 } from './quotes';
-import { dateRouteChosenOf, ownPriceOf, type DateRouteChosen } from './pay';
+import { dateRouteChosenOf, ownPriceOf, payOf, type DateRouteChosen } from './pay';
 import {
   isServiceOptionLine,
   optionsAddedAfterBooking,
@@ -1874,6 +1874,12 @@ export interface AgentDraftInput {
    * redrafted, or refused, as before.
    */
   keepIfUnchanged?: boolean;
+  /**
+   * The price-first test (HAO-846), recording only: each open question's other answer as a line that
+   * would stand in place of the line it names (`insteadOf`). Each is priced the way an either-or option
+   * is, under the same inputs, and written nowhere: it is no part of the quote.
+   */
+  testAlternatives?: AgentDraftLine[];
 }
 
 /**
@@ -2114,12 +2120,12 @@ async function cardPricer(
   if (factorConfig.commercial?.enabled && card.areas.enabled)
     throw new QuoteEditRejectedError(['Commercial pricing requires the legacy area-rate hook to be off.']);
 
-  const price = (lines: readonly CardLine[]) => {
+  const price = (lines: readonly CardLine[], testOptions: readonly CardLine[] = []) => {
     const counted = lines.filter(({ line }) => !line.insteadOf);
     const options = lines.filter(({ line }) => line.insteadOf);
     // The envelope search writes on its inputs, so every pricing starts from what was read.
     const factorInputs = structuredClone(read);
-    const allRateLines = lines.map(({ line, materials }) => ({
+    const rateLineOf = ({ line, materials }: CardLine) => ({
       lineId: line.lineKey,
       description: line.description,
       category: line.category,
@@ -2131,7 +2137,8 @@ async function cardPricer(
         ? { typedPricePence: line.typedPricePence }
         : {}),
       materials,
-    }));
+    });
+    const allRateLines = lines.map(rateLineOf);
     const countedKeys = new Set(counted.map(({ line }) => line.lineKey));
     const rateLines = allRateLines.filter((line) => countedKeys.has(line.lineId));
     // The commercial envelope is checked on one set of lines; a quote with a choice has several.
@@ -2202,7 +2209,24 @@ async function cardPricer(
         ...totals.factorBasis,
         alternatives: alternatives.map(({ option, basis }) => ({ replaces: option.insteadOf!, line: basis })),
       };
-    return { totals, alternatives };
+    // The price-first test's other answers: priced in their pair's place, as an option is, and kept nowhere.
+    const testTotals: Array<{ lineKey: string; otherTotalPence: number }> = [];
+    for (const { line: other, materials } of testOptions) {
+      if (!countedKeys.has(other.insteadOf ?? '')) continue;
+      try {
+        const result = priceLinesAtPriceCard(
+          rateLines.map((line) =>
+            line.lineId === other.insteadOf ? rateLineOf({ line: other, materials }) : line,
+          ),
+          card,
+          { config: factorConfig, inputs: structuredClone(factorInputs) },
+        );
+        testTotals.push({ lineKey: other.lineKey, otherTotalPence: result.finalPricePence });
+      } catch {
+        // A test line that cannot be priced leaves its question unmeasured; it never costs the quote.
+      }
+    }
+    return { totals, alternatives, testTotals };
   };
 
   /** What a version keeps of the card it was priced at. */
@@ -2376,7 +2400,15 @@ export async function draftAgentQuote(
       now,
     });
     const { settings } = pricer;
-    const { totals, alternatives } = pricer.price(lines);
+    const testLines: CardLine[] = [];
+    for (const line of input.testAlternatives ?? []) {
+      try {
+        testLines.push({ line, materials: await draftMaterials(line, skuLookup) });
+      } catch {
+        // An item the price list does not hold leaves that question unmeasured; it never costs the quote.
+      }
+    }
+    const { totals, alternatives, testTotals } = pricer.price(lines, testLines);
     const versionId = randomUUID();
     const quoteId = quote.id;
     let versionNo = 0;
@@ -2479,7 +2511,15 @@ export async function draftAgentQuote(
     await onDraft?.(scope, { quoteId, versionId, versionNo, created: true });
     if (input.holdForRestart && !input.awaitingAnswers) await holdRestartedDraft(scope, versionId, now);
     else if (!input.awaitingAnswers) await priceDraft(scope, input.jobId, versionId, now);
-    return { quoteId, versionId, versionNo, created: true };
+    return {
+      quoteId,
+      versionId,
+      versionNo,
+      created: true,
+      ...(testTotals.length
+        ? { priceFirst: testTotals.map((t) => ({ ...t, quoteTotalPence: totals.finalPricePence })) }
+        : {}),
+    };
   });
 }
 
@@ -2522,6 +2562,11 @@ export interface ManualQuoteVisit {
 export interface ManualQuoteInput {
   jobId: string;
   byPartyId: string;
+  /**
+   * Written as this actor, not the party, and approved by the system at once with no message to the
+   * customer: a night make-safe visit's price, which the booking step charges and tells about itself.
+   */
+  systemActor?: Actor;
   /** A `ManualQuoteRequest`. */
   request: unknown;
   visit?: ManualQuoteVisit;
@@ -3000,7 +3045,7 @@ async function manualVersion(
   now = new Date(),
 ) {
   const { job, live, standing } = target;
-  const by = partyActor(input.byPartyId);
+  const by = input.systemActor ?? partyActor(input.byPartyId);
   const lead = await liveLeadPartyId(scope, job.id);
   const pricedForPartyId = lead ?? input.visit?.pricedForPartyId ?? null;
   const pricedFor = pricedForPartyId ? partyActor(pricedForPartyId) : null;
@@ -3188,7 +3233,10 @@ async function manualVersion(
   let held: ManualQuotePreview['held'] = await quoteInputHold(scope, written);
   if (!held && !(await addressesOfParty(scope, job.customerPartyId)).length) held = 'no_address';
   const blocked = held !== null;
-  if (!held && !underFloor) {
+  if (!held && !underFloor && input.systemActor) {
+    // Nobody is asked to take it and no link is sent: the visit's own steps carry it on.
+    if (!(await approveForPicks(scope, versionId, now))) held = 'nobody_to_offer';
+  } else if (!held && !underFloor) {
     await priceDraft(scope, job.id, versionId, now, linkDelayMs);
     if ((await loadQuoteVersion(scope, versionId))!.status !== 'approved') held = 'nobody_to_offer';
     else if (await awaitsTenantDays(scope, job.id)) held = 'tenant_days';
@@ -3390,6 +3438,88 @@ export async function startManualQuote(
   });
 }
 
+/** What a night make-safe visit's price came to, or why none was written. */
+export type MakeSafeQuote =
+  | { outcome: 'written'; versionId: string; totalPence: number; payPence: number }
+  | { outcome: 'previewed'; totalPence: number; payPence: number }
+  | { outcome: 'no_rate' | 'not_open' | 'over_limit' | 'not_approved'; totalPence?: number };
+
+/** The line a night make-safe visit is priced as: the visit's minutes at the emergency rate. */
+export const MAKE_SAFE_LINE_KEY = 'make-safe-visit';
+
+/**
+ * Price a night make-safe visit: one "Make-safe visit" line of `minutes` at the published emergency
+ * rate (`quoting.emergency_rate`, minimum charge included), materials priced as usual and none
+ * assumed. It is written as the job's next version and approved by the system, with no message to
+ * anyone, only when the whole price is within `limitPence`: a price over it writes nothing, so the
+ * landlord's standing price stays as it was. Without a rate nothing is written and the night offer
+ * stays off.
+ */
+export async function writeMakeSafeQuote(
+  scope: BusinessScope,
+  input: { jobId: string; minutes: number; limitPence: number; by: Actor; preview?: boolean },
+  now: Date = new Date(),
+): Promise<MakeSafeQuote> {
+  if (!(await loadEmergencyRate(scope))) return { outcome: 'no_rate' };
+  const request = readManualRequest({
+    emergency: true,
+    jobs: [
+      {
+        lineKey: MAKE_SAFE_LINE_KEY,
+        title: 'Make-safe visit',
+        category: 'general_fixing',
+        minutes: input.minutes,
+        materials: [],
+        steps: ['Stop the danger at its source or isolate it so the home is safe tonight'],
+        assumptions: ['The visit makes the home safe and does not repair it'],
+        notIncluded: ['Repairs beyond making safe, which are priced and booked in working hours'],
+      },
+    ],
+  });
+  const target = await manualTarget(scope, input.jobId);
+  if (!manualQuoteOpen(target.job)) return { outcome: 'not_open' };
+  const manual: ManualQuoteInput = {
+    jobId: input.jobId,
+    byPartyId: target.job.customerPartyId,
+    systemActor: input.by,
+    request,
+  };
+  const marks = { previewKey: `make-safe:${input.jobId}`, requestKey: `make-safe:${input.minutes}` };
+  // The first pass is priced inside a savepoint it undoes, so a price over the limit leaves nothing behind.
+  const undo = new PreviewOnly();
+  let totalPence = 0;
+  let payPence = 0;
+  let goes = false;
+  try {
+    await scope.tx.transaction(async (tx) => {
+      const trial = { ...scope, tx };
+      const priced = await manualVersion(
+        trial,
+        await manualTarget(trial, input.jobId),
+        request,
+        manual,
+        marks,
+        null,
+        now,
+      );
+      totalPence = priced.result.totalPence;
+      goes = !priced.result.held && priced.result.canSend;
+      // His pay is read off the version as written, at the labour share it was approved with.
+      const trialVersion = goes ? await loadQuoteVersion(trial, priced.versionId) : null;
+      if (trialVersion) payPence = payOf(trialVersion, 0);
+      throw undo;
+    });
+  } catch (error) {
+    if (error !== undo) throw error;
+  }
+  if (totalPence > input.limitPence) return { outcome: 'over_limit', totalPence };
+  if (!goes) return { outcome: 'not_approved', totalPence };
+  if (input.preview) return { outcome: 'previewed', totalPence, payPence };
+  const made = await manualVersion(scope, target, request, manual, marks, null, now);
+  if (made.result.held) return { outcome: 'not_approved', totalPence: made.result.totalPence };
+  return { outcome: 'written', versionId: made.versionId, totalPence: made.result.totalPence, payPence };
+}
+
 /**
  * AI approval of a standing draft: Handy's price goes out now. The system approves it and its link is
  * queued through the quote-link sender and the one gate. On a job nobody holds it goes only while a
@@ -3402,7 +3532,7 @@ export async function priceDraft(
   jobId: string,
   versionId: string,
   now = new Date(),
-  linkDelayMs: number | null = 0,
+  linkDelayMs: number | null = QUOTE_LINK_RETRY_DELAY_MS,
 ) {
   if (await liveLeadPartyId(scope, jobId)) {
     // On a job somebody holds, a price under the contribution floor stays a draft: writing it gave
@@ -3416,6 +3546,13 @@ export async function priceDraft(
 }
 
 /**
+ * How long a queued quote link waits before it goes (and, once the first try is made, before its
+ * retry). A desk turn that made the price sends it as its reply inside this wait, so the customer
+ * reads the reply first and the quote follows; the queued copy is the backstop.
+ */
+export const QUOTE_LINK_RETRY_DELAY_MS = 2 * 60_000;
+
+/**
  * Customer picks: approve Handy's draft as the system and queue its price link (the quote-link
  * sender, through the one gate). Nothing happens to a version that is not a standing draft. A desk
  * turn that made the price sends it as its own reply at once (`deliverQuoteNow`, the founder, 26 Nov
@@ -3425,7 +3562,7 @@ export async function sendHandyPrice(
   scope: BusinessScope,
   versionId: string,
   now = new Date(),
-  linkDelayMs: number | null = 0,
+  linkDelayMs: number | null = QUOTE_LINK_RETRY_DELAY_MS,
 ) {
   if (!(await approveForPicks(scope, versionId, now))) return false;
   // Null: the customer already holds the link, which now stands on this version; nothing is sent.
@@ -3437,7 +3574,7 @@ export async function sendHandyPrice(
       type: 'quote.send_link',
       payload: { jobId: version.jobId, quoteId: version.quoteId, versionId },
       dedupeKey: `quote.send_link:${versionId}`,
-      // A caller that sends it at once itself leaves the queue its retry alone.
+      // Waits, so a desk turn's own reply goes ahead of it.
       runAt: new Date(now.getTime() + linkDelayMs),
     },
     now,
@@ -4454,7 +4591,7 @@ export const PICKS_APPROVER = agentActor('picks');
 /**
  * Customer picks: approve Handy's current draft as the price the customer is sent, with nobody
  * approving it (the founder's decision, 21 Nov 2026). Whether the page offers it to book now (checked
- * first, with the fixed-price guarantee on top, on an unsure scope) or shows only the guide range and named
+ * first, at the same price, on an unsure scope) or shows only the guide range and named
  * offers is `instantPriceOf`'s, read when the page is opened. A held version (outside the envelope) is not approved here: Ben decides it.
  * A big or complex draft goes like any other (the founder, December 2026: all of them are priced by the
  * system until there is a plan for handing them over). One still held from before is passed here. A

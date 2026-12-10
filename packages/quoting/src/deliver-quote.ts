@@ -1,6 +1,11 @@
 import { assessSkuAutoSend } from './sku-auto-send';
-import { assertQuoteScopeCurrent, QuoteInputPendingError, StaleQuoteScopeError } from './price-writer';
-import { houseRulesOf, spokeToUs } from './follow-up-record';
+import {
+  assertQuoteScopeCurrent,
+  QUOTE_LINK_RETRY_DELAY_MS,
+  QuoteInputPendingError,
+  StaleQuoteScopeError,
+} from './price-writer';
+import { houseRulesOf, SPOKE_RECENTLY_MS, spokeToUs } from './follow-up-record';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { instantPriceOf } from './picks';
 import { shownPrice } from './choice-charge';
@@ -58,6 +63,7 @@ import {
   LANDLORD_PRICE_TEMPLATE,
   APPROVED_TEMPLATES,
   greetingFirstName,
+  partyActor,
   systemActor,
   type Actor,
   type JobStage,
@@ -155,7 +161,7 @@ export interface QuoteMessageFacts {
   link: string;
   /** The house rules' call line (D4), to ride after the link, or null. */
   callLine: string | null;
-  /** She has spoken to us on the phone: the message picks up from the call and offers none. */
+  /** She has spoken to us on the phone within `SPOKE_RECENTLY_MS`: the message picks up from the call and offers none. */
   spoke?: boolean;
   /** An earlier version of this quote already went to her: this one replaces it. */
   updated: boolean;
@@ -282,19 +288,33 @@ export function instantPriceLine(when: string | null): string {
   return `It's a *fixed price* you can book now, ${when}. No visit needed.`;
 }
 
+/** The line that invites questions after the link (ruling 264: "Any questions, happy to answer"). */
+export const QUOTE_QUESTIONS_LINE = "Any questions, just ask: we're happy to help.";
+
 /**
- * The short fixed quote message (the founder, 26 Nov 2026): the greeting, the link and the sign-off,
- * for when the model fails or its words are refused after its retries. The call line rides after the
- * link where the house rules say so (D4).
+ * The short fixed quote message (the founder, 26 Nov 2026) for when the model fails or its words are
+ * refused after its retries. The call line rides after the link where the house rules say so (D4),
+ * and a line inviting questions follows (ruling 264). Mid-chat (`greeted`) it carries on from the
+ * conversation as the writer's own checks require: no greeting, no mention of the call, no sign-off,
+ * and the first name once inside a sentence.
  */
 export function quoteFallbackWords(
-  facts: Pick<QuoteMessageFacts, 'firstName' | 'link' | 'callLine' | 'spoke'>,
+  facts: Pick<QuoteMessageFacts, 'firstName' | 'link' | 'callLine' | 'spoke' | 'greeted'>,
 ): string {
+  const link = `👉 See your quote: ${facts.link}`;
+  if (facts.greeted)
+    return [
+      facts.firstName ? `Thanks ${facts.firstName}, your quote is ready.` : 'Thanks, your quote is ready.',
+      link,
+      ...(facts.callLine ? [facts.callLine] : []),
+      QUOTE_QUESTIONS_LINE,
+    ].join('\n\n');
   return [
     `Hi ${facts.firstName ?? 'there'} 👋`,
     ...(facts.spoke ? [QUOTE_SPOKE_LINE] : []),
-    `👉 See your quote: ${facts.link}`,
+    link,
     ...(facts.callLine ? [facts.callLine] : []),
+    QUOTE_QUESTIONS_LINE,
     CUSTOMER_SIGN_OFF,
   ].join('\n\n');
 }
@@ -382,8 +402,7 @@ export interface DeliveredQuote {
   answered: boolean;
 }
 
-/** How long after the first try its retry falls due. The retry does nothing if the first went. */
-export const QUOTE_LINK_RETRY_DELAY_MS = 2 * 60_000;
+export { QUOTE_LINK_RETRY_DELAY_MS };
 
 /** The keys one try of a version's link can take: session text, the template, SMS, then email. */
 const linkKeys = (versionId: string, slot: number) => {
@@ -847,6 +866,11 @@ async function tryQuoteLink(
     const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
     const rules = await houseRulesOf(scope);
     const spoke = await spokeToUs(scope, job.customerPartyId);
+    const spokeRecently =
+      spoke &&
+      (await spokeToUs(scope, job.customerPartyId, {
+        since: new Date((input.now ?? new Date()).getTime() - SPOKE_RECENTLY_MS),
+      }));
     const instant = (await instantPriceOf(scope, input.jobId)).instant;
     const topic = jobTopic(objective?.title);
     const landlordTemplate = landlord?.home
@@ -879,8 +903,9 @@ async function tryQuoteLink(
         landlordTemplate && (await resolveApprovedTemplate(scope, landlordTemplate, job.customerPartyId))
           ? landlordTemplate
           : null,
-      // Someone who has spoken to us has had their call: the message picks up from it instead.
-      spoke,
+      // Someone who has spoken to us has had their call, so none is offered; the message picks up
+      // from it only while it is recent, since weeks later "good to speak with you" reads as a mistake.
+      spoke: spokeRecently,
       callLine:
         !spoke &&
         rules.quoteCallLine &&
@@ -1175,7 +1200,13 @@ export async function unsentApprovedVersion(
   jobId: string,
 ): Promise<{ quoteId: string; versionId: string } | null> {
   const [standing] = await scope.tx
-    .select({ id: schema.quoteVersions.id, quoteId: schema.quoteVersions.quoteId })
+    .select({
+      id: schema.quoteVersions.id,
+      quoteId: schema.quoteVersions.quoteId,
+      reissueKind: schema.quoteVersions.reissueKind,
+      createdBy: schema.quoteVersions.createdBy,
+      customerPartyId: schema.jobs.customerPartyId,
+    })
     .from(schema.quoteVersions)
     .innerJoin(
       schema.quotes,
@@ -1183,6 +1214,10 @@ export async function unsentApprovedVersion(
         eq(schema.quotes.businessId, schema.quoteVersions.businessId),
         eq(schema.quotes.id, schema.quoteVersions.quoteId),
       ),
+    )
+    .innerJoin(
+      schema.jobs,
+      and(eq(schema.jobs.businessId, schema.quotes.businessId), eq(schema.jobs.id, schema.quotes.jobId)),
     )
     .where(
       and(
@@ -1194,6 +1229,10 @@ export async function unsentApprovedVersion(
     )
     .orderBy(desc(schema.quoteVersions.versionNo))
     .limit(1);
-  if (!standing || (await quoteLinkWasSent(scope, standing.id))) return null;
+  if (!standing) return null;
+  // The customer's own refresh of her lapsed quote is made on its page, where she is reading it: it
+  // has no link to send. A reissue Ben or the desk makes has not been shown to her yet, so it goes.
+  if (standing.reissueKind && standing.createdBy === partyActor(standing.customerPartyId)) return null;
+  if (await quoteLinkWasSent(scope, standing.id)) return null;
   return { quoteId: standing.quoteId, versionId: standing.id };
 }

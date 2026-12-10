@@ -29,6 +29,7 @@ const {
   jobCompletions,
   objectives,
   feedPosts,
+  emailLog,
   inboundReceipts,
   tenancies,
   homeItems,
@@ -69,6 +70,7 @@ async function record(
     | 'agent.rationale_redacted'
     | 'feed_post.redacted'
     | 'inbound_receipt.redacted'
+    | 'email_log.redacted'
     | 'tenancy.redacted'
     | 'landlord_note.redacted'
     | 'home_place.redacted'
@@ -470,6 +472,34 @@ export async function redactInboundReceipt(
     .returning({ id: inboundReceipts.id });
   if (!row) return false;
   await record(scope, 'inbound_receipt.redacted', row.id, how);
+  return true;
+}
+
+/** A kept staff email loses its addresses, subject, words and attachment list; the row and its time stay. */
+export async function redactEmailLog(
+  scope: BusinessScope,
+  emailId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(emailLog)
+    .set({
+      fromAddress: null,
+      fromName: null,
+      toAddresses: [],
+      ccAddresses: [],
+      subject: null,
+      bodyText: null,
+      messageId: null,
+      attachments: [],
+      redactedAt: how.now,
+    })
+    .where(
+      and(eq(emailLog.businessId, scope.businessId), eq(emailLog.id, emailId), isNull(emailLog.redactedAt)),
+    )
+    .returning({ id: emailLog.id });
+  if (!row) return false;
+  await record(scope, 'email_log.redacted', row.id, how);
   return true;
 }
 

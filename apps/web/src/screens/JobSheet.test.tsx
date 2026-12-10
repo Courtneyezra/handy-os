@@ -3,7 +3,7 @@
 import { webcrypto } from 'node:crypto';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { pathOf } from '../api/client';
 import { handymanQuote, job, meAs, minutesAgo, sheet, trail } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
@@ -600,4 +600,69 @@ it('shows Ben the exact event record and filters by event type and actor', async
   expect(within(record).getAllByRole('listitem')).toHaveLength(1);
   await userEvent.selectOptions(within(record).getByLabelText('Actor'), 'system:intake');
   expect(record).toHaveTextContent('No matching events');
+});
+
+// The approved payer-name plan: Ben changes the name on a quote by hand from the job page.
+describe('the name on the quote', () => {
+  const SET_NAME = pathOf('deskSetQuoteName', { jobId: JOB_ID });
+  const named = (quoteName: NonNullable<ReturnType<typeof sheet>['quoteName']>) =>
+    sheet({ viewer: 'desk', quoteName });
+  const openAs = (body: ReturnType<typeof sheet>, more = {}) =>
+    renderApp({
+      at,
+      answers: { ...answer('me', meAs('operator')), ...answer('jobSheet', body, { jobId: JOB_ID }), ...more },
+    });
+  const panel = () => screen.findByRole('group', { name: 'Name on the quote' });
+
+  it('sends the payer’s name, and says it is a company when Ben ticks that', async () => {
+    const { calls } = openAs(
+      named({ name: null, organisation: false, locked: null }),
+      answer('deskSetQuoteName', { changed: true }, { jobId: JOB_ID }),
+    );
+    const group = await panel();
+    expect(group).toHaveTextContent("the customer's own");
+    await userEvent.click(within(group).getByRole('button', { name: 'Change the name' }));
+    await userEvent.type(
+      within(group).getByLabelText('Who the quote and invoice are for'),
+      'Penhallow Lettings',
+    );
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'A company or organisation' }));
+    await userEvent.click(within(group).getByRole('button', { name: 'Save name' }));
+    await within(group).findByRole('button', { name: 'Change the name' });
+    expect(calls.filter((call) => call.path === SET_NAME).map((call) => call.body)).toEqual([
+      { name: 'Penhallow Lettings', organisation: true },
+    ]);
+  });
+
+  it('goes back to the customer’s name in one press', async () => {
+    const { calls } = openAs(
+      named({ name: 'Orla Penhallow', organisation: false, locked: null }),
+      answer('deskSetQuoteName', { changed: true }, { jobId: JOB_ID }),
+    );
+    await userEvent.click(within(await panel()).getByRole('button', { name: "Use the customer's name" }));
+    await vi.waitFor(() =>
+      expect(calls.filter((call) => call.path === SET_NAME).map((call) => call.body)).toEqual([
+        { name: null },
+      ]),
+    );
+  });
+
+  it('keeps the form open and says why a name was refused', async () => {
+    openAs(named({ name: null, organisation: false, locked: null }), {
+      [SET_NAME]: refusal(409, 'not_a_name'),
+    });
+    const group = await panel();
+    await userEvent.click(within(group).getByRole('button', { name: 'Change the name' }));
+    await userEvent.type(within(group).getByLabelText('Who the quote and invoice are for'), '07700 900963');
+    await userEvent.click(within(group).getByRole('button', { name: 'Save name' }));
+    expect(await within(group).findByRole('alert')).toHaveTextContent('That is not a name.');
+    expect(within(group).getByRole('button', { name: 'Save name' })).toBeInTheDocument();
+  });
+
+  it('offers no change once the invoice has been issued', async () => {
+    openAs(named({ name: 'Orla Penhallow', organisation: false, locked: 'invoiced' }));
+    const group = await panel();
+    expect(group).toHaveTextContent('The invoice has been issued, so the name on it stays.');
+    expect(within(group).queryByRole('button')).toBeNull();
+  });
 });

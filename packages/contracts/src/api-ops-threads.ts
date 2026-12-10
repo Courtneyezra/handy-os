@@ -104,6 +104,8 @@ export type ThreadUndelivered = z.infer<typeof ThreadUndelivered>;
 
 export const ConversationThreadView = ThreadView.extend({
   why: ThreadWhy.optional(),
+  /** The seasonal offer the customer came from, named for Ben's label. Absent for a contact with none. */
+  offer: z.object({ key: z.string().min(1), name: z.string().min(1) }).optional(),
   messages: z.array(
     z.object({
       id: z.string(),
@@ -118,6 +120,8 @@ export const ConversationThreadView = ThreadView.extend({
        * link rides only in that button, so the words alone would read as sent without it.
        */
       button: z.string().optional(),
+      /** The customer's photos and videos on this message, as read links. Left out when there are none. */
+      media: z.array(z.object({ url: z.string().min(1), kind: z.enum(['photo', 'video']) })).optional(),
       /** Left out when the message went, and on one that came in. */
       undelivered: ThreadUndelivered.optional(),
     }),
@@ -312,6 +316,14 @@ export const OPS_THREAD_ROUTES = {
     anyOf: ['approvals.decide'],
     body: z.object({}),
     response: MarkScopedResult,
+  },
+  /** Ben puts a payer's name on the job's quote and invoice, or takes it off with `name: null`. */
+  deskSetQuoteName: {
+    path: '/v1/desk/jobs/:jobId/quote-name',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({ name: z.string().max(200).nullable(), organisation: z.boolean().optional() }),
+    response: z.object({ changed: z.boolean() }),
   },
   /**
    * The customer context the desk read on the job's case (the shadow version: nothing the customer

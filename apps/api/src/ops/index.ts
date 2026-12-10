@@ -9,6 +9,7 @@ import { mountLadder } from './ladder';
 import { mountMoneyActions } from './money';
 import type { OpsEnv } from './serve';
 import { mountKnowledge } from './knowledge';
+import { mountOffers } from './offers';
 import { mountThreads } from './threads';
 
 export function mountOpsConsole(app: Hono<OpsEnv>, options: AppOptions): void {
@@ -18,4 +19,5 @@ export function mountOpsConsole(app: Hono<OpsEnv>, options: AppOptions): void {
   mountLadder(ctx);
   mountInsight(ctx);
   mountKnowledge(ctx);
+  mountOffers(ctx);
 }

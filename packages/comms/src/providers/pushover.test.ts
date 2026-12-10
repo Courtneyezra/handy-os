@@ -101,4 +101,55 @@ describe('the Pushover adapter', () => {
     });
     await expect(odd.sendPush({ userKey: KEY, title: 'T', body: 'B' })).rejects.toThrow('refused');
   });
+
+  it('posts an emergency message with its repeat and expiry, and returns the receipt to read the answer with', async () => {
+    const { calls, fetch } = recorded(() => Response.json({ status: 1, request: 'req-2', receipt: 'rcpt1' }));
+    const provider = createPushoverProvider({ appToken: 'app-token-example', fetch });
+    expect(
+      await provider.sendPush({
+        userKey: KEY,
+        title: 'Ready to call Robin?',
+        body: 'Tap Acknowledge',
+        emergency: { retrySeconds: 30, expireSeconds: 120 },
+      }),
+    ).toEqual({ id: 'req-2', receipt: 'rcpt1' });
+    expect(calls[0]!.body.get('priority')).toBe('2');
+    expect(calls[0]!.body.get('retry')).toBe('30');
+    expect(calls[0]!.body.get('expire')).toBe('120');
+    // Pushover refuses a repeat under 30 s and an expiry over three hours: the adapter keeps inside both.
+    await provider.sendPush({
+      userKey: KEY,
+      title: 'T',
+      body: 'B',
+      emergency: { retrySeconds: 5, expireSeconds: 999_999 },
+    });
+    expect(calls[1]!.body.get('retry')).toBe('30');
+    expect(calls[1]!.body.get('expire')).toBe('10800');
+  });
+
+  it('reads whether an emergency message was acknowledged from its receipt, and can stop it repeating', async () => {
+    const { calls, fetch } = recorded(() =>
+      Response.json({ status: 1, request: 'req-3', acknowledged: 1, expired: 0 }),
+    );
+    const provider = createPushoverProvider({ appToken: 'app-token-example', fetch });
+    expect(await provider.readReceipt('rcpt1')).toEqual({ acknowledged: true, expired: false });
+    expect(calls[0]!.url).toBe('https://api.pushover.net/1/receipts/rcpt1.json?token=app-token-example');
+    await provider.cancelReceipt('rcpt1');
+    expect(calls[1]!.url).toBe('https://api.pushover.net/1/receipts/rcpt1/cancel.json');
+    expect(calls[1]!.body.get('token')).toBe('app-token-example');
+
+    const waiting = createPushoverProvider({
+      appToken: 'app-token-example',
+      fetch: recorded(() => Response.json({ status: 1, acknowledged: 0, expired: 0 })).fetch,
+    });
+    expect(await waiting.readReceipt('rcpt1')).toEqual({ acknowledged: false, expired: false });
+    const refused = createPushoverProvider({
+      appToken: 'app-token-example',
+      fetch: recorded(() => Response.json({ status: 0, errors: ['receipt not found'] }, { status: 400 }))
+        .fetch,
+    });
+    const failure = await refused.readReceipt('nope').catch((error: Error) => error);
+    expect(String(failure)).toContain('Pushover refused the receipt request (400)');
+    expect(String(failure)).not.toContain('app-token-example');
+  });
 });

@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { keepInboundForRetry } from '@handy-os/comms';
+import { keepInboundForRetry, keepStaffEmail } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { memoryObjectStore } from '@handy-os/money';
 import { appendEvent, readSettingHistory, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -196,6 +198,71 @@ describe('a retention pass', () => {
     expect(await kept()).toEqual([{ sender: null, body: '' }]);
   });
 
+  // The HAO-849 plan: the email log is in the retention register, so a kept staff email and its
+  // attachment age out with the conversation period.
+  it('removes a kept staff email and its attachment once the conversation period runs out', async () => {
+    const store = memoryObjectStore({ durability: 'stored' });
+    const provider = createFakeProviders().email;
+    const emailId = `retention-email-${randomUUID()}`;
+    provider.attachments.set(`${emailId}/a`, {
+      bytes: new Uint8Array([1, 2, 3]),
+      contentType: 'application/pdf',
+    });
+    await keepStaffEmail(
+      t.db,
+      seeded.second,
+      {
+        id: emailId,
+        from: 'Sam <sam@supplier.example.invalid>',
+        to: ['maintenance@handyservices.app'],
+        subject: 'Scaffold hire invoice',
+        text: 'Invoice attached',
+        html: null,
+        headers: {},
+        messageId: null,
+        receivedAt: recorded.toISOString(),
+        attachments: [
+          { id: 'a', filename: 'inv.pdf', contentType: 'application/pdf', size: 3, inline: false },
+        ],
+      },
+      'webhook',
+      { email: provider, store },
+    );
+    const sweep = (days: number) =>
+      sweepRetention(t.db, seeded.second, {
+        files: store,
+        now: new Date(recorded.getTime() + days * DAY),
+        policy: on,
+      });
+    const row = () =>
+      t.admin<{
+        from_address: string | null;
+        subject: string | null;
+        body_text: string | null;
+        attachments: unknown[];
+      }>('select from_address, subject, body_text, attachments from email_log where provider_email_id = $1', [
+        emailId,
+      ]);
+    const erasedFile = () =>
+      t.admin<{ erased_at: Date | null }>('select d.erased_at from documents d where d.storage_key = $1', [
+        `${seeded.second.businessId}/email-log/${emailId}/a`,
+      ]);
+
+    await sweep(DEFAULT_RETENTION_DAYS.conversation - 1);
+    expect(await row()).toMatchObject([{ subject: 'Scaffold hire invoice', body_text: 'Invoice attached' }]);
+    expect((await erasedFile())[0]!.erased_at).toBeNull();
+    await sweep(DEFAULT_RETENTION_DAYS.conversation + 1);
+    expect(await row()).toEqual([{ from_address: null, subject: null, body_text: null, attachments: [] }]);
+    // A file's age runs from when it was stored, which is the real clock, not the email's date.
+    await sweep(DEFAULT_RETENTION_DAYS.conversation + 400);
+    expect((await erasedFile())[0]!.erased_at).not.toBeNull();
+    const events = await t.admin<{ payload: unknown }>(
+      "select e.payload from events e join email_log l on l.business_id = e.business_id and l.id = e.subject_id where e.type = 'email_log.redacted' and l.provider_email_id = $1",
+      [emailId],
+    );
+    expect(events).toEqual([{ payload: { reason: 'retention' } }]);
+  });
+
   it('expires open-case transcripts and amendments in bounded batches without revisiting cleared files', async () => {
     const at = new Date('2040-01-01T00:00:00Z');
     const now = new Date(at.getTime() + 400 * DAY);
@@ -340,7 +407,7 @@ describe('a retention pass over a business where everything is old', () => {
   const longAfter = new Date(recorded.getTime() + 3650 * DAY);
   const on = { enabled: true, days: { ...DEFAULT_RETENTION_DAYS } } satisfies RetentionPolicy;
   /** The only tables a pass may change, with the event record it adds to. */
-  const SWEPT = ['turns', 'documents', 'case_files', 'events', 'event_outbox'];
+  const SWEPT = ['turns', 'documents', 'case_files', 'email_log', 'events', 'event_outbox'];
 
   beforeAll(async () => {
     t = await createTestDatabase();
@@ -517,7 +584,7 @@ describe('a retention pass over a business where everything is old', () => {
       [business.businessId, eventsBefore[0]!.n],
     );
     expect(new Set(added.map((event) => event.type))).toEqual(
-      new Set(['turn.redacted', 'document.erased', 'casefile.redacted']),
+      new Set(['turn.redacted', 'document.erased', 'casefile.redacted', 'email_log.redacted']),
     );
     expect(new Set(added.map((event) => event.payload.reason))).toEqual(new Set(['retention']));
 

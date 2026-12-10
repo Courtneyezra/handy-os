@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CaseFile, Turn } from '@handy-os/desk';
-import { askedToUpdate, confirmsRequote, requoteConfirmedBy } from './requote';
+import { askedToUpdate, confirmsRequote, pendingSettled, pricesAtOnce, requoteConfirmedBy } from './requote';
 import { quoteGoneRefusal } from './tools/lead/tools';
 
 const turn = (id: string, direction: 'inbound' | 'outbound', body: string) =>
@@ -38,6 +38,24 @@ describe('confirm before re-pricing (the founder, 26 Nov 2026)', () => {
     expect(
       confirmsRequote({ turns: [...stood, yes], requoteAskedTurnId: 't1' } as unknown as CaseFile, yes),
     ).toBe(false);
+  });
+
+  it('does not read a later "Ok thanks" as a yes to an update asked several messages ago', () => {
+    const later = [
+      ...asked,
+      turn('t3', 'inbound', 'Where do I park for the visit?'),
+      turn('t4', 'outbound', 'Anywhere on the street is fine.'),
+    ];
+    const thanks = turn('t5', 'inbound', 'Ok thanks');
+    // Added work is pending, the case the two-day wait is for: only the reply right after the ask can be its yes.
+    const file = {
+      turns: [...later, thanks],
+      requoteAskedTurnId: 't1',
+      requoteChange: { added: ['a mirror in the bathroom'] },
+    } as unknown as CaseFile;
+    expect(confirmsRequote(file, thanks)).toBe(false);
+    const right = turn('t3b', 'inbound', 'Ok thanks');
+    expect(confirmsRequote({ ...file, turns: [...asked, right] } as unknown as CaseFile, right)).toBe(true);
   });
 });
 
@@ -155,5 +173,38 @@ describe('quoteGoneRefusal', () => {
         "Your quote doesn't have that in it yet. Shall we update your quote to include the handle?",
       ),
     ).toBeNull();
+  });
+});
+
+// HAO-846 (the captain): added work that is asked for at a price is priced at once, and a pending
+// "shall we update?" waits for her yes or no instead of being dropped by her next message.
+describe('price at once and the pending question', () => {
+  const file = {
+    turns: [{ id: 't1', at: '2026-12-09T13:09:00Z' }],
+    requoteAskedTurnId: 't1',
+  } as unknown as CaseFile;
+  const later = (iso: string): Pick<Turn, 'id' | 'at'> => ({ id: 't2', at: iso });
+
+  it('prices at once only the work the customer asked to have priced', () => {
+    expect(pricesAtOnce({ added: ['two A-frame signs anchored in grass'], askedPrice: true })).toEqual([
+      'two A-frame signs anchored in grass',
+    ]);
+    expect(pricesAtOnce({ added: ['two signs'] })).toBeNull();
+    expect(pricesAtOnce({ askedPrice: true })).toBeNull();
+    expect(pricesAtOnce(undefined)).toBeNull();
+  });
+
+  it('keeps the pending question through a message that is neither her yes nor her no', () => {
+    const now = new Date('2026-12-09T14:00:00Z');
+    expect(pendingSettled(file, later('2026-12-09T13:20:00Z'), undefined, false, now)).toBe(false);
+    expect(pendingSettled(file, later('2026-12-09T13:20:00Z'), 'no', false, now)).toBe(true);
+    expect(pendingSettled(file, later('2026-12-09T13:20:00Z'), 'yes', true, now)).toBe(true);
+  });
+
+  it('lets a question two days old go, and never settles it on the turn that asked it', () => {
+    const now = new Date('2026-12-12T00:00:00Z');
+    expect(pendingSettled(file, later('2026-12-11T13:08:00Z'), undefined, false, now)).toBe(false);
+    expect(pendingSettled(file, later('2026-12-11T13:10:00Z'), undefined, false, now)).toBe(true);
+    expect(pendingSettled(file, { id: 't1', at: '2026-12-11T13:11:00Z' }, 'no', false, now)).toBe(false);
   });
 });

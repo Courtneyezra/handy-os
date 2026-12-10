@@ -26,7 +26,8 @@ import {
   type QuoteAgentRun,
   type settleAssumedQuestions,
 } from '@handy-os/agents';
-import { systemActor } from '@handy-os/contracts';
+import { GATE_TAXONOMY, systemActor } from '@handy-os/contracts';
+import { note } from '@handy-os/telemetry';
 import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -58,6 +59,7 @@ import {
   loadFlexConfig,
   loadQuoteVersion,
   longestPickMinutes,
+  recordPriceFirst,
   type DraftedQuote,
   type FlexDays,
 } from '@handy-os/quoting';
@@ -79,6 +81,8 @@ export interface QuoteAgentLaneInput {
   handymanPartyId?: string | null;
   /** The intake's lines, where the desk ran it: what the customer described. */
   intakeLines?: QuoteIntakeLine[];
+  /** A name for this draft's attempt where it is not the job's first or a redraft of one version (`night-rest:<visit>`): the price writer keeps one draft per attempt key. */
+  attemptKey?: string;
   /** A redraft from the draft that stands and the answer kept on it: the handyman's, or the customer's to a reopened gate. */
   sourceVersionId?: string;
   /** A re-price of Handy's standing price: kept as it stands when the redraft charges the same (`draftAgentQuote`). */
@@ -190,7 +194,8 @@ export async function draftWithQuoteAgent(
   if (input.caseFile && input.caseFile.id !== pictureSnapshot?.file.id)
     throw new CaseFileConflictError(input.caseFile.id);
   if (pictureFile && pictureSnapshot) restoreQuotePresentations(pictureFile, pictureSnapshot.file);
-  const receiptKey = `quote:${agentDraftAttemptKey(input.jobId, input.sourceVersionId)}`;
+  const attemptKey = input.attemptKey ?? agentDraftAttemptKey(input.jobId, input.sourceVersionId);
+  const receiptKey = `quote:${attemptKey}`;
   const presentation = pictureFile
     ? recordPresentation(
         pictureFile,
@@ -260,7 +265,7 @@ export async function draftWithQuoteAgent(
           : null,
       pricingContext: { travelDistanceMiles: job.travelDistanceMiles },
       flexDays: draft.flexDates as FlexDays,
-      attemptKey: agentDraftAttemptKey(input.jobId, input.sourceVersionId),
+      attemptKey,
       sourceVersionId: input.sourceVersionId,
       ...(input.keepIfUnchanged ? { keepIfUnchanged: true } : {}),
       awaitingAnswers,
@@ -268,6 +273,10 @@ export async function draftWithQuoteAgent(
       scopeConfident: draft.scopeConfident,
       scopeNote: draft.scopeNote || null,
       surveyNeeded: draft.surveyNeeded,
+      testAlternatives: agentDraftLines(
+        (run.draft.priceFirst ?? []).flatMap((q) => (q.other ? [q.other] : [])),
+        intakeLines,
+      ),
     },
     now,
     async (scope) => {
@@ -294,6 +303,42 @@ export async function draftWithQuoteAgent(
   );
   const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!stored) throw new Error('the draft was not stored');
+  // The price-first test records only: a failure to record it is noted on the trace and must never cost the customer a quote.
+  if (drafted.created && run.draft.priceFirst?.length)
+    await withBusiness(db, context, (scope) =>
+      recordPriceFirst(scope, {
+        quoteId: drafted.quoteId,
+        versionId: drafted.versionId,
+        jobId: input.jobId,
+        questions: run.draft!.priceFirst!.map((q) => {
+          // The total with the other answer in its line's place, as an either-or option is priced; the
+          // swing is its distance from the quote's own total, as a percent of it.
+          const priced = q.other && drafted.priceFirst?.find((p) => p.lineKey === q.other!.lineKey);
+          return {
+            impact: q.impact,
+            twoAnswers: q.twoAnswers,
+            // 0 where the model said no answer could change the price; null only where nothing could be measured.
+            swingPct: priced
+              ? (Math.abs(priced.otherTotalPence - priced.quoteTotalPence) / priced.quoteTotalPence) * 100
+              : q.unchanging
+                ? 0
+                : null,
+            // The count-based desk asks only on a draft held for the customer's answers.
+            asked:
+              awaitingAnswers &&
+              draft.openQuestions.some(
+                (o) => o.question === q.question && GATE_TAXONOMY.reopenImpacts.includes(o.impact),
+              ),
+          };
+        }),
+        by: systemActor('price-first-test'),
+        now,
+      }),
+    ).catch((error: unknown) =>
+      note('step', 'price-first test not recorded', {
+        metadata: { jobId: input.jobId, versionId: drafted.versionId, error: String(error) },
+      }),
+    );
   return {
     drafted,
     run,

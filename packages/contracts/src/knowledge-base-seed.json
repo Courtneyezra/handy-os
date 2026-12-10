@@ -30,15 +30,6 @@
       "factCheckNote": "The website disagrees with itself: 90 days on the main landing pages, 30 days on /v2, 12 months in the chat popup. Ruling 140 says 12 months."
     },
     {
-      "key": "fixed_price_cover",
-      "topic": "guarantee",
-      "question": "What is the Fixed-price guarantee line on my quote?",
-      "words": "When we can't be sure of everything a job involves from what you've sent us, your quote carries a Fixed-price guarantee line on top of the standard price. It's a set amount, worked out when your quote is made, and it doesn't change afterwards. Once you've booked we check your photos, then confirm your price and your handyman. If extra work is needed, you accept a revised quote before it starts.",
-      "source": "The code as built (customer picks, the founder's decision of 22 Nov 2026) and the quote page's own words: packages/quoting/src/picks.ts (the line on an unsure scope, set once), packages/orchestration/src/picks.ts and packages/desk/src/exceptions.ts (the photo check once paid), apps/web/src/quote/express/choice.ts ('standard price', 'Fixed-price guarantee'), apps/web/src/quote/picks/PicksBooked.tsx ('We check your photos', 'Then we confirm your price and your handyman.') and apps/web/src/quote/express/ExpressPage.tsx ('If extra work is needed, you accept a revised quote before it starts.').",
-      "factCheck": "needed",
-      "factCheckNote": "Drafted from the code, not from a ruling: no ruling or dated decision signs these words. The code charges the line and has the photos checked, and a bigger job still gets a revised quote; nothing in it says what the line buys beyond the standard price. Ben to confirm what the customer is promised before approving."
-    },
-    {
       "key": "how_soon",
       "topic": "lead_time",
       "question": "How soon can you come?",
@@ -174,6 +165,15 @@
       "source": "The captain's answer D7 to the settings design report, 25 Oct 2026: an honest one-line answer, these words, signed by the founder on the Knowledge base page.",
       "factCheck": "needed",
       "factCheckNote": "The captain's own words (D7); before signing, check it is true that Ben and the team see every conversation."
+    },
+    {
+      "key": "current_offer_on",
+      "topic": "pricing",
+      "question": "Is there an offer on?",
+      "words": "Yes, we've got an offer on at the moment. {current_offer}",
+      "source": "The Offers setting (marketing.offers), the approved HAO-723 plan: the desk learns the live offer from this entry and says nothing about an offer when none is live.",
+      "factCheck": "needed",
+      "factCheckNote": "The offer is filled in from the Offers setting (marketing.offers), so the desk says nothing about an offer until one is live. Check the words below match the offer being advertised before approving."
     }
   ]
 }

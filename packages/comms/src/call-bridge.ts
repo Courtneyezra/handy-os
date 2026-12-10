@@ -26,6 +26,9 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  * (`onOfficeAnswered`); on a call the system places for the office (a call-now, a booked callback, a
  * card's call) the customer is dialled the moment it answers (`onAssigneeAnswered`). Who is calling is
  * told by a push alert as the office leg starts ringing (`call.alert`, ./call-alert.ts), not spoken.
+ * A call the system places for the office waits for Ready first: it is warned by an emergency-priority
+ * heads-up and the leg is placed only when the office taps Acknowledge or Ring me now (`ringWaitingCall`,
+ * ./call-ready.ts); no tap in `call.heads_up_seconds` is a miss, told to the customer at once.
  * A softphone (`call.office_sip`) has no voicemail, so its answer is a person's. An office handset
  * may have one, so a call the system places to a handset is placed with answering-machine detection
  * and only a person's answer dials the customer.
@@ -130,10 +133,17 @@ import {
   resolveException,
   saveCaseFile,
 } from '@handy-os/desk';
-import { and, asc, desc, eq, gt, gte, inArray, isNull, like, ne, notInArray, or, sql } from 'drizzle-orm';
-import { queueCallAlert } from './call-alert';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, like, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import { benRetryRun, isCallNowRun } from './call-runs';
+export { benRetryRun, isCallNowRun };
+import { queueCallAlert, READY_POLL_SECONDS, startHeadsUp } from './call-alert';
 import { callContentAllowed } from './call-content';
-import { loadCallSettings, type CallSettings } from './call-settings';
+import {
+  HANDSET_RING_SECONDS,
+  loadCallSettings,
+  MAX_LINE_WAIT_MINUTES,
+  type CallSettings,
+} from './call-settings';
 import { nextInboundLeg } from './call-routing';
 import {
   ASSIGNEE_RING_SECONDS,
@@ -215,7 +225,6 @@ export const callUnderWay = (bridge: { status: BridgeStatus; updatedAt: Date }, 
 export const WITHHELD_CALLER_NAME = 'Withheld number';
 /** Ben missed a booked callback: he is rung once more after this long (ruling 250). A call-now is not retried. */
 const BEN_RETRY_MS = 5 * 60 * 1000;
-const BEN_RETRY = ':retry';
 /** The customer's leg was answered by their voicemail (or a fax), by the provider's background reading. */
 const CUSTOMER_MACHINE = 'customer_machine';
 /** The office's handset on an inbound call was answered by its voicemail (or a fax): nobody took the call. */
@@ -229,8 +238,13 @@ export const BEN_NO_PRESS = 'no_press';
 export const OFFICE_BUSY = 'office_busy';
 /** An inbound call for a handyman who was already on another call through the system: his phone was not rung. */
 export const HANDYMAN_BUSY = 'handyman_busy';
-/** A ringing or connecting office leg stops holding the line busy after this long: no ring lasts it. */
+/**
+ * A ringing or connecting office leg with no reported end stops holding the line busy after this long
+ * (ruling 250). A call waiting for Ready holds nothing: attaching the office leg restarts this clock.
+ */
 const OFFICE_RINGING_BUSY_MS = 3 * 60 * 1000;
+/** Why a call we place became a miss: nobody tapped Ready in time. */
+export const NO_READY = 'no_ready';
 /**
  * A connected office call whose end was never reported stops holding the line busy after this long
  * (the founder, 24 Nov 2026: one hour, not four). The bridge itself is closed on its own, longer clock
@@ -446,14 +460,65 @@ function systemBenCall(row: Pick<Bridge, 'runId'>): boolean {
   return !!row.runId && (row.runId.startsWith('ben:desk:') || row.runId.startsWith('ben:callback:'));
 }
 
+/** The `error` of a call-now the customer took back; nothing is told or retried for it. */
+export const WITHDRAWN = 'withdrawn';
+
+/**
+ * The one writer that ends a call-now the customer has withdrawn or moved: the desk turn reads their
+ * message (`readCallReply`), and this ends the call as `refused` (`withdrawn`) while it still waits or
+ * rings and the customer has not been dialled. Unlike any other refusal no unconnected line follows,
+ * since the desk answers their own message. The heads-up is cancelled by its next read
+ * (`checkReady`). An office leg already ringing is hung up through the voice provider, so the handset
+ * stops and the line is free for the next caller. True when the call was ended.
+ */
+export async function withdrawCallNow(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+  now: Date,
+  voice?: VoiceProvider,
+): Promise<boolean> {
+  const leg = await withBusiness(db, context, async (scope) => {
+    const row = await lockBridge(scope, bridgeId);
+    if (!row || !isBen(row) || !isCallNowRun(row.runId) || row.status !== 'ringing_assignee') return null;
+    await advance(scope, row, ['ringing_assignee'], 'refused', { error: WITHDRAWN }, now);
+    return { sid: row.parentCallSid };
+  });
+  if (!leg) return false;
+  // The row is already refused, so a failed hang-up leaves a handset that rings out and is then
+  // answered with a hang-up; it cannot dial the customer.
+  if (leg.sid && voice) await voice.endCall(leg.sid).catch(() => undefined);
+  return true;
+}
+
+/** Whether a call-now still waits for Ready or rings the office, so the customer's next message can still withdraw it. */
+export async function callNowLive(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+): Promise<boolean> {
+  return withBusiness(db, context, async (scope) => {
+    const [row] = await scope.tx
+      .select()
+      .from(bridgeCalls)
+      .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.id, bridgeId)));
+    return !!row && isBen(row) && isCallNowRun(row.runId) && row.status === 'ringing_assignee';
+  });
+}
+
 /**
  * The desk's currentness rule for a call the system placed for Ben: a takeover, or customer input
  * recorded after authorization, supersedes it, so the customer is not dialled on it. Callbacks
  * retain the booking exception's boundary through retries; call-now uses the bridge opening.
+ * `afterReady` is set where a call-now is waiting or ringing: later input then does not count, because
+ * the desk's own reading of it decides (`withdrawCallNow` ends the call when it takes the call back),
+ * and only a takeover supersedes it here. A message the desk is still reading when the office taps
+ * Ready or answers does not stop that ring.
  */
 export async function benCallSuperseded(
   scope: BusinessScope,
   row: Pick<Bridge, 'id' | 'runId' | 'conversationId'>,
+  afterReady = false,
 ): Promise<boolean> {
   if (!row.conversationId || !systemBenCall(row)) return false;
   if ((await conversationControl(scope, row.conversationId)).control === 'human') return true;
@@ -471,7 +536,12 @@ export async function benCallSuperseded(
       ),
     )
     .limit(1);
-  if (!opened || (await hasNewerInbound(scope, row.conversationId, opened.seq))) return true;
+  if (!opened) return true;
+  if (
+    !(afterReady && isCallNowRun(row.runId)) &&
+    (await hasNewerInbound(scope, row.conversationId, opened.seq))
+  )
+    return true;
   const [changed] = await scope.tx
     .select({ id: events.id })
     .from(events)
@@ -810,10 +880,17 @@ async function advance(
   });
   if (TERMINAL.includes(to)) await noteCallEnded(scope, { ...row, ...next }, to, now);
   const moved = { ...row, ...next };
+  // The office hears of a call we placed for it that nobody took, or that the customer did not answer.
+  // Ben's own softphone call is not one: he is on it.
+  if (isBen(row) && !isDialled(row)) {
+    if (to === 'assignee_missed') await queueCallAlert(scope, row.id, 'office_missed', now);
+    if (to === 'customer_missed' && patch.error !== ASSIGNEE_HUNG_UP)
+      await queueCallAlert(scope, row.id, 'customer_no_answer', now);
+  }
   if (
     (to === 'assignee_missed' ||
       (to === 'failed' && row.parentCallSid) ||
-      (to === 'refused' && isCallNowRun(row.runId))) &&
+      (to === 'refused' && isCallNowRun(row.runId) && patch.error !== WITHDRAWN)) &&
     // A call-now falls back only while the customer has not been dialled: once they were, it is theirs.
     (!isCallNowRun(row.runId) || row.status === 'ringing_assignee') &&
     row.direction === 'outbound' &&
@@ -1135,6 +1212,7 @@ async function dialPrepared(
   prepared: { bridgeId: string; to: string; from: string },
   deps: BridgeDeps,
   machineDetection: boolean,
+  ringSeconds: number = ASSIGNEE_RING_SECONDS,
 ): Promise<PlaceCallResult> {
   const now = clock(deps);
   if (!deps.voice) return { ok: false, reason: 'dial_failed' };
@@ -1149,7 +1227,7 @@ async function dialPrepared(
         from: prepared.from,
         answerUrl: urls.answer,
         statusCallbackUrl: urls.status,
-        timeoutSeconds: ASSIGNEE_RING_SECONDS,
+        timeoutSeconds: ringSeconds,
         machineDetection,
       });
     };
@@ -1190,12 +1268,16 @@ async function dialPrepared(
 
 /**
  * The worker's call-first act, and a card's call: the office is rung first, and its answer dials the
- * customer. The office is told who it is by a push alert as its leg starts ringing.
+ * customer. The office is warned first by an emergency-priority push (`office_heads_up`) and rung
+ * only once it taps Ready, or the desk's Ring me now (the captain, HAO-711); no Ready within
+ * `call.heads_up_seconds` is a miss, told to the customer at once as any miss of a call-now is. An
+ * `immediate` call (an emergency, or Ben clicking Call himself), and a heads-up that cannot be sent,
+ * ring at once with the push alert as the office's only word.
  */
 export async function placeBenCall(
   db: Database,
   context: BusinessContext,
-  input: { conversationId: string; runId: string; jobId?: string | null },
+  input: { conversationId: string; runId: string; jobId?: string | null; immediate?: boolean },
   deps: BridgeDeps,
 ): Promise<PlaceCallResult> {
   if (!deps.voice) return { ok: false, reason: 'dial_failed' };
@@ -1243,7 +1325,9 @@ export async function placeBenCall(
     }
     if (!settings.officeLeg || settings.officeLeg === line.number)
       return { ok: false as const, reason: 'no_assignee_phone' as const };
-    if (await benBusy(scope, now)) return { ok: false as const, reason: 'assignee_busy' as const };
+    // A call at once finds a live call on the line busy; any other call we place waits its turn in line.
+    if (input.immediate && (await benBusy(scope, now)))
+      return { ok: false as const, reason: 'assignee_busy' as const };
     if (jobId) {
       const [job] = await scope.tx
         .select({ id: jobs.id })
@@ -1283,10 +1367,29 @@ export async function placeBenCall(
       channel: 'call',
       partyId: conversation.partyId,
     });
-    await queueCallAlert(scope, bridgeId, 'office_ringing', now);
+    if (input.immediate) await queueCallAlert(scope, bridgeId, 'office_ringing', now);
+    else if (
+      // At the front of the line with the line free, the heads-up goes now; otherwise it waits its turn.
+      !(await benBusy(scope, now, { except: bridgeId })) &&
+      !(await waitingAhead(scope, { id: bridgeId, occurredAt: now }, now))
+    )
+      await startHeadsUp(scope, bridgeId, 0, now, settings.headsUpSeconds);
+    else
+      await enqueueJob(
+        scope,
+        {
+          type: 'call.line_check',
+          payload: { bridgeId, round: 0, attempt: 0 },
+          dedupeKey: `call.line_check:${bridgeId}:0:0`,
+          runAt: new Date(now.getTime() + READY_POLL_SECONDS * 1000),
+        },
+        now,
+      );
     return {
       ok: true as const,
       duplicate: false as const,
+      waiting: !input.immediate,
+      ringSeconds: officeRingSeconds(settings, settings.officeLeg),
       bridgeId,
       to: settings.officeLeg,
       // Operative-first from the pool (TECHNICAL-DECISIONS 11): Ben's leg shows the pool number too.
@@ -1294,39 +1397,133 @@ export async function placeBenCall(
     };
   });
   if (!prepared.ok || prepared.duplicate) return prepared;
-  // The softphone has no voicemail, so its answer is a person's and it is placed without detection
-  // (whose seconds of silence after an answer the founder ruled out, 19 Nov 2026). A handset may have
-  // one: with no key to press, detection is what keeps its voicemail from being rung through.
-  return dialPrepared(db, context, prepared, deps, !isSip(prepared.to));
+  if (prepared.waiting)
+    return { ok: true, duplicate: false, bridgeId: prepared.bridgeId, status: 'ringing_assignee' };
+  return dialPrepared(db, context, prepared, deps, !isSip(prepared.to), prepared.ringSeconds);
 }
 
 /**
- * The run of Ben's one retry of a booked callback's run, without its `ben:`; null when the run is
- * already the retry, or is a call-now, which is never retried (the founder, 19 Nov 2026).
+ * The queue's `call.ring`: the one decision on a heads-up of a call waiting for Ready. `expired` is
+ * the end of the wait with no Ready, or of the line's wait: the bridge becomes a miss, so the customer
+ * is told at once. `back` and a Ready that finds a live call on the line put the call back in the
+ * line, to be sent a new heads-up when its turn comes. Any other way rings the office, unless a
+ * customer's newer message or Ben's takeover has superseded the call. A call that cannot be placed is
+ * a miss too, so the customer is never left waiting.
  */
-export function benRetryRun(runId: string): string | null {
-  return runId.startsWith('ben:') && !runId.endsWith(BEN_RETRY) && !isCallNowRun(runId)
-    ? `${runId.slice(4)}${BEN_RETRY}`
-    : null;
-}
-
-/** Whether a bridge run is the desk's call-now (`ben:desk:...`): rung once, with no retry. */
-export function isCallNowRun(runId: string | null | undefined): boolean {
-  return !!runId?.startsWith('ben:desk:');
+export async function ringWaitingCall(
+  db: Database,
+  context: BusinessContext,
+  work: { bridgeId: string; via: 'ready' | 'button' | 'direct' | 'expired' | 'back'; attempt?: number },
+  deps: BridgeDeps,
+): Promise<'rang' | 'missed' | 'refused' | 'gone' | 'stepped_back' | 'failed'> {
+  const now = clock(deps);
+  const step = await withBusiness(db, context, async (scope) => {
+    const row = await lockBridge(scope, work.bridgeId);
+    if (!row || row.direction !== 'outbound' || !isBen(row) || !waitingForReady(row))
+      return { kind: 'gone' as const };
+    if (work.via === 'expired') {
+      await advance(scope, row, ['ringing_assignee'], 'assignee_missed', { error: NO_READY }, now);
+      return { kind: 'missed' as const };
+    }
+    if (await benCallSuperseded(scope, row, true)) {
+      await advance(scope, row, ['ringing_assignee'], 'refused', { error: 'superseded' }, now);
+      return { kind: 'refused' as const };
+    }
+    const settings = await loadCallSettings(scope);
+    if (!settings.officeLeg || !deps.voice) {
+      await advance(
+        scope,
+        row,
+        ['ringing_assignee'],
+        'assignee_missed',
+        { error: !settings.officeLeg ? 'no_assignee_phone' : 'dial_failed' },
+        now,
+      );
+      return { kind: 'missed' as const };
+    }
+    if (work.via === 'back' || (await benBusy(scope, now, { except: row.id }))) {
+      const attempt = (work.attempt ?? 0) + 1;
+      await enqueueJob(
+        scope,
+        {
+          type: 'call.line_check',
+          payload: { bridgeId: row.id, round: 0, attempt },
+          dedupeKey: `call.line_check:${row.id}:${attempt}:0`,
+          runAt: new Date(now.getTime() + READY_POLL_SECONDS * 1000),
+        },
+        now,
+      );
+      return { kind: 'stepped_back' as const };
+    }
+    return {
+      kind: 'dial' as const,
+      to: settings.officeLeg,
+      from: (await benLine(scope, row))!,
+      ringSeconds: officeRingSeconds(settings, settings.officeLeg),
+    };
+  });
+  if (step.kind !== 'dial') return step.kind;
+  const rung = await dialPrepared(
+    db,
+    context,
+    { bridgeId: work.bridgeId, to: step.to, from: step.from },
+    deps,
+    !isSip(step.to),
+    step.ringSeconds,
+  );
+  if (rung.ok) return 'rang';
+  // The leg could not be placed: the customer was told to expect a call, so they are told it did not come.
+  await withBusiness(db, context, async (scope) => {
+    await enqueueJob(
+      scope,
+      {
+        type: 'call.ben_missed',
+        payload: { bridgeId: work.bridgeId },
+        dedupeKey: `call.ben_missed:${work.bridgeId}`,
+      },
+      now,
+    );
+    await queueCallAlert(scope, work.bridgeId, 'office_missed', now);
+  });
+  return 'failed';
 }
 
 const isSip = (target: string): boolean => target.startsWith('sip:');
 
 /**
- * Whether the office is on a bridged call, or being rung for one: a call the system placed for it,
- * one dialled by hand from the softphone, or an inbound call it is taking. A second call is not put
- * to it meanwhile. A bridge whose callback never came stops counting once it is stale: a ringing one
- * after three minutes (`OFFICE_RINGING_BUSY_MS`), a connected one after an hour
- * (`OFFICE_CONNECTED_BUSY_MS`), or as soon as the provider has separately reported its call ended.
+ * How long the office leg rings. A softphone has no voicemail; a handset may, and its voicemail
+ * would answer before a long ring ends, so a handset keeps the shorter ring.
  */
-export async function benBusy(scope: BusinessScope, now: Date): Promise<boolean> {
+const officeRingSeconds = (settings: CallSettings, target: string): number =>
+  isSip(target) ? settings.officeRingSeconds : Math.min(settings.officeRingSeconds, HANDSET_RING_SECONDS);
+
+/** A call we place that has not rung the office yet: it is waiting for Ready, or its turn in line. */
+export const waitingForReady = (row: Pick<Bridge, 'status' | 'parentCallSid' | 'runId'>): boolean =>
+  row.status === 'ringing_assignee' && !row.parentCallSid && !!row.runId?.startsWith('ben:');
+
+/**
+ * Whether the office is on a bridged call, or being rung for one: a call the system placed for it,
+ * one dialled by hand from the softphone, or an inbound call it is taking. A second live call is not
+ * put to it meanwhile. A call we placed that still waits for Ready or its turn has rung nobody, so it
+ * is not on the line: a live caller is rung ahead of it. A bridge whose callback never came stops
+ * counting once it is stale: a ringing one after three minutes (`OFFICE_RINGING_BUSY_MS`), a
+ * connected one after an hour (`OFFICE_CONNECTED_BUSY_MS`), or as soon as the provider has separately
+ * reported its call ended. `except` leaves one bridge out of the count: the one being rung.
+ */
+export async function benBusy(
+  scope: BusinessScope,
+  now: Date,
+  options: { except?: string } = {},
+): Promise<boolean> {
   const rows = await scope.tx
-    .select({ status: bridgeCalls.status, updatedAt: bridgeCalls.updatedAt, call: calls.status })
+    .select({
+      id: bridgeCalls.id,
+      status: bridgeCalls.status,
+      updatedAt: bridgeCalls.updatedAt,
+      parentCallSid: bridgeCalls.parentCallSid,
+      runId: bridgeCalls.runId,
+      call: calls.status,
+    })
     .from(bridgeCalls)
     .leftJoin(calls, and(eq(calls.businessId, bridgeCalls.businessId), eq(calls.id, bridgeCalls.callId)))
     .where(
@@ -1341,10 +1538,44 @@ export async function benBusy(scope: BusinessScope, now: Date): Promise<boolean>
     );
   return rows.some(
     (row) =>
+      row.id !== options.except &&
+      !waitingForReady(row) &&
       !(row.call && ENDED_CALL.includes(row.call)) &&
       now.getTime() - row.updatedAt.getTime() <
         (row.status === 'connected' ? OFFICE_CONNECTED_BUSY_MS : OFFICE_RINGING_BUSY_MS),
   );
+}
+
+/**
+ * Whether a call we placed is waiting in line ahead of this one: placed earlier, still waiting for
+ * Ready or its turn, and not older than the longest the line waits (a row whose job died does not
+ * hold the line for ever).
+ */
+export async function waitingAhead(
+  scope: BusinessScope,
+  row: { id: string; occurredAt: Date },
+  now: Date,
+): Promise<boolean> {
+  const since = new Date(now.getTime() - MAX_LINE_WAIT_MINUTES * 60_000);
+  const [ahead] = await scope.tx
+    .select({ id: bridgeCalls.id })
+    .from(bridgeCalls)
+    .where(
+      and(
+        eq(bridgeCalls.businessId, scope.businessId),
+        eq(bridgeCalls.status, 'ringing_assignee'),
+        isNull(bridgeCalls.parentCallSid),
+        like(bridgeCalls.runId, 'ben:%'),
+        ne(bridgeCalls.id, row.id),
+        gt(bridgeCalls.occurredAt, since),
+        or(
+          lt(bridgeCalls.occurredAt, row.occurredAt),
+          and(eq(bridgeCalls.occurredAt, row.occurredAt), lt(bridgeCalls.id, row.id)),
+        ),
+      ),
+    )
+    .limit(1);
+  return !!ahead;
 }
 
 /**
@@ -1454,7 +1685,7 @@ async function connectCustomer(
     return sayThenHangup(settings.voice, REFUSED_LINE);
   }
   const refusedDial = !!customerPhone && !dialAllowed(deps, customerPhone);
-  const superseded = isBen(row) && (await benCallSuperseded(scope, row));
+  const superseded = isBen(row) && (await benCallSuperseded(scope, row, true));
   if (
     !settings.enabled ||
     !line ||
@@ -2591,7 +2822,7 @@ async function inboundDial(
     voice: settings.voice,
     before: notice ? [notice] : [],
     callerId: line.number,
-    timeoutSeconds: ASSIGNEE_RING_SECONDS,
+    timeoutSeconds: leg === 'business' ? officeRingSeconds(settings, to) : ASSIGNEE_RING_SECONDS,
     actionUrl: `${urls.inboundResult}?leg=${leg}`,
     recordingStatusUrl: recorded ? urls.recordingStatus : null,
     to,
@@ -2836,6 +3067,7 @@ export async function beginInboundCall(
           deps.dialAllowed,
         );
     // No barging: the office is on a call, so this one does not ring it.
+    // A call we placed that is still waiting for Ready has rung nobody: a live caller is rung ahead of it.
     const busy = route === 'business' && (await benBusy(scope, now));
     const hisBusy = route === 'assignee' && handymanBusy;
     const leg = busy || hisBusy ? ('text' as const) : route;
@@ -3179,6 +3411,8 @@ export async function onInboundDialEnded(
         );
       await queueCallAlert(scope, row.id, 'handyman_missed', now);
     }
+    if (leg === 'business' && missed.status === 'missed')
+      await queueCallAlert(scope, row.id, 'office_missed', now);
     return { kind: 'miss' as const, bridgeId: row.id, voice: settings.voice };
   });
   if (outcome.kind === 'finish') {

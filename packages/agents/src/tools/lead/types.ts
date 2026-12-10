@@ -121,6 +121,12 @@ export interface LeadQuoteRef {
    * and asks whether to update the quote.
    */
   updatePending?: boolean;
+  /**
+   * With `change: 'confirm'`: the question was asked on an earlier message of hers and still waits for
+   * her yes or no. The reply answers what she asked now and does not ask it again (the founder's rule:
+   * the desk asks once, in one line).
+   */
+  updateAskedBefore?: boolean;
 }
 
 export type QuoteLinkState = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted';
@@ -199,8 +205,14 @@ export interface LeadCase {
   /** Whether it is working hours now: a call is offered for now only inside them (PRD.md requirement 8). */
   workingHours: boolean;
   brief: LeadBrief;
-  /** Questions the agent has already put to the customer on this case. */
+  /**
+   * Questions the agent has put to the customer in the case's current stage: all of them before the
+   * first quote was sent, and only those since once it has (`addedWork`). The "shall we update your
+   * quote?" question never counts.
+   */
   questionsAsked: number;
+  /** Set once the first quote was sent: the budget is then 2 questions for each job added since (`caseQuestionBudget`). */
+  addedWork?: { jobs: number };
   /**
    * The questions the agent marked settled (`update_brief`'s `settled_questions`), by their ids on
    * the thread (`unansweredQuestions`), as the case record keeps them.
@@ -223,6 +235,12 @@ export interface LeadCase {
    * customer typed, spelled as typed; greetings take its first word only.
    */
   customerName?: string | null;
+  /**
+   * The offer live now, when one is: its name and whether this
+   * customer came from it (their job carries its tag). Absent while no offer is live, so the prompt
+   * and the tools are then what they were before offers.
+   */
+  offer?: { name: string; contact: boolean } | null;
   /**
    * Call-first is switched on for the business (`call.first_enabled`): the call is offered before
    * any photo or video ask (ruling 266). Absent where no call can be offered at all.
@@ -293,19 +311,17 @@ export interface QuoteSummary {
   lines: QuoteLineSummary[];
   totalPence: number;
   depositPence: number | null;
+  /**
+   * Once she has paid for it: what she owes in all, has paid and has left to pay, the figures her
+   * quote page shows. The total and deposit above are then the version's, and never said.
+   */
+  paid?: { totalPence: number; paidPence: number; balancePence: number };
   link: string | null;
   /** Its price lock has lapsed, so the link shows it expired; whether its refresh button still works. */
   expired?: { canRefresh: boolean };
   /** When the quote's price lock ends (ISO instant): the price is held until then. Absent before she opens the link, and once it lapsed. */
   heldUntil?: string | null;
   picker?: 'no_days';
-  /**
-   * The quote's own Fixed-price guarantee line, when Handy's price carries one (a scope the quote
-   * agent was unsure of): what the line adds, and the total and deposit the quote page shows with it.
-   * `totalPence` and `depositPence` stay the standard price's, without it. Absent when the quote
-   * carries no such line.
-   */
-  fixedPriceCover?: { coverPence: number; totalWithCoverPence: number; depositWithCoverPence: number };
   /**
    * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026:
    * the desk said things the page does not show, Flex and Relax dates on an instant page among them).
@@ -321,7 +337,8 @@ export interface QuoteSummary {
 
 /**
  * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now from the first day
- * it offers (`firstDay`), and with no day at all, none to book online; its date options are
+ * its calendar offers (`firstDay`); with no such day, at Priority's price alone where Priority or today
+ * is on offer, and otherwise not online at all; its date options are
  * Priority, a faster Handy's price, and `relax`, the page's Let us pick, each while the page offers it. `guide`: Handy's
  * guide range, with nothing to book. `full`: the quote page with its own dates,
  * and the date options it offers (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only
@@ -329,11 +346,13 @@ export interface QuoteSummary {
  */
 export interface QuotePageFacts {
   kind: 'instant' | 'guide' | 'full';
-  /** The first day the instant page offers to book, `YYYY-MM-DD`; null where it offers none, and on other pages. */
+  /**
+   * The first day the instant page's calendar offers to pick, `YYYY-MM-DD` (`instantPageStart`): never
+   * one of Priority's days, which `dateOptions` and `today` carry. Null where it offers none, and on
+   * other pages.
+   */
   firstDay: string | null;
   dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];
-  /** Handy's price on a scope the quote agent was unsure of: fixed only after a photo check. */
-  checkFirst: boolean;
   /** What paying in full takes off, as a whole percent; null where the page offers no saving. */
   payInFullPercent: number | null;
   /** The months the page's guarantee runs for (`Protection.tsx`). */
@@ -522,6 +541,8 @@ export type LeadEffect =
     }
   /** The name the customer gave for themselves, as typed: the desk keeps it on the party (`LeadDeskDeps.nameCustomer`). */
   | { kind: 'customer_name'; name: string }
+  /** The customer named the live offer in their own words, in the message numbered `turnN`: the desk tags the job (`LeadDeskDeps.tagOffer`). */
+  | { kind: 'offer_mention'; turnN: number }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
   | { kind: 'offer_call'; when: 'now' }
@@ -554,15 +575,9 @@ export interface LeadToolState {
   quotePence: number[];
   quotePaymentSentence?: string | null;
   /**
-   * The Fixed-price guarantee line `read_quote` read on the case's own quote this turn, or null when
-   * it carries none: what lets a reply name that line (`guaranteeIn`), and the one sentence that may
-   * say the quote's two prices (null where the customer left a line out, so no total is said).
-   */
-  quoteCover?: { coverPence: number; sentence: string | null } | null;
-  /**
    * The sentences `read_quote` wrote from what the customer's own quote page shows (`pageSentences`),
    * each of which a reply may say verbatim: the page's dates, its guarantee, its fixed price, the
-   * pay-in-full saving and what the Fixed-price guarantee line gives. Empty until read this turn.
+   * pay-in-full saving. Empty until read this turn.
    */
   quotePageSentences?: string[];
   /** The one sentence `read_quote` wrote to say until when the price is held: a reply may say it verbatim, date included. */
@@ -596,6 +611,8 @@ export interface LeadToolState {
    * happens once a turn: a later flag is about something else Ben must decide.
    */
   changeFlagRefused?: boolean;
+  /** The added-work question limit told the lead to note Ben: that note is not turned away as a change flag. */
+  addedWorkFlagInvited?: boolean;
   /**
    * The honest line for an address outside the business's service area, once a tool found it outside
    * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.

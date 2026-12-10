@@ -22,7 +22,13 @@ import {
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
 import { addHome, addLandlord, partyForTypedPhone, recordOptOut } from '@handy-os/identity';
-import { conversationOf, receiveEmail, receiveMessage, leadOwnsQuote } from '@handy-os/comms';
+import {
+  conversationOf,
+  receiveEmail,
+  receiveMessage,
+  leadOwnsQuote,
+  ringWaitingCall,
+} from '@handy-os/comms';
 import {
   createFakeProviders,
   createFakeVoiceProvider,
@@ -497,6 +503,35 @@ describe('the lead agent in the worker', () => {
     for (const { key } of keys) expect(key).not.toMatch(/karen|doyle/i);
   });
 
+  // HAO-723: the lead's tag goes through the one writer, only while the offer is live, once per job.
+  it('tags the case’s job with the live offer once, and not when no offer is live', async () => {
+    const phone = mobile();
+    await writesIn(phone, 'My kitchen tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(scriptedLead(['Is it a mixer tap?'])));
+    const caseFileId = await openCaseOf(phone);
+    const [{ job_id: jobId } = { job_id: '' }] = await t.admin<{ job_id: string }>(
+      'select job_id from case_files where business_id = $1 and id = $2',
+      [business.businessId, caseFileId],
+    );
+    const file = { id: caseFileId } as Parameters<
+      NonNullable<ReturnType<typeof leadAgentFor>['tagOffer']>
+    >[0];
+    const read = () =>
+      t.admin<{ offer_key: string | null; events: string }>(
+        `select j.offer_key, (select count(*) from events e where e.subject_id = j.id and e.type = 'job.offer_tagged')::text as events
+           from jobs j where j.business_id = $1 and j.id = $2`,
+        [business.businessId, jobId],
+      );
+    const closed = leadAgentFor(t.db, business, () => new Date('2027-01-05T10:00:00Z'));
+    await closed.tagOffer!(file, jobId);
+    expect(await read()).toEqual([{ offer_key: null, events: '0' }]);
+    const open = leadAgentFor(t.db, business, () => new Date('2026-12-10T10:00:00Z'));
+    await open.tagOffer!(file, jobId);
+    await open.tagOffer!(file, jobId);
+    expect(await read()).toEqual([{ offer_key: 'christmas-2026', events: '1' }]);
+  });
+
   // The owner's approved plan: quote questions are no hand-off, to Ben or to the handyman.
   it('hands no quote question to the handyman, and answers the customer itself', async () => {
     const phone = mobile();
@@ -563,6 +598,19 @@ describe('the lead agent in the worker', () => {
     await writesIn(phone, ask);
     later(QUIET_MS);
     await workDeskQueue(t.db, business, deps(asked));
+    // Nothing rings until the office taps Ready on its heads-up; no Pushover is wired here, so the
+    // tap is the queue's ring claim itself.
+    expect(voice.placed).toEqual([]);
+    const [{ bridge_id: bridgeId } = { bridge_id: '' }] = await t.admin<{ bridge_id: string }>(
+      `select record->'callOffer'->>'bridgeId' as bridge_id from case_files where business_id = $1 and id = $2`,
+      [business.businessId, caseId],
+    );
+    await ringWaitingCall(
+      t.db,
+      business,
+      { bridgeId, via: 'ready', attempt: 0 },
+      { providers, voice, now, publicBaseUrl: 'https://api.handy.example.invalid' },
+    );
     expect(voice.placed.map((call) => call.to)).toEqual(['+441632960811']);
 
     const [{ job_id: jobId } = { job_id: '' }] = await t.admin<{ job_id: string }>(
@@ -1486,15 +1534,54 @@ async function openCaseOf(phone: string): Promise<string> {
   return row.id;
 }
 
+/**
+ * A quote she has not paid for, on a job of its own: the seeded job is paid, and once she has paid
+ * the desk states what her invoice holds, not the quote's figures. `heldBy` is the handyman whose
+ * diary the job is in, as the seeded job is in the seeded handyman's.
+ */
+async function unpaidQuoteOf(isolated: TestDatabase, seeded: SeededBusiness, heldBy?: string) {
+  const jobId = await addTestJob(isolated.db, seeded, {
+    customerPartyId: seeded.parties.customer,
+    skills: ['plumbing'],
+    postcode: 'NG1 1AA',
+    location: null,
+  });
+  const quote = await withBusiness(isolated.db, seeded, async (scope) => {
+    if (heldBy) {
+      const id = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: heldBy,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { jobId, contractorPartyId: heldBy, role: 'lead' },
+        idempotencyKey: `test:assignment.made:${id}`,
+        jobId,
+      });
+    }
+    await priceTestJob(scope, jobId);
+    return loadQuoteForJob(scope, jobId);
+  });
+  if (!quote?.current) throw new Error('the job was not priced');
+  return { jobId, quoteId: quote.quoteId, quoteVersionId: quote.current.id };
+}
+
 it('reads only the last approved and sent figures when a draft replaces it mid-turn', async () => {
   const isolated = await createTestDatabase();
   try {
     const seeded = (await seedTestBusinesses(isolated.db)).first;
+    const unpaid = await unpaidQuoteOf(isolated, seeded, seeded.parties.contractor);
     const held = await withBusiness(isolated.db, seeded, (scope) => loadCaseFile(scope, seeded.caseFileId));
     if (!held) throw new Error('missing case');
     const c: LeadCase = {
       caseId: held.file.id,
-      jobId: seeded.jobId,
+      jobId: unpaid.jobId,
       state: 'quoted',
       thread: [],
       channel: 'whatsapp',
@@ -1506,7 +1593,7 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
       callOffered: false,
       prefersText: false,
       spokeToPerson: false,
-      quote: { ref: seeded.quoteId, status: 'sent' },
+      quote: { ref: unpaid.quoteId, status: 'sent' },
       repliesToday: 0,
       humanHoldsThread: false,
     };
@@ -1514,40 +1601,40 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
       const [job] = await scope.tx
         .select()
         .from(schema.jobs)
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, seeded.jobId)));
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, unpaid.jobId)));
       await scope.tx
         .update(schema.jobs)
         .set({ stage: 'quoted' })
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, seeded.jobId)));
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, unpaid.jobId)));
       await appendEvent(scope, {
         type: 'job.stage_changed',
         actor: systemActor('test'),
-        subjectId: seeded.jobId,
+        subjectId: unpaid.jobId,
         payload: { from: job!.stage, to: 'quoted' },
         idempotencyKey: 'test:quote-question-stage',
-        jobId: seeded.jobId,
+        jobId: unpaid.jobId,
       });
-      expect(await leadOwnsQuote(scope, seeded.jobId)).toBe(false);
+      expect(await leadOwnsQuote(scope, unpaid.jobId)).toBe(false);
     });
     const ports = leadAgentFor(isolated.db, seeded, now).ports(held.file, c);
-    expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
+    expect(await ports.readQuote!(unpaid.quoteId)).toBeNull();
     const approved = await approveOrEditQuote(isolated.db, seeded, {
-      versionId: seeded.quoteVersionId,
+      versionId: unpaid.quoteVersionId,
       byPartyId: seeded.parties.operator,
     });
     expect(approved.status).toBe('approved');
-    expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
+    expect(await ports.readQuote!(unpaid.quoteId)).toBeNull();
     expect(
       await deliverApprovedQuote(isolated.db, seeded, {
-        jobId: seeded.jobId,
-        quoteId: seeded.quoteId,
+        jobId: unpaid.jobId,
+        quoteId: unpaid.quoteId,
         versionId: approved.versionId,
         providers: createFakeProviders(),
         publicSiteOrigin: 'https://quotes.example.invalid',
         now: now(),
       }),
     ).toBe(true);
-    expect(await withBusiness(isolated.db, seeded, (scope) => leadOwnsQuote(scope, seeded.jobId))).toBe(true);
+    expect(await withBusiness(isolated.db, seeded, (scope) => leadOwnsQuote(scope, unpaid.jobId))).toBe(true);
     await withBusiness(isolated.db, seeded, async (scope) => {
       for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++)
         await setStandingDay(
@@ -1563,7 +1650,7 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
           now(),
         );
     });
-    expect((await ports.readQuote!(seeded.quoteId))?.picker).toBe('no_days');
+    expect((await ports.readQuote!(unpaid.quoteId))?.picker).toBe('no_days');
     await withBusiness(isolated.db, seeded, (scope) =>
       setTypedDay(
         scope,
@@ -1578,8 +1665,8 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
         now(),
       ),
     );
-    expect((await ports.readQuote!(seeded.quoteId))?.picker).toBeUndefined();
-    const sent = await ports.readQuote!(seeded.quoteId);
+    expect((await ports.readQuote!(unpaid.quoteId))?.picker).toBeUndefined();
+    const sent = await ports.readQuote!(unpaid.quoteId);
     expect(sent).not.toBeNull();
     const ctx: LeadToolContext = {
       leadCase: c,
@@ -1593,20 +1680,20 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
       await scope.tx
         .update(schema.jobs)
         .set({ scopeVersion: 2 })
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, seeded.jobId)));
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, unpaid.jobId)));
       await appendEvent(scope, {
         type: 'job.enquiry_projected',
         actor: systemActor('test'),
-        subjectId: seeded.jobId,
+        subjectId: unpaid.jobId,
         payload: { scopeVersion: 2 },
         idempotencyKey: 'test:replacement-scope',
-        jobId: seeded.jobId,
+        jobId: unpaid.jobId,
       });
-      await priceTestJob(scope, seeded.jobId, 180);
+      await priceTestJob(scope, unpaid.jobId, 180);
     });
-    const draft = await withBusiness(isolated.db, seeded, (scope) => loadQuoteForJob(scope, seeded.jobId));
+    const draft = await withBusiness(isolated.db, seeded, (scope) => loadQuoteForJob(scope, unpaid.jobId));
     expect(draft?.current?.status).toBe('draft');
-    expect(await withBusiness(isolated.db, seeded, (scope) => leadOwnsQuote(scope, seeded.jobId))).toBe(true);
+    expect(await withBusiness(isolated.db, seeded, (scope) => leadOwnsQuote(scope, unpaid.jobId))).toBe(true);
     expect(draft?.current?.totalPence).not.toBe(sent!.totalPence);
     const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
     expect(read.refused).toBeUndefined();
@@ -1630,11 +1717,12 @@ it('reads the live refreshed quote and sends its spent refresh to Ben after expi
   const isolated = await createTestDatabase();
   try {
     const seeded = (await seedTestBusinesses(isolated.db)).first;
+    const unpaid = await unpaidQuoteOf(isolated, seeded);
     const held = await withBusiness(isolated.db, seeded, (scope) => loadCaseFile(scope, seeded.caseFileId));
     if (!held) throw new Error('missing case');
     const c: LeadCase = {
       caseId: held.file.id,
-      jobId: seeded.jobId,
+      jobId: unpaid.jobId,
       state: 'quoted',
       thread: [],
       channel: 'whatsapp',
@@ -1646,7 +1734,7 @@ it('reads the live refreshed quote and sends its spent refresh to Ben after expi
       callOffered: false,
       prefersText: false,
       spokeToPerson: false,
-      quote: { ref: seeded.quoteId, status: 'sent' },
+      quote: { ref: unpaid.quoteId, status: 'sent' },
       repliesToday: 0,
       humanHoldsThread: false,
     };
@@ -1654,14 +1742,14 @@ it('reads the live refreshed quote and sends its spent refresh to Ben after expi
     let visibleAt = now();
     const ports = leadAgentFor(isolated.db, seeded, () => visibleAt).ports(held.file, c);
     const approved = await approveOrEditQuote(isolated.db, seeded, {
-      versionId: seeded.quoteVersionId,
+      versionId: unpaid.quoteVersionId,
       byPartyId: seeded.parties.operator,
     });
     if (approved.status !== 'approved') throw new Error('quote was not approved');
     expect(
       await deliverApprovedQuote(isolated.db, seeded, {
-        jobId: seeded.jobId,
-        quoteId: seeded.quoteId,
+        jobId: unpaid.jobId,
+        quoteId: unpaid.quoteId,
         versionId: approved.versionId,
         providers: createFakeProviders(),
         publicSiteOrigin: 'https://quotes.example.invalid',

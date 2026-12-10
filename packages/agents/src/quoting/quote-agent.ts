@@ -302,6 +302,23 @@ export interface QuoteAgentDraft {
   /** On found work: the keys of the agreed lines that come off, those a drafted line redoes among them. */
   removedLines?: string[];
   openQuestions: DraftOpenQuestion[];
+  /**
+   * The price-first test's reading of each open question the model returned (the captain, HAO-846):
+   * recorded as a decision event by the quote lane, never used to price, ask or send anything.
+   */
+  priceFirst?: Array<{
+    question: string;
+    impact: OpenQuestionImpact;
+    twoAnswers: boolean;
+    /**
+     * The line as it would stand under the other answer, `insteadOf` the quote's line it replaces: priced
+     * the way an either-or option is and written nowhere. Null when the model gave no measurable line: no answer could move the price (see `unchanging`), none was
+     * given, it matched no line of the quote, or an item is off the price list.
+     */
+    other: DraftLine | null;
+    /** The model said no answer could change the price (an explicit null on a question with one answer): recorded as no swing. */
+    unchanging: boolean;
+  }>;
   explanation: string;
   /** The quote page's headline, at most six words, and the work in one line. Empty when none came back. */
   headline: string;
@@ -390,6 +407,21 @@ export const quoteAgentOutputSchema = z.object({
        * quote prices both as an either-or pair instead. Optional so an older recorded answer still reads.
        */
       choice: z.boolean().optional(),
+      /**
+       * The price-first test: the line as it would be under the other answer to this question, in the
+       * form of a line, naming the line of the quote it replaces. Priced only to measure the question
+       * and never added to the quote. Null or absent when the answer cannot change the price.
+       */
+      other_answer: z
+        .object({
+          instead_of: z.string(),
+          description: z.string(),
+          hours: z.number(),
+          materials: z.array(z.object({ ref: z.string(), quantity: z.number() })),
+          category: z.string().nullable().optional(),
+        })
+        .nullable()
+        .optional(),
     }),
   ),
   /**
@@ -437,7 +469,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'no_catalogue_match: every material the work needs that no catalogue item matches, and do not invent a ref for it. Give the line it belongs to (that line’s description, word for word), the material named as a trade counter would list it ("15mm isolating valve", "2.4m featheredge board"), a whole-number quantity, and estimated_unit_cost_pence: your best estimate of what one costs at a UK trade counter today, before VAT, in whole pence (a tube of sealant about 600, a mixer tap about 4500). It is an allowance the handyman confirms, so estimate sensibly rather than leave it out; never 0. Set customer_supplies true, with no cost, when the customer supplies it. Sundries the handyman carries on the van (screws, plugs, tape) are not materials.',
   'confidence: 0 to 1 for each line, how sure you are of its time and materials from what the brief and photos show.',
   'We supply: whenever a line, its assumptions or the work the customer described says we supply a material, or says supply and fit, that material is in materials or in no_catalogue_match with its estimated cost. Never say we supply a material you have not listed.',
-  'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three. A customer is asked nothing only a trade can judge (a board’s profile or thickness, what lies under a floor): write what you allow for as an assumption on its line instead. choice: true on a question whose answer only picks between two ways of doing the work that could both be done, which you then price both ways as an either-or pair (instead_of) for the customer to pick on their quote; false otherwise.',
+  'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Give each question other_answer: the line as it would be if the answer were the other way to what you allowed for, written as a line (instead_of naming the quote line it replaces, description, hours, materials from the catalogue); it is only measured and never added to the quote. null when no answer could change the price. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three. A customer is asked nothing only a trade can judge (a board’s profile or thickness, what lies under a floor): write what you allow for as an assumption on its line instead. choice: true on a question whose answer only picks between two ways of doing the work that could both be done, which you then price both ways as an either-or pair (instead_of) for the customer to pick on their quote; false otherwise.',
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
   'unchanged: true on a line kept from the prior attempt when nothing said since changes that work: not its time, its count, its materials or who supplies them. A message about other work, or about nothing in the work, leaves it unchanged. Otherwise false. Judge this by what has been said since, never by your own estimate: a line nothing said since changes is unchanged, with the prior line’s hours, even where you would time it, file it or supply it differently, or list assumptions or materials the prior line does not.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
@@ -480,6 +512,21 @@ function mergeCatalogue(first: readonly CatalogueItem[], more: readonly Catalogu
 
 /** Hours to the quarter, never below a quarter. */
 const quarterHours = (hours: number): number => Math.max(0.25, Math.round(hours * 4) / 4);
+
+const asCategory = (value: string | null | undefined): JobCategory | undefined =>
+  JOB_CATEGORIES.includes(value as JobCategory) ? (value as JobCategory) : undefined;
+
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+/**
+ * Whether a drafted line is still the work an earlier one named: it keeps every word of it. Words
+ * added are the drafter describing the same work further ("Fit a customer-supplied shelf"); one
+ * shared word is not enough, since neighbouring jobs share rooms and surfaces.
+ */
+const stillTheWork = (earlier: string, drafted: string): boolean => {
+  const kept = new Set(wordsOf(drafted));
+  return wordsOf(earlier).every((word) => kept.has(word));
+};
 
 /** Lines of the prior attempt as a drafter is told them: each by its key and its words. */
 const named = (prior: PriorAttempt | null, keys: readonly string[]): string =>
@@ -792,6 +839,7 @@ export function settleDraft(
   | 'lines'
   | 'removedLines'
   | 'openQuestions'
+  | 'priceFirst'
   | 'explanation'
   | 'headline'
   | 'jobTopLine'
@@ -804,10 +852,16 @@ export function settleDraft(
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
     string,
-    { category?: string | null; detail?: string | null; assumptions?: string[]; notIncluded?: string[] }
+    {
+      words: string;
+      category?: string | null;
+      detail?: string | null;
+      assumptions?: string[];
+      notIncluded?: string[];
+    }
   >([
-    ...intakeLines.map((l, i) => [l.lineKey ?? `intake-${i + 1}`, l] as const),
-    ...(prior?.lines.map((l) => [l.lineKey, l] as const) ?? []),
+    ...intakeLines.map((l, i) => [l.lineKey ?? `intake-${i + 1}`, { ...l, words: l.title }] as const),
+    ...(prior?.lines.map((l) => [l.lineKey, { ...l, words: l.description }] as const) ?? []),
   ]);
   const priorKeys = new Set(sourceLines.keys());
   // The intake's count is read before an earlier draft's: it is of the work as it now stands.
@@ -871,11 +925,12 @@ export function settleDraft(
     const minutes =
       unitCount && each > 0 ? Math.max(15, each * unitCount) : Math.round(quarterHours(line.hours) * 60);
     const hours = minutes / 60;
-    const chosen = JOB_CATEGORIES.includes(source?.category as JobCategory)
-      ? (source!.category as JobCategory)
-      : JOB_CATEGORIES.includes(line.category as JobCategory)
-        ? (line.category as JobCategory)
-        : 'other';
+    // A line key says nothing of the work once the model renumbers a redraft, so the category held
+    // under it counts only while the line is still that work, or where the model names none.
+    const held = asCategory(source?.category);
+    const named = asCategory(line.category);
+    const sameWork = !!source && stillTheWork(clamp(source.words, 120), description);
+    const chosen = held && (sameWork || !named) ? held : (named ?? 'other');
     const assumptions = [
       ...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions]),
     ];
@@ -941,6 +996,43 @@ export function settleDraft(
   // option of the choice on the quote"). With no pair standing, it is asked as any question is.
   if (lines.some((line) => line.insteadOf))
     for (const question of choices) openQuestions.splice(openQuestions.indexOf(question), 1);
+  // The price-first test's other answer, as a line in the place of the one it names; an answer that names
+  // no line of the quote, or cites an item the price list does not hold, is left unmeasured.
+  const otherAnswerLine = (
+    answer: (typeof output.open_questions)[number]['other_answer'],
+    index: number,
+  ): DraftLine | null => {
+    const wanted = answer?.instead_of.trim().toLowerCase();
+    if (!answer || !wanted) return null;
+    const target = lines.find(
+      (l, at) =>
+        !output.lines[at]!.instead_of?.trim() &&
+        (l.description.toLowerCase() === wanted || l.lineKey.toLowerCase() === wanted),
+    );
+    if (!target || answer.materials.some((m) => !known.has(m.ref))) return null;
+    const minutes = Math.round(quarterHours(answer.hours) * 60);
+    const category = JOB_CATEGORIES.includes(answer.category as JobCategory)
+      ? (answer.category as JobCategory)
+      : target.category;
+    return {
+      lineKey: `price-first-${index + 1}`,
+      insteadOf: target.lineKey,
+      description: clamp(answer.description, 120),
+      category,
+      notIncluded: [],
+      hours: minutes / 60,
+      minutes,
+      unit: 'hour',
+      quantity: minutes / 60,
+      unitCount: null,
+      materials: answer.materials.map((m) => ({ ref: m.ref, quantity: Math.max(1, Math.round(m.quantity)) })),
+      allowances: [],
+      unresolved: null,
+      confidence: 0.5,
+      assumptions: [],
+      scopeSteps: [],
+    };
+  };
   const lineOf = (words: string): DraftLine | undefined => {
     const wanted = words.trim().toLowerCase();
     return (
@@ -1027,6 +1119,13 @@ export function settleDraft(
   return {
     ...draft,
     ...(agreed.length ? { removedLines: [...off] } : {}),
+    priceFirst: output.open_questions.map((q, index) => ({
+      question: clamp(q.question, 200),
+      impact: q.impact,
+      twoAnswers: q.choice === true,
+      other: otherAnswerLine(q.other_answer, index),
+      unchanging: q.other_answer === null && q.choice !== true,
+    })),
     explanation: clamp(output.explanation, 600),
     headline: clamp(output.headline ?? '', 60),
     jobTopLine: clamp(output.job_top_line ?? '', 120),

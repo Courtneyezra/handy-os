@@ -1,6 +1,6 @@
 /**
- * One landlord: their homes, who rents each and its visits, the repairs there, Ben's notes, and the link to
- * their own form. A tenant moving out is recorded here; they are then an ordinary customer.
+ * One landlord: their homes, who rents each and its visits, the repairs there, Ben's notes, and their private
+ * link. A tenant moving out is recorded here; they are then an ordinary customer.
  */
 import {
   HOME_PAPER_KINDS,
@@ -169,7 +169,7 @@ function Papers({
                 value={kind}
                 onChange={(event) => setKind(event.target.value as HomePaperKind)}
               >
-                {HOME_PAPER_KINDS.map((each) => (
+                {HOME_PAPER_KINDS.filter((each) => each !== 'licence').map((each) => (
                   <option key={each} value={each}>
                     {PAPER_WORDS[each]}
                   </option>
@@ -364,10 +364,10 @@ function FormLink({ view }: { view: LandlordView }) {
       );
   };
   return (
-    <Section title="Their own form">
+    <Section title="Their private link">
       <div className="hs-card hs-stack">
         <Muted>
-          A link where {view.name} adds homes and tenants themselves.{' '}
+          A link that opens Your homes for {view.name}, with no sign-in.{' '}
           {view.linkExpiresAt
             ? `One is open until ${dayOf(view.linkExpiresAt)}; making another closes it.`
             : 'None is open now.'}

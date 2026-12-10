@@ -269,7 +269,11 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
         className="max-w-2xl lg:max-w-3xl z-10 relative"
       >
         <h1 className="text-5xl md:text-7xl lg:text-8xl font-extrabold tracking-tight mb-4 drop-shadow-sm text-white leading-tight">
-          {view.customerFirstName ? `Hi ${view.customerFirstName},` : 'Hi there,'}
+          {view.customerFirstName
+            ? `${view.context?.returning ? 'Welcome back' : 'Hi'} ${view.customerFirstName},`
+            : view.context?.returning
+              ? 'Welcome back,'
+              : 'Hi there,'}
         </h1>
         <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
           "{headline}"
@@ -774,9 +778,8 @@ export function SocialProof({ view }: { view: QuotePageView }) {
                 className="inline-flex items-center gap-2 text-[15px] font-semibold text-slate-700"
               >
                 <Stars rating={reviews.rating} className="w-5 h-5" />
-                <span>
-                  {reviews.rating.toFixed(1)} out of 5 from {reviews.count} Google reviews of{' '}
-                  {view.business.name}
+                <span className="whitespace-nowrap">
+                  {reviews.rating.toFixed(1)} out of 5 · {reviews.count} Google reviews
                 </span>
               </a>
             )}

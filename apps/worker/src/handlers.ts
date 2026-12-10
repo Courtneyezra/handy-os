@@ -17,6 +17,10 @@ import {
   sendPicksCustomerNotice,
   relayMaskedTurn,
   sendCallAlert,
+  checkReady,
+  lineCheck,
+  ringWaitingCall,
+  sendNightVisitAlert,
   sendWaitingNotice,
   tellCustomerOfNewHandyman,
   type BridgeDeps,
@@ -61,8 +65,15 @@ import {
   sendGapAsk,
   raiseIfNothingToBook,
   bookWithinLandlordLimit,
+  escalateNightVisitRest,
+  openNightMakeSafe,
+  runNightTick,
+  sendNightVisitNotices,
   sendLandlordBookedNotice,
   sendLandlordFinishedNotice,
+  sendTenantPickLink,
+  endTenantPicks,
+  sendHomePaperNotice,
   sendLandlordPlanNotice,
 } from '@handy-os/orchestration';
 import {
@@ -109,11 +120,12 @@ import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
-import { benMissed, ringCallback } from './call-first';
+import { benMissed, lineNotice, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
 import { weeklyMeasuringAgent } from './measuring-agent-run';
 import { materialsImportRun } from './materials-import';
 import { restartQuoteDraft } from './restart-quote';
+import { priceNightVisitRest } from './night-visit-rest';
 import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 import type { DeadHandlers, QueueHandlers, QueueWork } from './queue';
 
@@ -264,8 +276,37 @@ export function queueHandlers({
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
     'call.missed_check': (work, now) =>
       checkMissedCall(db, { businessId: work.businessId }, work.payload.bridgeId, { now: () => now }),
+    'night_visit.alert_ben': (work, now) =>
+      sendNightVisitAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'night_visit.tick': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, async (scope) => {
+        await work.claim?.assertCurrent(scope);
+        await runNightTick(scope, work.payload, now);
+      }),
+    'night_visit.told': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the night visit's notice has no transport configured");
+      await sendNightVisitNotices(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+      });
+    },
     'call.alert': (work, now) =>
       sendCallAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'call.ready_check': (work, now) =>
+      checkReady(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'call.line_check': (work, now) =>
+      lineCheck(db, { businessId: work.businessId }, work.payload, { now: () => now }),
+    'call.line_notice': (work, now) =>
+      lineNotice(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
+    'call.ring': async (work, now) => {
+      // With no voice provider nothing can ring, and ringWaitingCall makes the call a miss.
+      await ringWaitingCall(db, { businessId: work.businessId }, work.payload, {
+        publicBaseUrl: '',
+        ...bridge,
+        now: () => now,
+      });
+    },
     'home_visit.report': (work, now) => {
       const transport = providers ?? comms?.providers;
       if (!transport) throw new Error("the visit report's transport is not configured");
@@ -298,6 +339,13 @@ export function queueHandlers({
     'home_visit.finding': (work, now) => {
       if (!quoteAgent) throw new Error('the quote agent is not configured');
       return priceVisitFinding(db, { businessId: work.businessId }, work.payload, now, {
+        quoteAgent,
+        describe: describeMedia,
+      });
+    },
+    'night_visit.price_rest': (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      return priceNightVisitRest(db, { businessId: work.businessId }, work.payload, now, {
         quoteAgent,
         describe: describeMedia,
       });
@@ -366,12 +414,22 @@ export function queueHandlers({
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
       });
     },
-    'landlord_plan.auto_book': (work, now) =>
-      bookWithinLandlordLimit(
-        { db, context: { businessId: work.businessId }, provider: payments },
-        work.payload,
-        now,
-      ),
+    'home_paper.notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the home paper's notice has no transport configured");
+      return sendHomePaperNotice(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'landlord_plan.auto_book': async (work, now) => {
+      const money = { db, context: { businessId: work.businessId }, provider: payments };
+      // An emergency out of hours that someone on call can take is met by a make-safe visit first;
+      // otherwise, and once that visit is over, the repair is booked as it always was.
+      if ((await openNightMakeSafe(money, { jobId: work.payload.jobId }, now)) === 'opened') return 'waiting';
+      return bookWithinLandlordLimit(money, work.payload, now);
+    },
     'landlord_plan.booked_notice': (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the landlord's booking notice has no transport configured");
@@ -390,6 +448,21 @@ export function queueHandlers({
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
       });
     },
+    'tenant_picks.link_notice': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the tenant's pick link has no transport configured");
+      const outcome = await sendTenantPickLink(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+      if (outcome === 'retry') throw new Error('the tenant pick link has not gone');
+      return outcome;
+    },
+    'tenant_picks.window_end': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        endTenantPicks(scope, work.payload.jobId, now),
+      ),
     'booking.confirm_notice': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the booking confirmation's transport is not configured");
@@ -564,7 +637,7 @@ export function queueHandlers({
       return tellCustomerOfNewHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, comms);
     },
     'handyman.notify': async (work, now) => {
-      const { jobId, contractorPartyId, kind, subjectId, about } = work.payload;
+      const { jobId, contractorPartyId, kind, subjectId, about, answerWithinMinutes, round } = work.payload;
       return notifyHandyman(
         db,
         { businessId: work.businessId },
@@ -573,7 +646,12 @@ export function queueHandlers({
           contractorPartyId,
           kind,
           ...(about ? { about } : {}),
-          idempotencyKey: `handyman.${kind}:${subjectId}`,
+          ...(answerWithinMinutes ? { answerWithinMinutes } : {}),
+          // A night visit is asked of each handyman in turn and repeated: each ask is its own message.
+          idempotencyKey:
+            kind === 'night_visit'
+              ? `handyman.night_visit:${subjectId}:${contractorPartyId}:${round ?? 0}`
+              : `handyman.${kind}:${subjectId}`,
         },
         { providers: providers ?? null, now: () => now },
       );
@@ -780,6 +858,7 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
     'case.draft_retry': (work, scope, at) => deadRetry('case.draft_retry', work, scope, at),
     'home_visit.finding': (work, scope, at) => escalateUnpricedFinding(scope, work.payload, at),
     'home_issue.price': (work, scope, at) => escalateUnpricedIssue(scope, work.payload, at),
+    'night_visit.price_rest': (work, scope, at) => escalateNightVisitRest(scope, work.payload, at),
     'home_visit.late_notice': async (work, scope, at) => {
       const { visitId, day, fits } = work.payload;
       const by = systemActor('running_late');

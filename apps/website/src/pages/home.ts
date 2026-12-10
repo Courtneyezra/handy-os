@@ -9,15 +9,30 @@ import { localBusinessLd, serviceLd } from '../seo/render';
 import { PUBLISHED_TRADES } from '../seo/rollout';
 import { AUDIENCE_PAGES, cityPageTitle, launchedCityPages } from '../seo/site-pages';
 import { formsScript } from '../forms';
+import { offerAtBuild } from '../content/christmas-offer';
+import { type LiveOffer, offerPath } from '../landing/offer';
+import { landingBundle } from './city-landing';
 import { showcaseSlot } from './showcase';
 import { enquiryForm } from './forms';
 
-export function renderHome(): string {
+/**
+ * The offer's one line under the headline, hidden unless an offer is live. The script keeps it true to
+ * the public read; what the build wrote only stands until that answers.
+ */
+function offerStrip(built: LiveOffer | null): string {
+  const data = built ? ` data-built="${escapeHtml(JSON.stringify(built))}"` : '';
+  const text = built ? escapeHtml(built.strip) : '';
+  return `<p class="offer-strip" id="offer-strip" data-path="${escapeHtml(offerPath(site().businessId))}"${data}${built ? '' : ' hidden'} style="margin:0 0 20px"><a href="#quote" style="display:inline-block;background:#f5a623;color:#1b2a4a;font-weight:700;border-radius:999px;padding:8px 16px;text-decoration:none">${text}</a></p>`;
+}
+
+export async function renderHome(): Promise<string> {
+  const { scriptPaths } = await landingBundle();
+  const built = offerAtBuild();
   const wa = whatsappUrl();
   const tel = `tel:${BRAND_FACTS.phoneE164}`;
   const cities = BRAND_CITIES.map((c) => c.name).join(' and ');
   const li = (s: string): string => `<li>${escapeHtml(s)}</li>`;
-  const hero = `<section class="hero"><div class="container hero-inner" style="padding:56px 20px 64px"><p class="eyebrow">${escapeHtml(cities)}</p><h1>Local handyman and trades in ${escapeHtml(cities)}</h1><p class="lede">${escapeHtml(brandSummary())}</p><div class="hero-cta"><a class="btn btn-amber btn-arrow" href="#quote">Get a free quote</a><a class="btn btn-wa" href="${escapeHtml(wa)}" target="_blank" rel="noopener">WhatsApp us</a><a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="${escapeHtml(tel)}">Call ${escapeHtml(BRAND_FACTS.phoneDisplay)}</a></div><ul class="trust-hero">${[SEO_BRAND.insured, BRAND_FACTS.vetting, BRAND_FACTS.guaranteeShort, 'Fixed quotes, no call-out charge'].map(li).join('')}<li data-review-figures hidden>&#9733; <span data-review-rating></span> from <a data-review-link rel="noopener" target="_blank"><span data-review-count></span> Google reviews</a></li></ul></div></section>`;
+  const hero = `<section class="hero"><div class="container hero-inner" style="padding:56px 20px 64px;position:relative;z-index:1"><p class="eyebrow">${escapeHtml(cities)}</p><h1>Local handyman and trades in ${escapeHtml(cities)}</h1>${offerStrip(built)}<p class="lede">${escapeHtml(brandSummary())}</p><div class="hero-cta"><a class="btn btn-amber btn-arrow" href="#quote">Get a free quote</a><a class="btn btn-wa" href="${escapeHtml(wa)}" target="_blank" rel="noopener">WhatsApp us</a><a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="${escapeHtml(tel)}">Call ${escapeHtml(BRAND_FACTS.phoneDisplay)}</a></div><ul class="trust-hero">${[SEO_BRAND.insured, BRAND_FACTS.vetting, BRAND_FACTS.guaranteeShort, 'Fixed quotes, no call-out charge'].map(li).join('')}<li data-review-figures hidden>&#9733; <span data-review-rating></span> from <a data-review-link rel="noopener" target="_blank"><span data-review-count></span> Google reviews</a></li></ul></div></section>`;
   const how = `<section class="block"><div class="container"><h2>How to get a quote</h2><ol class="steps">${BRAND_FACTS.quoteSteps.map((s, n) => `<li><span class="n">${n + 1}</span><p>${escapeHtml(s)}</p></li>`).join('')}</ol></div></section>`;
   const form = `<section class="block soft"><div class="container">${enquiryForm()}</div></section>`;
   const services = launchedCityPages(PUBLISHED_TRADES)
@@ -45,7 +60,17 @@ export function renderHome(): string {
         `Local handyman services in ${city.name}, ${city.county}: repairs, odd jobs, painting, gutters and home improvements by vetted, insured tradespeople.`,
       ),
     ],
-    bodyHtml: [hero, how, form, showcaseSlot(), servicesBlock, audience, where, formsScript()].join('\n'),
+    bodyHtml: [
+      hero,
+      how,
+      form,
+      showcaseSlot(),
+      servicesBlock,
+      audience,
+      where,
+      formsScript(),
+      `<script src="${scriptPaths.strip}" defer></script>`,
+    ].join('\n'),
     ctaHref: '#quote',
   });
 }

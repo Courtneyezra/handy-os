@@ -7,7 +7,7 @@ Ben.
 Drafted 26 Nov 2026 from a production conversation, retold with invented details. Clock: Thursday 26 Nov 2026, 10:15.
 
 Turns 1 to 3 (or 4) are the tap job of golden 217: a mixer tap she has bought, a photo with the pipes hidden, and Handy
-AI's price with its Fixed-price guarantee line sent as a link.
+AI's price sent as a link.
 
 **Customer:** £219???? Are you mad?
 > Fair question. The price is for taking the old tap out and fitting your new mixer, all done in one visit.

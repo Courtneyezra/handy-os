@@ -115,11 +115,12 @@ import {
   ukDay,
   ukInstant,
   diaryMinutes,
+  priorityWithheldOn,
 } from '@handy-os/scheduling';
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
 import { assignLead, bookPaidDay, releaseLead } from './assignments';
-import { daysFrom, flexibleDays, flexibleThrough, pickableDays } from './flexible';
+import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { readHandBackMinutes } from './settings';
 import { shownPost } from './feed-kept';
@@ -646,7 +647,11 @@ export async function pageOffersDay(
   if (laterDates) return true;
   if (!tiers.length) return dates.length > 0;
   const priorityEnds = priorityReachEnds(tiers, firstDay, nextWorkingDay);
-  return tiers.some((tier) => tierDays(tier, dates, firstDay, priorityEnds).length > 0);
+  const kept = version.lines.filter((line) => line.status !== 'declined');
+  const withheld = await priorityWithheldOn(scope, kept);
+  return tiers.some(
+    (tier) => !(tier.premium && withheld) && tierDays(tier, dates, firstDay, priorityEnds).length > 0,
+  );
 }
 
 /** Whether Handy's price's page offers Priority now (apps/api's view): what the desk may say of it. */
@@ -662,6 +667,8 @@ export async function instantPagePriority(
     version,
     now,
   );
+  const kept = version.lines.filter((line) => line.status !== 'declined');
+  if (await priorityWithheldOn(scope, kept)) return false;
   return priorityPlaces(tiers, dates, firstDay, nextWorkingDay, windowEnds) !== null;
 }
 
@@ -678,6 +685,7 @@ export async function instantPageToday(
   const { tiers } = await instantPageDiary(scope, jobId, version, now);
   if (!tiers.some((tier) => tier.premium)) return null;
   const kept = version.lines.filter((line) => line.status !== 'declined');
+  if (await priorityWithheldOn(scope, kept)) return null;
   return picksToday(scope, jobId, await diaryMinutes(scope, onSiteMinutes(kept), kept), now);
 }
 
@@ -711,8 +719,14 @@ export async function instantPageFlexible(
   // The days she may cross out begin after Priority's reach: no cheaper choice covers a day Priority charges for.
   const noticeEnds = addDays(ukDay(now), FLEXIBLE_DAY_NOTICE_HOURS / 24);
   const from = priorityEnds && addDays(priorityEnds, 1) > noticeEnds ? addDays(priorityEnds, 1) : noticeEnds;
-  return { through, days: daysFrom(from, through) };
+  // Any weekday, none crossed out. Under three weekdays in the window (the customer's named date
+  // included) it is not worth offering.
+  const days = daysFrom(from, through).filter((day) => !isWeekend(day));
+  return days.length < FLEXIBLE_MIN_WEEKDAYS ? null : { through, days };
 }
+
+/** The fewest weekdays a window may hold for Let us pick to be offered. */
+const FLEXIBLE_MIN_WEEKDAYS = 3;
 
 /**
  * When the instant price's page can start the job: the first day it offers to book; null when it
@@ -1033,7 +1047,7 @@ export async function startInstantBooking(
   const flex = input.flexible
     ? {
         flexThrough: await flexibleThrough(scope, input.jobId, now),
-        excludedDays: [...new Set(input.flexible.notDays)].sort(),
+        excludedDays: [],
       }
     : null;
   let place: { day: string; slot: DiarySlot } | null = null;
@@ -1971,7 +1985,7 @@ export async function quotePicksView(
     );
 
   // What booking Handy's price now costs: the base price, with the fast-track premium where it is sold
-  // so, and the fixed-price guarantee where it is sold checked first (a percent of Handy's price).
+  // so.
   const handyVersionView = instant && !booked ? await loadQuoteVersion(scope, guide.versionId) : null;
   const instantPrice = handyVersionView ? await instantFastTrackPrice(scope, handyVersionView) : null;
 

@@ -81,6 +81,20 @@ export {
   type ExtraVisit,
   type ExtraWorkPlace,
 } from './extra-visits';
+export {
+  clearOnCallNight,
+  isOutOfHours,
+  nightOf,
+  onCallAt,
+  onCallCoverAt,
+  onCallForNight,
+  onCallNightsOf,
+  onCallRotaInUse,
+  ON_CALL_FROM_HOUR,
+  ON_CALL_UNTIL_HOUR,
+  setOnCallNight,
+  type OnCallHandyman,
+} from './on-call';
 export { easterSunday, englandBankHolidays, isEnglandBankHoliday } from './bank-holidays';
 export {
   dayFits,
@@ -236,6 +250,7 @@ export {
 } from './uk-time';
 export { distanceMiles, type LatLng } from './distance';
 export { JobNotFoundError, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
+export { priorityWithheldOn } from './priority';
 export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';
 export {
   addWorkingMinutes,

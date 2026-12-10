@@ -1,4 +1,10 @@
 /**
+ * HAO-846 (the captain): a change that itself asks what the added work would cost is priced at once
+ * (`Route.scopeAmendment.askedPrice`), with no question first; Ben is flagged, nothing is held. The
+ * confirm-first rule below stays for a change that does not ask for a price. The desk's question is
+ * never counted against the question budget, and a pending question waits for her yes or no (or
+ * two days, `pendingExpired`) rather than being dropped by her next message.
+ *
  * CONFIRM BEFORE RE-PRICING (the founder, 26 Nov 2026). A customer who has her quote and asks about
  * a change to its work ("What if I just stick with the floor for now, how much will that be") is
  * answered, and asked once, in one line, whether to update her quote ("Just the floor then? Shall we
@@ -8,8 +14,9 @@
  * never re-issued.
  *
  * The desk records the turn it asked about (`CaseFile.requoteAskedTurnId`) and the work that change
- * added or took off (`CaseFile.requoteChange`); her next message settles it: a yes to that pending
- * change re-prices; anything else lets it go. A yes is read by the router against the pending change
+ * added or took off (`CaseFile.requoteChange`). The question waits for her yes or no (`pendingSettled`)
+ * or two days (`pendingExpired`): a yes to that pending change re-prices, a no or the two days let it
+ * go, and a message about something else leaves it open and is answered without asking again. A yes is read by the router against the pending change
  * (`Route.requoteAnswer`), so "That would be great thanks" counts and "Shall we add the mirror to
  * your quote?" is a question the desk asked. A plain yes to a reply that asks to update the quote
  * still counts when the reading failed.
@@ -52,6 +59,17 @@ export function askedToUpdate(
   return !!asked && RE_REQUOTE_ASK.test(asked);
 }
 
+/** No customer message came between the one the desk asked about and this one: this is the reply to the ask. */
+function answeredRightAfterAsk(
+  file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>,
+  turn: Pick<Turn, 'id'>,
+): boolean {
+  const from = file.turns.findIndex((t) => t.id === file.requoteAskedTurnId);
+  const to = file.turns.findIndex((t) => t.id === turn.id);
+  if (from < 0 || to < 0) return true;
+  return !file.turns.slice(from + 1, to).some((t) => t.direction === 'inbound');
+}
+
 /**
  * Whether this turn is her yes to the desk's question about the change it asked her to confirm: the
  * question was asked on the turn after the change, and she has said yes to it. The router's reading
@@ -63,5 +81,46 @@ export function confirmsRequote(
   answer?: 'yes' | 'no',
 ): boolean {
   if (!askedToUpdate(file, turn)) return false;
-  return answer ? answer === 'yes' : requoteConfirmedBy(turn.body);
+  if (answer) return answer === 'yes';
+  // The question now waits for two days, so a bare "Ok thanks" a day later, to something else, is no yes:
+  // the word pattern reads only her reply right after the ask (the router's reading covers the rest).
+  return answeredRightAfterAsk(file, turn) && requoteConfirmedBy(turn.body);
+}
+
+/** How long a pending "shall we update your quote?" waits for her yes or no. */
+export const PENDING_UPDATE_DAYS = 2;
+
+/**
+ * The work a router reading says the customer asked to have priced, to be re-priced at once; null
+ * where it only mentions or describes the work, or names none (the "shall we update?" path then asks).
+ */
+export function pricesAtOnce(read: { added?: string[]; askedPrice?: boolean } | undefined): string[] | null {
+  return read?.askedPrice && read.added?.length ? read.added : null;
+}
+
+/**
+ * Whether the pending "shall we update?" is over on this turn: she answered it (the router read a
+ * yes or a no, or her yes confirmed it), or it is two days old. Any other message leaves it waiting.
+ */
+export function pendingSettled(
+  file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>,
+  turn: Pick<Turn, 'id' | 'at'>,
+  answer: 'yes' | 'no' | undefined,
+  confirmed: boolean,
+  now: Date,
+): boolean {
+  if (!file.requoteAskedTurnId || file.requoteAskedTurnId === turn.id) return false;
+  return !!answer || confirmed || pendingExpired(file, turn, now);
+}
+
+/** The question was asked more than two days before this turn: it no longer waits for an answer. */
+export function pendingExpired(
+  file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>,
+  turn: Pick<Turn, 'at'>,
+  now: Date,
+): boolean {
+  const asked = file.turns.find((t) => t.id === file.requoteAskedTurnId);
+  const from = Date.parse(asked?.at ?? '');
+  const to = Date.parse(turn.at) || now.getTime();
+  return Number.isFinite(from) && to - from > PENDING_UPDATE_DAYS * 24 * 3_600_000;
 }

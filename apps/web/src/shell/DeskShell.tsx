@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import handyMark from '../assets/handy-mark.png';
 import { NEW_QUOTE_PATH } from '../lib/deskQuote';
+import { ServicesChip } from './ServicesChip';
 import { deskPages } from '../screens/DeskTabs';
 import '../screens/desk-today.css';
 
@@ -142,6 +143,7 @@ export function DeskShell({
               New quote
             </Link>
           )}
+          <ServicesChip me={me} />
           <MorePages me={me} theme={theme} onTheme={swap} />
           <span className="hb-who">{me.displayName}</span>
           <button type="button" className="hb-out" onClick={onSignOut}>

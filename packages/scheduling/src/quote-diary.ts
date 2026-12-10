@@ -10,7 +10,7 @@ export const QUOTE_DATES_AHEAD = 28;
 
 /**
  * A tenant's repair is offered only on the days the tenant gave, and never Priority's next working
- * day, which they did not choose. Any other job's diary is returned as it is, and so is that of an
+ * day, which they did not choose, unless the landlord left the day to them (`tenantPicksAt`). Any other job's diary is returned as it is, and so is that of an
  * emergency the landlord's plan booked with no tenant day: it was open to any day when booked, so a
  * move or a day picked after a loss is too.
  */
@@ -20,10 +20,16 @@ export async function keptToTenantDays<Slot extends string>(
   diary: { dates: Array<{ day: string; slots: Slot[] }>; nextWorkingDay: string | null },
 ): Promise<{ dates: Array<{ day: string; slots: Slot[] }>; nextWorkingDay: string | null }> {
   const [job] = await scope.tx
-    .select({ tenantPartyId: schema.jobs.tenantPartyId, tenantDays: schema.jobs.tenantDays })
+    .select({
+      tenantPartyId: schema.jobs.tenantPartyId,
+      tenantDays: schema.jobs.tenantDays,
+      tenantPicksAt: schema.jobs.tenantPicksAt,
+    })
     .from(schema.jobs)
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
   if (!job?.tenantPartyId) return diary;
+  // The landlord left the day to the tenant, who picks from any open day: the days they gave earlier no longer bind.
+  if (job.tenantPicksAt) return diary;
   if (!job.tenantDays?.length && (await bookedByLandlordPlan(scope, jobId))) return diary;
   return { dates: keptToGivenDays(diary.dates, job.tenantDays ?? []), nextWorkingDay: null };
 }

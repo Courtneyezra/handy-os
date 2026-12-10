@@ -63,8 +63,14 @@ export function LandlordApproval({
   const quote = view.quote!;
   const [notNow, setNotNow] = useState(false);
   const [other, setOther] = useState(false);
+  // With no days given, the tenant picks; with some, the landlord may still leave it to them.
+  const [tenantPicks, setTenantPicks] = useState(landlord.tenantDays.length === 0);
   const approve = useMutation({
-    mutationFn: () => client.approveSavedCard!({ versionId: quote.versionId! }),
+    mutationFn: () =>
+      client.approveSavedCard!({
+        versionId: quote.versionId!,
+        ...(tenantPicks ? { tenantPicks: true } : {}),
+      }),
     onSuccess: onChanged,
     onError: (error) => {
       if (error instanceof QuoteFailure && error.code === 'quote_changed') onChanged();
@@ -124,8 +130,12 @@ export function LandlordApproval({
             </p>
             <p className="text-slate-700">
               {who} on{' '}
-              {landlord.tenantDays.length ? daysWords(landlord.tenantDays) : 'a day your tenant gives'}.
-              Arranging access and a photo report are included.
+              {tenantPicks
+                ? 'a weekday your tenant picks'
+                : landlord.tenantDays.length
+                  ? daysWords(landlord.tenantDays)
+                  : 'a day your tenant gives'}
+              . Arranging access and a photo report are included.
             </p>
             {landlord.withinLimit && landlord.limitPence > 0 && (
               <p className="text-slate-600">This is within your {pounds(landlord.limitPence)} limit.</p>
@@ -149,6 +159,31 @@ export function LandlordApproval({
           </div>
         ) : (
           <div className="space-y-3">
+            {canApprove && (
+              <div role="radiogroup" aria-label="Who picks the day" className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    [false, 'The days they gave', 'We book the first one'],
+                    [true, 'My tenant picks', 'They get a link, no price'],
+                  ] as const
+                ).map(([picks, name, note]) => (
+                  <button
+                    key={name}
+                    type="button"
+                    role="radio"
+                    aria-checked={tenantPicks === picks}
+                    disabled={approve.isPending || (!picks && landlord.tenantDays.length === 0)}
+                    onClick={() => setTenantPicks(picks)}
+                    className={`rounded-xl border-2 px-3 py-3 text-left ${
+                      tenantPicks === picks ? 'border-amber-500 bg-amber-50' : 'border-slate-200 bg-white'
+                    } disabled:opacity-50`}
+                  >
+                    <span className="block font-bold text-slate-900">{name}</span>
+                    <span className="block text-sm text-slate-600">{note}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {canApprove && (
               <Button variant="hy" disabled={approve.isPending || lapsed} onClick={() => approve.mutate()}>
                 {approve.isPending

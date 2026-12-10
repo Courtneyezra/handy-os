@@ -140,6 +140,12 @@ notes forward, and the live record must be given the same revisions.
 | 26     | 6 Dec 2026  | the landlord plan: £30 a home a month by saved card, 12 months, visits with the paid fee, and booking within a limit     |
 | 150    | 6 Dec 2026  | a manager kept as a landlord joins and pays as one; one monthly bill is not built                                        |
 
+Answer 140 (24 Nov 2026) lets the desk state a customer's quote's two prices and its Fixed-price guarantee line as
+facts of it. On 7 Dec 2026 the founder dropped the Fixed-price guarantee from prices, so no new quote carries that line
+(a quote paid with it before the drop keeps it) and the desk has no line to name. The ruling stays as signed in `docs/rulings.md`, with no revised note there, and
+it still holds for any guarantee the desk would otherwise invent: the desk treats any "Fixed-price guarantee" wording
+as an unapproved guarantee.
+
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
 (the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the
 nearest answer on what follows a call.

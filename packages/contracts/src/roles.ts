@@ -16,8 +16,8 @@
  *   tenant      a tenant: reports an issue and follows it
  *
  * Customers and tenants do not log in: a customer's quote is opened by a link that expires, and so is
- * a landlord's own form. A landlord also signs in, by Ben's invitation, to their own homes page. A
- * role without a login still says what such a person may do.
+ * a landlord's private link, which acts with the landlord role. A landlord may also sign in, by Ben's
+ * invitation. A role without a login still says what such a person may do.
  */
 
 export const ROLES = ['owner', 'admin', 'operator', 'contractor', 'customer', 'landlord', 'tenant'] as const;
@@ -32,6 +32,8 @@ export const CAPABILITIES = [
   'settings.manage',
   /** See every job, conversation and exception in the business. */
   'desk.view_all',
+  /** Read the email log: mail received at a staff address such as maintenance@. */
+  'email.read',
   /** Reply to a customer by hand from the desk. */
   'desk.reply',
   /** Decide what is held for a person: a price outside guardrails, a complaint, a refund. */
@@ -96,10 +98,13 @@ export const CAPABILITIES = [
   'feed.take_part',
   /** Post Handy's own tips and staged jobs to the Feed, and take any post down. */
   'feed.manage',
+  /** Add, change and end the seasonal offers the website, the quote and the desk run on: the founder's and Ben's alone. */
+  'offers.manage',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 const STAFF: readonly Capability[] = [
+  'email.read',
   'roles.manage',
   'settings.manage',
   'desk.view_all',
@@ -119,9 +124,10 @@ const STAFF: readonly Capability[] = [
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
-  owner: ['business.manage', 'knowledge.approve_reserved', ...STAFF],
+  owner: ['business.manage', 'knowledge.approve_reserved', 'offers.manage', ...STAFF],
   admin: STAFF,
   operator: [
+    'email.read',
     'desk.view_all',
     'desk.reply',
     'approvals.decide',
@@ -137,6 +143,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'landlords.manage',
     'showcase.manage',
     'feed.manage',
+    'offers.manage',
   ],
   contractor: [
     'diary.manage_own',

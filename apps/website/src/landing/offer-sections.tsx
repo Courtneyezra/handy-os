@@ -24,7 +24,6 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
-import { ComparisonCell, ComparisonLabels } from './comparison';
 import type { Offer, ThreadMessage } from './config';
 import { useCtaClick, useLanding } from './context';
 import { StepCards } from './home-sections';
@@ -195,39 +194,6 @@ export function OfferHero({ founding }: { founding: string }) {
             );
           })}
         </ul>
-      </div>
-    </section>
-  );
-}
-
-/** The usual way's many steps beside the plan's few, each column filling the same height. */
-export function OfferComparison() {
-  const { compare } = useOffer().content;
-  return (
-    <section id="compare" className="bg-white px-4 lg:px-8 py-16 lg:py-24 scroll-mt-16">
-      <div className="max-w-4xl mx-auto">
-        <div className="text-center mb-10 lg:mb-14">
-          <h2 className={`${HEADING} text-slate-900 mb-4`}>{compare.heading}</h2>
-          <p className="text-slate-500 text-lg">{compare.lead}</p>
-        </div>
-
-        <ComparisonLabels without={compare.usual.title} withUs={compare.plan.title} />
-        <div className="grid grid-cols-2 gap-2 md:gap-4 items-stretch">
-          <div className="flex flex-col gap-2 md:gap-3">
-            {compare.usual.points.map((point) => (
-              <ComparisonCell key={point} className="flex-1">
-                {point}
-              </ComparisonCell>
-            ))}
-          </div>
-          <div className="flex flex-col gap-2 md:gap-3">
-            {compare.plan.points.map((point) => (
-              <ComparisonCell key={point} good className="flex-1">
-                {point}
-              </ComparisonCell>
-            ))}
-          </div>
-        </div>
       </div>
     </section>
   );

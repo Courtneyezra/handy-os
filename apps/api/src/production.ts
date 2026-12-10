@@ -1,5 +1,5 @@
 /** Production API: one business, live channels, and Stripe card payments and refunds. */
-import { modelLayer, quoteMessageComposer, tracedRecording } from '@handy-os/agents';
+import { gatewayCredits, modelLayer, quoteMessageComposer, tracedRecording } from '@handy-os/agents';
 import {
   createDeepgramCallTranscriber,
   DEEPGRAM_MODEL,
@@ -7,6 +7,8 @@ import {
   createTwilioProvider,
   createTwilioVoiceProvider,
   readCallRecording,
+  readDeepgramBalance,
+  readTwilioBalance,
   stagingPhoneAllowed,
   stagingProviders,
   stagingVoice,
@@ -111,6 +113,16 @@ export function createProductionApp(
   const onError = (error: unknown, route: string) => reportFailure({ route }, error);
   return createApp({
     auth,
+    serviceReaders: {
+      Twilio: () => readTwilioBalance({ ...twilio }),
+      OpenRouter: () =>
+        gatewayCredits({ apiKey: config.openRouterApiKey, ...(fetchImpl ? { fetch: fetchImpl } : {}) }).then(
+          ({ remaining }) => ({ amount: remaining, currency: 'USD' }),
+        ),
+      ...(config.deepgramBillingApiKey
+        ? { Deepgram: () => readDeepgramBalance({ apiKey: config.deepgramBillingApiKey! }) }
+        : {}),
+    },
     ...(options.live ? { live: options.live } : {}),
     photos,
     quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
@@ -120,6 +132,7 @@ export function createProductionApp(
     providers,
     notices: { providers },
     privacyNotice: { businessId: config.businessId },
+    businessId: config.businessId,
     // The quote message is composed on the model layer, as every delivery's is; should the model be
     // unreachable from here, the short fixed message goes (`quoteMessageComposer`).
     delivery: {

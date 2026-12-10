@@ -6,7 +6,7 @@
  * and leaving. Who may read what is the API's, proved there.
  * Everyone here is invented, on Ofcom's drama numbers.
  */
-import type { MyLandlordView, MyPlan, MyRepair } from '@handy-os/contracts';
+import type { MyHome, MyLandlordView, MyPlan, MyRepair } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -63,6 +63,28 @@ const view: MyLandlordView = {
     {
       propertyId: HOME,
       address: ADDRESS,
+      ownerName: null,
+      bedrooms: 3,
+      dwellingType: null,
+      noGas: false,
+      rental: [
+        { id: 'address', question: 'Address of the dwelling', answer: ADDRESS, missing: null, source: null },
+        { id: 'bedrooms', question: 'Number of bedrooms', answer: '3', missing: null, source: null },
+        {
+          id: 'gas',
+          question: 'Gas safety record issue date',
+          answer: '16 January 2026',
+          missing: null,
+          source: 'Gas safety record',
+        },
+        {
+          id: 'epc_reference',
+          question: 'Energy certificate reference',
+          answer: null,
+          missing: 'Add the energy certificate.',
+          source: null,
+        },
+      ],
       tenants: [{ name: tenant.name, mobile: tenant.mobile }],
       openRepairs: 2,
       papers: [
@@ -70,12 +92,17 @@ const view: MyLandlordView = {
           paperId: id(966),
           kind: 'gas_safety',
           dueOn: '2027-01-15',
+          issuedOn: '2026-01-16',
+          reference: null,
+          givenToTenant: null,
+          updatePending: false,
           due: true,
           overdue: false,
           url: 'https://files.invalid/gas.pdf',
         },
       ],
       yearPence: 4300,
+      nightVisits: [],
       file: {
         access: { getting_in: 'Key safe by the gate', parking: null },
         places: [
@@ -101,10 +128,16 @@ const view: MyLandlordView = {
     {
       propertyId: EMPTY_HOME,
       address: '8 Test Close, Beeston, NG9 2AB',
+      ownerName: null,
+      bedrooms: null,
+      dwellingType: null,
+      noGas: false,
+      rental: null,
       tenants: [],
       openRepairs: 0,
       papers: [],
       yearPence: 0,
+      nightVisits: [],
       file: { access: { getting_in: null, parking: null }, places: [], inventory: [] },
     },
   ],
@@ -271,14 +304,145 @@ describe('a signed-in landlord’s homes', () => {
     );
   });
 
+  it('gives a plan home its rental database answers to copy, and says what is still missing', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: (text: string) => (written.push(text), Promise.resolve()) },
+    });
+    onTestFinished(() => void vi.unstubAllGlobals());
+    renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
+    const panel = await screen.findByRole('region', { name: 'Rental database' });
+    const answers = within(panel).getByRole('list', { name: 'Rental database answers' });
+    expect(answers).toHaveTextContent('Gas safety record issue date');
+    expect(answers).toHaveTextContent('16 January 2026');
+    expect(answers).toHaveTextContent('Add the energy certificate.');
+    expect(within(answers).queryByRole('button', { name: 'Copy Energy certificate reference' })).toBeNull();
+    await userEvent.click(within(answers).getByRole('button', { name: 'Copy Gas safety record issue date' }));
+    expect(written).toEqual(['16 January 2026']);
+    expect(
+      await within(answers).findByRole('button', { name: 'Copy Gas safety record issue date' }),
+    ).toHaveTextContent('Copied');
+  });
+
+  it("saves the landlord's bedrooms, dwelling type and no gas from the panel's facts form", async () => {
+    const answers = { ...base, ...answer('myHomeSetFacts', { ok: true }) };
+    const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
+    const form = await screen.findByRole('form', { name: 'Bedrooms, dwelling type and gas' });
+    await userEvent.clear(within(form).getByLabelText('Bedrooms'));
+    await userEvent.type(within(form).getByLabelText('Bedrooms'), '4');
+    await userEvent.selectOptions(within(form).getByLabelText('Dwelling type'), 'Terraced house');
+    await userEvent.click(within(form).getByLabelText('This home has no gas supply'));
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === 'POST')).toEqual([
+        expect.objectContaining({
+          path: `/v1/landlord/homes/${HOME}/facts`,
+          body: { bedrooms: 4, dwellingType: 'Terraced house', noGas: true },
+        }),
+      ]),
+    );
+  });
+
+  it('offers to mark an entry updated for a paper filed in the last 28 days, and sends it', async () => {
+    const pending = {
+      ...view,
+      homes: [
+        {
+          ...view.homes[0]!,
+          papers: view.homes[0]!.papers.map((paper) => ({ ...paper, updatePending: true })),
+        },
+        ...view.homes.slice(1),
+      ],
+    };
+    const answers = {
+      ...base,
+      ...answer('myLandlord', pending),
+      ...answer('myPaperEntryUpdated', { ok: true }),
+    };
+    const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
+    const panel = await screen.findByRole('region', { name: 'Rental database' });
+    expect(panel).toHaveTextContent('Update your entry for the');
+    await userEvent.click(within(panel).getByRole('button', { name: 'I have updated it' }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === 'POST')).toEqual([
+        expect.objectContaining({
+          path: `/v1/landlord/homes/${HOME}/papers/${id(966)}/entry-updated`,
+        }),
+      ]),
+    );
+  });
+
+  it('offers the rental database pack, with no answers, to a home that is not on the plan', async () => {
+    renderApp({ answers: base, at: `/my-homes/homes/${EMPTY_HOME}` });
+    const panel = await screen.findByRole('region', { name: 'Rental database' });
+    expect(panel).toHaveTextContent('is part of the landlord plan');
+    expect(within(panel).queryByRole('list', { name: 'Rental database answers' })).toBeNull();
+    expect(within(panel).getByRole('link', { name: 'See the plan' })).toHaveAttribute(
+      'href',
+      '/my-homes/plan',
+    );
+  });
+
+  it('keeps a made-safe night visit on the home with its times and photos, and says so while one is still under way', async () => {
+    const visit: MyHome['nightVisits'][number] = {
+      visitId: id(970),
+      state: 'safe',
+      handyman: 'Sam',
+      pricePence: 9000,
+      reportedAt: '2026-12-04T22:30:00.000Z',
+      acceptedAt: '2026-12-04T22:36:00.000Z',
+      arrivalAt: '2026-12-04T23:15:00.000Z',
+      reachedAt: '2026-12-04T23:12:00.000Z',
+      safeAt: '2026-12-04T23:40:00.000Z',
+      photos: [
+        { photoId: id(971), kind: 'before', url: 'https://files.invalid/before.jpg' },
+        { photoId: id(972), kind: 'after', url: 'https://files.invalid/after.jpg' },
+      ],
+    };
+    const withVisits = (nightVisits: MyHome['nightVisits']) =>
+      answer('myLandlord', {
+        ...view,
+        homes: [{ ...view.homes[0]!, nightVisits }, view.homes[1]!],
+      });
+    const done = renderApp({ answers: { ...base, ...withVisits([visit]) }, at: `/my-homes/homes/${HOME}` });
+    const section = await screen.findByRole('region', { name: 'Night visits' });
+    expect(section).toHaveTextContent(
+      'Sam made this home safe after an emergency was reported. Charged £90.',
+    );
+    expect(within(section).getByRole('list', { name: 'Times' })).toHaveTextContent('Made safe');
+    expect(within(section).getByAltText('Before the visit')).toHaveAttribute(
+      'src',
+      'https://files.invalid/before.jpg',
+    );
+    expect(within(section).getByAltText('After the visit')).toBeVisible();
+    done.unmount();
+
+    renderApp({
+      answers: {
+        ...base,
+        ...withVisits([{ ...visit, state: 'accepted', reachedAt: null, safeAt: null, photos: [] }]),
+      },
+      at: `/my-homes/homes/${HOME}`,
+    });
+    const under = await screen.findByRole('region', { name: 'Night visits' });
+    expect(under).toHaveTextContent('Sam is dealing with an emergency reported at this home.');
+    expect(under).not.toHaveTextContent('made this home safe');
+  });
+
   it('adds a home with its tenant and marks it new', async () => {
     const added = {
       propertyId: NEW_HOME,
       address: '3 Test Street, Beeston, NG9 2AB',
+      ownerName: null,
+      bedrooms: null,
+      dwellingType: null,
+      noGas: false,
+      rental: null,
       tenants: [{ name: 'Tom Example', mobile: '+447700900963' }],
       openRepairs: 0,
       papers: [],
       yearPence: 0,
+      nightVisits: [],
       file: { access: { getting_in: null, parking: null }, places: [], inventory: [] },
     };
     const answers = {

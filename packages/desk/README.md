@@ -108,13 +108,10 @@ or after it lapses, reaches no agent; an unknown token is refused when the words
 The repository's seed (`knowledge-base-seed.json` in @handy-os/contracts) holds entries from the
 business facts the rulings record and the old website's public copy, never past conversations.
 Entries with `approvedBy` load as approved; the others remain drafts needing a fact check.
-One draft is worded from the code instead: `fixed_price_cover` (topic guarantee, Ben's to sign),
-what the Fixed-price guarantee line on a quote is, from what the quote page says and the pricing
-code does. Until Ben checks and approves it the lead agent can name the line and say the quote's two
-prices (see [the agents guide](../agents/README.md)), and says honestly it has no more to hand.
 Checked seed entries pass through `markKnowledgeFactChecked` before `approveKnowledgeEntry`
 when the service loader adds them. `loadKnowledgeBaseSeed` adds each key once, with the payment
-upgrade exception documented in [the payment fact check](../../docs/payment-terms-fact-check.md#existing-bench-entry).
+upgrade exception documented in [the payment fact check](../../docs/payment-terms-fact-check.md#existing-bench-entry),
+and retires a held key the seed no longer carries (`fixed_price_cover`, dropped with the Fixed-price guarantee).
 The [money guide](../money/README.md#the-rules) owns the deposit terms.
 The worker loads the seed with the state config, and the dev seed writes the same rows. Ben
 works it on the desk's Knowledge base page (`/desk/knowledge`, routes in

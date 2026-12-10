@@ -3,6 +3,7 @@ import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
+import { setPayerName } from '@handy-os/identity';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -10,7 +11,9 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { eraseParty, type FileEraser } from './erasure';
-import { keepInboundForRetry, retryInboundReceipt } from '@handy-os/comms';
+import { keepInboundForRetry, keepStaffEmail, retryInboundReceipt } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { memoryObjectStore } from '@handy-os/money';
 import { recordAgentDecision } from '@handy-os/desk';
 import { draftAgentQuote } from '@handy-os/quoting';
 import { holdPriceForBen } from '@handy-os/quoting/testing';
@@ -29,6 +32,7 @@ const PERSONAL_TABLES = [
   'documents',
   'decision_rationales',
   'inbound_receipts',
+  'email_log',
 ];
 
 class Files implements FileEraser {
@@ -201,6 +205,47 @@ describe('erasing a customer', () => {
     expect(Object.values(outcome.redacted).every((n) => n === 0)).toBe(true);
   });
 
+  // The approved payer-name plan: a name they put on a quote goes with them.
+  it('erases the payer they named', async () => {
+    // Both in one business: row-level security would hide another business's rows whatever erasure did.
+    const name = async (n: 49 | 50) => {
+      const businessId = seeded.first.businessId;
+      const customer = await seedCustomerHistory(t.db, businessId, { ...person(n), files });
+      const named = await withBusiness(t.db, { businessId }, (scope) =>
+        setPayerName(scope, {
+          jobId: customer.jobId,
+          name: 'Orla Penhallow',
+          createdFrom: 'staff',
+          by: ben(),
+        }),
+      );
+      expect(named).toEqual({ ok: true, changed: true });
+      return customer;
+    };
+    const payerName = async (jobId: string) =>
+      (
+        await t.admin<{ display_name: string }>(
+          'select p.display_name from jobs j join parties p on p.id = j.payer_party_id where j.id = $1',
+          [jobId],
+        )
+      )[0]?.display_name;
+    const mine = await name(49);
+    const theirs = await name(50);
+
+    const erase = (partyId: string) =>
+      eraseParty(
+        t.db,
+        { businessId: seeded.first.businessId },
+        { partyId, verifiedBy: 'call_back', by: ben(), now },
+        { files },
+      );
+    expect(await erase(mine.partyId)).toMatchObject({ outcome: 'erased', redacted: { parties: 2 } });
+    expect(await payerName(mine.jobId)).toBe(ERASED_NAME);
+    expect(await payerName(theirs.jobId)).toBe('Orla Penhallow');
+    // The tests after this one search the whole business for this household's words.
+    await erase(theirs.partyId);
+  });
+
   // A message intake failed on is now kept with its words, so erasure must reach it before it is ever
   // a turn.
   it('removes a kept message that never became a turn, and its queued try takes nothing in', async () => {
@@ -240,6 +285,114 @@ describe('erasing a customer', () => {
       await t.admin('select status, sender, body from inbound_receipts where id = $1', [kept!.id]),
     ).toEqual([{ status: 'refused', sender: null, body: '' }]);
     expect(await t.admin('select id from turns where delivery_id = $1', [providerMessageId])).toEqual([]);
+  });
+
+  // The HAO-849 plan: the email log is in the erasure register, so mail a customer sent to a staff
+  // address goes with them, attachment included.
+  it('removes mail the customer sent to a staff address, with its attachment', async () => {
+    const customer = await seedCustomerHistory(t.db, seeded.first.businessId, { ...person(48), files });
+    const store = memoryObjectStore({ durability: 'stored' });
+    const provider = createFakeProviders().email;
+    const emailId = `erasure-email-${randomUUID()}`;
+    const words = 'The skirting board behind the boiler has rotted';
+    provider.attachments.set(`${emailId}/a`, { bytes: new Uint8Array([9, 9]), contentType: 'image/png' });
+    await keepStaffEmail(
+      t.db,
+      seeded.first,
+      {
+        id: emailId,
+        from: `${person(48).name} <${person(48).email}>`,
+        to: ['maintenance@handyservices.app'],
+        subject: 'Rotten skirting',
+        text: words,
+        html: null,
+        headers: {},
+        messageId: null,
+        receivedAt: at.toISOString(),
+        attachments: [{ id: 'a', filename: 'board.png', contentType: 'image/png', size: 2, inline: false }],
+      },
+      'webhook',
+      { email: provider, store },
+    );
+    const other = await keepStaffEmail(
+      t.db,
+      seeded.first,
+      {
+        id: `${emailId}-bystander`,
+        from: 'Sam <sam@supplier.example.invalid>',
+        to: ['maintenance@handyservices.app'],
+        subject: 'Supplier invoice',
+        text: 'Invoice',
+        html: null,
+        headers: {},
+        messageId: null,
+        attachments: [],
+      },
+      'webhook',
+      { email: provider, store },
+    );
+    expect(other).toBe('kept');
+
+    const outcome = await eraseParty(
+      t.db,
+      { businessId: seeded.first.businessId },
+      { partyId: customer.partyId, verifiedBy: 'call_back', by: ben(), now },
+      { files: store },
+    );
+    expect(outcome).toMatchObject({ outcome: 'erased', redacted: { email_log: 1 } });
+    expect(
+      await t.admin(
+        'select from_address, subject, body_text, attachments from email_log where provider_email_id = $1',
+        [emailId],
+      ),
+    ).toEqual([{ from_address: null, subject: null, body_text: null, attachments: [] }]);
+    expect(await store.get(`${seeded.first.businessId}/email-log/${emailId}/a`)).toBeNull();
+    // Mail from somebody else is not theirs to erase.
+    expect(
+      await t.admin('select subject from email_log where provider_email_id = $1', [`${emailId}-bystander`]),
+    ).toEqual([{ subject: 'Supplier invoice' }]);
+  });
+
+  it('removes mail kept before its sender was anyone, found by the sender address, with its attachment', async () => {
+    const who = person(49);
+    const store = memoryObjectStore({ durability: 'stored' });
+    const provider = createFakeProviders().email;
+    const emailId = `erasure-early-${randomUUID()}`;
+    provider.attachments.set(`${emailId}/a`, { bytes: new Uint8Array([7]), contentType: 'image/png' });
+    // Kept first: nobody holds this address yet, so the row is linked to no party.
+    await keepStaffEmail(
+      t.db,
+      seeded.first,
+      {
+        id: emailId,
+        from: who.email,
+        to: ['maintenance@handyservices.app'],
+        subject: 'Damp patch',
+        text: 'There is a damp patch on the landing ceiling',
+        html: null,
+        headers: {},
+        messageId: null,
+        attachments: [{ id: 'a', filename: 'damp.png', contentType: 'image/png', size: 1, inline: false }],
+      },
+      'webhook',
+      { email: provider, store },
+    );
+    const customer = await seedCustomerHistory(t.db, seeded.first.businessId, { ...who, files });
+    expect(await t.admin('select party_id from email_log where provider_email_id = $1', [emailId])).toEqual([
+      { party_id: null },
+    ]);
+
+    const outcome = await eraseParty(
+      t.db,
+      { businessId: seeded.first.businessId },
+      { partyId: customer.partyId, verifiedBy: 'call_back', by: ben(), now },
+      { files: store },
+    );
+    expect(outcome).toMatchObject({ outcome: 'erased', redacted: { email_log: 1 } });
+    expect(
+      await t.admin('select from_address, body_text from email_log where provider_email_id = $1', [emailId]),
+    ).toEqual([{ from_address: null, body_text: null }]);
+    expect(await store.get(`${seeded.first.businessId}/email-log/${emailId}/a`)).toBeNull();
   });
 
   it('finishes a request whose file delete failed, on the next attempt', async () => {

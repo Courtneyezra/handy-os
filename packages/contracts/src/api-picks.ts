@@ -228,7 +228,7 @@ export const QuotePicksView = z.object({
       fastTrack: z.object({ premiumPence: pence }).nullable(),
       /**
        * Handy AI always bookable (the founder's decision of 22 Nov 2026): the quote agent was unsure
-       * of the scope, so Handy AI's price carries the fixed-price guarantee on top, and the job is checked
+       * of the scope, so the job is checked
        * against her photos before a handyman goes. False on a confident scope, sold at Handy's price.
        */
       checkFirst: z.boolean(),
@@ -317,6 +317,8 @@ export const QuoteBookInstantRequest = z
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The extras she added: charged as lines of the booking, none until she asks. */
     options: ServiceOptionSet.optional(),
+    /** The gift the customer picked: one of the page's `welcomeGift.options`, by id. */
+    gift: z.uuid().optional(),
     wallet: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {

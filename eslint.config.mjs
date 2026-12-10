@@ -29,7 +29,7 @@ const ONE_GATE = {
 const ONE_PUSH_DOOR = {
   selector: 'CallExpression[callee.property.name="sendPush"]',
   message:
-    'A push notification leaves only through the call alert (sendCallAlert in @handy-os/comms). Queue the alert instead of calling a provider.',
+    'A push notification leaves only through the office alerts (sendCallAlert and sendBalanceAlert in @handy-os/comms). Call one of them instead of a provider.',
 };
 const ONE_PRICE_WRITER = {
   selector: writeTo('insert|update', 'quoteVersions|quoteLines|quoteLineMaterials|estimateAdjustments'),

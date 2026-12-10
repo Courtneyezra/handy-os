@@ -140,6 +140,42 @@ describe('the lead agent on the desk', () => {
     expect(file.parties[0]!.name).toBe('Karen Doyle');
   });
 
+  // HAO-723: a customer who says they came for the offer, in their own words, gets the job tagged.
+  it('tags the job when the customer names the offer, citing their message, and not when they do not', async () => {
+    const tagged: { jobId: string }[] = [];
+    const mention = (n: number) => ({
+      name: 'update_brief',
+      input: { category: null, fields: [], offer_mention_message: n },
+    });
+    const send = { name: 'send_message', input: { text: 'Thanks. What needs doing?', template: null } };
+    const { door } = leadDoor(
+      [
+        { tools: [send] },
+        final(),
+        { tools: [mention(3), send] },
+        final(),
+        { tools: [mention(0), send] },
+        final(),
+      ],
+      {
+        tagOffer: async (_file, jobId) => void tagged.push({ jobId }),
+        enrich: (_file, leadCase) => ({
+          ...leadCase,
+          offer: { name: 'Christmas offer', contact: false },
+        }),
+      },
+    );
+    const opened = await door.message({ from: DRAMA_PHONE, text: 'Hi, can you help with some shelves?' });
+    opened.file.contactJobId = 'job-1';
+    await door.message({
+      from: DRAMA_PHONE,
+      text: 'I saw the Christmas offer, so three shelves',
+    });
+    expect(tagged).toEqual([{ jobId: 'job-1' }]);
+    await door.message({ from: DRAMA_PHONE, text: 'Also a curtain rail' });
+    expect(tagged).toHaveLength(1);
+  });
+
   // The founder, 26 Nov 2026: haggling is the lead's to answer from her own quote page (read_quote's
   // pageSentences), never a fixed line naming Flex and Relax dates an instant page does not show.
   it.each(['Any discount?', "It's more than I was hoping. Can you do it for £350?"])(
@@ -1302,6 +1338,8 @@ describe('the lead agent on the desk', () => {
         final(),
         // Told once that its reply was refused; it closes again, and the turn ends unsent.
         final(),
+        // The rewrite before the hold stays silent too.
+        final('silent'),
         { tools: [answer, ready, send('Thanks, your quote will follow.')] },
         final(),
       ],
@@ -2310,13 +2348,55 @@ describe('the lead agent on the desk', () => {
     });
   };
 
+  // HAO-828 (9 Dec 2026): every send in the turn was refused and the turn was held without the rewrite
+  // a staged reply gets. The rewrite now runs once on the last refused draft.
+  it('rewrites once when every send was refused, and sends that reply with nothing held', async () => {
+    const { door } = leadDoor([
+      say('We can come tomorrow at 9am.'),
+      final(),
+      // Told once that nothing was sent, the model closes again with nothing staged.
+      final(),
+      // The rewrite, told the refusal, writes a reply the tool takes.
+      say('Is it the hot tap or the cold one?'),
+      final(),
+    ]);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.map((sent) => sent.body)).toEqual(['Is it the hot tap or the cold one?']);
+    expect(file.held).toEqual([]);
+  });
+
+  it('holds only after the one rewrite is refused too, and runs no second rewrite', async () => {
+    const { door } = leadDoor([
+      say('We can come tomorrow at 9am.'),
+      final(),
+      // The model's closing answer is told once that nothing was sent; it tries again and is refused.
+      say('We can come tomorrow at 10am.'),
+      final('silent'),
+      // The one rewrite is refused too.
+      say('We can come tomorrow at 11am.'),
+      final('silent'),
+      say('We can come tomorrow at noon.'),
+      final('silent'),
+      // A second rewrite would send this.
+      say('Is it the hot tap or the cold one?'),
+      final(),
+    ]);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    expect(result.delivered).toBe(false);
+    expect(door.gate.sent).toHaveLength(0);
+    expect(file.held.filter((h) => h.reason.includes('lead reply was refused'))).toHaveLength(1);
+  });
+
   it('gives a reply its send tool refused one more try, then holds it', async () => {
     const { door } = leadDoor([
       say('We can come tomorrow at 9am.'),
       final(),
-      // Told once that its reply was refused; it closes again with nothing staged.
+      // Told once that its reply was refused; it closes again with nothing staged, and the one
+      // rewrite before the hold stays silent.
       final(),
       final(),
+      final('silent'),
       // A third try would send this.
       say('Is it the hot tap or the cold one?'),
       final(),
@@ -2389,6 +2469,8 @@ describe('the lead agent on the desk', () => {
         final(),
         // Told once that its reply was refused; it closes again, and the turn ends unsent.
         final(),
+        // The rewrite before the hold stays silent too.
+        final('silent'),
         { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
         final(),
       ],

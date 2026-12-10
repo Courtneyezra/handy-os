@@ -17,7 +17,7 @@ import {
   routeBandFor,
   type FlexOption,
 } from './flex-options';
-import { instantFeeLinesOf, isFastTrackLine, isFixedPriceCoverLine } from './picks';
+import { instantFeeLinesOf, isFastTrackLine } from './picks';
 import {
   customerContribution,
   quotePaymentTerms,
@@ -40,8 +40,6 @@ export interface ChargedChoice {
   routeBandPence: number;
   /** The fast-track booking's own line, on Handy's instant price sold fast-track; absent or 0 otherwise. */
   fastTrackPence?: number;
-  /** The fixed-price guarantee's own line, on Handy's instant price sold checked first; absent or 0 otherwise. */
-  fixedPriceCoverPence?: number;
   /** How many of `lines` are the work itself, which come first: the £50 step is taken off their labour. */
   workCount: number;
   /** What the £50 price step took off the labour so the total sits £1 under the step; set where the API applied it. */
@@ -104,17 +102,15 @@ export async function chargeQuoteChoice(
     tier,
     band && band !== 'unpriced' ? band.kind : undefined,
   );
-  // Fast-track and the fixed-price guarantee: on Handy's instant price, each is its own line on
-  // the work, after the envelope is checked on the work alone.
+  // Fast-track: on Handy's instant price it is its own line on the work, after the envelope is
+  // checked on the work alone.
   const fees = await instantFeeLinesOf(scope, version, charged.lines);
   const fastTrack = fees.find(isFastTrackLine);
-  const cover = fees.find(isFixedPriceCoverLine);
   return {
     ...charged,
     lines: [...charged.lines, ...added, ...fees],
     workCount: charged.lines.length,
     ...(fastTrack ? { fastTrackPence: fastTrack.grossPence } : {}),
-    ...(cover ? { fixedPriceCoverPence: cover.grossPence } : {}),
   };
 }
 
@@ -219,8 +215,6 @@ export type ShownPrice = {
   /** Every line the page opens at, fee lines and the step included. */
   totalPence: number;
   depositPence: number;
-  /** The Fixed-price guarantee line's price, where the page carries it. */
-  coverPence?: number;
 };
 
 /**
@@ -239,12 +233,7 @@ export async function shownPrice(scope: BusinessScope, version: QuoteVersionView
     const terms = await quotePaymentTerms(scope, version.pricing);
     const totalPence = sumPence(lines.map((line) => line.grossPence));
     const depositPence = paymentPlan(lines, 'deposit_then_balance', terms).dueOnAcceptancePence;
-    const cover = lines.find(isFixedPriceCoverLine);
-    return {
-      totalPence,
-      depositPence,
-      ...(cover && cover.grossPence > 0 ? { coverPence: cover.grossPence } : {}),
-    };
+    return { totalPence, depositPence };
   } catch (error) {
     if (
       error instanceof TierUnavailableError ||

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { City, LandingConfig } from './config';
+import { type LiveOffer, readLiveOffer } from './offer';
 
 /** The parts of the public read these pages use. */
 export interface Showcase {
@@ -14,6 +15,8 @@ export interface Showcase {
 
 interface Landing extends LandingConfig {
   showcase: Showcase;
+  /** The seasonal offer showing now: the build's, then what the public read says. */
+  currentOffer?: LiveOffer | null;
 }
 
 export const LandingContext = createContext<Landing | null>(null);
@@ -43,6 +46,37 @@ export function useShowcase(path: string): Showcase {
   return showcase;
 }
 
+/**
+ * The offer to show: the one the page was built with until the public read answers, then that answer.
+ * An answer of no offer hides it, and an offer past its closing moment is never shown.
+ */
+export function useLiveOffer(built: LiveOffer | undefined, path: string): LiveOffer | null {
+  const [offer, setOffer] = useState<LiveOffer | null>(() => built ?? null);
+  useEffect(() => {
+    let left = false;
+    // A tab left open past the closing moment drops the offer without a reload.
+    const closes = built ? Date.parse(built.endsAt) - Date.now() : 0;
+    const closed =
+      built && closes > 0 && closes < 2 ** 31
+        ? setTimeout(() => setOffer((now) => (now?.key === built.key ? null : now)), closes)
+        : undefined;
+    if (built && closes <= 0) setOffer(null);
+    fetch(path, { headers: { accept: 'application/json' } })
+      .then((reply) => (reply.ok ? (reply.json() as Promise<unknown>) : undefined))
+      .then((answer) => {
+        if (answer !== undefined && !left) setOffer(readLiveOffer(answer));
+      })
+      .catch(() => {
+        // The page stands on the offer it was built with, which the closing moment still ends.
+      });
+    return () => {
+      left = true;
+      clearTimeout(closed);
+    };
+  }, [built, path]);
+  return offer;
+}
+
 export function whatsappUrl(digits: string, text?: string): string {
   const chat = `https://wa.me/${digits}`;
   return text ? `${chat}?text=${encodeURIComponent(text)}` : chat;
@@ -68,7 +102,8 @@ export const OFFER_TAGS: Record<string, string> = { variant: 'landlords' };
 
 /** Count a press of one of the page's contact buttons. */
 export function useCtaClick(): (source: string) => void {
-  const { city, offer } = useLanding();
+  const { city, offer, currentOffer } = useLanding();
   const tags = offer ? OFFER_TAGS : landingTags(city);
-  return (source) => visitCounter()?.capture('landing_cta_click', { ...tags, source });
+  const seasonal: Record<string, string> = currentOffer ? { offer: currentOffer.key } : {};
+  return (source) => visitCounter()?.capture('landing_cta_click', { ...tags, ...seasonal, source });
 }

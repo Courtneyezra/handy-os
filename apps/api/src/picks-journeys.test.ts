@@ -91,6 +91,7 @@ import {
   raiseIfNothingToBook,
   sendGapAsk,
   sendAvailabilityNotice,
+  setContractorProfile,
   setHandBackMinutes,
   vetHandyman,
   watchUnsentQuotes,
@@ -107,7 +108,10 @@ import {
   loadQuoteVersion,
   overrideInstantPrice,
   retryApprovedQuoteLink,
+  setOffers,
   setQuotingSetting,
+  QUOTE_LINK_RETRY_DELAY_MS,
+  tagJobWithOffer,
 } from '@handy-os/quoting';
 import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
 import {
@@ -233,7 +237,7 @@ type PicksDoor = JourneyDoor & {
 /**
  * `fastTrack`: fast-track is on, at this premium, when the job's price is first sold at once.
  * `unsure`: the quote agent is unsure of the scope, and Ben leaves it to the verdict (Handy AI checked
- * first, with the fixed-price guarantee on top). `nobodyVetted`: no handyman the business has is
+ * first, at the same price). `nobodyVetted`: no handyman the business has is
  * approved when the job's price is drafted. `noneFits`: the cast is vetted, but does plumbing only
  * (`trade`: her shelves are nobody's) or lives in London (`area`: Beeston is outside everyone's radius).
  * `drafted`: the quote agent drafts her price, as it does a job nobody holds: the date tiers from config
@@ -297,8 +301,10 @@ function picksDoor(
   async function runQueue(): Promise<void> {
     for (let round = 0; round < 5; round += 1) {
       const due = await t.admin<{ id: string; type: string; payload: Record<string, string> }>(
-        `select id, type, payload from queue.jobs where business_id = $1 and run_at <= $2 order by run_at, created_at`,
-        [business.businessId, new Date()],
+        `select id, type, payload from queue.jobs where business_id = $1
+           and (run_at <= $2 or (type = 'quote.send_link' and run_at <= $3)) order by run_at, created_at`,
+        // A quote link waits behind the desk's own reply (HAO-746); these journeys have no desk reply to wait for.
+        [business.businessId, new Date(), new Date(Date.now() + QUOTE_LINK_RETRY_DELAY_MS)],
       );
       const fresh = due.filter((work) => !ran.has(work.id));
       if (!fresh.length) return;
@@ -1026,6 +1032,120 @@ describe('a payment that books her day', () => {
 });
 
 /**
+ * The Christmas offer's gift under customer picks (HAO-723, the captain's choice to show it on every
+ * quote): nobody holds the job when she pays, so the gift is chosen from the trades any cleared handyman
+ * does and goes with the booking to the handyman whose diary holds her day.
+ */
+describe('the offer’s gift under customer picks', () => {
+  it('is taken at Handy’s price, booked with her day to the handyman who holds it, and paid for by the business', async () => {
+    const { journeys } = loadJourneys();
+    const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
+    const door = picksDoor();
+    await door.prepare(journey);
+    const { app, jobId, quotePath, publicPost, pay, runQueue } = door.probe();
+    await runQueue();
+    await publicPost(quotePath('open'));
+    const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+    // The seeded handymen do plumbing and shelving; the business's small jobs are named by their own trades.
+    const profiles = await t.admin<{
+      party_id: string;
+      skills: string[];
+      accreditations: string[];
+      radius_miles: number;
+      base_latitude: number | null;
+      base_longitude: number | null;
+    }>(
+      `select party_id, skills, accreditations, radius_miles, base_latitude, base_longitude from contractor_profiles where business_id = $1`,
+      [business.businessId],
+    );
+    await scoped(async (scope) => {
+      for (const profile of profiles)
+        await setContractorProfile(
+          scope,
+          {
+            partyId: profile.party_id,
+            skills: [...profile.skills, 'silicone_sealant'],
+            accreditations: profile.accreditations,
+            radiusMiles: profile.radius_miles,
+            base:
+              profile.base_latitude === null || profile.base_longitude === null
+                ? null
+                : { latitude: profile.base_latitude, longitude: profile.base_longitude },
+            by: BY,
+          },
+          new Date(Date.now() + 60_000),
+        );
+      await setOffers(
+        scope,
+        {
+          offers: [
+            {
+              key: 'christmas-2026',
+              name: 'Christmas offer',
+              pageWords: 'Book a job over £100 and get one small job on us.',
+              whatsappWords: 'Hi Handy, I’d like the Christmas offer',
+              start: new Date(Date.now() - DAY).toISOString(),
+              end: new Date(Date.now() + 30 * DAY).toISOString(),
+              snow: true,
+              gift: {
+                minQuotePence: 10_000,
+                firstTimeOnly: false,
+                excludeQuotedCategories: false,
+                maxMinutes: 45,
+                handymanPayBps: 10_000,
+              },
+            },
+          ],
+        },
+        BY,
+      );
+      await tagJobWithOffer(scope, {
+        jobId,
+        offerKey: 'christmas-2026',
+        source: 'form',
+        by: BY,
+        at: new Date(),
+        whileLive: false,
+      });
+    });
+
+    const view = QuotePageView.parse(await (await app.request(`${API}${quotePath('view')}`)).json());
+    expect(view.welcomeGift?.offerName).toBe('Christmas offer');
+    const gift = view.welcomeGift!.options[0]!.id;
+
+    const started = await publicPost(quotePath('bookInstant'), {
+      day: '2026-11-25',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+      gift,
+    });
+    expect(started.status).toBe(200);
+    expect(
+      await t.admin(`select welcome_gift->>'skuId' as sku from checkouts where job_id = $1`, [jobId]),
+    ).toEqual([{ sku: gift }]);
+    await pay(started);
+    await runQueue();
+
+    const [booking] = await t.admin<{ handyman: string }>(
+      `select contractor_party_id as handyman from bookings where job_id = $1 and status = 'confirmed' and not offer_hold`,
+      [jobId],
+    );
+    expect(booking?.handyman).toBeTruthy();
+    expect(
+      await t.admin<{ assignee: string | null }>(
+        `select assignee_party_id as assignee from tasks where job_id = $1 and title like 'Welcome gift:%'`,
+        [jobId],
+      ),
+    ).toEqual([{ assignee: booking!.handyman }]);
+    const [gifts] = await t.admin<{ pence: string }>(
+      `select coalesce(sum(case when direction = 'debit' then amount_pence else -amount_pence end), 0) as pence from ledger_postings where job_id = $1 and account = 'welcome_gifts'`,
+      [jobId],
+    );
+    expect(Math.abs(Number(gifts!.pence))).toBeGreaterThan(0);
+  }, 300_000);
+});
+
+/**
  * Fast-track (the founder's decision of 22 Nov 2026): Handy's instant price sold with a premium for
  * booking now. The page shows the fast-track figure, the checkout charges it with the premium as its
  * own line, and the handyman it goes to is paid his share of the base price: Handy keeps the
@@ -1200,12 +1320,12 @@ describe('nobody to take it', () => {
 
 /**
  * Handy AI always bookable (the founder's decision of 22 Nov 2026): a job whose scope the quote agent
- * was unsure of is sold at once all the same, 15% of Handy's price (to the pound) on top, charged as
- * the fixed-price guarantee's own line. Paid for, its handyman is asked to check the work, against
- * her photos where there are any. The handyman's pay stays his share of the base price.
+ * was unsure of is sold at once all the same, at the price of a sure one (the fixed-price guarantee on
+ * top was dropped in December 2026). Paid for, its handyman is asked to check the work, against her
+ * photos where there are any. The handyman's pay stays his share of the base price.
  */
 describe('check first', () => {
-  it('sells an unsure job with the guarantee on top, charges it as its own line, and asks the handyman to check the work', async () => {
+  it('sells an unsure job at its base price with no guarantee line, and asks the handyman to check the work', async () => {
     const { journeys } = loadJourneys();
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor({ unsure: true });
@@ -1216,24 +1336,23 @@ describe('check first', () => {
 
     const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
     const range = (await scoped((scope) => guideRangeOf(scope, jobId)))!;
-    // The guarantee: 15% of Handy's price, to the nearest pound (`quoting.fixed_price_cover_percent`).
-    const cover = Math.round((range.handyPricePence * 15) / 100 / 100) * 100;
-    expect(cover).toBeGreaterThan(0);
 
     const view = QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}`)).json());
     expect(view.mode).toBe('instant');
     expect(view.guide).toBeNull();
     expect(view.instant).toMatchObject({
-      totalPence: range.handyPricePence + cover,
+      totalPence: range.handyPricePence,
       checkFirst: true,
       fastTrack: null,
     });
     const page = QuotePageView.parse(await (await app.request(`${API}${quotePath('view')}`)).json());
     const jobsPence = page.quote!.lines.reduce((sum, line) => sum + line.pricePence, 0);
-    expect(page.quote!.fixedPriceCoverPence).toBe(cover);
-    expect(page.quote!.totalPence).toBe(jobsPence + cover);
+    expect(page.quote!.fixedPriceCoverPence).toBeUndefined();
+    // The jobs add to £204, £4 over a £50 step, so the page opens at £199 with no guarantee line added.
+    expect(jobsPence).toBe(range.handyPricePence);
+    expect(page.quote!.totalPence).toBe(19_900);
     const choice = QuoteChoicePrice.parse(await (await publicPost(quotePath('price'), {})).json());
-    expect(choice.fixedPriceCoverPence).toBe(cover);
+    expect(choice.totalPence).toBe(19_900);
 
     const started = await publicPost(quotePath('bookInstant'), {
       day: '2026-11-25',
@@ -1245,11 +1364,10 @@ describe('check first', () => {
       `select lines, amount_pence as due from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1`,
       [business.businessId, jobId],
     );
-    expect(checkout!.lines.filter((line) => line.category === 'fixed_price_cover_fee')).toEqual([
-      expect.objectContaining({ kind: 'fee', grossPence: cover }),
-    ]);
-    expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(view.instant!.totalPence);
-    expect(checkout!.due).toBe(view.instant!.depositPence);
+    expect(checkout!.lines.filter((line) => line.category === 'fixed_price_cover_fee')).toEqual([]);
+    // Charged at the stepped £199 the page showed, not the picks view's £204.
+    expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(19_900);
+    expect(checkout!.due).toBe(6_700);
     await pay(started);
     await runQueue();
 
@@ -1265,15 +1383,15 @@ describe('check first', () => {
       toHandyman('Joel').filter((body) => body.includes('There are no photos, so check the work')),
     ).toHaveLength(1);
 
-    // The guarantee is Handy's fee: his labour, and so his pay, is the base price's.
+    // No guarantee line is charged: the invoice's labour is the base price's less the £5 the step took off.
     const [invoice] = await t.admin<{ lines: PricedLine[] }>(
       `select lines from invoices where business_id = $1 and job_id = $2`,
       [business.businessId, jobId],
     );
-    expect(invoice!.lines.some((l) => l.category === 'fixed_price_cover_fee' && l.kind === 'fee')).toBe(true);
+    expect(invoice!.lines.some((l) => l.category === 'fixed_price_cover_fee')).toBe(false);
     const version = (await scoped((scope) => loadQuoteVersion(scope, range.versionId)))!;
     expect(payoutLines(invoice!.lines).labourPence).toBe(
-      payoutLines(pricedLinesOfQuote(version.lines)).labourPence,
+      payoutLines(pricedLinesOfQuote(version.lines)).labourPence - 500,
     );
     const { post } = await feedPost('Joel');
     expect(post!.picks).toMatchObject({ state: 'claimed', handyPayPence: range.handyPayPence });
@@ -2317,9 +2435,9 @@ describe('a paid instant job keeps its day', () => {
     type Job = Awaited<ReturnType<typeof herJob>>;
     /** Booked on Monday 23 November at 17:00: the last day it can be promised by, a fortnight on. */
     const DONE_BY = '2026-12-07';
-    /** She crosses out the Friday and the following Monday. */
-    const NOT_DAYS = ['2026-11-27', '2026-11-30'];
-    const FLEXIBLE = { tier: 'relax', notDays: NOT_DAYS, paymentOption: 'deposit_then_balance' };
+    /** Let us pick books any weekday, with none crossed out: the weekend is never offered. */
+    const NOT_DAYS = ['2026-11-28', '2026-11-29', '2026-12-05', '2026-12-06'];
+    const FLEXIBLE = { tier: 'relax', paymentOption: 'deposit_then_balance' };
     /** What the drafted quote's three lines pay a handyman: her saving is never taken from it. */
     const PAY = 146_00;
     const TRAVEL_THAT_REFUSES_THE_SAVING = 10_00;
@@ -2375,8 +2493,8 @@ describe('a paid instant job keeps its day', () => {
       const offer = before.instant!.flexible!;
       expect(offer.through).toBe(DONE_BY);
       // The soonest she can be told of in time is the day after tomorrow, but Priority covers 25 Nov
-      // (inside 48 hours), so the days she may cross out begin after it.
-      expect(offer.days).toEqual(everyDay('2026-11-26', DONE_BY));
+      // (inside 48 hours), so the days begin after it; weekdays only, none to cross out.
+      expect(offer.days).toEqual(everyDay('2026-11-26', DONE_BY).filter((day) => !NOT_DAYS.includes(day)));
       expect(offer.totalPence).toBeLessThan(before.instant!.totalPence);
 
       await job.pay(await job.book(FLEXIBLE));
@@ -2413,12 +2531,13 @@ describe('a paid instant job keeps its day', () => {
     it('lets the holder shut the time held for it, moving the hold, and gives Ben the job only when nowhere takes it', async () => {
       const KEPT = '2026-12-02';
       const job = await herJob({ drafted: true, only: 'Dev' });
-      await job.pay(
-        await job.book({
-          ...FLEXIBLE,
-          notDays: everyDay('2026-11-25', DONE_BY).filter((day) => day !== KEPT),
-        }),
+      // Dev has only the one day open, so it is the day held.
+      await takesOff(
+        job,
+        'Dev',
+        everyDay('2026-11-25', DONE_BY).filter((day) => day !== KEPT),
       );
+      await job.pay(await job.book(FLEXIBLE));
       await job.runQueue();
       const told = job.toHer().length;
       const held = async () => (await placesOf(job.jobId)).filter((place) => place.status === 'held');
@@ -2462,8 +2581,12 @@ describe('a paid instant job keeps its day', () => {
       const KEPT = '2026-12-02';
       const SPARE = '2026-12-03';
       const job = await herJob({ drafted: true, only: 'Dev' });
-      const notDays = everyDay('2026-11-25', DONE_BY).filter((day) => day !== KEPT && day !== SPARE);
-      await job.pay(await job.book({ ...FLEXIBLE, notDays }));
+      await takesOff(
+        job,
+        'Dev',
+        everyDay('2026-11-25', DONE_BY).filter((day) => day !== KEPT && day !== SPARE),
+      );
+      await job.pay(await job.book(FLEXIBLE));
       await job.runQueue();
       const other = await anotherJob(job.app);
       await job.pay(await other.book({ ...HER_CHOICE, day: KEPT, slot: 'pm' }));
@@ -2488,14 +2611,6 @@ describe('a paid instant job keeps its day', () => {
       ).toEqual([{ job: job.jobId }]);
     }, 300_000);
 
-    it('says no handyman is free when she crosses out every day he could be held on', async () => {
-      const job = await herJob({ drafted: true });
-      const response = await job.book({ ...FLEXIBLE, notDays: everyDay('2026-11-25', DONE_BY) });
-      expect([response.status, await response.json()]).toEqual([409, { error: 'no_day_left' }]);
-      expect(await claimsOf(job.jobId)).toEqual([]);
-      expect(await placesOf(job.jobId)).toEqual([]);
-    }, 300_000);
-
     it('is neither offered nor sold when the minimum profit refuses its saving, while her day still is', async () => {
       // Other travel cost at which her price clears the minimum profit in full, and not 15% off labour.
       const job = await herJob({ drafted: true, travelPence: TRAVEL_THAT_REFUSES_THE_SAVING });
@@ -2516,7 +2631,7 @@ describe('a paid instant job keeps its day', () => {
       expect(await placesOf(job.jobId)).toEqual([]);
     }, 300_000);
 
-    it('shows each suitable handyman the days that fit, alerts each once and leaves out the days she crossed out', async () => {
+    it('shows each suitable handyman the days that fit, alerts each once and leaves out the weekend', async () => {
       const job = await paidFlexibly();
       const picks = await offeredTo(job, 'Dev');
       expect(picks).toMatchObject({ action: 'pick', day: null, slot: null, handyPayPence: PAY });

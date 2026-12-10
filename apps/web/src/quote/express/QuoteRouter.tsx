@@ -17,6 +17,7 @@ import { AddressStep } from './AddressStep';
 import { AfterPayment } from './AfterPayment';
 import { BookedSheet, type PaidFor } from './BookedSheet';
 import { ExpressPage, type EXPRESS_PACE } from './ExpressPage';
+import { recapOf } from './recap';
 import { ExpressSkeleton } from './Skeleton';
 import { PicksBooked } from '../picks/PicksBooked';
 import { payingThrough, usePicks } from '../picks/usePicks';
@@ -42,6 +43,10 @@ export interface QuoteRouterProps {
   live: Pick<QuotePageProps, 'intro' | 'onIntroDone' | 'gift' | 'returning'>;
   pace?: typeof EXPRESS_PACE;
 }
+
+/** The recap on a first open stays about this long from the page starting, and at least `RECAP_MIN_AFTER_LOAD_MS` once the quote is in. */
+export const RECAP_HOLD_MS = 2000;
+const RECAP_MIN_AFTER_LOAD_MS = 800;
 
 /** Declined is kept as a word, so "no thanks" survives a reload and the default is not made again. */
 export const GIFT_DECLINED = 'none';
@@ -94,7 +99,8 @@ export function QuoteRouter({
   // script asks for it early), and the page drawn without picks shows what picks hides, such as the
   // job's explanation in the hero, for the moment until they come.
   const ready = picksRead !== undefined;
-  // Report opening once per displayed version in either arm, with how long the skeleton showed.
+  // Report opening once per displayed version in either arm, with how long the skeleton showed. On a
+  // first open this fires when the quote has loaded, while the recap is still up.
   const loaded = view !== undefined && ready;
   useEffect(() => {
     if (!loaded) return;
@@ -107,6 +113,29 @@ export function QuoteRouter({
     track({ name: 'skeleton_ms', ms: Math.max(0, Date.now() - mountedAt.current) });
     onSeen();
   }, [loaded, view?.landlord, track, onSeen, returnedFromPaying, leftPaying]);
+
+  // The recap shows only on a link's first open, on the Express page (never a landlord's, which is outside the page test), for a quote still open with no
+  // payment under way; the page test's other arm opens with its own intro, and anyone else sees the
+  // outline and then the quote with no hold.
+  const recapView =
+    firstVisit &&
+    !returnedFromPaying &&
+    !leftPaying &&
+    loaded &&
+    express &&
+    view?.state === 'open' &&
+    view.quote &&
+    !view.checkout
+      ? view
+      : null;
+  const recapShown = recapView !== null;
+  const [recapOver, setRecapOver] = useState(false);
+  useEffect(() => {
+    if (!recapShown) return;
+    const wait = Math.max(mountedAt.current + RECAP_HOLD_MS - Date.now(), RECAP_MIN_AFTER_LOAD_MS);
+    const timer = setTimeout(() => setRecapOver(true), wait);
+    return () => clearTimeout(timer);
+  }, [recapShown]);
 
   // A payment that has not been confirmed in the time the page keeps asking is said plainly.
   const confirming = paidAt !== null && view?.state === 'open';
@@ -164,6 +193,8 @@ export function QuoteRouter({
           : null;
   const failureNotice = failureMessage ? <p role="alert">{failureMessage}</p> : null;
 
+  if (recapView && !recapOver)
+    return <ExpressSkeleton recap={recapOf(recapView, instantDays ?? recapView.dates)} />;
   if (page.isPending || !ready) return <ExpressSkeleton />;
   // An error, and every state but an open quote, is the live page's: those were not redesigned.
   const currentOpen = view?.state === 'open' && view.quote ? view : null;
@@ -205,13 +236,7 @@ export function QuoteRouter({
     return (
       <>
         {failureNotice}
-        <PicksBooked
-          client={client}
-          view={view}
-          booked={picks.booked}
-          checkFirst={Boolean(picks.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
-          addressStep={addressStep}
-        />
+        <PicksBooked client={client} view={view} booked={picks.booked} addressStep={addressStep} />
       </>
     );
   if (!express || !open)

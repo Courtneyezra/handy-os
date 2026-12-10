@@ -25,6 +25,7 @@ import { replayPriceFactors, type PriceFactorBasis } from '@handy-os/domain';
 import { setTypedDay } from '@handy-os/scheduling';
 import { materialsCatalogue, priorAttempt, similarPastQuotes } from './agent-reads';
 import { deliverApprovedQuote } from './deliver-quote';
+import { QUOTE_LINK_RETRY_DELAY_MS } from './price-writer';
 import type { FlexOptions } from './flex-options';
 import {
   approveOrEditQuote,
@@ -219,9 +220,9 @@ describe('the quote agent’s draft', () => {
     ]);
     const flex = version.flexOptions as FlexOptions;
     expect(flex.tiers.map((o) => [o.tier, o.totalPence, o.discountPence, o.days.length])).toEqual([
-      // Priority: 20% of the £115.50 labour, £23.10, within its £20 least and £60 most: £23 more,
-      // to the pound. Its days are the diary's when the customer looks, not the route's.
-      ['priority', 15000, 0, 0],
+      // Priority: 30% of the £115.50 labour is £34.65, under its £35 least, so £35 more. Its days
+      // are the diary's when the customer looks, not the route's.
+      ['priority', 16200, 0, 0],
       ['pick_a_day', 12700, 0, 1],
       // The discount is on the £115.50 of labour only, at the published depths whatever the diary
       // (the tier-capacity hook is off by default): Flex 10% and Relax 15%, £11.55 and £17.33 off,
@@ -229,7 +230,7 @@ describe('the quote agent’s draft', () => {
       ['flex', 11500, 1200, 1],
       ['relax', 11000, 1700, 1],
     ]);
-    expect(flex.tiers[0]).toMatchObject({ premiumPence: 2300, premiumLabel: '+20% on labour' });
+    expect(flex.tiers[0]).toMatchObject({ premiumPence: 3500, premiumLabel: '+30% on labour' });
     expect(flex.tiers[2]).toMatchObject({
       label: 'Flex',
       chooser: 'up_to_dates',
@@ -243,10 +244,59 @@ describe('the quote agent’s draft', () => {
       [seeded.first.businessId],
     );
     expect(queued.map((q) => q.dedupe_key)).toContain(`quote.send_link:${drafted.versionId}`);
+    // HAO-746 faults 2 and 3: the desk turn's own reply goes first, so the queued send waits.
+    const [send] = await t.admin<{ wait_ms: string }>(
+      `select (extract(epoch from run_at - created_at) * 1000)::text as wait_ms from queue.jobs
+       where business_id = $1 and dedupe_key = $2`,
+      [seeded.first.businessId, `quote.send_link:${drafted.versionId}`],
+    );
+    expect(Number(send!.wait_ms)).toBeGreaterThanOrEqual(QUOTE_LINK_RETRY_DELAY_MS - 5_000);
 
     // The same attempt again writes nothing.
     const again = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
     expect(again).toEqual({ ...drafted, created: false });
+  });
+
+  // The price-first test (HAO-846): another answer's line is priced like an either-or option, in its pair's
+  // place, and written nowhere.
+  it('prices a test alternative in its pair’s place without writing it into the quote', async () => {
+    const jobId = await newJob(seeded.first);
+    const input = draftInput(jobId);
+    const heavier = {
+      lineKey: 'price-first-1',
+      insteadOf: 'line-1',
+      description: 'Replace the kitchen tap cartridge and the valves',
+      category: 'plumbing_minor' as const,
+      minutes: 180,
+      materials: [{ ref: 'sku:MAT-TAP-CART-35', quantity: 1 }],
+      confidence: 0.5,
+      assumptions: [],
+    };
+    const plain = await draftAgentQuote(t.db, seeded.first, input);
+    const measured = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(jobId, {
+        attemptKey: `test:${jobId}:2`,
+        sourceVersionId: plain.versionId,
+        testAlternatives: [
+          heavier,
+          { ...heavier, lineKey: 'price-first-2', materials: [{ ref: 'sku:NOT-ON-THE-LIST', quantity: 1 }] },
+          { ...heavier, lineKey: 'price-first-3', insteadOf: 'no-such-line' },
+        ],
+      }),
+    );
+    expect(measured.priceFirst).toHaveLength(1);
+    const [first] = measured.priceFirst!;
+    expect(first!.lineKey).toBe('price-first-1');
+    // 90 more minutes of labour: the quote's total with the other answer is higher than its own.
+    expect(first!.otherTotalPence).toBeGreaterThan(first!.quoteTotalPence);
+    const stored = await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, measured.versionId),
+    );
+    expect(stored!.lines.map((l) => l.lineKey)).toEqual(['line-1']);
+    expect(stored!.alternatives ?? []).toEqual([]);
+    expect(stored!.totalPence).toBe(first!.quoteTotalPence);
   });
 
   it('refuses an item that is not on the price list, and a draft with no lines', async () => {

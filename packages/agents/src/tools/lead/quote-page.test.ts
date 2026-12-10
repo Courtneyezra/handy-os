@@ -6,15 +6,13 @@ const page = (over: Partial<QuotePageFacts> = {}): QuotePageFacts => ({
   kind: 'instant',
   firstDay: '2026-10-08',
   dateOptions: [],
-  checkFirst: false,
   payInFullPercent: 3,
   guaranteeMonths: 12,
   ...over,
 });
 
 // The founder, 26 Nov 2026: the desk talked of Flex and Relax dates on an instant page, and could not
-// say the page's guarantee. What the Fixed-price guarantee line is for is never the page's to say
-// (ruling 140, held by the founder the same day): only an approved knowledge-base entry says it.
+// say the page's guarantee.
 describe("what the customer's quote page shows, as the desk may say it", () => {
   // The page asks them to pick a day, so no sentence says the job is done within a span of days.
   it('names the first day, never done within 7 days, and no Flex or Relax on the instant page', () => {
@@ -43,15 +41,37 @@ describe("what the customer's quote page shows, as the desk may say it", () => {
   });
 
   // Ruling 284 asks for confirmed room before Priority is offered: the page offering it is that room.
-  it('names Priority only where the instant page offers it and has a day to show', () => {
+  it('names Priority only where the instant page offers it', () => {
     const offered = { dateOptions: ['priority'] as QuotePageFacts['dateOptions'] };
     expect(quotePageSentences(page(offered)).priority).toBe(
       'Your link also has Priority: done within 48 hours with no day to pick, at the higher price shown there.',
     );
     expect(quotePageSentences(page()).priority).toBeUndefined();
-    expect(quotePageSentences(page({ ...offered, firstDay: null })).priority).toBeUndefined();
     // The full page names Priority among its own dates, not as a faster Handy's price.
     expect(quotePageSentences(page({ ...offered, kind: 'full' })).priority).toBeUndefined();
+  });
+
+  // Exception 12e9e3d0, 9 Dec 2026: the page sold Priority on its only days and the desk said it had no
+  // dates. A page that books only at Priority's price says so, and names what else it sells beside it.
+  it('says an instant page with no day to pick books at Priority’s price, where it does', () => {
+    const onlyPriority = quotePageSentences(page({ firstDay: null, dateOptions: ['priority', 'relax'] }));
+    expect(onlyPriority.dates).toBe(
+      'Your link has no day to pick just now, but it has Priority: done within 48 hours, at the higher price shown there.',
+    );
+    expect(onlyPriority.flexible).toMatch(/^Your link also has Let us pick, at the lower price shown there/);
+    const andToday = quotePageSentences(page({ firstDay: null, dateOptions: ['priority'], today: ['pm'] }));
+    expect(andToday.today).toBe(
+      'Your link can also book today, in the afternoon, at the Priority price shown there, while that time is free.',
+    );
+    const onlyToday = quotePageSentences(page({ firstDay: null, today: ['am'] }));
+    expect(onlyToday.dates).toBe(
+      'Your link has no day to pick just now, but it can book today, in the morning, at the Priority price shown there, while that time is free.',
+    );
+    expect(onlyToday.today).toBe(onlyToday.dates);
+    // With none of them the page has no dates, and names no saving it might sell beside that.
+    const none = quotePageSentences(page({ firstDay: null, dateOptions: ['relax'] }));
+    expect(none.dates).toBe('Your link has no dates to show online just now, so we will find you one here.');
+    expect(none.flexible).toBeUndefined();
   });
 
   // The captain: "implement a same day booking feature if we have the capacity". The desk says today
@@ -75,11 +95,12 @@ describe("what the customer's quote page shows, as the desk may say it", () => {
     );
   });
 
-  it('never says what the Fixed-price guarantee line is for (ruling 140)', () => {
-    const said = quotePageSentences(page({ checkFirst: true }));
-    expect('cover' in said).toBe(false);
-    expect(Object.values(said).join(' ')).not.toMatch(/Fixed-price guarantee line/);
-    expect(said.fixedPrice).toBe('Your price is confirmed after a photo check, and fixed once confirmed.');
+  it('words the fixed price with no photo-check condition and no guarantee line', () => {
+    const said = quotePageSentences(page());
+    expect(Object.values(said).join(' ')).not.toMatch(/Fixed-price guarantee|photo check|fixed once/i);
+    expect(said.fixedPrice).toBe(
+      "It's a fixed price, agreed before we start. If extra work is needed, you accept a revised quote before it starts.",
+    );
   });
 
   it('offers no saving on the guide page, or where paying in full takes nothing off', () => {

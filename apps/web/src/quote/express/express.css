@@ -126,6 +126,45 @@
   animation-delay: 0.48s;
 }
 
+/* The recap on a first open sits in the outline's card (`ex-skeleton-card`), its words building in line by line. */
+.ex-recap {
+  color: var(--white);
+  gap: 0;
+}
+.ex-recap h1 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  line-height: 1.25;
+}
+.ex-recap p {
+  margin: 0 0 14px;
+  opacity: 0.8;
+}
+.ex-recap ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ex-recap li {
+  padding-left: 26px;
+  position: relative;
+  animation: ex-build 0.3s ease-out backwards;
+}
+.ex-recap li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.35em;
+  width: 10px;
+  height: 6px;
+  border-left: 2px solid var(--ex-green);
+  border-bottom: 2px solid var(--ex-green);
+  transform: rotate(-45deg);
+}
+
 /* The quote fades in from the loading screen's dark. */
 .ex-ground {
   background: var(--slate-900);
@@ -160,6 +199,15 @@
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+.ex-strip .ex-context {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--slate-400);
+  overflow-wrap: anywhere;
 }
 .ex-lead ul {
   margin: 0;
@@ -431,6 +479,13 @@
   color: var(--ex-green-text);
   font-weight: 700;
   text-decoration: underline;
+}
+.ex-soonest {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--white);
 }
 .ex-strip {
   margin-top: 16px;
@@ -2397,6 +2452,7 @@ a.ex-book {
  */
 @media (prefers-reduced-motion: reduce) {
   .ex-bone,
+  .ex-recap li,
   .ex-load-mark svg,
   .ex-load-mark img,
   .ex-arrive,
@@ -2472,7 +2528,7 @@ a.ex-book {
   opacity: 0.6;
 }
 
-/* Charged on top of the jobs, above the job list's total: fast-track, the fixed-price guarantee. */
+/* Charged on top of the jobs, above the job list's total: fast-track. */
 .ex-fee-rows {
   list-style: none;
   margin: 8px 0 0;
@@ -2493,4 +2549,112 @@ a.ex-book {
 }
 .ex-fee-rows li[data-good] {
   color: var(--quote-green);
+}
+
+/* The price card's three ways to book, the extras before Book and the steps after it. */
+.ex-ways {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  text-align: center;
+}
+.ex-way {
+  position: relative;
+  min-height: 132px;
+  padding: 18px 4px 8px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  color: var(--white);
+  background: var(--ex-wash);
+  border: 2px solid var(--ex-line);
+}
+.ex-way[aria-checked='true'] {
+  background: color-mix(in srgb, var(--quote-green) 14%, transparent);
+  border-color: var(--ex-green);
+}
+.ex-way[data-way='priority'][aria-checked='true'] {
+  background: color-mix(in srgb, var(--amber-500) 16%, transparent);
+  border-color: var(--amber-500);
+}
+.ex-way[data-full] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: transparent;
+  border-style: dashed;
+}
+.ex-way-tag {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ex-ink);
+  background: var(--ex-yellow);
+}
+.ex-way-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.ex-way-name svg {
+  color: var(--amber-400);
+}
+.ex-way-price {
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ex-way-save {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ex-green-text);
+}
+.ex-way-note {
+  margin-top: auto;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--slate-300);
+}
+.ex-extras-card {
+  margin-top: 14px;
+  text-align: left;
+}
+.ex-extras-card h3,
+
+/* A price being worked out: a moving bar in the figure's place, never a row of dots. */
+.ex-shimmer {
+  display: inline-block;
+  width: 56px;
+  height: 20px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--ex-wash) 25%, var(--ex-line) 50%, var(--ex-wash) 75%);
+  background-size: 200% 100%;
+  animation: ex-shimmer 1.2s linear infinite;
+}
+@keyframes ex-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ex-shimmer {
+    animation: none;
+  }
 }

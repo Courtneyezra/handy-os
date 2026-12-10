@@ -27,9 +27,6 @@
  *                        price may sit, and so the guide range an unclear job shows. 10 when unset
  *   quoting.fast_track  fast-track: off or on, and the premium in basis points on
  *                        Handy's instant price. Off with 1000 when unset
- *   quoting.fixed_price_cover_percent  the fixed-price guarantee on an unsure scope, in whole percent
- *                        of Handy's price. 15 when unset
-
  *   quoting.measuring_agent  the measuring agent (`measuring-agent.ts`): its mode, locked tests, the split of
  *                        links it set for each running page test and its last weekly report
  *   quoting.customer_price  prices that follow the customer (`customer-price.ts`): off, the centre of each
@@ -114,6 +111,8 @@ const FlexTierRuleSchema = z.strictObject({
       newDayPence: z.number().int().min(0).max(10_000),
       farRoundTripMinutes: z.number().int().min(0).max(240),
       farNewDayPence: z.number().int().min(0).max(10_000),
+      weekendPence: z.number().int().min(0).max(10_000).optional(),
+      eveningPence: z.number().int().min(0).max(10_000).optional(),
     })
     .optional(),
 });
@@ -233,6 +232,7 @@ const DEFAULT_CHECKOUT: QuoteCheckoutSettings = {
   extrasOffered: 'one_then_after',
   dayPreset: 'soonest_cheaper',
   priorityRow: true,
+  ways: 'three_ways',
 };
 
 /**
@@ -358,8 +358,8 @@ export const CommercialPolicySchema = z.strictObject({
   scalesBps: factorScales,
   measuredSince: z.partialRecord(z.enum(COMMERCIAL_FACTORS), z.iso.datetime()),
   priorityBps: z.number().int().min(2500).max(3000),
-  weekendPence: z.number().int().min(0).max(4000),
-  eveningPence: z.number().int().min(0).max(4000),
+  weekendPence: z.number().int().min(0).max(10_000),
+  eveningPence: z.number().int().min(0).max(10_000),
 });
 const AcceptanceSampleSchema = z
   .strictObject({ viewed: pence, paid: pence })
@@ -696,8 +696,6 @@ const QUOTING_SETTINGS = {
   'quoting.price_band_percent': z.number().int().min(0).max(50),
   // Fast-track (22 Nov 2026): Handy's instant price sold with a premium for booking now.
   'quoting.fast_track': FastTrackConfigSchema,
-  // Handy AI always bookable (22 Nov 2026): the guarantee on an unsure scope, whole percent of Handy's price.
-  'quoting.fixed_price_cover_percent': z.number().int().min(0).max(50),
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
@@ -795,11 +793,6 @@ export const loadServiceOptionsConfig = async (scope: BusinessScope): Promise<Se
 export const DEFAULT_PRICE_BAND_PERCENT = 10;
 export const loadPriceBandPercent = async (scope: BusinessScope): Promise<number> =>
   (await read(scope, 'quoting.price_band_percent')) ?? DEFAULT_PRICE_BAND_PERCENT;
-
-/** The fixed-price guarantee on an unsure scope, whole percent of Handy's price. 15 when unset. */
-export const DEFAULT_FIXED_PRICE_COVER_PERCENT = 15;
-export const loadFixedPriceCoverPercent = async (scope: BusinessScope): Promise<number> =>
-  (await read(scope, 'quoting.fixed_price_cover_percent')) ?? DEFAULT_FIXED_PRICE_COVER_PERCENT;
 
 /** Fast-track as it stands: `DEFAULT_FAST_TRACK_CONFIG` (off) when unset or invalid. */
 export const loadFastTrackConfig = async (scope: BusinessScope): Promise<FastTrackConfig> =>

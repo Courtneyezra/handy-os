@@ -16,6 +16,7 @@ export const LANDLORD_REFUSAL_WORDS: Readonly<Record<HomeListRefusal, string>> =
   name_missing: 'Give a name.',
   already_signed_in: 'They have already signed in.',
   paper_not_uploaded: 'The file did not upload. Choose it again.',
+  not_on_plan: 'That home is not on the landlord plan.',
   address: 'No full address with a postcode.',
   tenant_name: "A tenant's name is missing.",
   tenant_phone: "A tenant's phone number is missing or can't be read.",

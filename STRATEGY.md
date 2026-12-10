@@ -2,7 +2,7 @@
 
 ## Vision
 
-<!-- vision: author-approved 2026-12-05 -->
+<!-- vision: author-approved 2026-12-09 -->
 
 `handy-os` exists so that a home gets fixed at a fixed price, by a named handyman, on a day that suits, without anyone chasing anyone.
 It serves Handy Services and the people around a repair: the homeowner, the landlord and their tenant, the handyman, Ben who runs operations, and the founder who sets the rules.
@@ -23,13 +23,15 @@ Anything that works only with the handyman as the seller is not built.
 ### The price card sets every pound
 
 The AI reads a job into lines, kinds and minutes, and the price card works out every pound.
+The price card may move labour for the customer's group, by a factor learned from bookings, only while the founder has it switched on.
 Only Ben may set a price by hand, from Handy's price list, and never below the contribution floor.
 A handyman never types a price and never sees what the customer pays.
 The customer sees one fixed price including VAT, what each line covers, and a promise that it will not change on the day.
 Handy's price goes to the customer at once, and paying for it books a handyman's confirmed day.
 Where the desk suggests a visit instead of an instant price, the customer can book and pay for it, and the fee comes off the price of the job if they go ahead.
-An unsure scope is sold with a fixed-price guarantee and a photo check before anyone goes.
+An unsure scope is sold at the same fixed price as a sure one, with a photo check before anyone goes.
 Work found on the day is priced by Handy from the handyman's video, and the customer agrees it before it starts.
+A dated offer may add a small job as a gift; once it starts, its days and gift hold for everyone promised them.
 Until a handover plan exists, AI quoting prices every job, complex jobs and property managers included.
 No quote goes out below the contribution floor.
 
@@ -71,6 +73,8 @@ Handy OS is not a marketplace, and nothing new is built in the old app, which is
 It takes small jobs at a fixed price: one trade or a handyman's mix, in one or two visits.
 Multi-trade projects, such as a bathroom refit, come after the landlord service, as staged jobs with staged payments, each stage priced by the price card.
 Handy does no gas work.
+Out of hours, a handyman on call makes a plan home safe in an emergency, at the founder's emergency rate.
+For a landlord on the plan, the property record also keeps the home's safety papers and reminds them before any run out.
 It serves Nottingham first and opens a new town only when enough handymen there can keep its promises, vetting outside tradesmen on the Feed first.
 Other firms may run on Handy OS once Handy Services runs itself; until then nothing is built only for them.
 Every number the founder sees opens the jobs behind it.
@@ -119,3 +123,19 @@ New people, places and kinds of work.
 - Derby, with outside tradesmen vetted on the Feed first.
 - Multi-trade projects as staged jobs with staged payments, after the landlord service.
 - Other firms running on Handy OS, once Handy Services runs itself.
+
+### Where we stand
+
+This part is rewritten each morning from the changes merged in the 24 hours before.
+Every day's entry is kept, newest first, in the [roadmap log](docs/roadmap-log.md).
+
+**9 December 2026.** 20 changes reached people: 12 served Now, 1 served Next, and 7 served nothing on this roadmap.
+
+| Vision part                     | Since the day before | Why                                                                                                      |
+| ------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------- |
+| Handy sells the job             | Steady               | Nothing changed who sells, owns or guarantees a job.                                                     |
+| The price card sets every pound | Closer, one question | A named part is costed from a shop price; prices that follow the customer's group are new to the Vision. |
+| The desk keeps people moving    | Closer               | Seven changes make the quote and the replies around it carry on from the chat and the call.              |
+| People see only what needs them | Closer               | The office is warned before a call we place, and Ben's 8am brief names who is on call.                   |
+| The system keeps its own rules  | Closer               | Two production faults were fixed at their root.                                                          |
+| Scope                           | Drifting             | Seasonal offers, a landlord's papers record and night cover are outside the scope the Vision sets.       |

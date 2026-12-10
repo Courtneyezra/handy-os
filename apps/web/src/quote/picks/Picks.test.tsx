@@ -12,7 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { QuoteFailure } from '../api';
-import { expressView, fakeApi } from '../express/fixtures';
+import { expressView, fakeApi, GIFT_BATH } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
 import { QUOTE_QUERY_KEY } from '../express/useQuoteView';
 import { ExpressSkeleton } from '../express/Skeleton';
@@ -249,7 +249,7 @@ describe('the instant price is booked only on days the booking accepts', () => {
     payByCard();
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
-      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'am' },
+      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'am', gift: GIFT_BATH },
     ]);
   });
 
@@ -286,7 +286,13 @@ describe('the instant price is booked only on days the booking accepts', () => {
     payByCard();
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-12', slot: 'am' },
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'pick_a_day',
+        day: '2026-10-12',
+        slot: 'am',
+        gift: GIFT_BATH,
+      },
     ]);
   });
 
@@ -370,7 +376,12 @@ describe('Priority on the instant price', () => {
     fireEvent.click(pay());
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'priority', startWithinCancellationPeriod: true },
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'priority',
+        startWithinCancellationPeriod: true,
+        gift: GIFT_BATH,
+      },
     ]);
   });
 
@@ -497,6 +508,7 @@ describe('today on the instant price', () => {
         day: '2026-10-06',
         slot: 'pm',
         startWithinCancellationPeriod: true,
+        gift: GIFT_BATH,
       },
     ]);
   });
@@ -549,6 +561,7 @@ describe('today on the instant price', () => {
         day: '2026-10-06',
         slot: 'pm',
         startWithinCancellationPeriod: true,
+        gift: GIFT_BATH,
       },
     ]);
   });
@@ -620,7 +633,7 @@ describe('today on the instant price', () => {
   });
 });
 
-// The accepted flexible plan: Handy's price offers "Let us pick" with the day crossed out, done by a
+// The accepted flexible plan: Handy's price offers "Let us pick" with no days to cross out, done by a
 // last day, and only where the API offers it.
 describe('Let us pick on the instant price', () => {
   const FLEXIBLE = {
@@ -647,22 +660,17 @@ describe('Let us pick on the instant price', () => {
   };
   const row = () => within(bar()).findByRole('button', { name: /^Let us pick/ });
 
-  it('names its price and last day, takes the days she crosses out, and books with them', async () => {
+  it('names its price and last day, names any weekday, offers no days to cross out, and books with none', async () => {
     const page = show(offered(FLEXIBLE));
     await bookable(page);
     await grow();
     expect(await row()).toHaveTextContent('£171');
     expect(bar()).toHaveTextContent(
-      /Done by Tue(sday)? 20 Oct(ober)?\. We tell you the day at least 48 hours before\./,
+      /Done by Tue(sday)? 20 Oct(ober)?\. Any weekday in that time, and we tell you the day at least 48 hours before\./,
     );
 
     fireEvent.click(await row());
-    const days = within(bar()).getByRole('group', { name: 'Days that do not suit' });
-    const [monday, tuesday] = within(days).getAllByRole('button');
-    fireEvent.click(tuesday!);
-    expect(tuesday).toHaveAttribute('aria-pressed', 'true');
-    // One day has to be left to do the job on.
-    expect(monday).toBeDisabled();
+    expect(within(bar()).queryByRole('group', { name: 'Days that do not suit' })).toBeNull();
     fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£171'));
     const review = await onSheet();
@@ -670,10 +678,9 @@ describe('Let us pick on the instant price', () => {
     if (tick) fireEvent.click(tick);
     payByCard();
     await waitFor(() => expect(page.paid).toHaveLength(1));
-    expect(page.client.fake.instantBookings).toEqual([
-      expect.objectContaining({ tier: 'relax', notDays: ['2026-10-13'] }),
-    ]);
+    expect(page.client.fake.instantBookings).toEqual([expect.objectContaining({ tier: 'relax' })]);
     expect(page.client.fake.instantBookings[0]).not.toHaveProperty('day');
+    expect(page.client.fake.instantBookings[0]).not.toHaveProperty('notDays');
   });
 
   it('says no handyman is free when the days she left have none, and nothing about a time taken', async () => {
@@ -846,7 +853,7 @@ describe('the lines she keeps', () => {
 });
 
 describe('an unsure scope', () => {
-  it('still sells the instant price, bookable now, fixed once checked', async () => {
+  it('still sells the instant price, bookable now, as an all-in fixed price', async () => {
     const page = show(
       picksView({
         instant: {
@@ -863,8 +870,9 @@ describe('an unsure scope', () => {
     );
     await bookable(page);
     // The deposit follows it once the quote is priced; no dangling dot before then.
-    expect(section()).toHaveTextContent('Fixed once checked');
-    expect(section()).not.toHaveTextContent('All-in fixed price.');
+    expect(section()).toHaveTextContent('All-in fixed price.');
+    expect(section()).not.toHaveTextContent('Fixed once checked');
+    expect(document.body).not.toHaveTextContent('Fixed-price guarantee');
     expectNoPriceCard();
   });
 });
@@ -886,7 +894,7 @@ describe('no instant price', () => {
 describe('the screens around the page name no price of Handy’s and no AI', () => {
   it.each([
     ['a sure price', undefined],
-    ['a price still to be checked', 2_000],
+    ['a legacy quote already charged a guarantee line', 2_000],
   ])('on the booked page for %s', async (_, fixedPriceCoverPence) => {
     const { quote } = expressView();
     show(
@@ -937,5 +945,53 @@ describe('while the instant price is still being read', () => {
     expect(document.querySelector('.ex-skeleton')).toBeNull();
     expect(screen.getByText(description)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Pick a day' })).toBeInTheDocument();
+  });
+});
+
+// The three ways to book on the price card, on Handy's instant price (the approved quote page plan,
+// piece 3): which ways exist comes from the instant offers, and what a way costs from the tiers as
+// priced now, which carry the extras the customer added.
+describe('the three ways on the instant price', () => {
+  const OFFERS = {
+    totalPence: 18_000,
+    depositPence: 5_400,
+    fastTrack: null,
+    checkFirst: false,
+    days: [],
+    priority: { totalPence: 23_700, depositPence: 7_100, premiumPence: 3_800, through: '2026-10-08' },
+    today: {
+      day: '2026-10-06',
+      slots: ['pm' as const],
+      totalPence: 23_700,
+      depositPence: 7_100,
+      premiumPence: 3_800,
+    },
+    flexible: { totalPence: 17_100, depositPence: 5_100, through: '2026-10-20', days: ['2026-10-12'] },
+  };
+  const THREE = expressView({}, { ways: 'three_ways' });
+  const ways = () => screen.getByRole('radiogroup', { name: 'How would you like to book?' });
+  const way = (name: RegExp) => within(ways()).getByRole('radio', { name });
+
+  it('shows no strip of days under Let us pick, though today is on offer', async () => {
+    const page = show(picksView({ instant: OFFERS }), THREE);
+    await bookable(page);
+    expect(screen.getByRole('list', { name: 'Pick a day' })).toBeInTheDocument();
+    fireEvent.click(way(/Let us pick/));
+    await waitFor(() => expect(way(/Let us pick/)).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.queryByRole('list', { name: 'Pick a day' })).toBeNull();
+  });
+
+  it('prices Let us pick and Priority with an added extra, as their taps book them', async () => {
+    const page = show(picksView({ instant: OFFERS }), THREE);
+    await bookable(page);
+    const figures = () =>
+      within(ways())
+        .getAllByRole('radio')
+        .map((r) => Number(/£(\d+)/.exec(r.textContent ?? '')?.[1]));
+    const before = figures();
+    expect(before).toEqual([171, 180, 237]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Photo report' }));
+    // Each way rises by the extra's £15 together, where the offers alone would leave two behind.
+    await waitFor(() => expect(figures()).toEqual([186, 195, 252]));
   });
 });

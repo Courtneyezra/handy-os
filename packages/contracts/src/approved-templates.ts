@@ -1,3 +1,4 @@
+import { LANDLORD_NOTICE_COPY } from './landlord-notice-templates';
 /** Approved Twilio Content API text templates, verified 8 October 2026.
  * Business settings override ContentSids; sample personal values are deliberately excluded.
  */
@@ -215,7 +216,7 @@ export const TENANT_WELCOME_TEMPLATE = 'tenant_welcome_v1';
 export const LANDLORD_PRICE_TEMPLATE = 'landlord_repair_price_v1';
 
 /**
- * A landlord's link to their own form, texted when Ben sends it: fixed copy, by text only.
+ * A landlord's private link: fixed copy, by text, or on WhatsApp in an open window when they ask.
  * {{1}} their first name, {{2}} the link.
  */
 export const LANDLORD_LINK_WORDS =
@@ -277,6 +278,8 @@ export const PICK_DAY_TEMPLATE = 'pick_day_ask_v1';
 
 /** The proposed utility copy of the alarm to the owner and Ben that the model credit is low (`PROPOSED_TEMPLATES`). */
 export const CREDIT_ALARM_TEMPLATE = 'credit_alarm_v2';
+/** The proposed utility copy of the alarm that a prepaid Twilio or Deepgram balance is low (`PROPOSED_TEMPLATES`). */
+export const SERVICE_BALANCE_ALARM_TEMPLATE = 'service_balance_alarm_v1';
 
 /**
  * The proposed utility copy of the weekly question to a handyman about his usual working days
@@ -346,6 +349,8 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   credit_alarm_v2          the owner and Ben are told the OpenRouter credit is low, worded as an
  *                            account alert; until it is configured the alarm reaches only someone
  *                            whose window is open
+ *   service_balance_alarm_v1 the owner and Ben are told the Twilio or Deepgram balance is low, worded as
+ *                            an account alert like credit_alarm_v2
  *   credit_alarm_v1          retired: Meta filed it as marketing and would not deliver it (7 Dec 2026)
  *
  * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
@@ -364,6 +369,7 @@ export const PROPOSED_TEMPLATES: Readonly<
     }
   >
 > = {
+  ...LANDLORD_NOTICE_COPY,
   [POST_CALL_QUOTE_TEMPLATE]: {
     body: 'Hi {{1}}, thanks for calling about {{2}}. If there is anything else you want to ask or change, reply to this message and we will pick it up from there.',
     category: 'utility',
@@ -606,6 +612,18 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: "Account alert: Handy's OpenRouter balance is {{1}}. Top up the account to avoid disruption. Handy's AI stops replying to customers when the balance runs out.",
     category: 'utility',
     variables: { '1': 'amount' },
+  },
+  /**
+   * A prepaid service other than OpenRouter is low: {{1}} the service's name (Twilio, Deepgram), {{2}}
+   * what is left with its currency sign as `$8.69` or `£4.20`. Sent by `system.service_balance_alarm`,
+   * on WhatsApp only. Worded like `credit_alarm_v2`, as an account alert with no link, so Meta files
+   * it as utility. Submitted through Twilio's content API by the crew; approved by Meta as utility on
+   * 8 Dec 2026.
+   */
+  [SERVICE_BALANCE_ALARM_TEMPLATE]: {
+    body: "Account alert: Handy's {{1}} balance is {{2}}. Top up the account to avoid disruption to Handy's service.",
+    category: 'utility',
+    variables: { '1': 'amount', '2': 'amount' },
   },
   /**
    * Retired: Meta filed it as marketing and would not deliver it. Nothing sends it; it stays a

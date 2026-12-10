@@ -19,6 +19,7 @@ import {
   readBenCalls,
   confirmBenCallFacts,
   placeAssignedCall,
+  readyCall,
   placeBenCall,
   readHandymanThread,
   routeHeldTurn,
@@ -173,8 +174,11 @@ import {
   setHandymanActive,
 } from './handymen';
 import { mountHomeVisits, mountVisitReport } from './home-visits';
+import { mountNightVisits } from './night-visits';
+import { mountTenantPicks } from './tenant-picks';
 import { mountLandlordPage } from './landlord-page';
-import { mountLandlordForm } from './landlord-form';
+import { mountPublicOffer } from './public-offer';
+import { landlordSessionOf, mountLandlordSession } from './landlord-session';
 import { mountLandlordOffer } from './landlord-offer';
 import { mountLandlordPlan } from './landlord-plan';
 import {
@@ -222,6 +226,7 @@ import {
 import { deskBrief } from './views/brief';
 import { deskCustomer, deskJobCustomer } from './views/customer';
 import { deadLetters } from './views/dead-letters';
+import { emailLogList, emailLogOne, markEmailRead } from './views/email-log';
 import { founderView } from './views/founder';
 import { founderBookings } from './views/founder-bookings';
 import {
@@ -252,6 +257,7 @@ import {
   deskTeamRecord,
 } from './views/team';
 import { deskHome } from './views/home';
+import { servicesReader, type ServiceReaders } from './views/services';
 import { liveStream, type LiveNotices } from './live';
 import { nudgeHandyman } from './actions/nudge';
 import {
@@ -282,6 +288,8 @@ import {
 
 export interface AppOptions {
   auth: Auth;
+  /** What the Services chip reads: each prepaid service's balance. Absent, the chip's list is empty. */
+  serviceReaders?: ServiceReaders;
   /**
    * Where the desk's live stream hears of changes. Absent, `GET /v1/desk/live` answers 503 and the
    * desk keeps polling.
@@ -339,6 +347,8 @@ export interface AppOptions {
    * the desk offers neither and the routes answer 503.
    */
   quoteAgent?: DeskQuoteDraftDeps;
+  /** For tests: takes the sending of a landlord's asked-for link, which the answer does not wait for. */
+  background?: (work: Promise<void>) => void;
   /** For tests: the landlord agreement in force, in place of the one in `@handy-os/contracts`. */
   landlordAgreement?: { version: number; approvedOn: string | null };
   /** How many homes the founding offer covers, where not `FOUNDING_OFFER.homes`: tests only. */
@@ -355,6 +365,11 @@ export interface AppOptions {
    * the one business a deployment serves. Absent, the notice's route is not served.
    */
   privacyNotice?: { businessId: string };
+  /**
+   * The one business a deployment serves, whose landlords may ask for their private link by number.
+   * Absent, that route is not served.
+   */
+  businessId?: string;
   /**
    * Where the ops console's eval view reads the nightly runs from. Absent, the environment chooses:
    * Langfuse when `LANGFUSE_*` is set, or none.
@@ -448,6 +463,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     payments,
     channels,
     privacyNotice,
+    businessId,
     evalScoreboards = scoreboardSourceFrom(process.env),
     stagingAllowlist,
     quoteAgent,
@@ -468,6 +484,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   if (channels) {
     const handle = createChannelRoutes({
       ...(calls ? { voice: calls.voice } : {}),
+      emailLogStore: photos,
       ...channels,
       db: auth.db,
     });
@@ -512,11 +529,19 @@ export function createApp(options: AppOptions): Hono<Env> {
     ...(stagingAllowlist ? { stagingAllowlist } : {}),
     ...(auth.now ? { now: auth.now } : {}),
   };
-  // Apart from the routes too: the link's token is the credential.
-  mountLandlordForm(app, auth.db, landlordDeps);
+  // Apart from the routes too: a landlord's private link, and asking for a fresh one.
+  mountLandlordSession(app, auth.db, {
+    ...landlordDeps,
+    ...(businessId ? { businessId } : {}),
+    ...(options.background ? { background: options.background } : {}),
+    ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
+  });
   // The website's offer form: public, so it too sits apart from the routes.
   mountLandlordOffer(app, auth.db, landlordDeps);
+  // The live offer, for the public website: no sign-in, no personal data.
+  mountPublicOffer(app, auth.db, () => auth.now?.() ?? new Date());
   mountVisitReport(app, auth.db, photos, () => auth.now?.() ?? new Date());
+  mountTenantPicks(app, auth.db, () => auth.now?.() ?? new Date());
 
   // Apart from the routes too: the login claiming an invitation is nobody here until it has. The
   // provider's session says which login; the invitation link's token says which business and which
@@ -547,7 +572,9 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
 
   app.use('/v1/*', async (c, next): Promise<Response | void> => {
-    const principal = await authenticateRequest(auth, c.req.raw);
+    const link = await landlordSessionOf(auth, c.req.raw);
+    if (link === 'refused') return c.json({ error: 'unsupported_media_type' }, 415);
+    const principal = link ?? (await authenticateRequest(auth, c.req.raw));
     if (!principal) return unauthenticated();
     c.set('principal', principal);
     await next();
@@ -649,6 +676,10 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   mountHomeVisits(app, auth.db, photos, landlordDeps, notices);
+  mountNightVisits(app, auth.db, {
+    payments: payments ?? quotePage?.payments ?? null,
+    ...(landlordDeps.now ? { now: landlordDeps.now } : {}),
+  });
   mountLandlordPage(app, auth.db, photos, landlordDeps);
   mountLandlordPlan(app, auth.db, {
     ...landlordDeps,
@@ -973,6 +1004,10 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   }
   serve('deskDeadLetters', ({ scope }) => deadLetters(scope));
+  serve('deskEmail', ({ scope }) => emailLogList(scope));
+  serve('deskEmailOne', ({ scope, params, requestUrl }) =>
+    isUuid(params.emailId) ? emailLogOne(scope, params.emailId, photos, requestUrl) : Promise.resolve(null),
+  );
   serve('deskJobMoney', async ({ scope, params, now }) => {
     if (!isUuid(params.jobId)) return null;
     try {
@@ -1227,6 +1262,8 @@ export function createApp(options: AppOptions): Hono<Env> {
     if (!live) return refuse(503, 'unavailable');
     return liveStream(live, principal.businessId, liveHeartbeatMs);
   });
+  const readServices = servicesReader(options.serviceReaders, () => auth.now?.() ?? new Date());
+  serve('deskServices', () => readServices());
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
@@ -1387,7 +1424,8 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskCallFacts'
       | 'deskInstantPriceOverride'
       | 'deskReissueQuoteHeld'
-      | 'deskNudgeHandyman',
+      | 'deskNudgeHandyman'
+      | 'deskEmailRead',
   >(
     key: K,
     act: (ask: {
@@ -1601,6 +1639,14 @@ export function createApp(options: AppOptions): Hono<Env> {
   };
   raiseOnJob('raiseJobComplaint');
   raiseOnJob('raiseJobRefund');
+  servePost('deskEmailRead', async ({ principal, params, now }) => {
+    if (!isUuid(params.emailId)) throw new DeskActionError(404, 'not_found');
+    const found = await withBusiness(auth.db, principal, (scope) =>
+      markEmailRead(scope, params.emailId!, principal.partyId, now),
+    );
+    if (!found) throw new DeskActionError(404, 'not_found');
+    return { ok: true as const };
+  });
   servePost('deskNudgeHandyman', ({ principal, params, now }) =>
     nudgeHandyman(auth.db, principal, params.jobId ?? '', now),
   );
@@ -1663,7 +1709,8 @@ export function createApp(options: AppOptions): Hono<Env> {
     const result = await placeBenCall(
       auth.db,
       principal,
-      { conversationId, runId: key ?? crypto.randomUUID() },
+      // Ben clicked Call himself: he is ready, so the office is rung at once.
+      { conversationId, runId: key ?? crypto.randomUUID(), immediate: true },
       {
         voice: calls.voice,
         publicBaseUrl: calls.publicBaseUrl,
@@ -1673,6 +1720,16 @@ export function createApp(options: AppOptions): Hono<Env> {
     );
     if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
     return c.json(leadCall.response.parse({ bridgeId: result.bridgeId, status: result.status }));
+  });
+
+  const ready = API_ROUTES.deskReadyCall;
+  app.post(ready.path, async (c) => {
+    const principal = c.get('principal');
+    if (!ready.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { bridgeId } = c.req.param();
+    if (!isUuid(bridgeId)) return refuse(404, 'not_found');
+    const outcome = await readyCall(auth.db, principal, bridgeId, auth.now?.() ?? new Date());
+    return c.json(ready.response.parse({ outcome }));
   });
 
   const place = API_ROUTES.placeCall;

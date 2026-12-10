@@ -155,6 +155,13 @@ export interface StagingAllowlist {
   emails: readonly string[];
 }
 
+/**
+ * An invented test number: Ofcom's drama ranges (07700 900xxx and 01632 960xxx), which no one holds.
+ * Staging may keep one (an invented tenant) without it being on the allowlist. It is still
+ * never messaged: the staging providers send only to the allowlist, and that list holds real testers.
+ */
+export const isInventedPhone = (e164: string): boolean => /^\+44(7700900|1632960)\d{3}$/.test(e164);
+
 export interface ProductionConfig {
   staging?: boolean;
   stagingAllowlist?: StagingAllowlist;
@@ -187,6 +194,8 @@ export interface ProductionConfig {
   googleMapsApiKey?: string;
   /** The Pushover application token the office's call alerts are sent with. Absent, no alert is sent. */
   pushoverAppToken?: string;
+  /** A Deepgram key allowed to read billing, used only by the balance watch. Absent, Deepgram's balance is not watched. */
+  deepgramBillingApiKey?: string;
   objectStorage: ObjectStorageConfig;
   prewarmPrompts?: boolean;
   port: number;
@@ -333,6 +342,7 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     geminiApiKey: env.GEMINI_API_KEY?.trim() || undefined,
     googleMapsApiKey: env.GOOGLE_MAPS_API_KEY?.trim() || undefined,
     pushoverAppToken: env.PUSHOVER_APP_TOKEN?.trim() || undefined,
+    deepgramBillingApiKey: env.DEEPGRAM_BILLING_API_KEY?.trim() || undefined,
     objectStorage: {
       endpoint: value.OBJECT_STORAGE_ENDPOINT.replace(/\/$/, ''),
       bucket: value.OBJECT_STORAGE_BUCKET,

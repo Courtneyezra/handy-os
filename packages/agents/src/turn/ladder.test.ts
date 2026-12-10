@@ -90,7 +90,7 @@ describe('the autonomy ladder in the lead turn', () => {
         expect(result.toolCalls[0]!.refused).toMatch(refusedAtNever);
         expect(result.reply).toBeNull();
         expect(result.replyAutonomy).toBeNull();
-        expect(result.decisions.map((d) => d.action)).toEqual(['turn.silent']);
+        expect(result.decisions.map((d) => d.action)).toEqual(['send_message.refused', 'turn.silent']);
         return;
       }
       expect(result.reply?.text).toBe((ACTIONS[action].uses[0]!.input as { text: string }).text);

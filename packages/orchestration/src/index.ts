@@ -28,6 +28,8 @@ export {
   decideHeldExtraWork,
   declineExtraWork,
   hasAcceptedExtraWork,
+  paidJobMoney,
+  type PaidJobMoney,
   pendingExtraWork,
   answeredExtraWork,
   JobCommandError,
@@ -41,12 +43,44 @@ export {
   type ProgressResult,
 } from './job-progress';
 export {
+  endTenantPicks,
+  isWeekday,
+  openTenantPicks,
+  pickTenantDay,
+  sendTenantPickLink,
+  TENANT_PICK_FIRST_DAY_AHEAD,
+  tenantPickView,
+  type TenantPickOutcome,
+} from './tenant-picks';
+export {
   approvableCardOf,
   approveWithSavedCard,
   bookWithinLandlordLimit,
   noteBookedWithinLimit,
   type LandlordBooking,
 } from './landlord-booking';
+export {
+  acceptNightVisit,
+  makeNightVisitSafe,
+  nightVisitByJob,
+  nightVisitsOfHome,
+  escalateNightVisitRest,
+  nightVisitForHandyman,
+  nightVisitRestToPrice,
+  noteNightVisitPaid,
+  NightVisitRefused,
+  openNightMakeSafe,
+  reachNightVisit,
+  readNightAcceptMinutes,
+  readNightMakeSafeMinutes,
+  runNightTick,
+  setNightAcceptMinutes,
+  setNightMakeSafeMinutes,
+  NIGHT_ACCEPT_SETTING,
+  NIGHT_MAKE_SAFE_SETTING,
+  type NightVisitRow,
+} from './night-make-safe';
+export { arrivalClock, sendNightVisitNotices } from './night-notices';
 export {
   landlordLinkMessage,
   sendLandlordBookedNotice,
@@ -67,6 +101,7 @@ export {
 export {
   assignByOperator,
   assignLead,
+  giftTask,
   isJobOpen,
   JobAlreadyAssignedError,
   JobNotBookedError,
@@ -349,7 +384,16 @@ export {
   startHomeVisit,
   visitReport,
 } from './home-visits';
-export { addPaper, papersOfLandlord, preparePaper } from './home-papers';
+export {
+  addPaper,
+  entriesUpdated,
+  markEntryUpdated,
+  papersOfLandlord,
+  preparePaper,
+  requirePlanHome,
+  setHomeFacts,
+} from './home-papers';
+export { queueExpiringPapers, sendHomePaperNotice } from './home-paper-notice';
 export {
   addHomeItem,
   homeFileOf,

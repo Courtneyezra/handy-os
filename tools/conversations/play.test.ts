@@ -670,11 +670,6 @@ it('re-prices a change to quoted work on the turn: the same charge keeps the quo
     exit: 0,
   });
   const [stands, updated] = json.scenarios.map((s) => s.paths[0]!.turns);
-  // The two prices, in the sentence the quote read wrote, both figures and the line, and no promise.
-  const explained = stands!.find((t) => t.replies.some((r) => r.includes('standard price')))!;
-  expect(explained.replies[0]).toMatch(
-    /^Your quote's standard price is £\d+\.\d\d, and its £\d+\.\d\d total includes the Fixed-price guarantee line of £\d+\.\d\d\.$/,
-  );
   // Nothing she is charged for changed: no new version, nothing held, nothing for Ben.
   expect(stands!.at(-1)).toMatchObject({
     replies: sampleOf('217-two-prices-then-own-part', -1),

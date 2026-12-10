@@ -81,6 +81,13 @@ it('serves the static app for browser navigation', async () => {
   expect(reply.headers.get('content-type')).toBe('text/html');
   expect(await reply.text()).toContain('Invented demo app');
 });
+it("serves Apple's domain association file as itself, not as the app page", async () => {
+  await mkdir(join(root, '.well-known'));
+  await writeFile(join(root, '.well-known', 'apple-developer-merchantid-domain-association'), '7B22707370');
+  const reply = await fetch(base + '/.well-known/apple-developer-merchantid-domain-association');
+  expect(reply.status).toBe(200);
+  expect(await reply.text()).toBe('7B22707370');
+});
 it("shows the worker's readiness at /worker/ready, and nothing else of the worker", async () => {
   const ready = await fetch(base + '/worker/ready?probe=1', { headers: { cookie: 'session=invented' } });
   expect([ready.status, await ready.json()]).toEqual([200, { status: 'ready' }]);

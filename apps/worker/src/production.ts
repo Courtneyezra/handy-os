@@ -21,6 +21,9 @@ import {
 } from '@handy-os/agents';
 import {
   alarmLowCredit,
+  alarmServiceBalances,
+  readDeepgramBalance,
+  readTwilioBalance,
   createResendProvider,
   createTwilioProvider,
   createTwilioRecordingProvider,
@@ -40,12 +43,14 @@ import {
   type BridgeDeps,
   sendTenantWelcomes,
   closeCallCards,
+  importStoredEmails,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
 import {
   closeRetiredCards,
   returnRetiredOfferThreads,
   configuredVroom,
+  queueExpiringPapers,
   videoForReading,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
@@ -93,6 +98,7 @@ const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
 const TENANT_WELCOME_INTERVAL_MS = 60_000;
 const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
 const HOME_VISIT_INTERVAL_MS = 60_000;
+const HOME_PAPER_INTERVAL_MS = 6 * 60 * 60_000;
 const LANDLORD_PLAN_INTERVAL_MS = 5 * 60_000;
 const STRICT_HANDOFFS_INTERVAL_MS = 15 * 60_000;
 
@@ -126,6 +132,10 @@ export function workerComposition(
           ...(config.stripePublishableKey ? { publishableKey: config.stripePublishableKey } : {}),
         })
       : createUnavailablePaymentProvider();
+  // The office's call alerts, the balance watch's backup and the night visit's push to the office: sent only when the host has a Pushover application token.
+  const push = config.pushoverAppToken
+    ? createPushoverProvider({ appToken: config.pushoverAppToken, ...fetched })
+    : null;
   const bridge: BridgeDeps = {
     publicBaseUrl: config.publicBaseUrl,
     voice: allow ? stagingVoice(voice, allow) : voice,
@@ -193,6 +203,7 @@ export function workerComposition(
   });
   return {
     providers,
+    push,
     bridge,
     media,
     voiceNotes,
@@ -220,10 +231,7 @@ export function workerComposition(
       webBaseUrl: config.webBaseUrl,
       completionEvidence: objects,
       bridge,
-      // The office's call alerts: sent only when the host has a Pushover application token.
-      push: config.pushoverAppToken
-        ? createPushoverProvider({ appToken: config.pushoverAppToken, ...fetched })
-        : null,
+      push,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
       describeMedia: describe,
       callSummaries: modelLayer(),
@@ -242,7 +250,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const locatePostcode = postcodeDirectory(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
   const system = openSystemPool(config.databaseUrl);
-  const { providers, bridge, media, voiceNotes, files, scoping, payments, handlers, materialsImport } =
+  const { providers, push, bridge, media, voiceNotes, files, scoping, payments, handlers, materialsImport } =
     workerComposition(
       handle.db,
       config,
@@ -310,6 +318,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   await scheduleMeasuringAgent(handle.db, { businessId: config.businessId }, new Date());
   await scheduleBookingReminders(handle.db, { businessId: config.businessId }, new Date());
   await scheduleWeekNudges(handle.db, { businessId: config.businessId }, new Date());
+  // Production only: staging keeps no real person's mail. Once per business, off the critical path;
+  // a run cut short is reported and starts over on the next boot.
+  if (!config.stagingAllowlist)
+    void importStoredEmails(handle.db, context, {
+      email: providers.email,
+      store: media.store,
+      pause: () => new Promise((resolve) => setTimeout(resolve, 300)),
+      onFailure: (error) => reportFailure({ about: 'email log import' }, error),
+    }).catch((error: unknown) => reportFailure({ about: 'email log import' }, error));
   if (materialsImport)
     await scheduleMaterialsImport(handle.db, { businessId: config.businessId }, new Date());
   // The prompt cache is warmed once per deploy (decision 8), off the critical path: a prompt that
@@ -364,6 +381,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         (error: unknown) => reportFailure({ about: 'landlord plans' }, error),
       ),
     LANDLORD_PLAN_INTERVAL_MS,
+  );
+  // Landlords' papers: each plan home's paper that runs out within 60 days is queued for its reminder.
+  const homePapers = startDeskLoop(
+    () =>
+      withBusiness(handle.db, context, (scope) => queueExpiringPapers(scope, new Date())).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'home papers' }, error),
+      ),
+    HOME_PAPER_INTERVAL_MS,
   );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
@@ -450,11 +476,27 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     LOST_RETRY_SWEEP_INTERVAL_MS,
   );
   // Ruling 198's credit alarm. This covers the API's model calls too: it spends from the same key.
+  // The Twilio and Deepgram balances are read on the same clock; each is independent of the others.
   const creditWatch = startDeskLoop(
     () =>
-      gatewayCredits({ apiKey: config.openRouterApiKey })
-        .then(({ remaining }) => alarmLowCredit(handle.db, context, remaining, { providers }))
-        .catch((error: unknown) => reportFailure({ about: 'credit alarm' }, error)),
+      Promise.all([
+        gatewayCredits({ apiKey: config.openRouterApiKey })
+          .then(({ remaining }) => alarmLowCredit(handle.db, context, remaining, { providers, push }))
+          .catch((error: unknown) => reportFailure({ about: 'credit alarm' }, error)),
+        alarmServiceBalances(handle.db, context, {
+          providers,
+          readers: {
+            Twilio: () =>
+              readTwilioBalance({ accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken }),
+            // The transcription key is not given billing rights: a second key, used only here.
+            ...(config.deepgramBillingApiKey
+              ? { Deepgram: () => readDeepgramBalance({ apiKey: config.deepgramBillingApiKey! }) }
+              : {}),
+          },
+          push,
+          onError: (service, error) => reportFailure({ about: 'credit alarm', service }, error),
+        }),
+      ]).then(() => undefined),
     CREDIT_WATCH_INTERVAL_MS,
   );
   const stop = () => {
@@ -464,6 +506,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const tenantWelcomesStopped = tenantWelcomes.stop();
     const homeVisitsStopped = homeVisits.stop();
     const landlordPlansStopped = landlordPlans.stop();
+    const homePapersStopped = homePapers.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const callCardsStopped = callCards.stop();
@@ -480,6 +523,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         retentionStopped,
         tenantWelcomesStopped,
         landlordPlansStopped,
+        homePapersStopped,
         homeVisitsStopped,
         stallWatchStopped,
         strictHandoffsStopped,

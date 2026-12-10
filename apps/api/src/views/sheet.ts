@@ -16,7 +16,7 @@ import type {
   ProgressStep,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { can, phonesOfParties, type Principal } from '@handy-os/identity';
+import { can, payerNameLockOf, payerNameOfJob, phonesOfParties, type Principal } from '@handy-os/identity';
 import {
   extraWorkForHandyman,
   homeFileOf,
@@ -301,6 +301,12 @@ export async function jobSheet(
       }
     : null;
   sheet.desk = await deskFacts(scope, jobId, now);
+  const payer = await payerNameOfJob(scope, jobId);
+  sheet.quoteName = {
+    name: payer?.name ?? null,
+    organisation: payer?.kind === 'org',
+    locked: await payerNameLockOf(scope, jobId),
+  };
   sheet.offers = (await loadOfferTrails(scope, [jobId])).get(jobId) ?? [];
   const recorded = await scope.tx
     .select({ type: events.type, occurredAt: events.occurredAt, actor: events.actor, seq: events.seq })

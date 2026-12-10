@@ -570,6 +570,57 @@ function UsualEvenings({ view, keeper }: { view: HandymanAvailabilityView; keepe
   );
 }
 
+/**
+ * The nights he is on call for out-of-hours emergencies, 6pm to 8am, bank holidays included; a
+ * night marked on a weekend or bank holiday covers that whole day. A night
+ * is paid by call-out only, so marking one is free for him to change; each press is saved at once.
+ */
+function OnCallNights({ view, keeper }: { view: HandymanAvailabilityView; keeper: Keeper }) {
+  const [said, setSaid] = useState<string | null>(null);
+  const save = useDiaryChange(view.partyId, keeper, setSaid);
+  const first = view.diary[0]?.day;
+  if (!first || view.state === 'retired') return null;
+  const nights = view.diary.map((day) => day.day);
+  const press = (night: string) => {
+    setSaid(null);
+    const onCall = !view.onCallNights.includes(night);
+    save.send({ onCall: [{ night, onCall }] }, () =>
+      setSaid(`Saved: ${dayWords(night)}, ${onCall ? 'on call' : 'not on call'}.`),
+    );
+  };
+  return (
+    <div className="hs-evenings" role="group" aria-label="Nights on call, 6pm to 8am">
+      <p aria-hidden="true">
+        <b>On call for emergencies · 6pm to 8am</b>
+      </p>
+      <p className="hs-diary-hint">
+        Paid per call-out. Tap a night you will take an out-of-hours emergency. A weekend or bank holiday you
+        mark is covered all day.
+      </p>
+      <div className="hs-evening-days">
+        {nights.map((night) => (
+          <button
+            key={night}
+            type="button"
+            aria-label={`${dayWords(night)} on call`}
+            aria-pressed={view.onCallNights.includes(night)}
+            disabled={save.busy}
+            onClick={() => press(night)}
+          >
+            {`${WEEKDAY.format(new Date(`${night}T12:00:00Z`))} ${Number(night.slice(8))}`}
+          </button>
+        ))}
+      </div>
+      {save.choice}
+      {said && (
+        <p role="status" className={keeper === 'self' && said.startsWith('Saved') ? 'hs-sr' : undefined}>
+          {said}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** A usual day's daytime hours in words, as they are sold with its evening on. */
 function usualHours(row: HandymanAvailabilityView['week'][number]): string {
   const { startTime, endTime } = daytimeHours(row, true) ?? row;
@@ -689,6 +740,7 @@ function AvailabilityPanel({
         keeper={keeper}
       >
         <UsualEvenings view={view} keeper={keeper} />
+        <OnCallNights view={view} keeper={keeper} />
       </DiaryCalendar>
     </div>
   );

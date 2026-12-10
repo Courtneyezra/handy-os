@@ -117,3 +117,14 @@
 .hs-bens-desk .th-call button {
   color: var(--desk-accent-text);
 }
+
+/* A customer's photo or video in the desk's thread, sized like the handyman chat's. */
+.hs-msg-media {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  max-height: 320px;
+  object-fit: cover;
+  border-radius: 10px;
+  margin-bottom: 4px;
+}

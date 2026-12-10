@@ -27,4 +27,13 @@ describe('the landlord agreement', () => {
   it('is a version after the one that said the first month is always paid on joining', () => {
     expect(LANDLORD_AGREEMENT.version).toBeGreaterThan(1);
   });
+
+  it('is version 3, approved on 9 December 2026, and no longer says night call-outs are not promised (HAO-765 piece 4)', () => {
+    expect(LANDLORD_AGREEMENT.version).toBe(3);
+    expect(LANDLORD_AGREEMENT.approvedOn).toBe('2026-12-09');
+    expect(text).not.toContain('We do not promise night call-outs');
+    expect(text).toContain('send them to make the home safe');
+    expect(text).toContain(`within your emergency limit`);
+    expect(text).toContain('never send a handyman to a gas smell');
+  });
 });

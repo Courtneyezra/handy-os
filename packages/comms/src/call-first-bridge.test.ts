@@ -166,7 +166,7 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
     const placed = await placeBenCall(
       t.db,
       business,
-      { conversationId: customer.conversationId, runId: randomUUID() },
+      { conversationId: customer.conversationId, runId: randomUUID(), immediate: true },
       deps(),
     );
     if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
@@ -238,7 +238,7 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
     const placed = await placeBenCall(
       t.db,
       business,
-      { conversationId: customer.conversationId, runId: randomUUID() },
+      { conversationId: customer.conversationId, runId: randomUUID(), immediate: true },
       deps(),
     );
     if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
@@ -282,7 +282,7 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
     const placed = await placeBenCall(
       t.db,
       business,
-      { conversationId: customer.conversationId, runId: randomUUID() },
+      { conversationId: customer.conversationId, runId: randomUUID(), immediate: true },
       deps(),
     );
     if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
@@ -303,7 +303,7 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
     const placed = await placeBenCall(
       t.db,
       business,
-      { conversationId: customer.conversationId, runId: randomUUID() },
+      { conversationId: customer.conversationId, runId: randomUUID(), immediate: true },
       deps(),
     );
     if (!placed.ok) throw new Error(JSON.stringify(placed));
@@ -373,7 +373,7 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
       const placed = await placeBenCall(
         t.db,
         business,
-        { conversationId: customer.conversationId, runId: randomUUID() },
+        { conversationId: customer.conversationId, runId: randomUUID(), immediate: true },
         deps(),
       );
       if (!placed.ok) throw new Error(JSON.stringify(placed));
@@ -431,7 +431,7 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
       const placed = await placeBenCall(
         t.db,
         business,
-        { conversationId: customer.conversationId, runId: randomUUID() },
+        { conversationId: customer.conversationId, runId: randomUUID(), immediate: true },
         deps(),
       );
       if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
@@ -453,7 +453,7 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
         await placeBenCall(
           t.db,
           business,
-          { conversationId: customer.conversationId, runId: randomUUID() },
+          { conversationId: customer.conversationId, runId: randomUUID(), immediate: true },
           deps(),
         ),
       ).toEqual({ ok: false, reason: 'no_pool_number' });
@@ -474,7 +474,7 @@ describe('Ben’s call to a lead: operative first, from the pool number', () => 
     const placed = await placeBenCall(
       t.db,
       business,
-      { conversationId: customer.conversationId, runId: randomUUID() },
+      { conversationId: customer.conversationId, runId: randomUUID(), immediate: true },
       deps(),
     );
     if (!placed.ok) throw new Error(JSON.stringify(placed));
@@ -563,7 +563,7 @@ describe('the office on a softphone (`call.office_sip`)', () => {
       expect(twiml).toContain(`>${SIP}</Sip>`);
       expect(twiml).not.toContain('<Number');
       expect(twiml).not.toContain(BEN);
-      expect(twiml).toContain(`<Dial callerId="${business.businessPhone}" timeout="25"`);
+      expect(twiml).toContain(`<Dial callerId="${business.businessPhone}" timeout="40"`);
       expect(twiml).toContain('record="record-from-answer-dual"');
       const [open] = await t.admin<{ id: string }>('select id from bridge_calls where parent_call_sid = $1', [
         callSid,
@@ -622,7 +622,7 @@ describe('the office on a softphone (`call.office_sip`)', () => {
       const placed = await placeBenCall(
         t.db,
         business,
-        { conversationId: customer.conversationId, runId: randomUUID() },
+        { conversationId: customer.conversationId, runId: randomUUID(), immediate: true },
         deps(),
       );
       if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
@@ -652,7 +652,7 @@ describe('the office on a softphone (`call.office_sip`)', () => {
       const unanswered = await placeBenCall(
         t.db,
         business,
-        { conversationId: other.conversationId, runId: randomUUID() },
+        { conversationId: other.conversationId, runId: randomUUID(), immediate: true },
         deps(),
       );
       if (!unanswered.ok || unanswered.duplicate) throw new Error(JSON.stringify(unanswered));
@@ -700,7 +700,12 @@ describe('a call back after a call the system placed for the office', () => {
       return bridge!.status;
     };
     const place = async () => {
-      const placed = await placeBenCall(t.db, business, { conversationId, runId: randomUUID() }, deps());
+      const placed = await placeBenCall(
+        t.db,
+        business,
+        { conversationId, runId: randomUUID(), immediate: true },
+        deps(),
+      );
       if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));
       return placed.bridgeId;
     };
@@ -903,7 +908,7 @@ describe('a missed inbound call', () => {
     const placed = await placeBenCall(
       t.db,
       business,
-      { conversationId: call.conversationId, runId: randomUUID() },
+      { conversationId: call.conversationId, runId: randomUUID(), immediate: true },
       deps(),
     );
     if (!placed.ok || placed.duplicate) throw new Error(JSON.stringify(placed));

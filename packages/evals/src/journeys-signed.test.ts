@@ -38,10 +38,10 @@ describe('the signed journey catalogue', () => {
     expect(manifest.source.commit).toMatch(/^[0-9a-f]{40}$/);
   });
 
-  it('is twenty-two journeys (the fifteen signed, the handyman Feed and the six of customer picks) and their test photos, each byte for byte the file that was signed', () => {
+  it('is twenty-three journeys (the fifteen signed, the handyman Feed, the six of customer picks and the night make-safe visit) and their test photos, each byte for byte the file that was signed', () => {
     expect(sha256Of(JOURNEYS_DIR)).toEqual(manifest.files);
     expect(Object.keys(manifest.files).filter((f) => f.endsWith('.json') && !f.includes('/'))).toHaveLength(
-      22,
+      23,
     );
   });
 });

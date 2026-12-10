@@ -8,6 +8,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { gate } from '@handy-os/domain';
+import { loadPaidCheckout } from '@handy-os/money';
 import {
   gateBriefOf,
   leadCaseOf,
@@ -79,6 +80,7 @@ import {
   recordHomeIssue,
   reopenSortedIssue,
   startQuoteWait,
+  paidJobMoney,
 } from '@handy-os/orchestration';
 import {
   flexOptionsOf,
@@ -101,6 +103,9 @@ import {
   type QuoteMessageComposer,
   requeueQuoteFollowUps,
   shownPrice,
+  offerKeyOfJob,
+  readLiveOffer,
+  tagJobWithOffer,
 } from '@handy-os/quoting';
 import {
   diaryMinutes,
@@ -110,6 +115,7 @@ import {
   ukDay,
   addDays,
   weekdayOf,
+  priorityWithheldOn,
 } from '@handy-os/scheduling';
 import { confirmPartyName } from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
@@ -125,8 +131,8 @@ import { deskInputGuard } from './desk-currentness';
 
 /**
  * The businesses whose `state_config` this process has synced from the repository's file, and into
- * whose knowledge base it has loaded the repository's seed (each key once: Ben's entries are never
- * touched, and a draft never reaches the agent).
+ * whose knowledge base it has loaded the repository's seed (each key once, and a key the seed no longer
+ * carries retired: Ben's own entries are never touched, and a draft never reaches the agent).
  */
 const synced = new WeakMap<Database, Map<string, Promise<void>>>();
 
@@ -220,10 +226,18 @@ async function readQuote(
           isNull(schema.assignments.releasedAt),
         ),
       );
-    // Handy's price as the quote page sells it: with the Fixed-price guarantee line where the scope
-    // was unsure, so the desk can say both prices the customer sees (the standard one and the total).
     // The total and deposit the page opens at, with the £50 step, so the desk never says a different price.
     const shown = await shownPrice(scope, version);
+    // Once she has paid, the money is what her invoice holds (her tier, the pay-in-full saving, what
+    // she added after booking, any fee, accepted extra work), read as her page reads it.
+    const checkout = await loadPaidCheckout(scope, quote.jobId);
+    const paid = checkout
+      ? await paidJobMoney(scope, {
+          jobId: quote.jobId,
+          invoiceId: checkout.invoiceId!,
+          standing: job?.current?.status === 'approved' ? job.current : null,
+        })
+      : null;
     const page = await quotePageFacts(scope, quote.jobId, version, now);
     const booking = await loadJobBooking(scope, quote.jobId);
     const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
@@ -290,17 +304,11 @@ async function readQuote(
             : [];
         }),
       ],
-      // With the guarantee line the page's standard price row is the version's own figures; otherwise
-      // the total and deposit are the page's, step included.
-      totalPence: shown.coverPence ? version.totalPence : shown.totalPence,
-      depositPence: shown.coverPence ? version.depositPence : shown.depositPence,
-      ...(shown.coverPence
+      totalPence: shown.totalPence,
+      depositPence: shown.depositPence,
+      ...(paid
         ? {
-            fixedPriceCover: {
-              coverPence: shown.coverPence,
-              totalWithCoverPence: shown.totalPence,
-              depositWithCoverPence: shown.depositPence,
-            },
+            paid: { totalPence: paid.totalPence, paidPence: paid.paidPence, balancePence: paid.balancePence },
           }
         : {}),
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
@@ -342,21 +350,23 @@ async function quotePageFacts(
       kind: picks.mode === 'instant' ? 'instant' : 'guide',
       firstDay: start?.day ?? null,
       dateOptions: [...(priority ? (['priority'] as const) : []), ...(flexible ? (['relax'] as const) : [])],
-      checkFirst: Boolean(picks.instant?.checkFirst),
       payInFullPercent,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
       ...(today ? { today: today.slots } : {}),
     };
   }
   // The tiers the page offers (apps/api's `tiersOnPage`): Priority only with a day in its reach.
+  const withheld = await priorityWithheldOn(
+    scope,
+    version.lines.filter((line) => line.status !== 'declined'),
+  );
   const tiers = (flexOptionsOf(version.flexOptions)?.tiers ?? []).filter(
-    (tier) => !tier.premium || tier.days.length > 0,
+    (tier) => !tier.premium || (!withheld && tier.days.length > 0),
   );
   return {
     kind: 'full',
     firstDay: null,
     dateOptions: tiers.map((tier) => tier.tier),
-    checkFirst: false,
     payInFullPercent,
     guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
   };
@@ -538,6 +548,20 @@ export function leadAgentFor(
           idempotencyKey: `party.name_confirmed:lead:${turnId}:${randomUUID()}`,
         }),
       ),
+    tagOffer: (_file, jobId) =>
+      withBusiness(db, context, async (scope) => {
+        const at = now();
+        const live = await readLiveOffer(scope, at);
+        if (!live) return;
+        await tagJobWithOffer(scope, {
+          jobId,
+          offerKey: live.key,
+          source: 'lead',
+          by: systemActor('lead'),
+          at,
+          whileLive: true,
+        });
+      }),
     async earlierLocation(file) {
       return withBusiness(db, context, async (scope) => {
         const [owner] = await scope.tx
@@ -579,6 +603,15 @@ export function leadAgentFor(
           by: systemActor('lead'),
         });
         if (deskEmail) leadCase = { ...leadCase, deskEmail };
+        const live = await readLiveOffer(scope, now());
+        if (live)
+          leadCase = {
+            ...leadCase,
+            offer: {
+              name: live.name,
+              contact: !!leadCase.jobId && (await offerKeyOfJob(scope, leadCase.jobId)) === live.key,
+            },
+          };
         // A call is offered once in a conversation, not once a case: another case on the same
         // conversation that offered one counts (the captain's bench, 22 Oct 2026).
         if (!leadCase.callOffered) {

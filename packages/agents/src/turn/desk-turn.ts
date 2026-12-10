@@ -134,6 +134,8 @@ export interface LeadDeskDeps {
   openCase?(file: CaseFile, turn: Turn, note: string): Promise<void>;
   /** Keeps the name the customer gave on their party, as typed (the one writer is `confirmPartyName`). */
   nameCustomer?(file: CaseFile, partyId: string, name: string, turnId: string): Promise<void>;
+  /** Tags the job with the offer the customer named, if one is live now (the one writer is `tagJobWithOffer`). */
+  tagOffer?(file: CaseFile, jobId: string): Promise<void>;
   /** The services the tools read through, for this conversation. */
   ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
   /**
@@ -250,6 +252,8 @@ export interface DeskHooks {
   repriced?: 'unchanged' | 'updated' | 'repricing' | 'confirm';
   /** With `confirm`: the change added work, which her sent quote has no line for, so the reply neither sends her link unasked nor says the price stands. */
   updatePending?: boolean;
+  /** With `confirm`: the question was asked on an earlier message and still waits, so the reply answers and does not ask again. */
+  updateAskedBefore?: boolean;
   /**
    * The draft owed to this turn is being run again by rule (`case.draft_retry`): the turn was read
    * and answered or covered by the holding line already, so the lead is asked nothing and only the
@@ -606,6 +610,7 @@ function applyEffect(
     }
     // Already kept on the party before any effect moves (`apply`).
     case 'customer_name':
+    case 'offer_mention':
       return false;
     case 'context': {
       const said = effect.signals.flatMap((signal) => {
@@ -1080,6 +1085,7 @@ async function leadTurn(
                 ? {
                     change: 'confirm' as const,
                     ...(hooks.updatePending ? { updatePending: true } : {}),
+                    ...(hooks.updateAskedBefore ? { updateAskedBefore: true } : {}),
                   }
                 : {
                     // A tenant's repair has no link of theirs to open.
@@ -1372,6 +1378,11 @@ async function leadTurn(
       await lead.nameCustomer?.(file, turn.partyId, effect.name, turn.id);
       const named = file.parties.find((p) => p.personId === turn.partyId);
       if (named) named.name = effect.name;
+    }
+    // The offer a customer named in their own words tags the job before the quote is made.
+    for (const effect of r.effects) {
+      if (effect.kind !== 'offer_mention' || !hooks.jobId) continue;
+      await lead.tagOffer?.(file, hooks.jobId);
     }
     // What a tenant said of their home is kept on it before anything else moves.
     for (const effect of r.effects) {
@@ -1693,8 +1704,14 @@ async function leadTurn(
     if (!result.reply) {
       const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
       if (refused) {
-        hooks.hold('send_refused', `the lead reply was refused: ${refused.refused}`);
-        held = true;
+        // Every send was refused, so no reply reached the staged-reply rewrite. It runs once on the last
+        // draft before the customer is handed to Ben (the 9 Dec video-ask lock held a turn with none).
+        const draft = typeof refused.args.text === 'string' ? refused.args.text : '';
+        if (draft && (await rewrite(draft, refused.refused!))) return answer();
+        if (!result.reply) {
+          hooks.hold('send_refused', `the lead reply was refused: ${refused.refused}`);
+          held = true;
+        }
       }
       // A form lead with no mobile and no email address cannot be answered by the desk at all: the
       // enquiry is Ben's, said so on his card, whether or not the agent tried to reply.

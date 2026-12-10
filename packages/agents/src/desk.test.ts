@@ -1410,10 +1410,12 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     'bridges an emergency after a %s call offer without losing its history',
     async (state) => {
       const rings: string[] = [];
+      const options: unknown[] = [];
       const door = offerDoor({
         callOffer: callFirst({
-          ringNow: async (_file, key) => {
+          ringNow: async (_file, key, option) => {
             rings.push(key);
+            options.push(option);
             return { ok: true, bridgeId: 'emergency-bridge' };
           },
         }),
@@ -1432,6 +1434,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       expect(offered.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
       const third = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
       expect(rings).toHaveLength(1);
+      // An emergency rings at once, with no heads-up wait; the stored offer is not what says so.
+      expect(options).toEqual([{ emergency: true }]);
       expect(third.file.callOffer).toBe(offer);
       expect(third.file.callOffer).toMatchObject({
         state: 'taken',

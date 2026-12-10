@@ -84,7 +84,7 @@ const booked = (bookedUnderLimit: boolean) =>
 afterEach(cleanup);
 
 function show(page: View, extra: Partial<QuoteClient> = {}) {
-  const calls = { approvals: [] as string[], checkouts: 0 };
+  const calls = { approvals: [] as string[], tenantPicks: [] as boolean[], checkouts: 0 };
   let current = page;
   const client: QuoteClient = {
     open: async () => current,
@@ -98,8 +98,9 @@ function show(page: View, extra: Partial<QuoteClient> = {}) {
     acceptExtraWork: async () => current,
     declineExtraWork: async () => current,
     concern: async () => current,
-    approveSavedCard: async ({ versionId }) => {
+    approveSavedCard: async ({ versionId, tenantPicks }) => {
       calls.approvals.push(versionId);
+      calls.tenantPicks.push(tenantPicks === true);
       current = booked(false);
       return current;
     },
@@ -145,6 +146,23 @@ describe('a landlord opening their tenant’s repair price', () => {
     expect(calls.checkouts).toBe(0);
     // Pressed by the landlord, not booked by the plan: no claim of the plan's limit.
     expect(screen.queryByText(/Booked under your/)).toBeNull();
+  });
+
+  it('leaves the day to the tenant when the landlord picks that half, and says so in the price', async () => {
+    const user = userEvent.setup();
+    const calls = show(asLandlord());
+    const both = await screen.findAllByRole('radio');
+    expect(both.map((half) => half.textContent)).toEqual([
+      expect.stringContaining('The days they gave'),
+      expect.stringContaining('My tenant picks'),
+    ]);
+    // The tenant gave days, so those are the default and the request carries no pick.
+    expect(both[0]).toHaveAttribute('aria-checked', 'true');
+    await user.click(both[1]!);
+    expect(screen.getByText(/a weekday your tenant picks/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Approve and pay/ }));
+    await screen.findByRole('heading', { name: /booked in/i });
+    expect(calls.tenantPicks).toEqual([true]);
   });
 
   it('reads Booked under their limit when the plan booked it without them', async () => {

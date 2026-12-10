@@ -415,6 +415,32 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       jobId,
     });
 
+    const visitJobId = randomUUID();
+    await tx
+      .insert(s.jobs)
+      .values({ id: visitJobId, businessId, objectiveId, propertyId, customerPartyId: parties.customer });
+    await record(
+      'job.created',
+      visitJobId,
+      { objectiveId, stage: 'enquiry' },
+      { jobId: visitJobId, partyId: parties.customer },
+    );
+    const nightId = randomUUID();
+    await tx.insert(s.nightVisits).values({
+      id: nightId,
+      businessId,
+      jobId,
+      visitJobId,
+      propertyId,
+      planId,
+      status: 'off',
+      chain: [],
+      minutes: 60,
+      pricePence: 9_000,
+      reportedAt: new Date('2026-10-08T23:10:00Z'),
+    });
+    await record('night_visit.opened', nightId, { jobId, visitJobId, planId, pricePence: 9_000 }, { jobId });
+
     const task = async (title: string) => {
       const id = randomUUID();
       await tx.insert(s.tasks).values({
@@ -517,6 +543,21 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       'availability.exception_set',
       availabilityExceptionId,
       { partyId: parties.contractor, day: '2026-10-19', isAvailable: false },
+      { partyId: parties.contractor },
+    );
+
+    const onCallNightId = randomUUID();
+    await tx.insert(s.onCallNights).values({
+      id: onCallNightId,
+      businessId,
+      partyId: parties.contractor,
+      night: '2026-09-01',
+      setBy: SEED,
+    });
+    await record(
+      'availability.on_call_set',
+      onCallNightId,
+      { partyId: parties.contractor, night: '2026-09-01' },
       { partyId: parties.contractor },
     );
 
@@ -1782,6 +1823,22 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('inbound_receipt.kept', receiptId, { channel: 'sms' });
     await record('inbound_receipt.settled', receiptId, { status: 'recorded' });
+    // Mail kept from a staff address, read.
+    const emailLogId = randomUUID();
+    await tx.insert(s.emailLog).values({
+      id: emailLogId,
+      businessId,
+      providerEmailId: `seed-email-${emailLogId}`,
+      fromAddress: 'someone@example.invalid',
+      toAddresses: ['maintenance@handyservices.app'],
+      subject: 'Seed email',
+      bodyText: 'Seed words.',
+      receivedAt: paidAt,
+      source: 'webhook',
+      readAt: paidAt,
+    });
+    await record('email_log.kept', emailLogId, { source: 'webhook', unverified: false });
+    await record('email_log.read', emailLogId, {});
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({

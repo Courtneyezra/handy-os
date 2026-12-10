@@ -838,7 +838,8 @@ describe('a call back after the office rang them', () => {
       expect(back.status).toBe('ringing_business');
       expect(back.twiml).toContain(`>${SIP}</Sip>`);
       expect(back.twiml).not.toContain(contractorPhone());
-      expect(await alertsFor(back.id)).toEqual(['office_ringing']);
+      // The helper ends the office's ring unanswered, so the office is also told it missed the call.
+      expect(await alertsFor(back.id)).toEqual(['office_ringing', 'office_missed']);
 
       // Ten minutes after the office's call ended, it is an ordinary call again.
       pass(6 * 60 + 1);

@@ -196,8 +196,8 @@ export async function quoteUpdateAsked(
     (row) => upgradeCaseFile(row.record as unknown as CaseFile).requoteAskedTurnId ?? [],
   );
   if (!askedAt.length) return false;
-  const since = await scope.tx
-    .select({ id: turns.id })
+  const asked = await scope.tx
+    .select({ conversationId: turns.conversationId, occurredAt: turns.occurredAt })
     .from(turns)
     .where(
       and(
@@ -205,9 +205,25 @@ export async function quoteUpdateAsked(
         inArray(turns.id, askedAt),
         gte(turns.occurredAt, approvedAt),
       ),
-    )
-    .limit(1);
-  return since.length > 0;
+    );
+  // The question stays open until her yes or no (two days), so "has not written since" is checked here:
+  // her unrelated message must not hold an unsent price behind a question she may never answer.
+  for (const question of asked) {
+    const wrote = await scope.tx
+      .select({ id: turns.id })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.businessId, scope.businessId),
+          eq(turns.conversationId, question.conversationId),
+          eq(turns.direction, 'inbound'),
+          gt(turns.occurredAt, question.occurredAt),
+        ),
+      )
+      .limit(1);
+    if (!wrote.length) return true;
+  }
+  return false;
 }
 
 /**

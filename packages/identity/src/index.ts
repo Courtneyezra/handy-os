@@ -102,6 +102,13 @@ export {
   type PartyIdentifier,
 } from './parties';
 export {
+  payerNameLockOf,
+  payerNameOfJob,
+  setPayerName,
+  type PayerName,
+  type PayerNameResult,
+} from './payer-name';
+export {
   addHome,
   addLandlord,
   addressLine,
@@ -112,6 +119,9 @@ export {
   repairLandlordStands,
   homesOf,
   issueLandlordLink,
+  issueLandlordLinkUnlessRecent,
+  landlordLinkPrincipal,
+  landlordWithPhone,
   LANDLORD_LINK_DAYS,
   landlordById,
   landlordForPhone,

@@ -7,6 +7,10 @@
 export const PARTY_KINDS = ['person', 'org'] as const;
 export type PartyKind = (typeof PARTY_KINDS)[number];
 
+/** Why a name cannot be put on a job's quote and invoice. */
+export const PAYER_NAME_REFUSALS = ['not_a_name', 'tenant_repair', 'invoiced'] as const;
+export type PayerNameRefusal = (typeof PAYER_NAME_REFUSALS)[number];
+
 /** Where a party was first recorded from. */
 export const PARTY_SOURCES = [
   'web_form',
@@ -214,6 +218,10 @@ export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 export const STOP_LIFT_REASONS = ['sent_in_error', 'misread', 'customer_asked_to_resume'] as const;
 export type StopLiftReason = (typeof STOP_LIFT_REASONS)[number];
 
+/** Where a kept staff email came from: its webhook, or the first-run import of what the provider stored. */
+export const EMAIL_LOG_SOURCES = ['webhook', 'import'] as const;
+export type EmailLogSource = (typeof EMAIL_LOG_SOURCES)[number];
+
 export const DOCUMENT_KINDS = [
   'customer_photo',
   'customer_video',
@@ -257,12 +265,23 @@ export const DOCUMENT_KINDS = [
   'visit_photo',
   /** A photo of an item in a let home's inventory, filed by the landlord or Ben; it goes with the landlord's files. */
   'home_item_photo',
+  /** A file attached to mail a staff address received; it belongs to that email's log row. */
+  'email_attachment',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
 /** `planned`: it waits for a day. `booked`: it has a day in a handyman's diary. `done`: he finished it. */
 export const HOME_VISIT_STATUSES = ['planned', 'booked', 'done'] as const;
 export type HomeVisitStatus = (typeof HOME_VISIT_STATUSES)[number];
+
+/**
+ * A night make-safe visit: `offered` while the on-call chain is being asked, `with_ben` once every
+ * handyman on it has passed or Ben alone is left, then `accepted`, `reached` and `safe` as the
+ * handyman who took it gets there and makes the emergency safe. `off`: nobody took it, or the card
+ * was declined, and the repair's own booking runs as it always did.
+ */
+export const NIGHT_VISIT_STATUSES = ['offered', 'with_ben', 'accepted', 'reached', 'safe', 'off'] as const;
+export type NightVisitStatus = (typeof NIGHT_VISIT_STATUSES)[number];
 
 /** The half day a home visit is booked in. */
 export const HOME_VISIT_SLOTS = ['am', 'pm'] as const;
@@ -297,9 +316,13 @@ export type HomeIssueStatus = (typeof HOME_ISSUE_STATUSES)[number];
 /** The longest title an issue keeps. */
 export const HOME_ISSUE_TITLE_MAX = 120;
 
-/** A paper kept for a let home, each with the date it runs out. */
-export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy'] as const;
+/** A paper kept for a let home, each with the date it runs out. `licence` is a council licence. */
+export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy', 'licence'] as const;
 export type HomePaperKind = (typeof HOME_PAPER_KINDS)[number];
+
+/** The messages a landlord gets about a paper on the plan (words in ./api-landlord-page). */
+export const HOME_PAPER_NOTICES = ['expiring', 'filed', 'update_due'] as const;
+export type HomePaperNotice = (typeof HOME_PAPER_NOTICES)[number];
 
 /**
  * Where the things a handyman or a tenant needs in a hurry are in a let home. The alarms are two
@@ -836,8 +859,11 @@ export type BookingMoveKind = (typeof BOOKING_MOVE_KINDS)[number];
  */
 export const DESK_MOVE_REASONS = ['desk', 'handyman_notice'] as const;
 export type DeskMoveReason = (typeof DESK_MOVE_REASONS)[number];
-/** `running_late` is the system's alone: it lets a visit be moved after its start has passed. */
-export const BOOKING_MOVE_REASONS = [...DESK_MOVE_REASONS, 'running_late'] as const;
+/**
+ * `running_late` is the system's alone: it lets a visit be moved after its start has passed.
+ * `tenant_picks` keeps the day we named open for a tenant to move, free, until their days run out.
+ */
+export const BOOKING_MOVE_REASONS = [...DESK_MOVE_REASONS, 'running_late', 'tenant_picks'] as const;
 export type BookingMoveReason = (typeof BOOKING_MOVE_REASONS)[number];
 
 /** How late a handyman can say he is running: 15, 30 or 60 minutes, or one of the longer waits. */
@@ -1007,6 +1033,20 @@ export type PicksCustomerNoticeKind = (typeof PICKS_CUSTOMER_NOTICE_KINDS)[numbe
  *   office_ringing   the office leg of a call has started ringing: who it is, in place of a whisper
  *   handyman_missed  a customer rang the handyman on their job and he did not take it, or was on another call
  *   office_busy      a caller rang while the office was on another call, and was told we will ring back
+ *   office_heads_up  a call the system will place for the office: asks for Ready before the phone rings
+ *   office_missed    the office did not take a call: no Ready in time, or the ring went unanswered
+ *   customer_no_answer  the customer did not answer a call the office was connected for
  */
-export const CALL_ALERT_KINDS = ['office_ringing', 'handyman_missed', 'office_busy'] as const;
+export const CALL_ALERT_KINDS = [
+  'office_ringing',
+  'handyman_missed',
+  'office_busy',
+  'office_heads_up',
+  'office_missed',
+  'customer_no_answer',
+] as const;
 export type CallAlertKind = (typeof CALL_ALERT_KINDS)[number];
+
+/** The prepaid services whose balance the watch reads, and whose low balance has a push backup. */
+export const BALANCE_SERVICES = ['OpenRouter', 'Twilio', 'Deepgram'] as const;
+export type BalanceService = (typeof BALANCE_SERVICES)[number];

@@ -10,6 +10,7 @@
  * price. Slot composition, fees and pay tiers are later changes.
  * Imports no workspace package and no node builtin.
  */
+export * from './booking-ways';
 export * from './contribution';
 export * from './call-transcript';
 export * from './home-visit';
@@ -192,6 +193,7 @@ export {
   questionAbout,
   listedJobs,
   questionBudgetOf,
+  ADDED_JOB_QUESTIONS,
   OPEN_FIELD_VALUES,
   reopenGate,
   requiredFields,
@@ -224,6 +226,12 @@ export {
   type QuoteEditSeverity,
   type QuoteSnapshot,
 } from './gate-precision';
+export {
+  PRICE_FIRST_LINES,
+  priceFirstComparison,
+  type PriceFirstQuestion,
+  type PriceFirstTally,
+} from './price-first';
 export {
   labourAtRate,
   lineMaterialsAtMarkup,
@@ -296,7 +304,10 @@ export {
   type LineWords,
 } from './quote-line-rules';
 export {
+  EVENING_LONGEST_JOB_MINUTES,
+  fitsEvening,
   flexTierPrices,
+  visitExtraPence,
   routeBandLabel,
   routeBandOf,
   tierDiscountLabel,
@@ -380,3 +391,4 @@ export {
 export * from './landlord-sees';
 export * from './landlord-plan';
 export * from './ring-due';
+export * from './rental-database';

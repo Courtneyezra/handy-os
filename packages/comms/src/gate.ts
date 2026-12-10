@@ -10,6 +10,7 @@ import {
   systemSms,
 } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
+import { isLandlordNotice, landlordNoticeTemplate } from './landlord-notices';
 import {
   takeThread,
   typingGap,
@@ -284,6 +285,7 @@ export type OutboundMessage = MessageContent &
           | 'system.handyman_invitation'
           | 'system.staff_notice'
           | 'system.credit_alarm'
+          | 'system.service_balance_alarm'
           | 'system.masked_relay';
         preparedThrough?: PreparedThrough;
       }
@@ -480,6 +482,35 @@ const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
   ],
 };
 
+/**
+ * A landlord notice goes on WhatsApp to a number proven there: as its fixed words inside the window,
+ * and outside it as its approved template, which is only ever the notice's own words. Without an
+ * approved template a shut window leaves the notice as its sender chose, so a text still goes.
+ */
+async function landlordNoticeOnWhatsApp(
+  scope: BusinessScope,
+  message: OutboundMessage,
+  phone: PartyIdentifier,
+  body: string,
+  now: Date,
+): Promise<{ template?: TemplateRef } | null> {
+  if (phone.provenOn !== 'whatsapp' || isUkNonMobile(phone.value)) return null;
+  const words = body.trim();
+  if (!isLandlordNotice(words) || message.sender === 'agent.desk') return null;
+  if (await notOnWhatsApp(scope, phone.identifierId)) return null;
+  if (await whatsappWindowOpen(scope, phone, now)) return {};
+  const notice = landlordNoticeTemplate(words);
+  if (!notice) return null;
+  try {
+    const approved = await resolveApprovedTemplate(scope, notice, message.toPartyId);
+    return approved ? { template: approved.template } : null;
+  } catch (error) {
+    // A slot the words left empty cannot fill the template: the notice goes as its sender chose.
+    if (error instanceof TypeError) return null;
+    throw error;
+  }
+}
+
 const recordedKey = (key: string) => `turn.recorded:send:${key}`;
 const refusedKey = (key: string) => `send.refused:${key}`;
 
@@ -638,6 +669,7 @@ async function decide(
     message.sender !== 'system.handyman_invitation' &&
     message.sender !== 'system.staff_notice' &&
     message.sender !== 'system.credit_alarm' &&
+    message.sender !== 'system.service_balance_alarm' &&
     message.sender !== 'system.masked_relay';
   if (customerAutomated && message.preparedThrough === undefined)
     return refuse('superseded', 'the preparation boundary is missing');
@@ -805,7 +837,13 @@ async function decide(
   const addresses = await addressesOfParty(scope, message.toPartyId);
   const phone = addresses.find((a) => a.kind === 'phone_e164');
   const email = addresses.find((a) => a.kind === 'email');
-  const asked: MessageChannel | null = message.channel ?? (phone ? 'whatsapp' : email ? 'email' : null);
+  const upgrade =
+    phone && message.channel !== 'email' && !message.template
+      ? await landlordNoticeOnWhatsApp(scope, message, phone, body, now)
+      : null;
+  const asked: MessageChannel | null = upgrade
+    ? 'whatsapp'
+    : (message.channel ?? (phone ? 'whatsapp' : email ? 'email' : null));
   if (postCallFollowup && (asked !== 'whatsapp' || (phone && isUkNonMobile(phone.value))))
     return refuse('window_shut', 'post-call acknowledgement requires an approved WhatsApp template', {
       purpose,
@@ -923,6 +961,9 @@ async function decide(
         if (fallback) {
           template = fallback.template;
           body = fallback.body ?? body;
+        } else if (upgrade?.template) {
+          // The record keeps the fixed words, which a text can carry word for word if WhatsApp fails.
+          template = upgrade.template;
         } else
           return refuse(
             'window_shut',
@@ -1868,7 +1909,7 @@ async function deliver(
     !whatsapp.unknown && whatsappFailure === 'not_on_whatsapp' ? plan.emailInstead : undefined;
   if (
     whatsapp.unknown ||
-    (!plan.entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure)) ||
+    (!plan.entry.smsWhenWhatsAppFails && !isLandlordNotice(plan.body) && !fallsBackToSms(whatsappFailure)) ||
     !plan.from.sms ||
     !plan.smsFallbackAllowed
   )
@@ -2759,7 +2800,11 @@ async function fallbackPlan(
 ): Promise<Plan | null> {
   const { sender } = recorded;
   const entry = senderEntry(sender ?? '');
-  if (!entry || (!entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure))) return null;
+  if (
+    !entry ||
+    (!entry.smsWhenWhatsAppFails && !isLandlordNotice(turn.body) && !fallsBackToSms(whatsappFailure))
+  )
+    return null;
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
   const [to] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
@@ -2786,7 +2831,9 @@ async function fallbackPlan(
         recorded.quoteVersionId,
       ))) &&
     (!!masked || systemSms(sender as SenderKey) || (await hasInboundSms(scope, turn.partyIdentifierId))) &&
-    (!!entry.smsWhenWhatsAppFails || (await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)));
+    (!!entry.smsWhenWhatsAppFails ||
+      isLandlordNotice(turn.body) ||
+      (await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)));
   const letter =
     whatsappFailure === 'not_on_whatsapp'
       ? await emailStandIn(

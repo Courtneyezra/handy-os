@@ -23,8 +23,10 @@ import {
   raiseCommunicationRecovery,
   raiseConversationHolds,
   raiseException,
+  raiseNightVisitMore,
   raisePaidVersionReplaced,
   raiseRefund,
+  raiseUnassigned,
   setRefundLimit,
   setServiceAreas,
   resolveException,
@@ -56,6 +58,8 @@ import {
   beginInboundCall,
   onAssigneeStatus,
   openJobMaskedSession,
+  placeBenCall,
+  ringWaitingCall,
   setMaskedNumber,
 } from '@handy-os/comms';
 import {
@@ -333,6 +337,7 @@ describe('GET /v1/me', () => {
     expect(operator).toMatchObject({ businessName: 'Second Test Business', roles: ['operator'] });
     expect(operator.capabilities).toEqual([
       'desk.view_all',
+      'email.read',
       'desk.reply',
       'approvals.decide',
       'threads.hold',
@@ -347,6 +352,7 @@ describe('GET /v1/me', () => {
       'showcase.manage',
       'customers.see_contact',
       'feed.manage',
+      'offers.manage',
     ]);
     expect(handyman.capabilities).not.toContain('customers.see_contact');
   });
@@ -873,6 +879,60 @@ describe('Ben’s call to a new lead on the desk (WP2)', () => {
       }
     });
   });
+
+  it('shows Ben the video a night visit filed beside its card, as a signed link he can play', async () => {
+    await isolatedRouteFixtures(async () => {
+      const [job] = await t.admin<{ id: string }>('select id from jobs where business_id = $1 limit 1', [
+        seeded.first.businessId,
+      ]);
+      const videoId = randomUUID();
+      const visitId = randomUUID();
+      const storageKey = `tests/night-visit/${videoId}`;
+      await files.put(storageKey, new Uint8Array([1, 2, 3]), 'video/mp4');
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx.insert(schema.documents).values({
+          id: videoId,
+          businessId: scope.businessId,
+          kind: 'extra_work_video',
+          storageKey,
+          durability: 'stored',
+          retentionClass: 'job_record',
+          jobId: job!.id,
+        });
+        await appendEvent(scope, {
+          type: 'document.recorded',
+          subjectId: videoId,
+          actor: systemActor('test'),
+          payload: { kind: 'extra_work_video' },
+          idempotencyKey: `test:${videoId}`,
+          jobId: job!.id,
+        });
+        await raiseNightVisitMore(scope, {
+          jobId: job!.id,
+          visitId,
+          videoId,
+          by: systemActor('test'),
+          at: NOW,
+        });
+      });
+      try {
+        const { items } = await read('deskExceptions', { as: 'operator' });
+        const card = items.find((item) => item.kind === 'held' && item.reason === 'night_visit_more');
+        expect(card).toMatchObject({
+          nightVisitVideo: { documentId: videoId, url: expect.stringContaining('http') },
+        });
+      } finally {
+        await withBusiness(t.db, seeded.first, (scope) =>
+          resolveException(scope, {
+            key: `night_visit_more:${visitId}`,
+            resolution: 'cleared',
+            by: systemActor('test'),
+            at: NOW,
+          }),
+        );
+      }
+    });
+  });
 });
 
 describe('POST /v1/desk/exceptions', () => {
@@ -1030,6 +1090,24 @@ describe('POST /v1/desk/exceptions', () => {
       );
     } finally {
       await close(complaint);
+    }
+  });
+
+  it('leaves a night make-safe visit to the handyman who accepts it: Ben can neither offer it round nor place it', async () => {
+    const key = `unassigned:${fixtures.first.jobs.doors}`;
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseUnassigned(scope, {
+        jobId: fixtures.first.jobs.doors,
+        reason: 'night_visit',
+        by: systemActor('test'),
+      }),
+    );
+    try {
+      expect((await post('reassignException', key, { reoffer: true }, { as: 'operator' })).status).toBe(400);
+      const { items } = await read('deskExceptions', { as: 'operator' });
+      expect(items.map((item) => item.id)).toContain(key);
+    } finally {
+      await close(key);
     }
   });
 
@@ -1536,6 +1614,8 @@ describe('GET /v1/desk/jobs', () => {
     const seededJob = jobs.find((job) => job.jobId === seeded.first.jobId);
     expect(seededJob).toMatchObject({ title: 'Fix the dripping kitchen tap', leadName: 'Test Handyman' });
     expect(jobs.filter((job) => job !== seededJob).map((job) => [job.title, job.leadName])).toEqual([
+      // The seeded night make-safe visit has a job of its own, titled for the repair it came from.
+      ['Fix the dripping kitchen tap', null],
       ['Hang three internal doors', null],
       ['Clear and refix the gutter', null],
       ['Repair the garden fence', null],
@@ -1545,7 +1625,7 @@ describe('GET /v1/desk/jobs', () => {
       ['Fit a new kitchen worktop', 'Test Handyman'],
     ]);
     const second = await read('deskJobs', { as: 'operator', in: seeded.second });
-    expect(second.jobs).toHaveLength(8);
+    expect(second.jobs).toHaveLength(9);
     // The customer's own number is on every card, for the desk to ring back from any phone.
     expect(seededJob?.customerPhone).toBe(seeded.first.customerPhone);
     expect(second.jobs.every((job) => job.customerPhone === seeded.second.customerPhone)).toBe(true);
@@ -1687,6 +1767,79 @@ describe('POST /v1/jobs/:jobId/calls', () => {
     expect(voice.placed.at(-1)?.to).toBe('+441632960811');
     const result = API_ROUTES.deskLeadCall.response.parse(await response.json());
     await release(result.bridgeId);
+  });
+
+  it('lets only the desk say Ready for a call waiting on it, which claims the one ring for the queue', async () => {
+    const [conversation] = await t.admin<{ id: string }>(
+      'select id from conversations where business_id=$1 limit 1',
+      [seeded.first.businessId],
+    );
+    await setTestSetting(t.db, seeded.first, 'call.ben_e164', '+441632960811', NOW);
+    await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900995', '+447700900996'], NOW);
+    const placed = await placeBenCall(
+      t.db,
+      seeded.first,
+      { conversationId: conversation!.id, runId: randomUUID() },
+      { voice, publicBaseUrl: ORIGIN, now: () => NOW },
+    );
+    if (!placed.ok) throw new Error(placed.reason);
+    const rang = voice.placed.length;
+    const ready = (person: Person, bridgeId = placed.bridgeId) =>
+      createApp({ auth }).request(`${ORIGIN}/v1/desk/calls/${bridgeId}/ready`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${person}`, [BUSINESS_HEADER]: seeded.first.businessId },
+      });
+    expect((await ready('customer')).status).toBe(403);
+    expect((await ready('operator', 'not-an-id')).status).toBe(404);
+    expect(await (await ready('operator')).json()).toEqual({ outcome: 'rang' });
+    // Ready twice is one ring; the route only claims it, and the worker's `call.ring` places the call.
+    expect(await (await ready('operator')).json()).toEqual({ outcome: 'not_waiting' });
+    expect(voice.placed).toHaveLength(rang);
+    const claims = await t.admin<{ payload: { via: string } }>(
+      `select payload from queue.jobs where type = 'call.ring' and payload->>'bridgeId' = $1`,
+      [placed.bridgeId],
+    );
+    expect(claims.map((job) => job.payload.via)).toEqual(['button']);
+    await release(placed.bridgeId);
+  });
+
+  it('offers Ring me now on a call-thread card only while its call waits for Ready', async () => {
+    await isolatedRouteFixtures(async () => {
+      const [conversation] = await t.admin<{ id: string }>(
+        'select id from conversations where business_id = $1 limit 1',
+        [seeded.first.businessId],
+      );
+      await setTestSetting(t.db, seeded.first, 'call.ben_e164', '+441632960811', NOW);
+      await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900995', '+447700900996'], NOW);
+      const placed = await placeBenCall(
+        t.db,
+        seeded.first,
+        { conversationId: conversation!.id, runId: randomUUID() },
+        { voice, publicBaseUrl: ORIGIN, now: () => NOW },
+      );
+      if (!placed.ok) throw new Error(placed.reason);
+      const key = `call_thread:${placed.bridgeId}`;
+      const card = async () =>
+        (await read('deskExceptions', { as: 'operator' })).items.find((i) => i.id === key);
+      // No chat before the call, and still a card: it is where the button is.
+      expect(await card()).toMatchObject({
+        reason: 'call_thread',
+        callWaiting: { bridgeId: placed.bridgeId },
+      });
+
+      const deps = { voice, publicBaseUrl: ORIGIN, now: () => NOW };
+      expect(
+        await ringWaitingCall(t.db, seeded.first, { bridgeId: placed.bridgeId, via: 'ready' }, deps),
+      ).toBe('rang');
+      expect(await card()).not.toHaveProperty('callWaiting');
+      await onAssigneeStatus(
+        t.db,
+        seeded.first,
+        placed.bridgeId,
+        { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+        deps,
+      );
+    });
   });
 
   it('is still 401 when nobody asks, including with GET', async () => {
@@ -3087,6 +3240,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       extrasOffered: 'one_then_after',
       dayPreset: 'soonest_cheaper',
       priorityRow: true,
+      ways: 'three_ways',
     };
     expect(await setting()).toMatchObject({ source: 'default', edit: sent });
 

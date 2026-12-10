@@ -19,6 +19,8 @@
  *
  * `tieredToday` is the same quote again, for a booking of today that leaves `tiered` unbooked.
  *
+ * `tieredWays` is the same quote once more, for the price card's ways to book, which books nothing.
+ *
  * `guide` is a job Ben keeps to the guide range: nothing on its page can be booked.
  *
  * `unsure` carries her own photos and a video (`addCustomerMedia`): the repository's free-licence
@@ -59,7 +61,8 @@ export type CustomerPicksName =
   | 'noDays'
   | 'tiered'
   | 'tieredUrgent'
-  | 'tieredToday';
+  | 'tieredToday'
+  | 'tieredWays';
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   jobs: Record<CustomerPicksName, string>;
@@ -133,19 +136,20 @@ export async function seedCustomerPicksFixtures(
     ['fastTrack', true],
     ['postcodeOnly', true],
     ['guide', false],
-    // The agent unsure of the scope, Ben silent: Handy's price still sold, at the top of the guide, checked first.
+    // The agent unsure of the scope, Ben silent: Handy's price still sold, at the price of a sure scope, checked first.
     ['unsure', false],
     ['noDays', true],
     ['tiered', true],
     ['tieredUrgent', true],
     ['tieredToday', true],
+    ['tieredWays', true],
   ] as const) {
     // Nobody holds the job: the system approves Handy's price, as it does for a job sent under picks.
     const fixture = await seedQuoteFixture(db, business, {
       handyman: '',
       lead: false,
       title: `Picks ${name}`,
-      ...(name === 'tiered' || name === 'tieredUrgent' || name === 'tieredToday'
+      ...(name === 'tiered' || name === 'tieredUrgent' || name === 'tieredToday' || name === 'tieredWays'
         ? {
             choice: {
               explanation: 'The dripping tap, three shelves and the sticking back door.',
