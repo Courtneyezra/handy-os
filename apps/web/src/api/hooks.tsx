@@ -48,13 +48,13 @@ export const createQueryClient = (): QueryClient =>
     },
   });
 
-/** Read one route of the contract, cached by the route and its parameters. */
 /** Where a route's answer is cached. */
 export const routeKey = (key: ApiRouteKey, params?: Readonly<Record<string, string>>) => [
   key,
   params ?? null,
 ];
 
+/** Read one route of the contract, cached by the route and its parameters. */
 export function useRoute<K extends ApiRouteKey>(
   key: K,
   params?: Readonly<Record<string, string>>,
