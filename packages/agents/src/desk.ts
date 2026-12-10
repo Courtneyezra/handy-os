@@ -173,6 +173,7 @@ import {
   regulatedMatch,
   refundMatch,
   regulatedWithoutLine,
+  withoutGasRecordAsk,
   render,
   repeatedSentences,
   turnsDownGasWork,
@@ -1920,7 +1921,7 @@ export class Desk implements DeskLike {
       !ctx.escalation.includes('complaint')
     )
       ctx.escalation = [...ctx.escalation, 'complaint'];
-    const regulatedKind = regulatedLineFor(turn.body);
+    const regulatedKind = regulatedLineFor(file.landlordAccount ? withoutGasRecordAsk(turn.body) : turn.body);
     const gasOnly =
       ctx.escalation.includes('safety') &&
       ctx.escalation.every((reason) => reason === 'safety' || reason === 'low_confidence') &&

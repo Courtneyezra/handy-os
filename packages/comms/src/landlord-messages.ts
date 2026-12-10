@@ -189,7 +189,8 @@ export async function sendLandlordLink(
       channel: open ? 'whatsapp' : 'sms',
       body: filled(LANDLORD_LINK_WORDS, { '1': prepared.firstName || 'there', '2': link.url }),
       preparedThrough: prepared.preparedThrough,
-      idempotencyKey: `landlord_link:${link.url.slice(-22)}`,
+      // The tail of the path is the token's: a page tab in the query must not change what is one send.
+      idempotencyKey: `landlord_link:${link.url.split('?')[0]!.slice(-22)}`,
     },
     deps,
   );

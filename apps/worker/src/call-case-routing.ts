@@ -137,7 +137,8 @@ export async function noteEmergency(
 ): Promise<void> {
   const about = input.partyId
     ? (await openCaseFilesOf(scope, input.partyId, true)).find(
-        (held) => held.conversationId === input.conversationId,
+        // A landlord's account conversation is no piece of work: a call is never about it.
+        (held) => held.conversationId === input.conversationId && !held.file.landlordAccount,
       )
     : undefined;
   if (
@@ -294,7 +295,7 @@ export async function routeCallTurn(
     if (forBen(decided.escalations).length) return { kind: 'held', partyId, jobIds: [row.jobId], ask: false };
     return { kind: 'case', jobId: row.jobId, fresh: false };
   }
-  const files = await openCaseFilesOf(scope, partyId, true);
+  const files = (await openCaseFilesOf(scope, partyId, true)).filter((held) => !held.file.landlordAccount);
   const live = await liveJobsOf(scope, partyId);
   const openCases = await openCasesOf(scope, files, [...live, ...(await deskStartedJobsOf(scope, partyId))]);
   const routed = await classifyBurst(

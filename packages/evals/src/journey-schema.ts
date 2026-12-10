@@ -477,6 +477,8 @@ export type ProgressStep = (typeof PROGRESS_STEPS)[number];
 /** Where a V1 journey may begin, when that is not a customer's first message. */
 export const JOURNEY_FIXTURES = [
   'manual-quote',
+  /** A landlord on the plan with one let home, a visit due, a repair with Handy and a gas record running out. */
+  'landlord-record',
   'offer-chain',
   /** A priced job four handymen fit, nearest first, put to the nearest: for offers that run out one after another. */
   'offer-sequence',

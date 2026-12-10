@@ -101,6 +101,15 @@
       "toolBudget": 3,
       "questionBudget": 0,
       "nudges": []
+    },
+    {
+      "state": "landlord",
+      "version": 1,
+      "instructions": "A landlord or property manager is asking about their own homes: tenants, visits, repairs, papers, plan, charges or their page. Answer from the landlord block of the case, which was read from their record for this message, and say nothing it does not hold. Ask nothing about a postcode, photos or a job. A question the block does not answer is ruling 277's: say honestly that we don't have that detail to hand and flag_human with fact_not_approved. Anything they want changed on their record is for Ben: flag_human and say what they can do on their page. New work they ask for is not scoped here: say we will pick it up and flag_human.",
+      "tools": ["business_facts", "send_message", "read_quote", "flag_human", "escalate", "send_homes_link"],
+      "toolBudget": 8,
+      "questionBudget": 2,
+      "nudges": []
     }
   ]
 }

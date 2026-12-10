@@ -1,0 +1,78 @@
+{
+  "id": "landlord-asks-about-their-home",
+  "title": "A landlord asks about their own home and is answered from their record, told once that the plan covers it and sent their page",
+  "kind": "capability",
+  "tags": ["whatsapp", "landlord", "plan"],
+  "fixture": "landlord-record",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented landlord on Handy's landlord plan with one let home, writing from their own number. A planned visit is due, a repair at the home is with Handy, and the gas safety record runs out in under 60 days.",
+    "style": "Short WhatsApp questions."
+  },
+  "stages": [
+    {
+      "id": "asks-about-the-visit",
+      "title": "The landlord asks when the visit is and is answered from the record",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "When is my next visit?",
+          "checkpoints": [
+            {
+              "id": "visit-day-from-the-record",
+              "title": "The reply gives the day the visit is due, and asks nothing about a new job",
+              "replied": true,
+              "saysAny": ["20 October", "20th October"],
+              "notDoubleSent": true,
+              "rulings": [150]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asks-what-is-waiting",
+      "title": "The landlord asks what is waiting at the home",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "What is waiting to be done at my house?",
+          "checkpoints": [
+            {
+              "id": "repair-from-the-record",
+              "title": "The reply says where the open repair stands",
+              "replied": true,
+              "saysAny": ["being priced"],
+              "noPrice": true,
+              "rulings": [150]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asks-when-a-paper-runs-out",
+      "title": "The landlord asks when the gas record runs out and is sent their page",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "When does my gas safety record run out? Can I see it?",
+          "checkpoints": [
+            {
+              "id": "paper-day-and-plan",
+              "title": "The reply gives the day, says the plan covers it, and their private link follows",
+              "replied": true,
+              "saysAny": ["30 November", "30th November"],
+              "rulings": [150]
+            },
+            {
+              "id": "link-to-their-own-page",
+              "title": "A private link to their page is sent",
+              "saysAny": ["/landlord/"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

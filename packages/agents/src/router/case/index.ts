@@ -34,6 +34,7 @@ import { prefilter, type Prefiltered } from '@handy-os/comms';
 import {
   DEFAULT_ROUTER_LOW_CONFIDENCE,
   type CaseAttachment,
+  type ContactKind,
   type RouterEscalation,
   type RouterIntent,
   type UrgencyLevel,
@@ -110,7 +111,28 @@ const CUSTOMER_INTENTS: ReadonlySet<RouterIntent> = new Set<RouterIntent>([
   'post_job',
   'complaint',
   'unclear',
+  'landlord_account',
 ]);
+
+/** A message from someone the business serves, whose reading its rails may lower. */
+const servedKind = (kind: ContactKind) => kind === 'customer' || kind === 'landlord' || kind === 'unknown';
+
+/**
+ * A landlord's account conversation is no piece of work, so everything that places a job works without
+ * it; the message goes to it only as read here.
+ */
+function onAccount(route: CaseRoute, given: CaseRouterInput): CaseRoute {
+  const account = given.openCases.find((c) => c.account);
+  if (route.attachment === 'none') return route;
+  if (route.intent === 'landlord_account')
+    return account
+      ? { ...route, caseId: account.ref, attachment: 'by_content' }
+      : { ...route, caseId: null, attachment: 'new' };
+  const jobs = given.openCases.some((c) => !c.account);
+  return account && !jobs && route.intent !== 'new_enquiry'
+    ? { ...route, caseId: account.ref, attachment: 'only_open' }
+    : route;
+}
 
 export interface CaseRoute {
   intent: RouterIntent;
@@ -204,7 +226,7 @@ const NO_BELTS: CaseBelts = { complaint: null, safety: null, legal: null, urgenc
  */
 function pressedForPrice(input: CaseRouterInput, reading: CaseReading, belts: CaseBelts): OpenCase | null {
   if (reading.intent !== 'complaint' && !reading.anger_at_us) return null;
-  if (input.contact.kind !== 'customer' && input.contact.kind !== 'unknown') return null;
+  if (!servedKind(input.contact.kind)) return null;
   if (belts.complaint || belts.legal || belts.safety || belts.urgency || reading.danger !== 'none')
     return null;
   if (
@@ -230,7 +252,7 @@ function pressedForPrice(input: CaseRouterInput, reading: CaseReading, belts: Ca
  */
 function shockedAtPrice(input: CaseRouterInput, reading: CaseReading, belts: CaseBelts): OpenCase | null {
   if (reading.intent !== 'complaint' && !reading.anger_at_us) return null;
-  if (input.contact.kind !== 'customer' && input.contact.kind !== 'unknown') return null;
+  if (!servedKind(input.contact.kind)) return null;
   if (belts.complaint || belts.legal || belts.safety || belts.urgency || reading.danger !== 'none')
     return null;
   if (
@@ -252,12 +274,12 @@ export async function routeCase(
   client: ModelClient,
   options: CaseRouterOptions = {},
 ): Promise<CaseRoute> {
-  if (!tracing()) return readRoute(input, client, options);
+  if (!tracing()) return onAccount(await readRoute(input, client, options), input);
   return span(
     'router',
     'case_router',
     async (s) => {
-      const r = await readRoute(input, client, options);
+      const r = onAccount(await readRoute(input, client, options), input);
       s.set({
         output: {
           intent: r.intent,
@@ -280,10 +302,11 @@ export async function routeCase(
 }
 
 async function readRoute(
-  input: CaseRouterInput,
+  given: CaseRouterInput,
   client: ModelClient,
   options: CaseRouterOptions,
 ): Promise<CaseRoute> {
+  const input = { ...given, openCases: given.openCases.filter((c) => !c.account) };
   const stopped = prefilter({ channel: input.channel, text: input.text, contactKind: input.contact.kind });
   if (stopped)
     return {
@@ -307,7 +330,12 @@ async function readRoute(
       call: null,
       error: null,
     };
-  const { reading: modelReading, call, error } = await readCase(input, client);
+  const { reading: asRead, call, error } = await readCase(given, client);
+  // Only a landlord has an account to ask about: from anyone else the same words ask us something new.
+  const modelReading: CaseReading | null =
+    asRead?.intent === 'landlord_account' && input.contact.kind !== 'landlord'
+      ? { ...asRead, intent: 'new_enquiry' }
+      : asRead;
   const found = caseBelts(input.text);
   const pressed = modelReading ? pressedForPrice(input, modelReading, found) : null;
   const shocked = modelReading && !pressed ? shockedAtPrice(input, modelReading, found) : null;

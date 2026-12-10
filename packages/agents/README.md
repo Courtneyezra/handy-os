@@ -731,6 +731,11 @@ below names the test or journey that proves it.
   lead-loop tests beside
   [`tenant-intake.test.ts`](../../apps/worker/src/tenant-intake.test.ts).
 
+- **A landlord asking about their own homes.** On WhatsApp, text or a known email address, a confirmed landlord
+  (`noteLandlordHomes`, `@handy-os/desk`) has one standing case in the `landlord` state, with no job. Their record
+  (homes, tenants, visits, repairs, papers and plan) is read fresh on every message and set out in the brief; the
+  send checks allow the days, figures, bookings and handyman names it holds and no others. `send_homes_link` sends
+  a fresh private link to their own number after the reply. A question about a gas record they hold is no gas work.
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
   quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and

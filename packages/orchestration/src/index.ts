@@ -458,3 +458,15 @@ export {
   type PlacementRefusal,
   type VisitPlacement,
 } from './operator-placement';
+export {
+  heldBy,
+  jobsOf,
+  landlordOfParty,
+  repairOf,
+  repairsOf,
+  invoiceOf,
+  type JobRow,
+  type Held,
+} from './landlord-record';
+export { myPlan, type MyPlanDeps } from './landlord-plan-view';
+export { LANDLORD_HOMES_IN_FULL, landlordSummary } from './landlord-summary';

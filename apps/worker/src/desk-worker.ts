@@ -386,6 +386,10 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
                     ...(deps.publicBaseUrl ? { publicSiteOrigin: deps.publicBaseUrl } : {}),
                     compose: quoteMessageComposer(client),
                   },
+              {
+                providers: deps.providers,
+                ...(deps.publicBaseUrl ? { publicSiteOrigin: deps.publicBaseUrl } : {}),
+              },
             ),
         }
       : {}),

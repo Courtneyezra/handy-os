@@ -31,7 +31,8 @@ import {
   writeHomeFile,
 } from './landlords';
 import { absoluteObjectUrl } from './object-url';
-import { landlordOfParty, myHomeRecord, myLandlord, myRepair } from './views/landlord-page';
+import { myHomeRecord, myLandlord, myRepair } from './views/landlord-page';
+import { landlordOfParty } from '@handy-os/orchestration';
 
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {

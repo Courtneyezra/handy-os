@@ -94,6 +94,8 @@ import {
   CUSTOMER_TURN_QUIET_MS,
   NOT_A_CUSTOMER_ROLES,
   noteTenantHome,
+  noteLandlordHomes,
+  provesLandlord,
   appendTurn,
   approverFor,
   holdItem,
@@ -149,7 +151,15 @@ import {
   tagJobWithOffer,
 } from '@handy-os/quoting';
 import { repricesItself } from './quote-reprice';
-import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
+import {
+  addressesOfParty,
+  can,
+  isUkNonMobile,
+  knownLandlordOf,
+  liveTenanciesOf,
+  loadPrincipal,
+} from '@handy-os/identity';
+import { landlordSummary } from '@handy-os/orchestration';
 import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
 import {
   plainAcknowledgement,
@@ -161,6 +171,7 @@ import {
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
+  routerContact,
   classifyBurst,
   recordedRouting,
   routerQuestionsOf,
@@ -566,8 +577,15 @@ async function readInboundTurn(
     if (!(await burstReady(scope)))
       return { go: false as const, outcome: { outcome: 'waiting' as const, until: now() } };
     const out = await prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
-    if (out.go && (await noteTenantHome(scope, out.held, { by: DESK_INTAKE, now: now() })))
-      out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
+    if (out.go) {
+      const tenant = await noteTenantHome(scope, out.held, { by: DESK_INTAKE, now: now() });
+      // After the tenancy, so a landlord who also rents is a landlord with a home of their own.
+      const landlord = await noteLandlordHomes(scope, out.held, {
+        turnId: out.turnIds.at(-1)!,
+        read: () => landlordSummary(scope, out.held.partyId, {}, now()),
+      });
+      if (tenant || landlord) out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
+    }
     return out;
   });
   if (!prepared.go) {
@@ -939,7 +957,15 @@ async function prepare(
   const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
   const files =
     router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
-  const openCases: OpenCase[] = await openCasesOf(scope, files, [...live, ...fromDesk]);
+  // A landlord's account conversation is theirs only from an address that proves them.
+  const asLandlord =
+    !!router && !!(await knownLandlordOf(scope, from.partyId)) && (await provesLandlord(scope, row.id));
+  const openCases: OpenCase[] = await openCasesOf(
+    scope,
+    asLandlord ? files : files.filter((f) => !f.file.landlordAccount),
+    [...live, ...fromDesk],
+  );
+  const contact = routerContact(role, asLandlord);
   if (ownerRead) {
     standing = files.find((f) => f.jobId === ownerRead) ?? null;
     router = undefined;
@@ -985,7 +1011,7 @@ async function prepare(
       router && !voiceNoteAlone
         ? await classifyBurst(
             scope,
-            caseRouterInput(customerTurnOf(handedTurns), role, openCases, now),
+            caseRouterInput(customerTurnOf(handedTurns), role, openCases, now, asLandlord),
             handed.turnIds.at(-1)!,
             router,
             now,
@@ -1061,7 +1087,7 @@ async function prepare(
         channel: row.channel as 'whatsapp' | 'sms' | 'email' | 'form',
         text: burst.map(turnWords).join('\n'),
         mediaCount: burst.flatMap((t) => inboundDocumentIds(t.media)).length,
-        contact: { known: role !== 'new_person', kind: 'customer' },
+        contact,
         openCases,
         at: now,
       },
@@ -1095,7 +1121,7 @@ async function prepare(
     )
       return skipped('acknowledgement');
     if (classification.attachment === 'ambiguous') {
-      const jobIds = openCases.map((c) => c.ref.slice(5));
+      const jobIds = openCases.filter((c) => !c.account).map((c) => c.ref.slice(5));
       const turnIds = burst.map((t) => t.id);
       const emergency = ambiguousEmergency(burst.map(turnWords).join('\n'), classification);
       // The customer was told when the conversation's escalation opened; until Ben closes it, a later
@@ -1298,6 +1324,28 @@ async function prepare(
     const route = await routeOf(scope, standing, live, wait.turnIds, leadAgent);
 
     return { go: true, held, turnIds: wait.turnIds, holder, route, classification };
+  }
+  // A landlord asking about their own record starts no work: no job and no call task for it.
+  if (classification?.intent === 'landlord_account') {
+    file.landlordAccount = true;
+    const held = await createCaseFile(scope, {
+      file,
+      conversationId: row.conversationId,
+      partyId: from.partyId,
+      jobId: null,
+      by: DESK_INTAKE,
+    });
+    if (classification.escalations.length)
+      await raiseEscalation(scope, {
+        subjectId: row.id,
+        escalations: classification.escalations,
+        turnId: row.id,
+        conversationId: row.conversationId,
+        jobId: null,
+        by: DESK_INTAKE,
+        at: now,
+      });
+    return { go: true, held, turnIds: wait.turnIds, holder, route: null, classification };
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.
   const repeatJobId = repeatJobIdOf(first);
