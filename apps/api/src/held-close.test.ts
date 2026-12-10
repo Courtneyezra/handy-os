@@ -5,7 +5,7 @@
  * production call (`resolveDeskException`, `cleared`, with a note) queues nothing for the customer,
  * and only the explicit reply does. Invented people only.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -15,6 +15,8 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { memoryObjectStore } from '@handy-os/money';
+import { handymanGasCard, prepareGasCardPhoto, sendGasCard } from '@handy-os/orchestration';
 import {
   createCaseFile,
   holdItem,
@@ -80,6 +82,39 @@ const releasedJobs = (itemId: string) =>
     "select payload from queue.jobs where business_id=$1 and type='case.released' and dedupe_key=$2",
     [business.businessId, `case.released:${itemId}`],
   );
+
+// The captain's choice at the gas card review: closing the card without checking refuses it.
+it('refuses a Gas Safe card whose queue card Ben closes without checking', async () => {
+  const partyId = business.parties.contractor;
+  const store = memoryObjectStore();
+  const side = async (words: string) => {
+    const bytes = new TextEncoder().encode(words);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const { documentId } = await withBusiness(t.db, business, (scope) =>
+      prepareGasCardPhoto(
+        scope,
+        { partyId, contentType: 'image/jpeg', byteLength: bytes.byteLength, sha256, by: BY },
+        store,
+      ),
+    );
+    await store.put(`${business.businessId}/party/${partyId}/gas_safe_card/${sha256}`, bytes, 'image/jpeg');
+    return documentId;
+  };
+  const frontDocumentId = await side('invented front');
+  const backDocumentId = await side('invented back');
+  await withBusiness(t.db, business, (scope) =>
+    sendGasCard(scope, { partyId, licenceNumber: '1000009', frontDocumentId, backDocumentId }, store, AT),
+  );
+  const card = (await withBusiness(t.db, business, listOpenExceptions)).find(
+    (row) =>
+      row.kind === 'held' && row.reason === 'gas_card_check' && row.context.handymanPartyId === partyId,
+  )!;
+
+  await resolveDeskException(t.db, principal(), card.key, 'cleared', AT, 'Not a card');
+
+  const view = await withBusiness(t.db, business, (scope) => handymanGasCard(scope, partyId, AT));
+  expect(view.sent?.status).toBe('refused');
+});
 
 it('closes the card as handled with nothing queued for the customer', async () => {
   const { fileId, key, itemId } = await uncoveredDraft();

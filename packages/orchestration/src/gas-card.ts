@@ -59,7 +59,8 @@ export const GAS_CARD_PHOTO_MAX_BYTES = 8 * 1024 * 1024;
 const NOTIFIER = systemActor('handyman_notice');
 const WATCH = systemActor('gas_card_watch');
 /** Jobs whose booking has nothing left to do. */
-const ENDED_STAGES = new Set(['done', 'closed', 'cancelled', 'not_serviceable']);
+const CANCELLED_STAGES: ReadonlySet<string> = new Set(['cancelled', 'not_serviceable']);
+const ENDED_STAGES: ReadonlySet<string> = new Set(['done', 'closed', ...CANCELLED_STAGES]);
 
 export type GasCardRefusal =
   'no_profile' | 'invalid' | 'not_found' | 'not_uploaded' | 'not_waiting' | 'not_checked' | 'run_out';
@@ -203,6 +204,23 @@ async function refuse(
 }
 
 /**
+ * Ben closed a card's queue item without checking it, which refuses the card: one left waiting would
+ * say it is being checked for good, and no renewal would be asked for while it did.
+ */
+export async function refuseUncheckedGasCard(
+  scope: BusinessScope,
+  input: { cardId: string; by: Actor },
+  now: Date,
+): Promise<void> {
+  const [card] = await scope.tx
+    .select()
+    .from(gasCards)
+    .where(and(eq(gasCards.businessId, scope.businessId), eq(gasCards.id, input.cardId)))
+    .for('update');
+  if (card?.status === 'sent') await refuse(scope, card, input.by, now, 'declined');
+}
+
+/**
  * He sends his card: both photos are checked, any card still waiting is replaced, and Ben gets one
  * queue card for this one. Sending the same card again while it waits changes nothing.
  */
@@ -342,8 +360,9 @@ async function lapse(
 }
 
 /**
- * Put each of his booked gas days that a lapsed card leaves uncovered on Ben's queue, once, and
- * close the queue cards of days that are covered again or are no longer his.
+ * Put each of his booked gas days that a lapsed card leaves uncovered on Ben's queue, once. Its queue
+ * card is closed only when the booking left him, the job was cancelled, or a checked card covers him
+ * again: a day that passed or a job marked done may be gas work he did uncovered, which Ben must see.
  *
  * Only a lapse does this: a day booked past the end date of a card still in date may yet be covered
  * by the renewal.
@@ -352,6 +371,7 @@ async function reconcileGasBookings(scope: BusinessScope, card: CheckedGasCard, 
   const today = ukDay(now);
   const lapsed = card.status === 'lapsed' || gasCoverEndsOn(card) < today;
   const uncovered = new Map<string, string>();
+  const stillHis = new Set<string>();
   if (lapsed) {
     const theirs = await scope.tx
       .select({ id: bookings.id, jobId: bookings.jobId, days: bookings.days, stage: jobs.stage })
@@ -365,6 +385,7 @@ async function reconcileGasBookings(scope: BusinessScope, card: CheckedGasCard, 
         ),
       );
     for (const booking of theirs) {
+      if (!CANCELLED_STAGES.has(booking.stage)) stillHis.add(booking.id);
       if (ENDED_STAGES.has(booking.stage) || !booking.days.some((day) => day >= today)) continue;
       if (!(await jobNeeds(scope, booking.jobId)).accreditations.includes(GAS_SAFE_ACCREDITATION)) continue;
       uncovered.set(booking.id, booking.jobId);
@@ -383,7 +404,7 @@ async function reconcileGasBookings(scope: BusinessScope, card: CheckedGasCard, 
   for (const item of open) {
     if (item.context.handymanPartyId !== card.partyId) continue;
     const bookingId = item.key.slice(exceptionKey.gasCardLapsed('').length);
-    if (!uncovered.has(bookingId))
+    if (!stillHis.has(bookingId))
       await resolveException(scope, { key: item.key, resolution: 'cleared', by, at: now });
   }
   for (const [bookingId, jobId] of uncovered) {

@@ -15,7 +15,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { memoryObjectStore } from '@handy-os/money';
-import { confirmBooking, vettedHandymen } from '@handy-os/scheduling';
+import { confirmBooking, transferBooking, vettedHandymen } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -84,7 +84,7 @@ async function send(partyId: string, licenceNumber: string): Promise<string> {
   return card!.id;
 }
 
-const check = (partyId: string, cardId: string) =>
+const check = (partyId: string, cardId: string, boilerEnds = BOILER_ENDS) =>
   inBusiness((scope) =>
     decideGasCard(
       scope,
@@ -95,7 +95,7 @@ const check = (partyId: string, cardId: string) =>
         decision: {
           decision: 'checked',
           registrationEndsOn: '2027-03-31',
-          kinds: { boiler: BOILER_ENDS },
+          kinds: { boiler: boilerEnds },
           insuranceCoversGas: true,
           listedUnderHandy: true,
         },
@@ -319,5 +319,56 @@ describe('a Gas Safe card', () => {
         .where(eq(schema.gasCards.partyId, ranOut)),
     );
     expect(card!.status).toBe('lapsed');
+  });
+
+  // The captain's choice at review: such a card stays until the job leaves him, is cancelled or a
+  // card covers him again, because a day that passed may be gas work he did uncovered.
+  it('keeps a lapsed card’s job on the queue past its day, until it leaves him or he is covered', async () => {
+    const moved = await handyman('Moved On');
+    const movedCard = await send(moved, '1000006');
+    await check(moved, movedCard);
+    const renewed = await handyman('Covered Again');
+    const renewedCard = await send(renewed, '1000007');
+    await check(renewed, renewedCard);
+    const movedJob = await bookedGasJob(moved, '2026-07-07');
+    const doneJob = await bookedGasJob(renewed, '2026-07-08');
+    for (const [partyId, cardId] of [
+      [moved, movedCard],
+      [renewed, renewedCard],
+    ] as const)
+      await inBusiness((scope) =>
+        decideGasCard(scope, { partyId, cardId, decision: { decision: 'lapsed' }, by: BEN }, NOW),
+      );
+    await inBusiness(async (scope) => {
+      await scope.tx.update(schema.jobs).set({ stage: 'done' }).where(eq(schema.jobs.id, doneJob));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: BEN,
+        subjectId: doneJob,
+        payload: { from: 'scheduled', to: 'done' },
+        idempotencyKey: `test:done:${doneJob}`,
+        jobId: doneJob,
+      });
+    });
+    const watch = () => inBusiness((scope) => watchGasCards(scope, noonOn('2026-07-20')));
+    const queued = async (partyId: string) =>
+      (await openCards('gas_card_lapsed', partyId)).map((card) => card.jobId);
+
+    await watch();
+    expect(await queued(moved)).toEqual([movedJob]);
+    expect(await queued(renewed)).toEqual([doneJob]);
+
+    const takesOver = await handyman('Takes Over');
+    await inBusiness(async (scope) => {
+      const [booking] = await scope.tx
+        .select({ id: schema.bookings.id })
+        .from(schema.bookings)
+        .where(eq(schema.bookings.jobId, movedJob));
+      await transferBooking(scope, { bookingId: booking!.id, toContractorPartyId: takesOver, by: BEN }, NOW);
+    });
+    await check(renewed, await send(renewed, '1000008'), '2027-03-31');
+    await watch();
+    expect(await queued(moved)).toEqual([]);
+    expect(await queued(renewed)).toEqual([]);
   });
 });

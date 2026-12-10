@@ -1311,8 +1311,6 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, by: z.enum(['ran_out', 'ben']) }),
   },
-  /** The licence number was removed under erasure. */
-  'gas_card.redacted': { subject: 'gas_cards', version: 1, payload: z.strictObject({}) },
   /** Ben vetted a handyman for customer picks: approved by him, and insured until a day. */
   'contractor.vetted': {
     subject: 'contractor_profiles',

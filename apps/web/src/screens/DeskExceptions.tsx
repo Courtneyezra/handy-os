@@ -528,7 +528,10 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         return {
           happened: <p>He sent his Gas Safe card from the app.</p>,
           stopped: 'He gets no gas work from this card until you have checked it against the register.',
-          options: ['Open his page and check the card', 'Close this if there is nothing to check'],
+          options: [
+            'Open his page and check the card',
+            'Close this without checking, and the card is not accepted',
+          ],
         };
       if (item.reason === 'gas_card_lapsed')
         return {

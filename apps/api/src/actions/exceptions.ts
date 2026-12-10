@@ -64,6 +64,7 @@ import {
   noteUndeliverable,
   putBackOnFeed,
   raiseIfNothingToBook,
+  refuseUncheckedGasCard,
   revalidateCustomerCompletion,
   type ObjectStore,
   type ExtraWorkNotices,
@@ -476,16 +477,19 @@ export async function resolveDeskException(
       throw error;
     }
   }
-  const closed = await withBusiness(db, principal, (scope) =>
-    resolveException(scope, {
+  const closed = await withBusiness(db, principal, async (scope) => {
+    const card = await resolveException(scope, {
       key: exceptionId,
       resolution,
       by,
       at: now,
       note,
       ...(reply ? { reply: true } : {}),
-    }),
-  ).catch((error: unknown) => {
+    });
+    if (card && open.kind === 'held' && open.reason === 'gas_card_check' && open.context.gasCardId)
+      await refuseUncheckedGasCard(scope, { cardId: open.context.gasCardId, by }, now);
+    return card;
+  }).catch((error: unknown) => {
     const mapped = badRequest(error);
     if (mapped) throw mapped;
     throw error;

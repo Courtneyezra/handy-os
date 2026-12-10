@@ -441,6 +441,7 @@ export {
   GasCardError,
   handymanGasCard,
   prepareGasCardPhoto,
+  refuseUncheckedGasCard,
   sendGasCard,
   sendGasCardRenewal,
   watchGasCards,
