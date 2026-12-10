@@ -151,7 +151,13 @@ export function workerComposition(
       twilio: createTwilioCustomerMediaProvider(twilio),
       resend: createResendCustomerMediaProvider({ apiKey: config.resendApiKey, ...fetched }),
     }),
-    onFailure: (about: { turnId: string; documentId: string; stage: string; status?: number }) =>
+    onFailure: (about: {
+      turnId: string;
+      documentId: string;
+      stage: string;
+      status?: number;
+      reason?: string;
+    }) =>
       reportFailure({ about: 'customer media import', ...about }, new Error('customer media copy failed')),
   };
   const recordingTranscriber = createDeepgramCallTranscriber({

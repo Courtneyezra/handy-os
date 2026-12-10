@@ -36,14 +36,14 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-async function arrival(contentType = 'image/png') {
+async function arrival(contentType = 'image/png', mediaRef = `${ref}/${serial}`) {
   const result = await receiveMessage(t.db, seeded.first, {
     channel: 'whatsapp',
     from: `+447700900${serial++}`,
     to: seeded.first.businessPhone,
     body: '',
     providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
-    media: [{ contentType, ref: `${ref}/${serial}` }],
+    media: [{ contentType, ref: mediaRef }],
   });
   if (result.outcome !== 'recorded') throw new Error('test media did not arrive');
   return result;
@@ -87,7 +87,14 @@ describe('the customer media copy', () => {
       const onFailure = vi.fn();
       const provider = {
         read: async () => {
-          if (failure === 'download') throw new Error('provider unavailable');
+          // How Node's fetch reports a connection the far side closed.
+          if (failure === 'download')
+            throw new TypeError('fetch failed', {
+              cause: Object.assign(new Error('other side closed'), {
+                name: 'SocketError',
+                code: 'UND_ERR_SOCKET',
+              }),
+            });
           return { bytes: failure === 'validation' ? png : mp4, contentType: 'video/mp4' };
         },
       };
@@ -108,9 +115,47 @@ describe('the customer media copy', () => {
         turnId: turn.turnId,
         documentId: expect.any(String),
         stage: failure,
+        ...(failure === 'download' ? { reason: 'network:UND_ERR_SOCKET' } : {}),
       });
     },
   );
+
+  // Sweep err-2ceab479: WhatsApp videos over 16 MiB failed at the download stage with nothing in the
+  // log to say why.
+  it('names why a download was refused, such as a WhatsApp video declared over the limit', async () => {
+    const twilioRef = `twilio/messages/MM${'c'.repeat(32)}/media/ME${randomUUID().replaceAll('-', '')}`;
+    const turn = await arrival('video/mp4', twilioRef);
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 307,
+          headers: { location: 'https://mms.twiliocdn.com/AC_test_only/0123456789abcdef0123456789abcdef' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new ReadableStream<Uint8Array>(), {
+          headers: { 'content-type': 'video/mp4', 'content-length': '18000000' },
+        }),
+      );
+    const provider = createTwilioCustomerMediaProvider({
+      accountSid: 'AC_test_only',
+      authToken: 'test_only_token',
+      fetch: fetcher,
+    });
+    const onFailure = vi.fn();
+    await storeCustomerTurnMedia(t.db, seeded.first, turn.turnId, {
+      store: memoryObjectStore({ durability: 'stored' }),
+      provider,
+      onFailure,
+    });
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith({
+      turnId: turn.turnId,
+      documentId: expect.any(String),
+      stage: 'download',
+      reason: 'too_large',
+    });
+  });
 });
 
 describe('customer media validation', () => {
@@ -178,6 +223,24 @@ describe('authenticated Twilio downloads', () => {
       'redirect refused',
     );
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  // Sweep err-2ceab479: refused on its declared size alone, the file's connection stayed open and
+  // went on pulling megabytes nobody would read.
+  it('stops downloading a file whose declared size is over the limit', async () => {
+    let cancelled = false;
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled = true;
+        },
+      }),
+      { headers: { 'content-type': 'video/mp4', 'content-length': String(MAX_CUSTOMER_VIDEO_BYTES + 1) } },
+    );
+    const fetcher = vi.fn<typeof fetch>(async () => response);
+    await expect(createTwilioCustomerMediaProvider({ ...config, fetch: fetcher }).read(ref)).rejects.toThrow(
+      'too large',
+    );
+    expect(cancelled).toBe(true);
   });
   it('bounds a streamed response even without a content-length header', async () => {
     let cancelled = false;

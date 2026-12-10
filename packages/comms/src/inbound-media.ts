@@ -46,19 +46,57 @@ class CustomerMediaDownloadError extends Error {
   }
 }
 
+/** Why a reader would not take a file, as a code safe to log beside the turn and document ids. */
+type CustomerMediaRefusal =
+  | 'unsupported_reference'
+  | 'redirect_missing'
+  | 'redirect_refused'
+  | 'too_many_redirects'
+  | 'too_large'
+  | 'empty'
+  | 'download_address_refused';
+
+class CustomerMediaRefusedError extends Error {
+  constructor(
+    readonly reason: CustomerMediaRefusal,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Why a download failed, never a URL, a provider's words or a body. An HTTP failure's status is
+ * logged beside it; a failure of fetch itself carries its cause's code, such as UND_ERR_SOCKET.
+ */
+function downloadFailureReason(error: unknown): string {
+  if (error instanceof CustomerMediaRefusedError) return error.reason;
+  if (error instanceof CustomerMediaDownloadError) return 'http_status';
+  if (!(error instanceof Error)) return 'unexpected';
+  if (error.name === 'TimeoutError') return 'timeout';
+  if (error.name === 'AbortError') return 'aborted';
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  if (error.name === 'TypeError' && error.message === 'fetch failed')
+    return typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? `network:${code}` : 'network';
+  return 'unexpected';
+}
+
 async function boundedBody(response: Response): Promise<Uint8Array> {
-  const declared = Number(response.headers.get('content-length'));
-  if (declared > MAX_CUSTOMER_VIDEO_BYTES) throw new Error('customer media too large');
-  if (!response.body) throw new Error('customer media empty');
+  if (!response.body) throw new CustomerMediaRefusedError('empty', 'customer media empty');
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
+    // Refused on its declared size, the body is still cancelled below: left alone, its connection
+    // stays open and goes on pulling the file.
+    if (Number(response.headers.get('content-length')) > MAX_CUSTOMER_VIDEO_BYTES)
+      throw new CustomerMediaRefusedError('too_large', 'customer media too large');
     for (;;) {
       const chunk = await reader.read();
       if (chunk.done) break;
       size += chunk.value.length;
-      if (size > MAX_CUSTOMER_VIDEO_BYTES) throw new Error('customer media too large');
+      if (size > MAX_CUSTOMER_VIDEO_BYTES)
+        throw new CustomerMediaRefusedError('too_large', 'customer media too large');
       chunks.push(chunk.value);
     }
   } finally {
@@ -76,7 +114,8 @@ export function createTwilioCustomerMediaProvider(config: {
   return {
     async read(ref) {
       const ids = /^twilio\/messages\/((?:SM|MM)[0-9a-fA-F]{32})\/media\/(ME[0-9a-fA-F]{32})$/.exec(ref);
-      if (!ids) throw new Error('unsupported customer media reference');
+      if (!ids)
+        throw new CustomerMediaRefusedError('unsupported_reference', 'unsupported customer media reference');
       const fetcher = config.fetch ?? fetch;
       let url = new URL(
         `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(config.accountSid)}/Messages/${ids[1]}/Media/${ids[2]}`,
@@ -95,7 +134,8 @@ export function createTwilioCustomerMediaProvider(config: {
         });
         if ([301, 302, 303, 307, 308].includes(response.status)) {
           const location = response.headers.get('location');
-          if (!location) throw new Error('customer media redirect missing');
+          if (!location)
+            throw new CustomerMediaRefusedError('redirect_missing', 'customer media redirect missing');
           const next = new URL(location, url);
           if (
             next.protocol !== 'https:' ||
@@ -106,7 +146,7 @@ export function createTwilioCustomerMediaProvider(config: {
               (host) => next.hostname === host || next.hostname.endsWith(`.${host}`),
             )
           )
-            throw new Error('customer media redirect refused');
+            throw new CustomerMediaRefusedError('redirect_refused', 'customer media redirect refused');
           await response.body?.cancel();
           url = next;
           continue;
@@ -117,7 +157,7 @@ export function createTwilioCustomerMediaProvider(config: {
           contentType: (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase(),
         };
       }
-      throw new Error('too many customer media redirects');
+      throw new CustomerMediaRefusedError('too_many_redirects', 'too many customer media redirects');
     },
   };
 }
@@ -138,7 +178,8 @@ export function createResendCustomerMediaProvider(config: {
   return {
     async read(ref) {
       const ids = RESEND_ATTACHMENT_REF.exec(ref);
-      if (!ids) throw new Error('unsupported customer media reference');
+      if (!ids)
+        throw new CustomerMediaRefusedError('unsupported_reference', 'unsupported customer media reference');
       const fetcher = config.fetch ?? fetch;
       const signal = AbortSignal.timeout(30_000);
       const described = await fetcher(
@@ -152,10 +193,13 @@ export function createResendCustomerMediaProvider(config: {
         download_url?: string | null;
       };
       if (typeof attachment.size === 'number' && attachment.size > MAX_CUSTOMER_VIDEO_BYTES)
-        throw new Error('customer media too large');
+        throw new CustomerMediaRefusedError('too_large', 'customer media too large');
       const url = new URL(attachment.download_url ?? 'about:blank');
       if (url.protocol !== 'https:' || url.username || url.password || url.port)
-        throw new Error('customer media download address refused');
+        throw new CustomerMediaRefusedError(
+          'download_address_refused',
+          'customer media download address refused',
+        );
       const response = await fetcher(url, { redirect: 'manual', signal });
       if (!response.ok) throw new CustomerMediaDownloadError(response.status);
       return {
@@ -212,12 +256,16 @@ export function validCustomerMedia(
 export interface CustomerMediaDeps {
   store: ObjectStore;
   provider: CustomerMediaProvider;
-  /** Only ids and the failed stage: never provider URLs, credentials or response bodies. */
+  /**
+   * Only ids, the failed stage and, for a download, its status or safe reason: never provider URLs,
+   * credentials or response bodies.
+   */
   onFailure?: (about: {
     turnId: string;
     documentId: string;
     stage: 'storage' | 'download' | 'validation' | 'put' | 'verification';
     status?: number;
+    reason?: string;
   }) => void;
 }
 
@@ -287,6 +335,7 @@ export async function storeCustomerTurnMedia(
           documentId: doc.id,
           stage,
           ...(error instanceof CustomerMediaDownloadError ? { status: error.status } : {}),
+          ...(stage === 'download' ? { reason: downloadFailureReason(error) } : {}),
         });
         return;
       }
