@@ -3,6 +3,7 @@ import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
+import { setPayerName } from '@handy-os/identity';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -202,6 +203,47 @@ describe('erasing a customer', () => {
     expect(outcome.outcome).toBe('erased');
     if (outcome.outcome !== 'erased') return;
     expect(Object.values(outcome.redacted).every((n) => n === 0)).toBe(true);
+  });
+
+  // The approved payer-name plan: a name they put on a quote goes with them.
+  it('erases the payer they named', async () => {
+    // Both in one business: row-level security would hide another business's rows whatever erasure did.
+    const name = async (n: 49 | 50) => {
+      const businessId = seeded.first.businessId;
+      const customer = await seedCustomerHistory(t.db, businessId, { ...person(n), files });
+      const named = await withBusiness(t.db, { businessId }, (scope) =>
+        setPayerName(scope, {
+          jobId: customer.jobId,
+          name: 'Orla Penhallow',
+          createdFrom: 'staff',
+          by: ben(),
+        }),
+      );
+      expect(named).toEqual({ ok: true, changed: true });
+      return customer;
+    };
+    const payerName = async (jobId: string) =>
+      (
+        await t.admin<{ display_name: string }>(
+          'select p.display_name from jobs j join parties p on p.id = j.payer_party_id where j.id = $1',
+          [jobId],
+        )
+      )[0]?.display_name;
+    const mine = await name(49);
+    const theirs = await name(50);
+
+    const erase = (partyId: string) =>
+      eraseParty(
+        t.db,
+        { businessId: seeded.first.businessId },
+        { partyId, verifiedBy: 'call_back', by: ben(), now },
+        { files },
+      );
+    expect(await erase(mine.partyId)).toMatchObject({ outcome: 'erased', redacted: { parties: 2 } });
+    expect(await payerName(mine.jobId)).toBe(ERASED_NAME);
+    expect(await payerName(theirs.jobId)).toBe('Orla Penhallow');
+    // The tests after this one search the whole business for this household's words.
+    await erase(theirs.partyId);
   });
 
   // A message intake failed on is now kept with its words, so erasure must reach it before it is ever

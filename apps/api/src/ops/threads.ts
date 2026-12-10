@@ -20,6 +20,7 @@ import {
   type ThreadView,
 } from '@handy-os/contracts';
 import { jobContactPartyId, schema, type BusinessScope } from '@handy-os/db';
+import { setPayerName } from '@handy-os/identity';
 import {
   readJobEvents,
   allContactStops,
@@ -252,6 +253,19 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
       changed: marked.changed,
       at: marked.at.toISOString(),
     };
+  });
+  opsWrite(ctx, 'deskSetQuoteName', async ({ scope, params, principal, body }) => {
+    if (!isUuid(params.jobId)) throw new OpsRefusal(404, 'not_found');
+    const { name, organisation } = body as { name: string | null; organisation?: boolean };
+    const result = await setPayerName(scope, {
+      jobId: params.jobId!,
+      name,
+      kind: organisation ? 'org' : 'person',
+      createdFrom: 'staff',
+      by: partyActor(principal.partyId),
+    });
+    if (!result.ok) throw new OpsRefusal(result.reason === 'not_found' ? 404 : 409, result.reason);
+    return { changed: result.changed };
   });
   opsRead(ctx, 'deskJobContext', async ({ scope, params }) => {
     if (!isUuid(params.jobId)) return null;

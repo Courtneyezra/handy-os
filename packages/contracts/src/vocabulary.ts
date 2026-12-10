@@ -7,6 +7,10 @@
 export const PARTY_KINDS = ['person', 'org'] as const;
 export type PartyKind = (typeof PARTY_KINDS)[number];
 
+/** Why a name cannot be put on a job's quote and invoice. */
+export const PAYER_NAME_REFUSALS = ['not_a_name', 'tenant_repair', 'invoiced'] as const;
+export type PayerNameRefusal = (typeof PAYER_NAME_REFUSALS)[number];
+
 /** Where a party was first recorded from. */
 export const PARTY_SOURCES = [
   'web_form',

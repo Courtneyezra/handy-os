@@ -317,6 +317,14 @@ export const OPS_THREAD_ROUTES = {
     body: z.object({}),
     response: MarkScopedResult,
   },
+  /** Ben puts a payer's name on the job's quote and invoice, or takes it off with `name: null`. */
+  deskSetQuoteName: {
+    path: '/v1/desk/jobs/:jobId/quote-name',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({ name: z.string().max(200).nullable(), organisation: z.boolean().optional() }),
+    response: z.object({ changed: z.boolean() }),
+  },
   /**
    * The customer context the desk read on the job's case (the shadow version: nothing the customer
    * sees changes), with its evidence and Ben's mark. Null when the job has no case.

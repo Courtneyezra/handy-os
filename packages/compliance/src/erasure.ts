@@ -806,8 +806,15 @@ async function completeRequest(
     );
   await count('home_issues', ids(reported), (id) => redactHomeIssue(scope, id, how));
 
+  // A payer they named on a quote is a name they gave, held on a party of its own.
+  const payers = await tx
+    .select({ id: jobs.payerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, businessId), jobsOf(partyIds), isNotNull(jobs.payerPartyId)));
   await count('party_identifiers', identifierIds, (id) => eraseIdentifier(scope, id, how));
-  await count('parties', partyIds, (id) => erasePartyName(scope, id, how));
+  await count('parties', [...partyIds, ...payers.map((row) => row.id!)], (id) =>
+    erasePartyName(scope, id, how),
+  );
 
   const kept: Record<string, number> = {
     properties: sharedProperties.length,
