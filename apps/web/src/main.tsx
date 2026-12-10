@@ -55,7 +55,7 @@ async function renderApp() {
   );
 }
 
-// A customer's quote, a landlord's form and a home visit's report are read by whoever holds the link, and the web form and the
+// A customer's quote, a landlord's private link and a home visit's report are read by whoever holds the link, and the web form and the
 // privacy notice by whoever opens them. None of them loads a login provider. The signed-in app is everything else.
 const quoteToken = quoteTokenOf(window.location.pathname);
 const enquiryBusinessId = enquiryBusinessIdOf(window.location.pathname);

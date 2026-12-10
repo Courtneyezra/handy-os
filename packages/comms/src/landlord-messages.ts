@@ -1,6 +1,6 @@
 /**
  * The two things Handy sends about a landlord's homes: a new tenant's welcome, and the landlord's
- * link to their own form. Both leave through the one outbound gate.
+ * private link. Both leave through the one outbound gate.
  */
 import {
   greetingFirstName,
@@ -143,7 +143,7 @@ export async function sendTenantWelcomes(
   return sent;
 }
 
-/** The address of a landlord's form, or null while no public origin is known to build it from. */
+/** The address of a landlord's private link, or null while no public origin is known to build it from. */
 export async function landlordFormUrl(
   scope: BusinessScope,
   token: string,

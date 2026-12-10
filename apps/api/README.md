@@ -144,13 +144,19 @@ requests must retain existing answers even when a revision adds new lines.
 ## Landlords, homes and tenants
 
 Ben's routes (`LANDLORD_ROUTES` in `@handy-os/contracts`; reads need `desk.view_all`, changes
-`landlords.manage`) and the landlord's own form (`/public/v1/landlord/:token`, `src/landlord-form.ts`)
-write through the one set of functions in `@handy-os/identity` (`src/homes.ts`). A phone number that is
-already on record is that person. A home another landlord holds is refused, and a home a Handy enquiry
-already made is claimed, never copied. The form's token is the only credential: a new link replaces the
-last, it runs out after 30 days, and it reads back a tenant's number by its last three digits only.
-Whoever holds a live link can add homes and tenants, and each new tenant is welcomed. Staging takes only
-its allowlisted numbers. Proved by `src/landlords.test.ts`.
+`landlords.manage`) and a landlord's own routes (`LANDLORD_PAGE_ROUTES`) write through the one set of
+functions in `@handy-os/identity` (`src/homes.ts`). A phone number that is already on record is that person.
+A home another landlord holds is refused, and a home a Handy enquiry already made is claimed, never copied.
+Each new tenant is welcomed. Staging takes only its allowlisted numbers. Proved by `src/landlords.test.ts`.
+
+A landlord's private link (`src/landlord-session.ts`) needs no login. `POST /public/v1/landlord-session`
+swaps its token for the `handy_landlord` cookie, which signs in that one landlord, with the landlord role's
+rights, on `/v1/landlord` and below and nowhere else. The link is looked up on every request, so the
+session ends when a new link replaces it or after its 30 days; `DELETE` on the same path closes it on this
+device. A change sent with the cookie must be JSON. `POST /public/v1/landlord-link` sends a fresh link to a
+landlord's number on record, at most once an hour, on WhatsApp while their window is open and by text
+otherwise; it answers every number alike, and is served only where the deployment names its business.
+Proved by `src/landlord-session.test.ts`.
 
 The landlord offer form (`POST /public/v1/landlord-offer/:businessId`, `src/landlord-offer.ts`) is
 public, for the website's offer page. It finds the landlord with that number or makes one, notes it for Ben,

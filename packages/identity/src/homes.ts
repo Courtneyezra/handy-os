@@ -28,7 +28,7 @@ const { landlords, landlordNotes, tenancies, properties, parties, jobs, objectiv
   schema;
 const { conversations, turns } = schema;
 
-/** How long a landlord's link to their own form opens for. */
+/** How long a landlord's private link opens for. */
 export const LANDLORD_LINK_DAYS = 30;
 
 export class LandlordRefusedError extends Error {
@@ -578,7 +578,7 @@ export async function noteLandlord(
   return noteId;
 }
 
-/** A new link to the landlord's own form. The one before it stops opening. */
+/** A new private link for the landlord. The one before it stops opening. */
 export async function issueLandlordLink(
   scope: BusinessScope,
   input: { landlordId: string; by: Actor; now?: Date },

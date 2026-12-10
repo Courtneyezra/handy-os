@@ -96,7 +96,7 @@ export const LandlordLinkRequest = z.strictObject({
 });
 export type LandlordLinkRequest = z.infer<typeof LandlordLinkRequest>;
 
-/** A new link to the landlord's form; any link before it no longer opens. */
+/** A new private link for the landlord; any link before it no longer opens. */
 export const LandlordLinkView = z.object({
   url: z.string().min(1),
   expiresAt: at,
