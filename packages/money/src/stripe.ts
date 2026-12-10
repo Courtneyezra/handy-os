@@ -344,9 +344,12 @@ export function createStripePaymentProvider(options: {
               if (!isIntent(reference)) return null;
               try {
                 const intent = await retrieveIntent(reference);
-                return intent.status === 'succeeded' || intent.status === 'canceled'
-                  ? null
-                  : intent.client_secret;
+                // `requires_action` is the bank checking a card someone already confirmed with, and
+                // `processing` follows a confirmation: a second confirmation would race the first.
+                return intent.status === 'requires_payment_method' ||
+                  intent.status === 'requires_confirmation'
+                  ? intent.client_secret
+                  : null;
               } catch (error) {
                 if (
                   error instanceof Stripe.errors.StripeInvalidRequestError &&
