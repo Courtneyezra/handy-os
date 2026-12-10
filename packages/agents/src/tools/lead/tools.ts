@@ -2774,7 +2774,15 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
       : ' What their page offers was not read: name no date option and no saving.';
     ctx.state.quoteLink = summary.link;
     // Who priced it is handed over only when they ask: the chat says AI to nobody who has not.
-    const { pricedBy, ...shown } = summary;
+    const { pricedBy, ...read } = summary;
+    // Blanked before any branch returns: the expired and no-day reads return ahead of the left-out one,
+    // and would otherwise hand over a total and deposit that still count the line left out.
+    const shown = leftOut ? { ...read, totalPence: null, depositPence: null } : read;
+    const leftOutNote = leftOut
+      ? ' The customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, and a line price only for its own line.'
+      : '';
+    // An expired link offers nothing to pay until it is refreshed, so only a live one is said to show it.
+    const leftOutLinkNote = leftOut ? `${leftOutNote} Say their link shows what there is to pay.` : '';
     const asked = whoPricedAsked(ctx.leadCase);
     const pricedBySentence = asked && pricedBy ? WHO_PRICED_SENTENCE[pricedBy] : null;
     ctx.state.pricedBySentence = pricedBySentence;
@@ -2801,7 +2809,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
           summary.expired.canRefresh
             ? 'the quote has expired: the link shows a button that gives them a fresh quote, which they can then book; tell them to tap it and send the link; this needs nothing from Ben'
             : 'the quote has expired and has already been refreshed once: say we will sort a fresh one and flag it for Ben to reissue'
-        }.${pricedNote}`,
+        }.${leftOutNote}${pricedNote}`,
       });
     if (summary.picker === 'no_days')
       return ok({
@@ -2809,17 +2817,15 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         ...priced,
         paymentSentence,
         ...(pageSentences ? { pageSentences } : {}),
-        note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we'll message them when one opens, and name no day, date or time frame (not even a usual lead time); this alone needs nothing from Ben.${pricedNote}`,
+        note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we'll message them when one opens, and name no day, date or time frame (not even a usual lead time); this alone needs nothing from Ben.${leftOutLinkNote}${pricedNote}`,
       });
     if (leftOut)
       return ok({
         ...shown,
         ...priced,
-        totalPence: null,
-        depositPence: null,
         paymentSentence,
         ...(pageSentences ? { pageSentences } : {}),
-        note: `the customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, a line price only for its own line, and that their link shows what there is to pay.${pageNote}${heldNote}${pricedNote}`,
+        note: `${leftOutLinkNote}${pageNote}${heldNote}${pricedNote}`.trim(),
       });
     return ok({
       ...shown,
