@@ -143,12 +143,12 @@ The pre-filters are deterministic and pure. Worker intake runs
 known-contact and system-SMS filters, so those messages can reach the communication model even
 when they never reach a specialist. Ingest filters reject messages before a turn is recorded.
 
-| Pre-filter     | Where it runs                                                                                   | Proved by                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Known contacts | the case router; a known supplier is the `router.known_suppliers` setting, read at the intake   | `src/prefilter.test.ts`, `apps/worker/src/case-routing.test.ts` |
-| System SMS     | the case router and the intake; SMS only, so a code forwarded on WhatsApp still reaches a model | `src/prefilter.test.ts`, `apps/worker/src/case-routing.test.ts` |
-| Bounce headers | email ingest: bounces, auto-replies, bulk mail and no-reply senders never become a turn         | `src/prefilter.test.ts`, `src/inbound.test.ts`                  |
-| Web form bot   | form ingest: a filled hidden field, a form sent in under three seconds, or link stuffing        | `src/prefilter.test.ts`, `src/inbound.test.ts`                  |
+| Pre-filter     | Where it runs                                                                                                           | Proved by                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Known contacts | the case router; a known supplier or an ignored spam sender is the `router.known_suppliers` setting, read at the intake | `src/prefilter.test.ts`, `apps/worker/src/case-routing.test.ts` |
+| System SMS     | the case router and the intake; SMS only, so a code forwarded on WhatsApp still reaches a model                         | `src/prefilter.test.ts`, `apps/worker/src/case-routing.test.ts` |
+| Bounce headers | email ingest: bounces, auto-replies, bulk mail and no-reply senders never become a turn                                 | `src/prefilter.test.ts`, `src/inbound.test.ts`                  |
+| Web form bot   | form ingest: a filled hidden field, a form sent in under three seconds, or link stuffing                                | `src/prefilter.test.ts`, `src/inbound.test.ts`                  |
 
 A bot's form is answered by the form route exactly as a person's is, so the check tells a bot
 nothing. The web page sends the hidden field (`apps/web/src/enquire/EnquirePage.tsx`). It does not

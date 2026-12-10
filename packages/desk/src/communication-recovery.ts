@@ -28,6 +28,7 @@ import {
 } from './exceptions';
 import { BEN } from './guards';
 import { missingFor } from './hold-reasons';
+import { spamSenderOf } from './spam-sender';
 import { can, loadPrincipal } from '@handy-os/identity';
 import { turnWords, applyCommunicationPreference } from './requests';
 import { conversationControl, setConversationControl, recordClassifiedOptOut } from '@handy-os/comms';
@@ -358,8 +359,10 @@ export async function readCommunicationRecovery(
     row.reason === QUOTE_FROZEN.reason && row.jobId && item && !item.proposal
       ? (await changesFrozenWith(scope, row.jobId, item.id)).map((other) => other.asked)
       : [];
+  const senderToIgnore = await spamSenderOf(scope, row);
   return {
     ...recovery,
+    ...(senderToIgnore ? { senderToIgnore } : {}),
     ...(alsoAsked.length ? { alsoAsked } : {}),
     conversationId: conversation.id,
     customerPartyId: conversation.partyId,

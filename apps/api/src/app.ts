@@ -64,7 +64,7 @@ import {
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
 import { databaseReady, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
-import { type EnquiryLocation, startDeskQuote } from '@handy-os/desk';
+import { type EnquiryLocation, startDeskQuote, stopIgnoringSender } from '@handy-os/desk';
 import {
   LandlordNotFoundError,
   LandlordRefusedError,
@@ -151,6 +151,7 @@ import {
   changeHeldPrice,
   priceFoundWorkCard,
   resolveDeskException,
+  closeExceptionAsSpam,
   type ReassignBody,
 } from './actions/exceptions';
 import {
@@ -1590,6 +1591,17 @@ export function createApp(options: AppOptions): Hono<Env> {
       reply,
       versionId,
     );
+  });
+  servePost('closeAsSpam', ({ principal, params, now }) =>
+    closeExceptionAsSpam(auth.db, principal, params.exceptionId ?? '', now),
+  );
+  servePost('stopIgnoringSender', ({ principal, params, now }) => {
+    const partyId = params.partyId ?? '';
+    if (!isUuid(partyId)) throw new DeskActionError(404, 'not_found');
+    return withBusiness(auth.db, principal, async (scope) => {
+      await stopIgnoringSender(scope, { partyId, by: partyActor(principal.partyId), at: now });
+      return { outcome: 'done' as const };
+    });
   });
   const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {
     const route: ApiRoute = API_ROUTES[key];

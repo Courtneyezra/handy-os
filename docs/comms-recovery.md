@@ -125,6 +125,15 @@ A later sent reply, or another open card taking over the same turn, automaticall
 the next watch pass. A person's close of a stall card covers every message of the conversation that
 had arrived by then, those that never had a card of their own among them; a later message is new. Raising a card does not itself send a reply or notify Ben externally.
 
+### Closing one as spam
+
+The card for a `router_unattached` turn from someone with no job and no open enquiry also offers
+**Spam: close and ignore this number** (or **address**). It closes the card with nothing sent and
+puts the number or email address on `router.known_suppliers` (`packages/desk/src/spam-sender.ts`).
+The customer card then says **Ignored as spam since** that time, with **Undo**, which takes the
+address off the list. What arrived while it was listed stays unanswered after an Undo.
+`tools/v1/spam-sender.test.ts` covers the whole round.
+
 Synthetic coverage in `apps/worker/src/customer-waiting.test.ts` includes pending sends,
 handyman offer-hours allowance before and after crash recovery, intentional silence, held messages,
 queue failures and a 25-hour outage; `apps/web/src/screens/DeskExceptions.test.tsx` covers the card label.

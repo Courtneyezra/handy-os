@@ -88,6 +88,9 @@ export {
   setCallSetting,
   setPublicOrigin,
   setSenderSwitch,
+  knownSuppliersOf,
+  setSupplierListed,
+  supplierListedSince,
   type CallSettingName,
 } from './settings';
 export {
@@ -413,6 +416,7 @@ export {
   ignoredReason,
   KNOWN_SUPPLIERS_SETTING,
   knownSupplierAddresses,
+  supplierAddress,
   parseMailbox,
   prefilter,
   systemSmsReason,

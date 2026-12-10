@@ -115,7 +115,7 @@ export function useExceptionAction() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (input: {
-      key: 'resolveException' | 'reassignException';
+      key: 'resolveException' | 'reassignException' | 'closeAsSpam';
       exceptionId: string;
       body: unknown;
     }) => client.post(input.key, { exceptionId: input.exceptionId }, input.body),

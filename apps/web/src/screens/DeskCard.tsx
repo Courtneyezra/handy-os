@@ -24,6 +24,7 @@ import { Decision, Facts, Panel, StageTrack, usePhoneWidth } from './deskPanels'
 import { NudgeButton } from './DeskRails';
 import { chipOf, spansSeveral, stackTitle, type CardChip, type Stack } from './deskStacks';
 import { DeskJobMoney } from './JobMoney';
+import { IgnoredSender } from './IgnoredSender';
 import { ForBen } from './JobSheet';
 import { MarkScoped } from './MarkScoped';
 import { MoveJob } from './MoveJob';
@@ -957,6 +958,7 @@ function CustomerCard({
         </p>
       ) : (
         <>
+          <IgnoredSender customer={customer} now={now} />
           <div className="dk-tabs" role="tablist" aria-label="This customer">
             <button
               type="button"

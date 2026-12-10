@@ -1190,7 +1190,7 @@ function HeldMessage({ turnId, now, closeLabel }: { turnId: string; now: Date; c
 
 interface Action {
   label: string;
-  key: 'resolveException' | 'reassignException';
+  key: 'resolveException' | 'reassignException' | 'closeAsSpam';
   body:
     | {
         resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out';
@@ -1338,7 +1338,21 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
           },
         ]
       : [];
-  if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
+  if (item.kind === 'held') {
+    const spam = item.recovery?.senderToIgnore;
+    return [
+      { ...done(item), needs: 'note' },
+      ...(spam
+        ? [
+            {
+              label: `Spam: close and ignore this ${spam.includes('@') ? 'address' : 'number'}`,
+              key: 'closeAsSpam' as const,
+              body: {},
+            },
+          ]
+        : []),
+    ];
+  }
   if (item.kind === 'found_work')
     return [{ label: 'Turn it down', key: 'resolveException', body: { resolution: 'declined' } }];
   if (item.kind === 'escalation') return closeOrAnswer(false);
@@ -1423,6 +1437,7 @@ function notSentWords(why: string | null, first: string): string {
 function saidOf(item: ExceptionItem, next: Action): string {
   const first = firstName(item.customerName);
   const payer = firstName(item.payerName ?? item.customerName);
+  if (next.key === 'closeAsSpam') return 'Closed as spam. Undo it from their customer card.';
   if ('reply' in next.body || (next.sendsReply && carries(next, 'approved')))
     return `Reply sent to ${first}.`;
   if (carries(next, 'sent'))
