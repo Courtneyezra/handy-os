@@ -2,7 +2,8 @@
 /**
  * The ready-to-pay sheet, by what the approved checkout plan says is done: Book and Change open one
  * sheet already chosen, the footer pays by wallet or card fields, the day choices open in place,
- * Priority waits for its tick, nothing dearer arrives chosen, and no press does nothing. The client
+ * a visit inside the cancellation period waits for its tick, nothing dearer arrives chosen, and no
+ * press does nothing. The client
  * is the fixture's, which prices as the API does; the wallet and the card fields are stand-ins.
  */
 import '@testing-library/jest-dom/vitest';
@@ -143,7 +144,8 @@ describe('the sheet opens ready to pay', () => {
     expect(within(pays).getByRole('radio', { name: /today/ })).toBeChecked();
     expect(within(pays).getByRole('radio', { name: /in full/ })).not.toBeChecked();
     expect(priority()).toHaveAttribute('aria-pressed', 'false');
-    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
+    // The preset day is inside her cancellation period: the request to start then waits, unticked.
+    expect(tick()).not.toBeChecked();
     // One suggested extra, not ticked; the rest are not offered before paying.
     const adds = within(sheet()).getAllByRole('button', { name: /^(Add|Remove) / });
     expect(adds.map((b) => b.getAttribute('aria-label'))).toEqual(['Add Photo report']);
@@ -189,6 +191,7 @@ describe('the sheet opens ready to pay', () => {
       options: ['photo_report'],
     });
     await waitFor(() => expect(footerSum()).toContain(pounds(added.deposit.duePence)));
+    await user.click(tick());
     await user.click(footerButton()!);
     await paidScreen();
     expect(api.walletCheckouts).toEqual([
@@ -199,9 +202,10 @@ describe('the sheet opens ready to pay', () => {
 
 describe('the footer pays', () => {
   it('is the wallet’s own button at once on a phone with a wallet, and pays what was shown', async () => {
-    const { api, wallet } = await onWallet();
+    const { user, api, wallet } = await onWallet();
     expect(footerButton()).toBeNull();
     expect(within(sheet()).queryByRole('heading', { name: 'Card details' })).toBeNull();
+    await user.click(tick());
     let sheetOpened: unknown;
     act(() => void (sheetOpened = wallet.handlers!.onClick('apple')));
     expect(sheetOpened).not.toBeNull();
@@ -209,7 +213,13 @@ describe('the footer pays', () => {
     act(() => wallet.handlers!.onPaid(null));
     await paidScreen();
     expect(api.walletCheckouts).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'flex', days: ['2026-10-14'], gift: GIFT_BATH },
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'flex',
+        days: ['2026-10-14'],
+        gift: GIFT_BATH,
+        startWithinCancellationPeriod: true,
+      },
     ]);
   });
 
@@ -218,6 +228,7 @@ describe('the footer pays', () => {
     const { user, api, paid } = await onCardFields(card);
     expect(footerButton()).toHaveTextContent(`Pay ${PRESET_TODAY}`);
     expect(within(footer()).queryByRole('button', { name: /instead/ })).toBeNull();
+    await user.click(tick());
     await user.click(footerButton()!);
     await paidScreen();
     expect(api.walletCheckouts).toHaveLength(1);
@@ -243,6 +254,7 @@ describe('the footer pays', () => {
     await ready();
     await book();
     const pay = await within(sheet()).findByRole('button', { name: `Pay ${PRESET_TODAY} by card` });
+    await user.click(tick());
     await user.click(pay);
     await waitFor(() => expect(paid).toEqual([PAY_URL]));
     expect(api.checkouts).toHaveLength(1);
@@ -263,6 +275,7 @@ describe('no press does nothing', () => {
     const card = fakeCard();
     card.unfinished = 'Your card number is incomplete.';
     const { user, api } = await onCardFields(card);
+    await user.click(tick());
     await user.click(footerButton()!);
     const first = await within(sheet()).findByText('Enter your card details to pay.');
     expect(first).toHaveAttribute('role', 'alert');
@@ -359,6 +372,44 @@ describe('no press does nothing', () => {
     await waitFor(() => expect(days.contains(document.activeElement)).toBe(true));
     expect(api.walletCheckouts).toEqual([]);
   });
+
+  it('moves to the request to start early for a day inside the cancellation period, then pays with it', async () => {
+    const card = fakeCard();
+    const { user, api } = await onCardFields(card);
+    expect(visit()).toHaveTextContent('Wed 14 Oct');
+    priority().focus();
+    await user.click(footerButton()!);
+    expect(await within(sheet()).findByText('Tick the box to book your visit.')).toHaveAttribute(
+      'role',
+      'alert',
+    );
+    await waitFor(() => expect(tick()).toHaveFocus());
+    expect(tick()).toHaveAccessibleName(/start within the 14-day cancellation period/);
+    expect(api.walletCheckouts).toEqual([]);
+    expect(reported(api, 'book_blocked')).toEqual([expect.objectContaining({ reason: 'early_start' })]);
+    await user.click(tick());
+    expect(within(sheet()).queryByText('Tick the box to book your visit.')).toBeNull();
+    await user.click(footerButton()!);
+    await paidScreen();
+    expect(api.walletCheckouts).toEqual([
+      expect.objectContaining({ tier: 'flex', days: ['2026-10-14'], startWithinCancellationPeriod: true }),
+    ]);
+  });
+
+  it('asks nothing for a day past the cancellation period', async () => {
+    const card = fakeCard();
+    const { user, api } = await onCardFields(
+      card,
+      fakeWallet(null),
+      sheetView({ earlyStartThrough: '2026-10-13' }),
+    );
+    expect(visit()).toHaveTextContent('Wed 14 Oct');
+    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
+    await user.click(footerButton()!);
+    await paidScreen();
+    expect(api.walletCheckouts).toEqual([expect.objectContaining({ tier: 'flex', days: ['2026-10-14'] })]);
+    expect(api.walletCheckouts[0]).not.toHaveProperty('startWithinCancellationPeriod');
+  });
 });
 
 // The ruling that Pick a day is never dead, held for the sheet: later dates are in plain sight.
@@ -437,6 +488,7 @@ describe('what the server refuses, and a card that is declined', () => {
     const { user, api } = await onCardFields(fakeCard());
     api.refuse = 'slot_unavailable';
     api.page = noDayLeft();
+    await user.click(tick());
     await user.click(footerButton()!);
     await waitFor(() => expect(footerButton()).toHaveTextContent(/Message us|No dates online/));
     expect(within(sheet()).queryByRole('heading', { name: 'Card details' })).toBeNull();
@@ -444,9 +496,10 @@ describe('what the server refuses, and a card that is declined', () => {
   });
 
   it('puts the wallet away when the refusal leaves no day to book at all', async () => {
-    const { api, wallet } = await onWallet();
+    const { user, api, wallet } = await onWallet();
     const walletPlace = () => footer().querySelector('.ex-foot-pay > div')!;
     expect(walletPlace()).not.toHaveAttribute('inert');
+    await user.click(tick());
     api.refuse = 'slot_unavailable';
     api.page = noDayLeft();
     act(() => void wallet.handlers!.onClick('apple'));
@@ -470,6 +523,7 @@ describe('what the server refuses, and a card that is declined', () => {
     const card = fakeCard();
     const { user, api } = await onCardFields(card);
     api.refuse = 'slot_unavailable';
+    await user.click(tick());
     await user.click(footerButton()!);
     expect(
       await within(sheet()).findByText('That time was just taken. Please pick another date or time.'),
@@ -523,6 +577,7 @@ describe('what the server refuses, and a card that is declined', () => {
     const card = fakeCard();
     card.result = { paid: false, message: 'Your card was declined.' };
     const { user, api } = await onCardFields(card);
+    await user.click(tick());
     await user.click(footerButton()!);
     expect(await within(sheet()).findByText('Your card was declined.')).toBeVisible();
     await waitFor(() => expect(api.cancels).toBe(1));

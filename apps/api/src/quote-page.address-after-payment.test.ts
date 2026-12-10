@@ -2,9 +2,10 @@
  * A job paid with only a full postcode, driven as the customer, the payment provider, the handyman,
  * the finished-job command and the worker's two clocks drive it. Intent: piece 1 of the approved
  * checkout plan. Payment and the deposit invoice need only a full postcode; the booked page asks for
- * the address; one message goes after two hours; Ben gets a card a day before the visit, at once on
- * Priority, or when the address given is outside the quoted area; setting off and the final invoice
- * still need the full address. Invented people, an embedded Postgres, the fake providers.
+ * the address; one message goes after two hours; Ben gets a card a day before the visit, Priority
+ * with a day picked included, or when the address given is outside the quoted area; setting off and
+ * the final invoice still need the full address. Invented people, an embedded Postgres, the fake
+ * providers.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createFakeProviders, triedThroughSuspension } from '@handy-os/comms/testing';
@@ -44,7 +45,12 @@ const NOW = new Date('2026-10-06T10:00:00Z');
 const SECRET = 'whsec_address_after_payment_test_only';
 /** The day after tomorrow, so the day before the visit is still ahead at payment. */
 const THU = '2026-10-08';
-const DEPOSIT: QuoteCheckoutRequest = { day: THU, slot: 'am', paymentOption: 'deposit_then_balance' };
+const DEPOSIT: QuoteCheckoutRequest = {
+  day: THU,
+  slot: 'am',
+  paymentOption: 'deposit_then_balance',
+  startWithinCancellationPeriod: true,
+};
 const ADDRESS = { line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' };
 
 let t: TestDatabase;
@@ -331,8 +337,8 @@ describe("Ben's card for a missing address", () => {
     expect(await checkAfterCard(jobId, now)).toBe('saved_or_ended');
   });
 
-  it('comes at once on Priority', async () => {
-    // 7am in the UK: an ordinary booking for tomorrow would wait until 8am for its card.
+  it('comes at 8am the day before on Priority with a day picked, as on any booked day', async () => {
+    // 7am in the UK, booking Priority for tomorrow.
     now = new Date('2026-10-06T06:00:00Z');
     const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
     const fixture = await seedQuoteFixture(t.db, seeded.first, {
@@ -350,7 +356,9 @@ describe("Ben's card for a missing address", () => {
       paymentOption: 'deposit_then_balance',
       startWithinCancellationPeriod: true,
     });
-    expect(await check(fixture.jobId, now)).toBe('raised');
+    expect(await check(fixture.jobId, now)).toBe('waiting');
+    expect(await cards(fixture.jobId)).toEqual([]);
+    expect(await check(fixture.jobId, new Date('2026-10-06T07:00:00Z'))).toBe('raised');
     expect(await cards(fixture.jobId)).toEqual([{ kind: 'held', reason: 'address_missing' }]);
   });
 

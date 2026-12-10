@@ -1,4 +1,4 @@
-import { test, expect, type Page, type TestInfo } from '@playwright/test';
+import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 /**
@@ -37,6 +37,8 @@ const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' 
 const price = (page: Page) => page.getByRole('region', { name: 'Your price' }).first();
 const dayStrip = (page: Page) => page.getByRole('list', { name: 'Pick a day' });
 /** The removed cards, their names and any naming of AI: nowhere on the page. */
+/** The request to start inside the cancellation period, which a visit inside it waits for. */
+const earlyStartTick = (within: Locator) => within.getByRole('checkbox', { name: /cancellation period/ });
 const noPriceCard = (page: Page) =>
   expect(page.locator('body')).not.toContainText(
     /How would you like it done|Handy’s (fixed price|price|guide)|Handy AI|handymen are pricing|prices are coming/i,
@@ -75,10 +77,12 @@ test('the instant price booked on a day she picks from the strip', async ({ page
   await price(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01-instant');
 
-  // The existing deposit and date flow, unchanged.
+  // The existing deposit and date flow, with the request to start early: her day is inside her
+  // cancellation period.
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Book your visit' });
   await expect(review).toBeVisible();
+  await earlyStartTick(review).check();
   await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   // Paying books the day to the handyman whose diary held it, Dev, the nearest on the page's cast:
@@ -165,15 +169,25 @@ test('the instant price on a quote with date tiers, booked on the Pick a Day day
   await expect(visit).toContainText(/\w{3},? \d{1,2} Oct/);
   const shown = /(\w{3}),? (\d{1,2}) Oct/.exec(await visit.innerText())!;
   await shot(page, info, 'picks-01d-tiered-review');
+  // Her day is inside her cancellation period: a press before the tick moves to it and says so.
+  const pay = review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
+  await pay.tap();
+  await expect(review.getByText('Tick the box to book your visit.')).toBeVisible();
+  await expect(earlyStartTick(review)).toBeFocused();
+  await expect(earlyStartTick(review)).toBeInViewport();
+  await shot(page, info, 'picks-01d2-tiered-tick');
+  await earlyStartTick(review).check();
+  await expect(review.getByText('Tick the box to book your visit.')).toHaveCount(0);
   const booking = page.waitForResponse(
     (r) => r.url().endsWith('/picks/instant') && r.request().method() === 'POST',
   );
-  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await pay.tap();
   const answer = await booking;
-  // The day she was shown is the day booked, at Pick a Day.
+  // The day she was shown is the day booked, at Pick a Day, with her request to start early.
   expect(answer.request().postDataJSON()).toMatchObject({
     tier: 'pick_a_day',
     day: `2026-10-${shown[2]!.padStart(2, '0')}`,
+    startWithinCancellationPeriod: true,
   });
   expect(answer.status()).toBe(200);
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
@@ -307,6 +321,7 @@ test('a job whose enquiry gave only its postcode is paid for, then asks for the 
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Book your visit' });
   await expect(review.getByRole('form', { name: 'Where’s the job?' })).toHaveCount(0);
+  await earlyStartTick(review).check();
   await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const booked = page.getByRole('dialog', { name: /^You’re booked/ });

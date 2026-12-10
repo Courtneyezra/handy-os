@@ -156,6 +156,7 @@ async function sold(sam: string, quote: Partial<Parameters<typeof seedQuoteFixtu
       slot: pickADay.days[0]!.slots[0],
       paymentOption: 'deposit_then_balance',
       declined,
+      startWithinCancellationPeriod: true,
     });
     expect([response.status, response.status === 200 ? null : await response.clone().text()]).toEqual([
       200,
@@ -505,7 +506,12 @@ it('keeps the day she is paying for when the room kept between jobs is raised be
     );
     await confirmBooking(scope, { bookingId: held.bookingId, by: BY }, NOW);
   });
-  const pressed = await bookInstant({ day, slot: 'am', paymentOption: 'deposit_then_balance' });
+  const pressed = await bookInstant({
+    day,
+    slot: 'am',
+    paymentOption: 'deposit_then_balance',
+    startWithinCancellationPeriod: true,
+  });
   expect(pressed.status).toBe(200);
   const { payUrl } = QuoteCheckoutStarted.parse(await pressed.json());
   await between(45);

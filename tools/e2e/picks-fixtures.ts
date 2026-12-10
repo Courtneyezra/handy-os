@@ -292,6 +292,7 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
         day,
         slot,
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
       }),
     );
     return view.instant!.totalPence;

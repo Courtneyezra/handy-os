@@ -84,7 +84,7 @@ export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = 
   lines_fixed: 'Your answers to the jobs on this quote are already recorded. Message us to change them.',
   gift_unavailable: 'Your welcome gift is no longer on offer. Your quote is unchanged.',
   early_start_required:
-    'Priority starts within your cancellation period. Please tick the box to ask us to start.',
+    'Your visit can start within your cancellation period. Please tick the box to ask us to start.',
   option_unavailable: 'One of the extras you added is no longer on offer. Please check your choice again.',
   window_unavailable:
     'Pick two hours inside the morning, afternoon or day you chose, or take the window off.',
@@ -343,17 +343,30 @@ export function QuoteCard({
     },
   });
 
+  const visitPicked =
+    chooser === 'exact_date' ? Boolean(day && slot) : chooser === 'up_to_dates' ? flexDays.length > 0 : true;
+  // A visit that can start inside the customer's 14-day cancellation period waits for their request to
+  // start then: Priority, a day the business picks, or a day of theirs on or before the page's
+  // `earlyStartThrough` (every day, on a page that does not say).
+  const through = view.earlyStartThrough ?? null;
+  const inside = (d: string) => through === null || d <= through;
+  const askEarlyStart =
+    priority ||
+    (chooser === 'exact_date'
+      ? day !== null && inside(day)
+      : chooser === 'up_to_dates'
+        ? flexDays.some(inside)
+        : true);
+  useEffect(() => {
+    if (!askEarlyStart) setEarlyStart(false);
+  }, [askEarlyStart]);
   const ready =
     due !== null &&
     tenantGiven &&
     !(repriced && (choicePrice.isPending || choicePrice.isPlaceholderData || choicePrice.isError)) &&
     !(banded && (dayPrice.isPending || dayPrice.isError)) &&
-    (!priority || earlyStart) &&
-    (chooser === 'exact_date'
-      ? Boolean(day && slot)
-      : chooser === 'up_to_dates'
-        ? flexDays.length > 0
-        : true);
+    (!askEarlyStart || earlyStart) &&
+    visitPicked;
 
   const choose = (next: FlexTier) => {
     if (next === tierId) return;
@@ -407,7 +420,7 @@ export function QuoteCard({
       ...(chooser === 'exact_date' ? { day: day!, slot: slot! } : {}),
       ...(chooser === 'up_to_dates' ? { days: flexDays } : {}),
       ...(activeGift ? { gift: activeGift } : {}),
-      ...(priority ? { startWithinCancellationPeriod: true as const } : {}),
+      ...(askEarlyStart && earlyStart ? { startWithinCancellationPeriod: true as const } : {}),
       ...(options.length ? { options } : {}),
       ...(tenantWanted && tenant
         ? { tenant: { firstName: tenant.firstName.trim(), mobile: tenant.mobile.trim() } }
@@ -676,7 +689,7 @@ export function QuoteCard({
                       Show more dates...
                     </button>
                   )}
-                  {priority && (
+                  {askEarlyStart && (
                     <label className="mt-3 flex items-start gap-2 rounded-xl p-3 text-left text-[12px] leading-snug bg-amber-500/10 border border-amber-500/40 text-amber-100">
                       <input
                         type="checkbox"
@@ -782,7 +795,7 @@ export function QuoteCard({
                     <p className="text-[11px] text-center leading-relaxed text-slate-400">
                       {!tenantGiven
                         ? 'Give your tenant’s first name and mobile number to carry on.'
-                        : priority && day && slot && !earlyStart
+                        : askEarlyStart && visitPicked && !earlyStart
                           ? 'Tick the box to ask us to start within your cancellation period.'
                           : chooser === 'up_to_dates'
                             ? 'Pick your dates to hold and pay. There is no pay-later option.'

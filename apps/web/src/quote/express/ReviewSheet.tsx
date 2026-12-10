@@ -5,8 +5,8 @@
  * row, deposit or all of it; the service address when the job still needs one; then the ways to
  * pay: the device's wallet first where it has one, the card beneath.
  *
- * Priority on the instant price takes the request to start inside the cancellation period here, and
- * neither way to pay goes ahead without it.
+ * A visit that can start inside the customer's cancellation period takes their request to start
+ * then here, and neither way to pay goes ahead without it.
  *
  * While the address is needed, the foot's one button saves it, and no way to pay is offered: the
  * wallet never opens before the address is on record. Nothing on it is worked out here: the rows,
@@ -103,8 +103,7 @@ export function ReviewSheet({
   const [tileTop, tileNum] = tileOf(state.choice);
   const { due } = state;
   const full = state.paymentOption === 'pay_in_full';
-  const askEarlyStart = state.choice.kind === 'priority_48h' || state.choice.kind === 'today';
-  const walletReady = walletUsable && !address && !(askEarlyStart && !state.earlyStart);
+  const walletReady = walletUsable && !address && !(state.askEarlyStart && !state.earlyStart);
   return (
     <div
       className="ex-sheet"
@@ -148,7 +147,7 @@ export function ReviewSheet({
             <VisitJobs quote={quote} declined={declined} giftLabel={giftLabel} />
           </section>
 
-          {askEarlyStart && <EarlyStartTick state={state} />}
+          {state.askEarlyStart && <EarlyStartTick state={state} />}
 
           <PriceReceipt state={state} heldUntil={heldUntil} />
 

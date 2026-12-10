@@ -139,10 +139,9 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await expect(strip.locator('button[data-nearby="true"][aria-pressed="true"]')).toHaveCount(1);
   await shot(her, info, 'journey-06-customer-flex');
   await herBar.getByRole('button', { name: /^Book/ }).tap();
-  await her
-    .getByRole('dialog', { name: 'Book your visit' })
-    .getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ })
-    .tap();
+  const herSheet = her.getByRole('dialog', { name: 'Book your visit' });
+  await herSheet.getByRole('checkbox', { name: /cancellation period/ }).check();
+  await herSheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await her.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const herBooked = her.getByRole('dialog', { name: /^You’re booked/ });
   await expect(herBooked).toBeVisible();

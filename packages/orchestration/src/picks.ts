@@ -966,8 +966,8 @@ export async function startInstantBooking(
   scope: BusinessScope,
   /**
    * `minutes`: the on-site time of the lines the customer kept; every line's when not given.
-   * `earlyStartRequest`: Priority's express request to start inside the cancellation period, which
-   * the claim keeps for whichever handyman's place it holds or books.
+   * `earlyStartRequest`: the customer's express request to start inside the cancellation period,
+   * which the claim keeps for whichever handyman's place it holds or books.
    * `priorityThrough`: Priority with no day picked: the last day it promises, which the claim keeps.
    * `flexible`: no day picked at all, `notDays` the ones she crossed out. A booking names this, or a
    * `day` and its `slot`.

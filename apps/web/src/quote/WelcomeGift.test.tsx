@@ -7,6 +7,7 @@
 import '@testing-library/jest-dom/vitest';
 import '../test/dom';
 import {
+  EARLY_START_REQUEST,
   QuotePageView,
   type QuoteChoicePriceRequest,
   type QuoteCheckoutRequest,
@@ -185,6 +186,9 @@ function Page({
 
 const fresh = (): Asked => ({ prices: [], checkouts: [] });
 
+/** The request to start inside the cancellation period, which every day these quotes offer waits for. */
+const earlyStartTick = () => screen.getByRole('checkbox', { name: EARLY_START_REQUEST.wording });
+
 afterEach(cleanup);
 
 describe('the opening stage', () => {
@@ -281,9 +285,16 @@ describe('the gift on the quote', () => {
 
     // A day with one part on offer needs no second tap.
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £72 deposit/ }));
     expect(asked.checkouts).toEqual([
-      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'pm', gift: SEALANT },
+      {
+        paymentOption: 'deposit_then_balance',
+        day: '2026-10-09',
+        slot: 'pm',
+        gift: SEALANT,
+        startWithinCancellationPeriod: true,
+      },
     ]);
   });
 
@@ -351,6 +362,7 @@ describe('the gift on the quote', () => {
 
     // A day with one part on offer needs no second tap.
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct/ }));
     expect(asked.checkouts[0]).not.toHaveProperty('gift');
   });

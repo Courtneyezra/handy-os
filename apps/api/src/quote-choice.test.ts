@@ -349,6 +349,7 @@ describe('the quote page with line answers and date tiers', () => {
       slot: 'am',
       declined,
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(response.status).toBe(200);
     const held = await bookingOf(fixture.jobId);
@@ -372,6 +373,7 @@ describe('the quote page with line answers and date tiers', () => {
         slot: past(first.dates)[0]!.slots[0],
         declined: [door],
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
       });
       expect(started.status).toBe(200);
       expect((await post(routes, path('cancel', fixture.token))).status).toBe(200);
@@ -405,6 +407,7 @@ describe('the quote page with line answers and date tiers', () => {
         slot: day.slots[0],
         declined,
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
       });
       expect(checkout.status).toBe(200);
       expect(QuoteCheckoutStarted.parse(await checkout.json()).amountPence).toBe(expected.deposit.duePence);
@@ -430,6 +433,7 @@ describe('the quote page with line answers and date tiers', () => {
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
       declined: [door],
+      startWithinCancellationPeriod: true,
     });
     expect(response.status).toBe(200);
     const started = QuoteCheckoutStarted.parse(await response.json());
@@ -448,6 +452,7 @@ describe('the quote page with line answers and date tiers', () => {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect([again.status, await again.json()]).toEqual([409, { error: 'lines_fixed' }]);
 
@@ -457,6 +462,7 @@ describe('the quote page with line answers and date tiers', () => {
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
       declined: [door],
+      startWithinCancellationPeriod: true,
     });
     expect(retry.status).toBe(200);
     await pay(QuoteCheckoutStarted.parse(await retry.json()).payUrl);
@@ -499,6 +505,7 @@ describe('the quote page with line answers and date tiers', () => {
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
       declined: [shelves],
+      startWithinCancellationPeriod: true,
     });
     expect(response.status).toBe(200);
     const started = QuoteCheckoutStarted.parse(await response.json());
@@ -544,6 +551,7 @@ describe('the quote page with line answers and date tiers', () => {
         days: [past(first.dates)[0]!.day],
         declined,
         paymentOption,
+        startWithinCancellationPeriod: true,
       });
       expect(started.status).toBe(200);
       await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
@@ -630,6 +638,7 @@ describe('the quote page with line answers and date tiers', () => {
       tier: 'flex',
       days: flexDays.map((day) => day.day).concat(past(first.dates)[5]!.day),
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect([tooMany.status, await tooMany.json()]).toEqual([409, { error: 'tier_unavailable' }]);
     // Tomorrow is Priority's: not a day Flex offers.
@@ -637,6 +646,7 @@ describe('the quote page with line answers and date tiers', () => {
       tier: 'flex',
       days: [first.dates[0]!.day],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect([notOffered.status, await notOffered.json()]).toEqual([409, { error: 'tier_unavailable' }]);
 
@@ -645,6 +655,7 @@ describe('the quote page with line answers and date tiers', () => {
       tier: 'flex',
       days: [past(first.dates)[0]!.day, past(first.dates)[2]!.day],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(response.status).toBe(200);
     const flex = (await page(fixture.token)).quote!;
@@ -668,11 +679,13 @@ describe('the quote page with line answers and date tiers', () => {
       day: past(first.dates)[0]!.day,
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect([withDay.status, await withDay.json()]).toEqual([409, { error: 'tier_unavailable' }]);
     const response = await post(routes, path('checkout', fixture.token), {
       tier: 'relax',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(response.status).toBe(200);
     expect(await bookingOf(fixture.jobId)).toMatchObject({
@@ -746,6 +759,7 @@ describe("Pick a Day's route bands", () => {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(response.status).toBe(200);
     const started = QuoteCheckoutStarted.parse(await response.json());
@@ -821,6 +835,7 @@ describe("Pick a Day's route bands", () => {
       day: unpriced!.day,
       slot: unpriced!.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
 
@@ -829,6 +844,7 @@ describe("Pick a Day's route bands", () => {
       day: opens!.day,
       slot: opens!.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(response.status).toBe(200);
     const started = QuoteCheckoutStarted.parse(await response.json());
@@ -943,6 +959,7 @@ describe('Priority', () => {
         day: '2026-10-07',
         slot: 'am',
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
       });
       expect([tomorrow.status, await tomorrow.json()]).toEqual([409, { error: 'tier_unavailable' }]);
     }
@@ -1026,6 +1043,39 @@ describe('Priority', () => {
     });
     expect((await page(fixture.token)).quote!.totalPence).toBe(priority.totalPence);
   });
+
+  it('asks the same request as Priority for an ordinary day inside the cancellation period', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    // Tuesday 6 October: paid today or after midnight, the period runs to the 20th or the 21st.
+    expect(view.earlyStartThrough).toBe('2026-10-21');
+    const day = past(view.dates)[0]!;
+    const choice = { day: day.day, slot: day.slots[0], paymentOption: 'deposit_then_balance' };
+    const unasked = await post(routes, path('checkout', fixture.token), choice);
+    expect([unasked.status, await unasked.json()]).toEqual([409, { error: 'early_start_required' }]);
+    expect(await bookingOf(fixture.jobId)).toBeNull();
+
+    const response = await post(routes, path('checkout', fixture.token), {
+      ...choice,
+      startWithinCancellationPeriod: true,
+    });
+    expect(response.status).toBe(200);
+    const held = await bookingOf(fixture.jobId);
+    expect(held).toMatchObject({
+      status: 'held',
+      firstDay: day.day,
+      earlyStartRequest: {
+        version: EARLY_START_REQUEST.version,
+        wording: EARLY_START_REQUEST.wording,
+        requestedAt: NOW.toISOString(),
+      },
+    });
+    const [event] = await t.admin(
+      "select payload from events where type = 'booking.held' and subject_id = $1",
+      [held!.id],
+    );
+    expect(event!.payload).toMatchObject({ earlyStartRequested: true });
+  });
 });
 
 // HAO-643: while a payment is in progress the page offers no tiers, so it lists the rows of the
@@ -1076,6 +1126,7 @@ describe('a payment in progress', () => {
     const response = await post(routes, path('checkout', fixture.token), {
       paymentOption: 'deposit_then_balance',
       ...choice,
+      startWithinCancellationPeriod: true,
     });
     expect(response.status).toBe(200);
     const view = await page(fixture.token);
@@ -1212,6 +1263,7 @@ describe('an either-or pair on the quote page', () => {
       day: day.day,
       slot: day.slots[0],
       declined: ['line_3'],
+      startWithinCancellationPeriod: true,
     };
     const started = await post(routes, path('checkout', fixture.token), choice);
     expect(started.status).toBe(200);
@@ -1252,6 +1304,7 @@ describe('message us', () => {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
 
@@ -1285,6 +1338,7 @@ describe('a quote with no date tiers', () => {
     const tier = await post(routes, path('checkout', fixture.token), {
       tier: 'flex',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect([tier.status, await tier.json()]).toEqual([409, { error: 'tier_unavailable' }]);
     const door = keyOf(view, /back door/);
@@ -1294,6 +1348,7 @@ describe('a quote with no date tiers', () => {
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
       declined: [door],
+      startWithinCancellationPeriod: true,
     });
     expect(QuoteCheckoutStarted.parse(await response.json()).amountPence).toBe(expected.deposit.duePence);
     expect((await page(fixture.token)).quote!.lines.map((line) => line.answer)).toEqual([
@@ -1384,6 +1439,7 @@ describe('the £50 step on a choice', () => {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(response.status).toBe(200);
     const [checkout] = await t.admin<{ lines: { grossPence: number }[] }>(
@@ -1480,6 +1536,7 @@ it('rechecks costs but honors the issued price at preview and checkout, recorded
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(checkout.status).toBe(200);
     expect((await bookingOf(fixture.jobId))?.status).toBe('held');
@@ -1533,7 +1590,12 @@ it('holds a newly selected partial scope at preview and checkout without startin
       const response = await post(routes, path(route, fixture.token), {
         declined,
         ...(route === 'checkout'
-          ? { day: day.day, slot: day.slots[0], paymentOption: 'deposit_then_balance' }
+          ? {
+              day: day.day,
+              slot: day.slots[0],
+              paymentOption: 'deposit_then_balance',
+              startWithinCancellationPeriod: true,
+            }
           : {}),
       });
       expect(response.status).toBe(200);
@@ -1565,6 +1627,7 @@ it('keeps an accepted quote readable when cost assumptions later change', async 
     day: day.day,
     slot: day.slots[0],
     paymentOption: 'deposit_then_balance',
+    startWithinCancellationPeriod: true,
   });
   const started = QuoteCheckoutStarted.parse(await response.json());
   await pay(started.payUrl);

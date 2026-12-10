@@ -7,6 +7,7 @@
 import '@testing-library/jest-dom/vitest';
 import '../test/dom';
 import {
+  EARLY_START_REQUEST,
   QuotePageView,
   type QuoteChoicePriceRequest,
   type QuoteCheckoutRequest,
@@ -175,6 +176,9 @@ function Page({
 
 const fresh = (): Asked => ({ prices: [], checkouts: [] });
 
+/** The request to start inside the cancellation period, which every day these quotes offer waits for. */
+const earlyStartTick = () => screen.getByRole('checkbox', { name: EARLY_START_REQUEST.wording });
+
 afterEach(cleanup);
 
 describe('the service options on the quote', () => {
@@ -201,6 +205,7 @@ describe('the service options on the quote', () => {
     // £240 of work, then £30 and 6% of it: £284.40, and its deposit.
     expect(await within(extras).findByText('+£44.40')).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
+    await user.click(earlyStartTick());
     expect(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £85.32 deposit/ })).toBeInTheDocument();
 
     await user.click(within(extras).getByRole('checkbox', { name: /Photo report/ }));
@@ -218,7 +223,13 @@ describe('the service options on the quote', () => {
     expect(screen.getByRole('button', { name: 'Fri 9 Oct' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(await screen.findByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
     expect(asked.checkouts).toEqual([
-      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'pm', options: ['photo_report'] },
+      {
+        paymentOption: 'deposit_then_balance',
+        day: '2026-10-09',
+        slot: 'pm',
+        options: ['photo_report'],
+        startWithinCancellationPeriod: true,
+      },
     ]);
   });
 
@@ -312,6 +323,7 @@ describe('the service options on the quote', () => {
       expect(asked.prices.at(-1)).toEqual({ declined: [], gift, options: ['photo_report'] }),
     );
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
     expect(asked.checkouts[0]).toMatchObject({ gift, options: ['photo_report'] });
   });
@@ -347,6 +359,7 @@ describe('the service options on the quote', () => {
     expect(jobs).toHaveTextContent('Photo reportAdded to your visit£15');
     expect(screen.queryByRole('list', { name: 'Add to your visit' })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
     expect(asked.checkouts[0]).toMatchObject({ options: ['photo_report'] });
     expect(asked.prices).toEqual([]);

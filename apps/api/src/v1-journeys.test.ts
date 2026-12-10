@@ -564,6 +564,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                 day: choice!.day,
                 slot: choice!.slots[0],
                 paymentOption: 'deposit_then_balance',
+                startWithinCancellationPeriod: true,
               }),
             );
             await runQueue();

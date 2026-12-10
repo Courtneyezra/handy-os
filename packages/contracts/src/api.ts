@@ -2712,6 +2712,12 @@ export const QuotePageView = z.object({
   /** The days the customer can pick, soonest first, and the parts of each. Empty unless the page is `open`. */
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })),
   /**
+   * The last day a visit booked now can start inside the customer's 14-day cancellation period: a
+   * booking that can start on or before it asks for `EARLY_START_REQUEST`, as does one with no day
+   * named. Absent unless the page is `open` and can be paid; a page without it asks on every booking.
+   */
+  earlyStartThrough: day.optional(),
+  /**
    * The window the dates were looked for in, as the desk inferred it at scoping (the founder's
    * decision of 18 Nov 2026): "we looked for dates this week". `dates` stay inside it. `wider` is the
    * window the customer is offered to widen to (`QUOTE_PAGE_ROUTES.widenWindow`): the first one out
@@ -3110,9 +3116,10 @@ export type QuoteConcernRequest = z.infer<typeof QuoteConcernRequest>;
 
 /**
  * The customer's express request to start inside the 14-day cancellation period (Consumer
- * Contracts Regulations 2013, reg 36), as the page shows it beside the Priority tier. Booking
- * Priority asks for it (`startWithinCancellationPeriod`), and the booking keeps the version and the
- * words shown. Change the words only with a new version.
+ * Contracts Regulations 2013, reg 36), as the page shows it before payment. Any booking whose visit
+ * can start inside the period asks for it (`startWithinCancellationPeriod`): Priority, a day the
+ * customer did not name, or any of their days up to the page's `earlyStartThrough`. The hold or claim
+ * keeps the version and the words shown. Change the words only with a new version.
  */
 export const EARLY_START_REQUEST = {
   version: 1,
@@ -3138,7 +3145,10 @@ export const QuoteCheckoutRequest = z
     declined: z.array(lineKey).max(50).optional(),
     /** The welcome gift the customer picked: one of `welcomeGift.options`, by id. */
     gift: z.uuid().optional(),
-    /** The customer ticked `EARLY_START_REQUEST`: Priority is booked only with it. */
+    /**
+     * The customer ticked `EARLY_START_REQUEST`: a booking that can start inside the cancellation
+     * period is made only with it.
+     */
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The service options the customer adds: each one of `serviceOptions`. */
     options: ServiceOptionSet.optional(),

@@ -5,7 +5,7 @@
  *   booking.address_ask    one message with her booking link, `SERVICE_ADDRESS_ASK_AFTER_MS` after
  *                          paying, held to contact hours, through the one gate
  *   booking.address_check  Ben's card (`held`, `address_missing`) at the start of contact hours the
- *                          day before the visit, or at once on Priority
+ *                          day before the visit, or at once on Priority with no day picked
  *
  * Both read the job when they fall due and do nothing once the address is saved or the job has ended.
  * Setting off and the final invoice refuse without the address whatever happens here.
@@ -175,7 +175,7 @@ export async function runAddressCheck(
 async function cardDue(scope: BusinessScope, jobId: string, now: Date): Promise<Date | null> {
   const claim = await liveClaimOf(scope, jobId);
   const booking = await loadJobBooking(scope, jobId);
-  if (claim?.priorityThrough || claim?.earlyStartRequest || booking?.earlyStartRequest) return now;
+  if (claim?.priorityThrough) return now;
   const today = ukDay(now);
   const booked =
     booking?.status === 'confirmed' ? [...booking.days].sort().find((day) => day >= today) : undefined;

@@ -96,7 +96,12 @@ async function offeredDates(quote: QuoteFixture) {
 /** Starts paying the deposit for a day and slot, and answers the provider's reference for it. */
 async function startCheckout(quote: QuoteFixture, { day, slot }: { day: string; slot: string }) {
   const started = QuoteCheckoutStarted.parse(
-    await post(path('checkout', quote), { day, slot, paymentOption: 'deposit_then_balance' }),
+    await post(path('checkout', quote), {
+      day,
+      slot,
+      paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+    }),
   );
   return started.payUrl.split('/').at(-1)!;
 }

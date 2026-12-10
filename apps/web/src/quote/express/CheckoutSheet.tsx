@@ -6,7 +6,9 @@
  * deposit or all of it are beneath.
  *
  * Nothing costing more arrives chosen. Where Priority is the only visit free, it still arrives
- * unchosen: its request to start early is shown at once, and ticking it chooses it.
+ * unchosen: its request to start early is shown at once, and ticking it chooses it. Priority and
+ * today ask for that request in their own rows; any other visit that can start inside the customer's
+ * cancellation period asks for it beneath the visit.
  *
  * No press on the footer does nothing: a press that cannot pay yet is reported to the page
  * (`onBlocked`), which hands it back as `blocked`, and the sheet moves to what is missing and says
@@ -30,6 +32,7 @@ import { ADDRESS_FORM } from './AddressForm';
 import {
   DayCalendar,
   DayParts,
+  EarlyStartTick,
   jobsOnVisit,
   LetUsPick,
   PayRows,
@@ -239,6 +242,9 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   const due = priority?.due ?? state.due;
   const full = state.paymentOption === 'pay_in_full';
   const priorityOutside = settings.priorityRow || allPriority;
+  const priorityTick =
+    choice.kind === 'priority' || choice.kind === 'priority_48h' || choice.kind === 'today';
+  const visitTick = state.askEarlyStart && !priorityTick && !view.checkout;
   const jobCount = jobsOnVisit(quote, props.declined).length;
   const words = visitWords(state, who, handyPrice, allPriority);
 
@@ -277,7 +283,8 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   const missing = stillMissing ? blocked.reason : null;
   useEffect(() => {
     if (!blocked) return;
-    const opens = blocked.reason === 'day' || (blocked.reason === 'early_start' && !priorityOutside);
+    const opens =
+      blocked.reason === 'day' || (blocked.reason === 'early_start' && !priorityOutside && !visitTick);
     if (opens) setDaysOpen(true);
     // After the fold has opened, so that what it holds is there to move to.
     const moving = setTimeout(() => {
@@ -448,7 +455,8 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
         askFirst={allPriority && choice.kind !== 'today'}
         tickRef={tick}
       />
-      {hint('early_start', `Tick the box to book ${choice.kind === 'today' ? 'today' : 'Priority'}.`)}
+      {!visitTick &&
+        hint('early_start', `Tick the box to book ${choice.kind === 'today' ? 'today' : 'Priority'}.`)}
     </>
   );
 
@@ -590,8 +598,15 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
             </div>
           </section>
 
-          {priorityOutside && !view.checkout && (
+          {visitTick && (
             <div className="ex-sec-bare" data-nudge={missing === 'early_start' || undefined}>
+              <EarlyStartTick state={state} inputRef={tick} />
+              {hint('early_start', 'Tick the box to book your visit.')}
+            </div>
+          )}
+
+          {priorityOutside && !view.checkout && (
+            <div className="ex-sec-bare" data-nudge={(missing === 'early_start' && !visitTick) || undefined}>
               {priorityRows}
             </div>
           )}

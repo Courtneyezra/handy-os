@@ -100,6 +100,7 @@ it('asks for the address on an unled job with no full postcode, then takes the b
       day: addDays(ukDay(NOW), 2),
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
   const refused = await bookIt();
   expect([refused.status, await refused.json()]).toEqual([409, { error: 'service_address_required' }]);

@@ -152,6 +152,7 @@ export const EXPRESS_VIEW = QuotePageView.parse({
     { day: '2026-10-12', slots: ['am', 'pm'] },
     { day: '2026-10-13', slots: ['am', 'pm'] },
   ],
+  earlyStartThrough: '2026-10-21',
   checkout: null,
   booking: null,
   extraWork: null,

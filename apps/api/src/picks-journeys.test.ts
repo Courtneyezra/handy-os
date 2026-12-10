@@ -909,6 +909,7 @@ function picksDoor(
             day: '2026-11-25',
             slot: 'am',
             paymentOption: 'deposit_then_balance',
+            startWithinCancellationPeriod: true,
           }),
         );
         await runQueue();
@@ -943,6 +944,7 @@ function picksDoor(
                 ? { tier: 'relax', notDays: (beat.notDays ?? []).map(ahead) }
                 : { day: ahead(beat.daysAhead ?? 1), slot: 'am' }),
               paymentOption: 'deposit_then_balance',
+              startWithinCancellationPeriod: true,
             }),
           );
           break;
@@ -1023,6 +1025,7 @@ describe('a payment that books her day', () => {
         day: '2026-11-25',
         slot: 'am',
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
       }),
     );
     await runQueue();
@@ -1119,6 +1122,7 @@ describe('the offer’s gift under customer picks', () => {
       day: '2026-11-25',
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
       gift,
     });
     expect(started.status).toBe(200);
@@ -1198,6 +1202,7 @@ describe('fast-track', () => {
       day: '2026-11-25',
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(started.status).toBe(200);
     const [checkout] = await t.admin<{ lines: PricedLine[]; due: number }>(
@@ -1401,6 +1406,7 @@ describe('check first', () => {
       day: '2026-11-25',
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(started.status).toBe(200);
     const [checkout] = await t.admin<{ lines: PricedLine[]; due: number }>(
@@ -1478,6 +1484,7 @@ describe('the picks view on the kept jobs', () => {
       day: open.day,
       slot: open.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
       declined: [crossed],
     });
     expect([started.status, started.status === 200 ? null : await started.clone().text()]).toEqual([
@@ -1504,7 +1511,12 @@ describe('a paid instant job keeps its day', () => {
   /** Her one message when a day is booked: the dated confirmation. */
   const confirmationWith = (name: string, day = 'Wednesday 25 November 2026') =>
     `Hi Hannah, you're booked with ${name} on ${day}, arriving between 9am and 1pm. We'll message you when he sets off.`;
-  const HER_CHOICE = { day: DAY_BOOKED, slot: 'am', paymentOption: 'deposit_then_balance' };
+  const HER_CHOICE = {
+    day: DAY_BOOKED,
+    slot: 'am',
+    paymentOption: 'deposit_then_balance',
+    startWithinCancellationPeriod: true,
+  };
   const wait = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
   const ELIGIBLE = ['Callum', 'Dev', 'Joel', 'Tariq'];
 
@@ -2480,7 +2492,11 @@ describe('a paid instant job keeps its day', () => {
     const DONE_BY = '2026-12-07';
     /** Let us pick books any weekday, with none crossed out: the weekend is never offered. */
     const NOT_DAYS = ['2026-11-28', '2026-11-29', '2026-12-05', '2026-12-06'];
-    const FLEXIBLE = { tier: 'relax', paymentOption: 'deposit_then_balance' };
+    const FLEXIBLE = {
+      tier: 'relax',
+      paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+    };
     /** What the drafted quote's three lines pay a handyman: her saving is never taken from it. */
     const PAY = 146_00;
     const TRAVEL_THAT_REFUSES_THE_SAVING = 10_00;

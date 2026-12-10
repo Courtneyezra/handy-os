@@ -12,6 +12,7 @@
 import '@testing-library/jest-dom/vitest';
 import '../../test/dom';
 import {
+  EARLY_START_REQUEST,
   PRIVACY_NOTICE_PATH,
   QUOTE_PAGE_BASELINE,
   type QuoteCheckoutPrice,
@@ -126,10 +127,16 @@ async function ready(expectToday?: string) {
   await waitFor(() => expect(today()).toMatch(/^£\d/));
   if (expectToday) await waitFor(() => expect(today()).toBe(expectToday));
 }
-/** Book on the bar opens Review and pay for everyone: the wallet's button is on it. */
+/** The request to start inside the cancellation period: every visit these quotes offer can. */
+const earlyStartTick = () => screen.getByRole('checkbox', { name: EARLY_START_REQUEST.wording });
+/**
+ * Book on the bar opens Review and pay for everyone, and she ticks the request to start early: the
+ * wallet's button is on it once she has.
+ */
 async function onSheet(wallet: FakeWallet) {
   fireEvent.click(bookButton());
   await screen.findByRole('dialog', { name: 'Review and pay' });
+  fireEvent.click(earlyStartTick());
   await waitFor(() => expect(wallet.handlers).not.toBeNull());
 }
 /** What the fake API says the default choice comes to: Flex on the nearest nearby day, with the gift. */
@@ -348,9 +355,16 @@ describe('the defaults (section 2): every free choice made, nothing that costs e
     // And what Book would send carries none of them.
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'flex', days: ['2026-10-14'], gift: GIFT_BATH },
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'flex',
+        days: ['2026-10-14'],
+        gift: GIFT_BATH,
+        startWithinCancellationPeriod: true,
+      },
     ]);
   });
 
@@ -709,6 +723,7 @@ describe('the welcome gift card', () => {
     await ready(pounds(5_400));
     expect(screen.getByRole('button', { name: 'Add it back' })).toBeInTheDocument();
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).not.toHaveProperty('gift');
   });
@@ -722,6 +737,7 @@ describe('the welcome gift card', () => {
     await ready(pounds(5_400));
     expect(screen.queryByRole('region', { name: 'One extra job, free' })).toBeNull();
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).not.toHaveProperty('gift');
     expect(api.interactions.map((i) => i.name)).not.toContain('gift_shown');
@@ -816,9 +832,16 @@ describe('the sticky bar and Change', () => {
     expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'pay_option', option: 'full' }));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /Pay £194 by card/ }));
     expect(api.checkouts).toEqual([
-      { paymentOption: 'pay_in_full', tier: 'pick_a_day', day: '2026-10-12', slot: 'pm' },
+      {
+        paymentOption: 'pay_in_full',
+        tier: 'pick_a_day',
+        day: '2026-10-12',
+        slot: 'pm',
+        startWithinCancellationPeriod: true,
+      },
     ]);
   });
 
@@ -858,6 +881,7 @@ describe('the sticky bar and Change', () => {
     expect(within(bar()).getByText('Wed 14, Fri 16, Tue 20')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).toMatchObject({
       tier: 'flex',
@@ -977,6 +1001,7 @@ describe('the sticky bar and Change', () => {
     await user.click(bookButton());
     const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
     expect(within(sheet).getByRole('region', { name: 'Your price' })).toHaveTextContent('Photo report£15');
+    await user.click(earlyStartTick());
     await user.click(within(sheet).getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).toMatchObject({ options: ['photo_report'] });
   });
@@ -1197,6 +1222,7 @@ describe('the sticky bar and Change', () => {
     const priced = priceOf(NO_GIFT, { tier: 'flex', declined: ['door'] });
     await waitFor(() => expect(total()).toBe(pounds(priced.totalPence)));
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).toMatchObject({ declined: ['door'] });
   });
@@ -1281,6 +1307,7 @@ describe('the sticky bar and Change', () => {
     const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
     expect(sheet).toHaveTextContent('Rehang the back door on new hinges');
     expect(sheet).not.toHaveTextContent('Ease the sticking back door');
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).toMatchObject({ declined: ['door'] });
   });
@@ -1305,6 +1332,7 @@ describe('the sticky bar and Change', () => {
     );
     await ready();
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).toMatchObject({ declined: ['door'] });
   });
@@ -1463,6 +1491,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
           paymentOption: 'deposit_then_balance',
           tier: 'flex',
           days: [alternative ? '2026-10-20' : '2026-10-14'],
+          startWithinCancellationPeriod: true,
         },
       ]);
     },
@@ -1493,6 +1522,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
       paymentOption: cancelled ? 'pay_in_full' : 'deposit_then_balance',
       tier: 'flex',
       days: ['2026-10-14'],
+      startWithinCancellationPeriod: true,
     });
     expect(api.cancels).toBe(0);
   });
@@ -1593,7 +1623,12 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
     });
     expect(started).toMatchObject({ clientSecret: 'pi_invented_secret_invented' });
     expect(api.walletCheckouts).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'flex', days: ['2026-10-14'] },
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'flex',
+        days: ['2026-10-14'],
+        startWithinCancellationPeriod: true,
+      },
     ]);
     expect(api.checkouts).toEqual([]);
   });
@@ -1667,6 +1702,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
       await user.click(bookButton());
       await waitFor(() => expect(wallet.starts).toHaveLength(1));
       expect(yellowButtons()).toBe(1);
+      await user.click(earlyStartTick());
       await user.click(screen.getByRole('button', { name: 'Pay £54 by card' }));
       await waitFor(() => expect(paid).toEqual([PAY_URL]));
       expect(api.walletCheckouts).toEqual([]);
@@ -1725,6 +1761,7 @@ describe('the card path', () => {
     expect(price).toHaveTextContent(`Total${pounds(FLEX_WITH_GIFT.totalPence)}`);
     expect(price).toHaveTextContent(`You’re saving ${pounds(FLEX_WITH_GIFT.discountPence)} on this visit`);
     expect(sheet).toHaveTextContent(`+${pounds(FLEX_WITH_GIFT.deposit.balancePence)} on completion`);
+    await user.click(earlyStartTick());
     await user.click(within(sheet).getByRole('button', { name: /by card/ }));
     await waitFor(() => expect(paid).toEqual([PAY_URL]));
     expect(api.checkouts).toHaveLength(1);
@@ -1778,6 +1815,7 @@ describe('the card path', () => {
     await ready();
     api.refuse = 'slot_unavailable';
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That time was just taken');
     await waitFor(() => expect(api.views).toBeGreaterThan(0));
@@ -1938,6 +1976,7 @@ describe('the service address on Review and pay', () => {
     await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
     await waitFor(() => expect(within(reviewSheet()).queryByRole('form')).toBeNull());
     expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+    await user.click(earlyStartTick());
     await user.click(within(reviewSheet()).getByRole('button', { name: 'Pay £54 by card' }));
     await waitFor(() => expect(paid).toEqual([PAY_URL]));
   });
@@ -1982,6 +2021,9 @@ describe('the service address on Review and pay', () => {
     await waitFor(() => expect(wallet.handlers).not.toBeNull());
     // The wallet is offered for the sheet's own amount, with no visit days.
     expect(wallet.starts[0]).toMatchObject({ visitDays: false });
+    // It shows once the visit's request to start early is ticked too.
+    expect(api.interactions).not.toContainEqual(expect.objectContaining({ name: 'wallet_shown' }));
+    await user.click(earlyStartTick());
     expect(api.interactions).toContainEqual(
       expect.objectContaining({ name: 'wallet_shown', wallet: 'apple' }),
     );
@@ -1994,6 +2036,7 @@ describe('the service address on Review and pay', () => {
     await ready();
     api.refuse = 'service_address_required';
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(await within(reviewSheet()).findByRole('form', { name: 'Where’s the job?' })).toBeInTheDocument();
     expect(screen.queryByText(/message us with the full service address/i)).toBeNull();
@@ -2334,6 +2377,7 @@ describe('the record from Book to payment', () => {
     await user.click(bookButton());
     await user.keyboard('{Escape}');
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(within(sheet()).getByRole('button', { name: /by card/ }));
     await waitFor(() => expect(paid).toEqual([PAY_URL]));
     expect(steps(api)).toEqual([
@@ -2428,6 +2472,7 @@ describe('the record from Book to payment', () => {
       const { user, api } = show(NO_GIFT, { api: fake });
       await ready();
       await user.click(bookButton());
+      await user.click(earlyStartTick());
       await user.click(within(sheet()).getByRole('button', { name: /by card/ }));
       await screen.findByRole('alert');
       expect(steps(api).filter((step) => step.name === 'page_error')).toEqual(
@@ -2529,6 +2574,7 @@ describe('the record from Book to payment', () => {
     const { user, api } = show(view, { api: fake });
     await screen.findByRole('heading', { name: 'When suits you?' });
     await user.click(screen.getByRole('button', { name: /Wed 14 Oct/ }));
+    await user.click(earlyStartTick());
     await user.click(await screen.findByRole('button', { name: /· pay £/ }));
     // Its pay button is that page's Book too: the founder's week counts Book tapped from it.
     await waitFor(() =>
@@ -2951,6 +2997,7 @@ async function journey(page: View) {
   const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
   const receipt = within(sheet).getByRole('region', { name: 'Your price' }).textContent;
   const foot = sheet.querySelector('.ex-sheet-foot')!.textContent;
+  await user.click(earlyStartTick());
   await user.click(within(sheet).getByRole('button', { name: /by card/ }));
   await waitFor(() => expect(paid).toEqual([PAY_URL]));
   expect(screen.queryByRole('alert')).toBeNull();
@@ -3107,6 +3154,7 @@ describe('pricing is identical across every presentation variation (section 4)',
       tier: 'flex',
       days: ['2026-10-14'],
       gift: GIFT_BATH,
+      startWithinCancellationPeriod: true,
     });
     for (const [name, presentation] of Object.entries(PRESETS))
       for (const variation of VARIATIONS) {
@@ -3132,7 +3180,13 @@ describe('pricing is identical across every presentation variation (section 4)',
     );
     for (const asked of got.prices)
       expect(Object.keys(asked).sort()).toEqual(expect.not.arrayContaining(['presentation', 'variation']));
-    expect(Object.keys(got.request!).sort()).toEqual(['days', 'gift', 'paymentOption', 'tier']);
+    expect(Object.keys(got.request!).sort()).toEqual([
+      'days',
+      'gift',
+      'paymentOption',
+      'startWithinCancellationPeriod',
+      'tier',
+    ]);
   });
 
   it('answers done properly and turning up in the guarantee’s own words, and nothing of price', async () => {
@@ -3740,6 +3794,7 @@ describe('three ways to book', () => {
     await waitFor(() => expect(total()).not.toBe(before));
     expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent('Photo report£15');
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).toMatchObject({ tier: 'flex', options: ['photo_report'] });
   });
@@ -3750,6 +3805,7 @@ describe('three ways to book', () => {
     await user.click(way(/Let us pick/));
     await waitFor(() => expect(total()).toBe('£171'));
     await user.click(bookButton());
+    await user.click(earlyStartTick());
     await user.click(screen.getByRole('button', { name: /by card/ }));
     expect(api.checkouts[0]).toMatchObject({ tier: 'relax' });
   });

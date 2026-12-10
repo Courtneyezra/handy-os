@@ -89,6 +89,9 @@ async function onSheet() {
 }
 const payByCard = () =>
   fireEvent.click(within(reviewSheet()).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
+/** Ticks the request to start inside the cancellation period: every visit these quotes offer can. */
+const askToStartEarly = () =>
+  fireEvent.click(within(reviewSheet()).getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
 /** What the page must never draw: the removed cards, their names and any naming of AI. */
 function expectNoPriceCard() {
   expect(screen.queryByText('How would you like it done?')).toBeNull();
@@ -144,6 +147,7 @@ describe('the job’s address on Review and pay', () => {
     await waitFor(() => expect(pay()).not.toBeNull());
     expect(within(sheet()).queryByRole('form')).toBeNull();
     expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+    askToStartEarly();
     fireEvent.click(pay()!);
     await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
     expect(client.fake.instantBookings).toHaveLength(1);
@@ -161,6 +165,7 @@ describe('the job’s address on Review and pay', () => {
       throw new QuoteFailure(409, 'service_address_required');
     };
     await book(page);
+    askToStartEarly();
     fireEvent.click(pay()!);
     expect(await within(sheet()).findByRole('form', { name: 'Where’s the job?' })).toBeInTheDocument();
     expect(within(sheet()).getByRole('alert')).toHaveTextContent(
@@ -246,10 +251,17 @@ describe('the instant price is booked only on days the booking accepts', () => {
     const visit = within(await onSheet()).getByRole('region', { name: 'Your visit' });
     expect(visit).toHaveTextContent('Fri 9 Oct');
     expect(within(visit).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+    askToStartEarly();
     payByCard();
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
-      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'am', gift: GIFT_BATH },
+      {
+        paymentOption: 'deposit_then_balance',
+        day: '2026-10-09',
+        slot: 'am',
+        gift: GIFT_BATH,
+        startWithinCancellationPeriod: true,
+      },
     ]);
   });
 
@@ -258,9 +270,14 @@ describe('the instant price is booked only on days the booking accepts', () => {
     await bookable(page);
     expect(document.body).not.toHaveTextContent(/within 7 days/i);
     await onSheet();
+    askToStartEarly();
     payByCard();
     await waitFor(() => expect(page.client.fake.instantBookings).toHaveLength(1));
-    expect(page.client.fake.instantBookings[0]).toMatchObject({ tier: 'flex', days: ['2026-10-14'] });
+    expect(page.client.fake.instantBookings[0]).toMatchObject({
+      tier: 'flex',
+      days: ['2026-10-14'],
+      startWithinCancellationPeriod: true,
+    });
   });
 
   // A bug fixed: the page sent Pick a Day without the day picked, and the booking refuses that tier
@@ -283,6 +300,7 @@ describe('the instant price is booked only on days the booking accepts', () => {
     const page = show(picksView(), withoutDays('flex'));
     await bookable(page);
     await onSheet();
+    askToStartEarly();
     payByCard();
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
@@ -292,6 +310,7 @@ describe('the instant price is booked only on days the booking accepts', () => {
         day: '2026-10-12',
         slot: 'am',
         gift: GIFT_BATH,
+        startWithinCancellationPeriod: true,
       },
     ]);
   });
@@ -673,12 +692,13 @@ describe('Let us pick on the instant price', () => {
     expect(within(bar()).queryByRole('group', { name: 'Days that do not suit' })).toBeNull();
     fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£171'));
-    const review = await onSheet();
-    const tick = within(review).queryByRole('checkbox', { name: EARLY_START_REQUEST.wording });
-    if (tick) fireEvent.click(tick);
+    await onSheet();
+    askToStartEarly();
     payByCard();
     await waitFor(() => expect(page.paid).toHaveLength(1));
-    expect(page.client.fake.instantBookings).toEqual([expect.objectContaining({ tier: 'relax' })]);
+    expect(page.client.fake.instantBookings).toEqual([
+      expect.objectContaining({ tier: 'relax', startWithinCancellationPeriod: true }),
+    ]);
     expect(page.client.fake.instantBookings[0]).not.toHaveProperty('day');
     expect(page.client.fake.instantBookings[0]).not.toHaveProperty('notDays');
   });
@@ -693,9 +713,8 @@ describe('Let us pick on the instant price', () => {
     fireEvent.click(await row());
     fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£171'));
-    const review = await onSheet();
-    const tick = within(review).queryByRole('checkbox', { name: EARLY_START_REQUEST.wording });
-    if (tick) fireEvent.click(tick);
+    await onSheet();
+    askToStartEarly();
     payByCard();
     await waitFor(() =>
       expect(document.body).toHaveTextContent(
@@ -844,6 +863,7 @@ describe('the lines she keeps', () => {
     await cross();
     await waitFor(() => expect(bookButton()).toBeEnabled());
     await onSheet();
+    askToStartEarly();
     payByCard();
     await waitFor(() => expect(client.fake.instantBookings).toHaveLength(1));
     const sent = client.fake.instantBookings[0]!;

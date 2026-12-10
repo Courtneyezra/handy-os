@@ -230,7 +230,12 @@ it.each(['route', 'close'] as const)(
         new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', B.token)}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' }),
+          body: JSON.stringify({
+            day: '2026-10-07',
+            slot: 'am',
+            paymentOption: 'deposit_then_balance',
+            startWithinCancellationPeriod: true,
+          }),
         }),
       );
       expect(checkout.status).toBe(200);
@@ -791,7 +796,12 @@ it.each([
         new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', B.token)}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ day: '2026-10-07', slot: 'pm', paymentOption: 'deposit_then_balance' }),
+          body: JSON.stringify({
+            day: '2026-10-07',
+            slot: 'pm',
+            paymentOption: 'deposit_then_balance',
+            startWithinCancellationPeriod: true,
+          }),
         }),
       );
       expect(checkout.status).toBe(200);
@@ -1067,7 +1077,12 @@ it.each([
         new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', token)}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' }),
+          body: JSON.stringify({
+            day: '2026-10-07',
+            slot: 'am',
+            paymentOption: 'deposit_then_balance',
+            startWithinCancellationPeriod: true,
+          }),
         }),
       );
     expect((await checkout(A.token)).status).toBe(409);

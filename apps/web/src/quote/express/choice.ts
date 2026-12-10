@@ -256,6 +256,8 @@ export interface ChoiceExtras {
   declined: readonly string[];
   gift: string | null;
   options: readonly ServiceOption[];
+  /** The customer ticked the request to start inside the cancellation period (`EARLY_START_REQUEST`). */
+  earlyStart: boolean;
   /** The two hours picked for the arrival window extra, when it is added. */
   arrivalWindow?: ArrivalWindowStart | null;
 }
@@ -275,9 +277,32 @@ export function windowFor(choice: VisitChoice, extras: ChoiceExtras): ArrivalWin
 }
 
 /**
- * What the API is asked to book for a choice. Null while nothing is chosen. Priority carries the
- * customer's express request to start inside the cancellation period, which the page takes before
- * this is ever built for it.
+ * Whether booking a choice asks for the customer's express request to start inside the 14-day
+ * cancellation period: it can start inside it. Priority and today always can, and so can Relax,
+ * whose day the business picks; a day of the customer's can when it falls on or before `through`
+ * (the page's `earlyStartThrough`). A page that does not say how far the period reaches asks on
+ * every booking.
+ */
+export function asksEarlyStart(choice: VisitChoice, through: string | null): boolean {
+  switch (choice.kind) {
+    case 'none':
+      return false;
+    case 'day':
+      return through === null || choice.day <= through;
+    case 'nearby':
+      return through === null || choice.days.some((day) => day <= through);
+    case 'priority':
+    case 'priority_48h':
+    case 'today':
+    case 'relax':
+      return true;
+  }
+}
+
+/**
+ * What the API is asked to book for a choice. Null while nothing is chosen. It carries the
+ * customer's express request to start inside the cancellation period once they have ticked it, which
+ * the page takes before this is built for a choice that asks for it (`asksEarlyStart`).
  */
 export function checkoutRequestFor(
   choice: VisitChoice,
@@ -296,7 +321,7 @@ export function checkoutRequestFor(
     ...(choice.kind === 'relax' && choice.notDays?.length ? { notDays: [...choice.notDays].sort() } : {}),
     ...(extras.declined.length ? { declined: [...extras.declined] } : {}),
     ...(extras.gift ? { gift: extras.gift } : {}),
-    ...(tier === 'priority' ? { startWithinCancellationPeriod: true as const } : {}),
+    ...(extras.earlyStart ? { startWithinCancellationPeriod: true as const } : {}),
     ...(extras.options.length ? { options: [...extras.options] } : {}),
     ...(windowFor(choice, extras) ? { arrivalWindow: windowFor(choice, extras)! } : {}),
   };

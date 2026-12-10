@@ -308,7 +308,10 @@ export const QuoteBookInstantRequest = z
     days: z.array(day).min(1).max(14).optional(),
     notDays: z.array(day).max(14).optional(),
     declined: z.array(z.string().min(1).max(80)).max(50).optional(),
-    /** The customer ticked the early-start request: Priority is booked only with it. */
+    /**
+     * The customer ticked the early-start request: a booking that can start inside the cancellation
+     * period, as Priority and Relax always can, is made only with it.
+     */
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The extras she added: charged as lines of the booking, none until she asks. */
     options: ServiceOptionSet.optional(),

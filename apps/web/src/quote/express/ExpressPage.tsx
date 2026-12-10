@@ -548,9 +548,9 @@ export function ExpressPage({
       if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
       return openSheet('book');
     }
-    // Priority on Handy's price, and today, take the early start request on the sheet, which paying
-    // waits for.
-    const toSheet = state.ready || ((priorityChosen || todayChosen) && state.blocker === 'early_start');
+    // A visit that can start inside the cancellation period takes the request to start early on the
+    // sheet, which paying waits for; a tier's Priority takes it in the grown bar, beside its row.
+    const toSheet = state.ready || (state.blocker === 'early_start' && choice.kind !== 'priority');
     if (noDays || !toSheet) track({ name: 'book_blocked', reason: blockedBy() });
     // With no day on offer there is nothing to choose: the bar's button is the message instead.
     if (noDays) return;
@@ -782,7 +782,7 @@ export function ExpressPage({
     !addressNeeded &&
     walletOffered &&
     Boolean(walletKind) &&
-    !((priorityChosen || todayChosen) && !state.earlyStart);
+    !(state.askEarlyStart && !state.earlyStart);
   useEffect(() => {
     if (walletOnReview && walletKind) countWallet(walletKind);
   }, [walletOnReview, walletKind, countWallet]);

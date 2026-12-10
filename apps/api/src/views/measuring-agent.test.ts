@@ -90,6 +90,7 @@ async function pay(quote: QuoteFixture) {
       day: date!.day,
       slot: date!.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     }),
   );
   const reference = started.payUrl.split('/').at(-1)!;

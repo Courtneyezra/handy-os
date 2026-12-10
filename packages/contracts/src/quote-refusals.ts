@@ -16,8 +16,8 @@
  *   lines_fixed       the lines kept are not the ones already answered, or none is kept: the lines
  *                     are settled and cannot be changed here
  *   gift_unavailable  the welcome gift named is not one this customer and these lines can have
- *   early_start_required  Priority was chosen without the express request to start inside the
- *                     cancellation period
+ *   early_start_required  a visit that can start inside the cancellation period was booked without
+ *                     the express request to start inside it
  *   option_unavailable  a service option named is not on offer for this quote
  *   window_unavailable  the arrival window was added without two hours inside the part of the day picked
  *                     on Pick a Day (the other ways name no part of a day, so promise no hour)

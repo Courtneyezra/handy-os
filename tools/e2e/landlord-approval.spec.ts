@@ -54,6 +54,8 @@ test('a home the plan does not cover pays the deposit on the pay sheet and is bo
     .getByRole('button', { name: /Tue,? 13 Oct/ })
     .first()
     .tap();
+  // The visit is inside the cancellation period, so the pay sheet waits for the request to start then.
+  await page.getByRole('checkbox', { name: /cancellation period/ }).check();
   // The pay sheet's own button, which names the day and the deposit; the landlord's Approve names a card.
   await page.getByRole('button', { name: /^Book Tue,? 13 Oct · pay £\d+(\.\d\d)? deposit/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();

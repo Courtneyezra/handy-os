@@ -87,7 +87,8 @@ const pay = async (
   before?: () => Promise<unknown>,
   delay = 6,
 ) => {
-  const started = await post(path('checkout', token), request);
+  // Every visit these tests book is inside the cancellation period: she ticks the request to start early.
+  const started = await post(path('checkout', token), { ...request, startWithinCancellationPeriod: true });
   expect(started.status).toBe(200);
   const reference = ((await started.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
   await before?.();

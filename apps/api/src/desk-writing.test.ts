@@ -153,6 +153,7 @@ async function startPaying(token: string): Promise<string> {
     day: WED,
     slot: 'am',
     paymentOption: 'deposit_then_balance',
+    startWithinCancellationPeriod: true,
   });
   expect(started.status).toBe(200);
   return QuoteCheckoutStarted.parse(await started.json())
