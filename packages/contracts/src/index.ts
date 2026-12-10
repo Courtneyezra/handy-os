@@ -29,6 +29,7 @@ export * from './api-home-file';
 export * from './api-landlord-page';
 export * from './landlord-plan';
 export * from './api-picks';
+export * from './api-gas-card';
 export * from './events';
 export * from './exceptions';
 export * from './host-marker';

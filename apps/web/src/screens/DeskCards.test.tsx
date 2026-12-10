@@ -572,6 +572,37 @@ describe('the cards that need Ben, one layout each', () => {
     expect(card).not.toHaveTextContent('No job yet');
   });
 
+  // A renewal ask that cannot be sent goes to Ben, who must know whom to ring.
+  it('an unsent message to a handyman with no job: named for them, with a call to them', async () => {
+    asPhone();
+    open(
+      [
+        {
+          ...base,
+          id: `message_unsent:gas_card.renewal:${uuid(902)}:2026-10-31`,
+          kind: 'message_unsent',
+          reason: 'handyman_notice_no_address',
+          job: null,
+          customerName: 'Ravi Example',
+          customerPartyId: uuid(901),
+        },
+      ],
+      answer('deskHandymen', {
+        people: [deskHandyman({ partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900123' })],
+        spareMaskedNumbers: [],
+      }),
+    );
+    const card = await settled(['To: Ravi Example', 'Tried: Tue 6 Oct, 9:30', 'Why: No number or email']);
+    expect(decision(card)).toBe('Ravi did not get a message');
+    expect(await within(card).findByRole('link', { name: 'Call Ravi' })).toHaveAttribute(
+      'href',
+      'tel:+447700900123',
+    );
+    expect(card).not.toHaveTextContent('The handyman did not');
+    expect(card).not.toHaveTextContent('No job yet');
+    expect(card).not.toHaveTextContent('job update');
+  });
+
   it('something good to know: one Got it that clears it and says so, with nothing written', async () => {
     const { calls } = open(
       [held('lead_flag', { leadFlagNotes: ['They asked whether we paint fences.'] })],

@@ -492,6 +492,34 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { partyId: parties.contractor },
       { partyId: parties.contractor },
     );
+    const gasPhotoId = randomUUID();
+    await tx.insert(s.documents).values({
+      id: gasPhotoId,
+      businessId,
+      kind: 'gas_safe_card',
+      storageKey: `seed/${gasPhotoId}.jpg`,
+      durability: 'local_only',
+      retentionClass: 'job_record',
+      partyId: parties.vatContractor,
+    });
+    await record('document.recorded', gasPhotoId, { kind: 'gas_safe_card' });
+    const gasCardId = randomUUID();
+    await tx.insert(s.gasCards).values({
+      id: gasCardId,
+      businessId,
+      partyId: parties.vatContractor,
+      licenceNumber: '0000000',
+      frontDocumentId: gasPhotoId,
+      backDocumentId: gasPhotoId,
+      status: 'sent',
+      sentAt: new Date('2026-10-01T09:00:00Z'),
+    });
+    await record(
+      'gas_card.sent',
+      gasCardId,
+      { partyId: parties.vatContractor },
+      { partyId: parties.vatContractor },
+    );
 
     // Invented pay rates, separate from the customer card, so synthetic offers meet the contribution floor.
     const rateCardId = randomUUID();
