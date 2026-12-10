@@ -14,7 +14,7 @@ import { pendingQuoteInputs, unresolvedAttributionPreflight } from '@handy-os/de
 import {
   addLandlord,
   landlordConfirmationState,
-  landlordWithPhone,
+  landlordOfLink,
   startLandlordConfirmation,
 } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
@@ -71,7 +71,7 @@ const sentTo = (phone: string) =>
 
 it('queues the join message for the worker, which confirms the number and replies with the link', async () => {
   const phone = '+447700900871';
-  const { token, code } = await withBusiness(t.db, seeded.first, async (scope) => {
+  const { landlordId, token, code } = await withBusiness(t.db, seeded.first, async (scope) => {
     const by = systemActor('test');
     const landlord = await addLandlord(scope, {
       by,
@@ -80,7 +80,12 @@ it('queues the join message for the worker, which confirms the number and replie
       phone,
       kind: 'landlord',
     });
-    return startLandlordConfirmation(scope, { landlordId: landlord.landlordId, by, now: now() });
+    const started = await startLandlordConfirmation(scope, {
+      landlordId: landlord.landlordId,
+      by,
+      now: now(),
+    });
+    return { landlordId: landlord.landlordId, ...started };
   });
 
   await whatsapp(phone, `Join Handy ${code}`);
@@ -90,8 +95,9 @@ it('queues the join message for the worker, which confirms the number and replie
     await withBusiness(t.db, seeded.first, (scope) => landlordConfirmationState(scope, token, now())),
   ).toBe('confirmed');
   expect(sentTo(phone)).toHaveLength(1);
-  expect(sentTo(phone)[0]).toContain(`${WEB}/landlord/`);
-  expect(await withBusiness(t.db, seeded.first, (scope) => landlordWithPhone(scope, phone))).not.toBeNull();
+  const link = new RegExp(`${WEB}/landlord/([\\w.-]+)`).exec(sentTo(phone)[0]!)![1]!;
+  const opened = await withBusiness(t.db, seeded.first, (scope) => landlordOfLink(scope, link, now()));
+  expect(opened?.id).toBe(landlordId);
 });
 
 it('leaves a customer with a pending quote nothing waiting on the desk', async () => {

@@ -134,7 +134,8 @@ export async function quoteFollowUpsSent(
 /**
  * Whether the customer has written since the message recorded at `since.seq` on the event record, at
  * `since.at`: a turn of theirs in any conversation, or a message from one of their numbers that intake
- * kept and has not recorded. The record's order, not the clock, says which turn came first; a kept
+ * kept and has not recorded; a landlord's join message is not writing. The record's order, not the clock,
+ * says which turn came first; a kept
  * message has no place on the record, so its arrival time is read against `since.at`.
  */
 export async function customerWroteAfter(
