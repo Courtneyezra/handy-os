@@ -41,15 +41,37 @@ describe("what the customer's quote page shows, as the desk may say it", () => {
   });
 
   // Ruling 284 asks for confirmed room before Priority is offered: the page offering it is that room.
-  it('names Priority only where the instant page offers it and has a day to show', () => {
+  it('names Priority only where the instant page offers it', () => {
     const offered = { dateOptions: ['priority'] as QuotePageFacts['dateOptions'] };
     expect(quotePageSentences(page(offered)).priority).toBe(
       'Your link also has Priority: done within 48 hours with no day to pick, at the higher price shown there.',
     );
     expect(quotePageSentences(page()).priority).toBeUndefined();
-    expect(quotePageSentences(page({ ...offered, firstDay: null })).priority).toBeUndefined();
     // The full page names Priority among its own dates, not as a faster Handy's price.
     expect(quotePageSentences(page({ ...offered, kind: 'full' })).priority).toBeUndefined();
+  });
+
+  // Exception 12e9e3d0, 9 Dec 2026: the page sold Priority on its only days and the desk said it had no
+  // dates. A page that books only at Priority's price says so, and names what else it sells beside it.
+  it('says an instant page with no day to pick books at Priority’s price, where it does', () => {
+    const onlyPriority = quotePageSentences(page({ firstDay: null, dateOptions: ['priority', 'relax'] }));
+    expect(onlyPriority.dates).toBe(
+      'Your link has no day to pick just now, but it has Priority: done within 48 hours, at the higher price shown there.',
+    );
+    expect(onlyPriority.flexible).toMatch(/^Your link also has Let us pick, at the lower price shown there/);
+    const andToday = quotePageSentences(page({ firstDay: null, dateOptions: ['priority'], today: ['pm'] }));
+    expect(andToday.today).toBe(
+      'Your link can also book today, in the afternoon, at the Priority price shown there, while that time is free.',
+    );
+    const onlyToday = quotePageSentences(page({ firstDay: null, today: ['am'] }));
+    expect(onlyToday.dates).toBe(
+      'Your link has no day to pick just now, but it can book today, in the morning, at the Priority price shown there, while that time is free.',
+    );
+    expect(onlyToday.today).toBe(onlyToday.dates);
+    // With none of them the page has no dates, and names no saving it might sell beside that.
+    const none = quotePageSentences(page({ firstDay: null, dateOptions: ['relax'] }));
+    expect(none.dates).toBe('Your link has no dates to show online just now, so we will find you one here.');
+    expect(none.flexible).toBeUndefined();
   });
 
   // The captain: "implement a same day booking feature if we have the capacity". The desk says today

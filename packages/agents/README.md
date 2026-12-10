@@ -811,7 +811,10 @@ below names the test or journey that proves it.
 - **A sent quote.** The worker reads the case's state and quote from the job's record
   (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
   answered from `read_quote`, to a proven contact, with only the quote's own figures. `read_quote` also reports an
-  empty day picker: name no date or lead time and flag Ben to find a day. The page's earliest start,
+  empty day picker: name no date or lead time and flag Ben to find a day. A page whose only days are
+  Priority's, or today's at its price, still books: its dates sentence says so, the customer books it on
+  the link, and Ben is told only if none of it suits them
+  ([`lead-agent-priority.test.ts`](../../apps/worker/src/lead-agent-priority.test.ts)). The page's earliest start,
   which the quote message named, goes again only when they ask when it can be done, inside the bubble
   that answers them (live scenario 204 sent it as a bubble of its own to "am I booked in?");
   `send_message` refuses it said again once we gave it and they did not ask when (a later run sent
