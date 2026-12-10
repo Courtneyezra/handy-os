@@ -151,7 +151,14 @@ import {
   transitionJobStage,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
-import { customerWindow, priceBand, widenTarget, type CustomerWindow } from '@handy-os/domain';
+import {
+  customerWindow,
+  needsSoonest,
+  priceBand,
+  recommendedWay,
+  widenTarget,
+  type CustomerWindow,
+} from '@handy-os/domain';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -239,7 +246,11 @@ import {
   readQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,
+  priceFocusedOf,
   priorityPlaces,
+  priorityReachEnds,
+  followUpUrgencyOf,
+  tierDays,
   QuoteAlreadyAcceptedError,
   QuoteEconomicsError,
   withQuoteEconomics,
@@ -314,6 +325,7 @@ import {
   SlotUnavailableError,
   ukDay,
   diaryMinutes,
+  priorityWithheldOn,
   planHomeVisits,
 } from '@handy-os/scheduling';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
@@ -1588,9 +1600,13 @@ async function pageBody(
       by: QUOTE_PAGE,
       at: now,
     });
+  const wayAdvice = payable
+    ? await wayAdviceOn(scope, choices, standing.jobId, version, keptLines, diary, firstDay)
+    : null;
   return {
     ...base,
     state: 'open',
+    ...(wayAdvice ? { wayAdvice } : {}),
     quote: tenantsRepair && quote ? { ...quote, included: [...TENANT_REPAIR_INCLUDED] } : quote,
     priceLockedUntil,
     dates,
@@ -1620,6 +1636,47 @@ async function windowOf(
   const timeframe = job?.tenantPartyId ? null : (job?.customerTimeframe ?? null);
   const window = customerWindow(timeframe, ukDay(now));
   return window.whole ? null : { ...window, byDate: timeframe?.byDate ?? null };
+}
+
+/**
+ * The way to book the page opens on, and whether this job is sold Priority at all. The soonest day is
+ * read past her window, since an urgent window may hold no day but the ones kept for Priority.
+ */
+async function wayAdviceOn(
+  scope: BusinessScope,
+  choices: QuoteChoices,
+  jobId: string,
+  version: QuoteVersionView,
+  keptLines: QuoteVersionView['lines'],
+  diary: Diary,
+  firstDay: string,
+) {
+  const [job] = await scope.tx
+    .select({ customerTimeframe: schema.jobs.customerTimeframe, tenantPartyId: schema.jobs.tenantPartyId })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  const timeframe = job?.tenantPartyId ? null : (job?.customerTimeframe ?? null);
+  const rules = await choices.tiersOf(scope, version);
+  const reach = priorityReachEnds(rules, firstDay, diary.nextWorkingDay);
+  const reading = {
+    timeframe: timeframe?.urgency ?? null,
+    urgent: (await followUpUrgencyOf(scope, jobId)) === 'urgent',
+    deadlineInReach:
+      timeframe?.urgency === 'by_date' && !!timeframe.byDate && !!reach && timeframe.byDate <= reach,
+    priceFocused: await priceFocusedOf(scope, jobId),
+  };
+  const withheld = await priorityWithheldOn(scope, jobId, keptLines);
+  const days = rules.length
+    ? rules
+        .filter((rule) => !rule.premium)
+        .flatMap((rule) => tierDays(rule, diary.dates, firstDay, reach).map((d) => d.day))
+    : diary.dates.map((date) => date.day);
+  const soonestDay = withheld && needsSoonest(reading) ? days.sort()[0] : undefined;
+  return {
+    recommend: recommendedWay(reading),
+    ...(withheld ? { priorityWithheld: true as const } : {}),
+    ...(soonestDay ? { soonestDay } : {}),
+  };
 }
 
 /** The diary kept to the window: its dates, and Priority's next working day only when inside it. */

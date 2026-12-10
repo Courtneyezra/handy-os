@@ -112,6 +112,7 @@ import {
   ukDay,
   ukInstant,
   diaryMinutes,
+  priorityWithheldOn,
 } from '@handy-os/scheduling';
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
@@ -572,7 +573,11 @@ export async function pageOffersDay(
   if (laterDates) return true;
   if (!tiers.length) return dates.length > 0;
   const priorityEnds = priorityReachEnds(tiers, firstDay, nextWorkingDay);
-  return tiers.some((tier) => tierDays(tier, dates, firstDay, priorityEnds).length > 0);
+  const kept = version.lines.filter((line) => line.status !== 'declined');
+  const withheld = await priorityWithheldOn(scope, jobId, kept);
+  return tiers.some(
+    (tier) => !(tier.premium && withheld) && tierDays(tier, dates, firstDay, priorityEnds).length > 0,
+  );
 }
 
 /** Whether Handy's price's page offers Priority now (apps/api's view): what the desk may say of it. */
@@ -588,6 +593,8 @@ export async function instantPagePriority(
     version,
     now,
   );
+  const kept = version.lines.filter((line) => line.status !== 'declined');
+  if (await priorityWithheldOn(scope, jobId, kept)) return false;
   return priorityPlaces(tiers, dates, firstDay, nextWorkingDay, windowEnds) !== null;
 }
 
@@ -604,6 +611,7 @@ export async function instantPageToday(
   const { tiers } = await instantPageDiary(scope, jobId, version, now);
   if (!tiers.some((tier) => tier.premium)) return null;
   const kept = version.lines.filter((line) => line.status !== 'declined');
+  if (await priorityWithheldOn(scope, jobId, kept)) return null;
   return picksToday(scope, jobId, await diaryMinutes(scope, onSiteMinutes(kept), kept), now);
 }
 

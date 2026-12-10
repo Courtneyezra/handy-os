@@ -27,6 +27,12 @@ It goes straight after the paragraph above, in the same section. It covers the w
 the reminders only. The paragraph above is unchanged, so what it says about price is for the separate
 decision on how far a price may follow a customer.
 
+## The wording for the booking option a quote opens on
+
+> We also use what you tell us about a job to choose the booking option your quote opens on. If the job is urgent or needed within days, that can be the fastest option, which costs more; if you are comparing prices, it can be the cheaper one where we pick the day. You can choose another before you pay.
+
+It goes straight after the quote-reminder paragraph. It is printed always.
+
 ## The wording for prices that follow the customer (signed off by the founder, 8 December 2026)
 
 > Your price can also depend on a few things about you and your enquiry: whether the job is at your own home, at a property you let or manage, or at business premises; whether you have told us you are comparing prices or watching cost; and whether you have booked with us before. We learn from how our quotes are booked which price suits each of these groups, so two customers can be quoted different prices for the same work. We never use your age, health, vulnerability or distress, any other protected characteristic, how urgent the job is (other than the Priority option, which you choose) or an area's demographics to set a price. The distance we drive to your property can add a travel charge to a day you pick, the same for everyone at that distance. A quote keeps the price it was sent at. You can ask a person at Handy to look again at the price of your quote at any time, by replying to it.
@@ -56,3 +62,4 @@ Signed off by: the founder (Handy Services) · Date: 6 November 2026 · Live on 
 
 Quote-reminder wording: signed off by the founder as written above, 7 December 2026.
 Prices-follow-the-customer wording: signed off by the founder as written above, 8 December 2026.
+Booking-option wording: approved with the change that introduced it, 10 December 2026.

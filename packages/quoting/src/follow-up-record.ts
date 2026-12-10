@@ -3,6 +3,7 @@
  * follow-ups that have gone, and whether they have written since. The worker's follow-ups and the
  * desk's quiet-quote watch both read these here, so they cannot disagree on them.
  */
+import { pictureWord } from './quote-outcomes';
 import { unrecordedInboundSince } from '@handy-os/comms';
 import {
   HOUSE_RULE_SETTINGS,
@@ -228,4 +229,13 @@ export async function followUpUrgencyOf(scope: BusinessScope, jobId: string): Pr
         .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)))
     ).map((row) => upgradeCaseFile(row.record as unknown as CaseFile)),
   );
+}
+
+/** Whether any of the job's conversations holds that she compared prices, named a budget or asked for the best one. */
+export async function priceFocusedOf(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const rows = await scope.tx
+    .select({ record: caseFiles.record })
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)));
+  return rows.some((row) => pictureWord(row.record, 'priceSensitivity', 'none') !== 'none');
 }

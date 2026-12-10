@@ -10,6 +10,7 @@
  * price. Slot composition, fees and pay tiers are later changes.
  * Imports no workspace package and no node builtin.
  */
+export * from './booking-ways';
 export * from './contribution';
 export * from './call-transcript';
 export * from './home-visit';

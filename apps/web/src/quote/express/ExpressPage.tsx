@@ -75,6 +75,8 @@ import {
   tierNamed,
   WAY_NAMES,
   waysToBook,
+  advisedChoice,
+  recommendedWayId,
   wayNote,
   wayOfChoice,
   weekdayOf,
@@ -234,19 +236,6 @@ export function ExpressPage({
     setPicked([]);
     setProblem(OPTION_GONE);
   }, []);
-  const state = useExpressChoice({
-    view: offer ? view : { ...view, welcomeGift: undefined },
-    quote,
-    client,
-    declined,
-    gift: offer ? gift : null,
-    picked,
-    presetDay: variation.defaultDay === 'preset',
-    ...(sheetSettings ? { dayPreset: sheetSettings.dayPreset } : {}),
-    onGiftRefused: dropGift,
-    onOptionRefused: dropOptions,
-  });
-  const { choice, due, tiers } = state;
   // Priority on Handy's price, as the API offers it for the jobs she keeps. The page prices the visit
   // from its own quote, which may have been read before a day opened inside the promise: with no
   // Priority tier there, it would show the standard price and book Priority.
@@ -265,6 +254,29 @@ export function ExpressPage({
     (tierNamed(quote.dateTiers, 'priority') &&
       (declined.length > 0 ? kept.data?.instant?.today : picks?.instant?.today)) ||
     null;
+  // Read from the offers, so the way advised is one that can be booked.
+  const advised =
+    picks && declined.length > 0 && !kept.data
+      ? undefined
+      : advisedChoice(
+          view.wayAdvice,
+          quote.dateTiers,
+          picks ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer } : null,
+        );
+  const state = useExpressChoice({
+    view: offer ? view : { ...view, welcomeGift: undefined },
+    quote,
+    client,
+    declined,
+    gift: offer ? gift : null,
+    picked,
+    presetDay: variation.defaultDay === 'preset',
+    ...(sheetSettings ? { dayPreset: sheetSettings.dayPreset } : {}),
+    advised,
+    onGiftRefused: dropGift,
+    onOptionRefused: dropOptions,
+  });
+  const { choice, due, tiers } = state;
   const flexibleChosen = Boolean(picks) && choice.kind === 'relax';
   const flexibleGone = !flexibleOffer && (declined.length === 0 || Boolean(kept.data));
   const priorityChosen = choice.kind === 'priority_48h';
@@ -468,6 +480,7 @@ export function ExpressPage({
           standard: variation.defaultDay === 'preset' ? state.standard : { kind: 'none' },
           dateTiers: quote.dateTiers,
           tiers,
+          priorityWithheld: Boolean(view.wayAdvice?.priorityWithheld),
           duePence: due?.totalPence ?? null,
           offers: instantOn
             ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
@@ -783,6 +796,10 @@ export function ExpressPage({
   const selectedDay = (day: string) =>
     (choice.kind === 'nearby' && choice.days.length === 1 && choice.days[0] === day) ||
     (choice.kind === 'day' && choice.day === day);
+  // For a job sold no Priority whose customer needs the soonest day: the strip may hold no day at
+  // all inside their window, and this names the real one.
+  const soonestDay = !view.checkout && !rangeOnly && !noDays ? view.wayAdvice?.soonestDay : undefined;
+  const soonest = soonestDay === strip[0]?.day ? undefined : soonestDay;
   const stripBlock =
     !view.checkout && !rangeOnly && (strip.length > 0 || todayOffer) ? (
       <div className="ex-strip">
@@ -950,6 +967,7 @@ export function ExpressPage({
                               ways={ways}
                               choice={choice}
                               notes={wayNotes}
+                              recommended={recommendedWayId(view.wayAdvice, ways)}
                               onPick={(way) => chooseFrom('card', way.choice)}
                             />
                             {chosenWay === 'relax' && flexibleOffer && (
@@ -958,6 +976,7 @@ export function ExpressPage({
                             {(chosenWay === 'day' || (todayOffer && chosenWay !== 'relax')) && stripBlock}
                           </>
                         )}
+                        {soonest && <p className="ex-soonest">Our soonest day is {longDay(soonest)}</p>}
                         <Lines
                           afterTotal={
                             // The ways to pay, as acceptance marks only, under the total: never a button.

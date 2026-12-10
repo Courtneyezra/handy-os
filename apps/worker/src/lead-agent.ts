@@ -118,6 +118,7 @@ import {
   ukDay,
   addDays,
   weekdayOf,
+  priorityWithheldOn,
 } from '@handy-os/scheduling';
 import { confirmPartyName } from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
@@ -356,8 +357,13 @@ async function quotePageFacts(
     };
   }
   // The tiers the page offers (apps/api's `tiersOnPage`): Priority only with a day in its reach.
+  const withheld = await priorityWithheldOn(
+    scope,
+    jobId,
+    version.lines.filter((line) => line.status !== 'declined'),
+  );
   const tiers = (flexOptionsOf(version.flexOptions)?.tiers ?? []).filter(
-    (tier) => !tier.premium || tier.days.length > 0,
+    (tier) => !tier.premium || (!withheld && tier.days.length > 0),
   );
   return {
     kind: 'full',
