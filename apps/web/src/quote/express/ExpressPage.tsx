@@ -799,8 +799,8 @@ export function ExpressPage({
   const selectedDay = (day: string) =>
     (choice.kind === 'nearby' && choice.days.length === 1 && choice.days[0] === day) ||
     (choice.kind === 'day' && choice.day === day);
-  // For a job sold no Priority whose customer needs the soonest day: the strip may hold no day at
-  // all inside their window, and this names the real one.
+  // For a customer who needs the soonest day and is offered no Priority: the strip may hold no day
+  // at all inside their window, and this names the real one.
   const soonestDay = !view.checkout && !rangeOnly && !noDays ? view.wayAdvice?.soonestDay : undefined;
   const soonest = soonestDay === strip[0]?.day ? undefined : soonestDay;
   const stripBlock =

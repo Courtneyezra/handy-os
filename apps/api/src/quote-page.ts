@@ -1640,7 +1640,8 @@ async function windowOf(
 
 /**
  * The way to book advised, and whether this job is sold Priority at all. The soonest day is
- * read past her window, since an urgent window may hold no day but the ones kept for Priority.
+ * read past her window, since an urgent window may hold no day she can be sold: the ones kept for
+ * Priority on a job withheld from it, or none at all while nobody is free.
  */
 async function wayAdviceOn(
   scope: BusinessScope,
@@ -1671,7 +1672,12 @@ async function wayAdviceOn(
         .filter((rule) => !rule.premium)
         .flatMap((rule) => tierDays(rule, diary.dates, firstDay, reach).map((d) => d.day))
     : diary.dates.map((date) => date.day);
-  const soonestDay = withheld && needsSoonest(reading) ? days.sort()[0] : undefined;
+  // Priority with no day in its reach is not on the page either (`tiersOnPage`).
+  const noPriority =
+    withheld ||
+    (rules.some((rule) => rule.premium) &&
+      !rules.some((rule) => rule.premium && tierDays(rule, diary.dates, firstDay, reach).length > 0));
+  const soonestDay = noPriority && needsSoonest(reading) ? days.sort()[0] : undefined;
   return {
     recommend: recommendedWay(reading),
     ...(withheld ? { priorityWithheld: true as const } : {}),

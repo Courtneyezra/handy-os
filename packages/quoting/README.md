@@ -583,8 +583,8 @@ draftAgentQuote           the agent's lines -> Handy's price card and the price 
   The page, its checkout and the desk's account of the page all leave it out, and the days in its
   reach still go to no cheaper tier. The page's `wayAdvice` names the advised way
   (`recommendedWay`): Priority for an urgent or danger reading or a date inside its reach, Let us
-  pick for a price focus with no pressing day, else Pick a day; with Priority withheld from an
-  urgent customer it also names the soonest day. The page recommends and picks the advised way only
+  pick for a price focus with no pressing day, else Pick a day; for an urgent customer offered no
+  Priority, withheld or with nobody free, it also names the soonest day. The page recommends and picks the advised way only
   with three ways on and while it can be booked. It never says what was read.
   `retainQuoteFlexDays` updates only the standing version, once per version, retaining inherited
   date order and route reasons with the planner-verified slots. Standing identity follows lifecycle

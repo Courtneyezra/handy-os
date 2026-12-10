@@ -18,6 +18,7 @@ import {
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import { instantPagePriority, instantPageToday } from '@handy-os/orchestration';
 import { loadQuoteForJob } from '@handy-os/quoting';
+import { setTypedDay } from '@handy-os/scheduling';
 import { eq } from 'drizzle-orm';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes } from './quote-page';
@@ -76,7 +77,7 @@ const quoted = async (timeframe: CustomerTimeframe | null = null, partToOrder = 
         idempotencyKey: `ways:timeframe:${fixture.jobId}`,
       });
     });
-  return fixture;
+  return { ...fixture, handyman };
 };
 
 /** The desk's record that she is comparing prices. */
@@ -157,6 +158,18 @@ describe('a job Priority is withheld from', () => {
     expect((await page(fixture.token)).wayAdvice).toEqual({
       recommend: 'priority',
       priorityWithheld: true,
+      soonestDay: '2026-10-09',
+    });
+  });
+
+  it('names the soonest day too where nobody is free within its reach', async () => {
+    const fixture = await quoted(URGENT);
+    await withBusiness(t.db, business, async (scope) => {
+      for (const day of ['2026-10-06', '2026-10-07', '2026-10-08'])
+        await setTypedDay(scope, { partyId: fixture.handyman, day, isAvailable: false, by: TEST }, NOW);
+    });
+    expect((await page(fixture.token)).wayAdvice).toEqual({
+      recommend: 'priority',
       soonestDay: '2026-10-09',
     });
   });
