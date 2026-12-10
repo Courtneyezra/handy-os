@@ -72,6 +72,7 @@ import { LANDLORD_ROUTES } from './api-landlords';
 import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
 import { LANDLORD_PLAN_ROUTES } from './landlord-plan';
+import { GAS_CARD_ROUTES } from './api-gas-card';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
   AddHandymanRequest,
@@ -1141,6 +1142,8 @@ export type UnsentQuote = z.infer<typeof UnsentQuote>;
 export const HeldException = z.object({
   ...exception,
   kind: z.literal('held'),
+  /** On a Gas Safe card to check: the handyman whose card it is. */
+  handymanPartyId: z.string().optional(),
   commercialPullback: EXCEPTION_CONTEXT.held.shape.commercialPullback,
   /** The hold's reason: a word of the desk's hold vocabulary (`refund_request`). Never a person's words. */
   reason: reasonWord,
@@ -4949,6 +4952,7 @@ export const API_ROUTES = {
   // The handyman Feed, and Ben's posting and taking down.
   ...FEED_ROUTES,
   ...PICKS_DESK_ROUTES,
+  ...GAS_CARD_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

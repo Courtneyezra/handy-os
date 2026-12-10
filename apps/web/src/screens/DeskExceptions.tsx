@@ -29,7 +29,15 @@ import { Link } from 'wouter';
 import { useRing } from './CallButton';
 import type { Asked, WriteAsk } from './ChatWriter';
 import { CallFollowUp, callBridgeOf } from './CallFacts';
-import { aboutHandyman, faceOf, firstName, hasNoCustomer, useCardData, type Way } from './deskFaces';
+import {
+  aboutHandyman,
+  faceOf,
+  firstName,
+  hasNoCustomer,
+  unsentToHandyman,
+  useCardData,
+  type Way,
+} from './deskFaces';
 import { Decision, Facts, Said, usePhoneWidth } from './deskPanels';
 import {
   CompletionCheckActions,
@@ -381,6 +389,17 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           stopped: 'Their booking stands as it was until they choose.',
           options: ['Ring the customer, then send the link again from the job'],
         };
+      if (unsentToHandyman(item))
+        return {
+          happened: (
+            <p>
+              A message to the handyman could not be delivered (
+              {wordsOf(item.reason.slice(HANDYMAN_NOTICE_REFUSAL.length)).toLowerCase()}).
+            </p>
+          ),
+          stopped: 'They may not have had it.',
+          options: ['Call them'],
+        };
       if (item.reason.startsWith(HANDYMAN_NOTICE_REFUSAL))
         return {
           happened: (
@@ -504,6 +523,21 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
             'Send the price as it stands',
             'Change a line’s time or take a line off, read the new price, then send it',
           ],
+        };
+      if (item.reason === 'gas_card_check')
+        return {
+          happened: <p>He sent his Gas Safe card from the app.</p>,
+          stopped: 'He gets no gas work from this card until you have checked it against the register.',
+          options: [
+            'Open his page and check the card',
+            'Close this without checking, and the card is not accepted',
+          ],
+        };
+      if (item.reason === 'gas_card_lapsed')
+        return {
+          happened: <p>This gas job is booked on a handyman whose Gas Safe card has lapsed.</p>,
+          stopped: 'The booking stands until you change it: he must not do the gas work.',
+          options: ['Give the job to someone else, or move it', 'Tell the customer if the day changes'],
         };
       if (item.reason === 'quote_economics')
         return {

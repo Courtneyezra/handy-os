@@ -267,8 +267,37 @@ export const DOCUMENT_KINDS = [
   'home_item_photo',
   /** A file attached to mail a staff address received; it belongs to that email's log row. */
   'email_attachment',
+  /** A photo of one side of a handyman's Gas Safe card, sent by him. It belongs to his party. */
+  'gas_safe_card',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+/**
+ * The kinds of gas work a Gas Safe card lists, natural gas only. A closed list: Ben records the end
+ * date of each one the card shows.
+ */
+export const GAS_WORK_KINDS = [
+  'boiler',
+  'cooker',
+  'range_cooker',
+  'fire_or_space_heater',
+  'water_heater',
+  'warm_air',
+  'tumble_dryer',
+  'meters',
+  'pipework',
+] as const;
+export type GasWorkKind = (typeof GAS_WORK_KINDS)[number];
+
+/**
+ * A handyman's Gas Safe card: `sent` until Ben looks, then `checked` or `refused`. `lapsed` is a
+ * checked card that ran out, or that Ben ended early.
+ */
+export const GAS_CARD_STATUSES = ['sent', 'checked', 'refused', 'lapsed'] as const;
+export type GasCardStatus = (typeof GAS_CARD_STATUSES)[number];
+
+/** The accreditation a checked Gas Safe card gives. Nothing else may give it. */
+export const GAS_SAFE_ACCREDITATION = 'gas_safe';
 
 /** `planned`: it waits for a day. `booked`: it has a day in a handyman's diary. `done`: he finished it. */
 export const HOME_VISIT_STATUSES = ['planned', 'booked', 'done'] as const;

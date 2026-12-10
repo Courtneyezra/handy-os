@@ -51,6 +51,7 @@ import {
   returnRetiredOfferThreads,
   configuredVroom,
   queueExpiringPapers,
+  watchGasCards,
   videoForReading,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
@@ -391,6 +392,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     HOME_PAPER_INTERVAL_MS,
   );
+  // Gas Safe cards: renewal asks, run-out cards, and booked gas days a lapsed card leaves uncovered.
+  const gasCards = startDeskLoop(
+    () =>
+      withBusiness(handle.db, context, (scope) => watchGasCards(scope, new Date())).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'gas cards' }, error),
+      ),
+    HOME_PAPER_INTERVAL_MS,
+  );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -507,6 +517,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const homeVisitsStopped = homeVisits.stop();
     const landlordPlansStopped = landlordPlans.stop();
     const homePapersStopped = homePapers.stop();
+    const gasCardsStopped = gasCards.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const callCardsStopped = callCards.stop();
@@ -524,6 +535,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         tenantWelcomesStopped,
         landlordPlansStopped,
         homePapersStopped,
+        gasCardsStopped,
         homeVisitsStopped,
         stallWatchStopped,
         strictHandoffsStopped,

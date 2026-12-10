@@ -60,6 +60,8 @@ import {
   HOME_ISSUE_KINDS,
   HOME_ISSUE_STATUSES,
   DOCUMENT_KINDS,
+  GAS_CARD_STATUSES,
+  type GasWorkKind,
   DOMAIN_TABLES,
   ERASURE_VERIFICATIONS,
   FEED_POST_KINDS,
@@ -1669,6 +1671,50 @@ export const documents = pgTable(
     oneOf('documents_kind_check', t.kind, DOCUMENT_KINDS),
     oneOf('documents_durability_check', t.durability, DOCUMENT_DURABILITIES),
     oneOf('documents_retention_class_check', t.retentionClass, RETENTION_CLASSES),
+  ],
+);
+
+/**
+ * A handyman's Gas Safe card as he sent it, and what Ben read off the register for it. The latest
+ * checked one is the only source of his gas_safe accreditation (@handy-os/scheduling `gas-card.ts`).
+ */
+export const gasCards = pgTable(
+  'gas_cards',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    /** Null only once erased. */
+    licenceNumber: text('licence_number'),
+    frontDocumentId: uuid('front_document_id').notNull(),
+    backDocumentId: uuid('back_document_id').notNull(),
+    status: text('status', { enum: GAS_CARD_STATUSES }).notNull(),
+    sentAt: at('sent_at').notNull(),
+    /** The last day of the registration, as the register shows it. Null until checked. */
+    registrationEndsOn: date('registration_ends_on'),
+    /** Each kind of gas work on the card (`GAS_WORK_KINDS`), to the last day it covers. */
+    kindEnds: jsonb('kind_ends').$type<Partial<Record<GasWorkKind, string>>>().notNull().default({}),
+    insuranceCoversGas: boolean('insurance_covers_gas').notNull().default(false),
+    listedUnderHandy: boolean('listed_under_handy').notNull().default(false),
+    /** Kept when the card later lapses: the latest by this is his current card. */
+    checkedAt: at('checked_at'),
+    decidedBy: text('decided_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('gas_cards_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within('gas_cards_front_fk', [t.businessId, t.frontDocumentId], [documents.businessId, documents.id]),
+    within('gas_cards_back_fk', [t.businessId, t.backDocumentId], [documents.businessId, documents.id]),
+    index('gas_cards_party_idx').on(t.businessId, t.partyId),
+    oneOf('gas_cards_status_check', t.status, GAS_CARD_STATUSES),
+    check('gas_cards_licence_check', sql`${t.licenceNumber} is null or ${t.licenceNumber} ~ '^[0-9]{7}$'`),
+    check('gas_cards_kinds_check', sql`jsonb_typeof(${t.kindEnds}) = 'object'`),
+    check(
+      'gas_cards_checked_check',
+      sql`${t.status} not in ('checked', 'lapsed') or (${t.checkedAt} is not null and ${t.registrationEndsOn} is not null and ${t.insuranceCoversGas} and ${t.listedUnderHandy})`,
+    ),
+    isActor('gas_cards_decided_by_check', t.decidedBy),
   ],
 );
 

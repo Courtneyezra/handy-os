@@ -4,10 +4,11 @@
  * by what the job needs (`eligibleForJob`): customer picks matches jobs by it, and the price writer
  * asks it before a customer is sent a price, since her page's days are those handymen's.
  */
-import { ROLES, roleGrants } from '@handy-os/contracts';
+import { ROLES, roleGrants, type GasWorkKind } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { distanceMiles } from './distance';
+import { accreditationsOf, currentGasCards, gasWorkOn } from './gas-card';
 import { jobNeeds, normaliseSkill } from './job-needs';
 import { ukDay } from './uk-time';
 
@@ -18,6 +19,8 @@ export interface VettedHandyman {
   name: string;
   skills: string[];
   accreditations: string[];
+  /** The gas work his checked Gas Safe card gives him today. */
+  gasKinds: GasWorkKind[];
   baseLatitude: number | null;
   baseLongitude: number | null;
   radiusMiles: number;
@@ -64,11 +67,14 @@ export async function vettedHandymen(scope: BusinessScope, now: Date): Promise<V
     .where(
       and(eq(contractorProfiles.businessId, scope.businessId), inArray(contractorProfiles.partyId, working)),
     );
-  return rows.flatMap(({ erasedAt, approvedAt, insuredUntil, ...row }) =>
-    !erasedAt && approvedAt && approvedAt <= now && insuredUntil && insuredUntil >= today
-      ? [{ ...row, insuredUntil }]
-      : [],
-  );
+  const gas = await currentGasCards(scope);
+  return rows.flatMap(({ erasedAt, approvedAt, insuredUntil, ...row }) => {
+    if (erasedAt || !approvedAt || approvedAt > now || !insuredUntil || insuredUntil < today) return [];
+    const gasKinds = gasWorkOn(gas.get(row.partyId), today);
+    return [
+      { ...row, insuredUntil, accreditations: accreditationsOf(row.accreditations, gasKinds), gasKinds },
+    ];
+  });
 }
 
 export interface EligibleHandyman extends VettedHandyman {
