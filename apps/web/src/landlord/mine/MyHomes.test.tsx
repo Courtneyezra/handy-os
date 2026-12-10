@@ -63,6 +63,7 @@ const view: MyLandlordView = {
     {
       propertyId: HOME,
       address: ADDRESS,
+      ownerName: null,
       bedrooms: 3,
       dwellingType: null,
       noGas: false,
@@ -127,6 +128,7 @@ const view: MyLandlordView = {
     {
       propertyId: EMPTY_HOME,
       address: '8 Test Close, Beeston, NG9 2AB',
+      ownerName: null,
       bedrooms: null,
       dwellingType: null,
       noGas: false,
@@ -431,6 +433,7 @@ describe('a signed-in landlord’s homes', () => {
     const added = {
       propertyId: NEW_HOME,
       address: '3 Test Street, Beeston, NG9 2AB',
+      ownerName: null,
       bedrooms: null,
       dwellingType: null,
       noGas: false,
