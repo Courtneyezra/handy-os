@@ -169,6 +169,7 @@ export function QuotePage({
         <LandlordApproval
           view={view}
           landlord={view.landlord}
+          days={instantDays ?? view.dates}
           client={client}
           onChanged={() => void page.refetch()}
           returnedFromPaying={returnedFromPaying}
@@ -257,7 +258,9 @@ export function QuotePage({
           )}
           {view.repairHome && (
             <Panel>
-              <p className="font-semibold">Your tenant’s repair at {view.repairHome}</p>
+              <p className="font-semibold">
+                {view.landlord?.ownJob ? 'Your job' : 'Your tenant’s repair'} at {view.repairHome}
+              </p>
               {view.landlord?.bookedUnderLimit && (
                 <p>Booked under your {pounds(view.landlord.limitPence)} limit.</p>
               )}

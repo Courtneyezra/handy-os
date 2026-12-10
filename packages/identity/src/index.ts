@@ -116,6 +116,7 @@ export {
   businessOfLandlordLink,
   endTenancy,
   handRepairToLandlord,
+  landlordOwnJobOf,
   repairLandlordStands,
   homesOf,
   issueLandlordLink,

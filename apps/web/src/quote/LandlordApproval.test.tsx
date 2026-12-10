@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /**
  * The landlord's page for a tenant's repair (HAO-568 piece 2): the price reassures and is approved
- * with the saved card; a homeowner's page is the page it was. The client answers the contract.
+ * with the saved card; a homeowner's page is the page it was. On a landlord's or manager's own job
+ * (HAO-590) no tenant gives days, so the landlord picks the day Approve books. The client answers the
+ * contract.
  */
 import '@testing-library/jest-dom/vitest';
 import '../test/dom';
@@ -71,20 +73,25 @@ const asLandlord = (over: Partial<NonNullable<View['landlord']>> = {}): View =>
   });
 
 /** What the API returns once Approve has booked it: the landlord pressed it, so it is not the plan's own booking. */
-const booked = (bookedUnderLimit: boolean) =>
+const booked = (bookedUnderLimit: boolean, over: Partial<NonNullable<View['landlord']>> = {}) =>
   QuotePageView.parse({
     ...OPEN,
     state: 'accepted',
     dates: [],
     repairHome: '14 Test Road, Beeston, NG9 2AB',
-    landlord: { ...LANDLORD, bookedUnderLimit },
+    landlord: { ...LANDLORD, bookedUnderLimit, ...over },
     booking: { days: ['2026-12-08'], slot: 'am', paidPence: 3100, balancePence: 6200, invoiceUrl: null },
   });
 
 afterEach(cleanup);
 
 function show(page: View, extra: Partial<QuoteClient> = {}) {
-  const calls = { approvals: [] as string[], tenantPicks: [] as boolean[], checkouts: 0 };
+  const calls = {
+    approvals: [] as string[],
+    tenantPicks: [] as boolean[],
+    places: [] as Array<{ day?: string; slot?: string }>,
+    checkouts: 0,
+  };
   let current = page;
   const client: QuoteClient = {
     open: async () => current,
@@ -98,10 +105,11 @@ function show(page: View, extra: Partial<QuoteClient> = {}) {
     acceptExtraWork: async () => current,
     declineExtraWork: async () => current,
     concern: async () => current,
-    approveSavedCard: async ({ versionId, tenantPicks }) => {
+    approveSavedCard: async ({ versionId, tenantPicks, day, slot }) => {
       calls.approvals.push(versionId);
       calls.tenantPicks.push(tenantPicks === true);
-      current = booked(false);
+      calls.places.push({ ...(day ? { day } : {}), ...(slot ? { slot } : {}) });
+      current = booked(false, current.landlord?.ownJob ? { ownJob: true, tenantDays: [] } : {});
       return current;
     },
     ...extra,
@@ -261,6 +269,81 @@ describe('a landlord opening their tenant’s repair price', () => {
     expect(screen.getByRole('status')).toHaveTextContent('held until Sun 6 Dec');
     expect(screen.queryByRole('button', { name: /Approve and pay/ })).toBeNull();
     expect(calls.approvals).toEqual([]);
+  });
+});
+
+describe('a landlord opening the price of their own job', () => {
+  // Eight places over five days: more than the six shown before "Show more days".
+  const own = (over: Partial<NonNullable<View['landlord']>> = {}): View =>
+    QuotePageView.parse({
+      ...asLandlord({ ownJob: true, tenantDays: [], limitPence: 0, withinLimit: false, ...over }),
+      dates: [
+        { day: '2026-12-08', slots: ['am', 'pm'] },
+        { day: '2026-12-09', slots: ['am', 'pm'] },
+        { day: '2026-12-10', slots: ['am'] },
+        { day: '2026-12-11', slots: ['pm'] },
+        { day: '2026-12-14', slots: ['am', 'pm'] },
+      ],
+    });
+
+  it('names their home, asks for a day before Approve, and says nothing of a tenant', async () => {
+    show(own());
+    expect(await screen.findByText('Your job at 14 Test Road, Beeston, NG9 2AB')).toBeInTheDocument();
+    expect(screen.getByLabelText('The price')).toHaveTextContent('Sam will come on the day you pick.');
+    expect(screen.getByRole('button', { name: /Approve and pay £31/ })).toBeDisabled();
+    expect(screen.getByRole('radiogroup', { name: 'Pick a day' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /My tenant picks/ })).toBeNull();
+    expect(screen.queryByText(/tenant/i)).toBeNull();
+    expect(screen.queryByText(/limit/i)).toBeNull();
+  });
+
+  it('approves the day they pick, which the price names, and reads their job on the booked page', async () => {
+    const user = userEvent.setup();
+    const calls = show(own());
+    await user.click(await screen.findByRole('radio', { name: /Wed 9 Dec.*Afternoon/ }));
+    expect(screen.getByRole('radio', { name: /Wed 9 Dec.*Afternoon/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByLabelText('The price')).toHaveTextContent('Sam will come on Wed 9 Dec, afternoon.');
+    await user.click(screen.getByRole('button', { name: /Approve and pay £31/ }));
+    expect(await screen.findByRole('heading', { name: /booked in/i })).toBeInTheDocument();
+    expect(calls.places).toEqual([{ day: '2026-12-09', slot: 'pm' }]);
+    expect(calls.tenantPicks).toEqual([false]);
+    expect(calls.checkouts).toBe(0);
+    expect(screen.getByText('Your job at 14 Test Road, Beeston, NG9 2AB')).toBeInTheDocument();
+  });
+
+  it('shows six places first and the rest on Show more days', async () => {
+    const user = userEvent.setup();
+    show(own());
+    expect(await screen.findAllByRole('radio')).toHaveLength(6);
+    await user.click(screen.getByRole('button', { name: 'Show more days' }));
+    expect(screen.getAllByRole('radio')).toHaveLength(8);
+    expect(screen.getByRole('radio', { name: /Mon 14 Dec.*Afternoon/ })).toBeInTheDocument();
+  });
+
+  it('asks for another day when the one picked has just gone, and opens no other way to pay', async () => {
+    const user = userEvent.setup();
+    show(own(), {
+      approveSavedCard: async () => {
+        throw new QuoteFailure(409, 'slot_unavailable');
+      },
+    });
+    await user.click(await screen.findByRole('radio', { name: /Thu 10 Dec/ }));
+    await user.click(screen.getByRole('button', { name: /Approve and pay/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That day has just gone. Please pick another.',
+    );
+    for (const place of screen.getAllByRole('radio')) expect(place).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('button', { name: /Approve and pay/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Tue 8 Dec/ })).toBeNull();
+  });
+
+  it('offers the pay sheet in place of a day to pick where there is no saved card', async () => {
+    show(own({ savedCard: null }));
+    expect(await screen.findByRole('button', { name: /Tue 8 Dec/ })).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Pick a day' })).toBeNull();
   });
 });
 
