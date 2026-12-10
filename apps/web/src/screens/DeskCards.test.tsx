@@ -572,7 +572,7 @@ describe('the cards that need Ben, one layout each', () => {
     expect(card).not.toHaveTextContent('No job yet');
   });
 
-  // The gas plan, part 1: a renewal ask that cannot be sent goes to Ben, who must know whom to ring.
+  // A renewal ask that cannot be sent goes to Ben, who must know whom to ring.
   it('an unsent message to a handyman with no job: named for them, with a call to them', async () => {
     asPhone();
     open(

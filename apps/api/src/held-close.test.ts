@@ -3,7 +3,8 @@
  * On 17 Nov 2026 Ben closed three cards held because no handyman could be offered the job, and the
  * lead agent messaged each customer at once: a close released the held turn and ran it again. Here the
  * production call (`resolveDeskException`, `cleared`, with a note) queues nothing for the customer,
- * and only the explicit reply does. Invented people only.
+ * and only the explicit reply does. Closing a Gas Safe card's queue card instead of checking it refuses
+ * the card (the captain's choice for the gas plan). Invented people only.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -83,7 +84,6 @@ const releasedJobs = (itemId: string) =>
     [business.businessId, `case.released:${itemId}`],
   );
 
-// The captain's choice at the gas card review: closing the card without checking refuses it.
 it('refuses a Gas Safe card whose queue card Ben closes without checking', async () => {
   const partyId = business.parties.contractor;
   const store = memoryObjectStore();

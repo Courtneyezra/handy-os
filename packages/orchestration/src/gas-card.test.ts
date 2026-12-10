@@ -321,8 +321,8 @@ describe('a Gas Safe card', () => {
     expect(card!.status).toBe('lapsed');
   });
 
-  // The captain's choice at review: such a card stays until the job leaves him, is cancelled or a
-  // card covers him again, because a day that passed may be gas work he did uncovered.
+  // Such a card stays until the job leaves him, is cancelled or a card covers him again, because a
+  // day that passed may be gas work he did uncovered.
   it('keeps a lapsed card’s job on the queue past its day, until it leaves him or he is covered', async () => {
     const moved = await handyman('Moved On');
     const movedCard = await send(moved, '1000006');

@@ -442,4 +442,5 @@ of the kinds of gas work (`gasWorkOn` in `@handy-os/scheduling`); `gas_safe` typ
 nothing. The worker's watch asks for the new card 28 days before the registration or any kind ends, marks a
 run-out card lapsed and puts each booked gas job a lapsed card leaves uncovered on Ben's queue. Ben can mark a
 checked card lapsed at any time, and closing a card's queue item without checking refuses it. A
-lapsed card's booked job stays on the queue until it leaves him, is cancelled or a new card covers him. Proved in `src/gas-card.test.ts`.
+lapsed card's booked job stays on the queue until it leaves him, is cancelled or a new card covers him. Proved in `src/gas-card.test.ts`, and the refusal on close in
+`apps/api/src/held-close.test.ts`.
