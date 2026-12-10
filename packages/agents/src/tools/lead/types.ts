@@ -332,7 +332,8 @@ export interface QuoteSummary {
 
 /**
  * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now from the first day
- * it offers (`firstDay`), and with no day at all, none to book online; its date options are
+ * its calendar offers (`firstDay`); with no such day, at Priority's price alone where Priority or today
+ * is on offer, and otherwise not online at all; its date options are
  * Priority, a faster Handy's price, and `relax`, the page's Let us pick, each while the page offers it. `guide`: Handy's
  * guide range, with nothing to book. `full`: the quote page with its own dates,
  * and the date options it offers (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only
@@ -340,7 +341,11 @@ export interface QuoteSummary {
  */
 export interface QuotePageFacts {
   kind: 'instant' | 'guide' | 'full';
-  /** The first day the instant page offers to book, `YYYY-MM-DD`; null where it offers none, and on other pages. */
+  /**
+   * The first day the instant page's calendar offers to pick, `YYYY-MM-DD` (`instantPageStart`): never
+   * one of Priority's days, which `dateOptions` and `today` carry. Null where it offers none, and on
+   * other pages.
+   */
   firstDay: string | null;
   dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];
   /** What paying in full takes off, as a whole percent; null where the page offers no saving. */
