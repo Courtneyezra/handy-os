@@ -75,6 +75,7 @@ import {
   endTenantPicks,
   sendHomePaperNotice,
   sendLandlordPlanNotice,
+  sendGasCardRenewal,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -413,6 +414,16 @@ export function queueHandlers({
         now: () => now,
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
       });
+    },
+    'gas_card.renewal': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the Gas Safe card ask's transport is not configured");
+      const outcome = await sendGasCardRenewal(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+        now: () => now,
+      });
+      if (outcome === 'retry') throw new Error('the Gas Safe card ask has not gone yet');
     },
     'home_paper.notice': (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);

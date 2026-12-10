@@ -279,3 +279,4 @@ export {
 } from './date-change';
 
 export { keptToTenantDays, quoteDiary, QUOTE_DATES_AHEAD } from './quote-diary';
+export { accreditationsOf, currentGasCards, gasWorkOn, type CheckedGasCard } from './gas-card';

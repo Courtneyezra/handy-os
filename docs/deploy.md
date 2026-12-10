@@ -159,6 +159,9 @@ A closed-window notice missing approval or origin, an unconfigured provider, a r
 send or a delivery failure puts the notice on Ben's queue;
 closed-window free text is never sent as SMS. No template submission is performed by the worker.
 
+The ask for a handyman's new Gas Safe card goes the same way, with the same template: outside the window
+it reads as a job notice whose first line says the card is running out.
+
 Landlord notices (repair booked, booked and paid, visit day, repair finished, plan payments and
 reminders, price reminder, tenant emergency, home check booked and its report) go on WhatsApp to a
 landlord whose number is proven on WhatsApp: as their fixed words inside the 24-hour window, and

@@ -467,6 +467,8 @@ export const QUEUE_REGISTRY = {
   'home_paper.notice': {
     payload: z.strictObject({ paperId: id, notice: z.enum(HOME_PAPER_NOTICES) }),
   },
+  /** Ask a handyman for his new Gas Safe card before an end date on it (orchestration `gas-card.ts`). */
+  'gas_card.renewal': { payload: z.strictObject({ cardId: id, endsOn: z.iso.date() }) },
   /** Book a tenant's repair within its landlord's limit (orchestration `landlord-booking.ts`). */
   'landlord_plan.auto_book': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** A night make-safe offer's ten minutes ran out, or its alert is due again (orchestration `night-make-safe.ts`). */
