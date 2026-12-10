@@ -16,7 +16,12 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
-import { instantPagePriority, instantPageToday } from '@handy-os/orchestration';
+import {
+  instantPagePriority,
+  instantPageToday,
+  setContractorProfile,
+  vetHandyman,
+} from '@handy-os/orchestration';
 import { loadQuoteForJob } from '@handy-os/quoting';
 import { setTypedDay } from '@handy-os/scheduling';
 import { eq } from 'drizzle-orm';
@@ -30,11 +35,13 @@ const TEST = systemActor('quote-ways-test');
 const URGENT: CustomerTimeframe = { urgency: 'urgent', byDate: null, label: 'invented urgent words' };
 
 let t: TestDatabase;
+let businesses: Awaited<ReturnType<typeof seedTestBusinesses>>;
 let business: SeededBusiness;
 let routes: (request: Request) => Promise<Response>;
 beforeAll(async () => {
   t = await createTestDatabase();
-  business = (await seedTestBusinesses(t.db)).first;
+  businesses = await seedTestBusinesses(t.db);
+  business = businesses.first;
   routes = createQuotePageRoutes({
     db: t.db,
     payments: createFakePaymentProvider({ now: () => NOW }),
@@ -56,6 +63,18 @@ const page = async (token: string) => {
 };
 const tiersOf = (view: QuotePageView) => view.quote!.dateTiers.map((tier) => tier.tier);
 
+const wanted = (of: SeededBusiness, jobId: string, timeframe: CustomerTimeframe) =>
+  withBusiness(t.db, of, async (scope) => {
+    await scope.tx.update(schema.jobs).set({ customerTimeframe: timeframe }).where(eq(schema.jobs.id, jobId));
+    await appendEvent(scope, {
+      type: 'job.customer_timeframe_recorded',
+      actor: TEST,
+      subjectId: jobId,
+      payload: {},
+      idempotencyKey: `ways:timeframe:${jobId}`,
+    });
+  });
+
 let handymen = 0;
 const quoted = async (timeframe: CustomerTimeframe | null = null, partToOrder = false) => {
   const handyman = await seedFixtureHandyman(t.db, business, `Ways Handyman ${++handymen}`, NOW);
@@ -63,20 +82,7 @@ const quoted = async (timeframe: CustomerTimeframe | null = null, partToOrder = 
     handyman,
     choice: { explanation: 'Three small jobs', now: NOW, partToOrder },
   });
-  if (timeframe)
-    await withBusiness(t.db, business, async (scope) => {
-      await scope.tx
-        .update(schema.jobs)
-        .set({ customerTimeframe: timeframe })
-        .where(eq(schema.jobs.id, fixture.jobId));
-      await appendEvent(scope, {
-        type: 'job.customer_timeframe_recorded',
-        actor: TEST,
-        subjectId: fixture.jobId,
-        payload: {},
-        idempotencyKey: `ways:timeframe:${fixture.jobId}`,
-      });
-    });
+  if (timeframe) await wanted(business, fixture.jobId, timeframe);
   return { ...fixture, handyman };
 };
 
@@ -172,6 +178,54 @@ describe('a job Priority is withheld from', () => {
       recommend: 'priority',
       soonestDay: '2026-10-09',
     });
+  });
+
+  // Handy's price with no handyman yet: today still sells at Priority's price with its days all taken.
+  it('names no later day while today is still on offer at Priority', async () => {
+    const other = businesses.second;
+    const handyman = await seedFixtureHandyman(t.db, other, 'Today Handyman', NOW);
+    // Handy's price is approved with nobody holding the job only where a vetted handyman fits it.
+    await withBusiness(t.db, other, async (scope) => {
+      await scope.tx
+        .update(schema.properties)
+        .set({ latitude: 52.9268, longitude: -1.2152, locationSource: 'postcode', postcode: 'NG9 1AA' })
+        .where(eq(schema.properties.id, other.propertyId));
+      await appendEvent(scope, {
+        type: 'property.address_recorded',
+        actor: TEST,
+        subjectId: other.propertyId,
+        payload: {},
+        idempotencyKey: `ways:property:${other.propertyId}`,
+      });
+      await setContractorProfile(
+        scope,
+        {
+          partyId: handyman,
+          skills: ['plumbing', 'shelving', 'plumbing_minor', 'silicone_sealant', 'door_fitting', 'general'],
+          radiusMiles: 10,
+          base: { latitude: 52.9268, longitude: -1.2152 },
+          by: TEST,
+        },
+        // The seed set a profile at NOW; the same instant would repeat its event.
+        new Date(NOW.getTime() + 1),
+      );
+      await vetHandyman(
+        scope,
+        { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: TEST },
+        NOW,
+      );
+      for (const day of ['2026-10-07', '2026-10-08'])
+        await setTypedDay(scope, { partyId: handyman, day, isAvailable: false, by: TEST }, NOW);
+    });
+    const fixture = await seedQuoteFixture(t.db, other, {
+      handyman: '',
+      lead: false,
+      choice: { explanation: 'Three small jobs', now: NOW },
+    });
+    await wanted(other, fixture.jobId, URGENT);
+    const view = await page(fixture.token);
+    expect(tiersOf(view)).toContain('priority');
+    expect(view.wayAdvice).toEqual({ recommend: 'priority' });
   });
 
   it('is left out of what the desk says the page offers', async () => {

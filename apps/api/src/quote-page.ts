@@ -1601,7 +1601,16 @@ async function pageBody(
       at: now,
     });
   const wayAdvice = payable
-    ? await wayAdviceOn(scope, choices, standing.jobId, version, keptLines, diary, firstDay)
+    ? await wayAdviceOn(
+        scope,
+        choices,
+        standing.jobId,
+        version,
+        keptLines,
+        diary,
+        firstDay,
+        quote.dateTiers.some((tier) => tier.tier === 'priority'),
+      )
     : null;
   return {
     ...base,
@@ -1651,6 +1660,7 @@ async function wayAdviceOn(
   keptLines: QuoteVersionView['lines'],
   diary: Diary,
   firstDay: string,
+  priorityOnPage: boolean,
 ) {
   const [job] = await scope.tx
     .select({ customerTimeframe: schema.jobs.customerTimeframe, tenantPartyId: schema.jobs.tenantPartyId })
@@ -1672,11 +1682,8 @@ async function wayAdviceOn(
         .filter((rule) => !rule.premium)
         .flatMap((rule) => tierDays(rule, diary.dates, firstDay, reach).map((d) => d.day))
     : diary.dates.map((date) => date.day);
-  // Priority with no day in its reach is not on the page either (`tiersOnPage`).
-  const noPriority =
-    withheld ||
-    (rules.some((rule) => rule.premium) &&
-      !rules.some((rule) => rule.premium && tierDays(rule, diary.dates, firstDay, reach).length > 0));
+  // A quote with no Priority tier has no tiers to read Priority from: only withholding says it.
+  const noPriority = withheld || (rules.some((rule) => rule.premium) && !priorityOnPage);
   const soonestDay = noPriority && needsSoonest(reading) ? days.sort()[0] : undefined;
   return {
     recommend: recommendedWay(reading),
