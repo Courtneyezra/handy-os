@@ -26,6 +26,8 @@ it, and the settings it writes, are in [docs/deploy.md](../../docs/deploy.md#the
 
 The page view also carries `context` (`src/quote-context.ts`): the customer's own deadline wording, a returning flag, and finished jobs in the job's postcode district from five (rounded down to a step of five). Words and facts only; no price reads it.
 
+Where a payer is named on the job (`setPayerName`, `@handy-os/identity`), `customerFirstName` is theirs (none for a company), `payerNamed` is true and the returning flag is left out. Ben sets, changes or removes the name through `POST /v1/desk/jobs/:jobId/quote-name`, refused once the balance invoice is presented, on a tenant's repair and for a non-name. Messages still greet the customer (`src/payer-name.test.ts`).
+
 The quote page (`src/quote-page.ts`) lets the customer answer each line of the approved quote, pick a
 date tier, hold a place while they pay, and follow the job (PRD requirements 20 to 22). The choice
 itself is `src/quote-choice.ts`. Where the answers and tiers are kept, and what a choice costs, is

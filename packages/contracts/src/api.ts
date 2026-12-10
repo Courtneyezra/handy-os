@@ -791,6 +791,17 @@ export const JobSheet = z.object({
   booking: JobBookingView.nullable().optional(),
   /** Staff only; absent for a handyman. */
   desk: JobDeskFacts.optional(),
+  /**
+   * The payer's name on the job's quote and invoice, null while they are in the customer's own, and
+   * why it cannot change now. Staff only; absent for a handyman.
+   */
+  quoteName: z
+    .object({
+      name: z.string().nullable(),
+      organisation: z.boolean(),
+      locked: z.enum(['tenant_repair', 'invoiced']).nullable(),
+    })
+    .optional(),
   /** The offer chain. Staff only; empty for a handyman. */
   offers: z.array(OfferTrail),
   /** What has happened to the job, oldest first, from the event record. Staff only; empty for a handyman. */
@@ -2315,8 +2326,13 @@ export const QuotePageView = z.object({
     whatsapp: z.string().nullable(),
     phone: z.string().nullable().optional(),
   }),
-  /** The customer's first name to greet by; null when the record holds no name (never a placeholder). */
+  /**
+   * The first name to greet by: the customer's, or the payer's once one is named. Null for a company,
+   * and when the record holds no name (never a placeholder).
+   */
   customerFirstName: z.string().nullable(),
+  /** A payer's name is on this quote, so the page offers to share it with them. */
+  payerNamed: z.literal(true).optional(),
   /** The first name of the handyman assigned to the job. */
   handymanName: z.string().nullable(),
   /**
@@ -2559,7 +2575,7 @@ export const QuotePageView = z.object({
           byDate: z.iso.date(),
         })
         .optional(),
-      /** The business has finished an earlier job for this customer. */
+      /** The business has finished an earlier job for this customer. Never beside `payerNamed`. */
       returning: z.literal(true).optional(),
       /**
        * Finished jobs in the job's postcode district, rounded down to a step of five so the page
