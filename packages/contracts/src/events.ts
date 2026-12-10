@@ -389,6 +389,12 @@ export const EVENT_REGISTRY = {
   /** A new private link for the landlord; the one before it no longer opens. */
   'landlord.link_issued': { subject: 'landlords', version: 1, payload: none },
   'landlord.link_revoked': { subject: 'landlords', version: 1, payload: none },
+  /** The offer form started a WhatsApp confirmation; the one before it no longer confirms. */
+  'landlord.confirmation_started': { subject: 'landlords', version: 1, payload: none },
+  /** The landlord's join message carried the live code from their number: the browser's page opens. */
+  'landlord.number_confirmed': { subject: 'landlords', version: 1, payload: none },
+  /** The join message was answered, so its code confirms nothing more. */
+  'landlord.confirmation_closed': { subject: 'landlords', version: 1, payload: none },
   /** Ben's note on a landlord, and whether it records that he spoke to them. */
   'landlord.noted': {
     subject: 'landlord_notes',
@@ -1034,10 +1040,16 @@ export const EVENT_REGISTRY = {
       jobId: id.optional(),
       candidateJobIds: z.array(id).optional(),
       scopeReadersRequired: z.boolean().optional(),
+      /** A landlord's join message, answered by its own work. */
+      landlordJoin: z.literal(true).optional(),
     }),
-    // Every inbound turn is handed to the desk; an outbound one is the desk's own, or a person's.
+    // Every inbound turn is handed to the desk but a landlord's join message; an outbound one is the
+    // desk's own, or a person's.
     outbox: [DESK_INBOUND_TOPIC],
-    outboxIf: (payload) => (payload as { direction: string }).direction === 'inbound',
+    outboxIf: (payload) => {
+      const turn = payload as { direction: string; landlordJoin?: boolean };
+      return turn.direction === 'inbound' && !turn.landlordJoin;
+    },
   },
   // The desk's record of a conversation (@handy-os/desk). The record itself, with the customer's
   // words, is in the row; these say only that it was opened and that it changed.

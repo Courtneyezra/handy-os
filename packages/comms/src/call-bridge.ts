@@ -104,6 +104,7 @@ import {
   jobContactPartyId,
   appendEvent,
   enqueueJob,
+  notLandlordJoin,
   schema,
   withBusiness,
   type BusinessContext,
@@ -666,7 +667,8 @@ async function raiseInboundMissCard(
 
 /**
  * Whether the caller has been heard from since their call was missed: a message in writing, or a
- * call that lasted `call.min_talk_seconds`. Their voicemail is part of the missed call, not a reply.
+ * call that lasted `call.min_talk_seconds`. Their voicemail is part of the missed call, not a reply, and
+ * a landlord's join message is nothing Ben reads.
  */
 export async function heardFromSince(
   scope: BusinessScope,
@@ -681,6 +683,7 @@ export async function heardFromSince(
         eq(turns.conversationId, row.conversationId),
         eq(turns.direction, 'inbound'),
         ne(turns.channel, 'call'),
+        notLandlordJoin,
         gt(turns.occurredAt, row.occurredAt),
       ),
     )

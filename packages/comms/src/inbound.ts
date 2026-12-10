@@ -31,6 +31,7 @@ import {
   type Channel,
   type ConsentScope,
   type DocumentKind,
+  landlordJoinCodeOf,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -218,6 +219,8 @@ interface NewInboundTurn {
   offerKey?: string | null;
   /** The job it is about, when that is known on arrival: a text or a call to the job's masked number. */
   jobId?: string | null;
+  /** A landlord's join message: recorded, and never handed to the desk. */
+  landlordJoin?: boolean;
 }
 
 /** Write the turn on the person's conversation, with its documents and its event. */
@@ -260,6 +263,7 @@ export async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTu
       channel: turn.channel,
       candidateJobIds,
       scopeReadersRequired,
+      ...(turn.landlordJoin ? { landlordJoin: true as const } : {}),
     },
     // The provider's id is the key, so the same delivery handed over twice is one turn.
     idempotencyKey: `turn.recorded:in:${turn.channel}:${turn.deliveryId}`,
@@ -349,6 +353,7 @@ export async function receiveMessage(
       message.channel === 'sms'
         ? await placeOnMaskedLine(scope, { to: message.to, fromPartyId: from.partyId }, at)
         : null;
+    const landlordJoin = message.channel === 'whatsapp' && landlordJoinCodeOf(message.body) !== null;
     const maskedJobId =
       place?.from === 'customer' ? place.session.jobId : place?.from === 'handyman' ? place.jobId : null;
     const turn = await recordInboundTurn(scope, {
@@ -360,6 +365,7 @@ export async function receiveMessage(
       media: message.channel === 'sms' ? [] : (message.media ?? []),
       at,
       jobId: maskedJobId,
+      landlordJoin,
       offerKey:
         message.channel === 'whatsapp' && deps.offerOf
           ? await deps.offerOf(scope, { channel: 'whatsapp', body: message.body }, at)
@@ -371,6 +377,17 @@ export async function receiveMessage(
       channel: message.channel,
       turnId: turn.turnId,
     });
+    if (landlordJoin)
+      await enqueueJob(
+        scope,
+        {
+          type: 'landlord.join',
+          payload: { turnId: turn.turnId },
+          dedupeKey: `landlord.join:${turn.turnId}`,
+          runAt: at,
+        },
+        at,
+      );
     if (place?.from === 'customer' && place.unclear)
       await holdUnclearMaskedTurn(scope, { turnId: turn.turnId, jobId: place.session.jobId, at });
     // STOP is the sender's own opt-out, recorded on their contact above; it is never passed on.

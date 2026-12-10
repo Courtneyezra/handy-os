@@ -159,10 +159,16 @@ otherwise; it answers every number alike, and is served only where the deploymen
 Proved by `src/landlord-session.test.ts`.
 
 The landlord offer form (`POST /public/v1/landlord-offer/:businessId`, `src/landlord-offer.ts`) is
-public, for the website's offer page. It finds the landlord with that number or makes one, notes it for Ben,
-and texts their own link, but not again within the hour. A filled hidden field or a post sent in under
-1.5 seconds is answered as accepted and keeps nothing. "Call me first" texts nothing and leaves Ben
-a note. `GET` on the same path gives the founding homes left. Proved by `src/landlord-offer.test.ts`.
+public, for the website's offer page. It finds the landlord with that number or makes one and notes it for
+Ben; a number a handyman or staff member holds is refused (`held_by_team`). It sends nothing: it answers a
+browser token and the WhatsApp message to send, `Join Handy` and a four digit code that lasts 30 minutes.
+`POST …/confirmation` says whether that token is waiting, confirmed or expired. The message from the same
+number with the live code is kept from the desk, proves the number, issues the private link, replies with
+it, and lets the browser's token open the landlord's page for as long as that link does.
+`POST …/text-link` texts the link instead, not again within the hour; where the business has no WhatsApp
+number the form texts it straight away. A filled hidden field or a post sent in under 1.5 seconds is
+answered as accepted and keeps nothing. "Call me first" sends nothing and leaves Ben a note. `GET` on the
+form's path gives the founding homes left. Proved by `src/landlord-offer.test.ts`.
 
 ## Ben's home read
 

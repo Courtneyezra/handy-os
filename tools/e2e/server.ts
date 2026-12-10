@@ -7,6 +7,7 @@ import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
+import { landlordJoinDoors } from './landlord-join-doors';
 import { seedFeedFixtures } from './feed-fixtures';
 import { PICKS_LOGINS, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
 import { seedLandlordFixtures } from './landlord-fixtures';
@@ -534,12 +535,13 @@ const picksContext = {
 };
 const picks = await seedPicksJobs(picksContext);
 const onboarding = onboardingDoors({ db: database.db, business, providers, now });
+const landlordJoin = landlordJoinDoors({ db: database.db, business, providers, now });
 const server = serve({
   hostname: '127.0.0.1',
   port: apiPort,
   fetch: async (request) => {
     const url = new URL(request.url);
-    const door = await onboarding(request, url);
+    const door = (await onboarding(request, url)) ?? (await landlordJoin(request, url));
     if (door) return door;
     // Takes the live stream away and ends the open ones, or gives it back: what a dropped stream looks like.
     if (url.pathname === '/__e2e/live/drop' && request.method === 'POST') {

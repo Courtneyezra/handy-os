@@ -15,51 +15,53 @@ async function shot(page: Page, info: TestInfo, step: string) {
 const MOBILE = '07700 900871';
 const TENANT = '07700 900872';
 
-// A landlord fills in the offer page's form, which texts their own link; the same number again makes no
-// second person; and the link opens Your homes on slides that add a home and its tenant, with the plan
-// joined from there as far as the payment page (piece 1 of the approved plan for landlords without a
-// login: "texted link, slides, Plan up to the payment page"). The form's post is made as the page makes
-// it, since the website itself is not part of this harness, and the provider's page is a stand-in.
-test('a landlord joins from the offer form, adds a home on the link’s slides and takes the plan', async ({
+// A landlord fills in the website's form, which asks them to confirm the number on WhatsApp; the
+// message from that number carries the page on into Your homes, on slides that add a home and its
+// tenant, with the plan joined from there as far as the payment page. The intent is pieces 1 and 2 of
+// the approved plan for landlords without a login: "slides, Plan up to the payment page" and "Join
+// Handy 4821". The website's page is the built one; the WhatsApp message and the provider's page are
+// stand-ins.
+test('a landlord joins on the website, confirms on WhatsApp, adds a home and takes the plan', async ({
   request,
   browser,
   baseURL,
 }, info) => {
-  const { businessId } = (await (await request.get('/__e2e/fixture')).json()) as { businessId: string };
-  const post = (over: Record<string, unknown> = {}) =>
-    request.post(`/public/v1/landlord-offer/${businessId}`, {
-      data: {
-        submissionId: crypto.randomUUID(),
-        name: 'Jo Example',
-        mobile: MOBILE,
-        kind: 'landlord',
-        homes: 2,
-        callFirst: false,
-        elapsedMs: 9000,
-        ...over,
-      },
-    });
-  const link = async () =>
-    (await (await request.get(`/__e2e/landlord-link?to=${encodeURIComponent(MOBILE)}`)).json()) as {
-      texts: number;
-      path: string | null;
-    };
-
-  expect((await post()).status()).toBe(200);
-  const first = await link();
-  expect(first.texts).toBe(1);
-  expect(first.path).toMatch(/^\/landlord\//);
-
-  // The same number again: still one person, and no second text within the hour.
-  expect((await post({ name: 'Joanne Example' })).status()).toBe(200);
-  expect((await link()).texts).toBe(1);
-
   const phone = { ...devices['iPhone 15'], defaultBrowserType: undefined };
   const context = await browser.newContext({ ...phone, baseURL });
   const his = await context.newPage();
-  await his.goto(first.path!);
-  await expect(his.getByRole('heading', { name: 'Hello Jo Example' })).toBeVisible();
-  // The link's token has left the address; the session's cookie holds it.
+  // The website is built to send its visitor to the app's own address; the harness serves that app here.
+  await his.route('https://app.handy.example.invalid/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    return route.fulfill({
+      contentType: 'text/html',
+      body: `<script>location.replace(${JSON.stringify(`${baseURL}${path}`)})</script>`,
+    });
+  });
+  await his.route('**/assets/offer-*.js', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    await route.fulfill({ response: await request.get(`/__e2e/website${path}`) });
+  });
+  await his.goto('/__e2e/website/landlords/index.html');
+  const form = his.getByRole('form', { name: 'Join the landlord plan' });
+  await form.getByLabel('Your name').fill('Jo Example');
+  await form.getByLabel('WhatsApp number').fill(MOBILE);
+  // The form takes a post sent within three seconds of opening for a bot's.
+  await his.waitForTimeout(3100);
+  await form.getByRole('button', { name: 'Join the plan' }).tap();
+
+  const open = his.getByRole('link', { name: 'Open WhatsApp' });
+  await expect(open).toHaveAttribute('href', /^https:\/\/wa\.me\/\d+\?text=Join%20Handy%20\d{4}$/);
+  const message = new URL((await open.getAttribute('href'))!).searchParams.get('text')!;
+  await open.scrollIntoViewIfNeeded();
+  await shot(his, info, 'landlord-offer-00-confirm');
+
+  const sent = await request.post('/__e2e/whatsapp', { data: { from: '+447700900871', body: message } });
+  const { replies } = (await sent.json()) as { replies: string[] };
+  expect(replies).toHaveLength(1);
+  expect(replies[0]).toContain('your number is confirmed');
+
+  await expect(his.getByRole('heading', { name: 'Hello Jo Example' })).toBeVisible({ timeout: 15_000 });
+  // The token has left the address; the session's cookie holds it.
   await expect(his).toHaveURL(/\/my-homes$/);
   await shot(his, info, 'landlord-offer-01-welcome');
   await his.getByRole('button', { name: 'Start' }).tap();
@@ -109,7 +111,7 @@ test('the slides hold still when the browser asks for reduced motion', async ({
 }, info) => {
   const { businessId } = (await (await request.get('/__e2e/fixture')).json()) as { businessId: string };
   const mobile = '07700 900881';
-  await request.post(`/public/v1/landlord-offer/${businessId}`, {
+  const posted = await request.post(`/public/v1/landlord-offer/${businessId}`, {
     data: {
       submissionId: crypto.randomUUID(),
       name: 'Kim Example',
@@ -119,6 +121,10 @@ test('the slides hold still when the browser asks for reduced motion', async ({
       callFirst: false,
       elapsedMs: 9000,
     },
+  });
+  const { confirm } = (await posted.json()) as { confirm: { token: string } };
+  await request.post(`/public/v1/landlord-offer/${businessId}/text-link`, {
+    data: { token: confirm.token },
   });
   const { path } = (await (
     await request.get(`/__e2e/landlord-link?to=${encodeURIComponent(mobile)}`)

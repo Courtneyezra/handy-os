@@ -102,6 +102,7 @@ import {
   type BusinessContext,
   type BusinessScope,
   type Database,
+  notLandlordJoin,
 } from '@handy-os/db';
 import {
   addressesOfParty,
@@ -1495,6 +1496,7 @@ async function remainsUnanswered(scope: BusinessScope, plan: Plan): Promise<bool
         eq(events.type, 'turn.recorded'),
         eq(turns.conversationId, plan.conversationId),
         eq(turns.direction, 'inbound'),
+        notLandlordJoin,
         gt(events.seq, source.seq),
       ),
     )

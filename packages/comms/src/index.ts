@@ -260,6 +260,7 @@ export {
   type ServiceBalance,
 } from './providers/balances';
 export {
+  answerLandlordJoin,
   landlordFormUrl,
   sendLandlordLink,
   sendTenantWelcomes,

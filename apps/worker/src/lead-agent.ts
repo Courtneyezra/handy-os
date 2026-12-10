@@ -39,6 +39,7 @@ import {
   type BusinessScope,
   type Database,
   isTenantsRepair,
+  notLandlordJoin,
 } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -1127,7 +1128,8 @@ async function loggedAlready(
 /**
  * A nudge falling due (./dbos/lead-nudges.ts): the conversation is read, and if nobody has written
  * since the agent's message the schedule runs from, the lead agent's nudge turn runs and the
- * conversation is saved. Anything inbound since, and the nudge is skipped: the schedule ends.
+ * conversation is saved. Anything inbound since but a landlord's join message, and the nudge is skipped:
+ * the schedule ends.
  */
 export function leadNudgeDue(
   db: Database,
@@ -1156,6 +1158,7 @@ export function leadNudgeDue(
             eq(schema.turns.businessId, scope.businessId),
             eq(schema.turns.conversationId, stored.conversationId),
             eq(schema.turns.direction, 'inbound'),
+            notLandlordJoin,
             gt(schema.turns.occurredAt, sent.occurredAt),
           ),
         )

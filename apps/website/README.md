@@ -18,8 +18,10 @@ figures come from the same places as on every other page.
 `/landlords` (and the old `/property-managers`, the same page) is drawn from the same components and
 build, with its own sections (`src/landing/offer-sections.tsx`) and its own script. Its words are in
 `src/content/property-managers.ts` and its figures are the plan's, from `@handy-os/contracts`. Its join
-form and footer are plain HTML after the part the script takes over (`src/pages/landlord-offer.ts`),
-and it has no WhatsApp link: a message reaches the AI desk, which knows nothing of the plan.
+form and footer are plain HTML after the part the script takes over (`src/pages/landlord-offer.ts`).
+Its only WhatsApp link is the form's confirm step, whose `Join Handy` message is answered without the
+AI desk, which knows nothing of the plan; any other message there reaches the desk. The step offers a
+code to scan on a computer, a texted link instead, and carries on into the app once confirmed.
 
 ## One source for the facts
 
