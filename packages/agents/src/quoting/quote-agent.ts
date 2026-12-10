@@ -516,12 +516,17 @@ const quarterHours = (hours: number): number => Math.max(0.25, Math.round(hours 
 const asCategory = (value: string | null | undefined): JobCategory | undefined =>
   JOB_CATEGORIES.includes(value as JobCategory) ? (value as JobCategory) : undefined;
 
-/** A line's words without case or punctuation: what says whether two lines are the same work. */
-const plainWords = (text: string): string =>
-  text
-    .toLowerCase()
-    .match(/[a-z0-9]+/g)
-    ?.join(' ') ?? '';
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+/**
+ * Whether a drafted line is still the work an earlier one named: it keeps every word of it. Words
+ * added are the drafter describing the same work further ("Fit a customer-supplied shelf"); one
+ * shared word is not enough, since neighbouring jobs share rooms and surfaces.
+ */
+const stillTheWork = (earlier: string, drafted: string): boolean => {
+  const kept = new Set(wordsOf(drafted));
+  return wordsOf(earlier).every((word) => kept.has(word));
+};
 
 /** Lines of the prior attempt as a drafter is told them: each by its key and its words. */
 const named = (prior: PriorAttempt | null, keys: readonly string[]): string =>
@@ -921,10 +926,10 @@ export function settleDraft(
       unitCount && each > 0 ? Math.max(15, each * unitCount) : Math.round(quarterHours(line.hours) * 60);
     const hours = minutes / 60;
     // A line key says nothing of the work once the model renumbers a redraft, so the category held
-    // under it counts only for the same words, or where the model names none.
+    // under it counts only while the line is still that work, or where the model names none.
     const held = asCategory(source?.category);
     const named = asCategory(line.category);
-    const sameWork = !!source && plainWords(clamp(source.words, 120)) === plainWords(description);
+    const sameWork = !!source && stillTheWork(clamp(source.words, 120), description);
     const chosen = held && (sameWork || !named) ? held : (named ?? 'other');
     const assumptions = [
       ...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions]),

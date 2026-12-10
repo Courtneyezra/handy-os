@@ -127,8 +127,8 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   came. Proved by `src/quoting/quote-agent.test.ts`.
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
   against the first. A key can still come back on other work when the model renumbers, so the intake's
-  or the earlier draft's category holds only while the line's words are the same, or where the model
-  names none. Proved by `src/quoting/quote-agent.test.ts`.
+  or the earlier draft's category holds only while the line keeps every word of that earlier line, or
+  where the model names none. Proved by `src/quoting/quote-agent.test.ts`.
 - **Every job the customer described is on the draft.** A job the intake listed that no line keeps
   by its key or names by its work is asked for once more, in the one extra call that also names a
   re-price's standing jobs; a TV's cable work or bracket counts as held by the line that mounts the

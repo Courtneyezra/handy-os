@@ -121,8 +121,8 @@ describe('the quote agent', () => {
           redrafted('line-1', 'Replace the bathroom ceiling light', 'electrical_minor'),
           redrafted('line-2', 'Paint the bedroom ceiling', 'painting'),
           redrafted(null, 'Lay laminate flooring in the hallway', 'flooring'),
-          // The same words under their own key keep the category they were quoted in.
-          redrafted('line-3', 'Re-hang the garden gate.', 'carpentry'),
+          // The same work described further keeps the category it was quoted in.
+          redrafted('line-3', 'Re-hang the side garden gate.', 'carpentry'),
         ],
       },
       [],
@@ -141,7 +141,7 @@ describe('the quote agent', () => {
       ['Replace the bathroom ceiling light', 'electrical_minor'],
       ['Paint the bedroom ceiling', 'painting'],
       ['Lay laminate flooring in the hallway', 'flooring'],
-      ['Re-hang the garden gate.', 'fencing'],
+      ['Re-hang the side garden gate.', 'fencing'],
     ]);
   });
 
