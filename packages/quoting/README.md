@@ -575,6 +575,17 @@ draftAgentQuote           the agent's lines -> Handy's price card and the price 
   the date-choice rules. Relax retains its whole horizon; Priority reads live diary capacity on the quote page.
   Where Priority is sold with no day picked, as a faster Handy's price, `priorityPlaces` (beside it)
   gives every open place in its reach and the last day promised, never past the customer's window.
+
+  Priority is withheld per quote (`priorityWithheld` in domain, read by `priorityWithheldOn` in
+  scheduling): more than one full day of work, a part the price list does not hold that we are to
+  supply, or a material with no price. A certified trade is not read: no price-list category is one,
+  and the Gas Safe work adds its own gas check.
+  The page, its checkout and the desk's account of the page all leave it out, and the days in its
+  reach still go to no cheaper tier. The page's `wayAdvice` names the advised way
+  (`recommendedWay`): Priority for an urgent or danger reading or a date inside its reach, Let us
+  pick for a price focus with no pressing day, else Pick a day; for an urgent customer offered no
+  Priority, withheld or with nobody free, it also names the soonest day. The page recommends and picks the advised way only
+  with three ways on and while it can be booked. It never says what was read.
   `retainQuoteFlexDays` updates only the standing version, once per version, retaining inherited
   date order and route reasons with the planner-verified slots. Standing identity follows lifecycle
   status, including after a newer held edit is declined. Pending refreshes, including those queued
@@ -889,8 +900,8 @@ default day, the bar's theme, the gift card), and `walletVisitDays` offers the v
 wallet sheet. `checkout` is the ready-to-pay sheet behind Book: whether the page uses it
 (`readyToPay`; off brings back the two panels), the extras offered before paying (`extrasOffered`),
 the day already chosen (`dayPreset`) and whether Priority has its own row (`priorityRow`). `ways`
-is how the price card offers the visit: `three_ways` (Let us pick, Pick a day as Recommended,
-Priority, with extras before Book and the steps after it) or `one_book`, the page as it was; a
+is how the price card offers the visit: `three_ways` (Let us pick, Pick a day,
+Priority, with the one `wayAdvice` names Recommended and picked while it can be booked, with extras before Book and the steps after it) or `one_book`, the page as it was; a
 setting saved without it reads as three ways. It starts on, with one extra, the soonest cheaper day,
 the row and three ways, and the founder changes it from the settings page. The tests and the visit day are off by default, so every link sees the Express baseline. A
 running test

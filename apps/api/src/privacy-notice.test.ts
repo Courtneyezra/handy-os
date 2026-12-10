@@ -12,7 +12,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { editCustomerPrice } from '@handy-os/quoting';
+import { DEFAULT_QUOTE_PAGE, editCustomerPrice, setQuotingSetting } from '@handy-os/quoting';
 import { createApp } from './app';
 
 const BY = systemActor('privacy_test');
@@ -82,6 +82,19 @@ describe('the privacy notice route', () => {
     );
     expect((await read(seeded.first)).customerPrice).toBe(true);
     expect((await read(seeded.second)).customerPrice).toBe(false);
+  });
+
+  it('says the page has three ways only until the business switches to one Book', async () => {
+    expect((await read(seeded.first)).threeWays).toBe(true);
+    const oneBook = {
+      ...DEFAULT_QUOTE_PAGE,
+      checkout: { ...DEFAULT_QUOTE_PAGE.checkout, ways: 'one_book' as const },
+    };
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(scope, 'quoting.quote_page', oneBook, BY),
+    );
+    expect((await read(seeded.first)).threeWays).toBe(false);
+    expect((await read(seeded.second)).threeWays).toBe(true);
   });
 
   it('is not served where no business is named, and refuses an unknown one', async () => {

@@ -26,6 +26,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { pounds } from '../format';
+import { picksView, withPicks } from '../picks/fixtures';
 import { QuoteFailure } from '../api';
 import {
   EXPRESS_VIEW,
@@ -3525,6 +3526,87 @@ describe('three ways to book', () => {
     expect(full).toHaveTextContent('Full until Mon 12 Oct');
     expect(full).not.toHaveTextContent('£');
     expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'true');
+  });
+
+  // HAO-611 piece 5: the way follows the customer's request, and what was read is never said.
+  const advised = (
+    wayAdvice: NonNullable<ReturnType<typeof expressView>['wayAdvice']>,
+    set: Parameters<typeof expressView>[1] = {},
+  ) => expressView({ welcomeGift: undefined, wayAdvice }, { ways: 'three_ways', ...set });
+
+  it('opens an urgent customer on Priority, recommended, in either arm, and lets them change it', async () => {
+    for (const defaultDay of ['preset', 'required'] as const) {
+      const { user } = show(advised({ recommend: 'priority' }, { variation: { defaultDay } }));
+      await ready();
+      await waitFor(() => expect(total()).toBe('£237'));
+      expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
+      expect(way(/Priority/)).toHaveTextContent('Recommended');
+      expect(way(/Pick a day/)).not.toHaveTextContent('Recommended');
+      expect(within(bar()).getByRole('button', { name: 'Book Priority' })).toBeInTheDocument();
+      await user.click(way(/Pick a day/));
+      await waitFor(() => expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'true'));
+      expect(way(/Priority/)).toHaveAttribute('aria-checked', 'false');
+      cleanup();
+    }
+  });
+
+  it('opens a price-focused customer on Let us pick, recommended', async () => {
+    show(advised({ recommend: 'let_us_pick' }));
+    await ready();
+    await waitFor(() => expect(total()).toBe('£171'));
+    expect(way(/Let us pick/)).toHaveAttribute('aria-checked', 'true');
+    expect(way(/Let us pick/)).toHaveTextContent('Recommended');
+  });
+
+  it('picks no way for the customer where the business has the ways off', async () => {
+    show(advised({ recommend: 'priority' }, { ways: 'one_book' }));
+    await ready();
+    expect(total()).toBe('£180');
+    expect(within(bar()).queryByRole('button', { name: 'Book Priority' })).toBeNull();
+  });
+
+  it('keeps an urgent customer on Priority while Handy’s price is read again for the jobs kept', async () => {
+    const api = fakeApi(advised({ recommend: 'priority' }));
+    const instant = picksView().instant!;
+    const offered = picksView({
+      instant: {
+        ...instant,
+        priority: { totalPence: 23_700, depositPence: 7_000, premiumPence: 4_700, through: '2026-10-08' },
+      },
+    });
+    let answer: () => void = () => undefined;
+    const kept = new Promise<void>((resolve) => (answer = resolve));
+    const client = withPicks(api.client, offered);
+    const read = client.picks!;
+    client.picks = async (declined = []) => {
+      if (declined.length) await kept;
+      return read(declined);
+    };
+    const { user } = show(EXPRESS_VIEW, { api: { ...api, client } });
+    await ready();
+    const book = () => within(bar()).queryByRole('button', { name: 'Book Priority' });
+    await waitFor(() => expect(book()).toBeInTheDocument());
+    await user.click(screen.getAllByRole('button', { name: /^Cross off/ })[0]!);
+    // The price for the jobs kept has answered; the read of what can still be booked has not.
+    await waitFor(() => expect(total()).toMatch(/^£\d/));
+    // The card shows one Book until the read answers; the bar still names the visit chosen.
+    expect(bar()).toHaveTextContent('Within 48 hours');
+    answer();
+    await waitFor(() => expect(book()).toBeInTheDocument());
+    expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('shows no Priority box where the job is withheld, and names the soonest day', async () => {
+    const view = advised({ recommend: 'priority', priorityWithheld: true, soonestDay: '2026-10-09' });
+    show({
+      ...view,
+      quote: { ...view.quote!, dateTiers: view.quote!.dateTiers.filter((t) => t.tier !== 'priority') },
+    });
+    await ready();
+    expect(within(waysGroup()).queryByRole('radio', { name: /Priority/ })).toBeNull();
+    expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'true');
+    expect(way(/Pick a day/)).toHaveTextContent('Recommended');
+    expect(screen.getByText('Our soonest day is Fri 9 Oct')).toBeInTheDocument();
   });
 
   it('keeps today’s one Book where the business has the ways off', async () => {

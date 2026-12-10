@@ -480,6 +480,13 @@
   font-weight: 700;
   text-decoration: underline;
 }
+.ex-soonest {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--white);
+}
 .ex-strip {
   margin-top: 16px;
   text-align: left;
