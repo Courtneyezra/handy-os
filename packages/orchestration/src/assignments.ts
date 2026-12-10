@@ -37,7 +37,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import { loadCheckout } from '@handy-os/money';
-import { loadQuoteForJob, loadQuoteVersion, sendHandyPrice } from '@handy-os/quoting';
+import { loadQuoteForJob, loadQuoteVersion, priceDraft } from '@handy-os/quoting';
 import {
   confirmBooking,
   holdSlot,
@@ -473,8 +473,9 @@ export async function assignByOperator(
       });
   }
   // A draft held for Ben (a postcode nobody could place) goes to the customer now he has placed it:
-  // Handy's price, approved by the system, as any other.
+  // Handy's price, approved by the system, as any other. Placing it is not passing its price, so one
+  // under the contribution floor stays a draft for its economics card.
   const standing = (await loadQuoteForJob(scope, job.id))?.current;
-  if (standing?.status === 'draft') await sendHandyPrice(scope, standing.id, now);
+  if (standing?.status === 'draft') await priceDraft(scope, job.id, standing.id, now);
   return { assignmentId };
 }
