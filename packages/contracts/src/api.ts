@@ -2289,6 +2289,9 @@ export const QuoteApproveRequest = z.strictObject({
   versionId: z.uuid(),
   /** The landlord leaves the day to their tenant, who is sent a link to pick a weekday daytime. */
   tenantPicks: z.boolean().optional(),
+  /** On the landlord's own job, which no tenant gives days for: the day and part of it they picked. */
+  day: day.optional(),
+  slot: slot.optional(),
 });
 export type QuoteApproveRequest = z.infer<typeof QuoteApproveRequest>;
 
@@ -2366,11 +2369,12 @@ export const QuotePageView = z.object({
     .nullable()
     .optional(),
   jobTitle: z.string(),
-  /** On a tenant's repair, the home it is at, for the landlord who may let several. */
+  /** On a landlord's page, the home the job is at, for the landlord who may let several. */
   repairHome: z.string().optional(),
   /**
-   * Present only on a tenant's repair opened by its landlord: the page then reassures and approves
-   * rather than sells. A homeowner's view has none.
+   * Present only on a tenant's repair opened by its landlord, or on a landlord's or manager's own job
+   * at a home they keep: the page then reassures and approves rather than sells. A homeowner's view
+   * has none.
    */
   landlord: z
     .object({
@@ -2379,10 +2383,15 @@ export const QuotePageView = z.object({
       /** Their limit for a repair without asking, and whether this price is within it. */
       limitPence: pence,
       withinLimit: z.boolean(),
-      /** The days the tenant said they are in. */
+      /** The days the tenant said they are in. Empty on the landlord's own job. */
       tenantDays: z.array(z.object({ day, slot: z.enum(['am', 'pm']).nullable() })),
       /** Booked by the plan without the landlord pressing anything, under their limit. */
       bookedUnderLimit: z.boolean(),
+      /**
+       * The landlord's or manager's own job, at a home they keep, with no tenant to give days: they
+       * pick the day from those Handy's price can start, and Approve books it. Absent on a tenant's repair.
+       */
+      ownJob: z.literal(true).optional(),
     })
     .optional(),
   /** Null only when the page is `unavailable`. */
@@ -3108,10 +3117,12 @@ export const QUOTE_PAGE_ROUTES = {
   /** POST a `QuoteChoicePriceRequest`: what the lines kept come to at a tier. Reads only. Answers `QuoteChoicePrice`. */
   price: '/public/v1/quotes/:token/price',
   /**
-   * POST a `QuoteApproveRequest`: a landlord approves a tenant's repair at the price shown, charged to
-   * the card on their plan. Answers the view; refused with `quote_changed` (the price shown is no
-   * longer the one that stands), `price_expired`, `no_saved_card`, `not_bookable`,
-   * `payment_in_progress` (a payment is already being taken) or `card_declined` (402).
+   * POST a `QuoteApproveRequest`: a landlord approves a tenant's repair, or their own job on the day
+   * they picked, at the price shown, charged to the card on their plan. Answers the view; refused with
+   * `quote_changed` (the price shown is no longer the one that stands), `price_expired`,
+   * `no_saved_card`, `not_bookable`, `payment_in_progress` (a payment is already being taken),
+   * `pick_a_day` (their own job, with no day picked), `slot_unavailable` (the day picked has gone) or
+   * `card_declined` (402). A day on a tenant's repair, or `tenantPicks` on their own job, is 422.
    */
   approveSavedCard: '/public/v1/quotes/:token/approve',
   /** POST: the customer asks to message the business. Its WhatsApp goes to them through the gate. Answers `QuoteMessageUsSent`. */
