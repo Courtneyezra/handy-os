@@ -3120,6 +3120,17 @@ describe('pricing is identical across every presentation variation (section 4)',
     await ready();
     expect(screen.getByRole('button', { name: 'Share this quote' })).toBeInTheDocument();
   });
+
+  // The approved payer-name plan: a quote in someone else's name is there to be sent to them.
+  it('offers to share a quote that has a payer’s name on it', async () => {
+    show(expressView(proof));
+    await ready();
+    expect(screen.queryByRole('button', { name: 'Share this quote' })).toBeNull();
+    cleanup();
+    show(expressView({ ...proof, payerNamed: true }));
+    await ready();
+    expect(screen.getByRole('button', { name: 'Share this quote' })).toBeInTheDocument();
+  });
 });
 
 describe('every variation completes loading → Book → paid with no errors (section 9)', () => {

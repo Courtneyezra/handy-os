@@ -43,7 +43,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
+import { addressesOfParty, optOutsOfParty, payerNameOfJob } from '@handy-os/identity';
 import { and, asc, eq, isNotNull, isNull, ne, like } from 'drizzle-orm';
 import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
 import { addDays, formatDate, ukDate } from './dates';
@@ -203,6 +203,7 @@ const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes)
 
 async function loadParty(
   scope: BusinessScope,
+  jobId: string,
   customerPartyId: string,
   propertyId: string,
 ): Promise<InvoicePdfParty> {
@@ -231,7 +232,8 @@ async function loadParty(
     vatNumber: issuer.vatNumber,
     phone,
     email: senders.find((row) => row.channel === 'email')?.address ?? null,
-    customerName: knownName(customer.displayName) ?? '',
+    // A payer named on the quote is who the invoice is made out to; it stays the customer's account.
+    customerName: (await payerNameOfJob(scope, jobId))?.name ?? knownName(customer.displayName) ?? '',
     addressLines: addressLines(property.address, property.postcode),
   };
 }
@@ -506,7 +508,7 @@ async function presentBalance(
 
   const view = await balanceInvoice(scope, invoice.id);
   if (!view.presentedAt || !view.dueOn) throw new BalanceNotRequestedError(invoice.id);
-  const party = await loadParty(scope, invoice.customerPartyId, propertyId);
+  const party = await loadParty(scope, job.id, invoice.customerPartyId, propertyId);
   const pdf = await renderBalanceInvoicePdf({
     view,
     party,

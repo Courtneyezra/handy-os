@@ -291,7 +291,9 @@ keeps every request it was asked. It refuses to exist on the production host.
 
 ## The balance invoice
 
-The customer has one invoice. After the handyman signs off, the customer confirms independently and
+The customer has one invoice. A payer named on the quote (`setPayerName` in `@handy-os/identity`) is
+who it is made out to; the invoice stays on the customer's account, at the same address, and once it is
+presented the name can no longer change. After the handyman signs off, the customer confirms independently and
 the thin completion check passes, the balance is what that invoice still has
 outstanding: presented, not issued again. The rules below describe job-completion invoices; opening
 invoice collection and its stricter opt-out rules are owned by

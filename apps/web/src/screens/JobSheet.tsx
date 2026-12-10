@@ -35,6 +35,7 @@ import { RefundReasonPicker } from './PayoutReversal';
 import { DeskJobMoney, JobPay } from './JobMoney';
 import { MarkScoped } from './MarkScoped';
 import { MoveJob } from './MoveJob';
+import { QuoteName } from './QuoteName';
 import { CustomerContextBadge } from './CustomerContextBadge';
 import { ScopeChecks } from './ScopeChecks';
 import { ThreadControl } from './ThreadControl';
@@ -405,6 +406,9 @@ export function JobSheet({
             <ThreadControl jobId={job.jobId} />
             <MarkScoped key={job.jobId} jobId={job.jobId} stage={job.stage} />
             <CustomerContextBadge key={`context-${job.jobId}`} jobId={job.jobId} />
+            {sheet.data.quoteName && (
+              <QuoteName key={`name-${job.jobId}`} jobId={job.jobId} quoteName={sheet.data.quoteName} />
+            )}
           </Card>
         </Section>
       )}

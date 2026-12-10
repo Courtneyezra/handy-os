@@ -184,7 +184,8 @@ export function PresentationAnswers({
   const answers = [...new Set(asked)]
     .map((concern) => answerTo(concern, view, facts))
     .filter((answer): answer is { title: string; text: string } => answer !== null);
-  const payer = quote.presentation.payerNote !== 'none';
+  // Someone else pays: said before the quote, or named on it since.
+  const payer = quote.presentation.payerNote !== 'none' || Boolean(view.payerNamed);
   if (!answers.length && !payer) return null;
   const share = async () => {
     const url = window.location.href.split('?')[0]!;

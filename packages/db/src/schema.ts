@@ -854,6 +854,13 @@ export const jobs = pgTable(
     /** When the tenant said they are in: the only days such a repair is offered. */
     tenantDays: jsonb('tenant_days').$type<TenantDay[]>(),
     /**
+     * The payer named on the quote: a party holding a name and nothing else, whom the quote page
+     * greets and the invoice prints in the customer's place. Written only by `setPayerName`
+     * (@handy-os/identity), which keeps the one party for the job's life, so erasing the customer
+     * always finds the name.
+     */
+    payerPartyId: uuid('payer_party_id'),
+    /**
      * Set when the landlord paid and left the day to the tenant: the tenant's own link (a token that
      * carries the business, as a quote link's) and when it was made. Null on every other job.
      */
@@ -881,6 +888,7 @@ export const jobs = pgTable(
     within('jobs_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
     within('jobs_customer_party_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
     within('jobs_tenant_party_fk', [t.businessId, t.tenantPartyId], [parties.businessId, parties.id]),
+    within('jobs_payer_party_fk', [t.businessId, t.payerPartyId], [parties.businessId, parties.id]),
     index('jobs_tenant_idx').on(t.businessId, t.tenantPartyId),
     uniqueIndex('jobs_tenant_pick_token_key').on(t.businessId, t.tenantPickToken),
     index('jobs_property_idx').on(t.businessId, t.propertyId),

@@ -3,6 +3,7 @@ import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
+import { setPayerName } from '@handy-os/identity';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -202,6 +203,42 @@ describe('erasing a customer', () => {
     expect(outcome.outcome).toBe('erased');
     if (outcome.outcome !== 'erased') return;
     expect(Object.values(outcome.redacted).every((n) => n === 0)).toBe(true);
+  });
+
+  // The approved payer-name plan: a name they put on a quote goes with them.
+  it('erases the payer they named', async () => {
+    const name = async (n: 49 | 50, businessId: string) => {
+      const customer = await seedCustomerHistory(t.db, businessId, { ...person(n), files });
+      const named = await withBusiness(t.db, { businessId }, (scope) =>
+        setPayerName(scope, {
+          jobId: customer.jobId,
+          name: 'Orla Penhallow',
+          createdFrom: 'staff',
+          by: ben(),
+        }),
+      );
+      expect(named).toEqual({ ok: true, changed: true });
+      return customer;
+    };
+    const payerName = async (jobId: string) =>
+      (
+        await t.admin<{ display_name: string }>(
+          'select p.display_name from jobs j join parties p on p.id = j.payer_party_id where j.id = $1',
+          [jobId],
+        )
+      )[0]?.display_name;
+    const mine = await name(49, seeded.first.businessId);
+    const theirs = await name(50, seeded.second.businessId);
+
+    const outcome = await eraseParty(
+      t.db,
+      { businessId: seeded.first.businessId },
+      { partyId: mine.partyId, verifiedBy: 'call_back', by: ben(), now },
+      { files },
+    );
+    expect(outcome).toMatchObject({ outcome: 'erased', redacted: { parties: 2 } });
+    expect(await payerName(mine.jobId)).toBe(ERASED_NAME);
+    expect(await payerName(theirs.jobId)).toBe('Orla Penhallow');
   });
 
   // A message intake failed on is now kept with its words, so erasure must reach it before it is ever

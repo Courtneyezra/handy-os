@@ -635,6 +635,15 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
   },
+  /**
+   * The name on the job's quote and invoice was set, changed or taken off. The name itself stays on
+   * the payer's party row.
+   */
+  'job.payer_named': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ payerPartyId: id, cleared: z.boolean() }),
+  },
   /** A tenant's repair booked without asking, within the limit on its landlord's plan. */
   'job.booked_within_limit': {
     subject: 'jobs',

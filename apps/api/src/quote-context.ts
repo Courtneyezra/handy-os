@@ -21,7 +21,8 @@ const localProofCount = (finished: number): number | null =>
 
 export async function contextOnPage(
   scope: BusinessScope,
-  standing: { jobId: string; customerPartyId: string },
+  /** With a payer named, the page may be theirs to read: the customer's history is not welcomed. */
+  standing: { jobId: string; customerPartyId: string; payer: object | null },
 ): Promise<Pick<QuotePageView, 'context'>> {
   const mine = eq(jobs.businessId, scope.businessId);
   const [job] = await scope.tx
@@ -89,7 +90,7 @@ export async function contextOnPage(
 
   const context = {
     ...(deadline ? { deadline } : {}),
-    ...(earlier ? { returning: true as const } : {}),
+    ...(earlier && !standing.payer ? { returning: true as const } : {}),
     ...(district && proof !== null ? { localProof: { district, jobs: proof } } : {}),
   };
   return Object.keys(context).length ? { context } : {};

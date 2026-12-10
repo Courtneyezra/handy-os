@@ -288,7 +288,7 @@ import {
   landlordQuoteOf,
   raiseRepairHomeGone,
 } from '@handy-os/quoting';
-import { repairLandlordStands, type AddressLookup } from '@handy-os/identity';
+import { payerNameOfJob, repairLandlordStands, type AddressLookup, type PayerName } from '@handy-os/identity';
 import {
   dateChangePicker,
   extraVisitsOfJob,
@@ -448,6 +448,8 @@ interface Standing {
     /** The quote-page scenes the business has set for him (`HANDYMAN_SCENE_SLOTS`). */
     scenes: Partial<Record<HandymanSceneSlot, SceneFile>>;
   } | null;
+  /** The payer named on the quote: the page greets them in the customer's place. */
+  payer: PayerName | null;
   /** The approved version that stands. Null while the quote is a draft, or held for the operator. */
   version: QuoteVersionView | null;
 }
@@ -575,6 +577,7 @@ async function standingOf(
       whatsapp: whatsapp?.address ?? null,
       phone: phone?.address ?? null,
     },
+    payer: await payerNameOfJob(scope, link.jobId),
     handyman: lead
       ? {
           partyId: lead.partyId,
@@ -1347,7 +1350,12 @@ async function pageBody(
   const base = {
     business: standing.business,
     repeatHandymanUnavailable: standing.repeatHandymanUnavailable,
-    customerFirstName: greetingFirstName(standing.customerName),
+    customerFirstName: standing.payer
+      ? standing.payer.kind === 'org'
+        ? null
+        : greetingFirstName(standing.payer.name)
+      : greetingFirstName(standing.customerName),
+    ...(standing.payer ? { payerNamed: true as const } : {}),
     handymanName: standing.handyman ? firstNameOf(standing.handyman.name) : null,
     skin: standing.handyman
       ? {
