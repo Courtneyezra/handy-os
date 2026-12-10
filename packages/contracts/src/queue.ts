@@ -89,6 +89,8 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'work_changed',
   /** A customer complained about the work he did: her words are on his job thread (the founder, 26 Nov 2026). */
   'complaint',
+  /** The desk cancelled a job he held before the work started: his day is free. He no longer holds it. */
+  'job_cancelled',
 ] as const;
 export type HandymanNotifyKind = (typeof HANDYMAN_NOTIFY_KINDS)[number];
 

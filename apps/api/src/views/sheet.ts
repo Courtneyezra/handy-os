@@ -29,6 +29,7 @@ import {
   extraWorkForHandyman,
   homeFileOf,
   jobBookingState,
+  jobCancelState,
   signDocumentRead,
   wordsToPutRight,
   type ObjectStore,
@@ -359,6 +360,7 @@ export async function jobSheet(
           : null,
       }
     : null;
+  sheet.cancel = await jobCancelState(scope, jobId);
   sheet.desk = await deskFacts(scope, jobId, now);
   const payer = await payerNameOfJob(scope, jobId);
   sheet.quoteName = {

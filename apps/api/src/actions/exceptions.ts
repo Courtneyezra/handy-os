@@ -631,11 +631,12 @@ async function decideUnsentQuote(
 /**
  * Close a complaint or a refund card as refunded. Past £250 on the job (with what it has had back
  * already) and not the founder: a refund card moves to the founder, and a complaint becomes a
- * refund card of the founder's. Otherwise the provider is asked; only its confirmation is posted to
- * the ledger and closes the card. A refusal, or one still pending or whose answer never came, stays
- * on the card with its reason; a retry asks after the same refund unless the provider refused it.
+ * refund card of the founder's; a guarantee refund (a job the desk cancelled) never does. Otherwise
+ * the provider is asked; only its confirmation is posted to the ledger and closes the card. A
+ * refusal, or one still pending or whose answer never came, stays on the card with its reason; a
+ * retry asks after the same refund unless the provider refused it.
  */
-async function refundThroughProvider(
+export async function refundThroughProvider(
   db: Database,
   principal: Principal,
   open: OpenException<'complaint' | 'refund'>,
@@ -656,6 +657,7 @@ async function refundThroughProvider(
       const refunded = await refundedOnJob(scope, jobId);
       if (
         pending === undefined &&
+        !(open.kind === 'refund' && open.context.guarantee) &&
         !can(principal, 'business.manage') &&
         refundAssignee(amountPence, refunded, await readRefundLimit(scope)) === 'founder'
       ) {

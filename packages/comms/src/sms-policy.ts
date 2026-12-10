@@ -13,6 +13,7 @@ import {
   HOME_VISIT_NOTICE_WORDS,
   HOME_VISIT_OFF_WORDS,
   HOME_VISIT_REPORT_WORDS,
+  JOB_CANCELLED_WORDS,
   LANDLORD_BOOKED_WORDS,
   NIGHT_VISIT_LANDLORD_WORDS,
   NIGHT_VISIT_SAFE_LANDLORD_WORDS,
@@ -141,6 +142,11 @@ export const APPROVED_SMS_TEMPLATES = {
     'system.notification',
     /^.+ is free earlier and can do your job on [^\n]+, arriving [^\n]+\. To take that time, say yes here by [\d.]+[ap]m today: https?:\/\/\S+\n\nIf you do not, nothing changes\. Your price stays the same\.$/,
   ),
+  /** A job Handy cancelled before its work started, and what the payer is refunded. */
+  job_cancelled: {
+    sender: 'system.notification',
+    matches: (body: string) => Object.values(JOB_CANCELLED_WORDS).some((words) => renderedFrom(words, body)),
+  },
   /** A tenant's repair: its booking, the question once it is done, and what its landlord is told. */
   tenant_booked: {
     sender: 'system.notification',

@@ -453,7 +453,10 @@ Open, for the founder, most serious first:
    (`apps/web/src/quote/Sections.tsx`, `packages/money/src/balance.ts:268`). The Handy Guarantee's
    other promises are fixed text on the quote page too, among them tidying up, a full deposit refund
    if we cancel, and, on a business premises' quote, evening or weekend work. The cover and vetting
-   claims are omitted until set. Decision: confirm the guarantee is offered.
+   claims are omitted until set. Decision: confirm the guarantee is offered. The deposit refund is
+   kept by Ben's **Cancel this job** on the job page, which refunds everything paid at once
+   (`packages/orchestration/src/job-cancel.ts`); a cancel the customer asks for, a lower price and a
+   double payment are still refunded by hand from his queue.
 9. **The legal entity can now be recorded** with the operator command `legal-entity` (step 3.10).
    The customer's invoice, the handyman's statements and the privacy notice then name it. Still open:
    the business record holds no company number or registered office, so neither is printed.

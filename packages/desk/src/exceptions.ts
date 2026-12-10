@@ -846,7 +846,8 @@ export const raiseComplaint = (
 
 /**
  * A refund. When it takes the job past £250 with `refundedPence` (what the job has had back already)
- * the assignee is the founder; Ben sees it and does not decide it.
+ * the assignee is the founder; Ben sees it and does not decide it. A `guarantee` refund, everything
+ * paid on a job the desk cancelled, is Ben's at any amount.
  */
 export const raiseRefund = (
   scope: BusinessScope,
@@ -856,6 +857,7 @@ export const raiseRefund = (
     amountPence: number;
     refundedPence?: number;
     reason?: string;
+    guarantee?: true;
     by: Actor;
     at?: Date;
   },
@@ -865,9 +867,9 @@ export const raiseRefund = (
       jobId: input.jobId,
       kind: 'refund',
       reason: input.reason ?? 'customer_request',
-      context: { amountPence: input.amountPence },
+      context: { amountPence: input.amountPence, ...(input.guarantee ? { guarantee: true as const } : {}) },
       key: exceptionKey.refund(input.subjectId),
-      assignee: refundAssignee(input.amountPence, input.refundedPence, limit),
+      assignee: input.guarantee ? 'desk' : refundAssignee(input.amountPence, input.refundedPence, limit),
       by: input.by,
       at: input.at,
     }),

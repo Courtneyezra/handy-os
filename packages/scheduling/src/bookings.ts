@@ -361,9 +361,20 @@ export async function release(
   by: Actor,
   now: Date,
 ): Promise<void> {
+  // A confirmed place given up (its job cancelled) is no longer booked: its confirmation and any move
+  // asked for on it go with it, as the table's checks require. The event record keeps both.
   await scope.tx
     .update(bookings)
-    .set({ status: 'released', releasedAt: now, releasedReason: reason })
+    .set({
+      status: 'released',
+      releasedAt: now,
+      releasedReason: reason,
+      confirmedAt: null,
+      moveKind: null,
+      moveReason: null,
+      moveRequestedAt: null,
+      moveRequestedBy: null,
+    })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
   await appendEvent(scope, {
     type: 'booking.released',

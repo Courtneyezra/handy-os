@@ -634,6 +634,29 @@ export type MoveJobResult = z.infer<typeof MoveJobResult>;
 export const MOVE_JOB_REFUSALS = ['not_booked', 'offer_open', 'not_paid_online'] as const;
 export type MoveJobRefusal = (typeof MOVE_JOB_REFUSALS)[number];
 
+/**
+ * What cancelling a job did with the money (the Handy Guarantee: if we cancel, the customer gets back
+ * everything they paid). `refunded`: the payment provider confirmed it. `on_your_list`: it did not, so
+ * a refund card for the whole amount is on Ben's list. `nothing_paid`: there was nothing to give back.
+ */
+export const CANCEL_JOB_REFUNDS = ['refunded', 'on_your_list', 'nothing_paid'] as const;
+export type CancelJobRefund = (typeof CANCEL_JOB_REFUNDS)[number];
+export const CancelJobResult = z.object({
+  jobId: id,
+  refund: z.enum(CANCEL_JOB_REFUNDS),
+  /** What the customer had paid and is being given back. */
+  refundPence: pence,
+});
+export type CancelJobResult = z.infer<typeof CancelJobResult>;
+
+/** Why a cancel was refused (409): the work has started, or the job is already over. */
+export const CANCEL_JOB_REFUSALS = ['not_cancellable'] as const;
+export type CancelJobRefusal = (typeof CANCEL_JOB_REFUSALS)[number];
+
+/** Whether the desk may cancel the job now, and what the customer would be given back. */
+export const JobCancelView = z.object({ refundPence: pence });
+export type JobCancelView = z.infer<typeof JobCancelView>;
+
 /** A part the extra work is priced with: its name, how many and who supplies it. Never what it costs. */
 const ExtraWorkPart = z.object({
   name: z.string(),
@@ -838,6 +861,11 @@ export const JobSheet = z.object({
   putRight: z.object({ words: z.string() }).optional(),
   /** The booked place and any move of it. Staff only; absent for a handyman, null when nothing is booked. */
   booking: JobBookingView.nullable().optional(),
+  /**
+   * Whether the desk may cancel the job now: paid or booked, and before the work starts. Staff only;
+   * absent for a handyman, null when it cannot be cancelled.
+   */
+  cancel: JobCancelView.nullable().optional(),
   /** Staff only; absent for a handyman. */
   desk: JobDeskFacts.optional(),
   /**
@@ -5211,6 +5239,20 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: MoveJobRequest,
     response: MoveJobResult,
+  },
+  /**
+   * Ben cancels a job before its work starts: the handyman's day is freed, the job is closed as
+   * cancelled, and everything the customer paid goes back at once through the payment provider, at
+   * any amount, with no founder's yes (the Handy Guarantee). A refund the provider does not confirm
+   * stays on Ben's list as a refund card. The customer is texted and the handyman notified. 409
+   * `not_cancellable` once the work has started or the job is over, a second press included.
+   */
+  deskCancelJob: {
+    path: '/v1/desk/jobs/:jobId/cancel',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: CancelJobResult,
   },
   /** Ben opens a complaint on a job. A second ask while it is open returns the same card. */
   raiseJobComplaint: {

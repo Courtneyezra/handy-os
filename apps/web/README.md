@@ -333,6 +333,11 @@ tracker and the web form:
   the same day or another day, reads what will happen and confirms. See
   [moving a booked job](../../packages/orchestration/README.md#moving-a-booked-job) for the rule;
   `MoveJob.test.tsx` covers the control.
+  A job paid for or booked, before its work starts, has **Cancel this job** (`CancelJob.tsx`): Ben
+  reads what one press does (the job closed, the handyman told and his day freed, everything the
+  customer paid refunded at once, the customer texted) and confirms. See
+  [cancelling a job](../../packages/orchestration/README.md#cancelling-a-job) for the rule;
+  `CancelJob.test.tsx` covers the control.
   Refunds require a reason selection. Paid payouts can be reversed from job money or an anomaly
   card, also with a reason; [the money guide](../../packages/money/README.md#the-rules)
   owns the accounting effect and separate bank recovery requirement.

@@ -13,6 +13,7 @@ import { PICKS_LOGINS, seedPicksHandymen, seedPicksJobs } from './picks-fixtures
 import { seedLandlordFixtures } from './landlord-fixtures';
 import { seedLandlordApprovalFixtures } from './landlord-approval-fixtures';
 import { addCustomerMedia, seedCustomerPicksFixtures } from './customer-picks-fixtures';
+import { cancelDoors, refundsThrough, seedCancelFixtures } from './cancel-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, createNoticeHub, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -220,6 +221,8 @@ const provider = createStubAuthProvider(
   ),
 );
 const fake = createFakePaymentProvider({ now });
+/** Every refund the API asks of the provider, recorded for the cancel spec, which may refuse a job's. */
+const refunds = refundsThrough(fake);
 // A landlord's two tenants' repairs and a job of their own, priced and sent: the landlord's price-link journey.
 const landlordApproval = await seedLandlordApprovalFixtures(database.db, business, now, fake);
 await withBusiness(database.db, business, (scope) =>
@@ -244,6 +247,7 @@ const payments = {
     if (request.cancelUrl) cancels.set(payment.reference, path(request.cancelUrl));
     return { ...payment, payUrl: `${origin}/__e2e/pay/${payment.reference}` };
   },
+  refundPayment: refunds.refundPayment,
 };
 const providers = createFakeProviders();
 const photos = memoryObjectStore();
@@ -548,12 +552,24 @@ const picksContext = {
 const picks = await seedPicksJobs(picksContext);
 const onboarding = onboardingDoors({ db: database.db, business, providers, now });
 const landlordJoin = landlordJoinDoors({ db: database.db, business, providers, now });
+const cancelFixtures = await seedCancelFixtures(database, business, now);
+const cancelling = cancelDoors({
+  database,
+  business,
+  fixtures: cancelFixtures,
+  refunds,
+  providers,
+  now,
+});
 const server = serve({
   hostname: '127.0.0.1',
   port: apiPort,
   fetch: async (request) => {
     const url = new URL(request.url);
-    const door = (await onboarding(request, url)) ?? (await landlordJoin(request, url));
+    const door =
+      (await onboarding(request, url)) ??
+      (await landlordJoin(request, url)) ??
+      (await cancelling(request, url));
     if (door) return door;
     // Takes the live stream away and ends the open ones, or gives it back: what a dropped stream looks like.
     if (url.pathname === '/__e2e/live/drop' && request.method === 'POST') {
@@ -586,6 +602,8 @@ const server = serve({
         businessId: business.businessId,
         landlord,
         refundQuote,
+        // Ben's "Cancel this job": jobs the customer books and pays, for the desk to cancel.
+        cancel: cancelFixtures.quotes,
         addressQuote,
         inboxJobId: business.jobId,
         // A handyman on the desk's team, for the addresses that name one.

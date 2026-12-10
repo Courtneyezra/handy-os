@@ -886,6 +886,8 @@ export const BOOKING_RELEASE_REASONS = [
   'claim_dropped',
   // An earlier time held while a flexible customer decided, which they did not take.
   'gap_not_taken',
+  // The desk cancelled the job before its work started, and refunded the customer.
+  'job_cancelled',
 ] as const;
 export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 
