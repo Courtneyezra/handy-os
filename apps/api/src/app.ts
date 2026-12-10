@@ -1411,7 +1411,9 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskInstantPriceOverride'
       | 'deskReissueQuoteHeld'
       | 'deskNudgeHandyman'
-      | 'deskEmailRead',
+      | 'deskEmailRead'
+      | 'closeAsSpam'
+      | 'stopIgnoringSender',
   >(
     key: K,
     act: (ask: {
