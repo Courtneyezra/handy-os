@@ -6,6 +6,8 @@ export {
   type FakeEmailProvider,
   type FakeMessagingProvider,
   type FakeProviders,
+  triedThroughSuspension,
+  withTwilioSuspended,
 } from './providers/fakes';
 export {
   createFakeTranscriber,

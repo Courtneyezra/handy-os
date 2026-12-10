@@ -1,3 +1,5 @@
+import { queueMaxAttempts } from './queue';
+
 /**
  * The send keys a quote version's link can go out under, through the one gate.
  *
@@ -8,11 +10,18 @@
  * gate answers a used key from its record. Whatever reads whether a link went reads all of these.
  */
 
-/** How many keyed tries a quote link can take: the first, then its queued retries. */
-export const QUOTE_LINK_SLOTS = 4;
+/**
+ * How many keyed tries a quote link can take: the first, made at once, then one for each try of its
+ * queued retry (`quote.send_link`), so a provider refusing sends past the first few tries still
+ * leaves the later ones a key to send with.
+ */
+export const QUOTE_LINK_SLOTS = 1 + queueMaxAttempts('quote.send_link');
 
-/** How many it can take where a person asks for it again: each refused press uses one up. */
-export const QUOTE_LINK_PRESSED_SLOTS = 12;
+/**
+ * How many it can take where a person asks for it again: each refused press uses one up, and a press
+ * after every queued try has failed has its own first try and a key for each try of its queued retry.
+ */
+export const QUOTE_LINK_PRESSED_SLOTS = QUOTE_LINK_SLOTS + 1 + queueMaxAttempts('quote.send_link');
 
 /** What follows `quote.link:<versionId>` in each key, in the order they are tried. */
 export const QUOTE_LINK_KEY_SUFFIXES: readonly string[] = Array.from(

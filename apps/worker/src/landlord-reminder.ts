@@ -19,6 +19,7 @@ import {
   greetingFirstName,
   LANDLORD_EMERGENCY_WORDS,
   LANDLORD_REMINDER_WORDS,
+  queueMaxAttempts,
   quoteLinkSendKeys,
   systemActor,
 } from '@handy-os/contracts';
@@ -201,7 +202,8 @@ async function emergencyAt(scope: BusinessScope, turnId: string) {
   return here.length === 1 ? { ...here[0]!, conversationId: turn.conversationId } : null;
 }
 
-const EMERGENCY_NOTICE_SLOTS = 5;
+/** How many keyed tries the emergency notice can take: one for each try of its job. */
+const EMERGENCY_NOTICE_SLOTS = queueMaxAttempts('landlord.emergency_notice');
 
 export async function sendLandlordEmergencyNotice(
   db: Database,
@@ -233,18 +235,21 @@ export async function sendLandlordEmergencyNotice(
     };
   });
   if (!due) return 'not_due';
-  const outcome = await sendInSlots(EMERGENCY_NOTICE_SLOTS, (slot) =>
-    sendMessage(
-      db,
-      context,
-      {
-        ...due,
-        sender: 'system.notification',
-        approver: systemActor('notification'),
-        idempotencyKey: slotKey(`landlord.emergency:${work.payload.turnId}`, slot),
-      },
-      { ...deps.gate, now: () => now, assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) },
-    ),
+  const outcome = await sendInSlots(
+    EMERGENCY_NOTICE_SLOTS,
+    (slot) =>
+      sendMessage(
+        db,
+        context,
+        {
+          ...due,
+          sender: 'system.notification',
+          approver: systemActor('notification'),
+          idempotencyKey: slotKey(`landlord.emergency:${work.payload.turnId}`, slot),
+        },
+        { ...deps.gate, now: () => now, assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) },
+      ),
+    { everyTry: true },
   );
   if (outcome === 'retry' || outcome === 'exhausted')
     throw new Error(`the landlord emergency notice has not gone (${outcome})`);

@@ -23,7 +23,7 @@ import {
   sendMessage,
   sendPicksCustomerNotice,
 } from '@handy-os/comms';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { createFakeProviders, triedThroughSuspension, type FakeProviders } from '@handy-os/comms/testing';
 import {
   QUOTE_PAGE_ROUTES,
   QUOTE_READY_TEMPLATE,
@@ -31,6 +31,7 @@ import {
   QuotePageView,
   QuotePicksView,
   TenantPickView,
+  queueMaxAttempts,
   systemActor,
   type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
@@ -762,8 +763,11 @@ const PNG = Uint8Array.from(
   ),
 );
 
-/** The handyman travels, arrives, photographs each task before and after, and finishes. */
-async function finishTheVisit(forJob: string) {
+/**
+ * The handyman travels, arrives, photographs each task before and after, and finishes. `queue` is the
+ * worker's turn after each tap.
+ */
+async function finishTheVisit(forJob: string, queue = runQueue) {
   const deps = { providers, now: () => new Date() };
   for (const step of ['on_my_way', 'arrived'] as const)
     await reportProgress(t.db, business, { jobId: forJob, byPartyId: joiner, step }, deps);
@@ -815,10 +819,10 @@ async function finishTheVisit(forJob: string) {
       deps,
     );
   await finish();
-  await runQueue();
+  await queue();
   // His phone sends the tap again, and the queue runs the work a second time.
   await finish();
-  await runQueue();
+  await queue();
 }
 
 describe("a tenant's repair once the handyman has finished", () => {
@@ -861,6 +865,43 @@ describe("a tenant's repair once the handyman has finished", () => {
     const asked = sentTo(landlordPhone).slice(landlordHad + 1);
     expect(asked.join('\n')).toContain('£');
     expect(sentTo(tenantPhone)).toEqual(tenantBeforeConfirming);
+  });
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('asks the landlord on the last try of its job while Twilio refuses every send before it', async () => {
+    vi.setSystemTime(NOW);
+    const [landlordPhone, tenantPhone] = ['+447700900959', '+447700900960'];
+    const repair = await aPricedRepair(
+      { landlordPhone, tenantPhone, address: '59 Test Road, Beeston, NG9 2AB' },
+      [{ day: '2026-12-18', slot: 'am' }],
+    );
+    await post('open', {}, repair.token);
+    await payFor(repair.token, '2026-12-18', 'am');
+    vi.setSystemTime(new Date('2026-12-18T10:00:00Z'));
+    // The finished notice waits in the queue for the tries below.
+    await finishTheVisit(repair.jobId, async () => {});
+
+    const tries = queueMaxAttempts('landlord.finished_notice');
+    const told = await triedThroughSuspension(tries, (suspended) =>
+      sendLandlordFinishedNotice(t.db, business, repair.jobId, {
+        providers: suspended,
+        now: () => new Date(),
+        publicSiteOrigin: WEB,
+      }),
+    );
+    expect(told.outcomes).toEqual([
+      ...Array<{ threw: string }>(tries - 1).fill({
+        threw: 'the landlord has not been told the work is finished (retry)',
+      }),
+      'sent',
+    ]);
+    expect(told.sent).toEqual([
+      expect.objectContaining({
+        to: landlordPhone,
+        body: `Hi Robin, the repair your tenant reported is finished. See the photos, confirm the work and pay anything left here: ${WEB}/q/${repair.token}`,
+      }),
+    ]);
   });
 });
 
@@ -1337,6 +1378,38 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       // Moving costs the landlord nothing more than the one deposit.
       expect(chargesFor(repair.jobId)).toHaveLength(1);
       expect(TenantPickView.parse(await (await app.request(tenantApi(link!))).json()).state).toBe('booked');
+    });
+
+    // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+    // refusing sends for longer than its first few tries left the later ones nothing to send with).
+    it('sends the tenant the link on the last try of its job while Twilio refuses every send before it', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(57);
+      const opened = await openedView(repair.token);
+      const pressed = await post(
+        'approveSavedCard',
+        { versionId: opened.quote!.versionId!, tenantPicks: true },
+        repair.token,
+      );
+      expect(pressed.status).toBe(200);
+      const link = await tenantTokenOf(repair.jobId);
+
+      const tries = queueMaxAttempts('tenant_picks.link_notice');
+      const told = await triedThroughSuspension(tries, (suspended) =>
+        sendTenantPickLink(
+          t.db,
+          business,
+          { jobId: repair.jobId },
+          { providers: suspended, now: () => new Date(), publicSiteOrigin: WEB },
+        ),
+      );
+      expect(told.outcomes).toEqual([...Array<string>(tries - 1).fill('retry'), 'sent']);
+      expect(told.sent).toEqual([
+        expect.objectContaining({
+          to: repair.tenantPhone,
+          body: expect.stringContaining(`${WEB}/pick-a-day/${link}`),
+        }),
+      ]);
     });
 
     it('refuses a weekend or a day nobody offered, and a link that is not theirs', async () => {

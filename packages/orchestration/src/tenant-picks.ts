@@ -8,6 +8,7 @@
 import { sendInSlots, slotKey, type GateDeps } from '@handy-os/comms';
 import {
   partyActor,
+  queueMaxAttempts,
   systemActor,
   TENANT_PICK_DAYS,
   TENANT_PICK_WORDS,
@@ -241,7 +242,9 @@ export async function sendTenantPickLink(
   });
   if (!prepared) return 'not_due';
   const key = `tenant_picks.link_notice:${input.jobId}`;
-  const outcome = await sendInSlots(4, async (slot) =>
+  // A key for each try of its job. Not `everyTry`: a failed last try answers `retry`, so the job dies
+  // and is seen, where `exhausted` would end it as not due.
+  const outcome = await sendInSlots(queueMaxAttempts('tenant_picks.link_notice'), async (slot) =>
     sendVisitWords(db, context, prepared.visit, prepared.body, slotKey(key, slot), deps),
   );
   if (outcome === 'sent') return 'sent';
