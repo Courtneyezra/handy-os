@@ -91,8 +91,8 @@ const dayCostsExtra = (day: TierDay): boolean => (day.band?.pence ?? 0) > 0;
  * The visit chosen on arrival (the handoff's section 2). `soonest_cheaper`: the nearest day the
  * handyman is nearby, which is the cheaper Flex price, then the first exact day that adds nothing.
  * `soonest_standard` asks for them the other way round. Failing both, nothing, and the page asks
- * for a day. Never Priority and never a day with a route band: nothing that costs extra is
- * pre-selected, whatever a tier is marked as.
+ * for a day. Never Priority and never a day with a route band: this default pre-selects nothing
+ * that costs extra, whatever a tier is marked as. The advised way (`advisedChoice`) may replace it.
  */
 export function defaultChoice(
   tiers: readonly Tier[],
@@ -492,8 +492,10 @@ export function waysToBook(input: {
   tiers: readonly Tier[];
   duePence: number | null;
   offers: WayOffers | null;
+  /** This job is sold no Priority at all (`wayAdvice`), so none is shown as full either. */
+  priorityWithheld?: boolean;
 }): Way[] {
-  const { choice, standard, dateTiers, tiers, duePence, offers } = input;
+  const { choice, standard, dateTiers, tiers, duePence, offers, priorityWithheld } = input;
   const chosen = wayOfChoice(choice);
   const relaxOn = offers ? Boolean(offers.flexible) : Boolean(tierNamed(dateTiers, 'relax'));
   const priorityDay = offers ? null : tierNamed(dateTiers, 'priority')?.days[0];
@@ -537,9 +539,42 @@ export function waysToBook(input: {
         .flatMap((tier) => tier.days.map((d) => d.day))
         .sort()[0]
     : undefined;
-  if (!priorityOn && opens)
+  if (!priorityOn && !priorityWithheld && opens)
     ways.push({ id: 'priority', choice: { kind: 'none' }, pricePence: null, savePence: 0, fullUntil: opens });
   return ways;
+}
+
+type Advice = NonNullable<QuotePageView['wayAdvice']>;
+const ADVISED: Record<Advice['recommend'], WayId> = {
+  let_us_pick: 'relax',
+  pick_a_day: 'day',
+  priority: 'priority',
+};
+
+/** The way marked Recommended: the advised one while it can be booked, else Pick a day. */
+export function recommendedWayId(advice: Advice | undefined, ways: readonly Way[]): WayId {
+  const id = advice ? ADVISED[advice.recommend] : 'day';
+  return ways.some((way) => way.id === id && !way.fullUntil) ? id : 'day';
+}
+
+/**
+ * The choice the page opens on for the advised way, from what can be booked now: Priority for a
+ * customer who needs the soonest day, Let us pick for one watching the price. Null leaves the page's
+ * ordinary default (`defaultChoice`), as does an advised way nobody can take.
+ */
+export function advisedChoice(
+  advice: Advice | undefined,
+  dateTiers: readonly Tier[],
+  offers: WayOffers | null,
+): VisitChoice | null {
+  if (advice?.recommend === 'priority') {
+    if (offers) return offers.priorityPence !== null ? { kind: 'priority_48h' } : null;
+    const day = tierNamed(dateTiers, 'priority')?.days[0];
+    return day ? { kind: 'priority', day: day.day, slot: day.slots[0]! } : null;
+  }
+  if (advice?.recommend === 'let_us_pick')
+    return (offers ? offers.flexible : tierNamed(dateTiers, 'relax')) ? { kind: 'relax' } : null;
+  return null;
 }
 
 /** The few words under a way's name. */

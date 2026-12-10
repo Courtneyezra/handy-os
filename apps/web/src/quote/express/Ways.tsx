@@ -10,16 +10,16 @@ import { optionPriceWords } from '../ServiceOptions';
 import { WAY_NAMES, wayNote, wayOfChoice, type VisitChoice, type Way } from './choice';
 import type { ExpressChoice } from './useExpressChoice';
 
-/** The way the page itself recommends: the middle one, chosen on arrival. */
-const RECOMMENDED = 'day';
-
 export function WaysToBook({
   ways,
   choice,
   notes,
+  recommended,
   onPick,
 }: {
   ways: readonly Way[];
+  /** The way tagged Recommended (`recommendedWayId`). */
+  recommended: Way['id'];
   choice: VisitChoice;
   /** The words under each way, from what the API offered for it. */
   notes: Record<Way['id'], string>;
@@ -37,11 +37,11 @@ export function WaysToBook({
           data-way={way.id}
           data-full={way.fullUntil ? '' : undefined}
           disabled={way.fullUntil !== undefined}
-          data-recommended={way.id === RECOMMENDED || undefined}
+          data-recommended={way.id === recommended || undefined}
           aria-checked={chosen === way.id}
           onClick={() => onPick(way)}
         >
-          {way.id === RECOMMENDED && <span className="ex-way-tag">Recommended</span>}
+          {way.id === recommended && <span className="ex-way-tag">Recommended</span>}
           <span className="ex-way-name">
             {way.id === 'priority' && <Zap size={13} strokeWidth={2.8} aria-hidden="true" />}
             {WAY_NAMES[way.id]}

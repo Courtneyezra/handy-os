@@ -140,6 +140,11 @@ export interface ExpressChoiceOptions {
   presetDay: boolean;
   /** Which day that is. */
   dayPreset?: QuoteDayPreset;
+  /**
+   * The advised way's choice (`advisedChoice`), picked on arrival in either arm; null for the
+   * ordinary default, and undefined while the offers it is read from are still loading.
+   */
+  advised: VisitChoice | null | undefined;
   onGiftRefused: () => void;
   onOptionRefused: () => void;
 }
@@ -153,12 +158,13 @@ export function useExpressChoice({
   picked,
   presetDay,
   dayPreset = 'soonest_cheaper',
+  advised,
   onGiftRefused,
   onOptionRefused,
 }: ExpressChoiceOptions): ExpressChoice {
   const viewTiers = quote.dateTiers;
-  const [choice, setChoice] = useState<VisitChoice>(() =>
-    presetDay ? defaultChoice(viewTiers, view.dates, dayPreset) : { kind: 'none' },
+  const [choice, setChoice] = useState<VisitChoice>(
+    () => advised ?? (presetDay ? defaultChoice(viewTiers, view.dates, dayPreset) : { kind: 'none' }),
   );
   /** Whether the customer has chosen for themselves: after that the page never chooses for them. */
   const touched = useRef(false);
@@ -242,14 +248,15 @@ export function useExpressChoice({
       setChoice({ kind: 'none' });
       return;
     }
-    if (!touched.current && presetDay) {
-      const standing = defaultChoice(tiers, dates, dayPreset);
+    if (!touched.current && advised === undefined) return;
+    if (!touched.current && (advised || presetDay)) {
+      const standing = advised ?? defaultChoice(tiers, dates, dayPreset);
       if (JSON.stringify(standing) !== JSON.stringify(choice)) setChoice(standing);
       return;
     }
     const valid = validChoice(choice, tiers, dates);
     if (valid !== choice) setChoice(valid);
-  }, [choice, tiers, dates, settling, presetDay, dayPreset, tierId]);
+  }, [choice, tiers, dates, settling, presetDay, dayPreset, advised, tierId]);
 
   // Pick a Day's route band for the day picked: a day that adds to the price is the API's to total.
   const dayBand =

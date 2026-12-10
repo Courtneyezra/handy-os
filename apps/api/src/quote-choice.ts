@@ -68,7 +68,7 @@ import {
   type PricedServiceOption,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { addDays } from '@handy-os/scheduling';
+import { addDays, priorityWithheldOn } from '@handy-os/scheduling';
 import {
   acceptedKeys,
   DayUnpricedError,
@@ -416,10 +416,15 @@ export async function tiersOnPage(
 ): Promise<QuoteDateTier[]> {
   const rules = await choices.tiersOf(scope, version);
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
+  // Withheld, its days stay out of the cheaper tiers: the work cannot be promised that soon.
+  const withheld = await priorityWithheldOn(
+    scope,
+    version.lines.filter((line) => accepted.includes(line.lineKey)),
+  );
   const tiers: QuoteDateTier[] = [];
   for (const rule of rules) {
     const days = tierDays(rule, dates, firstDay, priorityEnds);
-    if (rule.premium && days.length === 0 && !today) continue;
+    if (rule.premium && (withheld || (days.length === 0 && !today))) continue;
     const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
     const added = await chargeOptions(scope, version, accepted, charged.lines, options);
     const whole = await stepWhole(scope, version, accepted, charged, added);
@@ -555,6 +560,14 @@ export async function chargeChoice(
     ? rules.find((r) => r.tier === request.tier)
     : rules.find((r) => r.chooser === 'exact_date' && r.discountBps === 0 && !r.premium);
   if (request.tier && !rule) throw new ChoiceRefused('tier_unavailable');
+  if (
+    rule?.premium &&
+    (await priorityWithheldOn(
+      scope,
+      version.lines.filter((line) => accepted.includes(line.lineKey)),
+    ))
+  )
+    throw new ChoiceRefused('tier_unavailable');
   const tier = rule?.tier ?? null;
   const work = await chargeFor(
     scope,

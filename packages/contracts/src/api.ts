@@ -2471,6 +2471,21 @@ export const QuotePageView = z.object({
    */
   datesRefreshing: z.boolean().optional(),
   /**
+   * The way to book advised from what the customer said they need; the page never says what was
+   * read. The page recommends and picks it only with three ways on and while it can be booked, else
+   * it opens on its ordinary default. `priorityWithheld`: this job cannot be promised within
+   * Priority's reach, so the page offers no Priority at all, not even as full. `soonestDay`: for a
+   * customer who needs the soonest day and is offered no Priority, withheld or with nobody free,
+   * the first day the job can be booked.
+   */
+  wayAdvice: z
+    .object({
+      recommend: z.enum(QUOTE_WAYS),
+      priorityWithheld: z.literal(true).optional(),
+      soonestDay: day.optional(),
+    })
+    .optional(),
+  /**
    * A payment in progress: the customer started it and the provider has not said how it ended. Until
    * `holdExpiresAt`, when its window ends, the page offers no other date or way to pay, unless the
    * customer cancels it.

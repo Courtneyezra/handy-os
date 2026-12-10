@@ -116,12 +116,12 @@ opened while the test ran. A link's page tests, and its reply style, screen and 
 it is shown them, are kept on `quote_opened`; the way booked (Let us pick, Pick a day or Priority) is
 kept on `way_chosen`, read from the choice the checkout opened with and joined to the paid checkout.
 
-| Test                                       | Switch                   | Baseline                | Other arm                 |
-| ------------------------------------------ | ------------------------ | ----------------------- | ------------------------- |
-| Express vs the page that was live          | `experiments.page`       | Express                 | The live page, unchanged  |
-| Default day vs "pick your day" before Book | `experiments.defaultDay` | A day chosen on arrival | No day: Book asks for one |
-| Dark vs light sticky bar                   | `experiments.barTheme`   | Dark                    | Light                     |
-| Gift promo card vs no gift                 | `experiments.giftCard`   | The card                | No gift offered or booked |
+| Test                                       | Switch                   | Baseline                                         | Other arm                                          |
+| ------------------------------------------ | ------------------------ | ------------------------------------------------ | -------------------------------------------------- |
+| Express vs the page that was live          | `experiments.page`       | Express                                          | The live page, unchanged                           |
+| Default day vs "pick your day" before Book | `experiments.defaultDay` | A day chosen on arrival, unless a way is advised | No day, unless a way is advised: Book asks for one |
+| Dark vs light sticky bar                   | `experiments.barTheme`   | Dark                                             | Light                                              |
+| Gift promo card vs no gift                 | `experiments.giftCard`   | The card                                         | No gift offered or booked                          |
 
 ### The measuring agent
 
@@ -168,9 +168,11 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   Its trust row, shared with Review and pay, names the guarantee the Handy Guarantee.
 - **Three ways to book on the price card (the approved quote page plan, piece 3).** Where the
   founder's `ways` setting is `three_ways` (the default; `one_book` brings back the page as it was)
-  and the quote can book at least two of them, the price card shows Let us pick, Pick a day (marked
-  Recommended and chosen on arrival, with its date strip) and Priority, each at the API's price, and
-  Book names the way. The extras on offer sit above Book, so the sheet no longer offers them. The
+  and the quote can book at least two of them, the price card shows Let us pick, Pick a day (with its date
+  strip) and Priority, each at the API's price, and Book names the way. Pick a day is marked
+  Recommended, unless the customer needs the soonest day (Priority, which costs more) or is
+  comparing prices (Let us pick): that way is then marked and chosen on arrival, while it can be
+  booked. The extras on offer sit above Book, so the sheet no longer offers them. The
   card no longer lists the steps after booking (founder, 9 Dec 2026).
   The way booked is recorded by the API on `way_chosen`. No price is worked out on the page.
 - **Review and pay for everyone (founder, 16 Nov 2026).** A repair is not an impulse buy, so

@@ -17,6 +17,8 @@ import {
   stepsAfterBooking,
   validChoice,
   waysToBook,
+  advisedChoice,
+  recommendedWayId,
   wayNote,
   wayOfChoice,
   type Tier,
@@ -352,6 +354,36 @@ describe('the three ways to book', () => {
     expect(wayNote('priority', null, '2026-10-12')).toBe('Full until Mon 12 Oct');
     // Priority on offer is a way to book, not a full box.
     expect(waysToBook(input()).some((w) => w.fullUntil)).toBe(false);
+  });
+
+  // HAO-611 piece 5: the advised way is recommended and picked only where it can be booked.
+  it('drops the full box on a job sold no Priority', () => {
+    const ways = waysToBook(input({ dateTiers: without('priority'), priorityWithheld: true }));
+    expect(ways.map((w) => w.id)).toEqual(['relax', 'day']);
+  });
+
+  it('recommends the advised way only while it can be booked, else Pick a day', () => {
+    const open = waysToBook(input());
+    expect(recommendedWayId(undefined, open)).toBe('day');
+    expect(recommendedWayId({ recommend: 'priority' }, open)).toBe('priority');
+    expect(recommendedWayId({ recommend: 'let_us_pick' }, open)).toBe('relax');
+    const full = waysToBook(input({ dateTiers: without('priority') }));
+    expect(recommendedWayId({ recommend: 'priority' }, full)).toBe('day');
+  });
+
+  it('picks the advised way on arrival from what can be booked', () => {
+    const urgent = { recommend: 'priority' as const };
+    expect(advisedChoice(urgent, TIERS, null)).toMatchObject({ kind: 'priority' });
+    expect(advisedChoice(urgent, without('priority'), null)).toBeNull();
+    // Handy's price: the offers say what can be booked, not the tiers.
+    expect(advisedChoice(urgent, TIERS, { priorityPence: 25_200, flexible: null })).toEqual({
+      kind: 'priority_48h',
+    });
+    expect(advisedChoice(urgent, TIERS, { priorityPence: null, flexible: null })).toBeNull();
+    const cheap = { recommend: 'let_us_pick' as const };
+    expect(advisedChoice(cheap, TIERS, null)).toEqual({ kind: 'relax' });
+    expect(advisedChoice(cheap, TIERS, { priorityPence: null, flexible: null })).toBeNull();
+    expect(advisedChoice({ recommend: 'pick_a_day' }, TIERS, null)).toBeNull();
   });
 
   // The page's own account of the bug: a way not chosen showed the tier's price while its tap booked
