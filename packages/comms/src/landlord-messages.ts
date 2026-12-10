@@ -1,10 +1,13 @@
 /**
- * The two things Handy sends about a landlord's homes: a new tenant's welcome, and the landlord's
- * private link. Both leave through the one outbound gate.
+ * What Handy sends a landlord and their tenants: a new tenant's welcome, the landlord's private link,
+ * and the reply to a landlord's join message. All leave through the one outbound gate.
  */
 import {
   greetingFirstName,
+  LANDLORD_JOIN_LATE_WORDS,
+  LANDLORD_JOINED_WORDS,
   LANDLORD_LINK_WORDS,
+  landlordJoinCodeOf,
   landlordFormPath,
   PROPOSED_TEMPLATES,
   systemActor,
@@ -18,14 +21,14 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { addressLine } from '@handy-os/identity';
+import { addressLine, closeLandlordConfirmation, confirmLandlordCode } from '@handy-os/identity';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { resolveApprovedTemplate } from './approved-templates';
 import { customerWhatsappWindowEnds, sendMessage, type GateDeps, type SendResult } from './gate';
 import { originOf } from './handyman-notice';
 import { customerInputSequence } from './inbound-currentness';
 
-const { tenancies, landlords, parties, properties } = schema;
+const { tenancies, landlords, parties, partyIdentifiers, properties, turns } = schema;
 
 const filled = (words: string, variables: Record<string, string>) =>
   words.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => variables[slot]!);
@@ -190,4 +193,84 @@ export async function sendLandlordLink(
     },
     deps,
   );
+}
+
+const JOIN = systemActor('landlord_link');
+
+/**
+ * Answer a landlord's join message, which arrived from the number it speaks for. Where its code is
+ * that landlord's live one, the number is confirmed, the waiting browser opens their page and the
+ * reply carries a private link; otherwise the reply says the code no longer works.
+ */
+export async function answerLandlordJoin(
+  db: Database,
+  context: BusinessContext,
+  turnId: string,
+  deps: GateDeps & { publicSiteOrigin?: string | null },
+): Promise<void> {
+  const now = deps.now?.() ?? new Date();
+  const reply = await withBusiness(db, context, async (scope) => {
+    const [from] = await scope.tx
+      .select({
+        body: turns.body,
+        at: turns.occurredAt,
+        partyId: partyIdentifiers.partyId,
+        name: parties.displayName,
+      })
+      .from(turns)
+      .innerJoin(
+        partyIdentifiers,
+        and(
+          eq(partyIdentifiers.businessId, turns.businessId),
+          eq(partyIdentifiers.id, turns.partyIdentifierId),
+        ),
+      )
+      .innerJoin(
+        parties,
+        and(eq(parties.businessId, partyIdentifiers.businessId), eq(parties.id, partyIdentifiers.partyId)),
+      )
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+    const code = from ? landlordJoinCodeOf(from.body) : null;
+    if (!from || !code) return null;
+    // The code is judged when the message arrived, however long this work then waited.
+    const confirmed = await confirmLandlordCode(scope, {
+      partyId: from.partyId,
+      code,
+      by: JOIN,
+      now: from.at,
+    });
+    let url: string | null = null;
+    if (confirmed) {
+      url = await landlordFormUrl(scope, confirmed.token, deps.publicSiteOrigin);
+      // Rolls the confirmation back, to be tried again once there is an address to send.
+      if (!url) throw new Error('landlord.join has no public address for the link');
+    }
+    return {
+      partyId: from.partyId,
+      landlordId: confirmed?.landlordId ?? null,
+      body: url
+        ? filled(LANDLORD_JOINED_WORDS, { '1': greetingFirstName(from.name) || 'there', '2': url })
+        : LANDLORD_JOIN_LATE_WORDS,
+      key: url ? `landlord_join:${turnId}:${url.slice(-22)}` : `landlord_join:${turnId}`,
+      preparedThrough: await customerInputSequence(scope, from.partyId),
+    };
+  });
+  if (!reply) return;
+  await sendMessage(
+    db,
+    context,
+    {
+      sender: 'system.landlord_link',
+      approver: JOIN,
+      toPartyId: reply.partyId,
+      channel: 'whatsapp',
+      body: reply.body,
+      preparedThrough: reply.preparedThrough,
+      idempotencyKey: reply.key,
+    },
+    { ...deps, now: () => now },
+  );
+  const { landlordId } = reply;
+  if (landlordId)
+    await withBusiness(db, context, (scope) => closeLandlordConfirmation(scope, { landlordId, by: JOIN }));
 }

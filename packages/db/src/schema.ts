@@ -475,6 +475,16 @@ export const landlords = pgTable(
     /** The sha256 of the live private link, hex. Never the token itself. */
     linkTokenHash: text('link_token_hash'),
     linkExpiresAt: at('link_expires_at'),
+    /** The WhatsApp confirmation under way: its code, and the sha256 of the waiting browser's token. */
+    confirmCode: text('confirm_code'),
+    confirmHash: text('confirm_hash'),
+    confirmExpiresAt: at('confirm_expires_at'),
+    /**
+     * A confirmed browser's token (sha256), and the link it was confirmed with: the token opens the
+     * page only while that is still the live link, so it ends when the link does.
+     */
+    browserHash: text('browser_hash'),
+    browserLinkHash: text('browser_link_hash'),
     addedBy: text('added_by').notNull(),
     createdAt: createdAt(),
   },
@@ -483,6 +493,13 @@ export const landlords = pgTable(
     within('landlords_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
     unique('landlords_party_key').on(t.businessId, t.partyId),
     unique('landlords_link_token_key').on(t.businessId, t.linkTokenHash),
+    unique('landlords_confirm_key').on(t.businessId, t.confirmHash),
+    unique('landlords_browser_key').on(t.businessId, t.browserHash),
+    check(
+      'landlords_confirm_check',
+      sql`(${t.confirmCode} is null) = (${t.confirmHash} is null) and (${t.confirmHash} is null) = (${t.confirmExpiresAt} is null)`,
+    ),
+    check('landlords_browser_check', sql`(${t.browserHash} is null) = (${t.browserLinkHash} is null)`),
     oneOf('landlords_kind_check', t.kind, LANDLORD_KINDS),
     isActor('landlords_added_by_check', t.addedBy),
     check('landlords_link_check', sql`(${t.linkTokenHash} is null) = (${t.linkExpiresAt} is null)`),

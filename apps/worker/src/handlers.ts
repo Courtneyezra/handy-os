@@ -15,6 +15,7 @@ import {
   notifyHandyman,
   sendPicksAlert,
   sendPicksCustomerNotice,
+  answerLandlordJoin,
   relayMaskedTurn,
   sendCallAlert,
   checkReady,
@@ -642,6 +643,15 @@ export function queueHandlers({
     'masked.relay': async (work) => {
       if (!comms) throw new Error('masked.relay has no channel providers');
       return relayMaskedTurn(db, { businessId: work.businessId }, work.payload.turnId, comms);
+    },
+    'landlord.join': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error('landlord.join has no channel providers');
+      await answerLandlordJoin(db, { businessId: work.businessId }, work.payload.turnId, {
+        ...gate,
+        now: () => now,
+        publicSiteOrigin: webBaseUrl,
+      });
     },
     'masked.reassigned': async (work) => {
       if (!comms) throw new Error('masked.reassigned has no channel providers');
