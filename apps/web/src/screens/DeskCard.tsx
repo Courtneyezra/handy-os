@@ -6,7 +6,14 @@
  * It decides nothing itself: the job is the job sheet, the buttons are the exception card's and the
  * conversation is the thread, each as the API serves them.
  */
-import { exceptionTitle, type ExceptionItem, type HeldException, type JobStage } from '@handy-os/contracts';
+import {
+  exceptionTitle,
+  type DeskCustomerView,
+  type DeskMessageOutcome,
+  type ExceptionItem,
+  type HeldException,
+  type JobStage,
+} from '@handy-os/contracts';
 import { Message, OutlineIcon, Photos } from '@handy-os/ui';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'wouter';
@@ -820,9 +827,8 @@ function Rows({
   );
 }
 
-/** What happened, in the words Ben would use. Only these show as key moments. */
+/** What happened, in the words Ben would use. These and the message lines show as key moments. */
 const MOMENTS: Record<string, string> = {
-  'conversation.opened': 'Got in touch',
   'job.created': 'Enquiry became a job',
   'casefile.marked_scoped': 'Job scoped',
   'offer.made': 'Offered to a handyman',
@@ -843,18 +849,71 @@ const MOMENTS: Record<string, string> = {
   'exception.refund_requested': 'Refund requested',
   'human.took_thread': 'Ben took over the chat',
   'human.released_thread': 'Ben handed the chat back',
+  'turn.held_for_job': 'Held for Ben to pick the job',
+  'turn.complaint_passed': 'Complaint passed to the handyman',
+  'turn.hold_done': 'Ben closed the held message',
   'call.ended': 'Call ended',
   'consent.recorded': 'Asked us to stop contact',
 };
-const BY: Record<string, string> = { person: 'a person', agent: 'the desk', system: 'the system' };
-const CLOCK = new Intl.DateTimeFormat('en-GB', {
+/** Plain names for what shows only under Everything and would not read as its record name. */
+const MINOR: Record<string, string> = { 'turn.redacted': 'Message words removed' };
+/** What became of a message. `by` is set where who sent ours is worth saying. */
+const MESSAGES: Record<DeskMessageOutcome, { words: string; by?: true }> = {
+  wrote: { words: 'Wrote to us' },
+  called: { words: 'Rang us' },
+  we_called: { words: 'We rang them', by: true },
+  we_wrote: { words: 'We wrote to them', by: true },
+  we_replied: { words: 'We replied', by: true },
+  not_sent: { words: 'Our message was not sent', by: true },
+  send_unknown: { words: 'Our message may not have arrived', by: true },
+  sending: { words: 'Our message is waiting to send', by: true },
+  read_as_not_a_customer: { words: 'Read as not a customer: no reply sent' },
+  read_as_not_a_job: { words: 'Read as not about a job: no reply sent' },
+  stopped_unread: { words: 'Stopped before the desk read it: no reply sent' },
+  no_reply_needed: { words: 'Needed no reply' },
+  no_reply_sent: { words: 'No reply sent' },
+  passed_to_handyman: { words: 'Passed to the handyman' },
+  desk_failed: { words: 'The desk could not handle it' },
+};
+const NOT_CUSTOMER: Record<NonNullable<DeskCustomerView['notCustomer']>, string> = {
+  spam: 'The desk read their message as spam or a sales pitch.',
+  stopped: 'Their message was stopped as a listed supplier’s or an automatic text.',
+  other: 'The desk read their message as not from a customer.',
+};
+type TimelineEvent = DeskCustomerView['timeline'][number];
+/** The words for an event that is a key moment; undefined for the rest. */
+function momentOf(event: TimelineEvent): string | undefined {
+  if (event.outcome) return MESSAGES[event.outcome].words;
+  // The stall watch and the desk close their own cards once overtaken.
+  if (event.type === 'exception.resolved' && (event.by === 'system' || event.by === 'agent'))
+    return 'No longer needed Ben';
+  return MOMENTS[event.type];
+}
+const BY: Record<TimelineEvent['by'], string> = {
+  them: 'by them',
+  staff: 'by staff',
+  handyman: 'by a handyman',
+  someone: 'by someone else',
+  agent: 'by the desk',
+  system: 'by the system',
+};
+const WHEN: Intl.DateTimeFormatOptions = {
   timeZone: 'Europe/London',
   weekday: 'short',
   day: 'numeric',
   month: 'short',
   hour: '2-digit',
   minute: '2-digit',
-});
+};
+const CLOCK = new Intl.DateTimeFormat('en-GB', WHEN);
+const DATED_CLOCK = new Intl.DateTimeFormat('en-GB', { ...WHEN, year: 'numeric' });
+const YEAR = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric' });
+/** A moment on the timeline, with its year once it is not this one. */
+const momentLabel = (iso: string, now: Date) =>
+  (YEAR.format(new Date(iso)) === YEAR.format(now) ? CLOCK : DATED_CLOCK)
+    .format(new Date(iso))
+    // With a year the locale puts a comma after the weekday too.
+    .replace(/^(\w+),/, '$1');
 
 /** From a conversation with no job yet: the way to its customer. */
 function CustomerLink({
@@ -912,12 +971,13 @@ function CustomerCard({
   const email = customer?.contact.find((one) => one.value.includes('@'));
   const titles = new Map((customer?.jobs ?? []).map((job) => [job.jobId, job.title]));
   const events = (customer?.timeline ?? []).filter(
-    (event) => (everything || MOMENTS[event.type]) && (!only || event.jobId === only),
+    (event) => (everything || momentOf(event)) && (!only || event.jobId === only),
   );
   const name = customer?.name ?? 'Customer';
+  const notCustomer = customer?.notCustomer;
   return (
     <Shell
-      label="Customer"
+      label={notCustomer ? 'Not a customer' : 'Customer'}
       title={name}
       about={[phone?.value, email?.value].filter(Boolean).join(' · ') || undefined}
       lead={
@@ -959,6 +1019,10 @@ function CustomerCard({
       ) : (
         <>
           <IgnoredSender customer={customer} now={now} />
+          {/* A listed sender's message stopped unread is what the ignored line already says. */}
+          {notCustomer && !(customer.ignored && notCustomer === 'stopped') && (
+            <p className="dk-quiet">{`${NOT_CUSTOMER[notCustomer]} No reply was sent and no job was opened.`}</p>
+          )}
           <div className="dk-tabs" role="tablist" aria-label="This customer">
             <button
               type="button"
@@ -999,36 +1063,46 @@ function CustomerCard({
             </div>
           )}
           <div className="dk-tabpanel dk-tall" role="tabpanel">
+            {tab === 'timeline' && customer.total > customer.timeline.length && (
+              <p className="dk-quiet">{`Newest ${customer.timeline.length} of ${customer.total}.`}</p>
+            )}
             {tab === 'timeline' &&
               (events.length ? (
                 <ol className="dk-timeline">
-                  {events.map((event) => (
-                    <li key={event.id} className={MOMENTS[event.type] ? undefined : 'dk-minor'}>
-                      <time dateTime={event.at}>{CLOCK.format(new Date(event.at))}</time>
-                      <span>
-                        <b>{MOMENTS[event.type] ?? wordsOf(event.type)}</b>
-                        <small>
-                          {event.jobId && titles.get(event.jobId) ? (
-                            <button
-                              type="button"
-                              className="dk-link"
-                              onClick={() => onOpen({ kind: 'job', jobId: event.jobId! })}
-                            >
-                              {titles.get(event.jobId)}
-                            </button>
-                          ) : null}
-                          {` by ${BY[event.actor]}`}
-                        </small>
-                      </span>
-                    </li>
-                  ))}
+                  {events.map((event) => {
+                    const moment = momentOf(event);
+                    const job = event.jobId ? titles.get(event.jobId) : undefined;
+                    const by = !event.outcome || MESSAGES[event.outcome].by ? BY[event.by] : undefined;
+                    return (
+                      <li key={event.id} className={moment ? undefined : 'dk-minor'}>
+                        <time dateTime={event.at}>{momentLabel(event.at, now)}</time>
+                        <span>
+                          <b>{moment ?? MINOR[event.type] ?? wordsOf(event.type)}</b>
+                          {(job || by) && (
+                            <small>
+                              {job ? (
+                                <button
+                                  type="button"
+                                  className="dk-link"
+                                  onClick={() => onOpen({ kind: 'job', jobId: event.jobId! })}
+                                >
+                                  {job}
+                                </button>
+                              ) : null}
+                              {by ? ` ${by}` : null}
+                            </small>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ol>
               ) : (
                 <p className="dk-quiet">Nothing recorded yet.</p>
               ))}
             {tab === 'jobs' && (
               <Rows
-                empty="No jobs yet: an enquiry only."
+                empty={notCustomer ? 'No job was opened: not a customer.' : 'No jobs yet: an enquiry only.'}
                 rows={customer.jobs.map((job) => ({
                   key: job.jobId,
                   jobId: job.jobId,
