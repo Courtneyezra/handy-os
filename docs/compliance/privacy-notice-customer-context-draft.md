@@ -31,7 +31,8 @@ decision on how far a price may follow a customer.
 
 > We also use what you tell us about a job to choose the booking option your quote opens on. If the job is urgent or needed within days, that can be the fastest option, which costs more; if you are comparing prices, it can be the cheaper one where we pick the day. You can choose another before you pay.
 
-It goes straight after the quote-reminder paragraph. It is printed always.
+It goes straight after the quote-reminder paragraph. It is printed only while the quote page offers three
+ways to book.
 
 ## The wording for prices that follow the customer (signed off by the founder, 8 December 2026)
 

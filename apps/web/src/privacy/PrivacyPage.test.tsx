@@ -94,8 +94,13 @@ describe('the privacy notice', () => {
   });
 
   // HAO-611 piece 5: the page picks a dearer way for an urgent customer, so the notice says so.
-  it('says what chooses the booking option a quote opens on, and that it can cost more', async () => {
+  it('says what chooses the booking option a quote opens on only while the page has three ways', async () => {
     show(VIEW);
+    expect(await screen.findByRole('article')).not.toHaveTextContent(
+      'the booking option your quote opens on',
+    );
+    cleanup();
+    show({ ...VIEW, threeWays: true });
     expect(await screen.findByRole('article')).toHaveTextContent(
       'We also use what you tell us about a job to choose the booking option your quote opens on. If the job is urgent or needed within days, that can be the fastest option, which costs more; if you are comparing prices, it can be the cheaper one where we pick the day. You can choose another before you pay.',
     );

@@ -1,7 +1,7 @@
 /**
  * THE CUSTOMER PRIVACY NOTICE, as published at `/privacy`.
  *
- * Signed off by: the founder (Handy Services) · Date: 10 December 2026 (the paragraph on which booking option a quote opens on); 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); the rest 6 November 2026 · Live on the notice from: first production deploy
+ * Signed off by: the founder (Handy Services) · Date: 10 December 2026 (the paragraph on which booking option a quote opens on, printed only while the page has three ways to book); 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); the rest 6 November 2026 · Live on the notice from: first production deploy
  *
  * The wording is this file's. It was made from the two signed drafts
  * (docs/compliance/privacy-notice-customer-context-draft.md, whose paragraph on tailored presentation
@@ -25,7 +25,6 @@ export const PRIVACY_NOTICE_SIGN_OFF = {
   liveFrom: 'first production deploy',
 } as const;
 
-/** Printed whatever the quote page's ways setting; the page picks by what was read (`wayAdvice`) only with three ways on. */
 const BOOKING_OPTION_NOTICE =
   'We also use what you tell us about a job to choose the booking option your quote opens on. If the job is urgent or needed within days, that can be the fastest option, which costs more; if you are comparing prices, it can be the cheaper one where we pick the day. You can choose another before you pay.';
 
@@ -112,7 +111,7 @@ function Notice({ view }: { view: PrivacyNoticeView }) {
             seems. We send no reminder if you tell us you are not ready, and you can ask us to stop at any
             time.
           </p>
-          <p>{BOOKING_OPTION_NOTICE}</p>
+          {view.threeWays ? <p>{BOOKING_OPTION_NOTICE}</p> : null}
         </section>
 
         <section className="hs-stack" aria-labelledby="privacy-price">
