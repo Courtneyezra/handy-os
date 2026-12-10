@@ -12,6 +12,7 @@ import {
 import {
   conversationControl,
   detectOptOut,
+  knownSuppliersOf,
   recordClassifiedOptOut,
   setConversationControl,
 } from '@handy-os/comms';
@@ -142,7 +143,7 @@ async function classifySingleCommunication(
     )
       return null;
     const [from] = await scope.tx
-      .select({ partyId: schema.partyIdentifiers.partyId })
+      .select({ partyId: schema.partyIdentifiers.partyId, address: schema.partyIdentifiers.value })
       .from(schema.partyIdentifiers)
       .where(
         and(
@@ -165,6 +166,7 @@ async function classifySingleCommunication(
         ),
       )
       .orderBy(asc(schema.turns.occurredAt));
+    const listed = (await knownSuppliersOf(scope)).has(from.address);
     const files = await openCaseFilesOf(scope, from.partyId, true);
     const jobIds = files.flatMap((file) => (file.jobId ? [file.jobId] : []));
     const cases = files.map((file) => ({ id: file.file.id, revision: file.revision }));
@@ -187,7 +189,7 @@ async function classifySingleCommunication(
     const stopChecked =
       !!ours && (ours.status === 'sent' || ours.status === 'delivered') && isUnsureStopReply(ours.body);
     const lastOutbound = ours?.body ?? null;
-    return { row, partyId: from.partyId, contact, turns, jobIds, cases, stopChecked, lastOutbound };
+    return { row, partyId: from.partyId, listed, contact, turns, jobIds, cases, stopChecked, lastOutbound };
   });
   if (!input) return false;
   if (input.prior) return input.prior.blocked;
@@ -209,6 +211,8 @@ async function classifySingleCommunication(
   const exact =
     detectOptOut(turnWords(input.row)) ??
     (input.stopChecked && isBareYes(turnWords(input.row)) ? { scope: 'all' as const } : null);
+  // A listed sender's words reach no model (`prefilterTurn`); a stop in so many words still counts.
+  if (!exact && input.listed) return false;
   // The messages before this one, so a preference stated there is context, never read again as new.
   const at = input.turns.findIndex((t) => t.id === turnId);
   const earlier = input.turns.slice(0, at === -1 ? input.turns.length : at);

@@ -30,6 +30,7 @@ import {
 } from '@handy-os/contracts';
 import { DuplicateEventError, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
+  closeAsSpam,
   noteRefundFailed,
   openException,
   raiseComplaint,
@@ -496,6 +497,27 @@ export async function resolveDeskException(
   });
   if (!closed) throw new DeskActionError(404, 'not_found');
   return { id: exceptionId, outcome: 'resolved' };
+}
+
+/** Ben calls a card's sender spam (`closeAsSpam` in @handy-os/desk says which cards allow it). */
+export async function closeExceptionAsSpam(
+  db: Database,
+  principal: Principal,
+  exceptionId: string,
+  now: Date,
+): Promise<ExceptionActionResult> {
+  return withBusiness(db, principal, async (scope) => {
+    const open = await openException(scope, exceptionId);
+    if (!open) throw new DeskActionError(404, 'not_found');
+    if (open.assignee === 'founder' && !can(principal, 'business.manage'))
+      throw new DeskActionError(403, 'forbidden');
+    if (
+      open.kind !== 'held' ||
+      !(await closeAsSpam(scope, { row: open, by: partyActor(principal.partyId), at: now }))
+    )
+      throw new DeskActionError(400, 'bad_request');
+    return { id: exceptionId, outcome: 'resolved' };
+  });
 }
 
 /**

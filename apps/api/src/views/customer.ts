@@ -5,6 +5,7 @@
  */
 import type { DeskCustomerView, EventActorKind } from '@handy-os/contracts';
 import { jobContactPartyId, jobInvolves, schema, type BusinessScope } from '@handy-os/db';
+import { ignoredSenderOf } from '@handy-os/desk';
 import { addressesOfParty } from '@handy-os/identity';
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
@@ -47,6 +48,7 @@ export async function deskCustomer(scope: BusinessScope, partyId: string): Promi
     if (role) return null;
   }
   const jobIds = theirs.map((job) => job.jobId);
+  const ignored = await ignoredSenderOf(scope, partyId);
 
   const recorded = await scope.tx
     .select({
@@ -73,6 +75,7 @@ export async function deskCustomer(scope: BusinessScope, partyId: string): Promi
     partyId,
     name: person.name,
     contact: (await addressesOfParty(scope, partyId)).map(({ kind, value }) => ({ kind, value })),
+    ...(ignored ? { ignored: { addresses: ignored.addresses, since: ignored.since.toISOString() } } : {}),
     jobs: theirs.map((job) => ({ ...job, createdAt: job.createdAt.toISOString() })),
     timeline: recorded.map((event) => ({
       id: event.id,

@@ -1223,6 +1223,8 @@ export const HeldException = z.object({
       request: z.string(),
       /** On a `quote_frozen` card: the other changes held on the quote, which closing the card settles too. */
       alsoAsked: z.array(z.string()).optional(),
+      /** The number or email address Ben may close this card as spam for, ignoring what it sends later. */
+      senderToIgnore: z.string().optional(),
       originalMessage: z.string().nullable(),
       outgoingMessage: z.string().nullable(),
       outgoingStatus: z.enum(TURN_STATUSES).nullable(),
@@ -1471,6 +1473,8 @@ export const DeskCustomerView = z.object({
   name: z.string(),
   /** How they can be reached, the best first. */
   contact: z.array(z.object({ kind: z.string(), value: z.string() })),
+  /** Present while their messages are ignored as spam: which of their addresses, and since when. */
+  ignored: z.object({ addresses: z.array(z.string()).min(1), since: at }).optional(),
   jobs: z.array(z.object({ jobId: id, title: z.string(), stage: z.enum(JOB_STAGES), createdAt: at })),
   timeline: z.array(
     z.object({
@@ -4247,6 +4251,22 @@ export const API_ROUTES = {
         }),
       ),
     }),
+  },
+  /** Close a card as spam with nothing sent, and ignore what its sender writes from here on. */
+  closeAsSpam: {
+    path: '/v1/desk/exceptions/:exceptionId/spam',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: ExceptionActionResult,
+  },
+  /** The undo of `closeAsSpam`: their messages are read again. */
+  stopIgnoringSender: {
+    path: '/v1/desk/customers/:partyId/stop-ignoring',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: z.object({ outcome: z.literal('done') }),
   },
   resolveException: {
     path: '/v1/desk/exceptions/:exceptionId/resolve',

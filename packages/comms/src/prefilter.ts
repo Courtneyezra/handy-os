@@ -43,14 +43,19 @@ export function contactPrefilter(kind: ContactKind): Prefiltered | null {
  */
 export const KNOWN_SUPPLIERS_SETTING = 'router.known_suppliers';
 
+/** An address in the form the list holds it in, or null when it is neither a number nor an email. */
+export const supplierAddress = (value: string): string | null => {
+  const trimmed = value.trim();
+  return trimmed.includes('@') ? parseEmail(trimmed) : /^\+\d{8,15}$/.test(trimmed) ? trimmed : null;
+};
+
 /** The addresses in the known-suppliers setting, each in its canonical form; anything unreadable is left out. */
 export function knownSupplierAddresses(value: unknown): Set<string> {
   if (!Array.isArray(value)) return new Set();
   return new Set(
     value
       .filter((v): v is string => typeof v === 'string')
-      .map((v) => v.trim())
-      .map((v) => (v.includes('@') ? parseEmail(v) : /^\+\d{8,15}$/.test(v) ? v : null))
+      .map(supplierAddress)
       .filter((v): v is string => !!v),
   );
 }
