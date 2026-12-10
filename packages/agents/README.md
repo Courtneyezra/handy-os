@@ -684,8 +684,11 @@ below names the test or journey that proves it.
   - a payment term with nothing approved behind it (`paymentTermsIn`). Whole sentences of cited
     approved entries may be sent verbatim, including their figures. Otherwise total, deposit,
     balance and split figures are sent only as `read_quote`'s exact `paymentSentence` (null when no
-    deposit figure is available). A line price is checked against the current quote line whose label
-    shares the most content words with the clause; without a unique best match, any current line's
+    deposit figure is available). Once the customer has paid, it states what she was charged, has
+    paid and has left to pay, the figures her quote page shows (`paidJobMoney` in
+    `@handy-os/orchestration`), and the version's own total and deposit are not handed over. A
+    line price is checked against the current quote line whose label shares the most content words
+    with the clause; without a unique best match, any current line's
     amount is allowed. A subsequent read replaces those line prices and the payment sentence; a
     failed read clears their authorization. Numeric and worded shares matched by `paymentTermsIn`
     are refused without approved wording. Figure-free booking steps, honest

@@ -28,6 +28,8 @@ export {
   decideHeldExtraWork,
   declineExtraWork,
   hasAcceptedExtraWork,
+  paidJobMoney,
+  type PaidJobMoney,
   pendingExtraWork,
   answeredExtraWork,
   JobCommandError,

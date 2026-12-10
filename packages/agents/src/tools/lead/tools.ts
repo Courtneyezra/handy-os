@@ -2685,7 +2685,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',
   description:
-    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. It returns page, what their quote page shows (instant, guide or full, its date options, the pay-in-full saving), and pageSentences, the page's own sentences about its dates, guarantee, fixed price, and pay-in-full saving: say what their page offers only in those sentences, verbatim, and never name an option the page does not show. When they ask who or what priced the quote it also returns pricedBySentence, the only words that may answer that (null when the quote does not say). Only once the contact is proven, and only this case's quote.",
+    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts (once they have paid, what they were charged, have paid and have left to pay). A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. It returns page, what their quote page shows (instant, guide or full, its date options, the pay-in-full saving), and pageSentences, the page's own sentences about its dates, guarantee, fixed price, and pay-in-full saving: say what their page offers only in those sentences, verbatim, and never name an option the page does not show. When they ask who or what priced the quote it also returns pricedBySentence, the only words that may answer that (null when the quote does not say). Only once the contact is proven, and only this case's quote.",
   input: z.strictObject({ quote_ref: z.string().nullable() }),
   precondition: 'contact_identity',
   async run(args, ctx) {
@@ -2729,17 +2729,25 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     if (summary.status === 'draft') return refuse('an unapproved draft cannot be read back; flag it for Ben');
     ctx.state.quoteLines = summary.lines.map(({ label, pence }) => ({ label, pence }));
     // The version's total and deposit are for every line as it was sent. Once the customer has left
-    // a line out they are no longer what they pay, so neither figure is handed over or may be said.
+    // a line out, or has paid, they are no longer what they pay, so neither figure is handed over or
+    // may be said; once they have paid, what they were charged is.
+    const { paid } = summary;
     const leftOut = summary.lines.some((l) => l.status === 'declined');
+    const versionFigures = !paid && !leftOut;
     ctx.state.quotePence = [];
     ctx.state.quotePence.push(
       ...summary.lines.map((l) => l.pence),
-      ...(leftOut ? [] : [summary.totalPence]),
-      ...(!leftOut && summary.depositPence !== null ? [summary.depositPence] : []),
+      ...(paid ? [paid.totalPence, paid.paidPence, paid.balancePence] : []),
+      ...(versionFigures ? [summary.totalPence] : []),
+      ...(versionFigures && summary.depositPence !== null ? [summary.depositPence] : []),
     );
     const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
-    const paymentSentence =
-      leftOut || summary.depositPence === null
+    // "Paid", never "deposit": a customer who paid in full and then added an option has a balance too.
+    const paymentSentence = paid
+      ? paid.balancePence > 0
+        ? `Your total is ${pounds(paid.totalPence)}: you have paid ${pounds(paid.paidPence)}, and the balance of ${pounds(paid.balancePence)} is left to pay.`
+        : `Your total is ${pounds(paid.totalPence)}, which you have paid in full.`
+      : !versionFigures || summary.depositPence === null
         ? null
         : `Your quote total is ${pounds(summary.totalPence)}, with a deposit of ${pounds(summary.depositPence)} and a balance of ${pounds(summary.totalPence - summary.depositPence)}.`;
     ctx.state.quotePaymentSentence = paymentSentence;
@@ -2784,13 +2792,17 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     // Who priced it is handed over only when they ask: the chat says AI to nobody who has not.
     const { pricedBy, ...read } = summary;
     // Blanked before any branch returns: the expired and no-day reads return ahead of the left-out one,
-    // and would otherwise hand over a total and deposit that still count the line left out.
-    const shown = leftOut ? { ...read, totalPence: null, depositPence: null } : read;
-    const leftOutNote = leftOut
-      ? ' The customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, and a line price only for its own line.'
-      : '';
+    // and would otherwise hand over a total and deposit that still count the line left out, or that a
+    // customer who has paid was not charged.
+    const shown = versionFigures ? read : { ...read, totalPence: null, depositPence: null };
+    // Once they have paid for the lines they kept, paymentSentence states that total, so the note that
+    // there is none to state is for an unpaid quote only.
+    const leftOutNote =
+      leftOut && !paid
+        ? ' The customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, and a line price only for its own line.'
+        : '';
     // An expired link offers nothing to pay until it is refreshed, so only a live one is said to show it.
-    const leftOutLinkNote = leftOut ? `${leftOutNote} Say their link shows what there is to pay.` : '';
+    const leftOutLinkNote = leftOutNote ? `${leftOutNote} Say their link shows what there is to pay.` : '';
     const asked = whoPricedAsked(ctx.leadCase);
     const pricedBySentence = asked && pricedBy ? WHO_PRICED_SENTENCE[pricedBy] : null;
     ctx.state.pricedBySentence = pricedBySentence;
@@ -2798,7 +2810,11 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const pendingNote = quote.updatePending
       ? ' The work they added is not on this quote until they say yes to updating it: this link shows the quote without it, so send it only if they ask for it, and never say the price stands.'
       : '';
+    const paidNote = paid
+      ? ' They have paid for this quote: paymentSentence says what they were charged, have paid and have left to pay.'
+      : '';
     const pricedNote =
+      paidNote +
       pendingNote +
       (!asked
         ? ''
@@ -2827,7 +2843,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         ...(pageSentences ? { pageSentences } : {}),
         note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we'll message them when one opens, and name no day, date or time frame (not even a usual lead time); this alone needs nothing from Ben.${leftOutLinkNote}${pricedNote}`,
       });
-    if (leftOut)
+    if (leftOut && !paid)
       return ok({
         ...shown,
         ...priced,

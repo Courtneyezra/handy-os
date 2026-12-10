@@ -8,7 +8,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { gate } from '@handy-os/domain';
-import { loadPaidCheckout, sumPence } from '@handy-os/money';
+import { loadPaidCheckout } from '@handy-os/money';
 import {
   gateBriefOf,
   leadCaseOf,
@@ -30,7 +30,6 @@ import {
   outOfAreaWords,
   systemActor,
   type LeadState,
-  type PricedLine,
 } from '@handy-os/contracts';
 import { deskEmailFor, refusedMobile, type Providers } from '@handy-os/comms';
 import {
@@ -81,7 +80,7 @@ import {
   recordHomeIssue,
   reopenSortedIssue,
   startQuoteWait,
-  hasAcceptedExtraWork,
+  paidJobMoney,
 } from '@handy-os/orchestration';
 import {
   flexOptionsOf,
@@ -107,8 +106,6 @@ import {
   offerKeyOfJob,
   readLiveOffer,
   tagJobWithOffer,
-  addedAfterBooking,
-  isFixedPriceCoverLine,
 } from '@handy-os/quoting';
 import {
   diaryMinutes,
@@ -230,19 +227,16 @@ async function readQuote(
       );
     // The total and deposit the page opens at, with the £50 step, so the desk never says a different price.
     const shown = await shownPrice(scope, version);
-    // A job paid while the guarantee line was still charged keeps it on its checkout and invoice, so
-    // the desk states what she was charged, as her page does: the checkout's lines and the options
-    // added after booking, until extra work is accepted and the page shows the job as it now stands.
-    const paid = await loadPaidCheckout(scope, quote.jobId);
-    const charged =
-      paid &&
-      (paid.lines as PricedLine[]).some(isFixedPriceCoverLine) &&
-      !(await hasAcceptedExtraWork(scope, quote.jobId))
-        ? [
-            ...(paid.lines as PricedLine[]),
-            ...addedAfterBooking((await loadQuoteVersion(scope, paid.quoteVersionId)) ?? version),
-          ]
-        : null;
+    // Once she has paid, the money is what her invoice holds (her tier, the pay-in-full saving, what
+    // she added after booking, any fee, accepted extra work), read as her page reads it.
+    const checkout = await loadPaidCheckout(scope, quote.jobId);
+    const paid = checkout
+      ? await paidJobMoney(scope, {
+          jobId: quote.jobId,
+          invoiceId: checkout.invoiceId!,
+          standing: job?.current?.status === 'approved' ? job.current : null,
+        })
+      : null;
     const page = await quotePageFacts(scope, quote.jobId, version, now);
     const booking = await loadJobBooking(scope, quote.jobId);
     const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
@@ -309,8 +303,13 @@ async function readQuote(
             : [];
         }),
       ],
-      totalPence: charged ? sumPence(charged.map((line) => line.grossPence)) : shown.totalPence,
-      depositPence: charged ? paid!.amountPence : shown.depositPence,
+      totalPence: shown.totalPence,
+      depositPence: shown.depositPence,
+      ...(paid
+        ? {
+            paid: { totalPence: paid.totalPence, paidPence: paid.paidPence, balancePence: paid.balancePence },
+          }
+        : {}),
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
       ...(lock.state === 'live' && lock.lockedUntil ? { heldUntil: lock.lockedUntil.toISOString() } : {}),

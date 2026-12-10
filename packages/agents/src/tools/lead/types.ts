@@ -311,6 +311,11 @@ export interface QuoteSummary {
   lines: QuoteLineSummary[];
   totalPence: number;
   depositPence: number | null;
+  /**
+   * Once she has paid for it: what she owes in all, has paid and has left to pay, the figures her
+   * quote page shows. The total and deposit above are then the version's, and never said.
+   */
+  paid?: { totalPence: number; paidPence: number; balancePence: number };
   link: string | null;
   /** Its price lock has lapsed, so the link shows it expired; whether its refresh button still works. */
   expired?: { canRefresh: boolean };
