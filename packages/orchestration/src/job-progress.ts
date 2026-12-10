@@ -47,7 +47,7 @@ import {
 import { raiseBelowPaid, resolveException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
-import { extendInvoice } from '@handy-os/money';
+import { extendInvoice, invoiceBalance, invoiceFeePence } from '@handy-os/money';
 import {
   acceptOfferedWithin,
   approveOrEditQuote,
@@ -837,6 +837,40 @@ export async function hasAcceptedExtraWork(scope: BusinessScope, jobId: string):
     )
     .limit(1);
   return row !== undefined;
+}
+
+/** What the customer of a paid job owes in all, has paid, and has left to pay. */
+export interface PaidJobMoney {
+  totalPence: number;
+  paidPence: number;
+  balancePence: number;
+  /** The invoice's own balance: the balance payment link asks for this, which can differ from `balancePence`. */
+  outstandingPence: number;
+  /** The job's approved version when accepted extra work has made it the job as it now stands; else null. */
+  extended: QuoteVersionView | null;
+}
+
+/**
+ * A paid job's money as the customer's quote page and the desk both state it: what her invoice comes
+ * to, what she has paid against it and what is left. Once she has accepted extra work it is the job's
+ * approved version, with the fees already on the invoice, less what she has paid.
+ */
+export async function paidJobMoney(
+  scope: BusinessScope,
+  input: { jobId: string; invoiceId: string; standing: QuoteVersionView | null },
+): Promise<PaidJobMoney> {
+  const invoice = await invoiceBalance(scope, input.invoiceId);
+  const extended = (await hasAcceptedExtraWork(scope, input.jobId)) ? input.standing : null;
+  const totalPence = extended
+    ? extended.totalPence + (await invoiceFeePence(scope, input.jobId))
+    : invoice.totalGrossPence;
+  return {
+    totalPence,
+    paidPence: invoice.paidPence,
+    balancePence: extended ? Math.max(0, totalPence - invoice.paidPence) : invoice.outstandingPence,
+    outstandingPence: invoice.outstandingPence,
+    extended,
+  };
 }
 
 interface StandingExtra {
