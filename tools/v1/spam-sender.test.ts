@@ -123,6 +123,11 @@ const cardOf = async (conversationId: string) =>
   ((await api('deskExceptions')).body as unknown as { items: Card[] }).items.find(
     (item) => item.recovery?.conversationId === conversationId,
   );
+/** Who Activity still says is waiting for a first reply. */
+const leads = async () =>
+  ((await api('deskExceptions')).body as unknown as { leads: { conversationId: string }[] }).leads.map(
+    (lead) => lead.conversationId,
+  );
 const ignoredOf = async (partyId: string) =>
   ((await api('deskCustomer', { partyId })).body as { ignored?: { addresses: string[]; since: string } })
     .ignored;
@@ -137,9 +142,11 @@ it('closes the card as spam, hears nothing more from that number, and Undo hears
   const card = (await cardOf(pitch.conversationId))!;
   expect(card.recovery!.senderToIgnore).toBe(phone);
   const partyId = card.recovery!.customerPartyId;
+  expect(await leads()).toContain(pitch.conversationId);
   const closedAt = new Date(clock).toISOString();
   expect((await api('closeAsSpam', { exceptionId: card.id })).status).toBe(200);
   expect(await cardOf(pitch.conversationId)).toBeUndefined();
+  expect(await leads()).not.toContain(pitch.conversationId);
   expect(await ignoredOf(partyId)).toEqual({ addresses: [phone], since: closedAt });
 
   // A second sender ignored later leaves the first one's date alone.
@@ -161,6 +168,7 @@ it('closes the card as spam, hears nothing more from that number, and Undo hears
 
   expect((await api('stopIgnoringSender', { partyId })).status).toBe(200);
   expect(await ignoredOf(partyId)).toBeUndefined();
+  expect(await leads()).toContain(pitch.conversationId);
   expect(await ignoredOf(otherCard.recovery!.customerPartyId)).toMatchObject({ addresses: [other] });
   const after = await writesIn(phone, 'Are you still there');
   expect((await deskReads()).carded).toEqual([after.turnId]);
