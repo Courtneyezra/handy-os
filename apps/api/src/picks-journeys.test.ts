@@ -2540,6 +2540,30 @@ describe('a paid instant job keeps its day', () => {
       return days;
     };
 
+    // The business picks her day, and it can fall inside her cancellation period.
+    it('is booked only with her request to start inside the cancellation period, which the claim keeps', async () => {
+      const job = await herJob({ drafted: true });
+      const unasked = await job.book({ ...FLEXIBLE, startWithinCancellationPeriod: undefined });
+      expect([unasked.status, await unasked.json()]).toEqual([409, { error: 'early_start_required' }]);
+      expect(await claimsOf(job.jobId)).toEqual([]);
+
+      await job.pay(await job.book(FLEXIBLE));
+      await job.runQueue();
+      expect(
+        await t.admin<{ request: unknown }>(
+          `select early_start_request as request from job_claims where business_id = $1 and job_id = $2`,
+          [business.businessId, job.jobId],
+        ),
+      ).toEqual([
+        {
+          request: expect.objectContaining({
+            version: EARLY_START_REQUEST.version,
+            wording: EARLY_START_REQUEST.wording,
+          }),
+        },
+      ]);
+    }, 300_000);
+
     // Intent: HAO-611 piece 7, the who-books screen counts a paid flexible booking under Let us pick.
     it('shows on the who-books screen as one Let us pick booking, paid', async () => {
       const job = await paidFlexibly();
