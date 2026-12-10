@@ -2765,7 +2765,15 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
             // The quote message named the earliest start already (scenario 204's live run on main, 6
             // Dec 2026: "am I booked in?" got it again as a bubble of its own beside the link).
             ' Send pageSentences.dates only when they ask when it can be done, inside the bubble that answers them; asked whether they are booked, say how booking works without it.'
-          : " Their page is Handy's fixed price with no dates to book online yet (pageSentences.dates): name no day, date or time frame, and when they want to book, flag_human with customer_request so Ben finds them a day. It has no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)."
+          : pageSentences?.priority || pageSentences?.today
+            ? // Its only days are Priority's (exception 12e9e3d0, 9 Dec 2026): the page books them, so
+              // Ben has no day to find unless they turn that down.
+              " Their page is Handy's fixed price with no day to pick just now, only at Priority's price: when it is done is only what pageSentences.dates says. When they ask when it can be done, say it is urgent or want to book, send pageSentences.dates word for word and name no day for it: they book it on their link, with no day for Ben to find." +
+              (pageSentences.flexible
+                ? ' Its savings are Let us pick and paying in full (pageSentences.payInFull): only when they ask for something cheaper or say any day suits, send pageSentences.flexible word for word, and name no day for it.'
+                : ' It has no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull).') +
+              ' Only when they say none of that suits them, flag_human with customer_request so Ben finds them another day, and promise no day or time.'
+            : " Their page is Handy's fixed price with no dates to book online yet (pageSentences.dates): name no day, date or time frame, and when they want to book, flag_human with customer_request so Ben finds them a day. It has no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)."
         : summary.page.kind === 'guide'
           ? " Their page is Handy's guide, with no price to book: name no date option and no saving."
           : summary.page.dateOptions.some((t) => t === 'flex' || t === 'relax')
