@@ -1,6 +1,6 @@
 /**
  * The two things Handy sends about a landlord's homes: a new tenant's welcome, and the landlord's
- * link to their own form. Both leave through the one outbound gate.
+ * private link. Both leave through the one outbound gate.
  */
 import {
   greetingFirstName,
@@ -21,7 +21,7 @@ import {
 import { addressLine } from '@handy-os/identity';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { resolveApprovedTemplate } from './approved-templates';
-import { sendMessage, type GateDeps, type SendResult } from './gate';
+import { customerWhatsappWindowEnds, sendMessage, type GateDeps, type SendResult } from './gate';
 import { originOf } from './handyman-notice';
 import { customerInputSequence } from './inbound-currentness';
 
@@ -143,7 +143,7 @@ export async function sendTenantWelcomes(
   return sent;
 }
 
-/** The address of a landlord's form, or null while no public origin is known to build it from. */
+/** The address of a landlord's private link, or null while no public origin is known to build it from. */
 export async function landlordFormUrl(
   scope: BusinessScope,
   token: string,
@@ -153,13 +153,17 @@ export async function landlordFormUrl(
   return origin ? `${origin}${landlordFormPath(token)}` : null;
 }
 
-/** Text a landlord the link to their form. A refusal does not throw: the link still stands. */
+/**
+ * Send a landlord the link to their page: by text, or with `whatsappInWindow` on WhatsApp while their
+ * window is open (their words, so no template is needed). A refusal does not throw: the link stands.
+ */
 export async function sendLandlordLink(
   db: Database,
   context: BusinessContext,
   link: { partyId: string; url: string },
-  deps: GateDeps,
+  deps: GateDeps & { whatsappInWindow?: boolean },
 ): Promise<SendResult> {
+  const now = deps.now?.() ?? new Date();
   const prepared = await withBusiness(db, context, async (scope) => {
     const [party] = await scope.tx
       .select({ name: parties.displayName })
@@ -168,8 +172,10 @@ export async function sendLandlordLink(
     return {
       firstName: greetingFirstName(party?.name),
       preparedThrough: await customerInputSequence(scope, link.partyId),
+      windowEnds: deps.whatsappInWindow ? await customerWhatsappWindowEnds(scope, link.partyId) : null,
     };
   });
+  const open = !!prepared.windowEnds && prepared.windowEnds.getTime() > now.getTime();
   return sendMessage(
     db,
     context,
@@ -177,7 +183,7 @@ export async function sendLandlordLink(
       sender: 'system.landlord_link',
       approver: systemActor('landlord_link'),
       toPartyId: link.partyId,
-      channel: 'sms',
+      channel: open ? 'whatsapp' : 'sms',
       body: filled(LANDLORD_LINK_WORDS, { '1': prepared.firstName || 'there', '2': link.url }),
       preparedThrough: prepared.preparedThrough,
       idempotencyKey: `landlord_link:${link.url.slice(-22)}`,

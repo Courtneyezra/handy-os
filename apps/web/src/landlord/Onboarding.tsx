@@ -1,10 +1,10 @@
 /**
  * A new landlord's first minutes on their link: a few slides that add a home and who lives in it. The
- * home is saved on the tenants slide, because the form's API takes a home with its tenants; a tenant can
+ * home is saved on the tenants slide, because the API takes a home with its tenants; a tenant can
  * be left for later. Each slide slides in from the side it is reached from, and a landlord who prefers
  * less motion gets plain cuts (`onboarding.css`).
  */
-import type { AddHomeRequest, LandlordFormView } from '@handy-os/contracts';
+import type { AddHomeRequest, MyLandlordView } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
 import { useId, useState } from 'react';
 import { PersonFields } from './HomeForms';
@@ -42,12 +42,12 @@ export function Onboarding({
   save,
   onFinish,
 }: {
-  view: Pick<LandlordFormView, 'name' | 'business' | 'kind'>;
+  view: Pick<MyLandlordView, 'name' | 'business' | 'manager'>;
   /** Saves the home and answers the words to show when it was not saved. */
   save: (home: AddHomeRequest) => Promise<{ saved: true } | { saved: false; said: string }>;
   onFinish: () => void;
 }) {
-  const manager = view.kind === 'manager';
+  const manager = view.manager;
   const [slide, setSlide] = useState<Slide>('welcome');
   const [from, setFrom] = useState<'forward' | 'back'>('forward');
   const [address, setAddress] = useState('');

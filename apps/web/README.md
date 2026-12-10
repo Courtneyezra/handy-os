@@ -646,23 +646,25 @@ Ben last spoke to them and whether to ring them now: first those who have left a
 unanswered, then those otherwise due. **Add landlord** takes a name, a
 mobile and whether they manage homes for owners. A landlord's page (`/desk/landlords/:landlordId`) adds
 homes (one, or a pasted list) and tenants, records a tenant moving out on a second press, shows the
-repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes the link to their
-own form, texted or only shown. It also adds each home's certificates, with the day each runs out, and
+repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes their private
+link, texted or only shown. It also adds each home's certificates, with the day each runs out, and
 invites the landlord to sign in, by text or by email where there is no number. Each home has a **Home
 file** (`src/landlord/HomeFileEditor.tsx`): where the stopcock, gas and electricity meters, fuse box,
 boiler, hot water heater and alarms are, each with a note, and an inventory whose items carry an
 optional photo. Changes need `landlords.manage`.
 
-The landlord's own form (`/landlord/:token`, `src/landlord/`) wears the customer look and needs no
-sign-in. A landlord with no homes starts in slides (`Onboarding.tsx`) that add a home and its tenants, with
-motion that stops under reduced motion; the choice is made once, on the first read. It shows their homes, with only the end of each tenant's number, adds more, and picks or moves
-the half day of each home's next visit. Moving a tenant out is Ben's.
+A landlord needs no sign-in: their private link (`/landlord/:token`, `src/landlord/LandlordApp.tsx`) swaps
+its token for a session, drops it from the address and opens **Your homes**. One with no homes starts in
+slides (`Onboarding.tsx`) that add a home and its tenants, with motion that stops under reduced motion; the
+choice is made once, on the first read. The page asks them not to forward the link, and its account menu
+closes it on this device. Your homes with no session, and a link that has run out, offer **Send me my
+private link** (`SendMyLink.tsx`).
 
-A signed-in landlord has **Your homes** (`/my-homes`, `src/landlord/mine/`), also in the customer look
-and outside the shell. **Repairs** puts those needing their yes first; approving opens the quote page,
+**Your homes** (`/my-homes`, `src/landlord/mine/`), for a private link's session or a signed-in landlord,
+wears the customer look outside the shell. **Repairs** puts those needing their yes first; approving opens the quote page,
 and a repair's own address shows the tenant's messages, the photos and the invoice. **Homes** lists
-each home's tenant, open repairs, certificates and what was paid for repairs this year, adds a home and downloads
-the costs as a CSV. **Visits** shows the last finished visit's checks and picks or moves the next one.
+each home's tenant, open repairs, certificates and what was paid for repairs this year, adds a home or a pasted list and
+downloads the costs as a CSV. Moving a tenant out is Ben's. **Visits** shows the last finished visit's checks and picks or moves the next one.
 **Ask Handy** opens WhatsApp, and is not offered with no WhatsApp number configured. A home's page
 carries the **Rental database** panel on a plan home (answers to copy, bedrooms, dwelling type and "no gas" set by the landlord, papers they file themselves, a button to mark an entry updated, and the home record as a PDF) and the same **Home file**, with the home's own access and parking notes above it; the job sheet
 shows it to a handyman once the job is booked for him, and the desk tells a tenant from their own
@@ -707,7 +709,7 @@ scoping sequence.
 | `src/quote/`         | The customer's quote, tracker, extra work and balance, as its own small app: no session, no shell             |
 | `src/quote/express/` | The Express quote page: the skeleton, defaults, gift card, sticky bar, wallet, review sheet and booked screen |
 | `src/enquire/`       | The web enquiry form, also outside the signed-in shell                                                        |
-| `src/landlord/`      | A landlord's own form behind their link (`/landlord/:token`) and signed-in page (`mine/`), outside the shell  |
+| `src/landlord/`      | A landlord's private link (`/landlord/:token`) and Your homes (`mine/`), outside the shell                    |
 
 Three rules hold it together:
 

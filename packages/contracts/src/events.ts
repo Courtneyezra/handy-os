@@ -385,7 +385,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, kind: z.enum(LANDLORD_KINDS) }),
   },
-  /** A new link to the landlord's own form; the one before it no longer opens. */
+  /** A new private link for the landlord; the one before it no longer opens. */
   'landlord.link_issued': { subject: 'landlords', version: 1, payload: none },
   'landlord.link_revoked': { subject: 'landlords', version: 1, payload: none },
   /** Ben's note on a landlord, and whether it records that he spoke to them. */
