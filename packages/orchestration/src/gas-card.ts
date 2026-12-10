@@ -23,6 +23,7 @@ import {
   exceptionKey,
   GAS_SAFE_ACCREDITATION,
   greetingFirstName,
+  HANDYMAN_NOTICE_REFUSAL,
   isUuid,
   partyActor,
   systemActor,
@@ -450,7 +451,7 @@ export async function watchGasCards(
 export const gasRenewalLead = (endsOn: string): string =>
   `Your Gas Safe card runs out on ${rentalDate(endsOn)}. Send your new card from the Me tab, or gas work stops.`;
 
-/** Ask him for the new card, through the one gate. A refusal goes on Ben's queue. */
+/** Ask him for the new card, through the one gate. A refusal goes on Ben's queue with its reason. */
 export async function sendGasCardRenewal(
   db: Database,
   context: BusinessContext,
@@ -479,8 +480,9 @@ export async function sendGasCardRenewal(
   if (!prepared) return 'not_due';
   const lead = gasRenewalLead(ask.endsOn);
   const link = `${prepared.origin ?? ''}/me`;
-  const outcome = await sendInSlots(3, (slot) =>
-    sendMessage(
+  let refusedFor = '';
+  const outcome = await sendInSlots(3, async (slot) => {
+    const result = await sendMessage(
       db,
       context,
       {
@@ -500,16 +502,19 @@ export async function sendGasCardRenewal(
         idempotencyKey: slotKey(`gas_card.renewal:${ask.cardId}:${ask.endsOn}`, slot),
       },
       deps,
-    ),
-  );
-  if (outcome === 'refused' || outcome === 'exhausted')
+    );
+    if (result.outcome === 'refused') refusedFor = result.reason;
+    return result;
+  });
+  // Only a refusal: the gate has already put each failed try on Ben's queue.
+  if (outcome === 'refused')
     await withBusiness(db, context, async (scope) => {
       const { conversationId } = await ensureConversation(scope, prepared.partyId, NOTIFIER);
       await raiseMessageUnsent(scope, {
         conversationId,
         jobId: null,
         key: `gas_card.renewal:${ask.cardId}:${ask.endsOn}`,
-        refusal: 'handyman_notice_gas_card_renewal',
+        refusal: `${HANDYMAN_NOTICE_REFUSAL}${refusedFor}`,
         by: NOTIFIER,
         at: now,
       });

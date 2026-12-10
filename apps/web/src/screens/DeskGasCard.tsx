@@ -17,7 +17,8 @@ import { Failed, Loading } from '../ui/states';
 import { GAS_KIND_WORDS } from './gasWords';
 import { dateWords } from './handymanWords';
 
-const REGISTER_URL = 'https://www.gassaferegister.co.uk/';
+const REGISTER_URL =
+  'https://www.gassaferegister.co.uk/find-an-engineer-or-check-the-register/check-an-engineer/';
 
 function Card({ card }: { card: DeskGasCardSummary }) {
   const sides = [

@@ -5,7 +5,7 @@
  */
 import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
 import { addIdentifier } from '@handy-os/identity';
 import { appendEvent, queueSchema, schema, withBusiness } from '@handy-os/db';
 import {
@@ -251,6 +251,38 @@ describe('a Gas Safe card', () => {
       to: expect.stringContaining('+447700900741'),
       body: expect.stringMatching(/runs out on 30 September 2026.*https:\/\/app\.invalid\/me$/),
     });
+  });
+
+  it('puts a renewal ask the gate refuses on Ben’s queue once, with the gate’s reason', async () => {
+    // The review's finding: the card must say why the ask did not go. He has no number on record.
+    const partyId = await handyman('No Number');
+    const cardId = await send(partyId, '1000005');
+    await check(partyId, cardId);
+    const providers = createFakeProviders();
+    const ask = () =>
+      sendGasCardRenewal(
+        t.db,
+        business,
+        { cardId, endsOn: BOILER_ENDS },
+        { providers, now: () => noonOn('2026-09-02') },
+      );
+
+    expect(await ask()).toBe('refused');
+    expect(await ask()).toBe('refused');
+
+    const unsent = await inBusiness((scope) =>
+      scope.tx
+        .select({ context: schema.exceptions.context })
+        .from(schema.exceptions)
+        .where(
+          eq(
+            schema.exceptions.publicKey,
+            exceptionKey.messageUnsent(`gas_card.renewal:${cardId}:${BOILER_ENDS}`),
+          ),
+        ),
+    );
+    expect(unsent.map((row) => row.context.refusal)).toEqual(['handyman_notice_no_address']);
+    expect(providers.messaging.sent).toHaveLength(0);
   });
 
   it('lapses past its end date or on Ben’s word, and puts the booked gas job on his queue once', async () => {
