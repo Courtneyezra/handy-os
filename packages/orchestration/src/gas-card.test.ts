@@ -254,7 +254,7 @@ describe('a Gas Safe card', () => {
   });
 
   it('puts a renewal ask the gate refuses on Ben’s queue once, with the gate’s reason', async () => {
-    // The review's finding: the card must say why the ask did not go. He has no number on record.
+    // He has no number on record, so the gate refuses.
     const partyId = await handyman('No Number');
     const cardId = await send(partyId, '1000005');
     await check(partyId, cardId);

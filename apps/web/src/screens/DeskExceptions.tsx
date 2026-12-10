@@ -29,7 +29,15 @@ import { Link } from 'wouter';
 import { useRing } from './CallButton';
 import type { Asked, WriteAsk } from './ChatWriter';
 import { CallFollowUp, callBridgeOf } from './CallFacts';
-import { aboutHandyman, faceOf, firstName, hasNoCustomer, useCardData, type Way } from './deskFaces';
+import {
+  aboutHandyman,
+  faceOf,
+  firstName,
+  hasNoCustomer,
+  unsentToHandyman,
+  useCardData,
+  type Way,
+} from './deskFaces';
 import { Decision, Facts, Said, usePhoneWidth } from './deskPanels';
 import {
   CompletionCheckActions,
@@ -380,6 +388,17 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           ),
           stopped: 'Their booking stands as it was until they choose.',
           options: ['Ring the customer, then send the link again from the job'],
+        };
+      if (unsentToHandyman(item))
+        return {
+          happened: (
+            <p>
+              A message to the handyman could not be delivered (
+              {wordsOf(item.reason.slice(HANDYMAN_NOTICE_REFUSAL.length)).toLowerCase()}).
+            </p>
+          ),
+          stopped: 'They may not have had it.',
+          options: ['Call them'],
         };
       if (item.reason.startsWith(HANDYMAN_NOTICE_REFUSAL))
         return {

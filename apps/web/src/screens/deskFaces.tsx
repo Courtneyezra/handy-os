@@ -280,9 +280,14 @@ export function faceLabel(item: ExceptionItem): string {
   }
 }
 
+/** An unsent message to a handyman that belongs to no job: the person on the item is the handyman. */
+export const unsentToHandyman = (item: ExceptionItem): boolean =>
+  item.kind === 'message_unsent' && !item.job && item.reason.startsWith(HANDYMAN_NOTICE_REFUSAL);
+
 /** A card about the handyman himself: it is named for him, and has no job. */
 export const aboutHandyman = (item: ExceptionItem): boolean =>
   (item.kind === 'message_unsent' && !!item.handymanPartyId) ||
+  unsentToHandyman(item) ||
   (item.kind === 'held' && item.reason === 'gas_card_check');
 
 /**
@@ -529,17 +534,21 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             'resolution' in next.body && next.body.resolution === 'sent' ? `Done, ${first} knows` : undefined,
         };
       const toHandyman = item.reason.startsWith(HANDYMAN_NOTICE_REFUSAL);
-      const who = toHandyman ? handyman : first;
+      const alone = unsentToHandyman(item);
+      const who = toHandyman && !alone ? handyman : first;
+      const callAlone: Way | undefined = item.customerPartyId
+        ? { kind: 'handyman', label: `Call ${first}`, partyId: item.customerPartyId }
+        : undefined;
       return {
         ...base,
         decision: `${who} did not get a message`,
         facts: [
-          { label: 'To', value: toHandyman ? (lead?.name ?? 'The handyman') : item.customerName },
+          { label: 'To', value: toHandyman && !alone ? (lead?.name ?? 'The handyman') : item.customerName },
           { label: 'Tried', value: dayTimeLabel(item.since) },
           { label: 'Why', value: unsentWhy(item.reason) },
         ],
         panels: <Panel title="What it was">{happened}</Panel>,
-        way: toHandyman ? callHandyman : callThem,
+        way: alone ? callAlone : toHandyman ? callHandyman : callThem,
         rename: (next) =>
           'resolution' in next.body && next.body.resolution === 'sent'
             ? toHandyman
