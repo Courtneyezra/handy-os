@@ -246,7 +246,7 @@ export const landlordOffer: { path: string; title: string; description: string; 
     steps: {
       heading: 'How it works',
       steps: [
-        { title: 'Tell us who you are', text: 'A two-minute form. We text you your own page.' },
+        { title: 'Tell us who you are', text: 'A two-minute form. Confirm on WhatsApp and carry on here.' },
         {
           title: 'Add your homes and tenants',
           text: 'A few slides, one home at a time. We welcome each tenant for you.',
@@ -309,7 +309,7 @@ export const landlordOffer: { path: string; title: string; description: string; 
     },
     cta: {
       headline: `One plan for each home, ${fee} a month.`,
-      sub: 'Tell us about your homes and we will text you your own page.',
+      sub: 'Tell us about your homes, confirm on WhatsApp and carry on here.',
       join: 'Join the plan',
       signIn: 'Sign in to the app',
     },

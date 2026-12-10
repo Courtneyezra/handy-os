@@ -182,7 +182,7 @@ export const SENDER_REGISTRY = {
   },
   /** A landlord's private link: when Ben sends it, from the website's offer form, or when they ask. */
   'system.landlord_link': {
-    what: "a landlord's private link to their homes, sent when Ben sends it or when they ask for it",
+    what: "a landlord's private link to their homes, sent when Ben sends it, when they ask for it or when they confirm their number, with the reply to a join code that no longer works",
     actor: { is: 'system', name: 'landlord_link' },
     smsWhenWhatsAppFails: true,
     purpose: 'service_reply',

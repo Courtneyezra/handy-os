@@ -719,7 +719,17 @@ export async function landlordOfLink(scope: BusinessScope, token: string, now: D
     .select()
     .from(landlords)
     .where(
-      and(eq(landlords.businessId, scope.businessId), eq(landlords.linkTokenHash, hashLinkToken(token))),
+      and(
+        eq(landlords.businessId, scope.businessId),
+        or(
+          eq(landlords.linkTokenHash, hashLinkToken(token)),
+          // A browser confirmed on WhatsApp, for as long as the link it was confirmed with.
+          and(
+            eq(landlords.browserHash, hashLinkToken(token)),
+            eq(landlords.browserLinkHash, landlords.linkTokenHash),
+          ),
+        ),
+      ),
     );
   return row?.linkExpiresAt && row.linkExpiresAt > now ? row : null;
 }

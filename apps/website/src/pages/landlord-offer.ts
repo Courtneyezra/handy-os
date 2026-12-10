@@ -3,11 +3,13 @@
  * time as the city pages are, then the join form and the footer, which no script takes over.
  *
  * The join form posts a name, a mobile, how many homes and whether the person
- * lets or manages to the offer route, which makes the landlord, texts their own link and lists them
- * on Ben's Landlords page. The count of founding homes left is read from the same route when the
- * page opens; until it answers, the page says only what the offer is.
+ * lets or manages to the offer route, which makes the landlord and lists them on Ben's Landlords
+ * page. The page then has them confirm the number by sending a code on WhatsApp, asks every few
+ * seconds whether it arrived, and carries on into their own page in the app. The count of founding
+ * homes left is read from the same route when the page opens; until it answers, the page says only
+ * what the offer is.
  */
-import { FOUNDING_OFFER, landlordOfferPath } from '@handy-os/contracts';
+import { FOUNDING_OFFER, landlordFormPath, landlordOfferPath } from '@handy-os/contracts';
 import { analyticsFooter } from '../analytics';
 import { site } from '../config';
 import { landlordOffer } from '../content/property-managers';
@@ -20,18 +22,19 @@ import { field, HONEYPOT, PRIVACY_NOTE } from './forms';
 import { fillTokens } from './landing';
 
 export function landlordOfferForm(): string {
-  const path = landlordOfferPath(site().businessId);
+  const { businessId, appOrigin } = site();
+  const path = landlordOfferPath(businessId);
   const kind = field(
     'You are a',
     '<select name="kind"><option value="landlord">Landlord</option><option value="manager">Letting agent or manager</option></select>',
   );
   return `<form class="enquiry" data-landlord-offer aria-label="Join the landlord plan" novalidate>
 <h2>Join in two minutes</h2>
-<p class="section-lead">Tell us who you are. We text you your own page, where you add your homes and tenants. Nothing is charged on this form.</p>
+<p class="section-lead">Tell us who you are. Confirm on WhatsApp and carry on here, in your own page, where you add your homes and tenants. Nothing is charged on this form.</p>
 <p class="form-status" data-founding role="status">${escapeHtml(`The first ${FOUNDING_OFFER.homes} homes get their first month free.`)}</p>
 <div class="form-grid">
 ${field('Your name', '<input name="name" autocomplete="name" maxlength="120" required>')}
-${field('Mobile number', '<input name="phone" type="tel" autocomplete="tel" maxlength="40" required>')}
+${field('WhatsApp number', '<input name="phone" type="tel" autocomplete="tel" maxlength="40" required>')}
 ${field('How many homes?', '<input name="homes" type="number" inputmode="numeric" min="1" max="500" value="1" required>')}
 ${kind}
 </div>
@@ -41,8 +44,20 @@ ${HONEYPOT}
 <p data-status role="status" class="form-status"></p>
 ${PRIVACY_NOTE}
 </form>
+<div data-confirm hidden>
+<h2 data-heading>Confirm your number on WhatsApp</h2>
+<div data-waiting>
+<p class="section-lead">Send us the message that is typed for you, from the number you gave. This page then carries on by itself.</p>
+<a class="btn" data-open target="_blank" rel="noopener">Open WhatsApp</a>
+<p class="form-note">The message: <b data-message></b></p>
+<div class="confirm-qr"><div data-qr></div><p class="form-note">On a computer? Scan this with your phone's camera.</p></div>
+<button class="link-btn" type="button" data-text>Text me my link instead</button>
+</div>
+<button class="btn" type="button" data-again hidden>Send again</button>
+<p data-confirm-status role="status" class="form-status"></p>
+</div>
 <script>(function(){
-var PATH=${JSON.stringify(path)};
+var PATH=${JSON.stringify(path)},PAGE=${JSON.stringify(`${appOrigin}${landlordFormPath('')}`)},KEY='handy-landlord-confirm';
 var form=document.querySelector('form[data-landlord-offer]');if(!form)return;
 function uuid(){if(window.crypto&&crypto.randomUUID)return crypto.randomUUID();var b=new Uint8Array(16);crypto.getRandomValues(b);b[6]=b[6]&15|64;b[8]=b[8]&63|128;var h=Array.prototype.map.call(b,function(x){return('0'+x.toString(16)).slice(-2)}).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}
 var opened=Date.now(),sid=uuid(),status=form.querySelector('[data-status]'),button=form.querySelector('button[type=submit]');
@@ -51,19 +66,40 @@ fetch(PATH,{headers:{accept:'application/json'}}).then(function(r){return r.ok?r
 if(!d)return;var n=form.querySelector('[data-founding]');
 if(d.foundingLeft===d.foundingTotal)return;
 n.textContent=d.foundingLeft>0?d.foundingLeft+' of the first '+d.foundingTotal+' homes still get their first month free.':'The first '+d.foundingTotal+' homes have all joined, so the free first month is over.'}).catch(function(){});
+function post(url,body){return fetch(url,{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify(body)})}
+var panel=document.querySelector('[data-confirm]'),part=function(name){return panel.querySelector('[data-'+name+']')},pending=null,timer,asking=false;
+function note(t,bad){var n=part('confirm-status');n.textContent=t;n.className=bad?'form-status bad':'form-status'}
+function forget(){pending=null;clearTimeout(timer);try{sessionStorage.removeItem(KEY)}catch(e){}}
+function check(){clearTimeout(timer);if(!pending||asking)return;var asked=pending;asking=true;
+post(PATH+'/confirmation',{token:asked.token}).then(function(r){if(!r.ok)throw new Error('check');return r.json()}).then(function(d){
+asking=false;if(pending!==asked)return check();
+if(d.state==='confirmed'){forget();part('waiting').hidden=true;note('Confirmed. Opening your homes...',false);return window.location.assign(PAGE+asked.token)}
+if(d.state==='expired'){forget();part('waiting').hidden=true;part('again').hidden=false;return note('That code has run out. Send again for a new one.',false)}
+timer=setTimeout(check,3000)}).catch(function(){asking=false;timer=setTimeout(check,3000)})}
+function confirm(c){pending=c;try{sessionStorage.setItem(KEY,JSON.stringify(c))}catch(e){}
+part('open').href=c.url;part('message').textContent=c.message;part('heading').textContent='Confirm your number on WhatsApp';part('waiting').hidden=false;part('again').hidden=true;part('text').disabled=false;note('',false);
+form.hidden=true;panel.hidden=false;
+document.dispatchEvent(new CustomEvent('handy:qr',{detail:{element:part('qr'),url:c.url}}));timer=setTimeout(check,3000)}
+document.addEventListener('visibilitychange',function(){if(!document.hidden)check()});
+document.addEventListener('DOMContentLoaded',function(){var c=null;try{c=JSON.parse(sessionStorage.getItem(KEY))}catch(e){}if(c&&c.token){confirm(c);check()}});
+part('text').addEventListener('click',function(){if(!pending)return;var asked=pending;part('text').disabled=true;
+post(PATH+'/text-link',{token:asked.token}).then(function(r){if(!r.ok)throw new Error('send');forget();part('waiting').hidden=true;part('heading').textContent='Check your texts';note('Your own page is on its way by text. We send one at most once an hour.',false)})
+.catch(function(){part('text').disabled=false;note('That did not send. Please try again, or call us.',true)})});
+part('again').addEventListener('click',function(){panel.hidden=true;form.hidden=false;form.removeAttribute('data-sent');button.disabled=false;say('',false);
+var el=form.elements;if(el.name.value&&el.phone.value)form.requestSubmit()});
 form.addEventListener('submit',function(ev){
 ev.preventDefault();
 var el=form.elements,name=el.name.value.trim(),phone=el.phone.value.trim(),homes=parseInt(el.homes.value,10);
 if(!name)return say('Add your name.',true);
-if(!phone)return say('Add your mobile number.',true);
+if(!phone)return say('Add your WhatsApp number.',true);
 if(!(homes>=1&&homes<=500))return say('Say how many homes, from 1 to 500.',true);
 var body={submissionId:sid,name:name,mobile:phone,kind:el.kind.value,homes:homes,callFirst:el.callFirst.checked,elapsedMs:Date.now()-opened};
 if(el.hp.value)body.honeypot=el.hp.value;
 button.disabled=true;say('Sending...',false);
-fetch(PATH,{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify(body)})
-.then(function(r){if(r.status===422)return r.json().then(function(j){throw new Error(j&&j.error==='phone_invalid'?'phone':'other')});if(!r.ok)throw new Error('send');return r.json()})
-.then(function(j){form.setAttribute('data-sent','1');say(j.callFirst?'Thank you. We will call you before we text anything.':'Thank you. Your own page is on its way by text.',false)})
-.catch(function(e){button.disabled=false;say(e.message==='phone'?'That does not look like a UK mobile number. Please check it.':'That did not send. Please try again, or call us.',true)})
+post(PATH,body)
+.then(function(r){if(r.status===422)return r.json().then(function(j){var code=j&&j.error;throw new Error(code==='phone_invalid'?'phone':code==='held_by_team'?'team':'other')});if(!r.ok)throw new Error('send');return r.json()})
+.then(function(j){form.setAttribute('data-sent','1');if(j.confirm)return confirm(j.confirm);say(j.callFirst?'Thank you. We will call you before we text anything.':'Thank you. Your own page is on its way by text.',false)})
+.catch(function(e){button.disabled=false;say(e.message==='phone'?'That does not look like a UK mobile number. Please check it.':e.message==='team'?'We cannot sign this number up here. Please call us.':'That did not send. Please try again, or call us.',true)})
 })})();</script>`;
 }
 

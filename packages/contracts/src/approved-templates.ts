@@ -223,6 +223,15 @@ export const LANDLORD_LINK_WORDS =
   'Hi {{1}}, this is Handy Services. Add your homes and tenants here: {{2}}\nThe link works for 30 days.';
 
 /**
+ * The replies to a landlord's join message, sent in the WhatsApp window it opened. {{1}} their first
+ * name, {{2}} the link.
+ */
+export const LANDLORD_JOINED_WORDS =
+  'Hi {{1}}, your number is confirmed. The page you started on carries on by itself. Your private page is also here: {{2}}\nThe link works for 30 days.';
+export const LANDLORD_JOIN_LATE_WORDS =
+  'That code no longer works. Go back to the page and press Send again for a new one.';
+
+/**
  * The texts about a home visit: fixed copy, by text only. The notice is the tenant's written notice
  * of a visit. {{1}} the first name, {{2}} the home, {{3}} the day, {{4}} the hours or the link.
  */

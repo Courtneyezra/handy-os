@@ -27,6 +27,7 @@ const typedPhone = z.string().trim().min(1).max(40);
  *   tenant_is_the_landlord    the tenant's number is the landlord's own
  *   name_missing              a tenant, landlord or owner with no name
  *   already_signed_in         the landlord signs in already, so there is nobody to invite
+ *   held_by_team              a handyman or staff member holds that number, so the offer form takes no landlord
  *   paper_not_uploaded        the paper's file did not arrive as it was named
  *   not_on_plan               the home is not on the landlord plan, which the rental-database pack is part of
  */
@@ -39,6 +40,7 @@ export const LANDLORD_REFUSALS = [
   'tenant_is_the_landlord',
   'name_missing',
   'already_signed_in',
+  'held_by_team',
   'paper_not_uploaded',
   'not_on_plan',
 ] as const;
@@ -296,5 +298,43 @@ export const LandlordOfferRequest = z.strictObject({
 export type LandlordOfferRequest = z.infer<typeof LandlordOfferRequest>;
 
 /** The same answer for a new landlord and a known number, so the form cannot be used to find who is one. */
-export const LandlordOfferAccepted = z.object({ ok: z.literal(true), callFirst: z.boolean() });
+export const LandlordOfferAccepted = z.object({
+  ok: z.literal(true),
+  callFirst: z.boolean(),
+  /**
+   * How the landlord confirms their number on WhatsApp: absent when Ben rings first, and where the
+   * business has no WhatsApp number, so the link was texted instead.
+   */
+  confirm: z
+    .object({
+      /** The browser's secret for this attempt: once confirmed, it opens their page as a private link does. */
+      token: z.string().regex(LANDLORD_LINK_PATTERN),
+      message: z.string(),
+      /** WhatsApp to Handy's number with the message typed. */
+      url: z.url(),
+    })
+    .optional(),
+});
 export type LandlordOfferAccepted = z.infer<typeof LandlordOfferAccepted>;
+
+/** How long a code sent to WhatsApp confirms a number. */
+export const LANDLORD_JOIN_MINUTES = 30;
+
+export const landlordJoinMessage = (code: string): string => `Join Handy ${code}`;
+
+/** The code in a message that is a join message and nothing else, or null. */
+export const landlordJoinCodeOf = (body: string): string | null =>
+  /^\s*join\s+handy\s+(\d{4})\s*[.!]?\s*$/i.exec(body)?.[1] ?? null;
+
+/** `POST` the browser's token here to ask whether the number is confirmed, so the token is in no address. */
+export const landlordConfirmationPath = (businessId: string): string =>
+  `${landlordOfferPath(businessId)}/confirmation`;
+/** `POST` the browser's token here to have the link texted instead. */
+export const landlordTextLinkPath = (businessId: string): string =>
+  `${landlordOfferPath(businessId)}/text-link`;
+
+export const LandlordConfirmationRequest = z.strictObject({
+  token: z.string().regex(LANDLORD_LINK_PATTERN),
+});
+export const LandlordConfirmationView = z.object({ state: z.enum(['waiting', 'confirmed', 'expired']) });
+export type LandlordConfirmationView = z.infer<typeof LandlordConfirmationView>;

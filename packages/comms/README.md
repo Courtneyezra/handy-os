@@ -410,7 +410,9 @@ and that their landlord sees their repair messages. It goes once for each tenanc
 WhatsApp, as the proposed `tenant_welcome_v1` utility template once their window is shut, and by text if
 WhatsApp refuses the number. While `comms.approved_templates` does not name that copy, nothing is tried,
 and the waiting welcomes go once it does. The worker looks every minute. A landlord's
-private link (`system.landlord_link`) is texted when Ben asks or they join from the offer form. One they ask
+private link (`system.landlord_link`) is texted when Ben asks, or when they ask the offer form for a text.
+A landlord who sends the form's `Join Handy` code on WhatsApp is answered there with the link
+(`answerLandlordJoin`, job `landlord.join`); the message starts no desk work. One they ask
 for themselves goes on WhatsApp while their window is open, in the same words, and by text otherwise. Proved
 by `src/landlord-messages.test.ts`, `apps/api/src/landlords.test.ts` and
 `apps/api/src/landlord-session.test.ts`.
