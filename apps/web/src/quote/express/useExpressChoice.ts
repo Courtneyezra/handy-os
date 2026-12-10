@@ -144,7 +144,7 @@ export interface ExpressChoiceOptions {
    * The advised way's choice (`advisedChoice`), picked on arrival in either arm; null for the
    * ordinary default, and undefined while the offers it is read from are still loading.
    */
-  advised?: VisitChoice | null | undefined;
+  advised: VisitChoice | null | undefined;
   onGiftRefused: () => void;
   onOptionRefused: () => void;
 }
@@ -158,7 +158,7 @@ export function useExpressChoice({
   picked,
   presetDay,
   dayPreset = 'soonest_cheaper',
-  advised = null,
+  advised,
   onGiftRefused,
   onOptionRefused,
 }: ExpressChoiceOptions): ExpressChoice {

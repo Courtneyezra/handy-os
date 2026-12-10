@@ -419,7 +419,6 @@ export async function tiersOnPage(
   // Withheld, its days stay out of the cheaper tiers: the work cannot be promised that soon.
   const withheld = await priorityWithheldOn(
     scope,
-    version.jobId,
     version.lines.filter((line) => accepted.includes(line.lineKey)),
   );
   const tiers: QuoteDateTier[] = [];
@@ -565,7 +564,6 @@ export async function chargeChoice(
     rule?.premium &&
     (await priorityWithheldOn(
       scope,
-      version.jobId,
       version.lines.filter((line) => accepted.includes(line.lineKey)),
     ))
   )

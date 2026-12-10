@@ -25,7 +25,7 @@ export const PRIVACY_NOTICE_SIGN_OFF = {
   liveFrom: 'first production deploy',
 } as const;
 
-/** Printed always: every quote page opens on a way to book chosen this way (`wayAdvice`). */
+/** Printed whatever the quote page's ways setting; the page picks by what was read (`wayAdvice`) only with three ways on. */
 const BOOKING_OPTION_NOTICE =
   'We also use what you tell us about a job to choose the booking option your quote opens on. If the job is urgent or needed within days, that can be the fastest option, which costs more; if you are comparing prices, it can be the cheaper one where we pick the day. You can choose another before you pay.';
 

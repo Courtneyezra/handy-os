@@ -9,8 +9,6 @@ import type { WindowUrgency } from './customer-window';
 export interface PriorityJob {
   /** The diary minutes of the lines kept, a materials trip included. */
   minutes: number;
-  /** The accreditations the job asks of whoever does it: a certified trade. */
-  accreditations: readonly string[];
   lines: ReadonlyArray<{
     /** Why a material on the line has no price yet, for a person to source it. */
     unresolved: string | null;
@@ -22,11 +20,10 @@ export interface PriorityJob {
   }>;
 }
 
-/** More than one day, a certified trade, or a part we have to order: no Priority. */
+/** More than one day, or a part we have to order: no Priority. */
 export function priorityWithheld(job: PriorityJob): boolean {
   return (
     job.minutes > FULL_DAY_WORK_MINUTES ||
-    job.accreditations.length > 0 ||
     job.lines.some(
       (line) =>
         Boolean(line.unresolved) ||

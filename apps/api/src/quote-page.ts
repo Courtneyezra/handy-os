@@ -1639,7 +1639,7 @@ async function windowOf(
 }
 
 /**
- * The way to book the page opens on, and whether this job is sold Priority at all. The soonest day is
+ * The way to book advised, and whether this job is sold Priority at all. The soonest day is
  * read past her window, since an urgent window may hold no day but the ones kept for Priority.
  */
 async function wayAdviceOn(
@@ -1665,7 +1665,7 @@ async function wayAdviceOn(
       timeframe?.urgency === 'by_date' && !!timeframe.byDate && !!reach && timeframe.byDate <= reach,
     priceFocused: await priceFocusedOf(scope, jobId),
   };
-  const withheld = await priorityWithheldOn(scope, jobId, keptLines);
+  const withheld = await priorityWithheldOn(scope, keptLines);
   const days = rules.length
     ? rules
         .filter((rule) => !rule.premium)

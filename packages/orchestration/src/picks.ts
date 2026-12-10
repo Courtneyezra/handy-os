@@ -574,7 +574,7 @@ export async function pageOffersDay(
   if (!tiers.length) return dates.length > 0;
   const priorityEnds = priorityReachEnds(tiers, firstDay, nextWorkingDay);
   const kept = version.lines.filter((line) => line.status !== 'declined');
-  const withheld = await priorityWithheldOn(scope, jobId, kept);
+  const withheld = await priorityWithheldOn(scope, kept);
   return tiers.some(
     (tier) => !(tier.premium && withheld) && tierDays(tier, dates, firstDay, priorityEnds).length > 0,
   );
@@ -594,7 +594,7 @@ export async function instantPagePriority(
     now,
   );
   const kept = version.lines.filter((line) => line.status !== 'declined');
-  if (await priorityWithheldOn(scope, jobId, kept)) return false;
+  if (await priorityWithheldOn(scope, kept)) return false;
   return priorityPlaces(tiers, dates, firstDay, nextWorkingDay, windowEnds) !== null;
 }
 
@@ -611,7 +611,7 @@ export async function instantPageToday(
   const { tiers } = await instantPageDiary(scope, jobId, version, now);
   if (!tiers.some((tier) => tier.premium)) return null;
   const kept = version.lines.filter((line) => line.status !== 'declined');
-  if (await priorityWithheldOn(scope, jobId, kept)) return null;
+  if (await priorityWithheldOn(scope, kept)) return null;
   return picksToday(scope, jobId, await diaryMinutes(scope, onSiteMinutes(kept), kept), now);
 }
 

@@ -168,6 +168,8 @@ export async function seedQuoteFixture(
       doorOnly?: boolean;
       /** The tap line alone, the one with a part we supply. */
       tapOnly?: boolean;
+      /** The tap line also needs a part the price list does not hold. */
+      partToOrder?: boolean;
     };
   },
 ): Promise<QuoteFixture> {
@@ -242,6 +244,7 @@ export async function seedQuoteFixture(
                     ...line,
                     ...(options.tapMinutes !== undefined ? { minutes: options.tapMinutes } : {}),
                     ...(options.choice!.steps ? { scopeSteps: options.choice!.steps } : {}),
+                    ...(options.choice!.partToOrder ? { allowances: [PART_TO_ORDER] } : {}),
                   },
             ),
             ...(options.choice.doorOption
@@ -327,6 +330,9 @@ export async function seedQuoteFixture(
 }
 
 /** The choice fixture's lines: the tap, the shelves and the back door, as the quote agent drafts them. */
+/** A part the price list does not hold, so the quote carries an allowance for it. */
+const PART_TO_ORDER = { name: 'Basin waste for an old basin', quantity: 1, unitCostPence: 1500 };
+
 const CHOICE_LINES = [
   {
     lineKey: 'line_1',

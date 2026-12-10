@@ -254,15 +254,18 @@ export function ExpressPage({
     (tierNamed(quote.dateTiers, 'priority') &&
       (declined.length > 0 ? kept.data?.instant?.today : picks?.instant?.today)) ||
     null;
-  // Read from the offers, so the way advised is one that can be booked.
+  // Read from the offers, so the way advised is one that can be booked. With the ways off the page
+  // shows no Recommended way to explain a dearer one, so it picks none.
   const advised =
-    picks && declined.length > 0 && !kept.data
-      ? undefined
-      : advisedChoice(
-          view.wayAdvice,
-          quote.dateTiers,
-          picks ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer } : null,
-        );
+    view.express?.ways !== 'three_ways'
+      ? null
+      : picks && declined.length > 0 && !kept.data
+        ? undefined
+        : advisedChoice(
+            view.wayAdvice,
+            quote.dateTiers,
+            picks ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer } : null,
+          );
   const state = useExpressChoice({
     view: offer ? view : { ...view, welcomeGift: undefined },
     quote,

@@ -1,7 +1,6 @@
 /**
  * Intent: HAO-611's approved plan, piece 5 (the captain's per-quote Priority answer): per quote the
- * ways to book follow the job and the customer's request. A certified trade, or a part to order,
- * withholds Priority from the page, its checkout and the desk's account of the page; an urgent
+ * ways to book follow the job and the customer's request. A part to order withholds Priority from the page, its checkout and the desk's account of the page; an urgent
  * customer's page recommends Priority, and one who cannot have it is told the soonest day.
  */
 import { randomUUID } from 'node:crypto';
@@ -19,7 +18,6 @@ import {
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import { instantPagePriority, instantPageToday } from '@handy-os/orchestration';
 import { loadQuoteForJob } from '@handy-os/quoting';
-import { priorityWithheldOn } from '@handy-os/scheduling';
 import { eq } from 'drizzle-orm';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes } from './quote-page';
@@ -58,11 +56,11 @@ const page = async (token: string) => {
 const tiersOf = (view: QuotePageView) => view.quote!.dateTiers.map((tier) => tier.tier);
 
 let handymen = 0;
-const quoted = async (timeframe: CustomerTimeframe | null = null) => {
+const quoted = async (timeframe: CustomerTimeframe | null = null, partToOrder = false) => {
   const handyman = await seedFixtureHandyman(t.db, business, `Ways Handyman ${++handymen}`, NOW);
   const fixture = await seedQuoteFixture(t.db, business, {
     handyman,
-    choice: { explanation: 'Three small jobs', now: NOW },
+    choice: { explanation: 'Three small jobs', now: NOW, partToOrder },
   });
   if (timeframe)
     await withBusiness(t.db, business, async (scope) => {
@@ -80,30 +78,6 @@ const quoted = async (timeframe: CustomerTimeframe | null = null) => {
     });
   return fixture;
 };
-
-/** The job is gas work for a registered fitter: a certified trade. */
-const certified = (jobId: string) =>
-  withBusiness(t.db, business, async (scope) => {
-    const id = randomUUID();
-    await scope.tx.insert(schema.tasks).values({
-      id,
-      businessId: scope.businessId,
-      jobId,
-      title: 'Gas hob connection',
-      requiredSkills: ['plumbing'],
-      requiredAccreditations: ['gas safe'],
-      capability: 'human',
-      estimatedMinutes: 90,
-    });
-    await appendEvent(scope, {
-      type: 'task.created',
-      actor: TEST,
-      subjectId: id,
-      payload: { jobId },
-      idempotencyKey: `ways:task:${id}`,
-      jobId,
-    });
-  });
 
 /** The desk's record that she is comparing prices. */
 const comparingPrices = async (jobId: string) => {
@@ -168,8 +142,7 @@ describe('the way the page recommends', () => {
 
 describe('a job Priority is withheld from', () => {
   it('shows and books no Priority, and gives its days to no cheaper tier', async () => {
-    const fixture = await quoted();
-    await certified(fixture.jobId);
+    const fixture = await quoted(null, true);
     const view = await page(fixture.token);
     expect(view.wayAdvice).toEqual({ recommend: 'pick_a_day', priorityWithheld: true });
     expect(tiersOf(view)).toEqual(['pick_a_day', 'flex', 'relax']);
@@ -180,8 +153,7 @@ describe('a job Priority is withheld from', () => {
   });
 
   it('tells an urgent customer the soonest day, past the window that holds none', async () => {
-    const fixture = await quoted(URGENT);
-    await certified(fixture.jobId);
+    const fixture = await quoted(URGENT, true);
     expect((await page(fixture.token)).wayAdvice).toEqual({
       recommend: 'priority',
       priorityWithheld: true,
@@ -200,27 +172,7 @@ describe('a job Priority is withheld from', () => {
       });
     const open = await quoted();
     expect((await offered(open.jobId)).priority).toBe(true);
-    const withheld = await quoted();
-    await certified(withheld.jobId);
+    const withheld = await quoted(null, true);
     expect(await offered(withheld.jobId)).toEqual({ priority: false, today: null });
-  });
-
-  it('reads a part the price list does not hold as one to order', async () => {
-    const fixture = await quoted();
-    await withBusiness(t.db, business, async (scope) => {
-      const { lines } = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
-      expect(await priorityWithheldOn(scope, fixture.jobId, lines)).toBe(false);
-      const offList = {
-        skuId: null,
-        skuCode: null,
-        name: 'Basin waste for an old basin',
-        quantity: 1,
-        unitCostPence: 1500,
-        estimate: true,
-      };
-      const [first, ...rest] = lines;
-      const ordered = [{ ...first!, materials: [offList] }, ...rest];
-      expect(await priorityWithheldOn(scope, fixture.jobId, ordered)).toBe(true);
-    });
   });
 });

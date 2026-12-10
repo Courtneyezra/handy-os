@@ -2455,10 +2455,11 @@ export const QuotePageView = z.object({
    */
   datesRefreshing: z.boolean().optional(),
   /**
-   * The way to book the page opens on, from what the customer said they need; the page never says
-   * what was read. `priorityWithheld`: this job cannot be promised within Priority's reach, so the page
-   * offers no Priority at all, not even as full. `soonestDay`, then only for a customer who needs the
-   * soonest day: the first day the job can be booked.
+   * The way to book advised from what the customer said they need; the page never says what was
+   * read. The page recommends and picks it only with three ways on and while it can be booked, else
+   * it opens on its ordinary default. `priorityWithheld`: this job cannot be promised within
+   * Priority's reach, so the page offers no Priority at all, not even as full. `soonestDay`, then
+   * only for a customer who needs the soonest day: the first day the job can be booked.
    */
   wayAdvice: z
     .object({

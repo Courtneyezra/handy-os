@@ -1,7 +1,7 @@
 /**
  * Intent: HAO-611's approved plan, piece 5 (the captain's per-quote Priority answer): withhold
- * Priority for parts to order, more than one day or a certified trade; recommend from the time frame,
- * urgency and price focus.
+ * Priority for parts to order or more than one day (the captain's later answer drops the certified
+ * trade); recommend from the time frame, urgency and price focus.
  */
 import { describe, expect, it } from 'vitest';
 import { priorityWithheld, recommendedWay, type BookingReading, type PriorityJob } from './booking-ways';
@@ -9,7 +9,6 @@ import { FULL_DAY_WORK_MINUTES } from './day-plan';
 
 const tap: PriorityJob = {
   minutes: 90,
-  accreditations: [],
   lines: [{ unresolved: null, materials: [{ offList: false }] }],
 };
 
@@ -21,10 +20,6 @@ describe('Priority is withheld per quote', () => {
   it('withholds it past one full day of work, and not at exactly a day', () => {
     expect(priorityWithheld({ ...tap, minutes: FULL_DAY_WORK_MINUTES })).toBe(false);
     expect(priorityWithheld({ ...tap, minutes: FULL_DAY_WORK_MINUTES + 1 })).toBe(true);
-  });
-
-  it('withholds it for a certified trade', () => {
-    expect(priorityWithheld({ ...tap, accreditations: ['gas safe'] })).toBe(true);
   });
 
   it('withholds it for a part to order, but not one she supplies', () => {

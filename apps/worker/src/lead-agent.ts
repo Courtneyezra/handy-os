@@ -359,7 +359,6 @@ async function quotePageFacts(
   // The tiers the page offers (apps/api's `tiersOnPage`): Priority only with a day in its reach.
   const withheld = await priorityWithheldOn(
     scope,
-    jobId,
     version.lines.filter((line) => line.status !== 'declined'),
   );
   const tiers = (flexOptionsOf(version.flexOptions)?.tiers ?? []).filter(

@@ -26,6 +26,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { pounds } from '../format';
+import { picksView, withPicks } from '../picks/fixtures';
 import { QuoteFailure } from '../api';
 import {
   EXPRESS_VIEW,
@@ -3544,6 +3545,44 @@ describe('three ways to book', () => {
     await waitFor(() => expect(total()).toBe('£171'));
     expect(way(/Let us pick/)).toHaveAttribute('aria-checked', 'true');
     expect(way(/Let us pick/)).toHaveTextContent('Recommended');
+  });
+
+  it('picks no way for the customer where the business has the ways off', async () => {
+    show(advised({ recommend: 'priority' }, { ways: 'one_book' }));
+    await ready();
+    expect(total()).toBe('£180');
+    expect(within(bar()).queryByRole('button', { name: 'Book Priority' })).toBeNull();
+  });
+
+  it('keeps an urgent customer on Priority while Handy’s price is read again for the jobs kept', async () => {
+    const api = fakeApi(advised({ recommend: 'priority' }));
+    const instant = picksView().instant!;
+    const offered = picksView({
+      instant: {
+        ...instant,
+        priority: { totalPence: 23_700, depositPence: 7_000, premiumPence: 4_700, through: '2026-10-08' },
+      },
+    });
+    let answer: () => void = () => undefined;
+    const kept = new Promise<void>((resolve) => (answer = resolve));
+    const client = withPicks(api.client, offered);
+    const read = client.picks!;
+    client.picks = async (declined = []) => {
+      if (declined.length) await kept;
+      return read(declined);
+    };
+    const { user } = show(EXPRESS_VIEW, { api: { ...api, client } });
+    await ready();
+    const book = () => within(bar()).queryByRole('button', { name: 'Book Priority' });
+    await waitFor(() => expect(book()).toBeInTheDocument());
+    await user.click(screen.getAllByRole('button', { name: /^Cross off/ })[0]!);
+    // The price for the jobs kept has answered; the read of what can still be booked has not.
+    await waitFor(() => expect(total()).toMatch(/^£\d/));
+    // The card shows one Book until the read answers; the bar still names the visit chosen.
+    expect(bar()).toHaveTextContent('Within 48 hours');
+    answer();
+    await waitFor(() => expect(book()).toBeInTheDocument());
+    expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
   });
 
   it('shows no Priority box where the job is withheld, and names the soonest day', async () => {

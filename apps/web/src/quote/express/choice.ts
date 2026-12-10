@@ -91,8 +91,8 @@ const dayCostsExtra = (day: TierDay): boolean => (day.band?.pence ?? 0) > 0;
  * The visit chosen on arrival (the handoff's section 2). `soonest_cheaper`: the nearest day the
  * handyman is nearby, which is the cheaper Flex price, then the first exact day that adds nothing.
  * `soonest_standard` asks for them the other way round. Failing both, nothing, and the page asks
- * for a day. Never Priority and never a day with a route band: nothing that costs extra is
- * pre-selected, whatever a tier is marked as.
+ * for a day. Never Priority and never a day with a route band: this default pre-selects nothing
+ * that costs extra, whatever a tier is marked as. The advised way (`advisedChoice`) may replace it.
  */
 export function defaultChoice(
   tiers: readonly Tier[],
