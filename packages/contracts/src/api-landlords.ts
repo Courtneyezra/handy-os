@@ -1,12 +1,12 @@
 /**
  * Landlords, their homes and their tenants: Ben's Landlords page (`desk…Landlord…` in `API_ROUTES`),
- * and the landlord's own form, which a link opens with no sign-in (`LANDLORD_FORM_API_PATH`).
+ * and the private link that opens a landlord's own page with no sign-in (`LANDLORD_SESSION_API_PATH`).
  *
  * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-handymen, ./api-home-file, ./api-home-visits and zod.
  */
 import { z } from 'zod';
 import { HomeFileView } from './api-home-file';
-import { DeskHomeVisits, OpenVisit } from './api-home-visits';
+import { DeskHomeVisits } from './api-home-visits';
 import { HANDYMAN_LOGIN_STATES } from './api-handymen';
 import { HOME_PAPER_KINDS, JOB_STAGES, LANDLORD_KINDS } from './vocabulary';
 
@@ -96,7 +96,7 @@ export const LandlordLinkRequest = z.strictObject({
 });
 export type LandlordLinkRequest = z.infer<typeof LandlordLinkRequest>;
 
-/** A new link to the landlord's form; any link before it no longer opens. */
+/** A new private link for the landlord; any link before it no longer opens. */
 export const LandlordLinkView = z.object({
   url: z.string().min(1),
   expiresAt: at,
@@ -192,31 +192,23 @@ export function landlordTokenOf(pathname: string): string | null {
 }
 
 /**
- * Where the form behind a landlord's link reads and writes: `GET` this plus the token, `POST` a home
- * to `/homes` or a pasted list to `/list` under it. No sign-in: the token is the credential.
+ * The landlord's private link, with no sign-in. `POST` a link's token here to swap it for a session
+ * cookie, which opens that landlord's own routes (`/v1/landlord…`) with the landlord role's rights
+ * until the link runs out or is replaced; `DELETE` forgets the cookie.
  */
-export const LANDLORD_FORM_API_PATH = '/public/v1/landlord';
-
-/**
- * What the link shows: the homes the landlord holds. A tenant's number is shown by its last three
- * digits only, so the link cannot be used to learn a number somebody else typed.
- */
-export const LandlordFormView = z.object({
-  name: z.string(),
-  business: z.string(),
-  kind: z.enum(LANDLORD_KINDS),
-  homes: z.array(
-    z.object({
-      propertyId: id,
-      address: z.string(),
-      ownerName: z.string().nullable(),
-      tenants: z.array(z.object({ name: z.string(), mobileEnding: z.string().nullable() })),
-      /** The home's visit waiting for a day or booked; null while there is none. */
-      visit: OpenVisit.nullable(),
-    }),
-  ),
+export const LANDLORD_SESSION_API_PATH = '/public/v1/landlord-session';
+export const LandlordSessionRequest = z.strictObject({
+  token: z.string().regex(LANDLORD_LINK_PATTERN),
 });
-export type LandlordFormView = z.infer<typeof LandlordFormView>;
+export type LandlordSessionRequest = z.infer<typeof LandlordSessionRequest>;
+export const LandlordSessionView = z.object({ ok: z.literal(true) });
+
+/** `POST` a mobile here to have a fresh private link sent to it, if it is a landlord's. */
+export const LANDLORD_SEND_LINK_API_PATH = '/public/v1/landlord-link';
+export const LandlordSendLinkRequest = z.strictObject({ mobile: typedPhone });
+export type LandlordSendLinkRequest = z.infer<typeof LandlordSendLinkRequest>;
+/** The same answer whatever the number, so it cannot be used to find who is a landlord. */
+export const LandlordSendLinkAccepted = z.object({ ok: z.literal(true) });
 
 /** Ben's Landlords page, as routes. */
 export const LANDLORD_ROUTES = {

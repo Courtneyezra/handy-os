@@ -470,7 +470,7 @@ export const landlords = pgTable(
     businessId: businessId(),
     partyId: uuid('party_id').notNull(),
     kind: text('kind', { enum: LANDLORD_KINDS }).notNull(),
-    /** The sha256 of the live link to their own form, hex. Never the token itself. */
+    /** The sha256 of the live private link, hex. Never the token itself. */
     linkTokenHash: text('link_token_hash'),
     linkExpiresAt: at('link_expires_at'),
     addedBy: text('added_by').notNull(),

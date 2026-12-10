@@ -216,7 +216,7 @@ export const TENANT_WELCOME_TEMPLATE = 'tenant_welcome_v1';
 export const LANDLORD_PRICE_TEMPLATE = 'landlord_repair_price_v1';
 
 /**
- * A landlord's link to their own form, texted when Ben sends it: fixed copy, by text only.
+ * A landlord's private link: fixed copy, by text, or on WhatsApp in an open window when they ask.
  * {{1}} their first name, {{2}} the link.
  */
 export const LANDLORD_LINK_WORDS =

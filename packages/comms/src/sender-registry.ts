@@ -180,10 +180,11 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'transactional',
   },
-  /** A landlord's link to add their homes and tenants, texted when Ben sends it. */
+  /** A landlord's private link: when Ben sends it, from the website's offer form, or when they ask. */
   'system.landlord_link': {
-    what: "a landlord's link to add their homes and tenants, sent when Ben sends it",
+    what: "a landlord's private link to their homes, sent when Ben sends it or when they ask for it",
     actor: { is: 'system', name: 'landlord_link' },
+    smsWhenWhatsAppFails: true,
     purpose: 'service_reply',
     kind: 'transactional',
   },

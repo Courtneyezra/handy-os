@@ -142,8 +142,8 @@ not live in. A tenant lives there and gives access.
 **Built: homes and tenants.** Ben keeps landlords and property managers on the desk's **Landlords** page:
 their homes, who rents each, the repairs on record there, his notes, and who to ring next (after joining,
 after the first finished repair, then every three months). The page raises no card. A landlord can also
-add homes and tenants, one at a time or as a pasted list, through a link that needs no sign-in and lasts
-30 days. A tenant is welcomed once, told that their landlord sees their repair messages, and never pays.
+add homes and tenants, one at a time or as a pasted list, on **Your homes** (below), opened by a private
+link that needs no sign-in. A tenant is welcomed once, told that their landlord sees their repair messages, and never pays.
 When they write or ring from their own number the desk knows them, their home and its past repairs. A
 tenant who has moved out is an ordinary customer again. A known phone number is always the same person.
 
@@ -175,8 +175,10 @@ and again the next morning, then leads Ben's list to ring. In an emergency the t
 steps and the landlord is told at once. One reported only through the web form stays the tenant's own
 job, which Ben checks before a price goes.
 
-**Built: the landlord's page.** Ben invites a landlord to sign in, and they get **Your homes**, with
-**Repairs**, **Homes**, **Visits** and **Plan**. Repairs that need their yes come first, and approving one opens
+**Built: the landlord's page.** A landlord's private link, or the sign-in Ben invites them to, opens
+**Your homes**, with **Home**, **Repairs**, **Homes** and **Plan**. The link lasts 30 days, until a newer one
+replaces it, and holds that landlord's rights on that browser. A landlord with no session can have a fresh
+link sent to their number, at most once an hour. Repairs that need their yes come first, and approving one opens
 its quote page, where paying books it. A repair shows the tenant's messages and photos, from their
 welcome until they move out; a call shows without its words, and a message that
 may be about the landlord is kept from them. Homes show each tenant, the open repairs, the year's repair
@@ -185,7 +187,7 @@ does no gas work: it keeps the certificates, and reminds the landlord when a pap
 tenant's number is not shown. Landlords on the plan also file their own papers and get a rental-database panel per home. The landlord can add a home, pick a first visit and download costs,
 certificates and invoices. A repair that is not paid for leaves the page when its tenant moves out.
 
-**Built: the monthly plan.** A signed-in landlord joins under **Plan**: they choose homes, agree the
+**Built: the monthly plan.** A landlord joins under **Plan**: they choose homes, agree the
 terms and pay the first month on the payment provider's page, which saves their card. The first 50 homes
 to join have their first month free: for them the card is saved with nothing taken, and the first £30 is
 taken a month later. Each home costs

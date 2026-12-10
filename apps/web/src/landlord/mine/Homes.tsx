@@ -1,5 +1,5 @@
 /** A landlord's homes: who rents each, what is open, its papers and what it cost this year. */
-import type { MyHome, MyLandlordView } from '@handy-os/contracts';
+import type { HomeListView, MyHome, MyLandlordView } from '@handy-os/contracts';
 import { Button, Card, Chip, OutlineIcon } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link } from 'wouter';
@@ -7,7 +7,7 @@ import { refusalOf, usePost } from '../../api/hooks';
 import { phoneWords } from '../../screens/DeskHandymen';
 import { dateWords } from '../../visits/words';
 import { Empty } from '../../ui/states';
-import { AddHomeForm, refusalWords } from '../HomeForms';
+import { AddHomeForm, PasteHomesForm, refusalWords } from '../HomeForms';
 import { HomeFileEditor } from '../HomeFileEditor';
 import { HomeAccess } from '../HomeFileRead';
 import { Address } from './Address';
@@ -77,6 +77,7 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
           <h1>
             <Address address={home.address} />
           </h1>
+          {home.ownerName && <p className="hs-mine-sub">Owner: {home.ownerName}</p>}
           {home.tenants.length === 0 && <p className="hs-mine-sub">Empty</p>}
           {home.tenants.map((tenant, index) => (
             <p key={index} className="hs-mine-sub">
@@ -248,6 +249,7 @@ export function Homes({
   onAdded: (propertyId: string) => void;
 }) {
   const add = usePost('myAddHome', {}, ['myLandlord']);
+  const list = usePost('myAddHomeList', {}, ['myLandlord']);
   const [adding, setAdding] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   return (
@@ -295,6 +297,25 @@ export function Homes({
         >
           Add a home
         </Button>
+      )}
+      {adding && (
+        <Card className="hs-stack hs-mine-card">
+          <h2>Or paste a list</h2>
+          <PasteHomesForm
+            manager={view.manager}
+            primary="navy"
+            pending={list.isPending}
+            onSave={(text) =>
+              list
+                .mutateAsync({ text })
+                .then((answer) => answer as HomeListView)
+                .catch((error: unknown) => refusalWords(refusalOf(error), NOT_SAVED))
+            }
+          />
+        </Card>
+      )}
+      {view.homes.length > 0 && (
+        <p className="hs-mine-sub">If a tenant moves out, tell us and we will take them off.</p>
       )}
       {view.costs.length > 0 && (
         <Button variant="line" onClick={() => downloadCosts(view)}>

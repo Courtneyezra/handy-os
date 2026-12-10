@@ -501,6 +501,7 @@ const app = createApp({
   photos,
   quoteAgent: { client: deskQuoteModel(), vroom: null },
   privacyNotice: { businessId: business.businessId },
+  businessId: business.businessId,
   quotePage: {
     payments,
     documents,

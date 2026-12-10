@@ -105,6 +105,8 @@ const tenanciesOf = (scope: BusinessScope, landlordId: string) =>
 interface Held {
   landlord: Landlord;
   addresses: Map<string, string>;
+  /** By home: the owner's party, where it is not the landlord. */
+  owners: Map<string, string>;
   lived: Awaited<ReturnType<typeof tenanciesOf>>;
   phones: Map<string, string>;
 }
@@ -115,6 +117,14 @@ async function heldBy(scope: BusinessScope, landlord: Landlord): Promise<Held> {
   return {
     landlord,
     addresses: new Map(homes.map((home) => [home.propertyId, addressLine(home.address, home.postcode)])),
+    // The owner a manager named; a home the landlord owns themselves has none to show.
+    owners: new Map(
+      homes.flatMap((home) =>
+        home.ownerPartyId && home.ownerPartyId !== landlord.partyId
+          ? [[home.propertyId, home.ownerPartyId] as const]
+          : [],
+      ),
+    ),
     lived,
     // Only the numbers of people living there now are ever read.
     phones: await phonesOfParties(
@@ -545,10 +555,13 @@ export async function myLandlord(
   const onPlan = new Set(await activePlanHomeIds(scope, landlord.id));
   const facts = await factsOf(scope, [...held.addresses.keys()]);
   const sign = photoSigner(store, requestUrl);
+  const ownerNames = new Map<string, string>();
+  for (const [propertyId, partyId] of held.owners) ownerNames.set(propertyId, await nameOf(scope, partyId));
   for (const [propertyId, address] of held.addresses)
     homes.push({
       propertyId,
       address,
+      ownerName: ownerNames.get(propertyId) ?? null,
       bedrooms: facts.get(propertyId)!.bedrooms,
       dwellingType: facts.get(propertyId)!.dwellingType,
       noGas: facts.get(propertyId)!.noGas,

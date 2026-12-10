@@ -1,4 +1,4 @@
-/** The visit to one home, on the landlord's own form: they pick its day, or move it. */
+/** The visit to one home, on Your homes: they pick its day, or move it. */
 import type { OpenVisit, VisitDay } from '@handy-os/contracts';
 import { DayPicker } from '../visits/DayPicker';
 import { monthWords, whenWords } from '../visits/words';

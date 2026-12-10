@@ -178,7 +178,7 @@ import { mountNightVisits } from './night-visits';
 import { mountTenantPicks } from './tenant-picks';
 import { mountLandlordPage } from './landlord-page';
 import { mountPublicOffer } from './public-offer';
-import { mountLandlordForm } from './landlord-form';
+import { landlordSessionOf, mountLandlordSession } from './landlord-session';
 import { mountLandlordOffer } from './landlord-offer';
 import { mountLandlordPlan } from './landlord-plan';
 import {
@@ -347,6 +347,8 @@ export interface AppOptions {
    * the desk offers neither and the routes answer 503.
    */
   quoteAgent?: DeskQuoteDraftDeps;
+  /** For tests: takes the sending of a landlord's asked-for link, which the answer does not wait for. */
+  background?: (work: Promise<void>) => void;
   /** For tests: the landlord agreement in force, in place of the one in `@handy-os/contracts`. */
   landlordAgreement?: { version: number; approvedOn: string | null };
   /** How many homes the founding offer covers, where not `FOUNDING_OFFER.homes`: tests only. */
@@ -363,6 +365,11 @@ export interface AppOptions {
    * the one business a deployment serves. Absent, the notice's route is not served.
    */
   privacyNotice?: { businessId: string };
+  /**
+   * The one business a deployment serves, whose landlords may ask for their private link by number.
+   * Absent, that route is not served.
+   */
+  businessId?: string;
   /**
    * Where the ops console's eval view reads the nightly runs from. Absent, the environment chooses:
    * Langfuse when `LANGFUSE_*` is set, or none.
@@ -456,6 +463,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     payments,
     channels,
     privacyNotice,
+    businessId,
     evalScoreboards = scoreboardSourceFrom(process.env),
     stagingAllowlist,
     quoteAgent,
@@ -521,8 +529,13 @@ export function createApp(options: AppOptions): Hono<Env> {
     ...(stagingAllowlist ? { stagingAllowlist } : {}),
     ...(auth.now ? { now: auth.now } : {}),
   };
-  // Apart from the routes too: the link's token is the credential.
-  mountLandlordForm(app, auth.db, landlordDeps);
+  // Apart from the routes too: a landlord's private link, and asking for a fresh one.
+  mountLandlordSession(app, auth.db, {
+    ...landlordDeps,
+    ...(businessId ? { businessId } : {}),
+    ...(options.background ? { background: options.background } : {}),
+    ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
+  });
   // The website's offer form: public, so it too sits apart from the routes.
   mountLandlordOffer(app, auth.db, landlordDeps);
   // The live offer, for the public website: no sign-in, no personal data.
@@ -559,7 +572,9 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
 
   app.use('/v1/*', async (c, next): Promise<Response | void> => {
-    const principal = await authenticateRequest(auth, c.req.raw);
+    const link = await landlordSessionOf(auth, c.req.raw);
+    if (link === 'refused') return c.json({ error: 'unsupported_media_type' }, 415);
+    const principal = link ?? (await authenticateRequest(auth, c.req.raw));
     if (!principal) return unauthenticated();
     c.set('principal', principal);
     await next();
