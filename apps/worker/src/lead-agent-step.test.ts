@@ -1,14 +1,27 @@
 /**
  * The £50 price step on the desk's own reads: a total £1 to £5 over a £50 step is told as just under it.
+ * Once she has paid, the desk reads what she was charged, has paid and has left to pay.
  */
-import { randomUUID } from 'node:crypto';
 import { type LeadCase } from '@handy-os/agents';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor, type PricedLine } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { loadCaseFile } from '@handy-os/desk';
-import { vetHandyman } from '@handy-os/orchestration';
+import {
+  addInvoiceLines,
+  openCheckout,
+  paymentTermsOf,
+  recordPaymentRequested,
+  settleCheckout,
+  type QuotedLine,
+} from '@handy-os/money';
+import {
+  attachClaimCheckout,
+  instantBookingPaid,
+  startInstantBooking,
+  vetHandyman,
+} from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
   approveForPicks,
@@ -21,17 +34,20 @@ import { expect, it } from 'vitest';
 import { leadAgentFor } from './lead-agent';
 
 const BY = systemActor('test');
+/** A 30% deposit of the labour, to the pound, and 5% off for paying in full. */
+const TERMS = paymentTermsOf(30, 5);
 /** Monday 30 November 2026: Tuesday and Wednesday are the days inside 48 hours. */
 const NOW = new Date('2026-11-30T10:00:00Z');
 /** The desk's read of a quote drafted from one door-fitting line of this many minutes. */
 async function deskReadFor(
   minutes: number,
   key: string,
-  /** A checkout paid while the guarantee line was still charged: its lines and what it took. */
+  /** A checkout she paid on the quote page: the lines it charged and how she chose to pay. */
   paid?: {
     lines: PricedLine[];
-    amountPence: number;
-    optionAddedAfterBooking?: boolean;
+    option: 'deposit_then_balance' | 'pay_in_full';
+    /** An option she added on her booked page afterwards: its line joins the invoice. */
+    addedAfterBooking?: QuotedLine;
     extraWorkAccepted?: boolean;
   },
 ) {
@@ -53,6 +69,7 @@ async function deskReadFor(
       customerPartyId: business.parties.customer,
       skills: ['carpentry'],
       location: TEST_CENTRE,
+      postcode: 'NG5 1AA',
     });
     const draft = await draftAgentQuote(t.db, business, {
       jobId,
@@ -100,55 +117,63 @@ async function deskReadFor(
       }),
     ).toBe(true);
     if (paid) {
-      // The invoice and payment it points at are not what this reads, so their rows are left out.
-      await t.admin('set session_replication_role = replica');
-      const invoiceId = randomUUID();
-      await t.admin(
-        `insert into invoices (business_id, id, job_id, customer_party_id, number, lines, payment_option, total_gross_pence, vat_pence, due_on_acceptance_pence, cis_in_scope)
-         values ($1, $2, $3, $4, 900001, $5, 'deposit_then_balance', $6, 0, $7, false)`,
-        [
-          business.businessId,
-          invoiceId,
-          jobId,
-          business.parties.customer,
-          JSON.stringify(paid.lines),
-          paid.lines.reduce((sum, line) => sum + line.grossPence, 0),
-          paid.amountPence,
-        ],
-      );
-      await t.admin(
-        `insert into checkouts (business_id, job_id, quote_version_id, payment_option, lines, terms, amount_pence, expires_at, status, paid_at, invoice_id, payment_id)
-         values ($1, $2, $3, 'deposit_then_balance', $4, '{}', $5, $6, 'paid', $6, $7, $8)`,
-        [
-          business.businessId,
-          jobId,
-          draft.versionId,
-          JSON.stringify(paid.lines),
-          paid.amountPence,
+      // As her page books Handy's price: the first day the handyman can start is claimed, paid for,
+      // then booked to him.
+      const reference = `test-payment:${key}`;
+      await scoped(async (scope) => {
+        const { claimId } = await startInstantBooking(
+          scope,
+          { jobId, day: '2026-12-02', slot: 'am', by: BY, holdMinutes: 60 },
           NOW,
-          invoiceId,
-          randomUUID(),
-        ],
-      );
-      if (paid.extraWorkAccepted)
+        );
+        const { checkout } = await openCheckout(
+          scope,
+          {
+            jobId,
+            quoteVersionId: draft.versionId,
+            lines: paid.lines,
+            bookingId: null,
+            paymentOption: paid.option,
+            expiresAt: new Date(NOW.getTime() + 60 * 60_000),
+            terms: TERMS,
+            by: BY,
+          },
+          NOW,
+        );
+        await attachClaimCheckout(scope, { claimId, checkoutId: checkout.id, by: BY }, NOW);
+        await recordPaymentRequested(scope, {
+          checkoutId: checkout.id,
+          provider: 'fake',
+          providerReference: reference,
+          payUrl: `https://pay.example.invalid/${reference}`,
+          by: BY,
+        });
+        await settleCheckout(scope, {
+          provider: 'fake',
+          providerReference: reference,
+          amountPence: checkout.amountPence,
+          receivedAt: NOW,
+          by: BY,
+        });
+        expect(await instantBookingPaid(scope, { jobId, checkoutId: checkout.id }, NOW)).toMatchObject({
+          dated: true,
+        });
+        if (paid.addedAfterBooking)
+          await addInvoiceLines(scope, {
+            jobId,
+            lines: [paid.addedAfterBooking],
+            by: BY,
+            additionKey: `test:${key}`,
+          });
+      });
+      if (paid.extraWorkAccepted) {
+        await t.admin('set session_replication_role = replica');
         await t.admin(
           `insert into extra_work (business_id, job_id, quote_version_id, line_key, status, booked_minutes, accepted_by) values ($1, $2, $3, 'extra', 'accepted', 160, $4)`,
           [business.businessId, jobId, draft.versionId, business.parties.customer],
         );
-      if (paid.optionAddedAfterBooking) {
-        // The photo report she added after paying: a line of the version and a note of it in its pricing.
-        await t.admin(
-          `insert into quote_lines select (jsonb_populate_record(null::quote_lines, to_jsonb(l) ||
-             jsonb_build_object('id', $2::text, 'line_key', 'service_option:photo_report', 'price_basis', 'service_option', 'position', 99, 'labour_pence', 1500))).*
-           from quote_lines l where l.quote_version_id = $1 order by l.position limit 1`,
-          [draft.versionId, randomUUID()],
-        );
-        await t.admin(
-          `update quote_versions set pricing = pricing || '{"optionsAddedAfterBooking":["photo_report"]}'::jsonb where id = $1`,
-          [draft.versionId],
-        );
+        await t.admin('set session_replication_role = origin');
       }
-      await t.admin('set session_replication_role = origin');
     }
     const held = (await scoped((scope) => loadCaseFile(scope, business.caseFileId)))!;
     const leadCase: LeadCase = {
@@ -199,70 +224,69 @@ it('tells the desk the page’s price: a total £203 as just under it, an exact 
   expect(exact.read?.totalPence).toBe(19_000);
 }, 240_000);
 
+/** The door's £179 of labour, as a checkout charges it. */
+const DOOR: PricedLine = {
+  category: 'door_fitting',
+  kind: 'labour',
+  grossPence: 17_900,
+  vatRate: 'standard',
+  vatRateBps: 2_000,
+};
+/** The retired Fixed-price guarantee's £21, as a job paid before it was dropped still carries it. */
+const GUARANTEE_LINE: PricedLine = {
+  category: 'fixed_price_cover_fee',
+  kind: 'fee',
+  grossPence: 2_100,
+  vatRate: 'standard',
+  vatRateBps: 2_000,
+};
+
+// A paid quote's figures (Dec 2026): the desk stated the quote version's total and deposit to a
+// customer who had paid, which can differ from her invoice and from what her page shows.
+it('tells the desk what she paid in full, after the pay-in-full saving, not the quote’s figures', async () => {
+  const { read, rawTotalPence } = await deskReadFor(160, 'paid-in-full', {
+    lines: [DOOR],
+    option: 'pay_in_full',
+  });
+  // £179 less 5% (£8.95) is £170.05, all of it paid.
+  expect(read?.paid).toEqual({ totalPence: 17_005, paidPence: 17_005, balancePence: 0 });
+  expect(rawTotalPence).toBe(17_900);
+}, 240_000);
+
 it('tells the desk what a job paid with the guarantee line was charged, not a fresh read of the quote', async () => {
-  // £179 of work and a £21 guarantee line were charged as £200 with a £60 deposit, before the line was dropped.
   const { read } = await deskReadFor(160, 'paid', {
-    lines: [
-      {
-        category: 'door_fitting',
-        kind: 'labour',
-        grossPence: 17_900,
-        vatRate: 'standard',
-        vatRateBps: 2_000,
-      },
-      {
-        category: 'fixed_price_cover_fee',
-        kind: 'fee',
-        grossPence: 2_100,
-        vatRate: 'standard',
-        vatRateBps: 2_000,
-      },
-    ],
-    amountPence: 6_000,
+    lines: [DOOR, GUARANTEE_LINE],
+    option: 'deposit_then_balance',
   });
-  expect(read?.totalPence).toBe(20_000);
-  expect(read?.depositPence).toBe(6_000);
+  // £200 charged with the line; the deposit is 30% of the £179 labour to the pound (£53.70, so £54).
+  expect(read?.paid).toEqual({ totalPence: 20_000, paidPence: 5_400, balancePence: 14_600 });
 }, 240_000);
 
-it('adds an option she bought after booking to what the desk says a guarantee-line job was charged', async () => {
-  const lines: PricedLine[] = [
-    { category: 'door_fitting', kind: 'labour', grossPence: 17_900, vatRate: 'standard', vatRateBps: 2_000 },
-    {
-      category: 'fixed_price_cover_fee',
-      kind: 'fee',
-      grossPence: 2_100,
-      vatRate: 'standard',
+it('adds an option she bought after booking to what the desk says she has left to pay', async () => {
+  const { read } = await deskReadFor(160, 'paid-option', {
+    lines: [DOOR, GUARANTEE_LINE],
+    option: 'deposit_then_balance',
+    addedAfterBooking: {
+      category: 'other',
+      labourPence: 1_500,
+      materialsPence: 0,
+      adjustmentPence: 0,
       vatRateBps: 2_000,
     },
-  ];
-  const before = await deskReadFor(160, 'paid-plain', { lines, amountPence: 6_000 });
-  const after = await deskReadFor(160, 'paid-option', {
-    lines,
-    amountPence: 6_000,
-    optionAddedAfterBooking: true,
   });
-  expect(before.read?.totalPence).toBe(20_000);
-  // The £15 option goes on top of the checkout's £200, as on her page; the deposit paid stays £60.
-  expect(after.read?.totalPence).toBe(21_500);
-  expect(after.read?.depositPence).toBe(6_000);
+  // The £15 option goes on top of the £200 charged; the £54 deposit paid stays as it was.
+  expect(read?.paid).toEqual({ totalPence: 21_500, paidPence: 5_400, balancePence: 16_100 });
 }, 240_000);
 
-it('tells the desk the quote as it now stands once extra work is accepted, as her page does', async () => {
-  const lines: PricedLine[] = [
-    { category: 'door_fitting', kind: 'labour', grossPence: 17_900, vatRate: 'standard', vatRateBps: 2_000 },
-    {
-      category: 'fixed_price_cover_fee',
-      kind: 'fee',
-      grossPence: 2_100,
-      vatRate: 'standard',
-      vatRateBps: 2_000,
-    },
-  ];
-  const { read } = await deskReadFor(160, 'paid-extra', {
-    lines,
-    amountPence: 6_000,
+it('tells the desk the job as it now stands once extra work is accepted, as her page does', async () => {
+  // She booked £160 of labour, at a cheaper day than the quote's £179, with the guarantee line.
+  const { read, rawTotalPence } = await deskReadFor(160, 'paid-extra', {
+    lines: [{ ...DOOR, grossPence: 16_000 }, GUARANTEE_LINE],
+    option: 'deposit_then_balance',
     extraWorkAccepted: true,
   });
-  // The quote's own £179, not the £200 the checkout charged with the guarantee line.
-  expect(read?.totalPence).toBe(17_900);
+  // The quote as it now stands (£179) with the fee lines already on her invoice (the £21 line), less
+  // the £48 deposit (30% of £160) she paid.
+  expect(rawTotalPence).toBe(17_900);
+  expect(read?.paid).toEqual({ totalPence: 20_000, paidPence: 4_800, balancePence: 15_200 });
 }, 240_000);

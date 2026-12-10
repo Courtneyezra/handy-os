@@ -169,7 +169,7 @@ import {
   sceneFilesOf,
   recordedVariants,
   type SceneFile,
-  hasAcceptedExtraWork,
+  paidJobMoney,
   declineExtraWork,
   pendingExtraWork,
   answeredExtraWork,
@@ -201,7 +201,6 @@ import {
   loadCheckout,
   InvoiceExistsError,
   invoiceBalance,
-  invoiceFeePence,
   invoicePdfTokenOfJob,
   businessOfInvoicePdfToken,
   loadInvoicePdf,
@@ -1393,19 +1392,19 @@ async function pageBody(
   const paid = await loadPaidCheckout(scope, standing.jobId);
   if (paid) {
     // Accepted: what they paid for, or, once extra work has been accepted, the job's approved version
-    // as it now stands; what they paid, and the date if it was kept. With extra work, what is due
-    // when the job is done is the approved total less what was paid. The invoice is not changed here.
-    const balance = await invoiceBalance(scope, paid.invoiceId!);
-    const extended = (await hasAcceptedExtraWork(scope, standing.jobId)) ? standing.version : null;
+    // as it now stands; what they paid, and the date if it was kept. What is paid and left to pay is
+    // `paidJobMoney`'s, which the desk states too. The invoice is not changed here.
+    const money = await paidJobMoney(scope, {
+      jobId: standing.jobId,
+      invoiceId: paid.invoiceId!,
+      standing: standing.version,
+    });
+    const { extended, balancePence } = money;
     const agreed = extended ?? (await loadQuoteVersion(scope, paid.quoteVersionId));
     const kept = booking?.status === 'confirmed' ? booking : null;
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     const visit = await visitOnPage(scope, standing.jobId, standing.stage);
-    const fees = await invoiceFeePence(scope, standing.jobId);
     const extraVisits = kept ? await extraVisitsOfJob(scope, standing.jobId) : [];
-    const balancePence = extended
-      ? Math.max(0, extended.totalPence + fees - balance.paidPence)
-      : balance.outstandingPence;
     const picker =
       kept && standing.stage === 'scheduled'
         ? await dateChangePicker(scope, standing.jobId, now).catch((error: unknown) => {
@@ -1462,10 +1461,10 @@ async function pageBody(
         days: kept?.days ?? [],
         slot: kept?.slot ?? null,
         ...(extraVisits.length ? { extraVisits: extraVisits.map(({ days, slot }) => ({ days, slot })) } : {}),
-        paidPence: balance.paidPence,
+        paidPence: money.paidPence,
         balancePence,
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
-        balancePayUrl: balancePence === balance.outstandingPence ? visit.balancePayUrl : null,
+        balancePayUrl: balancePence === money.outstandingPence ? visit.balancePayUrl : null,
       },
       extraWork: await extraWorkOnPage(scope, standing, apiBase, choices, now),
       ...(await extraWorkRecordOnPage(scope, standing, apiBase)),
