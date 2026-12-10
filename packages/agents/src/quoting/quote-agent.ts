@@ -513,6 +513,16 @@ function mergeCatalogue(first: readonly CatalogueItem[], more: readonly Catalogu
 /** Hours to the quarter, never below a quarter. */
 const quarterHours = (hours: number): number => Math.max(0.25, Math.round(hours * 4) / 4);
 
+const asCategory = (value: string | null | undefined): JobCategory | undefined =>
+  JOB_CATEGORIES.includes(value as JobCategory) ? (value as JobCategory) : undefined;
+
+/** A line's words without case or punctuation: what says whether two lines are the same work. */
+const plainWords = (text: string): string =>
+  text
+    .toLowerCase()
+    .match(/[a-z0-9]+/g)
+    ?.join(' ') ?? '';
+
 /** Lines of the prior attempt as a drafter is told them: each by its key and its words. */
 const named = (prior: PriorAttempt | null, keys: readonly string[]): string =>
   (prior?.lines ?? [])
@@ -837,10 +847,16 @@ export function settleDraft(
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
     string,
-    { category?: string | null; detail?: string | null; assumptions?: string[]; notIncluded?: string[] }
+    {
+      words: string;
+      category?: string | null;
+      detail?: string | null;
+      assumptions?: string[];
+      notIncluded?: string[];
+    }
   >([
-    ...intakeLines.map((l, i) => [l.lineKey ?? `intake-${i + 1}`, l] as const),
-    ...(prior?.lines.map((l) => [l.lineKey, l] as const) ?? []),
+    ...intakeLines.map((l, i) => [l.lineKey ?? `intake-${i + 1}`, { ...l, words: l.title }] as const),
+    ...(prior?.lines.map((l) => [l.lineKey, { ...l, words: l.description }] as const) ?? []),
   ]);
   const priorKeys = new Set(sourceLines.keys());
   // The intake's count is read before an earlier draft's: it is of the work as it now stands.
@@ -904,11 +920,12 @@ export function settleDraft(
     const minutes =
       unitCount && each > 0 ? Math.max(15, each * unitCount) : Math.round(quarterHours(line.hours) * 60);
     const hours = minutes / 60;
-    const chosen = JOB_CATEGORIES.includes(source?.category as JobCategory)
-      ? (source!.category as JobCategory)
-      : JOB_CATEGORIES.includes(line.category as JobCategory)
-        ? (line.category as JobCategory)
-        : 'other';
+    // A line key says nothing of the work once the model renumbers a redraft, so the category held
+    // under it counts only for the same words, or where the model names none.
+    const held = asCategory(source?.category);
+    const named = asCategory(line.category);
+    const sameWork = !!source && plainWords(clamp(source.words, 120)) === plainWords(description);
+    const chosen = held && (sameWork || !named) ? held : (named ?? 'other');
     const assumptions = [
       ...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions]),
     ];
