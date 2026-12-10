@@ -207,7 +207,9 @@ describe('erasing a customer', () => {
 
   // The approved payer-name plan: a name they put on a quote goes with them.
   it('erases the payer they named', async () => {
-    const name = async (n: 49 | 50, businessId: string) => {
+    // Both in one business: row-level security would hide another business's rows whatever erasure did.
+    const name = async (n: 49 | 50) => {
+      const businessId = seeded.first.businessId;
       const customer = await seedCustomerHistory(t.db, businessId, { ...person(n), files });
       const named = await withBusiness(t.db, { businessId }, (scope) =>
         setPayerName(scope, {
@@ -227,18 +229,21 @@ describe('erasing a customer', () => {
           [jobId],
         )
       )[0]?.display_name;
-    const mine = await name(49, seeded.first.businessId);
-    const theirs = await name(50, seeded.second.businessId);
+    const mine = await name(49);
+    const theirs = await name(50);
 
-    const outcome = await eraseParty(
-      t.db,
-      { businessId: seeded.first.businessId },
-      { partyId: mine.partyId, verifiedBy: 'call_back', by: ben(), now },
-      { files },
-    );
-    expect(outcome).toMatchObject({ outcome: 'erased', redacted: { parties: 2 } });
+    const erase = (partyId: string) =>
+      eraseParty(
+        t.db,
+        { businessId: seeded.first.businessId },
+        { partyId, verifiedBy: 'call_back', by: ben(), now },
+        { files },
+      );
+    expect(await erase(mine.partyId)).toMatchObject({ outcome: 'erased', redacted: { parties: 2 } });
     expect(await payerName(mine.jobId)).toBe(ERASED_NAME);
     expect(await payerName(theirs.jobId)).toBe('Orla Penhallow');
+    // The tests after this one search the whole business for this household's words.
+    await erase(theirs.partyId);
   });
 
   // A message intake failed on is now kept with its words, so erasure must reach it before it is ever
