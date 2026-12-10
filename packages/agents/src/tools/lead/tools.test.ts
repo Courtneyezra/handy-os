@@ -4559,6 +4559,78 @@ describe('a quote with one price: its payment sentence and the refusal of a guar
   });
 });
 
+// A paid quote's figures (Dec 2026): the desk stated the quote version's total and deposit to a
+// customer who had paid, where her invoice and her page show what she was charged.
+describe('a paid quote: its payment sentence is what she was charged, has paid and has left to pay', () => {
+  const VERSION_SENTENCE = 'Your quote total is £205.00, with a deposit of £62.00 and a balance of £143.00.';
+  const context = (
+    paid: { totalPence: number; paidPence: number; balancePence: number },
+    lines: { id: string; label: string; pence: number; status: 'accepted' | 'declined' | 'unanswered' }[] = [
+      { id: 'l1', label: 'Replace kitchen tap', pence: 20500, status: 'accepted' },
+    ],
+  ) =>
+    toolContext(
+      leadCase({
+        state: 'booked',
+        jobStage: 'scheduled',
+        quote: { ref: 'q1', status: 'accepted', link: 'accepted' },
+      }),
+      {
+        ports: {
+          knowledge: () => [],
+          readQuote: async () => ({
+            ref: 'q1',
+            status: 'sent',
+            lines,
+            totalPence: 20500,
+            depositPence: 6200,
+            paid,
+            link: 'https://quotes.invalid/q1',
+          }),
+        },
+      },
+    );
+  const tools = configFor('booked').tools;
+  const read = (ctx: ReturnType<typeof context>) =>
+    runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
+  const send = (ctx: ReturnType<typeof context>, text: string) =>
+    runLeadTool('send_message', { text, template: null }, tools, ctx);
+
+  it('states the deposit she paid and the balance left, not the version’s figures', async () => {
+    // She booked a cheaper day than the quote's £205: £195, with a £59 deposit.
+    const ctx = context({ totalPence: 19500, paidPence: 5900, balancePence: 13600 });
+    const result = (await read(ctx)).result as Record<string, unknown>;
+    const sentence =
+      'Your total is £195.00: you have paid £59.00, and the balance of £136.00 is left to pay.';
+    expect(result).toMatchObject({ paymentSentence: sentence, totalPence: null, depositPence: null });
+    expect((await send(ctx, sentence)).refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(sentence);
+    expect(
+      (await send(context({ totalPence: 19500, paidPence: 5900, balancePence: 13600 }), VERSION_SENTENCE))
+        .refused,
+    ).toMatch(/no price/);
+  });
+
+  it('says a quote paid in full is paid, with nothing left', async () => {
+    // £205 less 5% for paying in full.
+    const ctx = context({ totalPence: 19475, paidPence: 19475, balancePence: 0 });
+    const sentence = 'Your total is £194.75, which you have paid in full.';
+    expect((await read(ctx)).result).toMatchObject({ paymentSentence: sentence });
+    expect((await send(ctx, sentence)).refused).toBeUndefined();
+  });
+
+  it('states the charge for the lines she kept once she has paid for them', async () => {
+    const ctx = context({ totalPence: 20500, paidPence: 6200, balancePence: 14300 }, [
+      { id: 'l1', label: 'Replace kitchen tap', pence: 20500, status: 'accepted' },
+      { id: 'l2', label: 'Plane bedroom door', pence: 12000, status: 'declined' },
+    ]);
+    const sentence =
+      'Your total is £205.00: you have paid £62.00, and the balance of £143.00 is left to pay.';
+    expect((await read(ctx)).result).toMatchObject({ paymentSentence: sentence });
+    expect((await send(ctx, sentence)).refused).toBeUndefined();
+  });
+});
+
 // The founder, 24 Nov 2026: a customer whose quote had been hidden for a person to check a change
 // was told "the next step is the link" and then to "try the same link again shortly".
 describe('the state of the customer’s quote link', () => {
