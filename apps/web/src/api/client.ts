@@ -1,7 +1,7 @@
 /**
  * The API, as the web app calls it: one typed call per route of the contract.
  *
- * Every request carries the session's credential and names the business, and every answer is held
+ * Every signed-in request carries the session's credential and names the business, and every answer is held
  * to the route's schema before a screen sees it (`API_ROUTES` in @handy-os/contracts). The web app
  * reaches the business's data no other way.
  */
@@ -49,7 +49,8 @@ export interface ApiClient {
 }
 
 export interface ApiClientOptions {
-  session: Pick<SignedIn, 'businessId' | 'getToken'>;
+  /** Absent on a landlord's private link: the browser's cookie is the credential. */
+  session?: Pick<SignedIn, 'businessId' | 'getToken'>;
   /** The API's origin; the web app's own when not given. */
   baseUrl?: string;
   fetch?: typeof fetch;
@@ -86,17 +87,20 @@ export function createApiClient({
     init?: { method: 'POST'; body: string },
     query?: Readonly<Record<string, string>>,
   ): Promise<ApiResponse<K>> {
-    const token = await session.getToken();
-    // A login that names no business, or has no credential, is nobody: the API would say the same.
-    if (!token || !session.businessId) throw new ApiFailure(401, 'unauthenticated');
+    let signedIn: Record<string, string> = {};
+    if (session) {
+      const token = await session.getToken();
+      // A login that names no business, or has no credential, is nobody: the API would say the same.
+      if (!token || !session.businessId) throw new ApiFailure(401, 'unauthenticated');
+      signedIn = { authorization: `Bearer ${token}`, [BUSINESS_HEADER]: session.businessId };
+    }
 
     let response: Response;
     try {
       response = await request(`${baseUrl}${pathOf(key, params)}${queryOf(key, query)}`, {
         ...(init ? { method: init.method, body: init.body } : {}),
         headers: {
-          authorization: `Bearer ${token}`,
-          [BUSINESS_HEADER]: session.businessId,
+          ...signedIn,
           accept: 'application/json',
           ...(init ? { 'content-type': 'application/json' } : {}),
         },

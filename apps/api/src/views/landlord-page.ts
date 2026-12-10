@@ -545,10 +545,15 @@ export async function myLandlord(
   const onPlan = new Set(await activePlanHomeIds(scope, landlord.id));
   const facts = await factsOf(scope, [...held.addresses.keys()]);
   const sign = photoSigner(store, requestUrl);
+  const owners = new Map<string, string>();
+  for (const home of await homesOf(scope, landlord.partyId))
+    if (home.ownerPartyId && home.ownerPartyId !== landlord.partyId)
+      owners.set(home.propertyId, await nameOf(scope, home.ownerPartyId));
   for (const [propertyId, address] of held.addresses)
     homes.push({
       propertyId,
       address,
+      ownerName: owners.get(propertyId) ?? null,
       bedrooms: facts.get(propertyId)!.bedrooms,
       dwellingType: facts.get(propertyId)!.dwellingType,
       noGas: facts.get(propertyId)!.noGas,

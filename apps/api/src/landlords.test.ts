@@ -1,5 +1,6 @@
 /**
- * Ben's landlords through the desk's routes and the form behind a landlord's link: a landlord's homes
+ * Ben's landlords through the desk's routes, and a landlord's own homes through their private link's
+ * session: a landlord's homes
  * and tenants are added by Ben or by the landlord, one home at a time or from a pasted list; a number
  * Handy already knows never makes a second person; and a tenant moved out is a tenant no longer. The
  * intent is change 1 of the approved landlord plan (homes). An embedded Postgres, a stub login and
@@ -7,7 +8,12 @@
  */
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { receiveMessage } from '@handy-os/comms';
-import { API_ROUTES, BUSINESS_HEADER, type ApiResponse } from '@handy-os/contracts';
+import {
+  API_ROUTES,
+  BUSINESS_HEADER,
+  LANDLORD_SESSION_API_PATH,
+  type ApiResponse,
+} from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
@@ -235,107 +241,122 @@ describe("Ben's landlords", () => {
   });
 });
 
-describe("the landlord's own form", () => {
+describe("a landlord's homes on their private link", () => {
   const tokenIn = (words: string) => /\/landlord\/([A-Za-z0-9_-]{44})/.exec(words)?.[1];
-  const form = (token: string, under = '', body?: unknown) =>
-    app().request(`${ORIGIN}/public/v1/landlord/${token}${under}`, {
-      ...(body === undefined
-        ? {}
-        : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-    });
   const link = async (landlordId: string, send: boolean) => {
     const made = await ok<ApiResponse<'deskLandlordLink'>>(
       desk('POST', path('deskLandlordLink', { landlordId }), { send }),
     );
     return { ...made, token: tokenIn(made.url)! };
   };
+  const post = (using: ReturnType<typeof app>, to: string, body: unknown, cookie = '') =>
+    using.request(`${ORIGIN}${to}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify(body),
+    });
+  /** The link opened in a browser: the cookie it is given for what follows. */
+  const opened = async (token: string, using = app()) => {
+    const answered = await post(using, LANDLORD_SESSION_API_PATH, { token });
+    expect(answered.status).toBe(200);
+    return answered.headers.get('set-cookie')!.split(';')[0]!;
+  };
+  const page = (cookie: string) => app().request(`${ORIGIN}${path('myLandlord')}`, { headers: { cookie } });
 
-  it('is texted to the landlord, takes a pasted list, and shows only the end of each number', async () => {
+  it('is texted to the landlord, and takes a pasted list', async () => {
     const landlord = await addLandlord('Pat Example', 'manager');
     const made = await link(landlord.landlordId, true);
     expect(made.sent).toBe(true);
     const text = providers.messaging.sent.filter((message) => message.to === e164(landlord.phone)).at(-1);
     expect(tokenIn(text!.body)).toBe(made.token);
 
+    const cookie = await opened(made.token);
     const tenant = mobile();
     const list = await ok(
-      form(made.token, '/list', {
-        text: [
-          `5 Sample Street, Derby, DE1 1AB, Rae Example, ${tenant}, owner: Olu Example`,
-          '6 Sample Street, Derby, Rae Example',
-        ].join('\n'),
-      }),
+      post(
+        app(),
+        path('myAddHomeList'),
+        {
+          text: [
+            `5 Sample Street, Derby, DE1 1AB, Rae Example, ${tenant}, owner: Olu Example`,
+            '6 Sample Street, Derby, Rae Example',
+          ].join('\n'),
+        },
+        cookie,
+      ),
     );
     expect(list).toEqual({
       saved: 1,
       refused: [{ line: 2, text: '6 Sample Street, Derby, Rae Example', why: 'address' }],
     });
 
-    const shown = await ok<Record<string, unknown>>(form(made.token));
-    expect(shown).toMatchObject({
+    expect(await ok(page(cookie))).toMatchObject({
       name: 'Pat Example',
-      kind: 'manager',
+      manager: true,
       homes: [
         {
           address: '5 Sample Street, Derby, DE1 1AB',
           ownerName: 'Olu Example',
-          tenants: [{ name: 'Rae Example', mobileEnding: tenant.slice(-3) }],
+          tenants: [{ name: 'Rae Example', mobile: e164(tenant) }],
         },
       ],
     });
-    expect(JSON.stringify(shown)).not.toContain(e164(tenant));
   });
 
   it('stops opening once a newer link is made or thirty days have passed', async () => {
     const { landlordId } = await addLandlord('Quin Example');
     const first = await link(landlordId, false);
+    const firstCookie = await opened(first.token);
     const second = await link(landlordId, false);
+    const cookie = await opened(second.token);
 
-    expect((await form(first.token)).status).toBe(404);
-    expect((await form(second.token)).status).toBe(200);
+    expect((await post(app(), LANDLORD_SESSION_API_PATH, { token: first.token })).status).toBe(404);
+    expect((await page(firstCookie)).status).toBe(401);
+    expect((await page(cookie)).status).toBe(200);
     const home = { address: '7 Sample Street, Derby, DE1 1AB', ownerName: null, tenants: [] };
     clock = new Date(NOW.getTime() + 31 * 24 * 60 * 60 * 1000);
     try {
-      expect((await form(second.token)).status).toBe(404);
-      expect((await form(second.token, '/homes', home)).status).toBe(404);
+      expect((await post(app(), LANDLORD_SESSION_API_PATH, { token: second.token })).status).toBe(404);
+      expect((await page(cookie)).status).toBe(401);
+      expect((await post(app(), path('myAddHome'), home, cookie)).status).toBe(401);
     } finally {
       clock = NOW;
     }
     expect((await read(landlordId)).homes).toEqual([]);
   });
 
+  const inStaging = () => app({ stagingAllowlist: { phones: ['+447700900999'], emails: [] } });
+
   it('in staging refuses a number that is neither allowlisted nor invented', async () => {
     const { landlordId } = await addLandlord('Rio Example');
-    const { token } = await link(landlordId, false);
-    const answered = await app({
-      stagingAllowlist: { phones: ['+447700900999'], emails: [] },
-    }).request(`${ORIGIN}/public/v1/landlord/${token}/homes`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
+    const cookie = await opened((await link(landlordId, false)).token);
+    const answered = await post(
+      inStaging(),
+      path('myAddHome'),
+      {
         address: '8 Sample Street, Derby, DE1 1AB',
         ownerName: null,
         tenants: [{ name: 'Sky Example', mobile: '07911 123456' }],
-      }),
-    });
+      },
+      cookie,
+    );
     expect([answered.status, await answered.json()]).toEqual([422, { error: 'not_allowed_in_staging' }]);
   });
 
   // HAO-840: staging keeps invented tenants so the crew can walk a landlord's flow without a tester's phone.
   it('in staging keeps an invented test number that is not on the allowlist', async () => {
     const { landlordId } = await addLandlord('Tess Example');
-    const { token } = await link(landlordId, false);
-    const answered = await app({
-      stagingAllowlist: { phones: ['+447700900999'], emails: [] },
-    }).request(`${ORIGIN}/public/v1/landlord/${token}/homes`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
+    const cookie = await opened((await link(landlordId, false)).token);
+    const answered = await post(
+      inStaging(),
+      path('myAddHome'),
+      {
         address: '9 Sample Street, Derby, DE1 1AB',
         ownerName: null,
         tenants: [{ name: 'Ola Example', mobile: '01632 960123' }],
-      }),
-    });
+      },
+      cookie,
+    );
     expect(answered.status).toBe(200);
   });
 });

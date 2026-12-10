@@ -14,7 +14,13 @@ import {
   PreparedItemPhotoView,
   SetPlaceRequest,
 } from './api-home-file';
-import { AddHomeRequest, HomeAddedView, LandlordDoneView } from './api-landlords';
+import {
+  AddHomeListRequest,
+  AddHomeRequest,
+  HomeAddedView,
+  HomeListView,
+  LandlordDoneView,
+} from './api-landlords';
 import {
   HOME_CHECK_KINDS,
   HOME_ISSUE_TITLE_MAX,
@@ -167,6 +173,8 @@ export type RentalAnswer = z.infer<typeof RentalAnswer>;
 export const MyHome = z.object({
   propertyId: id,
   address: z.string(),
+  /** The owner a manager named, where it is not the landlord themselves. */
+  ownerName: z.string().nullable(),
   /** Written by the landlord; null until they have. */
   bedrooms: z.number().int().nullable(),
   dwellingType: z.string().nullable(),
@@ -379,6 +387,13 @@ export const LANDLORD_PAGE_ROUTES = {
     anyOf: ['approvals.decide_own_properties'],
     body: AddHomeRequest,
     response: HomeAddedView,
+  },
+  myAddHomeList: {
+    path: '/v1/landlord/home-list',
+    method: 'POST',
+    anyOf: ['approvals.decide_own_properties'],
+    body: AddHomeListRequest,
+    response: HomeListView,
   },
   myBookVisit: {
     path: '/v1/landlord/visits',

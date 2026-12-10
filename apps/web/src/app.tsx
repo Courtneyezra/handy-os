@@ -1,7 +1,8 @@
 /**
  * The app: who is signed in, what the API says they are, and the screens that follows.
  *
- * Signed out, a person sees the provider's sign-in and nothing else. Signed in, the API is asked who
+ * Signed out, a person sees the provider's sign-in and nothing else, but for Your homes, which offers a
+ * landlord their private link first. Signed in, the API is asked who
  * they are here (`GET /v1/me`); a login the business has not invited is nobody, and is told so. For
  * everyone else the navigation and the routes are the ones their capabilities open: a screen a
  * person may not ask for is not there for them, as a link or as an address.
@@ -10,6 +11,7 @@ import { joinTokenOf, routeOpenTo, type ApiRouteKey, type MeView } from '@handy-
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'wouter';
+import { SignedOutHomes } from './landlord/LandlordApp';
 import { MyHomesApp } from './landlord/mine/MyHomesApp';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { trackPage } from './analytics/analytics';
@@ -79,6 +81,8 @@ export function App({ api }: AppProps) {
     return linked ?? pendingInvitation();
   });
   const [claimed, setClaimed] = useState<string | null>(null);
+  // A sign-in part way through keeps its step in the hash, which a reload must come back to.
+  const [signingIn, setSigningIn] = useState(() => window.location.hash.startsWith('#/'));
   const signedIn = useMemo(
     () =>
       session.status === 'signed_in' && claimed && claimed !== session.businessId
@@ -87,7 +91,12 @@ export function App({ api }: AppProps) {
     [session, claimed],
   );
   if (signedIn.status === 'loading') return <Splash />;
-  if (signedIn.status === 'signed_out') return <SignIn />;
+  if (signedIn.status === 'signed_out') {
+    // A landlord's way in to Your homes is their private link; a sign-in is for those who have one.
+    if (!pending && !signingIn && location.startsWith('/my-homes'))
+      return <SignedOutHomes api={api} onSignIn={() => setSigningIn(true)} />;
+    return <SignIn />;
+  }
   if (pending)
     return (
       <ClaimInvitation

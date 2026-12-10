@@ -15,6 +15,7 @@ import './styles.css';
 import { StrictMode, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
+import { hasLandlordSession } from './landlord/api';
 import { EnquireApp, enquiryBusinessIdOf } from './enquire/EnquireApp';
 import { isPrivacyPath } from './privacy/path';
 import { quoteTokenOf } from './quote/token';
@@ -41,6 +42,18 @@ const api = baseUrl ? { baseUrl } : undefined;
 const root = createRoot(document.getElementById('root')!);
 watchForUpdates();
 initAnalytics();
+
+// The signed-in app follows its own navigation (App), so only the pages below are counted here.
+async function renderApp() {
+  const Session = await loadSession();
+  root.render(
+    <StrictMode>
+      <Session>
+        <App api={api} />
+      </Session>
+    </StrictMode>,
+  );
+}
 
 // A customer's quote, a landlord's form and a home visit's report are read by whoever holds the link, and the web form and the
 // privacy notice by whoever opens them. None of them loads a login provider. The signed-in app is everything else.
@@ -105,15 +118,17 @@ if (quoteToken) {
       </StrictMode>,
     ),
   );
-} else {
-  // The signed-in app follows its own navigation (App), so only the pages above are counted here.
-  void loadSession().then((Session) =>
+} else if (window.location.pathname.startsWith('/my-homes')) {
+  // Your homes opens on the private link's session where the browser holds one, with no login provider.
+  void hasLandlordSession(api).then(async (held) => {
+    if (!held) return renderApp();
+    const { LandlordApp } = await import('./landlord/LandlordApp');
     root.render(
       <StrictMode>
-        <Session>
-          <App api={api} />
-        </Session>
+        <LandlordApp api={api} />
       </StrictMode>,
-    ),
-  );
+    );
+  });
+} else {
+  void renderApp();
 }

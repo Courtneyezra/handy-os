@@ -21,7 +21,8 @@ import { parsePhone } from './addresses';
 import { businessOfInvitationToken, hashLinkToken, newInvitationToken } from './logins';
 import { createParty, findPartyByAddress, partyForTypedPhone } from './parties';
 import { lockProperties, serviceDedupeKey } from './property-key';
-import { assignRole, revokeRole } from './roles';
+import type { Principal } from './permissions';
+import { assignRole, loadPrincipal, revokeRole } from './roles';
 
 const { landlords, landlordNotes, tenancies, properties, parties, jobs, objectives, quotes, quoteVersions } =
   schema;
@@ -122,16 +123,16 @@ export async function addLandlord(
 export async function landlordForPhone(
   scope: BusinessScope,
   input: Writing & { name: string; phone: string; kind: LandlordKind },
-): Promise<{ landlordId: string; partyId: string; created: boolean; linkExpiresAt: Date | null }> {
+): Promise<{ landlordId: string; partyId: string; created: boolean }> {
   const name = typedName(input.name);
   const phone = typedPhone(input.phone, input.allowedPhones);
   const { partyId } = await partyForTypedPhone(scope, { ...input, name, phone });
   const [held] = await scope.tx
-    .select({ id: landlords.id, linkExpiresAt: landlords.linkExpiresAt })
+    .select({ id: landlords.id })
     .from(landlords)
     .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.partyId, partyId)));
-  if (held) return { landlordId: held.id, partyId, created: false, linkExpiresAt: held.linkExpiresAt };
-  return { ...(await addLandlord(scope, input)), created: true, linkExpiresAt: null };
+  if (held) return { landlordId: held.id, partyId, created: false };
+  return { ...(await addLandlord(scope, input)), created: true };
 }
 
 /** The properties that are this landlord's homes, as a condition. */
@@ -629,6 +630,53 @@ export async function revokeLandlordLink(
 
 /** The business a link says it belongs to, or null when it is not a link's token. Proves nothing by itself. */
 export const businessOfLandlordLink = businessOfInvitationToken;
+
+/**
+ * A fresh link, unless one was made within `minAgeMs`: then null, and the one before still opens.
+ * The landlord's row is held while it is read, so two askers get one link between them.
+ */
+export async function issueLandlordLinkUnlessRecent(
+  scope: BusinessScope,
+  input: { landlordId: string; by: Actor; now: Date; minAgeMs: number },
+) {
+  const [row] = await scope.tx
+    .select({ expiresAt: landlords.linkExpiresAt })
+    .from(landlords)
+    .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.id, input.landlordId)))
+    .for('update');
+  const issuedAt = row?.expiresAt ? row.expiresAt.getTime() - LANDLORD_LINK_DAYS * 86_400_000 : null;
+  if (issuedAt !== null && input.now.getTime() - issuedAt < input.minAgeMs) return null;
+  return issueLandlordLink(scope, input);
+}
+
+/** The landlord who has this number, or null. Reads only: it makes nobody. */
+export async function landlordWithPhone(scope: BusinessScope, phone: string) {
+  const value = parsePhone(phone);
+  const held = value ? await findPartyByAddress(scope, { kind: 'phone_e164', value }) : null;
+  if (!held) return null;
+  const [row] = await scope.tx
+    .select({ landlordId: landlords.id, partyId: landlords.partyId })
+    .from(landlords)
+    .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.partyId, held.partyId)));
+  return row ?? null;
+}
+
+/**
+ * Who a live link signs in: its landlord, with the landlord role's rights and no other role they may
+ * hold. Null for a link replaced, run out or never made, and for one whose landlord no longer holds
+ * the role.
+ */
+export async function landlordLinkPrincipal(
+  scope: BusinessScope,
+  token: string,
+  now: Date,
+): Promise<{ principal: Principal; expiresAt: Date } | null> {
+  const landlord = await landlordOfLink(scope, token, now);
+  if (!landlord) return null;
+  const held = await loadPrincipal(scope, landlord.partyId);
+  const roles = held?.roles.filter((role) => role === 'landlord') ?? [];
+  return held && roles.length ? { principal: { ...held, roles }, expiresAt: landlord.linkExpiresAt! } : null;
+}
 
 /** The landlord a live link opens for, or null for one replaced, run out or never made. */
 export async function landlordOfLink(scope: BusinessScope, token: string, now: Date = new Date()) {
