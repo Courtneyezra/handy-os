@@ -70,6 +70,8 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
   const here = view.repairs.filter((repair) => repair.propertyId === propertyId);
   const todo = needsYou({ ...view, repairs: here, visits: visit ? [visit] : [] });
   const rest = here.filter((repair) => !todo.repairs.includes(repair));
+  // A visit still without a day is asked for once, under Needs you here.
+  const asked = todo.visits.length > 0;
   return (
     <div className="hs-mine-sections">
       <Card className="hs-stack">
@@ -120,10 +122,12 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
       </section>
       <section aria-label="Home visits here" className="hs-stack">
         <h2>Home visits</h2>
-        {visit ? (
-          <Visit visit={visit} book={book} />
-        ) : (
+        {!visit ? (
           <p className="hs-mine-sub">Visits are part of the landlord plan. Add this home under Plan.</p>
+        ) : asked && !visit.last ? (
+          <p className="hs-mine-sub">No visits yet.</p>
+        ) : (
+          <Visit visit={asked ? { ...visit, open: null } : visit} book={book} />
         )}
       </section>
       <section aria-label="Papers" className="hs-stack">

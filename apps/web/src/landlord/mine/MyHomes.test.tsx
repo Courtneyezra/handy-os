@@ -6,7 +6,7 @@
  * and leaving. Who may read what is the API's, proved there.
  * Everyone here is invented, on Ofcom's drama numbers.
  */
-import type { MyHome, MyLandlordView, MyPlan, MyRepair } from '@handy-os/contracts';
+import type { MyHome, MyLandlordView, MyPlan, MyRepair, MyVisit } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -321,6 +321,38 @@ describe('a signed-in landlord’s homes', () => {
     expect(screen.getByRole('region', { name: 'Costs and plan' })).toHaveTextContent(
       'Paid for repairs this year: £43',
     );
+  });
+
+  // The bug fixed: a home's page asked for its first visit's day in two forms, and said so twice in one.
+  it('asks for the day of a home’s first visit once on its page, under what needs the landlord there', async () => {
+    const first: MyVisit = {
+      propertyId: HOME,
+      address: ADDRESS,
+      open: {
+        visitId: id(971),
+        status: 'planned',
+        first: true,
+        dueOn: '2026-12-31',
+        day: null,
+        slot: null,
+        started: false,
+        options: [
+          { day: '2026-12-15', slot: 'am' },
+          { day: '2026-12-16', slot: 'pm' },
+        ],
+      },
+      last: null,
+    };
+    renderApp({
+      answers: { ...base, ...answer('myLandlord', { ...view, visits: [first] }) },
+      at: `/my-homes/homes/${HOME}`,
+    });
+    const needs = await screen.findByRole('region', { name: 'Needs you here' });
+    expect(within(needs).getByRole('heading', { name: 'Pick a day for the first visit' })).toBeVisible();
+    expect(within(needs).getByRole('button', { name: 'Book the visit' })).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Book the visit' })).toHaveLength(1);
+    expect(screen.queryByText('Pick a day for the first home visit.')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Home visits here' })).toHaveTextContent('No visits yet.');
   });
 
   it('gives a plan home its rental database answers to copy, and says what is still missing', async () => {

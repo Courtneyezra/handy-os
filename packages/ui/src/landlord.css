@@ -548,6 +548,10 @@
   flex-direction: column;
   min-width: 0;
 }
+/* A chip keeps its words whole: beside a long line on a phone, the line wraps. */
+.hs-cpage .hs-chip {
+  flex: none;
+}
 /* A row's button drops under its words when a phone has no room for both. */
 .hs-mine-wraps {
   flex-wrap: wrap;

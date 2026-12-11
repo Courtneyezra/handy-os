@@ -44,9 +44,8 @@ function Answer({ row }: { row: NonNullable<MyHome['rental']>[number] }) {
     <li className="hs-mine-row">
       <span>
         <span className="hs-tiny">{row.question}</span>
-        <br />
         {row.answer !== null ? <b>{row.answer}</b> : <span className="hs-mine-sub">{row.missing}</span>}
-        {row.source && row.answer !== null && <span className="hs-tiny"> · {row.source}</span>}
+        {row.source && row.answer !== null && <span className="hs-tiny">{row.source}</span>}
       </span>
       {row.answer !== null && (
         <Button
