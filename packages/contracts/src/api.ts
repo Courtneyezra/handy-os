@@ -69,6 +69,7 @@ import { FEED_ROUTES } from './api-feed';
 import { HandymanVisitCard, HOME_VISIT_ROUTES } from './api-home-visits';
 import { NIGHT_VISIT_ROUTES } from './api-night-visits';
 import { LANDLORD_ROUTES } from './api-landlords';
+import { DESK_RECORD_ROUTES } from './api-desk-records';
 import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
 import { LANDLORD_PLAN_ROUTES } from './landlord-plan';
@@ -837,6 +838,8 @@ export const JobSheet = z.object({
        * (`customers.see_contact`), and only when one is on file. Never on a handyman's.
        */
       customerPhone: z.string().optional(),
+      /** The office's notes on the customer, the tenant and the home, oldest first. The handyman's sheet only. */
+      notes: z.array(z.object({ about: z.enum(['customer', 'home']), text: z.string(), at })).optional(),
     })
     .nullable(),
   lead: z.object({ partyId: id, name: z.string(), assignedAt: at }).nullable(),
@@ -4332,6 +4335,7 @@ const ExtraDeclinedResponse = z.object({
  * answer to extra work.
  */
 export const API_ROUTES = {
+  ...DESK_RECORD_ROUTES,
   ...LANDLORD_ROUTES,
   ...LANDLORD_PAGE_ROUTES,
   ...LANDLORD_PLAN_ROUTES,

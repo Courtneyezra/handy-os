@@ -23,6 +23,7 @@ export * from './api-night-visits';
 export * from './api-tenant-picks';
 export * from './api-desk-home';
 export * from './api-desk-team';
+export * from './api-desk-records';
 export * from './api-feed';
 export * from './api-landlords';
 export * from './api-home-file';

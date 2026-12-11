@@ -145,4 +145,12 @@ export {
   refuseTeamNumber,
   startLandlordConfirmation,
 } from './landlord-confirm';
+export {
+  addNote,
+  notesAbout,
+  NoteSubjectNotFoundError,
+  setAccessNotes,
+  type Note,
+  type NoteSubject,
+} from './notes';
 export { canonicalHash, lockProperties, serviceDedupeKey } from './property-key';

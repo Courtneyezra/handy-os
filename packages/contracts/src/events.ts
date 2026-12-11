@@ -218,6 +218,7 @@ export const DOMAIN_TABLES = [
   'landlord_plans',
   'landlord_plan_homes',
   'landlord_charges',
+  'notes',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -395,6 +396,10 @@ export const EVENT_REGISTRY = {
   'landlord.number_confirmed': { subject: 'landlords', version: 1, payload: none },
   /** The join message was answered, so its code confirms nothing more. */
   'landlord.confirmation_closed': { subject: 'landlords', version: 1, payload: none },
+  /** The office's note on a customer or a home: the words are on the row. */
+  'note.added': { subject: 'notes', version: 1, payload: none },
+  /** The getting-in or parking words of a home were written by the office: the words are on the row. */
+  'property.access_noted': { subject: 'properties', version: 1, payload: none },
   /** Ben's note on a landlord, and whether it records that he spoke to them. */
   'landlord.noted': {
     subject: 'landlord_notes',
@@ -2625,6 +2630,7 @@ export const EVENT_REGISTRY = {
   'home_place.redacted': { subject: 'home_places', version: 1, payload: redaction },
   'home_item.redacted': { subject: 'home_items', version: 1, payload: redaction },
   'landlord_note.redacted': { subject: 'landlord_notes', version: 1, payload: redaction },
+  'note.redacted': { subject: 'notes', version: 1, payload: redaction },
   /** The handyman's words about a room or check were removed under erasure. */
   'home_visit_check.redacted': { subject: 'home_visit_checks', version: 1, payload: redaction },
   /** A tenant's words on a home's issue or wish were removed under erasure. */

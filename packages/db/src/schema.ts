@@ -526,6 +526,34 @@ export const landlordNotes = pgTable(
   ],
 );
 
+/**
+ * The office's note on a customer or on a home, read by every handyman on that customer's jobs
+ * there. A landlord's note (`landlord_notes`) is never one: it is the office's own.
+ */
+export const notes = pgTable(
+  'notes',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** Exactly one of the two is set: who or what the note is about. */
+    partyId: uuid('party_id'),
+    propertyId: uuid('property_id'),
+    body: text('body').notNull(),
+    notedBy: text('noted_by').notNull(),
+    notedAt: at('noted_at').notNull().defaultNow(),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('notes_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within('notes_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    check('notes_subject_check', sql`(${t.partyId} is null) <> (${t.propertyId} is null)`),
+    isActor('notes_noted_by_check', t.notedBy),
+    index('notes_party_idx').on(t.businessId, t.partyId),
+    index('notes_property_idx').on(t.businessId, t.propertyId),
+  ],
+);
+
 /** One person living in one of a landlord's homes. Moving out ends the row; it is never removed. */
 export const tenancies = pgTable(
   'tenancies',

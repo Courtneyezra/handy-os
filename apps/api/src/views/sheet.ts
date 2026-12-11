@@ -16,7 +16,14 @@ import type {
   ProgressStep,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { can, payerNameLockOf, payerNameOfJob, phonesOfParties, type Principal } from '@handy-os/identity';
+import {
+  can,
+  notesAbout,
+  payerNameLockOf,
+  payerNameOfJob,
+  phonesOfParties,
+  type Principal,
+} from '@handy-os/identity';
 import {
   extraWorkForHandyman,
   homeFileOf,
@@ -203,7 +210,12 @@ export async function jobSheet(
     );
 
   const [progressRow] = await scope.tx
-    .select({ step: jobs.progressStep, propertyId: jobs.propertyId })
+    .select({
+      step: jobs.progressStep,
+      propertyId: jobs.propertyId,
+      customerPartyId: jobs.customerPartyId,
+      tenantPartyId: jobs.tenantPartyId,
+    })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   const [booked] = await scope.tx
@@ -224,6 +236,16 @@ export async function jobSheet(
     (await instantPriceOf(scope, jobId)).checkFirst;
   const showDoor =
     viewer === 'desk' || (viewer === 'assigned' && record.open && DOOR_STAGES.has(record.card.stage));
+  const notes =
+    viewer === 'assigned' && showDoor && progressRow
+      ? await notesAbout(scope, {
+          partyIds: [
+            progressRow.customerPartyId,
+            ...(progressRow.tenantPartyId ? [progressRow.tenantPartyId] : []),
+          ],
+          propertyIds: progressRow.propertyId ? [progressRow.propertyId] : [],
+        })
+      : [];
   // The customer's own number is the desk's alone, and only for staff who may see it.
   const customerPhone =
     viewer === 'desk' && can(principal, 'customers.see_contact')
@@ -264,6 +286,15 @@ export async function jobSheet(
           accessNotes: record.accessNotes,
           parkingNotes: record.parkingNotes,
           ...(customerPhone ? { customerPhone } : {}),
+          ...(notes.length
+            ? {
+                notes: notes.map((note) => ({
+                  about: note.partyId ? ('customer' as const) : ('home' as const),
+                  text: note.text,
+                  at: note.at.toISOString(),
+                })),
+              }
+            : {}),
         }
       : null,
     lead: lead && viewer !== 'offered' ? { ...lead, assignedAt: lead.assignedAt.toISOString() } : null,
