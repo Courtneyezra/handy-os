@@ -1818,6 +1818,14 @@ describe('an inbound call to the business number', () => {
 
   // The captain, 10 Dec 2026: a tagged caller goes to voicemail, with no text and no card.
   it('sends a number tagged as spam to voicemail, with nobody rung, no text and no card', async () => {
+    // Open hours, so an untagged caller would ring the office.
+    const before = now;
+    now = new Date('2026-10-07T09:00:00Z');
+    await setSetting(business(), 'call.business_fallback_e164', '+447700900952');
+    onTestFinished(async () => {
+      now = before;
+      await setSetting(business(), 'call.business_fallback_e164', '');
+    });
     const from = '+447700900951';
     const wrote = await receiveMessage(
       t.db,
