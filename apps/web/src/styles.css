@@ -142,6 +142,7 @@ textarea.hs-field {
 .hs-days-desk .hs-cal-wrap .hs-card {
   border: 0;
   background: var(--slate-800);
+  color: inherit;
 }
 .hs-days-desk .hs-cal-wrap [role='status'] {
   margin: 0;

@@ -1,12 +1,9 @@
 /**
- * The handymen the desk can offer work to, and what the weekly run needs to pay each of them. A
- * profile is onboarded, and identity and insurance say "not on file" when this record does not hold
- * the document. Ben records HMRC's answer to verifying a handyman (PRD requirement 24) and the bank's
- * payee reference for him here: nothing is paid to a handyman without either. He also gives each
- * handyman one of the business's spare numbers as his masked number, the one his customers see and
- * reach him on (PRD requirement 18), and takes it back when he leaves. Each working handyman's card
- * says whether he is shown jobs, and in words what stops him: not approved, no insurance date, or
- * insurance expired.
+ * What the weekly run needs to pay a handyman, as Team's Details keeps it. Ben records HMRC's answer
+ * to verifying a handyman (PRD requirement 24) and the bank's payee reference for him: nothing is paid
+ * to a handyman without either. He also gives each handyman one of the business's spare numbers as his
+ * masked number, the one his customers see and reach him on (PRD requirement 18), and takes it back
+ * when he leaves.
  */
 import {
   BANK_PAYOUT_PROVIDERS,
@@ -17,24 +14,12 @@ import {
   type CisVerificationSource,
   type DeskHandyman,
 } from '@handy-os/contracts';
-import { Avatar, Button, Chip, initialsOf } from '@handy-os/ui';
+import { Button } from '@handy-os/ui';
 import { useState } from 'react';
-import { Link } from 'wouter';
-import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { refusalOf, usePost } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { Muted, PageTitle } from '../ui/chrome';
-import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
-import {
-  baseWords,
-  dateWords,
-  gapWords,
-  jobsStanding,
-  jobsStandingLabels,
-  loginWords,
-  tradesWords,
-  ukDay,
-} from './handymanWords';
+import { Muted } from '../ui/chrome';
+import { ukDay } from './handymanWords';
 
 export const CIS_STATUS_WORDS: Record<CisStatus, string> = {
   registered_net: 'Registered: 20% withheld from labour',
@@ -67,7 +52,7 @@ const ukToday = ukDay;
 /** Something that reads as a sort code or an account number: those are never held here. */
 const LOOKS_LIKE_BANK_DETAILS = /^\s*\d{2}[-\s]?\d{2}[-\s]?\d{2}\b|^\s*\d{8}\s*$/;
 
-function CisVerificationForm({ person }: { person: DeskHandyman }) {
+export function CisVerificationForm({ person }: { person: DeskHandyman }) {
   const now = useNow();
   const today = ukToday(now);
   const record = usePost('deskCisVerification', { partyId: person.partyId }, CHANGES);
@@ -182,7 +167,7 @@ function CisVerificationForm({ person }: { person: DeskHandyman }) {
   );
 }
 
-function PayoutRecipientForm({ person }: { person: DeskHandyman }) {
+export function PayoutRecipientForm({ person }: { person: DeskHandyman }) {
   const record = usePost('deskPayoutRecipient', { partyId: person.partyId }, CHANGES);
   const [provider, setProvider] = useState<BankPayoutProvider>('revolut');
   const [reference, setReference] = useState('');
@@ -320,137 +305,5 @@ export function MaskedNumberForm({ person, spare }: { person: DeskHandyman; spar
       )}
       {said && <p role="status">{said}</p>}
     </form>
-  );
-}
-
-function Handyman({ person, spare }: { person: DeskHandyman; spare: readonly string[] }) {
-  const now = useNow();
-  const standing = jobsStanding(person, now);
-  return (
-    <li className="hs-card hs-stack">
-      <div className="hs-row">
-        <Avatar initials={initialsOf(person.name)} photoUrl={person.photoUrl} size={36} />
-        <b>{person.name}</b>
-        <Chip tone={person.stage === 'onboarded' ? 'g' : 's'}>
-          {person.stage === 'onboarded' ? 'Onboarded' : 'Applied'}
-        </Chip>
-        {!person.active && <Chip tone="a">Stopped</Chip>}
-      </div>
-      {person.profileGaps.length ? (
-        <p className="hs-tiny" style={{ color: 'var(--bad)' }}>
-          <b>Missing: {gapWords(person.profileGaps)}</b>
-        </p>
-      ) : (
-        <p className="hs-tiny">Profile complete</p>
-      )}
-      {person.stage === 'onboarded' && person.active ? (
-        <p className="hs-tiny hs-row" aria-label="Jobs">
-          {standing.shown ? null : <b>Shown no jobs:</b>}
-          {jobsStandingLabels(standing).map((label) => (
-            <Chip key={label} tone={standing.shown && standing.insurance === 'current' ? 'g' : 'a'}>
-              {label}
-            </Chip>
-          ))}
-        </p>
-      ) : null}
-      <p className="hs-tiny">Sign-in: {loginWords(person.login)}</p>
-      {person.skills.length ? <p className="hs-tiny">Trades: {tradesWords(person.skills)}</p> : null}
-      {person.basePostcode ? <p className="hs-tiny">{baseWords(person)}</p> : null}
-      <Link href={`/desk/handymen/${person.partyId}`}>His details, sign-in and work</Link>
-      <p className="hs-tiny hs-mut">Identity: {person.identityOnFile ? 'On file' : 'Not on file'}</p>
-      <p className="hs-tiny hs-mut">
-        Insurance: {person.insuredUntil ? `until ${dateWords(person.insuredUntil)}` : 'No date on record'}
-      </p>
-      <p className="hs-tiny hs-mut">Tax paperwork: {person.taxProfileOnFile ? 'On file' : 'Not on file'}</p>
-      {person.cis ? (
-        <p className="hs-tiny">
-          HMRC: {CIS_STATUS_WORDS[person.cis.cisStatus]}. Verified {person.cis.verifiedOn} (
-          {SOURCE_WORDS[person.cis.source]}).
-        </p>
-      ) : (
-        <p className="hs-tiny">
-          <Chip tone="a">Not yet verified with HMRC</Chip> He cannot be paid until he is.
-        </p>
-      )}
-      {person.payoutRecipients.length ? (
-        <p className="hs-tiny">
-          Bank payee:{' '}
-          {person.payoutRecipients
-            .map((recipient) => `${PROVIDER_WORDS[recipient.provider]} since ${recipient.since.slice(0, 10)}`)
-            .join(', ')}
-        </p>
-      ) : (
-        <p className="hs-tiny">
-          <Chip tone="a">No bank payee</Chip> Not needed while payments are made by hand.
-        </p>
-      )}
-      {person.maskedNumber ? (
-        <p className="hs-tiny">His number for customers: {phoneWords(person.maskedNumber)}</p>
-      ) : person.stage === 'onboarded' && person.active ? (
-        <p className="hs-tiny">
-          <Chip tone="a">No masked number</Chip> His jobs are not masked until he has one.
-        </p>
-      ) : null}
-      <Link href={`/desk/handymen/${person.partyId}/availability`}>Working days and days off</Link>
-      {person.stage === 'onboarded' && (person.active || person.maskedNumber) && (
-        <details>
-          <summary>
-            {person.maskedNumber ? 'Change or take back his number' : 'Give him a masked number'}
-          </summary>
-          <MaskedNumberForm person={person} spare={spare} />
-        </details>
-      )}
-      <details>
-        <summary>Record HMRC verification</summary>
-        {person.taxProfileOnFile ? (
-          <CisVerificationForm person={person} />
-        ) : (
-          <Muted>His tax paperwork (legal name and address) must be on file before a verification.</Muted>
-        )}
-      </details>
-      <details>
-        <summary>Record bank payee</summary>
-        <PayoutRecipientForm person={person} />
-      </details>
-    </li>
-  );
-}
-
-export function DeskHandymen() {
-  const list = useRoute('deskHandymen');
-
-  if (list.isPending) return <Loading label="Loading the handymen" />;
-  if (list.isError) return <Failed what="the handymen" onRetry={() => void list.refetch()} />;
-  const { spareMaskedNumbers } = list.data;
-  // Stopped handymen after the ones who can be offered work; otherwise as the API ordered them.
-  const people = [...list.data.people].sort((a, b) => Number(b.active) - Number(a.active));
-  const working = people.filter((person) => person.active);
-  const complete = working.filter((person) => !person.profileGaps.length).length;
-
-  return (
-    <div className="hs-stack hs-span">
-      <DeskTabs />
-      <PageTitle
-        title="Handymen"
-        about="Who can be offered work, the days each works, the number customers reach each on, and the bank payee each would be paid through."
-      />
-      <Link href="/desk/handymen/new">Add a handyman</Link>
-      {working.length ? (
-        <p role="status">
-          <b>
-            {complete} of {working.length} {working.length === 1 ? 'profile' : 'profiles'} complete
-          </b>
-        </p>
-      ) : null}
-      {people.length ? (
-        <ul aria-label="Handymen" className="hs-stack">
-          {people.map((person) => (
-            <Handyman key={person.partyId} person={person} spare={spareMaskedNumbers} />
-          ))}
-        </ul>
-      ) : (
-        <Empty title="No handymen yet" />
-      )}
-    </div>
   );
 }

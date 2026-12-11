@@ -6,6 +6,7 @@ export interface Fixture {
   dashboard: { jobs: { worktop: string } };
   customerPage: { instant: { token: string }; guide: { token: string } };
   landlordApproval: { saved: { token: string } };
+  handymen: { diary: string };
 }
 
 export interface Shot {
@@ -20,33 +21,28 @@ const as = (person: Shot['person'], paths: Record<string, string>): Shot[] =>
 
 /** One entry per design surface, in the order the rebuild takes them, then the component sheet. */
 export const SURFACES: Record<string, Shot[]> = {
-  desk: as('operator', {
-    today: '/desk',
-    pipeline: '/desk/pipeline',
-    team: '/desk/team',
-    'new-quote': '/desk/new-quote',
-    brief: '/desk/brief',
-    activity: '/desk/activity',
-    jobs: '/desk/jobs',
-    handymen: '/desk/handymen',
-    'add-handyman': '/desk/handymen/new',
-    landlords: '/desk/landlords',
-    offers: '/desk/offers',
-    feed: '/desk/feed',
-    quality: '/desk/quality',
-    knowledge: '/desk/knowledge',
-    'quote-page': '/desk/quote-page',
-    payouts: '/desk/payouts',
-    email: '/desk/email',
-    queue: '/desk/queue',
-    erasure: '/desk/erasure',
-    'cis-return': '/desk/cis-return',
-    ladder: '/desk/ladder',
-    review: '/desk/review',
-    metrics: '/desk/metrics',
-    evals: '/desk/evals',
-    config: '/desk/config',
-  }),
+  desk: [
+    ...as('operator', {
+      today: '/desk',
+      pipeline: '/desk/pipeline',
+      team: '/desk/team',
+      'add-handyman': '/desk/team/new',
+      landlords: '/desk/landlords',
+      'new-quote': '/desk/new-quote',
+      brief: '/desk/brief',
+      activity: '/desk/activity',
+      email: '/desk/email',
+      quality: '/desk/quality',
+      payouts: '/desk/payouts',
+      settings: '/desk/settings',
+      offers: '/desk/offers',
+      knowledge: '/desk/knowledge',
+      erasure: '/desk/erasure',
+    }),
+    // One handyman's facts and his working days, in the place of his record.
+    { name: 'team-details', person: 'operator', path: (f) => `/desk/team/${f.handymen.diary}/details` },
+    { name: 'team-days', person: 'operator', path: (f) => `/desk/team/${f.handymen.diary}/days` },
+  ],
   'landlord-pages': [
     ...as('landlord', {
       'your-homes': '/my-homes',
@@ -83,6 +79,16 @@ export const SURFACES: Record<string, Shot[]> = {
     'who-books': '/founder/bookings',
     settings: '/founder/settings',
     scoreboard: '/founder/scoreboard',
+    // The pages that left the desk, which only the founder opens.
+    'cis-return': '/desk/cis-return',
+    'quote-page': '/desk/quote-page',
+    feed: '/desk/feed',
+    config: '/desk/config',
+    evals: '/desk/evals',
+    ladder: '/desk/ladder',
+    review: '/desk/review',
+    metrics: '/desk/metrics',
+    queue: '/desk/queue',
   }),
   gallery: as('operator', { components: '/gallery' }),
 };

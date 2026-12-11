@@ -63,9 +63,10 @@ describe('the navigation', () => {
       ROLES.map((role) => [role, navFor(ROLE_CAPABILITIES[role]).map((item) => item.label)]),
     );
     expect(labels).toEqual({
-      owner: ['The week', 'Who books', 'Desk', 'Owed money', 'Erasure', 'All jobs', 'Settings', 'Scoreboard'],
-      admin: ['Desk', 'Owed money', 'Erasure', 'All jobs', 'Settings', 'Scoreboard'],
-      operator: ['Desk', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard'],
+      // Ruling 290: the desk took in its own pages, and the ones it did not are the founder's alone.
+      owner: ['The week', 'Who books', 'Desk', 'CIS return', 'Quote page', 'Feed', 'Settings', 'Scoreboard'],
+      admin: ['Desk', 'Settings'],
+      operator: ['Desk'],
       contractor: ['Feed', 'Work', 'Today', 'Messages', 'Me'],
       customer: [],
       // Change 3 of the approved landlord plan: a signed-in landlord has their own page.
@@ -75,10 +76,12 @@ describe('the navigation', () => {
     expect(navFor([])).toEqual([]);
   });
 
-  it('follows the capability, not the role: the job and owed-money lists need only the right to see them', () => {
-    expect(navFor(['desk.view_all']).map((item) => item.label)).toEqual([
-      'Owed money',
-      'All jobs',
+  it('follows the capability, not the role: a page that left the desk needs the founder’s right as well as its own', () => {
+    expect(navFor(['desk.view_all']).map((item) => item.label)).toEqual([]);
+    expect(navFor(['desk.view_all', 'business.manage']).map((item) => item.label)).toEqual([
+      'The week',
+      'Who books',
+      'CIS return',
       'Scoreboard',
     ]);
     expect(navFor(['approvals.decide']).map((item) => item.label)).toEqual(['Desk']);
@@ -94,7 +97,6 @@ describe('the navigation', () => {
       'Who books',
       'Scoreboard',
     ]);
-    expect(navFor(['data.erase']).map((item) => item.label)).toEqual(['Erasure']);
   });
 });
 
