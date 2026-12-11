@@ -252,7 +252,7 @@
 }
 .hs-bens-desk .fp .hs-kpi .v {
   margin: 0;
-  font: 400 22px/1.3 var(--desk-font-mono);
+  font: 400 20px/1.3 var(--desk-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
