@@ -422,6 +422,10 @@
 .hs-agreed p {
   margin: 0;
 }
+.hs-agreed > li + li {
+  padding-top: 12px;
+  border-top: 1px solid var(--slate-700);
+}
 .hs-agreed-changed {
   padding-left: 10px;
   border-left: 3px solid var(--amber-400);

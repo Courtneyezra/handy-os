@@ -426,7 +426,7 @@ describe('the job sheet', () => {
     const agreed = await screen.findByRole('region', { name: 'What was agreed' });
     expect(agreed).toHaveTextContent('Agreed Thu 3 Dec');
     expect(agreed).toHaveTextContent('Version 2');
-    expect(agreed).toHaveTextContent('Put up three shelves1h 30m');
+    expect(agreed).toHaveTextContent('Put up three shelves1h 30m of work');
     expect(agreed).toHaveTextContent('Changed Sat 5 Dec');
     expect(agreed).toHaveTextContent('Was: Put up two shelves');
     expect(agreed).toHaveTextContent('Included: Fix three shelves to the wall');

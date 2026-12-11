@@ -19,7 +19,8 @@ function Line({ line }: { line: HandymanAgreedLine }) {
     <li className={`hs-stack${changed ? ' hs-agreed-changed' : ''}`}>
       <div className="hs-row hs-sp">
         <b>{line.description}</b>
-        <span className="hs-tiny hs-mut">{minutesLabel(line.minutes)}</span>
+        {/* "of work": the times under Scope above add setup and cleanup to these. */}
+        <span className="hs-tiny hs-mut">{minutesLabel(line.minutes)} of work</span>
       </div>
       {changed && (
         <div>
