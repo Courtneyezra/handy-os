@@ -30,7 +30,7 @@ settlement. A paid invoice clears its failure card even after delayed failures. 
 
 Review cases and exception cards render available threads through `deskThread`; job-backed cards
 resolve the conversation through `deskJobThread`. Proved by `ladder.test.ts`, `threads.test.ts`,
-and the web tests `OpsReview.test.tsx` and `DeskExceptions.test.tsx`. All jobs and the job page use the
+and the web tests `OpsReview.test.tsx` and `DeskExceptions.test.tsx`. The job page uses the
 same routes, proved by `MarkScoped.test.tsx`.
 
 `deskMarkScoped` (in `threads.ts`) marks a job's case scoped through `markCaseScoped` in
