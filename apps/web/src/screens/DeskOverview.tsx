@@ -243,7 +243,7 @@ export function DeskOverview() {
     setFocusToken((token) => token + 1);
     setPanel(null);
   };
-  const openNote = (target: DeskCardTarget) => {
+  const openNote = (target: NonNullable<typeof note>) => {
     if (target.kind === 'email') return openMail(target.emailId);
     asked();
     leave();
