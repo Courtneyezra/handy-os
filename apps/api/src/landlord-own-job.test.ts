@@ -487,9 +487,11 @@ describe("a landlord's own job on its price link", () => {
     });
     expect(picked.status).toBe(200);
     expect(await confirmedBookings(job.jobId)).toEqual([{ day: other.day, slot: other.slots[0] }]);
+    // The tenant on the job does not turn the landlord's page into a tenant's repair.
+    expect((await pageOf(job.token)).landlord?.ownJob).toBe(true);
   });
 
-  it('at a home they let, books the day they pick themselves and tells the tenant nothing', async () => {
+  it('at a home they let, books the day they pick themselves and tells the tenant the day and arrival', async () => {
     vi.setSystemTime(NOW);
     const job = await anOwnJob(12, { let: true });
     const versionId = (await openedView(job.token)).quote!.versionId!;
@@ -501,9 +503,14 @@ describe("a landlord's own job on its price link", () => {
     expect((await post('approveSavedCard', job.token, { versionId, ...pick })).status).toBe(200);
     expect(await confirmedBookings(job.jobId)).toEqual([pick]);
 
+    expect((await tenantOn(job.jobId))[0]!.tenant).not.toBeNull();
+    expect((await pageOf(job.token)).landlord?.ownJob).toBe(true);
+
     await runQueue();
-    expect(await tenantOn(job.jobId)).toEqual([{ tenant: null }]);
-    expect(sentTo(job.tenantPhone)).toEqual([]);
+    const told = sentTo(job.tenantPhone).join('\n');
+    expect(told).toContain("It's booked with Sam on");
+    expect(told).toContain('arriving between');
+    expect(told).not.toMatch(/£|pick-a-day|quote\//);
   });
 
   it("opens the landlord page on a property manager's own job at a home they manage", async () => {
@@ -548,5 +555,35 @@ describe("a landlord's own job on its price link", () => {
     });
     expect(await paid.json()).toMatchObject({ outcome: 'booked' });
     expect(await confirmedBookings(job.jobId)).toEqual([{ day: first!.day, slot: first!.slots[0] }]);
+  });
+
+  it('at a home they let, tells the tenant a day paid for on the pay sheet', async () => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(13, { let: true, plan: false });
+    const [first] = (await picksOf(job.token)).instant!.days;
+    const started = await post('bookInstant', job.token, {
+      day: first!.day,
+      slot: first!.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    const reference = QuoteCheckoutStarted.parse(await started.json())
+      .payUrl.split('/')
+      .at(-1)!;
+    payments.settlePayment(reference, new Date());
+    const delivery = payments.webhookFor(reference, SECRET, new Date());
+    const paid = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+      method: 'POST',
+      body: delivery.rawBody,
+      headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+    });
+    expect(await paid.json()).toMatchObject({ outcome: 'booked' });
+
+    expect((await tenantOn(job.jobId))[0]!.tenant).not.toBeNull();
+    expect((await pageOf(job.token)).landlord?.ownJob).toBe(true);
+    await runQueue();
+    const told = sentTo(job.tenantPhone).join('\n');
+    expect(told).toContain("It's booked with Sam on");
+    expect(told).toContain('arriving between');
+    expect(told).not.toMatch(/£|pick-a-day|quote\//);
   });
 });

@@ -16,7 +16,7 @@ import {
 } from '@handy-os/contracts';
 import { parsePostcode, parseTypedAddress } from '@handy-os/domain';
 import { appendEvent, contactOfJob, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { parsePhone } from './addresses';
 import { businessOfInvitationToken, hashLinkToken, newInvitationToken } from './logins';
 import { createParty, findPartyByAddress, partyForTypedPhone, phonesOfParties } from './parties';
@@ -26,7 +26,7 @@ import { assignRole, loadPrincipal, revokeRole } from './roles';
 
 const { landlords, landlordNotes, tenancies, properties, parties, jobs, objectives, quotes, quoteVersions } =
   schema;
-const { conversations, turns } = schema;
+const { conversations, turns, events } = schema;
 
 /** How long a landlord's private link opens for. */
 export const LANDLORD_LINK_DAYS = 30;
@@ -217,8 +217,9 @@ export async function accessTenantOf(
 }
 
 /**
- * Note the tenant on a landlord's own job whose day they left to them: from here the visit is arranged
- * with the tenant, while the landlord stays the one who pays. False when the job has a tenant already.
+ * Note the tenant on a landlord's own job at a let home once it is booked: from here the day and the
+ * arrival are told to the tenant, while the landlord stays the one who pays. False for a job that is
+ * not at a home they let, or has a tenant already.
  */
 export async function noteAccessTenant(
   scope: BusinessScope,
@@ -543,8 +544,8 @@ export async function repairLandlordStands(scope: BusinessScope, jobId: string):
 
 /**
  * The home of a landlord's or property manager's own job: no tenant reported it, its customer is
- * kept as a landlord or manager, and it is at a home they keep. Null for any other job, including
- * theirs at a home not on their record. Their price link is the landlord's page, where they pick
+ * kept as a landlord or manager, and it is at a home they keep. It stays theirs once their tenant is
+ * noted on it for the visit. Null for any other job, including theirs at a home not on their record. Their price link is the landlord's page, where they pick
  * the day or, at a let home, leave it to their tenant: no tenant gives days for it.
  */
 export async function landlordOwnJobOf(
@@ -566,7 +567,21 @@ export async function landlordOwnJobOf(
       and(
         eq(jobs.businessId, scope.businessId),
         eq(jobs.id, jobId),
-        isNull(jobs.tenantPartyId),
+        or(
+          isNull(jobs.tenantPartyId),
+          exists(
+            scope.tx
+              .select({ id: events.id })
+              .from(events)
+              .where(
+                and(
+                  eq(events.businessId, jobs.businessId),
+                  eq(events.subjectId, jobs.id),
+                  eq(events.type, 'job.tenant_noted'),
+                ),
+              ),
+          ),
+        ),
         or(
           eq(properties.managingPartyId, jobs.customerPartyId),
           and(isNull(properties.managingPartyId), eq(properties.ownerPartyId, jobs.customerPartyId)),

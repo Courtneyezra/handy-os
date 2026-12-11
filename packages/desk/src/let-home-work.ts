@@ -135,7 +135,7 @@ export function letHomeNamed(said: string, letHomes: readonly LetHome[], onlyHom
 /**
  * Bring a landlord's new piece of work in step with the home it is at: the job's property, the
  * postcode on the case, and the home the desk is told of. Their tenant is not put on the job: the
- * landlord scopes and pays, and only a day they leave to the tenant brings the tenant into it. A
+ * landlord scopes and pays, and the tenant is brought in only once it is booked. A
  * message that does not prove who they are places nothing. Changes the file in place; true when it
  * did, and the caller saves it.
  */

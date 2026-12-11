@@ -301,6 +301,7 @@ import {
 import {
   landlordOwnJobOf,
   accessTenantOf,
+  noteAccessTenant,
   payerNameOfJob,
   repairLandlordStands,
   type AddressLookup,
@@ -1073,8 +1074,9 @@ async function repairHomeOnPage(
 ): Promise<Pick<QuotePageView, 'repairHome' | 'landlord'>> {
   const { jobId } = standing;
   if (!(await repairLandlordStands(scope, jobId))) return {};
-  const tenants = await landlordQuoteOf(scope, jobId);
-  const own = tenants ? null : await landlordOwnJobOf(scope, jobId);
+  // Their own job first: it carries their tenant once booked, and is still not the tenant's repair.
+  const own = await landlordOwnJobOf(scope, jobId);
+  const tenants = own ? null : await landlordQuoteOf(scope, jobId);
   const home = tenants?.home ?? own?.home;
   if (home === undefined) return {};
   const card = await approvableCardOf(scope, jobId);
@@ -3084,7 +3086,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!settled.recorded) return 'already_settled';
         // A landlord's saved card that answered late: they are told as they would have been at once.
         // With the day gone nothing is booked to tell them of, and Ben has it.
-        if (place?.dated) await noteBookedWithinLimit(scope, settled.checkoutId, now);
+        if (place?.dated) {
+          await noteBookedWithinLimit(scope, settled.checkoutId, now);
+          await noteAccessTenant(scope, { jobId: settled.jobId, by: PROVIDER_ACTOR, at: now });
+        }
         await noteNightVisitPaid(scope, settled.checkoutId, now);
         return place && !place.dated ? 'paid_without_date' : 'booked';
       }

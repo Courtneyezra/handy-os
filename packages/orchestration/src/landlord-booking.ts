@@ -534,11 +534,12 @@ async function bookWithSavedCard(
     const place = await instantBookingPaid(scope, { jobId: checkout.jobId, checkoutId: checkout.id }, now);
     await clearPaymentFailed(scope, { jobId: checkout.jobId, stage: 'deposit', by, at: result.at });
     if (by === BOOKER && place?.dated) await noteBookedWithinLimit(scope, checkout.id, now);
+    // A landlord's own job at a let home brings its tenant in once a handyman holds the day, whoever
+    // chose it, so they are told the day and the arrival.
+    if (place?.dated) await noteAccessTenant(scope, { jobId: checkout.jobId, by, at: now });
     // The payment left the day to the tenant: they are sent their link once a handyman holds the named day.
-    if (input.tenantPicks && by === APPROVER && place?.dated) {
-      await noteAccessTenant(scope, { jobId: checkout.jobId, by, at: now });
+    if (input.tenantPicks && by === APPROVER && place?.dated)
       await openTenantPicks(scope, { jobId: checkout.jobId, by }, now);
-    }
     return 'booked' as const;
   });
 }

@@ -647,7 +647,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
   },
-  /** A landlord's own job at a let home had its day left to the tenant, who is now the one visited. */
+  /** A landlord's own job at a let home was booked, so its tenant is now the one visited. */
   'job.tenant_noted': {
     subject: 'jobs',
     version: 1,
