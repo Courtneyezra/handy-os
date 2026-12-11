@@ -129,7 +129,8 @@
   gap: 6px;
 }
 .hs-bens-desk .fp-head header p {
-  max-width: 64ch;
+  max-width: 72ch;
+  text-wrap: pretty;
 }
 .hs-bens-desk .fp-when {
   margin-block-start: 4px;
