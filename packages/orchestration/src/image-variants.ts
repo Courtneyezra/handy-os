@@ -86,6 +86,24 @@ export async function makeImageVariants(
   }
 }
 
+/**
+ * A customer's photo too large to send the description model whole, made small enough to send:
+ * upright, its longer side at most 2,048 pixels, as JPEG with its metadata stripped. Null when the
+ * bytes are not an image the encoder can read.
+ */
+export async function imageForReading(bytes: Uint8Array): Promise<Uint8Array | null> {
+  try {
+    const data = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' })
+      .rotate()
+      .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 85 })
+      .toBuffer();
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  } catch {
+    return null;
+  }
+}
+
 /** A video's preview clip as a copy to store, measured from its own first frame. */
 async function makeVideoClip(bytes: Uint8Array): Promise<MadeVariant | null> {
   const clip = await videoPreviewClip(bytes);

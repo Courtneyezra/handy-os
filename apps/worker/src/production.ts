@@ -52,6 +52,7 @@ import {
   configuredVroom,
   queueExpiringPapers,
   watchGasCards,
+  imageForReading,
   videoForReading,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
@@ -194,6 +195,7 @@ export function workerComposition(
   const describe = createMediaDescriber({
     read: (path) => objects.get(path),
     shrinkVideo: videoForReading,
+    shrinkImage: imageForReading,
     env: {
       OPENROUTER_API_KEY: config.openRouterApiKey,
       GEMINI_API_KEY: config.geminiApiKey,
