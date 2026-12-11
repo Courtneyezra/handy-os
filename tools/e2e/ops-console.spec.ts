@@ -22,7 +22,8 @@ test('the desk bar leads the content, and metrics and autonomy are reached from 
   const barBox = (await bar.boundingBox())!;
   const contentBox = (await panels.boundingBox())!;
   expect(barBox.y).toBeGreaterThanOrEqual(0);
-  expect(barBox.y + barBox.height).toBeLessThan(contentBox.y);
+  // The bar's padding is inside its box, so the bar ends exactly where the content starts.
+  expect(barBox.y + barBox.height).toBeLessThanOrEqual(contentBox.y);
   // The builder's tools are not on the desk itself: Settings lists them under The business.
   await expect(page.getByRole('link', { name: 'Metrics', exact: true })).toHaveCount(0);
   await bar.getByRole('link', { name: 'Settings', exact: true }).tap();
