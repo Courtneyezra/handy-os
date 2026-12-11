@@ -23,7 +23,7 @@ const whoAndWhen = (tenant: string | null, iso: string) =>
 function SortedRow({ issue, showAddress }: { issue: MySortedIssue; showAddress: boolean }) {
   const reopen = usePost('myIssueRepair', { issueId: issue.issueId }, ['myLandlord']);
   return (
-    <li className="hs-mine-row">
+    <li className="hs-mine-row hs-mine-wraps">
       <span className="hs-mine-issue">
         <b>{issue.title}</b>
         <span className="hs-mine-sub">
@@ -37,7 +37,7 @@ function SortedRow({ issue, showAddress }: { issue: MySortedIssue; showAddress: 
         {reopen.isError && <span role="alert">{NOT_SAVED}</span>}
       </span>
       {issue.reopened ? (
-        <Chip tone="a">Now a repair</Chip>
+        <Chip tone="s">Now a repair</Chip>
       ) : (
         <Button variant="line" block={false} busy={reopen.isPending} onClick={() => reopen.mutate({})}>
           Not fixed? Get a price
@@ -54,11 +54,11 @@ export function SortedPanel({ view, now }: { view: MyLandlordView; now?: Date })
   const homes = view.homes.length;
   return (
     <section aria-label="Sorted without a call-out" className="hs-stack">
-      <h2 className="hs-mine-heading">
+      <h2>
         {held.length} sorted without a call-out this year
         {homes > 1 ? `, across your ${homes} homes` : ''}
       </h2>
-      <Card className="hs-mine-card">
+      <Card>
         <ul>
           {held.slice(0, 5).map((issue) => (
             <SortedRow key={issue.issueId} issue={issue} showAddress={homes > 1} />
@@ -89,7 +89,7 @@ function WishRow({ wish }: { wish: MyWish }) {
       </span>
       {wish.state === 'wished' && (
         <span className="hs-mine-actions">
-          <Button variant="hy" busy={nextVisit.isPending} onClick={() => nextVisit.mutate({})}>
+          <Button variant="navy" busy={nextVisit.isPending} onClick={() => nextVisit.mutate({})}>
             Next visit
           </Button>
           <Button variant="line" busy={price.isPending} onClick={() => price.mutate({})}>
@@ -114,9 +114,9 @@ export function HomeIssues({ view, propertyId }: { view: MyLandlordView; propert
   return (
     <>
       <section aria-label="Wish list" className="hs-stack">
-        <h2 className="hs-mine-heading">Wish list</h2>
+        <h2>Wish list</h2>
         {wishes.length ? (
-          <Card className="hs-mine-card">
+          <Card>
             <ul className="hs-stack">
               {wishes.map((wish) => (
                 <WishRow key={wish.issueId} wish={wish} />
@@ -128,9 +128,9 @@ export function HomeIssues({ view, propertyId }: { view: MyLandlordView; propert
         )}
       </section>
       <section aria-label="Sorted without a call-out" className="hs-stack">
-        <h2 className="hs-mine-heading">Sorted without a call-out</h2>
+        <h2>Sorted without a call-out</h2>
         {sorted.length ? (
-          <Card className="hs-mine-card">
+          <Card>
             <ul>
               {sorted.map((issue) => (
                 <SortedRow key={issue.issueId} issue={issue} showAddress={false} />

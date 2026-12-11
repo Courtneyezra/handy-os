@@ -266,6 +266,25 @@ describe('the landlord’s first page', () => {
     expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', `/my-homes/repairs/${TAP}`);
   });
 
+  // DESIGN.md, the customer look: a screen has one yellow button.
+  it('gives the yellow button to the first thing that needs a yes and a plain one to the next', async () => {
+    const fan: MyRepair = {
+      ...priced,
+      jobId: id(968),
+      title: 'Bathroom fan is loud',
+      price: { totalPence: 9600, days: [], lapsed: false },
+    };
+    renderApp({
+      answers: { ...base, ...answer('myLandlord', { ...view, repairs: [priced, fan] }) },
+      at: '/my-homes',
+    });
+    const needs = await screen.findByRole('region', { name: 'What needs you' });
+    expect(within(needs).getByRole('link', { name: 'Approve £144' })).toHaveClass('hs-btn-hy');
+    const next = within(needs).getByRole('link', { name: 'Approve £96' });
+    expect(next).toHaveClass('hs-btn-line');
+    expect(next).not.toHaveClass('hs-btn-hy');
+  });
+
   it('says so when nothing needs the landlord', async () => {
     renderApp({
       answers: { ...base, ...answer('myLandlord', { ...view, repairs: [booked] }) },

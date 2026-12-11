@@ -308,15 +308,15 @@ export function RentalPanel({ home }: { home: MyHome }) {
   const [said, setSaid] = useState<string | null>(null);
   if (!home.rental)
     return (
-      <Card className="hs-stack hs-mine-card">
+      <Card className="hs-stack">
         <p>The rental database pack, with your answers ready to copy, is part of the landlord plan.</p>
-        <Link className="hs-mine-rowlink" href="/my-homes/plan">
+        <Link className="hs-mine-file" href="/my-homes/plan">
           See the plan
         </Link>
       </Card>
     );
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <p className="hs-mine-sub">
         You register each home on the rental database yourself. These are the answers Handy can give from your
         record. Copy each one into the service.
