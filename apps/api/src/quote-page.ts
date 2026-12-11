@@ -333,7 +333,7 @@ import {
   priorityWithheldOn,
   planHomeVisits,
 } from '@handy-os/scheduling';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql, TransactionRollbackError } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
 import {
   answersOf,
@@ -380,6 +380,8 @@ const {
   jobs,
   objectives,
   parties,
+  quotes,
+  quoteLinks,
   senderIdentities,
 } = schema;
 
@@ -2202,6 +2204,47 @@ const ROUTES = {
   invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
   webhook: /^\/webhooks\/payments\/([0-9a-f-]{36})$/,
 };
+
+/**
+ * A job's quote page as its customer sees it now, for the desk to look at. Null for a job with no
+ * link. It is not the customer's open: whatever building the page writes is rolled back, so no price
+ * lock starts, no open is counted and no day is held.
+ */
+export async function previewQuotePage(
+  scope: BusinessScope,
+  jobId: string,
+  deps: QuotePageDeps,
+  now: Date,
+): Promise<QuotePageView | null> {
+  const [link] = await scope.tx
+    .select({ token: quoteLinks.token })
+    .from(quoteLinks)
+    .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
+    .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+  if (!link) return null;
+  let view: QuotePageView | null = null;
+  try {
+    await scope.tx.transaction(async (tx) => {
+      const inner = { businessId: scope.businessId, tx };
+      const standing = await standingOf(inner, link.token);
+      if (standing)
+        view = await pageOf(
+          inner,
+          standing,
+          now,
+          false,
+          deps.publicBaseUrl.replace(/\/+$/, ''),
+          deps.payments !== null,
+          deps.choices ?? recordedQuoteChoices,
+          { token: link.token, wallet: undefined, addressSearch: false },
+        );
+      tx.rollback();
+    });
+  } catch (error) {
+    if (!(error instanceof TransactionRollbackError)) throw error;
+  }
+  return view;
+}
 
 /**
  * The quote page's routes as one function: a `Request` in, a `Response` out. An address it does not

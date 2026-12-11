@@ -596,6 +596,8 @@ behind a header above the card. The top bar switches between three views, **Card
 no job yet, each in exactly one place: Calls in, Messages in, Handy chatting, Being priced, Quote
 sent, Paid, Booked (this week's) and On hold, which takes a job whatever its stage while a card
 holding it up waits for Ben, with the reason. A note about a job, or a call to make, holds nothing up.
+A job whose quote moved over from the old app is not on it until the customer writes or rings, a card holds
+it up, or it is booked.
 [The API places the cards](../api/src/views/pipeline.ts) from the same read as the rest of the screen,
 so it keeps itself current and nothing on it is dragged. It draws them as a **Board** (On hold across
 the top, then a column a place; on a phone the groups stack) or a **Flow** (a numbered circle a place,

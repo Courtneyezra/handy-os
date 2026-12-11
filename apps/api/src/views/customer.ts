@@ -7,10 +7,25 @@
 import type { DeskCustomerView, DeskMessageOutcome, EventType, Role } from '@handy-os/contracts';
 import { jobContactPartyId, jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import { ignoredSenderOf } from '@handy-os/desk';
-import { addressesOfParty } from '@handy-os/identity';
+import { addressesOfParty, addressLine, optOutsOfParty } from '@handy-os/identity';
+import { quoteFirstArrival } from '@handy-os/quoting';
 import { and, desc, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
+import { invoiceRows, leadNames, quoteRows } from './customer-records';
 
-const { conversations, events, exceptions, jobs, objectives, parties, roleAssignments, turns } = schema;
+const {
+  bookings,
+  checkouts,
+  conversations,
+  events,
+  exceptions,
+  jobs,
+  objectives,
+  parties,
+  payments,
+  properties,
+  roleAssignments,
+  turns,
+} = schema;
 
 /** The most events one customer's timeline carries: the newest are kept. */
 const TIMELINE_LIMIT = 300;
@@ -122,7 +137,11 @@ function settledOutcome(
 
 const STAFF: ReadonlySet<Role> = new Set<Role>(['owner', 'admin', 'operator']);
 
-export async function deskCustomer(scope: BusinessScope, partyId: string): Promise<DeskCustomerView | null> {
+export async function deskCustomer(
+  scope: BusinessScope,
+  partyId: string,
+  now: Date,
+): Promise<DeskCustomerView | null> {
   const [person] = await scope.tx
     .select({ name: parties.displayName })
     .from(parties)
@@ -130,12 +149,21 @@ export async function deskCustomer(scope: BusinessScope, partyId: string): Promi
   if (!person) return null;
 
   const theirs = await scope.tx
-    .select({ jobId: jobs.id, title: objectives.title, stage: jobs.stage, createdAt: jobs.createdAt })
+    .select({
+      jobId: jobs.id,
+      title: objectives.title,
+      stage: jobs.stage,
+      createdAt: jobs.createdAt,
+      customerPartyId: jobs.customerPartyId,
+      address: properties.address,
+      postcode: properties.postcode,
+    })
     .from(jobs)
     .innerJoin(
       objectives,
       and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
     )
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), jobInvolves(partyId)))
     .orderBy(desc(jobs.createdAt));
   // Someone with no job is still a customer while they hold no role here: an enquiry not yet a job.
@@ -155,6 +183,10 @@ export async function deskCustomer(scope: BusinessScope, partyId: string): Promi
     if (role) return null;
   }
   const jobIds = theirs.map((job) => job.jobId);
+  // The jobs they are the customer of. A tenant's repair is listed too, without its prices.
+  const ownJobIds = theirs.filter((job) => job.customerPartyId === partyId).map((job) => job.jobId);
+  const quoted = await quoteRows(scope, ownJobIds, now);
+  const billed = await invoiceRows(scope, partyId);
   const ignored = await ignoredSenderOf(scope, partyId);
 
   const conversationIds = (
@@ -243,7 +275,39 @@ export async function deskCustomer(scope: BusinessScope, partyId: string): Promi
     } else shown.push({ event, outcome: null });
   }
 
-  const kept = shown.slice(0, TIMELINE_LIMIT);
+  const money = await momentMoney(scope, ownJobIds, billed);
+  // The record notes a quote's link once, when it is first made. Each version the customer was sent
+  // is its own moment, dated by its message.
+  const own = new Set(ownJobIds);
+  const lines = shown.flatMap(({ event, outcome }) =>
+    event.type === 'quote.link_created' && event.jobId && own.has(event.jobId)
+      ? []
+      : [{ event, outcome, extra: money.get(event.subjectId) ?? {} }],
+  );
+  for (const row of quoted) {
+    const arrival = row.sentAt ? await quoteFirstArrival(scope, row.versionId) : null;
+    if (!arrival) continue;
+    const sent = recorded.find(
+      (event) => event.type === 'turn.recorded' && event.subjectId === arrival.turnId,
+    );
+    lines.push({
+      event: {
+        id: row.versionId,
+        type: 'quote.link_created',
+        subjectTable: 'quote_versions',
+        subjectId: row.versionId,
+        payload: {},
+        occurredAt: arrival.at,
+        actor: sent?.actor ?? 'system:quoting',
+        jobId: row.jobId,
+      },
+      outcome: null,
+      extra: { versionNo: row.versionNo, amountPence: row.totalPence },
+    });
+  }
+  lines.sort((a, b) => b.event.occurredAt.getTime() - a.event.occurredAt.getTime());
+
+  const kept = lines.slice(0, TIMELINE_LIMIT);
   const others = [
     ...new Set(
       kept
@@ -270,14 +334,66 @@ export async function deskCustomer(scope: BusinessScope, partyId: string): Promi
     return held.includes('contractor') ? 'handyman' : 'someone';
   };
 
+  const handymen = await leadNames(scope, jobIds);
+  const days = new Map(
+    jobIds.length
+      ? (
+          await scope.tx
+            .select({ jobId: bookings.jobId, day: bookings.firstDay })
+            .from(bookings)
+            .where(
+              and(
+                eq(bookings.businessId, scope.businessId),
+                inArray(bookings.jobId, jobIds),
+                eq(bookings.status, 'confirmed'),
+              ),
+            )
+            .orderBy(bookings.createdAt)
+        ).map((row) => [row.jobId, row.day])
+      : [],
+  );
+  const accepted = new Set(
+    quoted.filter((row) => row.state === 'paid' && row.invoice).map((row) => row.jobId),
+  );
+  const [first] = messages
+    .filter((message) => message.direction === 'inbound')
+    .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+  const stops = await optOutsOfParty(scope, partyId);
+
   return {
     partyId,
     name: person.name,
     contact: (await addressesOfParty(scope, partyId)).map(({ kind, value }) => ({ kind, value })),
     ...(ignored ? { ignored: { addresses: ignored.addresses, since: ignored.since.toISOString() } } : {}),
-    jobs: theirs.map((job) => ({ ...job, createdAt: job.createdAt.toISOString() })),
+    jobs: theirs.map((job) => ({
+      jobId: job.jobId,
+      title: job.title,
+      stage: job.stage,
+      createdAt: job.createdAt.toISOString(),
+      address: addressLine(job.address, job.postcode) || null,
+      bookedDay: days.get(job.jobId) ?? null,
+      handyman: handymen.get(job.jobId) ?? null,
+      // The invoice is what they accepted, with anything agreed on it since.
+      acceptedPence: accepted.has(job.jobId)
+        ? quoted.find((row) => row.jobId === job.jobId)!.invoice!.totalPence
+        : null,
+    })),
+    money: {
+      owedPence: billed.reduce((sum, row) => sum + (row.status === 'open' ? row.leftPence : 0), 0),
+      paidPence: billed.reduce((sum, row) => sum + row.paidPence, 0),
+    },
+    stopContact: stops.length
+      ? {
+          since: new Date(Math.min(...stops.map((stop) => stop.recordedAt.getTime()))).toISOString(),
+          scopes: [...new Set(stops.map((stop) => stop.scope))],
+        }
+      : null,
+    firstContact: first ? { channel: first.channel, at: first.occurredAt.toISOString() } : null,
+    quotes: quoted,
+    invoices: billed,
     notCustomer: theirs.length ? null : await notCustomer(scope, messages, settlements),
-    timeline: kept.map(({ event, outcome }) => ({
+    timeline: kept.map(({ event, outcome, extra }) => ({
+      ...extra,
       id: event.id,
       type: event.type,
       at: event.occurredAt.toISOString(),
@@ -285,8 +401,52 @@ export async function deskCustomer(scope: BusinessScope, partyId: string): Promi
       outcome,
       jobId: event.jobId,
     })),
-    total: shown.length,
+    total: lines.length,
   };
+}
+
+type Moment = Pick<DeskCustomerView['timeline'][number], 'amountPence' | 'invoiceNumber' | 'versionNo'>;
+
+/** What each payment and invoice moment names, by the row its event is about. */
+async function momentMoney(
+  scope: BusinessScope,
+  ownJobIds: readonly string[],
+  billed: DeskCustomerView['invoices'],
+): Promise<Map<string, Moment>> {
+  const moments = new Map<string, Moment>();
+  for (const invoice of billed)
+    moments.set(invoice.invoiceId, { amountPence: invoice.totalPence, invoiceNumber: invoice.number });
+  if (!billed.length && !ownJobIds.length) return moments;
+  const numbers = new Map(billed.map((invoice) => [invoice.invoiceId, invoice.number]));
+  if (billed.length)
+    for (const payment of await scope.tx
+      .select({ id: payments.id, invoiceId: payments.invoiceId, amountPence: payments.amountPence })
+      .from(payments)
+      .where(
+        and(eq(payments.businessId, scope.businessId), inArray(payments.invoiceId, [...numbers.keys()])),
+      ))
+      moments.set(payment.id, {
+        amountPence: payment.amountPence,
+        invoiceNumber: numbers.get(payment.invoiceId)!,
+      });
+  if (ownJobIds.length)
+    for (const checkout of await scope.tx
+      .select({ id: checkouts.id, invoiceId: checkouts.invoiceId, amountPence: checkouts.amountPence })
+      .from(checkouts)
+      .where(
+        and(
+          eq(checkouts.businessId, scope.businessId),
+          inArray(checkouts.jobId, [...ownJobIds]),
+          eq(checkouts.status, 'paid'),
+        ),
+      )) {
+      const invoiceNumber = checkout.invoiceId ? numbers.get(checkout.invoiceId) : undefined;
+      moments.set(checkout.id, {
+        amountPence: checkout.amountPence,
+        ...(invoiceNumber ? { invoiceNumber } : {}),
+      });
+    }
+  return moments;
 }
 
 /** The desk's reading of someone with no job, newest settlement first. */
@@ -325,10 +485,14 @@ async function notCustomer(
 }
 
 /** The person a job names: its customer, or on a tenant's repair the tenant. */
-export async function deskJobCustomer(scope: BusinessScope, jobId: string): Promise<DeskCustomerView | null> {
+export async function deskJobCustomer(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<DeskCustomerView | null> {
   const [job] = await scope.tx
     .select({ partyId: jobContactPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  return job ? deskCustomer(scope, job.partyId) : null;
+  return job ? deskCustomer(scope, job.partyId, now) : null;
 }

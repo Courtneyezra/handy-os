@@ -214,6 +214,17 @@ booking moves. Days off are read through the one resolver. What leaves about a c
 title and its postcode district; the contract's objects are strict so that cannot change by accident.
 Proved by `src/desk-home.test.ts`.
 
+## A customer's quotes and money
+
+`GET /v1/desk/customers/:partyId` (and a job's own, `…/jobs/:jobId/customer`) holds every quote version
+that reached them and every invoice with its payments, what is owed and paid, any standing opt-out and
+their first contact; the job sheet's `desk` holds the job's versions. A tenant is given no price. A
+quote moved over from the old app is marked as such (`src/views/customer-records.ts`).
+`GET /v1/desk/jobs/:jobId/quote-preview` answers the quote page as the customer sees it and writes
+nothing; it carries the link's own addresses, so a screen showing it must not offer to book.
+`GET /v1/desk/invoices/:invoiceId/pdf` opens an invoice's PDF for the desk. No desk screen shows these
+yet. Proved by `src/views/customer-records.test.ts`.
+
 ## Ben's Team tab
 
 The seven reads under `GET /v1/desk/team` (`src/views/team.ts`), all for `approvals.decide`: the list
