@@ -414,6 +414,22 @@
 .hs-quote-notes li + li {
   margin-top: 4px;
 }
+.hs-agreed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-agreed p {
+  margin: 0;
+}
+.hs-agreed > li + li {
+  padding-top: 12px;
+  border-top: 1px solid var(--slate-700);
+}
+.hs-agreed-changed {
+  padding-left: 10px;
+  border-left: 3px solid var(--amber-400);
+}
 .hs-material-row {
   width: 100%;
   min-height: 44px;

@@ -2225,7 +2225,11 @@ async function freshJob(business: SeededBusiness = seeded.first) {
   });
 }
 
-async function freshDraft(business: SeededBusiness = seeded.first, draft = draftQuoteFromIntake) {
+async function freshDraft(
+  business: SeededBusiness = seeded.first,
+  draft = draftQuoteFromIntake,
+  tapTitle = 'Fix the dripping kitchen tap',
+) {
   const jobId = await freshJob(business);
   const drafted = await draft(
     t.db,
@@ -2235,7 +2239,7 @@ async function freshDraft(business: SeededBusiness = seeded.first, draft = draft
       intakeLines: [
         {
           lineId: 'line_1',
-          title: 'Fix the dripping kitchen tap',
+          title: tapTitle,
           category: 'plumbing_minor',
           assumptions: ['isolation valve works'],
         },
@@ -2268,6 +2272,20 @@ const standingDraft = () => freshDraft(seeded.first, draftUnsent);
 const PRICE_LEAK = /totalPence|depositPence|labourPence|materialsPence|unitCost|vatPence|£/;
 
 describe('the handyman’s quote', () => {
+  // HAO-965: the sheet shows each agreed line, never the customer's price. A line's title can carry one.
+  it('takes a sum out of a line’s title before his sheet shows the line as agreed work', async () => {
+    const { jobId } = await freshDraft(
+      seeded.first,
+      draftQuoteFromIntake,
+      'Replace the £1,040 mixer tap (£25)',
+    );
+    const { agreed } = await read('jobSheet', { as: 'handyman', jobId });
+    expect(agreed!.lines.map((line) => line.description)).toEqual([
+      'Replace the mixer tap',
+      'Put up three shelves',
+    ]);
+  });
+
   it('shows the seeded draft as his pay and his steps, and no customer price', async () => {
     const quote = await read('handymanQuote', { as: 'handyman', jobId: seeded.first.jobId });
     expect(quote).toMatchObject({

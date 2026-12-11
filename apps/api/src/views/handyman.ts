@@ -11,6 +11,7 @@ import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { loadCurrentQuoteVersions, listHeldQuoteVersions, quoteLinkWasSent } from '@handy-os/quoting';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
+import { agreedDates } from './agreed-work';
 import { handymanVisitCards } from './home-visits';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { heldExtraVisits } from '@handy-os/scheduling';
@@ -89,6 +90,7 @@ export async function handymanWork(
   for (const [jobId, record] of records) {
     record.card.thumbnailUrl = thumbnails.get(jobId) ?? null;
   }
+  const agreed = await agreedDates(scope, jobIds);
   const preBooking = held
     .map((assignment) => assignment.jobId)
     .filter((jobId) => {
@@ -162,6 +164,7 @@ export async function handymanWork(
       ...(quoteAttention ? { quoteAttention } : {}),
       assignedAt: assignment.assignedAt.toISOString(),
       pay: pay.get(assignment.jobId),
+      ...(agreed.has(assignment.jobId) ? { agreedOn: agreed.get(assignment.jobId) } : {}),
       ...(later.some((visit) => visit.jobId === assignment.jobId)
         ? {
             extraVisits: later
