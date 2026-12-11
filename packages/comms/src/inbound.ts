@@ -60,7 +60,7 @@ import { and, eq } from 'drizzle-orm';
 import { officeVoicemailAnswered } from './call-bridge';
 import { callContentAllowed } from './call-content';
 import { conversationOfReplyKey, deskMailboxKey, ensureConversation, noteEmailThread } from './conversations';
-import { MAX_CUSTOMER_PHOTO_BYTES, MAX_CUSTOMER_VIDEO_BYTES } from './inbound-media';
+import { MAX_CUSTOMER_MEDIA_BYTES } from './inbound-media';
 import { detectOptOut } from './opt-out-detect';
 import { liveJobsOf } from './live-jobs';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
@@ -451,12 +451,7 @@ function emailMedia(email: ReceivedEmail): { media: InboundMedia[]; skipped: num
     if (/^image\//i.test(a.contentType) && a.inline && a.size < MIN_INLINE_IMAGE_BYTES) continue;
     const kind = mediaKind(a.contentType);
     // Other kinds go through as unopened, like WhatsApp's; too many or too large are counted only.
-    if (
-      kind &&
-      (kept >= MAX_EMAIL_MEDIA ||
-        a.size > (kind === 'customer_photo' ? MAX_CUSTOMER_PHOTO_BYTES : MAX_CUSTOMER_VIDEO_BYTES))
-    )
-      skipped += 1;
+    if (kind && (kept >= MAX_EMAIL_MEDIA || a.size > MAX_CUSTOMER_MEDIA_BYTES)) skipped += 1;
     else {
       if (kind) kept += 1;
       media.push({ contentType: a.contentType, ref: `resend/emails/${email.id}/attachments/${a.id}` });

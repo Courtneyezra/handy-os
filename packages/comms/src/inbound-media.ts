@@ -15,8 +15,12 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { loadCallSettings } from './call-settings';
 import type { VoiceNoteTranscriber } from './providers/deepgram';
 
-export const MAX_CUSTOMER_PHOTO_BYTES = 5 * 1024 * 1024;
-export const MAX_CUSTOMER_VIDEO_BYTES = 16 * 1024 * 1024;
+/**
+ * The largest photo or video copied from a customer: WhatsApp's own cap on a file sent to a
+ * business (100 MB), so every photo and video a customer can send is kept. A file the desk's model
+ * cannot take whole is shrunk for reading, never refused here.
+ */
+export const MAX_CUSTOMER_MEDIA_BYTES = 100 * 1024 * 1024;
 
 /** Document ids and unsupported attachment labels share the turn's existing media record. */
 export function inboundDocumentIds(media: unknown): string[] {
@@ -89,13 +93,13 @@ async function boundedBody(response: Response): Promise<Uint8Array> {
   try {
     // Refused on its declared size, the body is still cancelled below: left alone, its connection
     // stays open and goes on pulling the file.
-    if (Number(response.headers.get('content-length')) > MAX_CUSTOMER_VIDEO_BYTES)
+    if (Number(response.headers.get('content-length')) > MAX_CUSTOMER_MEDIA_BYTES)
       throw new CustomerMediaRefusedError('too_large', 'customer media too large');
     for (;;) {
       const chunk = await reader.read();
       if (chunk.done) break;
       size += chunk.value.length;
-      if (size > MAX_CUSTOMER_VIDEO_BYTES)
+      if (size > MAX_CUSTOMER_MEDIA_BYTES)
         throw new CustomerMediaRefusedError('too_large', 'customer media too large');
       chunks.push(chunk.value);
     }
@@ -192,7 +196,7 @@ export function createResendCustomerMediaProvider(config: {
         size?: number | null;
         download_url?: string | null;
       };
-      if (typeof attachment.size === 'number' && attachment.size > MAX_CUSTOMER_VIDEO_BYTES)
+      if (typeof attachment.size === 'number' && attachment.size > MAX_CUSTOMER_MEDIA_BYTES)
         throw new CustomerMediaRefusedError('too_large', 'customer media too large');
       const url = new URL(attachment.download_url ?? 'about:blank');
       if (url.protocol !== 'https:' || url.username || url.password || url.port)
@@ -229,9 +233,10 @@ export function validCustomerMedia(
   object: { bytes: Uint8Array; contentType: string },
 ): boolean {
   const { bytes, contentType } = object;
-  const b = Buffer.from(bytes);
-  if (!bytes.length) return false;
-  if (kind === 'customer_photo' && bytes.length <= MAX_CUSTOMER_PHOTO_BYTES) {
+  // A view of the bytes, not a copy: a file can be 100 MB.
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (!bytes.length || bytes.length > MAX_CUSTOMER_MEDIA_BYTES) return false;
+  if (kind === 'customer_photo') {
     switch (contentType) {
       case 'image/jpeg':
         return b.length >= 4 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
@@ -245,7 +250,7 @@ export function validCustomerMedia(
         );
     }
   }
-  if (kind === 'customer_video' && bytes.length <= MAX_CUSTOMER_VIDEO_BYTES) {
+  if (kind === 'customer_video') {
     if (contentType === 'video/mp4' || contentType === 'video/quicktime')
       return b.length >= 12 && b.subarray(4, 8).toString('ascii') === 'ftyp';
     if (contentType === 'video/webm') return b.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
