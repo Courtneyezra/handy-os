@@ -495,7 +495,7 @@ export const QUEUE_REGISTRY = {
    * payment on the quote page it falls due a little later than the first try made there, and does
    * nothing once that has gone.
    */
-  'booking.confirm_notice': { payload: z.strictObject({ bookingId: id }) },
+  'booking.confirm_notice': { payload: z.strictObject({ bookingId: id, moveId: id.optional() }) },
   /** The tenant's link to pick their day, after their landlord paid and left it to them. Sent once. */
   'tenant_picks.link_notice': { payload: z.strictObject({ jobId: id }) },
   /** The days a tenant may pick have passed: the day we named stands and the booking is no longer asked to move. */

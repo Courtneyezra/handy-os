@@ -434,6 +434,18 @@ function tenantFacts(c: LeadCase): string[] {
   ];
 }
 
+/** A landlord's new work at a home they let, which they scope and pay for, or work they have since said is elsewhere. */
+function letHomeFacts(c: LeadCase): string[] {
+  if (c.workElsewhere)
+    return [
+      'they say this work is not at the home they let, and the postcode of where it is is not on record: ask for it now, and do not say the job has moved',
+    ];
+  if (!c.letHome) return [];
+  return [
+    `let home: this job is at ${c.letHome}, a home they let and are the landlord of, unless they say it is somewhere else: then ask for the postcode of where it is and record it. Otherwise do not ask for the postcode or whose place it is. Scope it with them as any customer's job, and ask them for no tenant days: after approving the price they can leave the day to their tenant`,
+  ];
+}
+
 /** A landlord writing while a tenant's repair price waits: it is answered from that repair's quote. */
 function landlordFacts(c: LeadCase): string[] {
   if (!c.landlordRepairs?.length) return [];
@@ -592,6 +604,7 @@ export function renderCase(
       : []),
     ...tenantFacts(c),
     ...landlordRecordFacts(c),
+    ...letHomeFacts(c),
     ...landlordFacts(c),
     ...(awaitsFormAcknowledgement(c)
       ? [

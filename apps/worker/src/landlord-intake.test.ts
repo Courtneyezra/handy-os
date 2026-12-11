@@ -475,6 +475,280 @@ describe('a landlord at the desk', () => {
   });
 });
 
+/**
+ * Part 3 of the approved landlord-chat plan: work asked for at a home they let is that home's repair,
+ * and work at a home they live in stays an ordinary customer's enquiry.
+ */
+describe('work a landlord asks for', () => {
+  const working = (reply = 'What needs doing?') =>
+    new FakeModelClient({
+      router: () => routerReading(),
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? { final: { rationale: 'Answered.', outcome: 'replied', declined: false } }
+          : { tools: [says(reply)] },
+    });
+
+  const jobRows = (partyId: string) =>
+    withBusiness(t.db, first, (scope) =>
+      scope.tx
+        .select({
+          propertyId: schema.jobs.propertyId,
+          tenantPartyId: schema.jobs.tenantPartyId,
+          postcode: schema.properties.postcode,
+          address: schema.properties.address,
+        })
+        .from(schema.jobs)
+        .leftJoin(
+          schema.properties,
+          and(
+            eq(schema.properties.businessId, schema.jobs.businessId),
+            eq(schema.properties.id, schema.jobs.propertyId),
+          ),
+        )
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.customerPartyId, partyId))),
+    );
+
+  it('at the one home they let is placed there, with no postcode asked for and no tenant put on it', async () => {
+    const phone = '+447700900621';
+    const landlord = await aLandlord(first, phone, '70 Test Road, Beeston, NG9 2AB', 'Sam');
+    const [home] = await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId));
+
+    const turn = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+
+    expect(await jobRows(turn.partyId)).toEqual([
+      expect.objectContaining({ propertyId: home!.propertyId, tenantPartyId: null, postcode: 'NG9 2AB' }),
+    ]);
+    expect(turn.stored.file.letHome).toEqual({
+      propertyId: home!.propertyId,
+      address: expect.stringContaining('70 Test Road'),
+    });
+    expect(turn.shown).toContain('let home: this job is at 70 Test Road');
+    expect(turn.shown).toContain('unless they say it is somewhere else');
+    // The tenant is told nothing of work they did not ask for.
+    expect(sentTo(phone.replace('9006', '9009'))).toEqual([]);
+  });
+
+  it('is placed at the home they name once a later message names it', async () => {
+    const phone = '+447700900622';
+    const landlord = await aLandlord(first, phone, '72 Test Road, Beeston, NG9 2AB', 'Sam');
+    await withBusiness(t.db, first, (scope) =>
+      addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '5 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900922' }],
+      }),
+    );
+
+    const unsaid = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    expect(await jobRows(unsaid.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+    expect(unsaid.stored.file.letHome).toBeUndefined();
+
+    const named = await writesIn(phone, 'It is the one at Sample Close', working());
+    expect(await jobRows(named.partyId)).toEqual([expect.objectContaining({ postcode: 'NG9 3CD' })]);
+    expect(named.stored.file.letHome?.address).toContain('5 Sample Close');
+  });
+
+  it('at a home they say they live in stays an ordinary enquiry', async () => {
+    const phone = '+447700900623';
+    await aLandlord(first, phone, '74 Test Road, Beeston, NG9 2AB', 'Sam');
+
+    const turn = await writesIn(phone, 'Can you fix a fence panel at my house?', working());
+
+    expect(await jobRows(turn.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+    expect(turn.stored.file.letHome).toBeUndefined();
+    expect(turn.shown).not.toContain('let home:');
+  });
+
+  it('at a home on their record that nobody rents stays an ordinary enquiry', async () => {
+    const phone = '+447700900624';
+    await withBusiness(t.db, first, async (scope) => {
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Robin Example',
+        phone,
+        kind: 'landlord',
+      });
+      await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '76 Test Road, Beeston, NG9 2AB',
+        tenants: [],
+      });
+    });
+
+    const turn = await writesIn(phone, 'Can you fix a fence panel at 76 Test Road?', working());
+
+    expect(await jobRows(turn.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+    expect(turn.stored.file.letHome).toBeUndefined();
+  });
+
+  it('is no longer told of as at that home once its job has been moved elsewhere', async () => {
+    const phone = '+447700900625';
+    await aLandlord(first, phone, '78 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    expect(placed.stored.file.letHome).toBeDefined();
+    const other = await aLandlord(first, '+447700900627', '9 Other Street, Beeston, NG9 2AB', 'Alex');
+    const [elsewhere] = await withBusiness(t.db, first, (scope) => homesOf(scope, other.partyId));
+    await withBusiness(t.db, first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: elsewhere!.propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, placed.stored.jobId!)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: by,
+        subjectId: placed.stored.jobId!,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:moved-away:${placed.stored.jobId}`,
+        jobId: placed.stored.jobId!,
+      });
+    });
+
+    const turn = await writesIn(phone, 'It is the panel by the gate', working());
+
+    expect(turn.stored.jobId).toBe(placed.stored.jobId);
+    expect(turn.stored.file.letHome).toBeUndefined();
+  });
+
+  // A home guessed because it is their only one must give way to what they say next.
+  it('guessed onto their only let home moves once they say it is elsewhere and give its postcode', async () => {
+    const phone = '+447700900628';
+    await aLandlord(first, phone, '82 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(
+      phone,
+      'Can you fit three internal doors? I have the doors.',
+      working('Thanks, got that.'),
+    );
+    expect(placed.stored.file.letHome).toBeDefined();
+    const corrected = new FakeModelClient({
+      // Read as carrying on with their one open case, not as new work.
+      router: () => routerReading({ intent: 'unclear', entities: { job: null, location: null, when: null } }),
+      specialist: (call) =>
+        call.user.startsWith('Choose the job category')
+          ? { category: 'odd_jobs' }
+          : { error: 'not scripted' },
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? { final: { rationale: 'Recorded.', outcome: 'replied', declined: false } }
+          : {
+              tools: [
+                {
+                  name: 'update_brief',
+                  input: {
+                    category: 'odd_jobs',
+                    fields: [
+                      { key: 'job_type', value: 'fit internal doors', confidence: 0.95, evidence_message: 1 },
+                      {
+                        key: 'customer_supplies_materials',
+                        value: true,
+                        confidence: 0.95,
+                        evidence_message: 1,
+                      },
+                      { key: 'door_type__1', value: 'internal', confidence: 0.95, evidence_message: 1 },
+                      { key: 'existing_frames__1', value: true, confidence: 0.95, evidence_message: 1 },
+                      { key: 'postcode', value: 'NG7 4DU', confidence: 0.97, evidence_message: 3 },
+                    ],
+                  },
+                },
+                { name: 'transition', input: { to_stage: 'ready' } },
+                says('Thanks, we will price it.'),
+              ],
+            },
+    });
+
+    await writesIn(phone, 'No, they are at my own house, NG7 4DU', corrected);
+    const turn = await writesIn(phone, 'Thank you', corrected);
+
+    expect(turn.stored.jobId).toBe(placed.stored.jobId);
+    expect(turn.stored.file.letHome).toBeUndefined();
+    expect(await jobRows(turn.partyId)).toEqual([expect.objectContaining({ postcode: 'NG7 4DU' })]);
+  });
+
+  // Said without a postcode, the guessed home still comes off, and the postcode is asked at once.
+  it('guessed onto their only let home is asked its postcode once they say it is elsewhere', async () => {
+    const phone = '+447700900629';
+    await aLandlord(first, phone, '83 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(phone, 'My kitchen tap is dripping, can someone fix it?', working());
+    expect(placed.stored.file.letHome).toBeDefined();
+    const ask = "What's the postcode for that job?";
+    const corrected = new FakeModelClient({
+      router: () => routerReading({ intent: 'unclear', entities: { job: null, location: null, when: null } }),
+      specialist: (call) =>
+        call.user.startsWith('Choose the job category')
+          ? { category: 'tap_replacement' }
+          : { error: 'not scripted' },
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? { final: { rationale: 'Asked.', outcome: 'replied', declined: false } }
+          : {
+              tools: [
+                {
+                  name: 'update_brief',
+                  input: {
+                    category: 'tap_replacement',
+                    fields: [{ key: 'job_type', value: 'fix tap', confidence: 0.95, evidence_message: 1 }],
+                  },
+                },
+                says(ask),
+              ],
+            },
+    });
+
+    const turn = await writesIn(phone, 'No, this is at my own house, not the place I let.', corrected);
+
+    expect(turn.stored.jobId).toBe(placed.stored.jobId);
+    expect(turn.stored.file.letHome).toBeUndefined();
+    expect(turn.stored.file.job.location).toBeNull();
+    expect(await jobRows(turn.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+    expect(turn.shown).toContain('they say this work is not at the home they let');
+    expect(sentTo(phone).at(-1)).toBe(ask);
+
+    // Their own house is never guessed back onto the home they let.
+    const later = await writesIn(phone, 'It drips from the spout', working());
+    expect(later.stored.file.letHome).toBeUndefined();
+    expect(await jobRows(later.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
+  // The words that take a guess off can be about anything: the home they then name is still its repair.
+  it('taken off their only let home goes back once they give its postcode', async () => {
+    const phone = '+447700900630';
+    await aLandlord(first, phone, '84 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(phone, 'My kitchen tap is dripping, can someone fix it?', working());
+    const [atHome] = await jobRows(placed.partyId);
+    const off = await writesIn(phone, 'I live in Leeds, by the way', working());
+    expect(off.stored.file.letHome).toBeUndefined();
+
+    const back = await writesIn(phone, 'The tap is at NG9 2AB', working());
+
+    expect(back.stored.jobId).toBe(placed.stored.jobId);
+    expect(back.stored.file.letHome?.propertyId).toBe(atHome!.propertyId);
+    expect(back.stored.file.letHomeElsewhere).toBeUndefined();
+    expect(await jobRows(back.partyId)).toEqual([atHome]);
+  });
+
+  it('after a question about their homes is opened at the home it names', async () => {
+    const phone = '+447700900626';
+    const landlord = await aLandlord(first, phone, '80 Test Road, Beeston, NG9 2AB', 'Sam');
+    const [home] = await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId));
+    await writesIn(phone, 'Who is in at my house?');
+
+    const turn = await writesIn(
+      phone,
+      'Can you also put a shelf up at 80 Test Road?',
+      lead([
+        { name: 'flag_human', input: { reason: 'new_job', note: 'a shelf to put up' } },
+        says('We will pick that up.'),
+      ]),
+    );
+
+    expect(await jobRows(turn.partyId)).toEqual([
+      expect.objectContaining({ propertyId: home!.propertyId, tenantPartyId: null }),
+    ]);
+  });
+});
+
 /** The reply each of the journey's questions gets from a lead that reads it off the record. */
 const ANSWERS = [
   { reply: 'Your next visit is due on 20 October.', tools: [] },

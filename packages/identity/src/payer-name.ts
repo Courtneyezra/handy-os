@@ -11,8 +11,8 @@ import {
   type PartySource,
   type PayerNameRefusal,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
+import { appendEvent, isTenantsRepair, schema, type BusinessScope } from '@handy-os/db';
+import { and, eq, isNotNull, ne } from 'drizzle-orm';
 import { createParty } from './parties';
 
 const { invoices, jobs, parties } = schema;
@@ -34,7 +34,8 @@ export async function payerNameOfJob(scope: BusinessScope, jobId: string): Promi
     .select({ name: parties.displayName, kind: parties.kind })
     .from(jobs)
     .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.payerPartyId)))
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId), isNull(jobs.tenantPartyId)));
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (await isTenantsRepair(scope, jobId)) return null;
   const name = knownName(row?.name);
   return row && name ? { name, kind: row.kind } : null;
 }
@@ -44,11 +45,7 @@ export async function payerNameLockOf(
   scope: BusinessScope,
   jobId: string,
 ): Promise<'tenant_repair' | 'invoiced' | null> {
-  const [job] = await scope.tx
-    .select({ tenantPartyId: jobs.tenantPartyId })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (job?.tenantPartyId) return 'tenant_repair';
+  if (await isTenantsRepair(scope, jobId)) return 'tenant_repair';
   const [presented] = await scope.tx
     .select({ id: invoices.id })
     .from(invoices)

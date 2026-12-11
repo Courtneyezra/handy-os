@@ -486,6 +486,7 @@ export function queueHandlers({
           ...gate,
           now: () => now,
         },
+        work.payload.moveId,
       );
       if (outcome === 'retry' || outcome === 'exhausted')
         throw new Error(`the booking confirmation has not gone (${outcome})`);

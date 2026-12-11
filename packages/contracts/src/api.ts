@@ -2501,9 +2501,12 @@ export const QuotePageView = z.object({
       bookedUnderLimit: z.boolean(),
       /**
        * The landlord's or manager's own job, at a home they keep, with no tenant to give days: they
-       * pick the day from those Handy's price can start, and Approve books it. Absent on a tenant's repair.
+       * pick the day from those Handy's price can start, or leave it to their tenant where
+       * `tenantAtHome`, and Approve books it. Absent on a tenant's repair.
        */
       ownJob: z.literal(true).optional(),
+      /** On their own job, someone rents the home now and can be left to pick the day. */
+      tenantAtHome: z.literal(true).optional(),
     })
     .optional(),
   /** Null only when the page is `unavailable`. */
@@ -3230,11 +3233,12 @@ export const QUOTE_PAGE_ROUTES = {
   price: '/public/v1/quotes/:token/price',
   /**
    * POST a `QuoteApproveRequest`: a landlord approves a tenant's repair, or their own job on the day
-   * they picked, at the price shown, charged to the card on their plan. Answers the view; refused with
+   * they picked or left to their tenant (`tenantPicks`), at the price shown, charged to the card on their plan. Answers the view; refused with
    * `quote_changed` (the price shown is no longer the one that stands), `price_expired`,
    * `no_saved_card`, `not_bookable`, `payment_in_progress` (a payment is already being taken),
    * `pick_a_day` (their own job, with no day picked), `slot_unavailable` (the day picked has gone) or
-   * `card_declined` (402). A day on a tenant's repair, or `tenantPicks` on their own job, is 422.
+   * `card_declined` (402). A day on a tenant's repair is 422, and so is `tenantPicks` on their own job
+   * where nobody rents the home or beside a day.
    */
   approveSavedCard: '/public/v1/quotes/:token/approve',
   /** POST: the customer asks to message the business. Its WhatsApp goes to them through the gate. Answers `QuoteMessageUsSent`. */

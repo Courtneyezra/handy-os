@@ -9,7 +9,7 @@ import {
   type Actor,
   type TenantDay,
 } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, isTenantsRepair, schema, type BusinessScope } from '@handy-os/db';
 import { sendResultOf } from '@handy-os/comms';
 import { fullPostcodesIn } from '@handy-os/desk';
 import { addressLine, repairLandlordStands } from '@handy-os/identity';
@@ -33,11 +33,11 @@ export interface LandlordQuote {
   days: TenantDay[];
 }
 
-/** What the landlord's price message says beside the price, or null when the job is not a tenant's. */
+/** What the landlord's price message says beside the price, or null when no tenant reported the job. */
 export async function landlordQuoteOf(scope: BusinessScope, jobId: string): Promise<LandlordQuote | null> {
+  if (!(await isTenantsRepair(scope, jobId))) return null;
   const [job] = await scope.tx
     .select({
-      tenantPartyId: jobs.tenantPartyId,
       days: jobs.tenantDays,
       address: properties.address,
       postcode: properties.postcode,
@@ -45,7 +45,7 @@ export async function landlordQuoteOf(scope: BusinessScope, jobId: string): Prom
     .from(jobs)
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (!job?.tenantPartyId) return null;
+  if (!job) return null;
   return { home: addressLine(job.address, job.postcode), days: job.days ?? [] };
 }
 

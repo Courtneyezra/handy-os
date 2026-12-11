@@ -156,6 +156,10 @@ export interface LeadCase {
   whosePlaceSaid?: boolean;
   /** Set for a tenant who has written from their own number: the home or homes they rent. */
   homes?: TenantHome[];
+  /** The address of the home the landlord lets that this work is at: theirs to scope and pay for. */
+  letHome?: string;
+  /** They said work taken for a let home is somewhere else, and have not given its postcode. */
+  workElsewhere?: true;
   /** The record of the landlord writing, read for this message. */
   landlord?: LandlordSummary;
   /** What their yes in this message did to their record, or why it could not. */

@@ -1,5 +1,6 @@
 /**
- * A landlord who paid for a tenant's repair may leave the day to the tenant. The booking the payment
+ * A landlord who paid for a tenant's repair, or for their own job at a home they let, may leave the
+ * day to the tenant. The booking the payment
  * made stands as the day we named (the first open weekday three days ahead or more); the tenant is
  * sent a link, shows no price, and may move it to any open weekday daytime for `TENANT_PICK_DAYS`
  * days, with no fee. When those days pass with no pick, the day we named stands and the move closes.

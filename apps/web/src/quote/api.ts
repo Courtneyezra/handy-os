@@ -93,7 +93,7 @@ export interface QuoteClient {
   bookInstant?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
   /** The same, paid in the device wallet. */
   bookInstantWallet?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteWalletCheckoutStarted>;
-  /** A landlord approves a tenant's repair, or their own job on a day they pick, charged to the card on their plan. */
+  /** A landlord approves a tenant's repair, or their own job on a day they pick or leave to their tenant, charged to the card on their plan. */
   approveSavedCard?(request: QuoteApproveRequest): Promise<QuotePageView>;
   /** Yes or no to an earlier time asked about. Answers the picks view as it then stands. */
   answerEarlier?(request: QuoteEarlierAnswer): Promise<QuotePicksView>;
