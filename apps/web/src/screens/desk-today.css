@@ -531,7 +531,7 @@
   color: var(--desk-fg-3);
   font-size: 12.5px;
 }
-.hs-bens-desk :is(.hb-all, .hb-live a) {
+.hs-bens-desk :is(.hb-all, .hb-live a, .hb-live button) {
   display: inline-flex;
   align-items: center;
   min-height: 30px;
@@ -544,7 +544,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-.hs-bens-desk :is(.hb-all, .hb-live a):hover {
+.hs-bens-desk :is(.hb-all, .hb-live a, .hb-live button):hover {
   text-decoration: underline;
 }
 .hs-bens-desk .hb-live {
@@ -1901,7 +1901,7 @@
     height: 44px;
   }
   .hs-bens-desk :is(.hb-out, .hb-row, .hb-man, .hb-fold, .hb-new, .hb-btn, .hs-btn),
-  .hs-bens-desk :is(.hb-activity-tabs button, .hb-all, .hb-live a),
+  .hs-bens-desk :is(.hb-activity-tabs button, .hb-all, .hb-live a, .hb-live button),
   /* Named in full: the sort box's own height would outrank the plain select below. */
   .hs-bens-desk .hb-sort select,
   .hs-bens-desk .hb-nudge > .hs-btn,
@@ -2394,6 +2394,10 @@
   gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* The All tags card has no meta row above its title to space it from the card's edge. */
+.hs-bens-desk .hb-card-head.dk-spam-head {
+  padding-top: 20px;
 }
 .hs-bens-desk .dk-spam {
   display: grid;

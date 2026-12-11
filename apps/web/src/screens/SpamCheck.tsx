@@ -45,7 +45,7 @@ export function SpamCheck({
   const waiting = tags.filter((tag) => tag.status === 'tagged');
   return (
     <>
-      <header className="hb-card-head">
+      <header className={onBack ? 'hb-card-head dk-spam-head' : 'hb-card-head'}>
         <span className="hb-card-title">
           <h2>{onBack ? 'All tags' : 'Spam to check'}</h2>
           <span>

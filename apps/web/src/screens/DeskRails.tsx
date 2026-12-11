@@ -419,7 +419,7 @@ export function ActivityPanel({
             )}
             {anyTags && (
               <p className="hb-live">
-                <button type="button" className="dk-link" onClick={() => onOpen({ kind: 'tags' })}>
+                <button type="button" onClick={() => onOpen({ kind: 'tags' })}>
                   All tags
                 </button>
               </p>
