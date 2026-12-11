@@ -48,6 +48,8 @@ export interface MediaDescriptionDeps {
   fetch?: typeof fetch;
   /** A phone's video made small enough to send, its sound kept. Null when it cannot be. */
   shrinkVideo?: (bytes: Uint8Array) => Promise<Uint8Array | null>;
+  /** A photo made small enough to send, as JPEG. Null when it cannot be. */
+  shrinkImage?: (bytes: Uint8Array) => Promise<Uint8Array | null>;
   onFailure?: (about: { mediaId: string; reason: string }) => void;
 }
 
@@ -88,9 +90,14 @@ export function createMediaDescriber(deps: MediaDescriptionDeps) {
         return fail('media_type_mismatch');
       let bytes = Buffer.from(stored.bytes);
       const found = call.purpose === 'found_work';
-      if (found && call.kind === 'video' && deps.shrinkVideo) {
+      // A customer may send a file up to WhatsApp's 100 MB: one too large to send whole is read
+      // from a smaller copy rather than not read at all.
+      if (call.kind === 'video' && deps.shrinkVideo && (found || bytes.length > INLINE_LIMIT)) {
         const small = await deps.shrinkVideo(bytes);
         if (small) [bytes, mime] = [Buffer.from(small), 'video/mp4'];
+      } else if (call.kind === 'image' && deps.shrinkImage && bytes.length > INLINE_LIMIT) {
+        const small = await deps.shrinkImage(bytes);
+        if (small) [bytes, mime] = [Buffer.from(small), 'image/jpeg'];
       }
       if (!bytes.length || bytes.length > INLINE_LIMIT) return fail('media_exceeds_inline_limit');
       const system = found ? FOUND_WORK_SYSTEM : SYSTEM;

@@ -27,9 +27,11 @@ routes the turn, inline rather than through a separate media queue job. The sign
 the provider ids; the worker downloads from the
 configured account's [Twilio Media API](https://www.twilio.com/docs/messaging/api/media-resource),
 never a URL from the message. Credentials are sent only to the Twilio API, and supported HTTPS
-CDN redirects are fetched without them. Downloads time out after 30 seconds and stop at 16 MiB;
-photos are limited to 5 MiB. JPEG, PNG, GIF and WebP photos and MP4, QuickTime and WebM videos must
-match their content type and file signature. SVG and other unsupported formats are not copied.
+CDN redirects are fetched without them. Downloads time out after 30 seconds and stop at 100 MiB,
+WhatsApp's own cap on a file sent to a business, for photos and videos alike; the connection is
+closed at once when the provider declares a larger file. Email attachments have the same limit.
+JPEG, PNG, GIF and WebP photos and MP4, QuickTime and WebM videos must match their content
+type and file signature. SVG and other unsupported formats are not copied.
 The worker writes a business-scoped object, verifies its type and SHA-256 by reading it back, then
 records `document.stored`. The turn's existing document ids and `document.job_attributed` events
 bind the files to the enquiry or accepted job. The desk and authorized handyman receive fresh read
@@ -56,8 +58,10 @@ keys and media model selection. No model key is required on the web app. Explici
 
 The route reads the verified object, checks its media type, and asks the configured Gemini model
 for a factual JSON description and confidence. Provider calls time out after 30 seconds;
-inline media is limited to 14 MiB so base64 and the prompt fit the request limit. Larger imported
-videos go to human review. The [Gemini content API](https://ai.google.dev/api/generate-content)
+inline media is limited to 14 MiB so base64 and the prompt fit the request limit. A larger
+customer video is read from a copy ffmpeg makes (its first three minutes at 480 pixels wide, sound
+kept), and a larger photo from a JPEG copy at most 2,048 pixels on its longer side; the stored
+original is unchanged. Media that cannot be shrunk goes to human review. The [Gemini content API](https://ai.google.dev/api/generate-content)
 and [video guide](https://ai.google.dev/gemini-api/docs/video-understanding) describe the wire format.
 Through the gateway, every request carries the no-collection, zero-retention policy. The direct route
 to Google cannot say either on a request, so it sends nothing until the deploy sets
@@ -111,8 +115,12 @@ the existing text journey.
 A `customer_media_review` exception alone does not establish a copy failure: stored media can
 still require Ben's review. Worker logs report `about: "customer media import"` with the turn and
 document ids and the failed stage (`storage`, `download`, `validation`, `put`, or `verification`).
-Download HTTP failures also include the status. Logs omit provider URLs, response bodies and
-credentials. For WhatsApp download failures check the worker's `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`;
+Download failures also name a `reason`: `http_status` beside the provider's `status`, `too_large`,
+`timeout`, `network` (with Node's code for the connection where it gives one, such as
+`network:UND_ERR_SOCKET`), `redirect_refused` and the other refusals of a provider's answer, or
+`unexpected`. Logs omit provider URLs, response bodies and credentials. `too_large` is the
+customer's file, not a setting. For other WhatsApp download failures check the worker's
+`TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`;
 for email download failures check its `RESEND_API_KEY` and inbound attachment API access;
 for put or verification failures check its `OBJECT_STORAGE_*` settings in
 [deploy.md](deploy.md#accounts-and-variables) and bucket read/write permissions.
