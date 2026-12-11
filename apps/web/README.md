@@ -138,6 +138,17 @@ tracker and the web form:
   find held as gas work says it needs a Gas Safe registered engineer, with the safety line for a smell;
   one held as asbestos says not to disturb it. Ben's card on Today says which it is, and that it is never
   priced. It reloads the sheet every five seconds while a find is open.
+- **A customer's record on the desk** (`DeskCard.tsx`, `DeskRecord.tsx`, `DeskHomeRecord.tsx`): a customer's
+  card has Timeline, Jobs, Homes, Photos and Notes tabs over what the API serves as `deskCustomerRecord`.
+  It lists every number and email with how they first reached us, each home their jobs, tenancies and
+  lets stand at, every photo and video (those waiting in messages too), and Ben's notes with a box to
+  add one under the line saying who reads them: every handyman on that customer's jobs, naming those on
+  live jobs. The Timeline lists their calls, each with **Play** and its transcript, and their team
+  emails, which open on the stage as the Email tab opens one. A home's record (`/desk/homes/:propertyId`)
+  opens in the middle of Today with the rails folded, from a customer's Homes tab, a job's address or a
+  landlord's home in the Landlords view: its landlord and tenants now and past, every job there with its
+  quote and invoice, photos, getting-in and parking words Ben changes in place, notes, the home file,
+  visits and papers, and what handymen left written down. On a phone it is one column with **Back to cards**.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.

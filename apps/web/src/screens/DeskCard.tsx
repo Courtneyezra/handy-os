@@ -8,7 +8,9 @@
  */
 import {
   exceptionTitle,
+  type Channel,
   routeOpenTo,
+  type DeskCustomerRecordView,
   type DeskCustomerView,
   type DeskMessageOutcome,
   type ExceptionItem,
@@ -26,6 +28,8 @@ import { CardWriter, ChatWriter, type Asked, type WriteAsk } from './ChatWriter'
 import { CompletionRefund, unhappyCheckOf } from './CompletionCheck';
 import { ConversationThread } from './ConversationThread';
 import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
+import { HomeRecord } from './DeskHomeRecord';
+import { CallLine, Notes, Photos as RecordPhotos, readersOf } from './DeskRecord';
 import { aboutHandyman, faceLabel, hasNoCustomer } from './deskFaces';
 import { jobFaceOf } from './deskJobFace';
 import { Decision, Facts, Panel, StageTrack, usePhoneWidth } from './deskPanels';
@@ -46,6 +50,10 @@ export type DeskCardTarget =
   | { kind: 'job'; jobId: string }
   | { kind: 'customer'; jobId?: string; partyId?: string; conversationId?: string }
   | { kind: 'invoices' }
+  /** A home's record, opened from a customer, a job or the Landlords view. */
+  | { kind: 'home'; propertyId: string }
+  /** A team email, opened on the stage as the Email tab opens one. */
+  | { kind: 'email'; emailId: string }
   | { kind: 'note'; key: string; title: string };
 
 /**
@@ -411,6 +419,8 @@ function JobCard({
   const conversationId = byJob.data?.conversationId ?? '';
   const thread = useRoute('deskThread', { conversationId }, { enabled: !!conversationId });
   const home = useRoute('deskHome');
+  const owner = useRoute('deskJobCustomer', { jobId });
+  const here = owner.data?.jobs.find((job) => job.jobId === jobId);
   const phone = usePhoneWidth();
   const people = useRoute('deskHandymen', undefined, { enabled: phone });
   const [chat, setChat] = useState(false);
@@ -499,6 +509,15 @@ function JobCard({
           <>
             <StageTrack stage={data.job.stage} priced={face.point === 'pricing'} />
             <Decision>{face.decision}</Decision>
+            {here?.propertyId && here.address && (
+              <button
+                type="button"
+                className="dk-link dr-address"
+                onClick={() => onOpen({ kind: 'home', propertyId: here.propertyId! })}
+              >
+                {here.address}
+              </button>
+            )}
             <Facts facts={face.facts} />
             {face.panels}
             {face.point === 'finished' && <DeskJobMoney jobId={jobId} />}
@@ -800,6 +819,9 @@ interface Row {
   about: string;
   tag?: string;
   tone?: 'good' | 'bad' | 'wait';
+  /** Where the job is, when its home has a record to open. */
+  propertyId?: string | null;
+  address?: string | null;
 }
 
 /** A short list of jobs inside a tab: each opens its job card. */
@@ -824,6 +846,15 @@ function Rows({
             </span>
             {row.tag && <span className={`dk-tag dk-${row.tone ?? 'wait'}`}>{row.tag}</span>}
           </button>
+          {row.propertyId && row.address && (
+            <button
+              type="button"
+              className="dk-link dr-address"
+              onClick={() => onOpen({ kind: 'home', propertyId: row.propertyId! })}
+            >
+              {row.address}
+            </button>
+          )}
         </li>
       ))}
     </ul>
@@ -970,6 +1001,52 @@ function CustomerLink({
   );
 }
 
+const FIRST_BY: Record<Channel, string> = {
+  whatsapp: 'WhatsApp',
+  sms: 'text',
+  email: 'email',
+  form: 'the website form',
+  call: 'a call',
+};
+
+/** How a home stands to this customer: where they had a job, rent or let. */
+function homeWords(home: DeskCustomerRecordView['homes'][number]): string {
+  const parts = home.as.map((how) =>
+    how === 'job'
+      ? 'A job here'
+      : how === 'tenant'
+        ? `Tenant${home.tenancies.find((one) => one.landlord)?.landlord ? ` of ${home.tenancies.find((one) => one.landlord)!.landlord!.name}` : ''}`
+        : 'They let it',
+  );
+  return parts.join(' · ');
+}
+
+function HomeCard({
+  propertyId,
+  now,
+  focus,
+  onOpen,
+  onClose,
+}: {
+  propertyId: string;
+  now: Date;
+  focus: FocusAsked;
+  onOpen: (target: DeskCardTarget) => void;
+  onClose: () => void;
+}) {
+  const found = useRoute('deskHomeRecord', { propertyId });
+  const onPhone = usePhoneWidth();
+  return (
+    <Shell label="Home" title={found.data?.address ?? 'Home'} focus={focus} onClose={onClose}>
+      {found.data ? (
+        <HomeRecord home={found.data} now={now} phone={onPhone} onOpen={onOpen} onClose={onClose} />
+      ) : (
+        <p className="dk-quiet">{found.isError ? 'This home could not be loaded.' : 'Loading the home'}</p>
+      )}
+    </Shell>
+  );
+}
+
 function CustomerCard({
   target,
   now,
@@ -991,7 +1068,9 @@ function CustomerCard({
   );
   const found = target.jobId ? byJob : byParty;
   const customer = found.data;
-  const [tab, setTab] = useState<'timeline' | 'jobs' | 'quotes' | 'invoices'>('timeline');
+  const [tab, setTab] = useState<
+    'timeline' | 'jobs' | 'quotes' | 'invoices' | 'homes' | 'photos' | 'notes'
+  >('timeline');
   const [everything, setEverything] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
   const onPhone = usePhoneWidth();
@@ -1010,6 +1089,15 @@ function CustomerCard({
   const notCustomer = customer?.notCustomer;
   const me = useRoute('me');
   const canErase = routeOpenTo('erasePerson', me.data?.capabilities ?? []);
+  const canNote = routeOpenTo('deskCustomerNote', me.data?.capabilities ?? []);
+  const recorded = useRoute(
+    'deskCustomerRecord',
+    { partyId: customer?.partyId ?? '' },
+    { enabled: !!customer },
+  );
+  const record = recorded.data;
+  const calls = record?.calls ?? [];
+  const mails = record?.emails ?? [];
   return (
     <Shell
       label={notCustomer ? 'Not a customer' : 'Customer'}
@@ -1059,6 +1147,13 @@ function CustomerCard({
           {notCustomer && !(customer.spam?.ticked && notCustomer !== 'other') && (
             <p className="dk-quiet">{`${NOT_CUSTOMER[notCustomer]} No reply was sent and no job was opened.`}</p>
           )}
+          {(customer.contact.length > 1 || customer.firstContact) && (
+            <p className="dr-contacts">
+              {customer.contact.length > 1 && `${customer.contact.map((one) => one.value).join(' · ')}. `}
+              {customer.firstContact &&
+                `First reached us by ${FIRST_BY[customer.firstContact.channel]}, ${timeLabel(customer.firstContact.at, now)}.`}
+            </p>
+          )}
           <div className="dk-tabs" role="tablist" aria-label="This customer">
             <button
               type="button"
@@ -1086,6 +1181,20 @@ function CustomerCard({
               onClick={() => setTab('invoices')}
             >
               Invoices<span>{customer.invoices.length}</span>
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'homes'} onClick={() => setTab('homes')}>
+              Homes{record && <span>{record.homes.length}</span>}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'photos'}
+              onClick={() => setTab('photos')}
+            >
+              Photos{record && <span>{record.photos.length}</span>}
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'notes'} onClick={() => setTab('notes')}>
+              Notes{record && <span>{record.notes.length}</span>}
             </button>
           </div>
           {tab === 'timeline' && (
@@ -1117,6 +1226,27 @@ function CustomerCard({
           <div className="dk-tabpanel dk-tall" role="tabpanel">
             {tab === 'timeline' && customer.total > customer.timeline.length && (
               <p className="dk-quiet">{`Newest ${customer.timeline.length} of ${customer.total}.`}</p>
+            )}
+            {tab === 'timeline' && (calls.length > 0 || mails.length > 0) && (
+              <ul className="dv-list" aria-label="Calls and emails">
+                {calls.map((call) => (
+                  <CallLine key={call.callId} call={call} now={now} />
+                ))}
+                {mails.map((mail) => (
+                  <li key={mail.emailId} className="dv-card">
+                    <button
+                      type="button"
+                      className="dv-row"
+                      onClick={() => onOpen({ kind: 'email', emailId: mail.emailId })}
+                    >
+                      <span className="dv-row-main">
+                        <b>{mail.subject ?? 'Email'}</b>
+                        <small>{`${mail.from ?? 'Unknown sender'} · ${timeLabel(mail.receivedAt, now)}`}</small>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
             {tab === 'timeline' &&
               (events.length ? (
@@ -1154,6 +1284,62 @@ function CustomerCard({
               ) : (
                 <p className="dk-quiet">Nothing recorded yet.</p>
               ))}
+            {tab === 'homes' &&
+              (record ? (
+                record.homes.length ? (
+                  <ul className="dv-list" aria-label="Homes">
+                    {record.homes.map((home) => (
+                      <li key={home.propertyId} className="dv-card">
+                        <button
+                          type="button"
+                          className="dv-row"
+                          onClick={() => onOpen({ kind: 'home', propertyId: home.propertyId })}
+                        >
+                          <span className="dv-row-main">
+                            <b>{home.address}</b>
+                            <small>{homeWords(home)}</small>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="dk-quiet">No homes on file.</p>
+                )
+              ) : (
+                <p className="dk-quiet">
+                  {recorded.isError ? 'Their homes could not be loaded.' : 'Loading'}
+                </p>
+              ))}
+            {tab === 'photos' &&
+              (record ? (
+                <RecordPhotos photos={record.photos} empty="No photos or videos yet." />
+              ) : (
+                <p className="dk-quiet">
+                  {recorded.isError ? 'Their photos could not be loaded.' : 'Loading'}
+                </p>
+              ))}
+            {tab === 'notes' &&
+              (record ? (
+                <Notes
+                  notes={record.notes}
+                  now={now}
+                  readers={readersOf(customer.jobs, 'this customer’s')}
+                  add={
+                    canNote
+                      ? {
+                          route: 'deskCustomerNote',
+                          params: { partyId: customer.partyId },
+                          changes: 'deskCustomerRecord',
+                        }
+                      : undefined
+                  }
+                />
+              ) : (
+                <p className="dk-quiet">
+                  {recorded.isError ? 'Their notes could not be loaded.' : 'Loading'}
+                </p>
+              ))}
             {tab === 'jobs' && (
               <Rows
                 empty={notCustomer ? 'No job was opened: not a customer.' : 'No jobs yet: an enquiry only.'}
@@ -1167,6 +1353,8 @@ function CustomerCard({
                   ]
                     .filter(Boolean)
                     .join(' · '),
+                  propertyId: job.propertyId,
+                  address: job.address,
                 }))}
                 onOpen={onOpen}
               />
@@ -1201,7 +1389,7 @@ export function DeskCard({
   onClose,
 }: {
   /** A note's card is the stack's own, drawn by the screen. */
-  target: Exclude<DeskCardTarget, { kind: 'note' }>;
+  target: Exclude<DeskCardTarget, { kind: 'note' | 'email' }>;
   now: Date;
   canDecide: boolean;
   focus: FocusAsked;
@@ -1213,6 +1401,8 @@ export function DeskCard({
     return <JobCard key={target.jobId} jobId={target.jobId} canDecide={canDecide} now={now} {...shared} />;
   if (target.kind === 'customer')
     return <CustomerCard key={target.jobId ?? target.partyId} target={target} now={now} {...shared} />;
+  if (target.kind === 'home')
+    return <HomeCard key={target.propertyId} propertyId={target.propertyId} now={now} {...shared} />;
   return (
     <Shell label="Money" focus={focus} onClose={onClose}>
       <OpeningInvoices />

@@ -177,6 +177,7 @@ export async function deskCustomer(
       customerPartyId: jobs.customerPartyId,
       address: properties.address,
       postcode: properties.postcode,
+      propertyId: jobs.propertyId,
     })
     .from(jobs)
     .innerJoin(
@@ -378,6 +379,7 @@ export async function deskCustomer(
       stage: job.stage,
       createdAt: job.createdAt.toISOString(),
       address: addressLine(job.address, job.postcode) || null,
+      propertyId: job.propertyId,
       bookedDay: days.get(job.jobId) ?? null,
       handyman: handymen.get(job.jobId) ?? null,
       // The invoice is what they accepted, with anything agreed on it since.

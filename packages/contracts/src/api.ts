@@ -1556,6 +1556,8 @@ export const DeskCustomerView = z.object({
       stage: z.enum(JOB_STAGES),
       createdAt: at,
       address: z.string().nullable(),
+      /** The home record the address opens; null where the job has no home on file. */
+      propertyId: id.nullable(),
       bookedDay: z.iso.date().nullable(),
       handyman: z.string().nullable(),
       /** What they paid for the job comes to. Null until they have, and on a job someone else pays for. */
