@@ -576,6 +576,8 @@ const server = serve({
         refundQuote,
         addressQuote,
         inboxJobId: business.jobId,
+        // A handyman on the desk's team, for the addresses that name one.
+        handymen: { diary: availabilityHandyman },
         availabilityQuote,
         quote,
         productionQuote,

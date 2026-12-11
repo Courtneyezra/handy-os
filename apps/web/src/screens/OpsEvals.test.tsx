@@ -28,7 +28,7 @@ it('shows the last nightly run per suite with reported and synthetic apart, and 
   renderApp({
     at: '/desk/evals',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsEvals', {
         source: 'langfuse',
         reason: null,
@@ -53,7 +53,7 @@ it('says there are no runs, and why, rather than showing any', async () => {
   renderApp({
     at: '/desk/evals',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsEvals', {
         source: 'none',
         reason: 'No eval source is configured for this host.',
@@ -70,7 +70,7 @@ it('shows incomplete exports in the last run and trend without a passing rate', 
   renderApp({
     at: '/desk/evals',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsEvals', {
         source: 'langfuse',
         reason: null,
@@ -90,7 +90,7 @@ it('keeps label self-checks separate from live evidence, including a label-only 
   renderApp({
     at: '/desk/evals',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsEvals', {
         source: 'langfuse',
         reason: null,
@@ -119,7 +119,7 @@ it('labels every entry in a mixed synthetic and production history', async () =>
   renderApp({
     at: '/desk/evals',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsEvals', {
         source: 'langfuse',
         reason: null,

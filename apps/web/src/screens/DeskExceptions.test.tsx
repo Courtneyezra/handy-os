@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { pathOf } from '../api/client';
 import { runningFineLabel } from '../lib/format';
-import { job, meAs, minutesAgo, sheet, trail, unassigned } from '../test/fixtures';
+import { emptyDeskHome, job, meAs, minutesAgo, sheet, trail, unassigned } from '../test/fixtures';
 import { answer, atFor, DESK_CARD, refusal, renderApp as mount, asPhone } from '../test/harness';
 import { exceptionLabel } from './DeskExceptions';
 
@@ -14,8 +14,13 @@ import { exceptionLabel } from './DeskExceptions';
  * A card in full lives at /desk/item/:id; the overview at /desk opens a slim one in place. A test
  * that gives one card opens it in full; a test with several, or none, sees the overview.
  */
-const renderApp = (options: NonNullable<Parameters<typeof mount>[0]> = {}) =>
-  mount({ at: atFor(options.answers), ...options });
+const renderApp = (options: NonNullable<Parameters<typeof mount>[0]> = {}) => {
+  // The card in full stands on Today (ruling 290), which reads the desk's own view around it. A test
+  // changes its answers after rendering, so that read joins the object the test holds.
+  const answers = options.answers ?? {};
+  for (const [path, body] of Object.entries(answer('deskHome', emptyDeskHome()))) answers[path] ??= body;
+  return mount({ at: atFor(answers), ...options, answers });
+};
 
 const ME = answer('me', meAs('operator', 'Test Operator'));
 

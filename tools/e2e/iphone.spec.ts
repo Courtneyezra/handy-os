@@ -816,8 +816,9 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
     deskCard(page).getByLabel('What you did to put it right (include any refund or return visit)'),
   ).toHaveCount(0);
   await shot(page, info, 'ben-complaint-resolved');
+  // The morning message's link: the brief stands on Today, whatever cards wait.
   await page.goto('/desk/brief');
-  await expect(page.getByRole('heading', { name: '8am brief' })).toBeVisible();
+  await expect(page.getByRole('region', { name: "This morning's brief" })).toBeVisible();
   await shot(page, info, 'ben-8am-brief');
   await page.goto('/desk');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
@@ -925,13 +926,14 @@ test('Ben reads a handyman’s history on his phone from the Team tab', async ({
 });
 
 // The bug this guards: once the Team view joined Cards and Pipeline, the top bar no longer fitted a
-// phone, so it squeezed the Handy mark out of its square and cut Ben's name short.
+// phone, so it squeezed the Handy mark out of its square and cut Ben's name short. The bar has since
+// taken Landlords, last week's first number and Settings.
 test('Ben’s top bar fits his phone with the mark square and his name whole', async ({ page }) => {
   await person(page, 'operator');
   await page.goto('/desk');
   const bar = page.getByRole('banner');
   const views = bar.getByRole('navigation', { name: 'Desk views' });
-  for (const view of ['Cards', 'Pipeline', 'Team']) {
+  for (const view of ['Cards', 'Pipeline', 'Team', 'Landlords']) {
     const here = views.getByRole('link', { name: view, exact: true });
     await here.tap();
     await expect(here).toHaveAttribute('aria-current', 'page');
@@ -950,29 +952,26 @@ test('Ben’s top bar fits his phone with the mark square and his name whole', a
     expect(highlight.y + highlight.height).toBeLessThanOrEqual(outline.y + outline.height);
     for (const control of [
       ...(await views.getByRole('link').all()),
+      bar.locator('.hb-vitals > summary'),
+      bar.getByRole('link', { name: 'Settings', exact: true }),
       bar.getByRole('button', { name: 'Sign out' }),
     ])
       await expect(control).toBeInViewport({ ratio: 1 });
   }
 });
 
-test('Ben takes a thread from All jobs and the job, and marks a held case scoped', async ({
+test('Ben takes a thread on the job and releases it, and marks a held case scoped', async ({
   page,
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await person(page, 'operator');
-  await page.goto('/desk/jobs');
-  const row = page.getByRole('listitem').filter({ hasText: 'For Sam Example' });
-  const thread = row.getByLabel('The thread');
-  await expect(thread).toContainText('The desk is replying');
-  await thread.getByRole('button', { name: 'Take over' }).tap();
-  await expect(thread).toContainText('holds this thread');
-  await shot(page, info, 'ben-all-jobs-takeover');
-
   await page.goto(`/jobs/${fixture.scoping.takeover}`);
   const customer = page.getByRole('region', { name: 'The customer' });
+  await expect(customer.getByLabel('The thread')).toContainText('The desk is replying');
+  await customer.getByRole('button', { name: 'Take over' }).tap();
   await expect(customer.getByLabel('The thread')).toContainText('holds this thread');
+  await shot(page, info, 'ben-job-thread-taken');
   await customer.getByRole('button', { name: 'Release' }).tap();
   await expect(customer.getByLabel('The thread')).toContainText('The desk is replying');
   await shot(page, info, 'ben-job-thread-released');
@@ -992,16 +991,33 @@ test('Ben takes a thread from All jobs and the job, and marks a held case scoped
   await shot(page, info, 'ben-marked-scoped');
 });
 
-test('Ben records HMRC verification and a bank payee and exports the CIS return; the owner erases a customer; the handyman reads his weekly pay', async ({
+test('Ben records HMRC verification and a bank payee; the owner exports the CIS return and erases a customer; the handyman reads his weekly pay', async ({
   page,
 }, info) => {
   await person(page, 'operator');
-  await page.goto('/desk/handymen');
-  const handymen = page.getByRole('list', { name: 'Handymen' });
-  const verified = handymen.getByRole('listitem').filter({ hasText: 'Tax paperwork: On file' }).first();
-  await expect(verified).toContainText('HMRC: Registered: 20% withheld from labour.');
-  await verified.getByText('Record HMRC verification').tap();
-  const verification = verified.getByRole('form', { name: /^HMRC verification for / });
+  // A phone shows the Team list, then the handyman's record: his paperwork is under Details.
+  const detailsOf = async (name: RegExp) => {
+    await page.goto('/desk/team');
+    await page
+      .getByRole('region', { name: 'Handymen' })
+      .getByRole('button')
+      .filter({ has: page.locator('.dtm-title', { hasText: name }) })
+      .tap();
+    await page.getByRole('tab', { name: 'Details', exact: true }).tap();
+    return page.getByRole('tabpanel', { name: 'Details' });
+  };
+  /** One fact's row under Details, with the form its button opens. */
+  const factOf = (details: Locator, title: string) =>
+    details
+      .getByRole('listitem')
+      .filter({ has: page.locator('.dtm-title', { hasText: new RegExp(`^${title}$`) }) });
+
+  const verified = await detailsOf(/^Test Handyman$/);
+  await expect(factOf(verified, 'Paperwork')).toContainText('tax paperwork on file');
+  const hmrc = factOf(verified, 'HMRC verification');
+  await expect(hmrc).toContainText('Registered: 20% withheld from labour');
+  await hmrc.getByRole('button', { name: /^HMRC verification/ }).tap();
+  const verification = hmrc.getByRole('form', { name: /^HMRC verification for / });
   await verification.getByLabel('Unique Taxpayer Reference (UTR)').fill('0000000000');
   await verification.getByLabel('Verification number').fill('V0000000000');
   await verification.getByLabel('Verified on').fill('2026-10-06');
@@ -1009,21 +1025,24 @@ test('Ben records HMRC verification and a bank payee and exports the CIS return;
   await expect(verification.getByRole('status')).toHaveText(
     'Verification recorded. Registered: 20% withheld from labour.',
   );
-  await expect(verified).toContainText('Verified 2026-10-06 (HMRC online).');
+  await expect(hmrc.locator('.dtm-end > span:not(.dtm-change)')).toHaveText('6 Oct');
   await shot(page, info, 'ben-cis-verification-recorded');
-  const unpaid = handymen.getByRole('listitem').filter({ hasText: 'Test Handyman Two' });
-  await expect(unpaid).toContainText('Not yet verified with HMRC');
-  await unpaid.getByText('Record bank payee').tap();
-  const payee = unpaid.getByRole('form', { name: 'Bank payee for Test Handyman Two' });
+  const unpaid = await detailsOf(/^Test Handyman Two$/);
+  await expect(factOf(unpaid, 'HMRC verification')).toContainText('Not yet verified with HMRC');
+  const bank = factOf(unpaid, 'Bank payee');
+  await bank.getByRole('button', { name: /^Bank payee/ }).tap();
+  const payee = bank.getByRole('form', { name: 'Bank payee for Test Handyman Two' });
   await payee.getByLabel('Payee reference').fill('00-00-00 00000000');
   await payee.getByRole('button', { name: 'Record payee' }).tap();
   await expect(payee.getByRole('status')).toContainText('looks like a sort code or account number');
   await payee.getByLabel('Bank').selectOption('wise');
   await payee.getByLabel('Payee reference').fill('cp_test_handyman_two_0001');
   await payee.getByRole('button', { name: 'Record payee' }).tap();
-  await expect(unpaid).toContainText('Bank payee: Wise since');
+  await expect(bank.locator('.dtm-about')).toContainText('Wise since');
   await shot(page, info, 'ben-bank-payee-recorded');
 
+  // The CIS return is the founder's page, reached from the payments sheet.
+  await person(page, 'owner');
   await page.goto('/desk/payouts');
   await page.getByRole('link', { name: 'Monthly CIS return' }).tap();
   await page.getByLabel('Tax month starting the 6th of').fill('2026-09');
@@ -1032,11 +1051,15 @@ test('Ben records HMRC verification and a bank payee and exports the CIS return;
   const download = page.getByRole('link', { name: 'Download the return (CSV)' });
   await expect(download).toHaveAttribute('download', 'cis-return-2026-09-06-to-2026-10-05.csv');
   await expect(download).toHaveAttribute('href', /^data:text\/csv/);
-  await shot(page, info, 'ben-cis-return');
+  await shot(page, info, 'owner-cis-return');
 
-  await person(page, 'owner');
-  await page.goto('/desk/jobs');
-  const enquiry = page.getByRole('listitem').filter({ hasText: 'Bleed the radiators' });
+  // Erasing is on the customer's card: the Pipeline opens the job's card, which leads to its customer.
+  await page.goto('/desk/pipeline');
+  await page.locator('.dpl-board .dpl-tile').filter({ hasText: 'Bleed the radiators' }).tap();
+  const job = page.getByRole('region', { name: 'Job', exact: true });
+  await job.getByRole('button', { name: 'More', exact: true }).tap();
+  await job.getByRole('button', { name: 'The customer’s history' }).tap();
+  const enquiry = page.getByRole('region', { name: 'Customer', exact: true });
   await enquiry.getByRole('button', { name: "Erase Robin Example's data" }).tap();
   const erasure = enquiry.getByRole('region', { name: "Erase Robin Example's personal data" });
   await expect(erasure.getByRole('list', { name: 'Forgotten' })).toContainText(

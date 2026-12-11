@@ -58,7 +58,7 @@ it('shows each metric of the closed week in its own unit, and the weeks before',
   renderApp({
     at: '/desk/metrics',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsMetrics', {
         week: { from: '2026-10-05', to: '2026-10-11' },
         metrics: METRICS,
@@ -90,7 +90,7 @@ it('shows each metric of the closed week in its own unit, and the weeks before',
   const trend = screen.getByRole('region', { name: 'Week by week' });
   expect(trend).toHaveTextContent('28 Sept: 5 min · 5 Oct: 20 min');
   expect(
-    within(screen.getByRole('group', { name: 'Builder tools' })).getByRole('link', { name: 'Metrics' }),
+    within(screen.getByRole('navigation', { name: 'Builder tools' })).getByRole('link', { name: 'Metrics' }),
   ).toHaveAttribute('aria-current', 'page');
 });
 
@@ -103,7 +103,7 @@ it('shows no data yet when the week has no gate passes', async () => {
   renderApp({
     at: '/desk/metrics',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsMetrics', {
         week: { from: '2026-10-05', to: '2026-10-11' },
         metrics: [

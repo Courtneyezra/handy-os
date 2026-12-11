@@ -1,11 +1,11 @@
 /**
- * Ben adds a handyman and looks after him: who he is, what he does and where (what the matcher
- * reads), his sign-in invitation, the business's number his customers reach him on, and stopping or
- * restarting his work. Adding one makes his party, gives him the handyman's role and his profile in
- * one step (`deskAddHandyman`); his invitation goes to his phone through the outbound gate with a
- * link that signs him in on it. His working days are his to set once he is in. Ben also vets him
- * for jobs here (`deskHandymanVetting`): approved, and insured until a day. Without both he is shown
- * no jobs, and the page says so.
+ * The forms Ben keeps a handyman with, as Team's Details shows them: who he is, what he does and
+ * where (what the matcher reads), his sign-in invitation, and stopping or restarting his work. Adding
+ * one makes his party, gives him the handyman's role and his profile in one step
+ * (`deskAddHandyman`); his invitation goes to his phone through the outbound gate with a link that
+ * signs him in on it. His working days are his to set once he is in. Ben also vets him for jobs
+ * (`deskHandymanVetting`): approved, and insured until a day. Without both he is shown no jobs, and
+ * the form says so.
  */
 import {
   HANDYMAN_SCENE_SLOTS,
@@ -21,14 +21,11 @@ import { Avatar, Button, Chip, initialsOf } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNow } from '../lib/clock';
-import { Link, useLocation } from 'wouter';
-import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
+import { useLocation } from 'wouter';
+import { refusalOf, useApiClient, usePost } from '../api/hooks';
 import { uploadHandymanPhoto } from '../lib/files';
-import { DeskGasCard } from './DeskGasCard';
-import { Muted, PageTitle, Section } from '../ui/chrome';
-import { Empty, Failed, Loading } from '../ui/states';
-import { MaskedNumberForm, phoneWords } from './DeskHandymen';
-import { DeskTabs } from './DeskTabs';
+import { teamPath } from '../lib/deskPlace';
+import { Muted, PageTitle } from '../ui/chrome';
 import {
   CHANNEL_WORDS,
   dateWords,
@@ -36,13 +33,20 @@ import {
   jobsStanding,
   jobsStandingLabels,
   jobsStandingWords,
-  loginWords,
   notSentWords,
   tradeWords,
 } from './handymanWords';
 
 /** What an add or a change reads again: the handymen, and the payouts and jobs that name them. */
-const CHANGES = ['deskHandymen', 'deskJobMoney', 'deskPayouts', 'deskPayoutRuns', 'deskJobs'] as const;
+const CHANGES = [
+  'deskHandymen',
+  'deskTeamList',
+  'deskTeamRecord',
+  'deskJobMoney',
+  'deskPayouts',
+  'deskPayoutRuns',
+  'deskJobs',
+] as const;
 
 /** Where the add leaves what became of the invitation, for his page to say. One cache per sign-in. */
 const addedKey = (partyId: string) => ['handymanAdded', partyId] as const;
@@ -563,18 +567,18 @@ function invitationWords(invitation: HandymanInvitationView): string {
     : `The invitation was not sent: ${notSentWords(invitation.reason)}. Send it again from here.`;
 }
 
+/** Adding a handyman, in the record's place on Team. Once he is added, his Details open. */
 export function DeskHandymanNew() {
   const add = usePost('deskAddHandyman', {}, CHANGES);
   const queries = useQueryClient();
   const [, navigate] = useLocation();
   return (
-    <div className="hs-stack hs-span">
-      <DeskTabs />
+    <section aria-label="Add a handyman" className="hs-stack dtm-new">
       <PageTitle
+        level={2}
         title="Add a handyman"
         about="Who he is, what he does and where he works from. He sets his own working days once he has signed in."
       />
-      <Link href="/desk/handymen">Back to the handymen</Link>
       <HandymanForm
         person={null}
         label="Add a handyman"
@@ -585,15 +589,50 @@ export function DeskHandymanNew() {
           const body: AddHandymanRequest = { ...details, invite };
           const saved = await add.mutateAsync(body);
           queries.setQueryData(addedKey(saved.partyId), saved.invitation ?? 'none');
-          navigate(`/desk/handymen/${saved.partyId}`);
+          navigate(teamPath(saved.partyId, 'details'));
           return null;
         }}
       />
-    </div>
+    </section>
   );
 }
 
-function InvitationForm({ person }: { person: DeskHandyman }) {
+/** What became of the invitation sent as he was added, said once on his Details. */
+export function AddedNote({ person }: { person: DeskHandyman }) {
+  const queries = useQueryClient();
+  const [added] = useState(
+    () => queries.getQueryData<HandymanInvitationView | 'none'>(addedKey(person.partyId)) ?? null,
+  );
+  if (!added) return null;
+  return (
+    <p role="status" className="dtm-said">
+      {person.name} is added.{' '}
+      {added === 'none'
+        ? 'No invitation has gone yet: send it from Sign-in when he is ready.'
+        : invitationWords(added)}
+    </p>
+  );
+}
+
+/** His details as the matcher and his quote page read them. */
+export function HisDetailsForm({ person }: { person: DeskHandyman }) {
+  const edit = usePost('deskEditHandyman', { partyId: person.partyId }, CHANGES);
+  return (
+    <HandymanForm
+      person={person}
+      label={`Details for ${person.name}`}
+      submitLabel="Save his details"
+      withInvite={false}
+      pending={edit.isPending}
+      onSave={async (details) => {
+        await edit.mutateAsync(details);
+        return 'His details are saved.';
+      }}
+    />
+  );
+}
+
+export function InvitationForm({ person }: { person: DeskHandyman }) {
   const send = usePost('deskInviteHandyman', { partyId: person.partyId }, ['deskHandymen']);
   const queries = useQueryClient();
   const [channel, setChannel] = useState<HandymanInviteChannel>('sms');
@@ -646,7 +685,7 @@ function InvitationForm({ person }: { person: DeskHandyman }) {
   );
 }
 
-function ActiveForm({ person }: { person: DeskHandyman }) {
+export function ActiveForm({ person }: { person: DeskHandyman }) {
   const change = usePost('deskHandymanActive', { partyId: person.partyId }, CHANGES);
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -705,9 +744,9 @@ function ActiveForm({ person }: { person: DeskHandyman }) {
  * Whether he is shown jobs: Ben's approval and the last day his insurance covers, saved together
  * through the one vetting route. Someone who may not change them reads them.
  */
-function CanTakeJobs({ person, canChange }: { person: DeskHandyman; canChange: boolean }) {
+export function CanTakeJobs({ person, canChange }: { person: DeskHandyman; canChange: boolean }) {
   const now = useNow();
-  const save = usePost('deskHandymanVetting', { partyId: person.partyId }, ['deskHandymen']);
+  const save = usePost('deskHandymanVetting', { partyId: person.partyId }, ['deskHandymen', 'deskTeamList']);
   const standing = jobsStanding(person, now);
   const [approved, setApproved] = useState(standing.approved);
   const [insuredUntil, setInsuredUntil] = useState(person.insuredUntil ?? '');
@@ -787,91 +826,5 @@ function CanTakeJobs({ person, canChange }: { person: DeskHandyman; canChange: b
       </Button>
       {said && <p role="status">{said}</p>}
     </form>
-  );
-}
-
-export function DeskHandymanPage({ partyId, canVet = false }: { partyId: string; canVet?: boolean }) {
-  const list = useRoute('deskHandymen');
-  const edit = usePost('deskEditHandyman', { partyId }, CHANGES);
-  const queries = useQueryClient();
-  const [added] = useState(
-    () => queries.getQueryData<HandymanInvitationView | 'none'>(addedKey(partyId)) ?? null,
-  );
-
-  if (list.isPending) return <Loading label="Loading the handyman" />;
-  if (list.isError) return <Failed what="the handyman" onRetry={() => void list.refetch()} />;
-  const person = list.data.people.find((each) => each.partyId === partyId);
-  if (!person)
-    return (
-      <div className="hs-stack hs-span">
-        <DeskTabs />
-        <Empty title="There is no such handyman">
-          <Link href="/desk/handymen">Back to the handymen</Link>
-        </Empty>
-      </div>
-    );
-
-  return (
-    <div className="hs-stack hs-span">
-      <DeskTabs />
-      <PageTitle title={person.name} />
-      <div className="hs-row">
-        {person.active ? <Chip tone="g">Working</Chip> : <Chip tone="a">Stopped</Chip>}
-        <Chip tone="s">{loginWords(person.login)}</Chip>
-      </div>
-      <Link href="/desk/handymen">Back to the handymen</Link>
-      {added && (
-        <p role="status">
-          {person.name} is added.{' '}
-          {added === 'none'
-            ? 'No invitation has gone yet: send it from here when he is ready.'
-            : invitationWords(added)}
-        </p>
-      )}
-      <Section title="Can take jobs">
-        <CanTakeJobs key={person.partyId} person={person} canChange={canVet} />
-      </Section>
-      <Section title="Sign-in">
-        <p className="hs-tiny">{loginWords(person.login)}</p>
-        <InvitationForm person={person} />
-      </Section>
-      <Section title="His number for customers">
-        {person.maskedNumber ? (
-          <p className="hs-tiny">His customers see {phoneWords(person.maskedNumber)} for him.</p>
-        ) : person.stage === 'onboarded' && person.active ? (
-          <p className="hs-tiny">
-            <Chip tone="a">He needs a masked number</Chip> His jobs are not masked until he has one.
-          </p>
-        ) : null}
-        {person.stage === 'onboarded' && (person.active || person.maskedNumber) ? (
-          <MaskedNumberForm person={person} spare={list.data.spareMaskedNumbers} />
-        ) : null}
-      </Section>
-      {canVet && person.stage === 'onboarded' && (
-        <Section title="Gas Safe card">
-          <DeskGasCard partyId={person.partyId} />
-        </Section>
-      )}
-      <Section title="Working days">
-        <Link href={`/desk/handymen/${person.partyId}/availability`}>Working days and days off</Link>
-      </Section>
-      <Section title="His details">
-        <HandymanForm
-          person={person}
-          label={`Details for ${person.name}`}
-          submitLabel="Save his details"
-          withInvite={false}
-          pending={edit.isPending}
-          onSave={async (details) => {
-            await edit.mutateAsync(details);
-            return 'His details are saved.';
-          }}
-        />
-      </Section>
-      <Section title="His work">
-        <ActiveForm person={person} />
-      </Section>
-      {person.mobile && <Muted>His own mobile: {phoneWords(person.mobile)}. Never given to customers.</Muted>}
-    </div>
   );
 }

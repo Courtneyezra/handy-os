@@ -225,6 +225,13 @@ nothing; it carries the link's own addresses, so a screen showing it must not of
 `GET /v1/desk/invoices/:invoiceId/pdf` opens an invoice's PDF for the desk. No desk screen shows these
 yet. Proved by `src/views/customer-records.test.ts`.
 
+## The desk's vitals
+
+`GET /v1/desk/vitals` (`src/views/vitals.ts`, `vitals.view`: the founder and Ben) answers the last
+closed week against the week before: enquiries and the quotes booked of those sent, which are the
+founder's week counts so the two screens never disagree, and the money paid in, summed from the ledger
+(`paidInPence` in `@handy-os/money`). Nothing is stored for it. Proved by `src/views/vitals.test.ts`.
+
 ## Ben's Team tab
 
 The seven reads under `GET /v1/desk/team` (`src/views/team.ts`), all for `approvals.decide`: the list
