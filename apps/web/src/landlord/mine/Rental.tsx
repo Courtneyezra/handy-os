@@ -118,11 +118,11 @@ function Facts({ home }: { home: MyHome }) {
           ))}
         </select>
       </label>
-      <label>
-        <input type="checkbox" checked={noGas} onChange={(event) => setNoGas(event.target.checked)} /> This
-        home has no gas supply
+      <label className="hs-mine-choice">
+        <input type="checkbox" checked={noGas} onChange={(event) => setNoGas(event.target.checked)} />
+        <span>This home has no gas supply</span>
       </label>
-      <Button variant="dark" type="submit" busy={save.isPending} disabled={!valid}>
+      <Button variant="navy" type="submit" busy={save.isPending} disabled={!valid}>
         Save
       </Button>
       {said && <p role="status">{said}</p>}
@@ -251,7 +251,7 @@ function FilePaper({ home }: { home: MyHome }) {
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           />
         </label>
-        <Button variant="dark" type="submit" busy={busy}>
+        <Button variant="navy" type="submit" busy={busy}>
           Keep this paper
         </Button>
         {said && <p role="status">{said}</p>}

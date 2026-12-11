@@ -102,6 +102,23 @@
   outline: 3px solid var(--navy);
   outline-offset: 2px;
 }
+.hs-cpage .hs-input::file-selector-button {
+  min-height: 36px;
+  margin-right: 10px;
+  border: 1px solid var(--slate-500);
+  border-radius: var(--radius-pill);
+  padding: 6px 14px;
+  background: var(--white);
+  font: inherit;
+  font-weight: 600;
+  color: var(--navy);
+  cursor: pointer;
+}
+/* The file's rows set their widths in the markup, for the desk's wide panel. In this column a place
+   takes the whole line, so its note and Save share the next and the note's example is read whole. */
+.hs-cpage li.hs-row > label:first-child {
+  flex-basis: 100% !important;
+}
 .hs-cpage h3.hs-tiny {
   font-size: 13px;
 }
@@ -380,12 +397,13 @@
   position: relative;
   z-index: 1;
 }
+/* A link in running text is a 44px target whose padding does not push its line or its neighbours apart. */
 .hs-mine-tel,
-.hs-mine-file,
-.hs-mine-back {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch-target);
+.hs-mine-file {
+  display: inline-block;
+  align-self: flex-start;
+  margin-block: -13px;
+  padding-block: 13px;
   color: var(--navy);
 }
 .hs-mine-action {
@@ -654,11 +672,15 @@ a.hs-mine-rowlink:focus-visible {
   outline: 3px solid var(--navy);
   outline-offset: 2px;
 }
-/* A wish's choices: Next visit first, wrapping on a phone. */
+/* A wish's choices: Next visit first, side by side where there is room. */
 .hs-mine-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.hs-mine-actions > .hs-btn {
+  flex: 1 1 auto;
+  width: auto;
 }
 .hs-mine-photo {
   display: block;

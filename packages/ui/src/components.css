@@ -1519,6 +1519,11 @@ a.hs-notice-link:focus-visible {
   background: var(--slate-900);
   color: var(--white);
 }
+/* A shared part's default button is amber in the staff look; here it is the plain dark one. */
+.hs-look-customer .hs-btn-amber {
+  background: var(--navy);
+  color: var(--white);
+}
 .hs-look-customer .hs-top .hs-btn:focus-visible {
   outline-color: var(--quote-green-light);
 }

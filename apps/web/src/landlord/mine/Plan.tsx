@@ -234,7 +234,9 @@ function PlanHomes({ plan }: { plan: MyPlan }) {
         {plan.homes.map((home) => (
           <li key={home.propertyId} className="hs-mine-row">
             <span>
-              <Address address={home.address} />
+              <span>
+                <Address address={home.address} />
+              </span>
               <span className="hs-mine-sub">{home.onPlan ? 'On the plan' : 'Not on the plan'}</span>
             </span>
             <Button

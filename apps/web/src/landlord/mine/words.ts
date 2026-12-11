@@ -51,9 +51,7 @@ export function papersLine(papers: readonly MyPaper[]): { words: string; due: bo
 export const openWords = (home: MyHome): string =>
   home.openRepairs
     ? `${home.openRepairs} ${home.openRepairs === 1 ? 'repair' : 'repairs'} open`
-    : home.tenants.length
-      ? 'Nothing open'
-      : 'Empty';
+    : 'Nothing open';
 
 export const tenantDaysWords = (days: NonNullable<MyRepair['price']>['days']): string =>
   days
