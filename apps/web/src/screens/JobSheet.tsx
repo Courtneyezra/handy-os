@@ -24,6 +24,7 @@ import {
   wordsOf,
 } from '../lib/format';
 import { MediaStrip } from '../ui/MediaStrip';
+import { AgreedWork } from './AgreedWork';
 import { Muted, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CustomerPhone } from './CustomerPhone';
@@ -198,6 +199,12 @@ function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
             {visit.parkingNotes}
           </p>
         )}
+        {visit.notes?.map((note, index) => (
+          <p key={index}>
+            <b>{note.about === 'home' ? 'About the home: ' : 'About the customer: '}</b>
+            {note.text}
+          </p>
+        ))}
       </div>
     </Card>
   );
@@ -327,7 +334,7 @@ export function JobSheet({
           </div>
         </Card>
       </Section>
-      <ScopeChecks lines={scope.lines} />
+      {sheet.data.agreed ? <AgreedWork work={sheet.data.agreed} /> : <ScopeChecks lines={scope.lines} />}
 
       <Section title="Materials" count={materials.length} about="What to bring or pick up">
         {materials.length ? (

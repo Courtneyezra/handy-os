@@ -69,6 +69,8 @@ import { FEED_ROUTES } from './api-feed';
 import { HandymanVisitCard, HOME_VISIT_ROUTES } from './api-home-visits';
 import { NIGHT_VISIT_ROUTES } from './api-night-visits';
 import { LANDLORD_ROUTES } from './api-landlords';
+import { DeskInvoiceRow, DeskQuoteRow } from './api-desk-money';
+import { DESK_RECORD_ROUTES } from './api-desk-records';
 import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
 import { LANDLORD_PLAN_ROUTES } from './landlord-plan';
@@ -95,8 +97,6 @@ import {
   BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
   CIS_VERIFICATION_SOURCES,
-  INVOICE_STATUSES,
-  PAYMENT_KINDS,
   PAYMENT_OPTIONS,
   PAYOUT_RUN_STATUSES,
 } from './money';
@@ -540,6 +540,8 @@ export const AssignedJobCard = JobCard.extend({
   customerName: z.string(),
   assignedAt: at,
   pay: JobPayView.optional(),
+  /** When the customer last agreed the work; absent with no agreement on record. */
+  agreedOn: at.optional(),
   /** First day of the confirmed booking, used to order Work cards. */
   bookingDay: z.iso.date().optional(),
   /** Actual booked days; gaps are not booked. Use membership for today's work. */
@@ -677,55 +679,36 @@ export const JobSheetExtraWork = z.object({
 });
 export type JobSheetExtraWork = z.infer<typeof JobSheetExtraWork>;
 
-/**
- * Where a quote version the customer has had stands. `from_old_app` is a price moved over from the
- * old app, which was never sent from here.
- */
-export const DESK_QUOTE_STATES = [
-  'paid',
-  'declined',
-  'replaced',
-  'from_old_app',
-  'lapsed',
-  'opened',
-  'not_opened',
-] as const;
-export type DeskQuoteState = (typeof DESK_QUOTE_STATES)[number];
-
-/** One quote version that reached the customer, or was moved over from the old app. */
-export const DeskQuoteRow = z.object({
-  jobId: id,
-  title: z.string(),
-  versionId: id,
-  versionNo: z.number().int().positive(),
-  state: z.enum(DESK_QUOTE_STATES),
-  /** Priced in the old app, whatever has happened to it since. */
-  fromOldApp: z.boolean(),
-  /** What the customer was quoted, VAT included. */
-  totalPence: z.number().int(),
-  depositPence: z.number().int(),
-  /** When its link first reached them, and on which channel. Null where no send is recorded. */
-  sentAt: at.nullable(),
-  channel: z.enum(CHANNELS).nullable(),
-  /** When they first opened it, and how long that held the price. */
-  openedAt: at.nullable(),
-  priceHeldUntil: at.nullable(),
-  followUps: z.number().int().nonnegative(),
-  /** Set when they paid for this version. */
-  paid: z.object({ at, amountPence: z.number().int() }).nullable(),
-  /** Who holds the job now. */
-  handyman: z.string().nullable(),
-  /** The job's invoice. */
-  invoice: z
-    .object({
-      number: z.number().int().positive(),
-      totalPence: z.number().int(),
-      paidPence: z.number().int(),
-      leftPence: z.number().int(),
-    })
-    .nullable(),
+/** One line of the work as the customer agreed it. No price. */
+export const HandymanAgreedLine = z.object({
+  lineKey: z.string(),
+  description: z.string(),
+  minutes,
+  included: z.array(z.string()),
+  notIncluded: z.array(z.string()),
+  /** Who brings the materials, in a sentence. Null when the quote names none for the line. */
+  supply: z.string().nullable(),
+  checkOnArrival: z.array(z.string()),
+  /** Set when an agreement after the first added or changed the line. `was` is its earlier title. */
+  changed: z.object({ on: at, added: z.boolean(), was: z.string().optional() }).optional(),
 });
-export type DeskQuoteRow = z.infer<typeof DeskQuoteRow>;
+export type HandymanAgreedLine = z.infer<typeof HandymanAgreedLine>;
+
+/**
+ * The work the customer agreed: what they paid for, with the extra work they accepted and the options
+ * they added since. Before they pay, the quote they were given. Never a draft, a held change or any
+ * price.
+ */
+export const HandymanAgreedWork = z.object({
+  /** When they last agreed it. Null while waiting, and on a booked job with no agreement on record. */
+  agreedOn: at.nullable(),
+  waitingForCustomer: z.boolean(),
+  versionNo: z.number().int().min(1),
+  lines: z.array(HandymanAgreedLine),
+  /** Agreed lines a later agreement took off. */
+  removed: z.array(z.object({ description: z.string(), on: at })),
+});
+export type HandymanAgreedWork = z.infer<typeof HandymanAgreedWork>;
 
 /**
  * The quote and the money on a job as the desk's opened job states them. `quote` is the version
@@ -811,6 +794,8 @@ export const JobSheet = z.object({
   progress: z.object({ step: z.enum(PROGRESS_STEPS), day: z.iso.date() }).optional(),
   /** Extra work nobody has answered. Shown to the handyman on the job with `progress`. */
   extraWork: JobSheetExtraWork.optional(),
+  /** For the job's lead alone, once there is a quote the customer has agreed or been given. */
+  agreed: HandymanAgreedWork.optional(),
   /** Where things are in the home and what is in it. With `visit`: the desk, and the handyman once the job is his. */
   homeFile: HomeFileView.optional(),
   /** The later visits accepted extra work was given. Shown with `progress`; absent when there is none. */
@@ -837,6 +822,8 @@ export const JobSheet = z.object({
        * (`customers.see_contact`), and only when one is on file. Never on a handyman's.
        */
       customerPhone: z.string().optional(),
+      /** The office's notes on the customer, the tenant and the home, oldest first. The handyman's sheet only. */
+      notes: z.array(z.object({ about: z.enum(['customer', 'home']), text: z.string(), at })).optional(),
     })
     .nullable(),
   lead: z.object({ partyId: id, name: z.string(), assignedAt: at }).nullable(),
@@ -1548,42 +1535,6 @@ export const DESK_MESSAGE_OUTCOMES = [
   'desk_failed',
 ] as const;
 export type DeskMessageOutcome = (typeof DESK_MESSAGE_OUTCOMES)[number];
-
-/** One of a customer's invoices with the money received against it. */
-export const DeskInvoiceRow = z.object({
-  invoiceId: id,
-  number: z.number().int().positive(),
-  /** An unpaid balance moved over from the old app: it is no new sale. */
-  openingBalance: z.boolean(),
-  jobId: id,
-  title: z.string(),
-  issuedAt: at,
-  status: z.enum(INVOICE_STATUSES),
-  paymentOption: z.enum(PAYMENT_OPTIONS),
-  totalPence: z.number().int(),
-  vatPence: z.number().int(),
-  discountPence: z.number().int(),
-  payments: z.array(
-    z.object({
-      kind: z.enum(PAYMENT_KINDS),
-      amountPence: z.number().int(),
-      receivedAt: at,
-      provider: z.string(),
-    }),
-  ),
-  paidPence: z.number().int(),
-  /** Given back to the customer on this job. */
-  refundedPence: z.number().int().nonnegative(),
-  /** What is still to pay. Nothing on a void invoice. */
-  leftPence: z.number().int(),
-  /** When the balance was asked for, when it falls due, and when that message did not arrive. */
-  balanceAskedAt: at.nullable(),
-  balanceDueOn: z.iso.date().nullable(),
-  balanceUndeliveredAt: at.nullable(),
-  /** The staff route that opens its PDF, once there is one. */
-  pdfPath: z.string().nullable(),
-});
-export type DeskInvoiceRow = z.infer<typeof DeskInvoiceRow>;
 
 /** The staff route to an invoice's PDF. A file, so apart from `API_ROUTES`; asks `desk.view_all`. */
 export const DESK_INVOICE_PDF_PATH = '/v1/desk/invoices/:invoiceId/pdf';
@@ -4332,6 +4283,7 @@ const ExtraDeclinedResponse = z.object({
  * answer to extra work.
  */
 export const API_ROUTES = {
+  ...DESK_RECORD_ROUTES,
   ...LANDLORD_ROUTES,
   ...LANDLORD_PAGE_ROUTES,
   ...LANDLORD_PLAN_ROUTES,

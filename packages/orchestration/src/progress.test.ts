@@ -669,6 +669,14 @@ describe('from booked to done', () => {
     await accept({ day: '2026-11-02', slot: 'am' });
     expect(texts(told)).toHaveLength(1);
     expect(await jobTasks(jobId)).toHaveLength(3);
+    // The approved plan: one agreed change is one message to him, here the later visit's.
+    expect(
+      await t.admin(
+        `select payload->>'kind' as kind from queue.jobs where type = 'handyman.notify'
+         and payload->>'jobId' = $1 and payload->>'kind' in ('work_changed', 'extra_visit_booked')`,
+        [jobId],
+      ),
+    ).toEqual([{ kind: 'extra_visit_booked' }]);
     // The later visit is in his diary: nobody else can be given that morning.
     await expect(book(await newJob(), '2026-11-02', 'am', 240)).rejects.toBeInstanceOf(SlotUnavailableError);
 

@@ -260,6 +260,15 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       notedBy: SEED,
     });
     await record('landlord.noted', noteId, { landlordId, spoke: true });
+    const officeNoteId = randomUUID();
+    await tx.insert(s.notes).values({
+      id: officeNoteId,
+      businessId,
+      partyId: parties.landlordOrg,
+      body: 'Prefers a text before a visit.',
+      notedBy: SEED,
+    });
+    await record('note.added', officeNoteId, {}, { partyId: parties.landlordOrg });
     const tenancyId = randomUUID();
     await tx.insert(s.tenancies).values({
       id: tenancyId,

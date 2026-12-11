@@ -35,6 +35,7 @@ const {
   homeItems,
   homePlaces,
   landlordNotes,
+  notes,
   homeIssues,
   homeVisitChecks,
 } = schema;
@@ -73,6 +74,7 @@ async function record(
     | 'email_log.redacted'
     | 'tenancy.redacted'
     | 'landlord_note.redacted'
+    | 'note.redacted'
     | 'home_place.redacted'
     | 'home_item.redacted'
     | 'home_visit_check.redacted'
@@ -210,6 +212,18 @@ export async function redactLandlordNote(
     .returning({ id: landlordNotes.id });
   if (!row) return false;
   await record(scope, 'landlord_note.redacted', row.id, how);
+  return true;
+}
+
+/** The office's words about an erased customer, or about their home, go. */
+export async function redactNote(scope: BusinessScope, noteId: string, how: Redaction): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(notes)
+    .set({ body: ERASED_WORDS, redactedAt: how.now })
+    .where(and(eq(notes.businessId, scope.businessId), eq(notes.id, noteId), isNull(notes.redactedAt)))
+    .returning({ id: notes.id });
+  if (!row) return false;
+  await record(scope, 'note.redacted', row.id, how);
   return true;
 }
 

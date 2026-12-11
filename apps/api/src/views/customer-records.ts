@@ -182,12 +182,23 @@ export async function quoteRows(
   return rows;
 }
 
-/** Every invoice made out to this person, with the money received against it. Newest first. */
-export async function invoiceRows(scope: BusinessScope, partyId: string): Promise<DeskInvoiceRow[]> {
+/**
+ * Every invoice made out to this person, or raised on these jobs, with the money received against it.
+ * Newest first.
+ */
+export async function invoiceRows(
+  scope: BusinessScope,
+  of: { partyId: string } | { jobIds: readonly string[] },
+): Promise<DeskInvoiceRow[]> {
   const theirs = await scope.tx
     .select()
     .from(invoices)
-    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.customerPartyId, partyId)))
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        'partyId' in of ? eq(invoices.customerPartyId, of.partyId) : inArray(invoices.jobId, [...of.jobIds]),
+      ),
+    )
     .orderBy(desc(invoices.issuedAt), desc(invoices.number));
   if (!theirs.length) return [];
   const ids = theirs.map((invoice) => invoice.id);
