@@ -1,9 +1,10 @@
 # @handy-os/ui
 
 The front end's tokens and React components. This package implements the design team's reference at
-`docs/design-system/` for the customer, desk and founder surfaces. The approved handyman previews
-supersede that reference for the handyman surface; their provenance is in
-[the re-skin handoff](../../docs/handoff/handyman-reskin.md).
+`docs/design-system/` for the customer, desk and founder surfaces. The handyman surface does not
+follow that reference: it wears the staff look of the root `DESIGN.md`, and its round log is
+[`docs/design-system/rounds/handyman-app.md`](../../docs/design-system/rounds/handyman-app.md).
+Where its screens' structure came from is in [the re-skin handoff](../../docs/handoff/handyman-reskin.md).
 
 The customer's quote page keeps the old app's green and yellow, which the reference does not have:
 `tokens.json` and `tokens.css` here add them as `quote-green` (with its light, pale and deep steps),
@@ -18,10 +19,13 @@ rebuild's round logs. The compiled `bundle.js` is not a dependency of the app.
 Two surfaces, one voice. `Screen surface="customer"` is the Handy Services brand: navy, amber, Poppins.
 `Screen surface="internal"` is Ben's desk and the founder view: slate and amber. Ben's Today screen
 and the founder's own four pages sit inside `.hs-bens-desk`, whose `--desk-*` tokens (`tokens.json`,
-`desk`) are the staff look's dark and light colours, Space Grotesk and JetBrains Mono
-([ruling 288](../../docs/rulings.md)). The handyman
-uses `Screen surface="dark"` with `hs-handyman`, dark slate pages, amber accents and Poppins 800
-headings. Its shared primitives are `HandymanTabs`, `WorkCard`, `WorkGroup`, `RoundButton`,
+`desk`) are the staff look: its dark and light colours, Space Grotesk and JetBrains Mono
+([ruling 288](../../docs/rulings.md)). The handyman uses `Screen surface="dark"` with `hs-handyman`,
+and wears the same look, always dark: the desk's grounds and ink, ice cyan for the one main button, a
+booked time and the focus ring, ember for what needs him, and the mono for times and amounts
+(`handyman.css`). The dark values of the tokens are the page's own, so a staff piece drawn on a screen
+that has not been rebuilt still has its colours.
+Its shared primitives are `HandymanTabs`, `WorkCard`, `WorkGroup`, `RoundButton`,
 `HandymanChip`, `Sheet`, `ProgressBar`, `OutlineIcon` and `OfferAccepted`, exported from this package.
 
 ## The rebuild's two looks
