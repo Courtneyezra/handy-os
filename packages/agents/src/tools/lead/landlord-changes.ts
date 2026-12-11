@@ -38,7 +38,7 @@ async function ask(ctx: LeadToolContext, change: LandlordChange): Promise<ToolRu
   return ok({
     changed: 'nothing yet',
     say: drafted.line,
-    note: 'put that line in your reply word for word; the change is made only if their next message says yes',
+    note: 'make that line your whole reply, word for word: it already says the day and what their yes does, so add no sentence about either. The change is made only if their next message says yes',
   });
 }
 
