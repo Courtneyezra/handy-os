@@ -141,6 +141,8 @@ import {
   type TurnMedia,
   type TurnWait,
   formReachOf,
+  releasedBurst,
+  tagReadAsSpam,
 } from '@handy-os/desk';
 import {
   loadQuoteForJob,
@@ -182,6 +184,8 @@ import {
   openCasesOf,
   prefilterTurn,
   type CaseRouterDeps,
+  asReleased,
+  readAsSpam,
 } from './case-routing';
 import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
@@ -244,6 +248,8 @@ export type IntakeSkip =
   | 'no_party'
   /** Staff, a handyman or a supplier wrote in: no conversation is opened and nothing is sent. */
   | 'not_a_customer'
+  /** The router read a stranger as selling to us: tagged as spam, nothing sent (./case-routing.ts). */
+  | 'spam_tagged'
   /** A call is on the record so the desk knows they rang; answering it is the call bridge's. */
   | 'call'
   /** The desk has already handled this turn: in a burst with another, or on an earlier pass. */
@@ -932,6 +938,8 @@ async function prepare(
   row = current;
   const role = await roleOf(scope, from.partyId);
   if (NOT_A_CUSTOMER_ROLES.has(role)) return skipped('not_a_customer');
+  // Ben unticked their spam tag: what they sent while tagged is read now, as from a customer.
+  const released = await releasedBurst(scope, row.id);
 
   if (!row.jobId && (await heldForJob(scope, row.id))) {
     const pending = (await unresolvedJobHolds(scope, row.conversationId, row.channel)).find((hold) =>
@@ -1066,9 +1074,17 @@ async function prepare(
     (!!router || live.length !== 1 || repeatJobIdOf(row) !== null) &&
     (row.channel === 'whatsapp' || row.channel === 'sms');
   const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
-  const candidates = (unread.some((t) => t.id === row.id) ? unread : [...unread, row]).filter(
-    (t) => !done(standing?.file.turns.find((x) => x.id === t.id)),
-  );
+  const waiting = unread.some((t) => t.id === row.id) ? unread : [...unread, row];
+  const heldAsSpam = (released ?? []).filter((id) => !waiting.some((t) => t.id === id));
+  const candidates = [
+    ...waiting,
+    ...(heldAsSpam.length
+      ? await scope.tx
+          .select()
+          .from(turns)
+          .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, heldAsSpam)))
+      : []),
+  ].filter((t) => !done(standing?.file.turns.find((x) => x.id === t.id)));
   const burst: TurnRow[] = [];
   for (const turn of candidates) {
     if (
@@ -1138,6 +1154,16 @@ async function prepare(
       now,
     );
     classified.push(...burst.map((t) => t.id));
+    if (released) classification = asReleased(classification);
+    else if (
+      readAsSpam(classification) &&
+      (await tagReadAsSpam(scope, {
+        turnId: burst.at(-1)!.id,
+        confidence: classification.confidence ?? 0,
+        at: now,
+      }))
+    )
+      return skipped('spam_tagged');
     if (classification.prefiltered || classification.attachment === 'none')
       return skipped('router_unattached');
     // A greeting with nothing in it opens no job and no case: it gets the greeting line, and the

@@ -129,14 +129,33 @@ Synthetic coverage in `apps/worker/src/customer-waiting.test.ts` includes pendin
 handyman offer-hours allowance before and after crash recovery, intentional silence, held messages,
 queue failures and a 25-hour outage; `apps/web/src/screens/DeskExceptions.test.tsx` covers the card label.
 
-### Closing one as spam
+### Spam tags
 
-The card for a `router_unattached` turn from someone with no job and no open enquiry also offers
-**Spam: close and ignore this number** (or **address**). It closes the card with nothing sent and
-puts the number or email address on `router.known_suppliers` (`packages/desk/src/spam-sender.ts`).
-The customer card then says **Ignored as spam since** that time, with **Undo**, which takes the
-address off the list. What arrived while it was listed stays unanswered after an Undo. A listed sender
-also leaves Activity's wait for a first reply.
+A sender is tagged as spam in the `spam_tags` table, one row for each number or email address, in one
+of three states: `tagged` (waits for Ben's look), `checked` and `untagged`.
+
+**The desk tags by itself.** When the case router reads a message or a call as a supplier's or spam at
+or above the floor (`router.spam_tag_floor`, 70% unless Business settings say otherwise), the sender is
+a stranger (no job, no open enquiry, not a landlord, tenant, handyman or staff, not on
+`router.known_suppliers`) and the address has never had a tag, the address is tagged. Nothing is sent
+and no card is raised; the turn settles `spam_tagged`. Later messages are skipped before any model reads
+them, though a stop said in so many words is still recorded. A tagged number that rings goes to
+voicemail: nobody is rung, no text is sent and no call card is raised.
+
+**Under the floor Ben chooses.** The card for a `router_unattached` turn from such a stranger offers
+**Spam: close and ignore this number** (or **address**). It closes the card with nothing sent and writes
+a `checked` tag.
+
+**Ben checks.** While any tag waits, one **Spam to check** card is on the pile, Activity lists it under
+what waits on him and the morning brief counts the senders. **Looks right** and **All look right** mark
+tags `checked`; **All tags** also lists the checked ones.
+
+**Unticking** the sender, on that card or on their customer card, removes the tag and any
+known-supplier entry, and queues the desk to answer their latest message, with what they sent while
+tagged read alongside it, unless a message has gone to them since. The desk never tags that address
+again by itself; ticking the box again does. Erasing a customer removes the address from their tags.
+
+The code is `packages/desk/src/spam-sender.ts` and `packages/comms/src/spam-tags.ts`;
 `tools/v1/spam-sender.test.ts` covers the whole round.
 
 ## Verification

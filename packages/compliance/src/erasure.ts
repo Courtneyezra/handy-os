@@ -91,6 +91,7 @@ import {
   redactCaseFile,
   redactDecisionRationale,
   redactExceptionNote,
+  redactSpamTag,
   redactFeedPost,
   redactJob,
   redactJobCompletion,
@@ -125,6 +126,7 @@ const {
   objectives,
   parties,
   partyIdentifiers,
+  spamTags,
   inboundReceipts,
   emailLog,
   properties,
@@ -859,6 +861,11 @@ async function completeRequest(
   // A payer they named on a quote is a name they gave, held on a party of its own.
   const payers = jobRows.flatMap((job) => (job.payerPartyId ? [job.payerPartyId] : []));
   await count('party_identifiers', identifierIds, (id) => eraseIdentifier(scope, id, how));
+  const tags = await tx
+    .select({ id: spamTags.id })
+    .from(spamTags)
+    .where(and(eq(spamTags.businessId, businessId), inArray(spamTags.partyId, partyIds)));
+  await count('spam_tags', ids(tags), (id) => redactSpamTag(scope, id, how));
   await count('parties', [...partyIds, ...payers], (id) => erasePartyName(scope, id, how));
 
   const kept: Record<string, number> = {

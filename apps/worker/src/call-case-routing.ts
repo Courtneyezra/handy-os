@@ -41,6 +41,7 @@ import {
   holdForWhichJob,
   liveJobsOf,
   reconcileInboundCallCard,
+  isSpamParty,
 } from '@handy-os/comms';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { raiseCallTask } from '@handy-os/scheduling';
@@ -53,6 +54,10 @@ import {
   recordFact,
   saveCaseFile,
   type Role,
+  listOpenExceptions,
+  releasedBurst,
+  resolveException,
+  tagReadAsSpam,
 } from '@handy-os/desk';
 import { emergencyNote, LEAD_FLAG_FACT } from '@handy-os/agents';
 import type { Actor } from '@handy-os/contracts';
@@ -64,6 +69,8 @@ import {
   recordedRouting,
   type CaseRouterDeps,
   type RoutedBurst,
+  asReleased,
+  readAsSpam,
 } from './case-routing';
 
 const { bridgeCalls, partyIdentifiers, turns } = schema;
@@ -272,6 +279,8 @@ export async function routeCallTurn(
     await reconcileInboundCallCard(scope, turnId, null, now);
     return { kind: 'skipped' };
   }
+  if (await isSpamParty(scope, partyId)) return { kind: 'skipped' };
+  const released = await releasedBurst(scope, turnId);
 
   // The call's turn is queued more than once (recorded, completed, transcribed): the first reading
   // puts the call on its case, and later passes take that decision as it stands.
@@ -299,7 +308,7 @@ export async function routeCallTurn(
   const files = await openWorkFilesOf(scope, partyId);
   const live = await liveJobsOf(scope, partyId);
   const openCases = await openCasesOf(scope, files, [...live, ...(await deskStartedJobsOf(scope, partyId))]);
-  const routed = await classifyBurst(
+  const read = await classifyBurst(
     scope,
     {
       channel: 'call',
@@ -313,6 +322,15 @@ export async function routeCallTurn(
     router,
     now,
   );
+  const routed = released ? asReleased(read) : read;
+  if (
+    !released &&
+    readAsSpam(routed) &&
+    (await tagReadAsSpam(scope, { turnId, confidence: routed.confidence ?? 0, at: now }))
+  ) {
+    await closeSpamCallCards(scope, row.conversationId, now);
+    return { kind: 'skipped' };
+  }
   const jobId =
     routed.prefiltered || ['none', 'ambiguous', 'new'].includes(routed.attachment) || !routed.caseId
       ? null
@@ -418,6 +436,17 @@ export async function routeCallTurn(
     if (jobId) await attributeTurnToJob(scope, { turnId, jobId, by: CASE_ROUTER, selected: true });
   }
   return { kind: 'case', jobId, fresh };
+}
+
+/** The call rang before anything was said: what it left for Ben goes with the tag. */
+async function closeSpamCallCards(scope: BusinessScope, conversationId: string, at: Date): Promise<void> {
+  for (const card of await listOpenExceptions(scope))
+    if (
+      card.conversationId === conversationId &&
+      card.kind === 'held' &&
+      (card.reason === 'call_task' || card.reason === 'call_back_now')
+    )
+      await resolveException(scope, { key: card.key, resolution: 'cleared', by: CASE_ROUTER, at });
 }
 
 export const raiseRouterCard = (

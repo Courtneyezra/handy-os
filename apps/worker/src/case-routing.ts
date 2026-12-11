@@ -14,7 +14,12 @@
  * Each step is the worker's to switch on (`IntakeDeps`), as the production worker does; with none
  * handed in the desk reads every turn as before.
  */
-import { knownSupplierAddresses, KNOWN_SUPPLIERS_SETTING, systemSmsReason } from '@handy-os/comms';
+import {
+  knownSupplierAddresses,
+  KNOWN_SUPPLIERS_SETTING,
+  systemSmsReason,
+  isSpamAddress,
+} from '@handy-os/comms';
 import {
   DEFAULT_ROUTER_LOW_CONFIDENCE,
   ROUTER_LOW_CONFIDENCE_SETTING,
@@ -61,7 +66,7 @@ export async function lowConfidenceFloor(scope: BusinessScope): Promise<number> 
 
 /**
  * Why the pre-filter stops this inbound turn before anything reads it, or null when it goes on: a
- * number or address on the known-suppliers list, or a system SMS (`@handy-os/comms` `prefilter`).
+ * number or address on the known-suppliers list or tagged as spam, or a system SMS (`@handy-os/comms`).
  */
 export async function prefilterTurn(scope: BusinessScope, turnId: string): Promise<PrefilterReason | null> {
   const [row] = await scope.tx
@@ -83,6 +88,7 @@ export async function prefilterTurn(scope: BusinessScope, turnId: string): Promi
   if (!row || row.direction !== 'inbound' || row.channel === 'call') return null;
   if (knownSupplierAddresses(await settingOf(scope, KNOWN_SUPPLIERS_SETTING)).has(row.address))
     return 'known_supplier';
+  if (await isSpamAddress(scope, row.address)) return 'spam_tagged';
   if (row.channel === 'sms' && systemSmsReason(row.body)) return 'system_message';
   return null;
 }
@@ -275,7 +281,19 @@ export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations
   urgency?: CaseRoute['urgency'];
   /** What the router read the burst as (`new_enquiry`, `booked_job`, ...), when it recorded one. */
   intent?: string;
+  /** How sure it was, 0 to 1, when it recorded that. */
+  confidence?: number;
 };
+
+/** A reading the desk may tag the sender on: selling to us, with nothing in it Ben has to see. */
+export const readAsSpam = (routed: RoutedBurst): boolean =>
+  routed.intent === 'supplier_or_spam' && !routed.prefiltered && !routed.danger && !routed.escalations.length;
+
+/** Ben's untick stands over the router's reading: what it read as no customer is a new enquiry. */
+export const asReleased = (routed: RoutedBurst): RoutedBurst =>
+  routed.prefiltered || (routed.intent !== 'supplier_or_spam' && routed.attachment !== 'none')
+    ? routed
+    : { ...routed, intent: 'new_enquiry', attachment: 'new', caseId: null };
 
 export async function recordedRouting(scope: BusinessScope, turnId: string): Promise<RoutedBurst | null> {
   const [prior] = await scope.tx
@@ -313,6 +331,7 @@ export async function recordedRouting(scope: BusinessScope, turnId: string): Pro
       caseId,
       attachment: args.attachment as CaseRoute['attachment'],
       ...(typeof args.intent === 'string' ? { intent: args.intent } : {}),
+      ...(typeof args.confidence === 'number' ? { confidence: args.confidence } : {}),
       ask: args.ask === true,
       greeting: args.greeting === true,
       prefiltered: args.prefiltered === true,

@@ -14,7 +14,7 @@ import type { Actor, EventType, RedactionReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { HOME_VISIT_ROOMS } from '@handy-os/domain';
 import { redactQuoteVersionWords } from '@handy-os/quoting';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, notLike } from 'drizzle-orm';
 
 const {
   parties,
@@ -38,6 +38,7 @@ const {
   notes,
   homeIssues,
   homeVisitChecks,
+  spamTags,
 } = schema;
 
 /** The name an erased person is shown under. */
@@ -68,6 +69,7 @@ async function record(
     | 'document.erased'
     | 'bridge.redacted'
     | 'exception.redacted'
+    | 'spam_tag.redacted'
     | 'agent.rationale_redacted'
     | 'feed_post.redacted'
     | 'inbound_receipt.redacted'
@@ -136,6 +138,27 @@ export async function eraseIdentifier(
     .returning({ id: partyIdentifiers.id });
   if (!row) return false;
   await record(scope, 'party.identifier_erased', row.id, how);
+  return true;
+}
+
+/**
+ * The address on a spam tag goes, and the tag stops: there is no longer anyone to stop answering or
+ * to put on Ben's card.
+ */
+export async function redactSpamTag(scope: BusinessScope, tagId: string, how: Redaction): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(spamTags)
+    .set({ address: `erased:${tagId}`, status: 'untagged' })
+    .where(
+      and(
+        eq(spamTags.businessId, scope.businessId),
+        eq(spamTags.id, tagId),
+        notLike(spamTags.address, 'erased:%'),
+      ),
+    )
+    .returning({ id: spamTags.id });
+  if (!row) return false;
+  await record(scope, 'spam_tag.redacted', row.id, how);
   return true;
 }
 

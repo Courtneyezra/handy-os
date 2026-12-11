@@ -455,3 +455,15 @@ export { recordClassifiedOptOut } from './classified-opt-out';
 export { hasNewerInbound, customerInputSequence } from './inbound-currentness';
 export { isOfficeSip, sipDialledNumber } from './sip-address';
 export { closeCallCards } from './call-card-sweep';
+export {
+  checkSpamTags,
+  isSpamAddress,
+  isSpamParty,
+  liveSpamTags,
+  setSpamTagFloor,
+  spamTagFloorOf,
+  spamTagsOn,
+  tagSpam,
+  untagSpam,
+  type SpamTag,
+} from './spam-tags';

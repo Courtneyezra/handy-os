@@ -13,7 +13,7 @@ import {
   type HomeProposal,
   type HomeQuietQuote,
 } from '@handy-os/contracts';
-import { dayWords, spanLabel } from '../lib/format';
+import { dayWords, plural, spanLabel } from '../lib/format';
 import { aboutHandyman } from './deskFaces';
 import { isGrave, rowWord, stackTitle, type LanedStack } from './deskStacks';
 import { quietWords } from './quietWords';
@@ -52,7 +52,7 @@ const STAGE_NAMES: Record<FlowStage | 'else', string> = {
   else: 'Everything else',
 };
 
-export const DONE_WORDS: Record<HomeDone['kind'], (name: string | null) => string> = {
+export const DONE_WORDS: Record<HomeDone['kind'], (name: string | null, sure?: number) => string> = {
   scoped: () => 'Scoped',
   quote_drafted: () => 'Quote drafted',
   quote_sent: () => 'Quote sent',
@@ -71,6 +71,9 @@ export const DONE_WORDS: Record<HomeDone['kind'], (name: string | null) => strin
   notice_card_closed: () => 'System closed notice card',
   call_card_closed: () => 'System closed a call card',
   card_retired: () => 'Card closed by the system',
+  spam_tagged: (_name, sure) => (sure === undefined ? 'Tagged as spam' : `Tagged as spam, ${sure}% sure`),
+  spam_ignored: () => 'Wrote again, ignored',
+  spam_unticked: () => 'Unticked by Ben',
 };
 
 /** What pressing a row puts in front of Ben. */
@@ -219,9 +222,11 @@ export interface ActivityReads {
   notes: readonly LanedStack[];
   /** The key of the settings card, when settings wait for Ben. */
   settings: string | null;
+  /** The spam check card and how many senders wait on it, while any does. */
+  spam: { key: string; count: number } | null;
 }
 
-function entriesOf({ home, queue, cards, notes, settings }: ActivityReads): Entry[] {
+function entriesOf({ home, queue, cards, notes, settings, spam }: ActivityReads): Entry[] {
   const jobs = jobsOf(home);
   const out: Entry[] = [];
   /** The jobs already shown: on a card first, then a nudge, then a note. */
@@ -237,6 +242,17 @@ function entriesOf({ home, queue, cards, notes, settings }: ActivityReads): Entr
       tone: 'warn',
       title: 'Settings to co-sign',
       about: 'Business settings',
+      turn: 'you',
+      stage: 'else',
+      rank: -1,
+    });
+  if (spam)
+    out.push({
+      key: spam.key,
+      opens: { kind: 'card', key: spam.key },
+      tone: 'warn',
+      title: 'Spam to check',
+      about: `${plural(spam.count, 'sender')} tagged`,
       turn: 'you',
       stage: 'else',
       rank: -1,
@@ -425,7 +441,7 @@ function actionRow(item: HomeDone, now: Date): ActivityRow {
     key: item.id,
     opens: item.jobId ? { kind: 'job', jobId: item.jobId } : null,
     tone: item.kind === 'booked' || item.kind === 'finished' ? 'ok' : 'ring',
-    title: DONE_WORDS[item.kind](item.handymanName),
+    title: DONE_WORDS[item.kind](item.handymanName, item.sure),
     about: join(item.title, item.district),
     time: spanLabel(new Date(item.at), now),
   };

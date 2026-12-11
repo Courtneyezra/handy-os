@@ -12,6 +12,7 @@ import {
 import {
   conversationControl,
   detectOptOut,
+  isSpamAddress,
   knownSuppliersOf,
   recordClassifiedOptOut,
   setConversationControl,
@@ -166,7 +167,8 @@ async function classifySingleCommunication(
         ),
       )
       .orderBy(asc(schema.turns.occurredAt));
-    const listed = (await knownSuppliersOf(scope)).has(from.address);
+    const listed =
+      (await knownSuppliersOf(scope)).has(from.address) || (await isSpamAddress(scope, from.address));
     const files = await openCaseFilesOf(scope, from.partyId, true);
     const jobIds = files.flatMap((file) => (file.jobId ? [file.jobId] : []));
     const cases = files.map((file) => ({ id: file.file.id, revision: file.revision }));

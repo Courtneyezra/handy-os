@@ -30,6 +30,7 @@ import {
   type FounderSettingEditId,
   type FounderSettingPreview,
 } from '@handy-os/contracts';
+import { setSpamTagFloor, spamTagFloorOf } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   closeProposal,
@@ -650,6 +651,18 @@ const refundLimit: Editable<'refund_limit'> = {
   },
 };
 
+const spamFloor: Editable<'spam_floor'> = {
+  async current(scope) {
+    return { percent: Math.round((await spamTagFloorOf(scope)) * 100) };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed('The desk tags spam when it is this sure', `${before.percent}%`, `${after.percent}%`),
+  async apply(scope, edit, by) {
+    await setSpamTagFloor(scope, edit.percent / 100, by);
+  },
+};
+
 /** The worked job the deposit and pay share are shown on: £200 of labour and £40 of materials. */
 const WORKED_JOB = [pricedLine('carpentry', 'labour', 20_000), pricedLine('carpentry', 'materials', 4_000)];
 const percentOf = (bps: number) => Math.round(bps) / 100;
@@ -911,6 +924,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,
+  spam_floor: spamFloor,
   deposit,
   pay_share: payShare,
   service_area: serviceArea,

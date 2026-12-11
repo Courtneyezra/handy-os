@@ -1544,8 +1544,11 @@ export const DeskCustomerView = z.object({
   name: z.string(),
   /** How they can be reached, the best first. */
   contact: z.array(z.object({ kind: z.string(), value: z.string() })),
-  /** Present while their messages are ignored as spam: which of their addresses, and since when. */
-  ignored: z.object({ addresses: z.array(z.string()).min(1), since: at }).optional(),
+  /**
+   * Their spam tick, once they have been tagged or listed: whether their messages are ignored now,
+   * which of their addresses, and since when it has stood so.
+   */
+  spam: z.object({ ticked: z.boolean(), addresses: z.array(z.string()).min(1), since: at }).optional(),
   jobs: z.array(
     z.object({
       jobId: id,
@@ -2127,6 +2130,7 @@ export const FOUNDER_SETTING_EDITS = {
       .min(1),
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
+  spam_floor: z.strictObject({ percent: z.number().int().min(0).max(100) }),
   deposit: z.strictObject({
     labourPercent: z.number().int().min(0).max(50),
     payInFullPercent: z.number().int().min(0).max(10),
@@ -4286,6 +4290,28 @@ const ExtraDeclinedResponse = z.object({
  * job's progress, photos, completion and extra work are the handyman's taps and the customer's
  * answer to extra work.
  */
+/** One number or email address tagged as spam. */
+export const DeskSpamTag = z.object({
+  id,
+  partyId: id,
+  name: z.string(),
+  address: z.string(),
+  channel: z.enum(CHANNELS),
+  /** `tagged` waits for Ben's look. */
+  status: z.enum(['tagged', 'checked']),
+  /** How sure the desk was, in per cent; null where a person tagged it. */
+  sure: z.number().int().min(0).max(100).nullable(),
+  taggedAt: at,
+  /** The first words of the message, or of the voicemail. */
+  words: z.string().max(160),
+  /** The tagging call went to voicemail or was heard: the words are what they said. */
+  call: z.boolean(),
+  /** How often they have written or rung since. */
+  again: z.number().int().min(0),
+  lastAt: at,
+});
+export type DeskSpamTag = z.infer<typeof DeskSpamTag>;
+
 export const API_ROUTES = {
   ...DESK_RECORD_ROUTES,
   ...LANDLORD_ROUTES,
@@ -4373,7 +4399,29 @@ export const API_ROUTES = {
     body: z.strictObject({}),
     response: ExceptionActionResult,
   },
-  /** The undo of `closeAsSpam`: their messages are read again. */
+  /** Every tag in force, for the "Spam to check" card and "All tags". */
+  deskSpamTags: {
+    path: '/v1/desk/spam',
+    anyOf: ['approvals.decide'],
+    response: z.object({ tags: z.array(DeskSpamTag) }),
+  },
+  /** "Looks right": on the tags named, or on every one still waiting when none is. */
+  confirmSpam: {
+    path: '/v1/desk/spam/confirm',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({ ids: z.array(id).min(1).max(200).optional() }),
+    response: z.object({ outcome: z.literal('done') }),
+  },
+  /** The tick put back on someone Ben unticked. */
+  tagSender: {
+    path: '/v1/desk/customers/:partyId/tag-spam',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: z.object({ outcome: z.literal('done') }),
+  },
+  /** The untick, the undo of `closeAsSpam` too: their latest message is answered. */
   stopIgnoringSender: {
     path: '/v1/desk/customers/:partyId/stop-ignoring',
     method: 'POST',

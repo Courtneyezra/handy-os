@@ -333,10 +333,11 @@ export function ActivityPanel({
   cards,
   notes,
   settings,
+  spam,
   open,
   now,
   onOpen,
-}: Pick<ActivityReads, 'cards' | 'notes' | 'settings'> & {
+}: Pick<ActivityReads, 'cards' | 'notes' | 'settings' | 'spam'> & {
   queue: Read<ExceptionsView>;
   home: Read<DeskHomeView>;
   /** What is on the stage now. */
@@ -347,7 +348,12 @@ export function ActivityPanel({
   const [tab, setTab] = useRemembered('hs-desk-activity-tab', ACTIVITY_TABS);
   const [sort, setSort] = useRemembered('hs-desk-activity-sort', ACTIVITY_SORTS);
   const view = home.data;
-  const groups = activityGroups(tab, sort, { home: view, queue: queue.data, cards, notes, settings }, now);
+  const groups = activityGroups(
+    tab,
+    sort,
+    { home: view, queue: queue.data, cards, notes, settings, spam },
+    now,
+  );
   const queueState = queue.isPending ? (
     <Loading label="Loading what needs you" />
   ) : (

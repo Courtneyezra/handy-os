@@ -2377,3 +2377,49 @@
     order: 1;
   }
 }
+
+.hs-bens-desk .dk-tick {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.hs-bens-desk .dk-tick input {
+  flex: none;
+  margin-top: 3px;
+}
+.hs-bens-desk .dk-tick > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hs-bens-desk .dk-spam {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-bens-desk .dk-spam li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.hs-bens-desk .dk-spam small {
+  color: var(--desk-fg-2);
+}
+.hs-bens-desk .dk-spam-name {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}

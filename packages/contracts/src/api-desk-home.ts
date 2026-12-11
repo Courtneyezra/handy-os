@@ -190,6 +190,9 @@ export type HomeJudgement = z.infer<typeof HomeJudgement>;
  *                       number is not on WhatsApp
  *   call_card_closed  the system closed a call card the desk's rules would not raise
  *   card_retired      the system closed any other card its rules would not raise
+ *   spam_tagged       the desk tagged a stranger's number or address as spam
+ *   spam_ignored      a tagged sender wrote or rang again, and nothing was done
+ *   spam_unticked     a person unticked a tag
  */
 export const HOME_DONE_KINDS = [
   'scoped',
@@ -210,6 +213,9 @@ export const HOME_DONE_KINDS = [
   'notice_card_closed',
   'call_card_closed',
   'card_retired',
+  'spam_tagged',
+  'spam_ignored',
+  'spam_unticked',
 ] as const;
 export type HomeDoneKind = (typeof HOME_DONE_KINDS)[number];
 
@@ -227,6 +233,8 @@ export const HomeDone = z.strictObject({
   district: HomeDistrict.nullable(),
   /** The handyman an offer, a booking or a step of the visit names. */
   handymanName: z.string().nullable(),
+  /** How sure the desk was, in per cent, on `spam_tagged`. */
+  sure: z.number().int().optional(),
 });
 export type HomeDone = z.infer<typeof HomeDone>;
 
