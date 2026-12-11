@@ -114,7 +114,10 @@ export default tseslint.config(
       '**/dist/**',
       'packages/db/migrations/**',
       'docs/design-system/**',
+      // Third-party skills, copied unchanged (skills-lock.json).
+      '.claude/skills/**',
       'playwright-report/**',
+      'photos/**',
       'test-results/**',
       'eval-results/**',
     ],

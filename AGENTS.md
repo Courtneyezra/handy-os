@@ -151,6 +151,9 @@ CI (`.github/workflows/ci.yml`) runs the same on every pull request and every pu
 and every one is a gate at zero: no baseline of known failures, no counted errors. On pull requests and
 `main`, a second CI job runs the iPhone browser journeys (`pnpm e2e:iphone`, see `tools/e2e/README.md`).
 
+A pushed `inf/` branch that changes `apps/web`, `packages/ui`, `tools/e2e` or the photo command also
+runs the Screen photos workflow (`.github/workflows/photos.yml`, `tools/photos/README.md`).
+
 A pushed `inf/` branch has checks of its own. Wait for them to pass, and never record the branch as
 having no checks: changes recorded that way can merge before their checks finish.
 

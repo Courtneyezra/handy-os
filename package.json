@@ -12,6 +12,8 @@
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm db:check && pnpm evals:list && pnpm web:build",
     "lint": "node tools/check-turn.mjs lint",
     "format": "prettier --write .",
+    "photos": "playwright test --config playwright.photos.config.ts",
+    "design:md": "tsx packages/ui/src/write-design-md.ts",
     "format:check": "prettier --check .",
     "typecheck": "node tools/check-turn.mjs typecheck",
     "test": "node tools/check-turn.mjs test",

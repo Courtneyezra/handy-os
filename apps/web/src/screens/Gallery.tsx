@@ -1,5 +1,6 @@
 /**
- * Every design-system component, on invented data, so a build can be looked at.
+ * The component sheet: the two looks the screen rebuild draws from (DESIGN.md), then every
+ * design-system component as today's screens draw it, on invented data, so a build can be looked at.
  * Not a product screen: nothing here is a person's job, and the trust line is not shown.
  */
 import {
@@ -9,6 +10,7 @@ import {
   CheckItem,
   Chip,
   Cover,
+  customerLook,
   ExceptionCard,
   Funnel,
   KeyValue,
@@ -21,6 +23,7 @@ import {
   QuotePrice,
   Screen,
   SlotPicker,
+  staffLook,
   TabBar,
   Timeline,
   TimeStepper,
@@ -29,12 +32,106 @@ import {
 } from '@handy-os/ui';
 import { useState } from 'react';
 import { PageTitle, Section } from '../ui/chrome';
+import './gallery.css';
 
 const SLOTS = [
   { day: 'Thu 8 Oct', window: 'Morning' },
   { day: 'Thu 8 Oct', window: 'Afternoon' },
   { day: 'Fri 9 Oct', window: 'All day' },
 ];
+
+function Swatches({ colors }: { colors: readonly { name: string; value: string }[] }) {
+  return (
+    <ul className="gl-swatches">
+      {colors.map((color) => (
+        <li key={color.name}>
+          <i style={{ background: color.value }} />
+          <span>{color.name}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Specimens({
+  styles,
+}: {
+  styles: readonly { name: string; fontSize: string; fontWeight: number; lineHeight: number }[];
+}) {
+  return (
+    <ul className="gl-type">
+      {styles.map(({ name, fontSize, fontWeight, lineHeight }) => (
+        <li key={name} style={{ fontSize, fontWeight, lineHeight }}>
+          {name} {fontSize}: a tap that drips
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function StaffSample({ theme }: { theme: 'dark' | 'light' }) {
+  return (
+    <div className="hs-bens-desk gl-staff" data-theme={theme}>
+      <Screen surface="internal" className="hb-screen" style={{ minHeight: 0 }}>
+        <div className="gl-pad hs-stack">
+          <h3>Staff look, {theme}</h3>
+          <Swatches colors={staffLook.colors.map(({ name }) => ({ name, value: `var(--desk-${name})` }))} />
+          <Specimens styles={staffLook.type} />
+          <Card className="hs-stack">
+            <div className="hs-row">
+              <Chip tone="a">Needs you</Chip>
+              <Chip tone="g">Booked</Chip>
+              <Chip tone="r">Complaint</Chip>
+              <Chip tone="s">Quoted</Chip>
+            </div>
+            <p>Test Customer asks about an invented kitchen tap.</p>
+            <input aria-label={`Reply, ${theme}`} placeholder="Reply to Test Customer" />
+            <div className="hs-row">
+              <Button variant="amber" block={false}>
+                Send the quote
+              </Button>
+              <Button variant="ghost" block={false}>
+                Not now
+              </Button>
+            </div>
+          </Card>
+        </div>
+      </Screen>
+    </div>
+  );
+}
+
+function CustomerSample({ slot, onSlot }: { slot: number; onSlot: (index: number) => void }) {
+  return (
+    <div className="gl-customer">
+      <Screen surface="customer" style={{ minHeight: 0 }}>
+        <TopBar
+          surface="customer"
+          logo
+          eyebrow="Your quote, Test"
+          title="Taps fixed"
+          right={
+            <Button variant="line" block={false}>
+              Message us
+            </Button>
+          }
+        />
+        <div className="hs-body hs-stack">
+          <h3>Customer look</h3>
+          <Swatches colors={customerLook.colors.map(({ name }) => ({ name, value: `var(--${name})` }))} />
+          <Specimens styles={customerLook.type} />
+          <QuotePrice amount="£204" eyebrow="Fixed price" note="Includes £34 VAT" />
+          <SlotPicker slots={SLOTS} value={slot} onChange={onSlot} label="Pick a time" />
+          <Button variant="hy">Pay £69 deposit</Button>
+          <Card className="hs-stack">
+            <CheckItem done title="Fixed price. The work agreed is included." />
+            <CheckItem title="The shelves themselves" note="Not included" />
+          </Card>
+        </div>
+      </Screen>
+    </div>
+  );
+}
 
 export function Gallery() {
   const [slot, setSlot] = useState(0);
@@ -43,12 +140,22 @@ export function Gallery() {
   const [asked, setAsked] = useState(false);
 
   return (
-    <div className="hs-stack">
+    // The sheet takes the wide frame's whole row, so the two staff themes sit side by side.
+    <div className="hs-stack hs-span">
       <PageTitle title="Components" about="The design system, on invented data." />
-      <Cover
-        title="Handy OS"
-        tag="Slate and amber for the van and the desk; navy and amber for the customer."
-      />
+
+      <Section title="Staff look">
+        <div className="gl-pair">
+          <StaffSample theme="dark" />
+          <StaffSample theme="light" />
+        </div>
+      </Section>
+
+      <Section title="Customer look">
+        <CustomerSample slot={slot} onSlot={setSlot} />
+      </Section>
+
+      <Cover title="Handy OS" tag="Below: every component as today’s screens draw it." />
 
       <Section title="Customer surface">
         <Screen surface="customer" style={{ minHeight: 0, borderRadius: 22, overflow: 'hidden' }}>
