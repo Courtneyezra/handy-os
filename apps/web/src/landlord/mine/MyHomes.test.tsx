@@ -157,6 +157,13 @@ const view: MyLandlordView = {
 
 const base = { ...answer('me', meAs('landlord')), ...answer('myLandlord', view) };
 
+/** The home file is shut until opened: this opens it as a landlord does and gives back what is inside. */
+async function openHomeFile() {
+  const section = await screen.findByRole('region', { name: 'Home file' });
+  await userEvent.click(within(section).getByText(/on file/));
+  return within(section).getByLabelText('Home file', { selector: 'div' });
+}
+
 describe('a signed-in landlord’s repairs', () => {
   it('lists each repair as a row with its state, and the price on the one needing a yes', async () => {
     renderApp({ answers: base, at: '/my-homes/repairs' });
@@ -522,10 +529,20 @@ describe('a signed-in landlord’s homes', () => {
     ]);
   });
 
+  // The owner's note on round 1 of these pages: fold the home file away on a home's page until it is opened.
+  it('keeps the home file shut on a home’s page until the landlord opens it, and says what it holds', async () => {
+    renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
+    const section = await screen.findByRole('region', { name: 'Home file' });
+    const stopcock = within(section).getByDisplayValue('Under the kitchen sink');
+    expect(stopcock).not.toBeVisible();
+    await userEvent.click(within(section).getByText('1 of 9 places on file, 1 item listed'));
+    expect(stopcock).toBeVisible();
+  });
+
   it("shows the home file and saves where a thing is from the home's page", async () => {
     const answers = { ...base, ...answer('myHomeSetPlace', { ok: true }) };
     const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     expect(within(file).getByDisplayValue('Under the kitchen sink')).toBeInTheDocument();
     expect(within(file).getByText('Boiler, Worcester Greenstar 30i, 2019')).toBeInTheDocument();
     await userEvent.type(within(file).getByLabelText('Fuse box'), 'Hall cupboard');
@@ -547,7 +564,7 @@ describe('a signed-in landlord’s homes', () => {
       ...answer('myHomeRemoveItem', { ok: true }),
     };
     const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     await userEvent.type(within(file).getByLabelText('Item'), 'Oven');
     await userEvent.type(within(file).getByLabelText('Make'), 'Bosch');
     await userEvent.type(within(file).getByLabelText('Year'), '2021');
@@ -571,7 +588,7 @@ describe('a signed-in landlord’s homes', () => {
       answers: { ...base, ...answer('myHomeSetPlace', { ok: true }) },
       at: `/my-homes/homes/${HOME}`,
     });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     expect(within(file).getByDisplayValue('Turn clockwise')).toBeInTheDocument();
     const where = within(file).getByDisplayValue('Under the kitchen sink');
     await userEvent.clear(where);
@@ -599,7 +616,7 @@ describe('a signed-in landlord’s homes', () => {
       [`POST /v1/landlord/homes/${HOME}/items`]: refusal(500, 'unavailable'),
     };
     renderApp({ answers: failing, at: `/my-homes/homes/${HOME}` });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     await userEvent.type(within(file).getByLabelText('Item'), 'Oven');
     await userEvent.click(within(file).getByRole('button', { name: 'Add to inventory' }));
     expect(await within(file).findByRole('alert')).toHaveTextContent('That was not saved');

@@ -17,7 +17,7 @@ import { RepairRow } from './Repairs';
 import { RentalPanel } from './Rental';
 import { Visit } from './Visits';
 import { money } from './money';
-import { costsCsv, openWords, PAPER_WORDS, papersLine } from './words';
+import { costsCsv, fileWords, openWords, PAPER_WORDS, papersLine } from './words';
 
 const NOT_SAVED = 'That was not saved. Check your connection and try again.';
 
@@ -167,18 +167,23 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
           Where things are, so a handyman, a tenant or Handy can find them quickly.
         </p>
         <Card>
-          <HomeAccess file={home.file} />
-          <HomeFileEditor
-            file={home.file}
-            params={{ propertyId }}
-            routes={{
-              place: 'myHomeSetPlace',
-              add: 'myHomeAddItem',
-              remove: 'myHomeRemoveItem',
-              photo: 'myHomePrepareItemPhoto',
-            }}
-            changes={['myLandlord']}
-          />
+          <details>
+            <summary>{fileWords(home.file)}</summary>
+            <div className="hs-stack">
+              <HomeAccess file={home.file} />
+              <HomeFileEditor
+                file={home.file}
+                params={{ propertyId }}
+                routes={{
+                  place: 'myHomeSetPlace',
+                  add: 'myHomeAddItem',
+                  remove: 'myHomeRemoveItem',
+                  photo: 'myHomePrepareItemPhoto',
+                }}
+                changes={['myLandlord']}
+              />
+            </div>
+          </details>
         </Card>
       </section>
       {home.nightVisits.length > 0 && (

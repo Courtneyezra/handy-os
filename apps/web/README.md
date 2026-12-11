@@ -721,7 +721,7 @@ and a repair's own address shows the tenant's messages, the photos and the invoi
 each home's tenant, open repairs, certificates and what was paid for repairs this year, adds a home or a pasted list and
 downloads the costs as a CSV. Moving a tenant out is Ben's. **Visits** shows the last finished visit's checks and picks or moves the next one.
 **Ask Handy** opens WhatsApp, and is not offered with no WhatsApp number configured. A home's page
-carries the **Rental database** panel on a plan home (answers to copy, bedrooms, dwelling type and "no gas" set by the landlord, papers they file themselves, a button to mark an entry updated, and the home record as a PDF) and the same **Home file**, with the home's own access and parking notes above it; the job sheet
+carries the **Rental database** panel on a plan home (answers to copy, bedrooms, dwelling type and "no gas" set by the landlord, papers they file themselves, a button to mark an entry updated, and the home record as a PDF) and the same **Home file**, with the home's own access and parking notes above it, shut until the landlord opens it behind a line that says what it holds; the job sheet
 shows it to a handyman once the job is booked for him, and the desk tells a tenant from their own
 home's file where things are. Who reads what is
 decided by the API (`apps/api/src/views/landlord-page.ts`), proved by `apps/api/src/landlord-page.test.ts`.
