@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 289 answers, the highest being 289, as at 7 Dec 2026                        |
-| sha256 of `docs/rulings.md` | `b7b3d7067a36c39a36aa3d73226cc5e50fb3c69f774e1781faa277f9ffb65f2b`          |
+| sha256 of `docs/rulings.md` | `302e6af49628b0a746e2d6f3a2a1143477cf3cce8300b45a015779efb1a53847`          |
 
 ## Is the copy current?
 
@@ -51,7 +51,7 @@ Today screen; answer 95 carries an in-place mark of what 288 changes, and the li
 
 The record was written as working notes and named real people and real jobs in eight places. Nothing
 that identifies a customer is copied into this repository, so those eight strings were replaced with a
-bracketed note and everything else is byte for byte the source, except the supersession marks below. No answer was changed, removed or
+bracketed note and everything else is byte for byte the source, except the supersession marks and the two header lines below. No answer was changed, removed or
 renumbered.
 
 | Line | What was there                                                  | Class               | Now reads                                       |
@@ -75,7 +75,7 @@ committed. The test fails a copy that carries a phone number or an email address
 
 `docs/handover/PRD.md` is the requirements of record for the first release and overrides the signed
 specification where they disagree, and so does a later answer of the captain's that replaces an
-earlier one. Where a ruling's detail conflicts with either, the copy marks that detail SUPERSEDED in
+earlier one, or a later decision of the captain or the founder that the record does not number. Where a ruling's detail conflicts with either, the copy marks that detail SUPERSEDED in
 place, with a pointer to what replaces it. No answer is deleted, reworded or renumbered, the
 original words stay beside the mark, and each mark is appended to an existing line, so it moves no
 line number above. A refresh from the live record carries these marks forward. The header's two
@@ -126,6 +126,10 @@ record holds.
 | 270               | the reasons for offering a call                                      | answer 289                                                                           |
 | 277 clarification | a quick call offered for an unanswered question                      | answer 289                                                                           |
 | 278               | a daily cap of 30 replies                                            | the captain, 26 Oct 2026: a runaway guard instead                                    |
+| 172               | booking help is a callback while booking is broken                   | booking is built                                                                     |
+| 192               | Ben's quote message carries a call line he may edit                  | answers 261, 264                                                                     |
+| 274               | the handyman approves the quote before the desk stays silent         | customer picks, founder 21 Nov 2026                                                  |
+| 276               | the name is first told with the quote the handyman approved          | customer picks, founder 21 Nov 2026                                                  |
 
 ## Dated revisions
 

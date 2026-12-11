@@ -644,7 +644,7 @@ Chosen after firstmate had pointed out that silence cuts against answer 4; this 
 figure; a thread with no bookable date goes to Ben with no timing". He added the note "An employee", whose meaning
 is not yet clear.
 **172. Help to book.** "Treat booking help as a callback while booking is broken". Reverses the recommendation
-that it is a scheduling matter, for as long as booking stays broken.
+that it is a scheduling matter, for as long as booking stays broken. SUPERSEDED: it held only while booking was broken, and booking is built.
 **173. After an answered call.** "Unattended, as answer 20: the outcome table decides; an enquiry where media was
 not discussed gets the generic request that claims no agreement".
 **174. Old desk code.** "Port them into the new desk and leave the old copies to be deleted".
@@ -706,7 +706,7 @@ answer 140 wording, "We're usually able to get to you within a few days, dependi
 with no number; the diary only decides whether it may be said. Resolves the pull between answer 140 and answers 144
 and 171's "keep the historical figure".
 **192. The call offer that rides with the quote.** "Yes, use it", 22 Sep 2026: when a call can still be offered, Ben's
-quote message carries one line he may edit or delete, "Happy to give you a quick call if that's easier." Answer 143.
+quote message carries one line he may edit or delete, "Happy to give you a quick call if that's easier." Answer 143. SUPERSEDED by answers 261 and 264.
 **193. All the product's AI models go through OpenRouter.** His words, 23 Sep 2026: "Can we use openrouter for
 the ai models on this project so we can be ai agnostic. this applies to all models on the project." Every model
 the product calls, the router, the composer, the specialists, media description and voice-note transcription, is
@@ -1373,7 +1373,7 @@ review's F5 (who answers quote questions between the quote's delivery and the bo
 context, business context etc". As the build does: from the handyman's acceptance until his approved quote is delivered,
 and once the job is booked, he owns the customer's contact and the desk stays silent (golden-conversation review Q4 b);
 between the quote link and the booking, the desk answers questions about the sent quote itself, reading figures back from
-the quote to the penny and business facts from the knowledge base.
+the quote to the penny and business facts from the knowledge base. SUPERSEDED in part by customer picks (founder, 21 Nov 2026): no handyman approves a quote.
 
 **275. The signed journeys change to match the golden-conversation answers.** Captain, 25 Oct 2026, on the
 golden-conversation review's F6: "F6 yes", then "f6 yes". The journeys that contradicted his answers (the one STOP
@@ -1382,7 +1382,7 @@ confirmation line, and booked customers going to the handyman) are re-signed to 
 **276. Once a handyman accepts the job, the customer is told his name.** Captain, 25 Oct 2026, asked "Once a job is
 accepted by a handyman do we tell them its the handyman name now dealing with them?": "yes raise to £35, and tell them the
 handyman's name". From the handyman's acceptance, the customer is told the name of the handyman doing the job, first with
-the quote he approved. (The "£35" raised the messaging budget, since raised again.)
+the quote he approved. (The "£35" raised the messaging budget, since raised again.) SUPERSEDED in part by customer picks (founder, 21 Nov 2026): no handyman approves a quote.
 
 **277. What does not need to go to Ben.** Captain, 25 Oct 2026, on messaging round 2's list of things held for Ben:
 "discount haggling, anything the knowledge base can't answer yet, "stop" requests sent by mistake, a message from a
