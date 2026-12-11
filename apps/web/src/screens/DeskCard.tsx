@@ -1080,9 +1080,9 @@ function CustomerCard({
   );
   const found = target.jobId ? byJob : byParty;
   const customer = found.data;
-  const [tab, setTab] = useState<
-    'timeline' | 'jobs' | 'quotes' | 'invoices' | 'homes' | 'photos' | 'notes'
-  >('timeline');
+  const [tab, setTab] = useState<'timeline' | 'jobs' | 'quotes' | 'invoices' | 'homes' | 'photos' | 'notes'>(
+    'timeline',
+  );
   const [everything, setEverything] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
   const onPhone = usePhoneWidth();
