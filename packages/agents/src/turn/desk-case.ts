@@ -429,6 +429,11 @@ export function leadCaseOf(
     ...(file.homes ? { homes: file.homes } : {}),
     // Only to the message that proves them: a web form or a call is never told a landlord's record.
     ...(file.landlord && LANDLORD_CHANNELS.has(turn.channel) ? { landlord: file.landlord } : {}),
+    ...(file.landlordDone &&
+    [turn.id, ...(turn.burst ?? [])].includes(file.landlordDone.turnId) &&
+    LANDLORD_CHANNELS.has(turn.channel)
+      ? { landlordDone: file.landlordDone.text }
+      : {}),
     ...(file.facts.some((f) => f.key === LANDLORD_PLAN_MENTIONED) ? { planMentioned: true } : {}),
     jobId: opts.jobId,
     coveredEmergencies: emergenciesCoveredByCall(

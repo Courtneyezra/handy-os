@@ -20,9 +20,11 @@
     "instant-booking-claimed.json": "d4582d0af1263d0d39bb7f424c9aca09a26a8a05d953dd2ad17c91db2e041ce2",
     "knowledge-base-question.json": "9ce0a77fc4e3d77edfc0f26175e5ef19234b5eebb179fc9dabaaf04a1a36ae6f",
     "landlord-asks-about-their-home.json": "6e546deb0df409860f1807987dcb39b6ba78e27e0eca8a29d33640223dba8750",
+    "landlord-files-a-paper.json": "04f4586912ac0fc5bb17bafa8b59edecf0e04d5b33ae6c53085790f8fbb01329",
     "landlord-several-properties.json": "96d07e4183f0d9d93eac2365c7e679cb1ec209b5aa28004f8638bebcaf54d647",
-    "media/README.md": "eb952a77910e21da91fb0817753dd499c0c329721283c1ef3bed35adf29bd497",
+    "media/README.md": "c2a2ad5e664615d4dc740b716eb1b748f4d3c5939d9a742a0f34af6ae7371afa",
     "media/dripping-tap.jpg": "f604fa76941e63744976dd32a8426ca2a9b59c7faf141452b859e31e6adf448b",
+    "media/gas-record.png": "f80323bfdbb5034886d0b451bb819889efb930c9043cc69978593ccc1bf583c4",
     "media/hole-in-wall.png": "853c49bb67e9b36198bdcbdb1ab2e05322b2ee245974db87686e129e50fef0ba",
     "media/mould-on-grout.jpg": "58f6e0600ec0b23653e6a534a15e45fcebb13df960ade95d8d23c1bcaa567503",
     "named-offers-and-pick.json": "bf849b105ac2ef1a6cabd7990d32d0eb7833d5f6710f10a4aa51b3293218e93f",
@@ -181,6 +183,11 @@
       "date": "2026-12-10",
       "decision": "New journey for part 1 of the captain's approved landlord-chat plan: a landlord asking about their own home is answered from their record, and sent their page. Draft for the captain's sign-off in the pull request.",
       "files": ["landlord-asks-about-their-home.json"]
+    },
+    {
+      "date": "2026-12-11",
+      "decision": "New journey for part 2 of the captain's approved landlord-chat plan: a landlord sends a photo of a safety paper, is told what it is and when it runs out, and it is filed only on their yes. Draft for the captain's sign-off in the pull request.",
+      "files": ["landlord-files-a-paper.json", "media/README.md", "media/gas-record.png"]
     }
   ]
 }

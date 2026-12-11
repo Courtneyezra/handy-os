@@ -390,6 +390,10 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
                 providers: deps.providers,
                 ...(deps.publicBaseUrl ? { publicSiteOrigin: deps.publicBaseUrl } : {}),
               },
+              {
+                ...(deps.media ? { media: deps.media } : {}),
+                ...(describe ? { describe } : {}),
+              },
             ),
         }
       : {}),

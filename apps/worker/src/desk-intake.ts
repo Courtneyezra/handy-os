@@ -39,6 +39,7 @@ import { randomUUID } from 'node:crypto';
 import {
   attributeTurnToJob,
   inboundDocumentIds,
+  inboundPdfs,
   inboundUnopened,
   inboundVoiceNotes,
   meterVoiceNotes,
@@ -159,7 +160,8 @@ import {
   liveTenanciesOf,
   loadPrincipal,
 } from '@handy-os/identity';
-import { landlordSummary } from '@handy-os/orchestration';
+import { answersLandlordAsk, landlordSummary, makeLandlordYes } from '@handy-os/orchestration';
+import { chatFiles, markLandlordPdfs } from './landlord-chat';
 import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
 import {
   plainAcknowledgement,
@@ -579,6 +581,13 @@ async function readInboundTurn(
     const out = await prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
     if (out.go) {
       const tenant = await noteTenantHome(scope, out.held, { by: DESK_INTAKE, now: now() });
+      // Before the record is read, so the reply is written from what their yes changed.
+      const marked = await markLandlordPdfs(scope, out.held.file, out.turnIds);
+      const changed = await makeLandlordYes(scope, out.held, {
+        turnIds: out.turnIds,
+        now: now(),
+        ...(deps.media ? { files: chatFiles(deps.media) } : {}),
+      });
       // After the tenancy, so a landlord who also rents is a landlord with a home of their own.
       const landlord = await noteLandlordHomes(scope, out.held, {
         turnId: out.turnIds.at(-1)!,
@@ -587,7 +596,8 @@ async function readInboundTurn(
           return landlordSummary(scope, out.held.partyId, {}, now(), asked.join('\n'));
         },
       });
-      if (tenant || landlord) out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
+      if (tenant || landlord || marked || changed)
+        out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
     }
     return out;
   });
@@ -1074,6 +1084,28 @@ async function prepare(
     if (due > now.getTime()) return { go: false, outcome: { outcome: 'waiting', until: new Date(due) } };
   }
 
+  // A landlord's yes to the change they were asked about, and a paper sent with no words, are about
+  // their own record: the router would card a bare "yes" and open a job for a bare photo. A photo
+  // while they have work open may be of that work, so only a PDF is taken as a paper then.
+  const account = asLandlord ? files.find((f) => f.file.landlordAccount) : undefined;
+  const barePaper =
+    asLandlord &&
+    burst.every((t) => !turnWords(t).trim()) &&
+    (burst.some((t) => inboundPdfs(t.media).length) ||
+      (burst.some((t) => inboundDocumentIds(t.media).length) && openCases.every((c) => c.account)));
+  const ownRecord =
+    barePaper ||
+    (!!account?.file.landlordAsk &&
+      (await answersLandlordAsk(scope, {
+        ask: account.file.landlordAsk,
+        turnIds: burst.map((t) => t.id),
+        now,
+      })));
+  if (ownRecord) {
+    standing = account ?? null;
+    router = undefined;
+  }
+
   let classification: RoutedBurst | undefined;
   /** The turns this pass's reading covers: any other turn of the burst was read on its own before. */
   const classified: string[] = [];
@@ -1329,7 +1361,7 @@ async function prepare(
     return { go: true, held, turnIds: wait.turnIds, holder, route, classification };
   }
   // A landlord asking about their own record starts no work: no job and no call task for it.
-  if (classification?.intent === 'landlord_account') {
+  if (ownRecord || classification?.intent === 'landlord_account') {
     file.landlordAccount = true;
     const held = await createCaseFile(scope, {
       file,

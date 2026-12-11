@@ -735,7 +735,14 @@ below names the test or journey that proves it.
   (`noteLandlordHomes`, `@handy-os/desk`) has one standing case in the `landlord` state, with no job. Their record
   (homes, tenants, visits, repairs, papers and plan) is read fresh on every message and set out in the brief; the
   send checks allow the days, figures, bookings and handyman names it holds and no others. `send_homes_link` sends
-  a fresh private link to their own number after the reply. A question about a gas record they hold is no gas work.
+  a fresh private link to their own number after the reply. Asking after or sending a gas record, and saying where
+  a boiler or gas meter is or what make it is, is no gas work.
+  Four small changes are made in the chat: a visit day, a thing to check at the next visit, where a thing is or what
+  an item is, and filing a safety paper sent as a PDF or photo (plan homes only). The `ask_*` tools change nothing:
+  code writes one line saying the change back, the reply must carry it, and `makeLandlordYes`
+  (`@handy-os/orchestration`) makes the change only when their next message is a plain yes, through the same writers
+  as their page. Joining or leaving the plan, the card, the limits, adding a home or tenant and the rental-register
+  answers stay on their page. Proved by [`landlord-changes.test.ts`](../../apps/worker/src/landlord-changes.test.ts).
   Work they ask for there opens as its own case (`new_job`).
   A landlord not on the plan who asks about something it covers is offered it once, in a fixed line
   (`PLAN_COVERS_LINE`). None of this reaches a case about a piece of work.

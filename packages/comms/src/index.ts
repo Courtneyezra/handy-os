@@ -397,6 +397,7 @@ export {
   storeCustomerTurnMedia,
   transcribeCustomerVoiceNotes,
   inboundDocumentIds,
+  inboundPdfs,
   inboundUnopened,
   inboundVoiceNotes,
   meterVoiceNotes,

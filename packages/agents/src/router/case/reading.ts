@@ -102,7 +102,7 @@ const INTENT_LINES: Record<RouterIntent, string> = {
     'a supplier, a sales pitch, marketing, a delivery or system notice, anything not a customer',
   unclear: 'nothing to go on: a greeting, a single word, a question mark',
   landlord_account:
-    'only from a sender who is a landlord: a question about their homes, tenants, visits, papers, plan, charges or their page, or about where a repair at one of their homes stands, that asks for no new work. A job they want done is a new_enquiry, and the price or booking of a quote sent to them is a quote_followup or booked_job',
+    'only from a sender who is a landlord: a question about their homes, tenants, visits, papers, plan, charges or their page, or about where a repair at one of their homes stands, that asks for no new work. Also their record kept up to date: a visit day, something to check at the next visit, where a thing is or what an item is, a safety paper or certificate they send, or their yes or no to a question we asked about one of these. A job they want done is a new_enquiry, and the price or booking of a quote sent to them is a quote_followup or booked_job',
 };
 
 const SYSTEM = [
