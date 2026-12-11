@@ -672,15 +672,17 @@ a.hs-mine-rowlink:focus-visible {
   outline: 3px solid var(--navy);
   outline-offset: 2px;
 }
-/* A wish's choices: Next visit first, side by side where there is room. */
+/* A wish's choices, Next visit first: one under another on a phone, side by side from 600px. */
 .hs-mine-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.hs-mine-actions > .hs-btn {
-  flex: 1 1 auto;
-  width: auto;
+@media (min-width: 600px) {
+  .hs-cpage .hs-mine-actions > .hs-btn {
+    flex: 1 1 0;
+    width: auto;
+  }
 }
 .hs-mine-photo {
   display: block;
