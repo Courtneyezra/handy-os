@@ -21,7 +21,7 @@
     />
     <title>Handy</title>
     <!--
-      The cold start of the handyman's app, before any script has arrived: its dark slate and the
+      The cold start of the handyman's app, before any script has arrived: its dark ground and the
       Handy mark, so a link opened from a notice never shows a blank white page. No words and
       nothing moving. The mark is inlined by the build, so this needs no second request. It is for his
       routes (and the home address on a device that last ran his app) and a customer's quote link,
@@ -31,6 +31,10 @@
       .hs-boot body {
         margin: 0;
         background: #0f172a;
+      }
+      /* His app's own ground (--desk-bg-0), which this page cannot read from a stylesheet yet. */
+      .hs-boot-his body {
+        background: #05070d;
       }
       .hs-splash {
         display: none;
@@ -91,7 +95,7 @@
         try {
           his = his || (path === '/' && localStorage.getItem('hs-shell') === 'handyman');
         } catch (refused) {}
-        if (his) document.documentElement.classList.add('hs-boot');
+        if (his) document.documentElement.classList.add('hs-boot', 'hs-boot-his');
       })();
     </script>
   </head>

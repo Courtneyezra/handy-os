@@ -1,9 +1,9 @@
 /* The job card: a job booked to him or up for grabs, in one card of fixed height. The photo or video
-   fills it; the progress bar and the sheet float over it. Slate and amber, like the rest of the
+   fills it; the progress bar and the sheet float over it. In the staff look, like the rest of the
    handyman's app. */
 .fj {
-  background: var(--slate-900);
-  color: var(--white);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
   /* Up and down on the picture is the Feed's own scroll; sideways is the card's. */
   touch-action: pan-y;
   user-select: none;
@@ -20,7 +20,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: linear-gradient(100deg, var(--slate-800) 30%, var(--slate-700) 50%, var(--slate-800) 70%) 0 0 /
+  background: linear-gradient(100deg, var(--desk-bg-2) 30%, var(--desk-bg-3) 50%, var(--desk-bg-2) 70%) 0 0 /
     200% 100%;
   animation: hf-shimmer 1.4s linear infinite;
 }
@@ -28,9 +28,9 @@
 .fj-media.fj-nomedia,
 .fj-media:has(> .fj-none) {
   background:
-    linear-gradient(rgb(251 191 36 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
-    linear-gradient(90deg, rgb(251 191 36 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
-    radial-gradient(120% 80% at 50% 0%, #24364f, var(--slate-900));
+    linear-gradient(rgb(150 180 255 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgb(150 180 255 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(120% 80% at 50% 0%, var(--desk-bg-3), var(--desk-bg-0));
   animation: fj-plan 9s linear infinite;
 }
 @keyframes fj-plan {
@@ -58,7 +58,7 @@
   display: flex;
   gap: 18px;
   margin-bottom: 14px;
-  color: var(--amber-400);
+  color: var(--desk-fg-2);
 }
 .fj-none-tools svg {
   width: 44px;
@@ -84,12 +84,12 @@
   margin: 0;
   font-size: 17px;
   line-height: 24px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .fj-none small {
   font-size: 13px;
   line-height: 18px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 @media (prefers-reduced-motion: reduce) {
   .fj-media.fj-nomedia,
@@ -144,8 +144,8 @@
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: rgb(15 23 42 / 0.7);
-  color: var(--white);
+  background: rgb(5 7 13 / 0.7);
+  color: var(--desk-fg-1);
   cursor: pointer;
 }
 /* What the picture shows, read when the sheet is cleared away. */
@@ -156,8 +156,8 @@
   bottom: 18px;
   margin: 0;
   padding: 8px 12px;
-  border-radius: 12px;
-  background: rgb(15 23 42 / 0.72);
+  border-radius: var(--desk-radius-md);
+  background: rgb(5 7 13 / 0.72);
   font-size: 14px;
   line-height: 19px;
   opacity: 0;
@@ -187,15 +187,15 @@
   height: 46px;
   padding: 0;
   border: 2px solid rgb(255 255 255 / 0.55);
-  border-radius: 12px;
+  border-radius: var(--desk-radius-md);
   overflow: hidden;
-  background: var(--slate-800);
+  background: var(--desk-bg-2);
   cursor: pointer;
   transition: transform 0.15s ease;
 }
 /* The one on show is bigger as well as amber. */
 .fj-thumbs button[aria-current] {
-  border: 3px solid var(--amber-400);
+  border: 3px solid var(--desk-accent);
   transform: scale(1.12);
 }
 .fj-thumbs :is(img, video) {
@@ -210,10 +210,10 @@
   bottom: 2px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--slate-900);
-  color: var(--white);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
   font-size: 9px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 /* The head of the sheet, on every slide: it holds the slides by name, which are not drawn. */
@@ -251,7 +251,7 @@
   display: block;
   height: 100%;
   border-radius: 0 999px 999px 0;
-  background: var(--amber-400);
+  background: var(--desk-accent);
   transition: width 0.35s ease;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -279,13 +279,13 @@
   width: 100%;
   height: 5px;
   border-radius: 999px;
-  background: var(--slate-600);
+  background: var(--desk-idle);
   transition: background 0.18s ease;
 }
 /* The section he is on: amber, and a little taller. */
 .fj-dot[aria-current] i {
   height: 7px;
-  background: var(--amber-400);
+  background: var(--desk-accent);
 }
 
 /* The sheet: rests low, pulls up for the detail, and is cleared away by a tap on the picture. At
@@ -300,8 +300,9 @@
   flex-direction: column;
   height: 286px;
   overflow: hidden;
-  border-radius: 20px 20px 0 0;
-  background: rgb(15 23 42 / 0.93);
+  border-radius: var(--desk-radius-lg) var(--desk-radius-lg) 0 0;
+  border-top: 1px solid var(--desk-line-1);
+  background: rgb(15 20 36 / 0.95);
   box-shadow: 0 -8px 24px rgb(0 0 0 / 0.35);
   /* A drag on the sheet raises and lowers it; it never scrolls the Feed. */
   touch-action: none;
@@ -335,7 +336,7 @@
   width: 40px;
   height: 4px;
   border-radius: 999px;
-  background: var(--slate-500);
+  background: var(--desk-idle);
 }
 .fj-slide {
   flex: 1;
@@ -378,16 +379,16 @@
 .fj-kicker {
   margin: 0;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 15px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
 }
 .fj-title {
   margin: 0;
   font-size: 17px;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 22px;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -431,9 +432,9 @@
   pointer-events: none;
   box-shadow: -10px 0 24px rgb(0 0 0 / 0.45);
   background:
-    linear-gradient(rgb(251 191 36 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
-    linear-gradient(90deg, rgb(251 191 36 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
-    radial-gradient(120% 80% at 50% 0%, #24364f, var(--slate-900));
+    linear-gradient(rgb(150 180 255 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgb(150 180 255 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(120% 80% at 50% 0%, var(--desk-bg-3), var(--desk-bg-0));
 }
 .fj-next img {
   position: absolute;
@@ -463,7 +464,7 @@
   margin: 0;
   font-size: 14px;
   line-height: 19px;
-  color: var(--slate-200);
+  color: var(--desk-fg-1);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -475,10 +476,10 @@
 .fj-supply {
   margin: 2px 0 0;
   padding-left: 8px;
-  border-left: 3px solid var(--amber-400);
+  border-left: 2px solid var(--desk-edge);
   font-size: 13px;
   line-height: 18px;
-  color: var(--slate-200);
+  color: var(--desk-fg-1);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -493,23 +494,23 @@
   margin-top: 10px;
   font-size: 14px;
   line-height: 20px;
-  color: var(--slate-200);
+  color: var(--desk-fg-1);
   animation: hf-fade 0.25s ease-out both;
 }
 /* Each kind of detail is its own block, with a heading and a mark per line, so it is read at a
    glance: what the work is, what is in, what is out, and what he checks when he gets there. */
 .fj-sec {
   padding: 10px 12px;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 0.05);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-3);
 }
 .fj-sec h3 {
   margin: 0 0 4px;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-weight: 500;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fj-sec p,
 .fj-sec ul {
@@ -529,39 +530,43 @@
 }
 .fj-sec li::before {
   content: '\2022';
-  font-weight: 800;
+  font-weight: 500;
   text-align: center;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .fj-sec[data-kind='in'] li::before {
   content: '\2713';
-  color: #4ade80;
+  color: var(--desk-accent-text);
 }
 .fj-sec[data-kind='out'] li::before {
   content: '\00d7';
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 /* What is still unknown stands out: it is the part of the price he is taking on trust. */
 .fj-sec[data-kind='check'] {
-  background: rgb(251 191 36 / 0.1);
+  background: var(--desk-warn-dim);
 }
 .fj-sec[data-kind='check'] h3 {
-  color: var(--amber-400);
+  color: var(--desk-warn);
 }
 .fj-sec[data-kind='check'] li::before {
   content: '?';
-  color: var(--amber-400);
+  color: var(--desk-warn);
 }
 
 /* Why the job is on his Feed, above its name. */
 .fj-kind {
   margin: 0;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 500;
   line-height: 16px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--amber-400);
+  color: var(--desk-warn);
+}
+/* Booked for him is settled, so it is calm; the rest wait on him, in the ember. */
+.fj-kind[data-kind='hand_back'] {
+  color: var(--desk-accent-text);
 }
 /* A job with no day yet: its days in one row that runs sideways, and the button that takes it. */
 .fj-days {
@@ -575,32 +580,33 @@
   flex: none;
   min-width: 68px;
   min-height: 44px;
-  border: 1.5px solid var(--slate-600);
-  border-radius: 12px;
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
   background: none;
-  color: var(--white);
+  color: var(--desk-fg-1);
   font: inherit;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
 }
 .fj-days button[data-near] {
-  border-color: var(--amber-400);
+  border-color: var(--desk-accent);
 }
+/* The day he has picked is marked, not filled: the fill is the button that takes it. */
 .fj-days button[aria-checked='true'] {
-  background: var(--amber-400);
-  border-color: var(--amber-400);
-  color: var(--slate-900);
+  background: var(--desk-accent-dim);
+  border-color: var(--desk-accent);
+  color: var(--desk-fg-1);
 }
 .fj-take {
   width: 100%;
   min-height: 52px;
   border: none;
-  border-radius: 999px;
-  background: var(--amber-400);
-  color: var(--slate-900);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-accent);
+  color: var(--desk-on-accent);
   font: inherit;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .fj-take:disabled {
   opacity: 0.6;
@@ -630,10 +636,10 @@
   min-height: 32px;
   border: none;
   background: none;
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
   font: inherit;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -642,13 +648,13 @@
 .fj-handback {
   width: 100%;
   min-height: 48px;
-  border: 1.5px solid var(--amber-400);
-  border-radius: 999px;
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
   background: none;
-  color: var(--amber-400);
+  color: var(--desk-fg-1);
   font: inherit;
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -660,14 +666,14 @@
   margin: 0;
   font-size: 13px;
   line-height: 18px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fj-meta b {
   flex: none;
   padding: 0 8px;
-  border: 1px solid var(--slate-500);
-  border-radius: 999px;
-  color: var(--white);
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-sm);
+  color: var(--desk-fg-1);
   font-size: 12px;
 }
 .fj-meta span {
@@ -721,13 +727,13 @@
   display: block;
   width: 104px;
   height: 78px;
-  border-radius: 12px;
-  border: 2px solid var(--slate-600);
+  border-radius: var(--desk-radius-md);
+  border: 2px solid var(--desk-edge);
   object-fit: cover;
-  background: var(--slate-800);
+  background: var(--desk-bg-2);
 }
 .fj-strip button[aria-current] :is(img, video) {
-  border-color: var(--amber-400);
+  border-color: var(--desk-accent);
 }
 .fj-strip i {
   position: absolute;
@@ -735,16 +741,16 @@
   left: 6px;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--slate-900);
+  background: var(--desk-bg-0);
   font-size: 10px;
   line-height: 16px;
   font-style: normal;
-  font-weight: 700;
+  font-weight: 500;
 }
 .fj-strip span {
   font-size: 11px;
   line-height: 14px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -773,22 +779,22 @@
   height: 18px;
   margin-top: 1px;
   border-radius: 999px;
-  background: var(--slate-700);
+  background: var(--desk-bg-3);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 18px;
   text-align: center;
 }
 .fj-parts span {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 19px;
 }
 .fj-parts small {
   grid-column: 2;
   font-size: 12.5px;
   line-height: 17px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fj-sheet[data-state='rest'] .fj-parts :is(span, small) {
   white-space: nowrap;
@@ -799,10 +805,10 @@
   flex: none;
   margin: 6px 0 0;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 20px;
   text-align: center;
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
 }
 .fj-row {
   display: flex;
@@ -817,7 +823,7 @@
 .fj-row small {
   font-size: 13px;
   font-weight: 400;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fj-row b {
   text-align: right;
@@ -830,10 +836,11 @@
   font-size: 15px;
 }
 .fj-pay b {
+  font-family: var(--desk-font-mono);
   font-size: 28px;
-  font-weight: 800;
+  font-weight: 400;
   line-height: 1.1;
-  color: #4ade80;
+  color: var(--desk-fg-1);
 }
 .fj-body .hp-price,
 .fj-body .hp-pay,
@@ -845,13 +852,13 @@
 .fj-foot :is(.hp-note, .hp-err) {
   font-size: 13px;
   line-height: 18px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 
 .fj-quote-mat :is(summary, input):focus-visible,
 .fm-own:focus-visible,
 .fj-slideto-thumb:focus-visible {
-  outline: 3px solid var(--white);
+  outline: 3px solid var(--desk-fg-1);
   outline-offset: 2px;
 }
 .fj-foot {
@@ -871,7 +878,7 @@
 .fj-pay .fj-payday {
   margin-left: auto;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
 }
 .fj-slide > .fj-pay {
   flex: none;
@@ -881,13 +888,13 @@
   flex: none;
   min-height: 32px;
   padding: 0 12px;
-  border: 1px solid var(--slate-500);
-  border-radius: 999px;
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
   background: none;
-  color: var(--amber-400);
+  color: var(--desk-fg-1);
   font: inherit;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 500;
   cursor: pointer;
 }
 .fj-row:has(.fj-change) {
@@ -912,14 +919,14 @@
   z-index: 6;
   display: grid;
   place-items: center;
-  background: rgb(15 23 42 / 0.96);
+  background: rgb(5 7 13 / 0.96);
   animation: fj-show 0.15s ease-out both;
 }
 .fj-sent > * {
   grid-area: 1 / 1;
 }
 .fj-plane {
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
   animation: fj-fly 0.75s 0.1s cubic-bezier(0.5, 0, 0.9, 0.4) both;
 }
 .fj-sent p {
@@ -928,14 +935,14 @@
   gap: 10px;
   margin: 0;
   font-size: 30px;
-  font-weight: 800;
+  font-weight: 500;
   /* The word waits for the plane to be gone. */
   animation: fj-pop 0.3s 0.5s ease-out both;
 }
 .fj-sent .fj-tick {
   width: 30px;
   height: 30px;
-  color: #4ade80;
+  color: var(--desk-accent-text);
 }
 
 @keyframes fj-show {
@@ -975,9 +982,9 @@
 .fj-quote {
   flex: none;
   padding: 12px 14px 10px;
-  border-radius: 16px;
-  background: var(--slate-800);
-  border: 1px solid var(--slate-600);
+  border-radius: var(--desk-radius-lg);
+  background: var(--desk-bg-2);
+  border: 1px solid var(--desk-line-2);
 }
 .fj-quote-brand {
   display: flex;
@@ -992,15 +999,18 @@
   height: 22px;
 }
 .fj-quote-brand b {
-  font-weight: 800;
+  font-weight: 500;
 }
 .fj-quote-brand span {
   margin-left: auto;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-weight: 500;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--amber-400);
+  color: var(--desk-warn);
+}
+.fj-quote-brand span[data-kind='hand_back'] {
+  color: var(--desk-accent-text);
 }
 .fj-quote-brand {
   margin-bottom: 2px;
@@ -1010,7 +1020,7 @@
   margin: 0;
   font-size: 13px;
   line-height: 18px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1029,11 +1039,11 @@
   width: 40px;
   height: 40px;
   border-radius: 999px;
-  background: var(--amber-400);
+  background: var(--desk-accent);
   font-size: 17px;
   font-style: normal;
-  font-weight: 800;
-  color: var(--slate-900);
+  font-weight: 500;
+  color: var(--desk-on-accent);
 }
 .fj-quote-who span {
   display: flex;
@@ -1047,7 +1057,7 @@
 .fj-quote-who small {
   font-size: 13px;
   line-height: 18px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1057,14 +1067,14 @@
 }
 .fj-quote-rows {
   margin: 10px 0 0;
-  border-top: 1px solid var(--slate-600);
+  border-top: 1px solid var(--desk-edge);
 }
 .fj-quote-rows div {
   display: flex;
   justify-content: space-between;
   gap: 12px;
   padding: 7px 0;
-  border-bottom: 1px solid var(--slate-700);
+  border-bottom: 1px solid var(--desk-line-1);
   font-size: 14px;
   line-height: 20px;
 }
@@ -1074,11 +1084,11 @@
 }
 .fj-quote-rows dt {
   flex: none;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fj-quote-rows dd {
   margin: 0;
-  font-weight: 700;
+  font-weight: 500;
   text-align: right;
 }
 
@@ -1086,7 +1096,7 @@
   list-style: none;
   margin: 12px 0 0;
   padding: 0;
-  border-top: 1px solid var(--slate-600);
+  border-top: 1px solid var(--desk-line-1);
 }
 .fj-quote-lines li {
   display: flex;
@@ -1094,7 +1104,7 @@
   align-items: baseline;
   gap: 12px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--slate-700);
+  border-bottom: 1px solid var(--desk-line-1);
   font-size: 14px;
   line-height: 20px;
 }
@@ -1106,7 +1116,7 @@
   height: 7px;
   margin: 0 -4px 0 5.5px;
   border-radius: 999px;
-  background: var(--amber-400);
+  background: var(--desk-idle);
 }
 .fj-quote-lines span {
   flex: 1;
@@ -1116,7 +1126,7 @@
   display: block;
   font-size: 12px;
   line-height: 16px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fj-quote-lines b {
   flex: none;
@@ -1129,24 +1139,24 @@
   padding: 8px 0;
   font-size: 14px;
   line-height: 20px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
   list-style: none;
   cursor: pointer;
 }
 .fj-quote-mat-icon {
   flex: none;
-  color: var(--amber-400);
+  color: var(--desk-fg-2);
 }
 .fj-quote-mat summary::-webkit-details-marker {
   display: none;
 }
 .fj-quote-mat summary b {
   margin-left: auto;
-  color: #fff;
+  color: var(--desk-fg-1);
 }
 .fj-quote-mat summary svg:last-child {
   flex: none;
-  color: var(--amber-400);
+  color: var(--desk-fg-2);
   transition: transform 0.15s ease;
 }
 .fj-quote-mat[open] summary svg:last-child {
@@ -1157,15 +1167,10 @@
   overflow: hidden;
   margin: 10px 0 2px;
   padding: 14px 12px 16px;
-  border-radius: 14px;
-  background:
-    radial-gradient(120% 90% at 50% 0%, rgb(255 255 255 / 0.35), transparent 60%),
-    linear-gradient(160deg, #fcd34d, var(--amber-400) 55%, #f59e0b);
-  box-shadow:
-    0 10px 24px rgb(245 158 11 / 0.28),
-    inset 0 1px 0 rgb(255 255 255 / 0.5);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-3);
   text-align: center;
-  color: var(--slate-900);
+  color: var(--desk-fg-1);
 }
 .fj-quote-sum-who {
   position: absolute;
@@ -1175,13 +1180,12 @@
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 999px;
-  background: var(--slate-900);
-  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.55);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-0);
   font-size: 15px;
   font-style: normal;
-  font-weight: 800;
-  color: var(--amber-400);
+  font-weight: 500;
+  color: var(--desk-fg-2);
 }
 .fj-quote-sum p {
   margin: 0;
@@ -1189,26 +1193,27 @@
 .fj-quote-sum-cap {
   font-size: 11px;
   line-height: 16px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
+  font-weight: 500;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  opacity: 0.75;
+  color: var(--desk-fg-2);
 }
 .fj-quote-sum-pay {
-  font-size: 52px;
+  font-family: var(--desk-font-mono);
+  font-size: 44px;
   line-height: 56px;
-  font-weight: 800;
+  font-weight: 400;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 .fj-quote-sum-time {
   font-size: 16px;
   line-height: 24px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .fj-quote-sum-time b {
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 500;
 }
 
 /* His materials, opened inside the quote. */
@@ -1218,21 +1223,21 @@
 .fm-line + .fm-line {
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px dashed var(--slate-600);
+  border-top: 1px dashed var(--desk-edge);
 }
 .fm-for {
   margin: 0 0 6px;
   font-size: 11px;
   line-height: 16px;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fm-item {
   padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--slate-900);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-0);
 }
 .fm-item + .fm-item {
   margin-top: 6px;
@@ -1249,7 +1254,7 @@
 .fm-name small {
   margin-left: 4px;
   font-size: 11px;
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
 }
 .fm-name b {
   flex: none;
@@ -1264,7 +1269,7 @@
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  background: var(--slate-700);
+  background: var(--desk-bg-3);
 }
 .fm-step button {
   width: 44px;
@@ -1272,8 +1277,8 @@
   border: 0;
   background: none;
   font-size: 20px;
-  font-weight: 700;
-  color: #fff;
+  font-weight: 500;
+  color: var(--desk-fg-1);
 }
 .fm-step button:disabled {
   opacity: 0.35;
@@ -1282,7 +1287,7 @@
   min-width: 18px;
   text-align: center;
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .fm-toggle {
@@ -1301,18 +1306,18 @@
   padding: 0 10px;
   white-space: nowrap;
   border-radius: 999px;
-  border: 1.5px solid var(--slate-600);
+  border: 1.5px solid var(--desk-edge);
   font-size: 13px;
-  font-weight: 700;
-  color: var(--slate-300);
+  font-weight: 500;
+  color: var(--desk-fg-2);
 }
 .fm-toggle input:checked + span {
-  border-color: var(--amber-400);
-  background: rgb(251 191 36 / 0.16);
-  color: var(--amber-400);
+  border-color: var(--desk-accent);
+  background: var(--desk-accent-dim);
+  color: var(--desk-accent-text);
 }
 .fm-toggle input:focus-visible + span {
-  outline: 2px solid var(--amber-400);
+  outline: 2px solid var(--desk-accent);
   outline-offset: 2px;
 }
 .fm-bin {
@@ -1324,12 +1329,12 @@
   border: 0;
   border-radius: 999px;
   background: none;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fm-none {
   margin: 0;
   font-size: 13px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fm-add {
   margin-top: 6px;
@@ -1338,8 +1343,8 @@
   display: inline-block;
   padding: 8px 0;
   font-size: 14px;
-  font-weight: 700;
-  color: var(--amber-400);
+  font-weight: 500;
+  color: var(--desk-accent-text);
   list-style: none;
   cursor: pointer;
 }
@@ -1347,7 +1352,7 @@
   display: none;
 }
 .fm-add[open] summary {
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fm-add .hp-form {
   display: grid;
@@ -1374,8 +1379,8 @@
 }
 .fm-add .hp-form {
   padding: 10px;
-  border-radius: 12px;
-  background: var(--slate-900);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-0);
   align-items: center;
 }
 .fm-add .hp-form input {
@@ -1383,20 +1388,20 @@
   min-width: 0;
   height: 44px;
   padding: 0 12px;
-  border: 1.5px solid var(--slate-600);
-  border-radius: 10px;
-  background: var(--slate-800);
+  border: 1.5px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-2);
   font: inherit;
   font-size: 16px;
-  color: #fff;
+  color: var(--desk-fg-1);
   appearance: none;
 }
 .fm-add .hp-form input::placeholder {
-  color: var(--slate-400, #94a3b8);
+  color: var(--desk-fg-3);
 }
 .fm-add .hp-form input:focus {
   outline: none;
-  border-color: var(--amber-400);
+  border-color: var(--desk-accent);
 }
 .fm-add .hp-form .hp-keep {
   width: auto;
@@ -1405,16 +1410,16 @@
   padding: 0 14px;
   border: 0;
   border-radius: 999px;
-  background: var(--amber-400);
+  background: var(--desk-accent);
   font-size: 14px;
-  font-weight: 800;
-  color: var(--slate-900);
+  font-weight: 500;
+  color: var(--desk-on-accent);
   text-decoration: none;
   white-space: nowrap;
 }
 .fm-add .hp-form .hp-keep:disabled {
-  background: var(--slate-700);
-  color: var(--slate-300);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-2);
 }
 .fm-add .hp-form .hp-chip {
   justify-self: start;
@@ -1424,7 +1429,7 @@
   margin-top: 6px;
   font-size: 11px;
   letter-spacing: 0.06em;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fm-own {
   grid-column: 1 / -1;
@@ -1435,26 +1440,26 @@
   background: none;
   font: inherit;
   font-size: 13px;
-  font-weight: 700;
-  color: var(--amber-400);
+  font-weight: 500;
+  color: var(--desk-accent-text);
 }
 .fm-own[aria-expanded='true'] {
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .fm-foot {
   margin: 10px 0 0;
   font-size: 12px;
   line-height: 16px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 
 /* Slide to send. */
 .fj-slideto {
   position: relative;
   height: 56px;
-  border-radius: 999px;
-  background: rgb(251 191 36 / 0.16);
-  border: 1.5px solid var(--amber-400);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-accent-dim);
+  border: 1px solid var(--desk-accent);
   touch-action: none;
   user-select: none;
 }
@@ -1465,8 +1470,8 @@
   place-items: center;
   padding-left: 40px;
   font-size: 16px;
-  font-weight: 800;
-  color: var(--amber-400);
+  font-weight: 500;
+  color: var(--desk-accent-text);
   pointer-events: none;
 }
 .fj-slideto-thumb {
@@ -1476,12 +1481,12 @@
   display: grid;
   place-items: center;
   width: 54px;
-  height: 47px;
+  height: 48px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: var(--amber-400);
-  color: var(--slate-900);
+  border-radius: 7px;
+  background: var(--desk-accent);
+  color: var(--desk-on-accent);
   cursor: grab;
   touch-action: none;
   transition: transform 0.18s ease;

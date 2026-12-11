@@ -473,7 +473,9 @@ export function JobCard({
             {slide === 0 ? (
               <>
                 <div className="fj-body">
-                  <p className="fj-kind">{CARD_LABELS[kind]}</p>
+                  <p className="fj-kind" data-kind={kind}>
+                    {CARD_LABELS[kind]}
+                  </p>
                   <h2 className="fj-title">{post.title}</h2>
                   {(post.district || (raised && post.summary)) && (
                     <p className="fj-meta">
