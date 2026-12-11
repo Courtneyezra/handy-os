@@ -3,7 +3,9 @@
  * pick. The intent is the follow-up to the landlord plan's piece 2 (tenant repairs): the price link
  * opens the landlord approval page on a landlord's or manager's own job, with a day choice for Approve,
  * since no tenant gives days there. Approving charges the deposit once, on the card on their plan, and
- * books that day; a day that has gone charges nothing.
+ * books that day; a day that has gone charges nothing. At a home they let, the day can instead be left
+ * to the tenant, as on a tenant's repair (part 3 of the approved landlord-chat plan): the tenant is sent
+ * a link with no price and picks a weekday on it.
  *
  * Everything goes through the real public quote routes and the payment webhook. Fake providers, an
  * embedded Postgres, no model; everyone here is invented, on Ofcom's drama numbers.
@@ -17,6 +19,7 @@ import {
   QuoteCheckoutStarted,
   QuotePageView,
   QuotePicksView,
+  TenantPickView,
   systemActor,
   type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
@@ -35,7 +38,12 @@ import {
   type PaymentProvider,
 } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
-import { approveWithSavedCard, memoryObjectStore, vetHandyman } from '@handy-os/orchestration';
+import {
+  approveWithSavedCard,
+  memoryObjectStore,
+  sendTenantPickLink,
+  vetHandyman,
+} from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { createQuoteLink, draftAgentQuote, judgeInstantPrice } from '@handy-os/quoting';
 import { retryBookingConfirmation } from '@handy-os/scheduling';
@@ -115,11 +123,18 @@ afterAll(async () => {
  */
 async function anOwnJob(
   n: number,
-  options: { kind?: 'landlord' | 'manager'; at?: 'theirs' | 'elsewhere'; plan?: boolean } = {},
+  options: {
+    kind?: 'landlord' | 'manager';
+    at?: 'theirs' | 'elsewhere';
+    plan?: boolean;
+    /** The home is let: somebody lives in it and rents it from them. */
+    let?: boolean;
+  } = {},
 ) {
   const phone = `+4477009007${String(n).padStart(2, '0')}`;
   const kind = options.kind ?? 'landlord';
   const address = `${n} Test Road, Beeston, NG9 2AB`;
+  const tenantPhone = `+4477009008${String(n).padStart(2, '0')}`;
   const keeper = await scoped(async (scope) => {
     const landlord = await addLandlord(scope, { ...writing, name: 'Robin Example', phone, kind });
     const { propertyId } = await addHome(scope, {
@@ -127,7 +142,7 @@ async function anOwnJob(
       landlordId: landlord.landlordId,
       address,
       ...(kind === 'manager' ? { ownerName: 'Ola Example' } : {}),
-      tenants: [],
+      tenants: options.let ? [{ name: 'Sam Example', phone: tenantPhone }] : [],
     });
     return { ...landlord, propertyId };
   });
@@ -230,7 +245,7 @@ async function anOwnJob(
       at: new Date(),
       provider: payments,
     });
-  return { jobId, token, phone, address };
+  return { jobId, token, phone, tenantPhone, address };
 }
 
 const path = (route: keyof typeof QUOTE_PAGE_ROUTES, link: string) =>
@@ -262,6 +277,12 @@ const checkoutsOf = (jobId: string) =>
 const sentTo = (phone: string) =>
   providers.messaging.sent.filter((message) => message.to.endsWith(phone)).map((message) => message.body);
 
+const tenantOn = (jobId: string) =>
+  t.admin<{ tenant: string | null }>(
+    'select tenant_party_id as tenant from jobs where business_id = $1 and id = $2',
+    [business.businessId, jobId],
+  );
+
 /** The worker's turn on what booking queues, as the worker runs it. */
 async function runQueue() {
   const ran = new Set<string>();
@@ -285,6 +306,8 @@ async function runQueue() {
         await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, deps);
       if (work.type === 'booking.confirm_notice')
         await retryBookingConfirmation(t.db, business, p.bookingId!, deps);
+      if (work.type === 'tenant_picks.link_notice')
+        await sendTenantPickLink(t.db, business, { jobId: p.jobId! }, { ...deps, publicSiteOrigin: WEB });
     }
   }
 }
@@ -420,6 +443,67 @@ describe("a landlord's own job on its price link", () => {
     });
     expect(refused.status).toBe(422);
     expect(chargesFor(job.jobId)).toEqual([]);
+  });
+
+  it('at a home they let, leaves the day to the tenant, who picks a weekday and sees no price', async () => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(11, { let: true });
+    const opened = await openedView(job.token);
+    expect(opened.landlord).toMatchObject({ ownJob: true, tenantAtHome: true });
+    // The tenant is brought in only by the landlord leaving the day to them.
+    expect(await tenantOn(job.jobId)).toEqual([{ tenant: null }]);
+
+    const pressed = await post('approveSavedCard', job.token, {
+      versionId: opened.quote!.versionId!,
+      tenantPicks: true,
+    });
+    expect(pressed.status).toBe(200);
+    expect(chargesFor(job.jobId)).toEqual([
+      expect.objectContaining({ amountPence: opened.quote!.deposit.duePence }),
+    ]);
+    // Friday 4 December: three days ahead is Monday the 7th at the earliest.
+    const named = (await pageOf(job.token)).booking!.days[0]!;
+    expect(named >= '2026-12-07').toBe(true);
+    expect([0, 6]).not.toContain(new Date(`${named}T12:00:00Z`).getUTCDay());
+    expect((await tenantOn(job.jobId))[0]!.tenant).not.toBeNull();
+
+    await runQueue();
+    const told = sentTo(job.tenantPhone).join('\n');
+    const link = new RegExp(`${WEB}/pick-a-day/([A-Za-z0-9_-]+)`).exec(told)?.[1];
+    expect(link).toBeDefined();
+    expect(told).not.toMatch(/£/);
+    expect(sentTo(job.phone).join('\n')).not.toContain('/pick-a-day/');
+
+    const shown = TenantPickView.parse(
+      await (await app.request(`${API}/public/v1/tenant-pick/${link}`)).json(),
+    );
+    expect(shown.state).toBe('open');
+    expect(JSON.stringify(shown)).not.toMatch(/£|pence|price|total/i);
+    const other = shown.dates.find((date) => date.day !== named)!;
+    const picked = await app.request(`${API}/public/v1/tenant-pick/${link}/day`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ day: other.day, slot: other.slots[0] }),
+    });
+    expect(picked.status).toBe(200);
+    expect(await confirmedBookings(job.jobId)).toEqual([{ day: other.day, slot: other.slots[0] }]);
+  });
+
+  it('at a home they let, books the day they pick themselves and tells the tenant nothing', async () => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(12, { let: true });
+    const versionId = (await openedView(job.token)).quote!.versionId!;
+    const [first] = (await picksOf(job.token)).instant!.days;
+    const pick = { day: first!.day, slot: first!.slots[0]! };
+
+    const both = await post('approveSavedCard', job.token, { versionId, ...pick, tenantPicks: true });
+    expect(both.status).toBe(422);
+    expect((await post('approveSavedCard', job.token, { versionId, ...pick })).status).toBe(200);
+    expect(await confirmedBookings(job.jobId)).toEqual([pick]);
+
+    await runQueue();
+    expect(await tenantOn(job.jobId)).toEqual([{ tenant: null }]);
+    expect(sentTo(job.tenantPhone)).toEqual([]);
   });
 
   it("opens the landlord page on a property manager's own job at a home they manage", async () => {

@@ -96,6 +96,7 @@ import {
   NOT_A_CUSTOMER_ROLES,
   noteTenantHome,
   noteLandlordHomes,
+  noteLetHomeWork,
   provesLandlord,
   appendTurn,
   approverFor,
@@ -580,6 +581,12 @@ async function readInboundTurn(
       return { go: false as const, outcome: { outcome: 'waiting' as const, until: now() } };
     const out = await prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
     if (out.go) {
+      // Before the tenancy: a home they let that they name is where the job is, whatever they rent.
+      const letHome = await noteLetHomeWork(scope, out.held, {
+        turnId: out.turnIds.at(-1)!,
+        by: DESK_INTAKE,
+        now: now(),
+      });
       const tenant = await noteTenantHome(scope, out.held, { by: DESK_INTAKE, now: now() });
       // Before the record is read, so the reply is written from what their yes changed.
       const marked = await markLandlordPdfs(scope, out.held.file, out.turnIds);
@@ -596,7 +603,7 @@ async function readInboundTurn(
           return landlordSummary(scope, out.held.partyId, {}, now(), asked.join('\n'));
         },
       });
-      if (tenant || landlord || marked || changed)
+      if (letHome || tenant || landlord || marked || changed)
         out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
     }
     return out;

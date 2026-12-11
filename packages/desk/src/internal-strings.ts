@@ -161,6 +161,11 @@ export const CASE_FILE: Census<CaseFile> = {
     read: ({ turnId }) => [turnId],
   },
   landlordAccount: { kind: 'value', why: 'whether the conversation is about their own record' },
+  letHome: {
+    kind: 'minted',
+    why: 'the id of the home the work is at; its address is a value',
+    read: (home) => [home.propertyId],
+  },
   requests: {
     kind: 'minted',
     why: 'request identity, source turn and evidence ids; words are customer values',

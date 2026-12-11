@@ -1,0 +1,195 @@
+/**
+ * Work a landlord asks for at a home they let is that home's repair: the job is theirs to pay for, at
+ * that home, and they are asked for no postcode and not whose place it is. Work anywhere else, at a
+ * home they live in above all, stays an ordinary customer's enquiry. A home is taken only on words
+ * that pick it out, or where it is the one home on their record and nothing they wrote points away
+ * from it: a job at the wrong door puts a stranger's work on a tenant's home.
+ */
+import type { Actor } from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { addressLine, homesOf, knownLandlordOf, letHomesOf, liveTenanciesOf } from '@handy-os/identity';
+import { and, eq } from 'drizzle-orm';
+import { customerVisibleFacts, recordFact, type CaseFile } from './case-file';
+import { provesLandlord, NOT_LANDLORDS } from './landlord-home';
+import { fullPostcodeIn } from './lexicon';
+import { placeAtHome } from './tenant-home';
+
+/** The `field` of the location fact a landlord's let home gives a conversation. */
+export const LET_HOME_FIELD = 'landlord.home';
+
+const UNQUOTED_STAGES: ReadonlySet<string> = new Set(['enquiry', 'scoping', 'chat_scoping']);
+
+const SHORT_FORMS: Readonly<Record<string, string>> = {
+  rd: 'road',
+  st: 'street',
+  ave: 'avenue',
+  av: 'avenue',
+  cl: 'close',
+  dr: 'drive',
+  ln: 'lane',
+  ct: 'court',
+  cres: 'crescent',
+  gdns: 'gardens',
+};
+const STREET_TYPES: ReadonlySet<string> = new Set([
+  'road',
+  'street',
+  'avenue',
+  'close',
+  'drive',
+  'lane',
+  'court',
+  'crescent',
+  'gardens',
+  'way',
+  'place',
+  'terrace',
+  'grove',
+  'walk',
+  'rise',
+]);
+const NUMBER = /^\d+[a-z]?$/;
+/** A street word after one of these is a thing at the home ("weeds on the drive"), not a street's name. */
+const DETERMINERS: ReadonlySet<string> = new Set(['a', 'an', 'the', 'my', 'our', 'their', 'this', 'that']);
+/** Their own roof, or somebody else's: never the home they let. */
+const ELSEWHERE =
+  /\b(?:(?:my|our) (?:own\b|house\b|home\b)|where (?:i|we) live|(?:i|we) live\b|at mine\b|(?:my|our) (?:mum|mom|dad|parents|sister|brother|son|daughter|friend|neighbour)s?\b)/;
+
+const wordsOf = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map((word) => SHORT_FORMS[word] ?? word);
+
+export interface LetHome {
+  propertyId: string;
+  address: unknown;
+  postcode: string | null;
+}
+
+function partsOf(home: LetHome): { street: string[]; numbers: string[] } {
+  const address = (home.address ?? {}) as Record<string, unknown>;
+  const lines = [address.line1, address.line2]
+    .filter((line): line is string => typeof line === 'string')
+    .flatMap((line) => line.split(','));
+  const numbers = lines.flatMap((line) => wordsOf(line).filter((word) => NUMBER.test(word)));
+  const street =
+    lines
+      .map((line) => {
+        const words = wordsOf(line);
+        if (['flat', 'apartment', 'unit', 'room'].includes(words[0] ?? '')) words.splice(0, 2);
+        while (NUMBER.test(words[0] ?? '')) words.shift();
+        return words;
+      })
+      .find((words) => words.length > 0) ?? [];
+  return { street, numbers };
+}
+
+/** Whether the words name this home's street, at its door or with no door said. */
+function namesStreet(said: readonly string[], home: LetHome): boolean {
+  const { street, numbers } = partsOf(home);
+  if (!street.length) return false;
+  // "The Green" is also a green fence: a name with no street word in it counts only with its number.
+  const plain = STREET_TYPES.has(street.at(-1)!);
+  return said.some((_, at) => {
+    if (street.some((word, i) => said[at + i] !== word)) return false;
+    const before = said[at - 1] ?? '';
+    if (NUMBER.test(before)) return numbers.includes(before);
+    return plain;
+  });
+}
+
+const squashed = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+/**
+ * The let home the words are about, or null. `onlyHome` says the one let home is also the only home
+ * on their record and they rent none, so words that name nowhere are about it.
+ */
+export function letHomeNamed(said: string, letHomes: readonly LetHome[], onlyHome: boolean): LetHome | null {
+  const words = wordsOf(said);
+  const named = letHomes.filter(
+    (home) =>
+      namesStreet(words, home) || (!!home.postcode && squashed(said).includes(squashed(home.postcode))),
+  );
+  if (named.length === 1) return named[0]!;
+  if (named.length > 1) {
+    const atDoor = named.filter((home) => {
+      const { numbers } = partsOf(home);
+      return numbers.length > 0 && numbers.every((number) => words.includes(number));
+    });
+    return atDoor.length === 1 ? atDoor[0]! : null;
+  }
+  if (!onlyHome || letHomes.length !== 1) return null;
+  const otherStreet = words.some(
+    (word, at) =>
+      STREET_TYPES.has(word) &&
+      !DETERMINERS.has(words[at - 1] ?? '') &&
+      (NUMBER.test(words[at - 2] ?? '') || ['on', 'at'].includes(words[at - 2] ?? '')),
+  );
+  if (otherStreet || fullPostcodeIn(said) || ELSEWHERE.test(words.join(' '))) return null;
+  return letHomes[0]!;
+}
+
+/**
+ * Bring a landlord's new piece of work in step with the home it is at: the job's property, the
+ * postcode on the case, and the home the desk is told of. Their tenant is not put on the job: the
+ * landlord scopes and pays, and only a day they leave to the tenant brings the tenant into it. A
+ * message that does not prove who they are places nothing. Changes the file in place; true when it
+ * did, and the caller saves it.
+ */
+export async function noteLetHomeWork(
+  scope: BusinessScope,
+  held: { file: CaseFile; partyId: string; jobId: string | null },
+  input: { turnId: string; by: Actor; now: Date },
+): Promise<boolean> {
+  const { file, partyId, jobId } = held;
+  const party = file.parties.find((p) => p.personId === partyId);
+  if (!party || NOT_LANDLORDS.has(party.role) || file.landlordAccount || !jobId) return false;
+  const { jobs } = schema;
+  const [job] = await scope.tx
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const located = customerVisibleFacts(file).findLast((fact) => fact.key === 'location');
+  if (file.letHome) {
+    // They have since said the work is somewhere else.
+    const home = (await homesOf(scope, partyId)).find((h) => h.propertyId === file.letHome!.propertyId);
+    const said = located ? fullPostcodeIn(located.value) : null;
+    const moved = !home || (!!said && said !== fullPostcodeIn(home.postcode));
+    if (!moved && job?.propertyId === file.letHome.propertyId) return false;
+    delete file.letHome;
+    return true;
+  }
+  if (!job || job.propertyId || job.tenantPartyId || job.customerPartyId !== partyId) return false;
+  if (!UNQUOTED_STAGES.has(job.stage)) return false;
+  if (!(await knownLandlordOf(scope, partyId)) || !(await provesLandlord(scope, input.turnId))) return false;
+  const letHomes = await letHomesOf(scope, partyId);
+  if (!letHomes.length) return false;
+  const onlyHome =
+    (await homesOf(scope, partyId)).length === 1 && !(await liveTenanciesOf(scope, partyId)).length;
+  const said = file.turns
+    .filter((turn) => turn.direction === 'inbound')
+    .map((turn) => turn.body)
+    .join('\n');
+  const home = letHomeNamed(said, letHomes, onlyHome);
+  if (!home) return false;
+  // A postcode they gave themselves for another place stands over the home.
+  const saidPostcode = located ? fullPostcodeIn(located.value) : null;
+  if (saidPostcode && saidPostcode !== fullPostcodeIn(home.postcode)) return false;
+  await placeAtHome(scope, { jobId, partyId, propertyId: home.propertyId, by: input.by, from: 'let_home' });
+  file.letHome = { propertyId: home.propertyId, address: addressLine(home.address, home.postcode) };
+  if (!located && home.postcode)
+    recordFact(
+      file,
+      {
+        key: 'location',
+        value: home.postcode,
+        source: { kind: 'customer_record', customerId: partyId, field: LET_HOME_FIELD },
+        by: input.by,
+      },
+      { now: () => input.now },
+    );
+  return true;
+}

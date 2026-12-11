@@ -5,15 +5,15 @@
  * anything that stops it leaves them the price to answer as before. An emergency takes the first free
  * handyman and waits for neither. The same booking runs when the landlord presses Approve on the
  * price page (`approveWithSavedCard`): then the price may be over their limit, because they chose it.
- * Their own job at a home they keep has no tenant to give days, so only their press books it, on the
- * day they picked.
+ * Their own job at a home they keep has no tenant to give days, so only their press books it: on the
+ * day they picked, or, at a let home, on a day we name that their tenant may move.
  *
  * It takes the same steps as the quote page's instant route and the payment webhook, at the standard
  * price: a landlord's page offers no date tiers.
  */
 import { systemActor, type Actor, type DiarySlot, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
-import { landlordOwnJobOf } from '@handy-os/identity';
+import { accessTenantOf, landlordOwnJobOf, noteAccessTenant } from '@handy-os/identity';
 import { EMERGENCY_NOTE_PREFIX, LEAD_FLAG_FACT } from '@handy-os/agents';
 import { clearPaymentFailed, transitionJobStage } from '@handy-os/desk';
 import {
@@ -276,9 +276,16 @@ async function prepare(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
     .for('update');
   if (!job?.propertyId || job.closedAt || !UNBOOKED.includes(job.stage)) return null;
-  // Their own job has no tenant to give days: it is booked only by their press, on the day picked.
-  const picked = job.tenantPartyId ? null : input.place;
-  if (!job.tenantPartyId && (by !== APPROVER || !picked || !(await landlordOwnJobOf(scope, job.id))))
+  // Their own job has no tenant to give days: it is booked only by their press, on the day picked or
+  // left to the tenant living there now.
+  const ownJob = !job.tenantPartyId;
+  const picked = ownJob ? input.place : null;
+  if (
+    ownJob &&
+    (by !== APPROVER ||
+      !(picked || (input.tenantPicks === true && (await accessTenantOf(scope, job)))) ||
+      !(await landlordOwnJobOf(scope, job.id)))
+  )
     return null;
   const held = await cardPlanOf(scope, { ...job, propertyId: job.propertyId });
   if (!held) return null;
@@ -453,7 +460,8 @@ export async function bookWithinLandlordLimit(
 
 /**
  * The landlord pressing Approve on the price page: the same booking and the same saved card, at any
- * price and not only within their limit, and on their own job the day they picked (`place`). Safe to
+ * price and not only within their limit, and on their own job the day they picked (`place`) or one
+ * left to their tenant (`tenantPicks`). Safe to
  * repeat for the same reason: a second press takes up the checkout the first opened, on the day it
  * holds, and the provider charges its idempotency key once.
  */
@@ -527,8 +535,10 @@ async function bookWithSavedCard(
     await clearPaymentFailed(scope, { jobId: checkout.jobId, stage: 'deposit', by, at: result.at });
     if (by === BOOKER && place?.dated) await noteBookedWithinLimit(scope, checkout.id, now);
     // The payment left the day to the tenant: they are sent their link once a handyman holds the named day.
-    if (input.tenantPicks && by === APPROVER && place?.dated)
+    if (input.tenantPicks && by === APPROVER && place?.dated) {
+      await noteAccessTenant(scope, { jobId: checkout.jobId, by, at: now });
       await openTenantPicks(scope, { jobId: checkout.jobId, by }, now);
+    }
     return 'booked' as const;
   });
 }

@@ -647,6 +647,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
   },
+  /** A landlord's own job at a let home had its day left to the tenant, who is now the one visited. */
+  'job.tenant_noted': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ tenantPartyId: id, propertyId: id }),
+  },
   /**
    * The name on the job's quote and invoice was set, changed or taken off. The name itself stays on
    * the payer's party row.

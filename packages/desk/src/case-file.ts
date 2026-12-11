@@ -1004,6 +1004,8 @@ export interface CaseFile {
    * and a new job they ask for is another conversation's.
    */
   landlordAccount?: true;
+  /** The home a landlord lets that this piece of work is at (./let-home-work.ts). */
+  letHome?: { propertyId: string; address: string };
   briefCompletedAt?: string;
   scopeReviewTurnId?: string;
   /**

@@ -77,6 +77,7 @@ import {
   JobStageRefusedError,
   transitionJobStage,
   noteBookableDates,
+  noteLetHomeWork,
 } from '@handy-os/desk';
 import {
   instantPageFlexible,
@@ -1029,6 +1030,11 @@ export function leadAgentFor(
         const { jobId } = await openEnquiryJob(scope, { customerPartyId: party.personId, by });
         opened.value.contactJobId = jobId;
         opened.value.job.type = note;
+        await noteLetHomeWork(
+          scope,
+          { file: opened.value, partyId: party.personId, jobId },
+          { turnId: turn.id, by, now: now() },
+        );
         await createCaseFile(scope, {
           file: opened.value,
           conversationId: source.conversationId,

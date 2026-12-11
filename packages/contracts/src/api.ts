@@ -2504,6 +2504,8 @@ export const QuotePageView = z.object({
        * pick the day from those Handy's price can start, and Approve books it. Absent on a tenant's repair.
        */
       ownJob: z.literal(true).optional(),
+      /** On their own job, someone rents the home now and can be left to pick the day. */
+      tenantAtHome: z.literal(true).optional(),
     })
     .optional(),
   /** Null only when the page is `unavailable`. */

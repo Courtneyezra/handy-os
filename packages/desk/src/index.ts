@@ -74,6 +74,7 @@ export * from './postcode-locations';
 export * from './quote-start';
 export * from './tenant-home';
 export * from './landlord-home';
+export * from './let-home-work';
 export * from './scoping';
 export {
   readDecisionLog,

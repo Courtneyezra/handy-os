@@ -13,7 +13,7 @@ import { hasQuotedOrInvoicedJob } from './database-store';
 import type { Role } from './identity';
 
 /** Someone who works for or supplies the business is never answered as its landlord. */
-const NOT_LANDLORDS: ReadonlySet<Role> = new Set<Role>(['internal', 'contractor', 'supplier']);
+export const NOT_LANDLORDS: ReadonlySet<Role> = new Set<Role>(['internal', 'contractor', 'supplier']);
 
 /**
  * Whether this message came from an address that proves it is the landlord's. A WhatsApp or a text
