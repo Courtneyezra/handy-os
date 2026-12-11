@@ -69,6 +69,7 @@ import { FEED_ROUTES } from './api-feed';
 import { HandymanVisitCard, HOME_VISIT_ROUTES } from './api-home-visits';
 import { NIGHT_VISIT_ROUTES } from './api-night-visits';
 import { LANDLORD_ROUTES } from './api-landlords';
+import { DeskInvoiceRow, DeskQuoteRow } from './api-desk-money';
 import { DESK_RECORD_ROUTES } from './api-desk-records';
 import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
@@ -96,8 +97,6 @@ import {
   BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
   CIS_VERIFICATION_SOURCES,
-  INVOICE_STATUSES,
-  PAYMENT_KINDS,
   PAYMENT_OPTIONS,
   PAYOUT_RUN_STATUSES,
 } from './money';
@@ -677,56 +676,6 @@ export const JobSheetExtraWork = z.object({
     .optional(),
 });
 export type JobSheetExtraWork = z.infer<typeof JobSheetExtraWork>;
-
-/**
- * Where a quote version the customer has had stands. `from_old_app` is a price moved over from the
- * old app, which was never sent from here.
- */
-export const DESK_QUOTE_STATES = [
-  'paid',
-  'declined',
-  'replaced',
-  'from_old_app',
-  'lapsed',
-  'opened',
-  'not_opened',
-] as const;
-export type DeskQuoteState = (typeof DESK_QUOTE_STATES)[number];
-
-/** One quote version that reached the customer, or was moved over from the old app. */
-export const DeskQuoteRow = z.object({
-  jobId: id,
-  title: z.string(),
-  versionId: id,
-  versionNo: z.number().int().positive(),
-  state: z.enum(DESK_QUOTE_STATES),
-  /** Priced in the old app, whatever has happened to it since. */
-  fromOldApp: z.boolean(),
-  /** What the customer was quoted, VAT included. */
-  totalPence: z.number().int(),
-  depositPence: z.number().int(),
-  /** When its link first reached them, and on which channel. Null where no send is recorded. */
-  sentAt: at.nullable(),
-  channel: z.enum(CHANNELS).nullable(),
-  /** When they first opened it, and how long that held the price. */
-  openedAt: at.nullable(),
-  priceHeldUntil: at.nullable(),
-  followUps: z.number().int().nonnegative(),
-  /** Set when they paid for this version. */
-  paid: z.object({ at, amountPence: z.number().int() }).nullable(),
-  /** Who holds the job now. */
-  handyman: z.string().nullable(),
-  /** The job's invoice. */
-  invoice: z
-    .object({
-      number: z.number().int().positive(),
-      totalPence: z.number().int(),
-      paidPence: z.number().int(),
-      leftPence: z.number().int(),
-    })
-    .nullable(),
-});
-export type DeskQuoteRow = z.infer<typeof DeskQuoteRow>;
 
 /**
  * The quote and the money on a job as the desk's opened job states them. `quote` is the version
@@ -1551,42 +1500,6 @@ export const DESK_MESSAGE_OUTCOMES = [
   'desk_failed',
 ] as const;
 export type DeskMessageOutcome = (typeof DESK_MESSAGE_OUTCOMES)[number];
-
-/** One of a customer's invoices with the money received against it. */
-export const DeskInvoiceRow = z.object({
-  invoiceId: id,
-  number: z.number().int().positive(),
-  /** An unpaid balance moved over from the old app: it is no new sale. */
-  openingBalance: z.boolean(),
-  jobId: id,
-  title: z.string(),
-  issuedAt: at,
-  status: z.enum(INVOICE_STATUSES),
-  paymentOption: z.enum(PAYMENT_OPTIONS),
-  totalPence: z.number().int(),
-  vatPence: z.number().int(),
-  discountPence: z.number().int(),
-  payments: z.array(
-    z.object({
-      kind: z.enum(PAYMENT_KINDS),
-      amountPence: z.number().int(),
-      receivedAt: at,
-      provider: z.string(),
-    }),
-  ),
-  paidPence: z.number().int(),
-  /** Given back to the customer on this job. */
-  refundedPence: z.number().int().nonnegative(),
-  /** What is still to pay. Nothing on a void invoice. */
-  leftPence: z.number().int(),
-  /** When the balance was asked for, when it falls due, and when that message did not arrive. */
-  balanceAskedAt: at.nullable(),
-  balanceDueOn: z.iso.date().nullable(),
-  balanceUndeliveredAt: at.nullable(),
-  /** The staff route that opens its PDF, once there is one. */
-  pdfPath: z.string().nullable(),
-});
-export type DeskInvoiceRow = z.infer<typeof DeskInvoiceRow>;
 
 /** The staff route to an invoice's PDF. A file, so apart from `API_ROUTES`; asks `desk.view_all`. */
 export const DESK_INVOICE_PDF_PATH = '/v1/desk/invoices/:invoiceId/pdf';

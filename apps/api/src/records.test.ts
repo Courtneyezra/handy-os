@@ -1,9 +1,9 @@
 /**
  * A home's record, a customer's record and what the office writes on them. The intent is the data
  * piece of the approved records plan: a home lists every job there with its quote, invoice, photos,
- * landlord and tenants; a customer's record holds their homes, photos, calls, emails and first
- * contact; Ben writes notes and access notes, and the handyman booked for a job reads them. The real
- * routes and an embedded Postgres; everyone here is invented, on Ofcom's drama numbers.
+ * landlord and tenants; a customer's record holds their homes, photos, calls and emails; Ben writes
+ * notes and access notes, and the handyman booked for a job reads them. The real routes and an
+ * embedded Postgres; everyone here is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
 import { recordCallRecording, recordCallStatus } from '@handy-os/comms';
@@ -274,7 +274,7 @@ describe('a home’s record', () => {
     );
     expect(tap).toMatchObject({
       customer: { name: 'Test Customer' },
-      quotes: [{ totalPence: 15_700, accepted: true }],
+      quotes: [{ totalPence: 15_700, state: 'paid' }],
       photos: [{ media: 'photo', from: 'customer' }],
     });
     expect(tap!.photos[0]!.url).toContain('/object-reads/');
@@ -305,7 +305,7 @@ describe('a home’s record', () => {
 });
 
 describe('a customer’s record', () => {
-  it('has the call with its transcript and audio, the waiting photo and how they first got in touch', async () => {
+  it('has the call with its transcript and audio, and the waiting photo', async () => {
     const record = await customerRecord(ivy.partyId);
 
     expect(record.calls).toMatchObject([
@@ -318,7 +318,6 @@ describe('a customer’s record', () => {
       },
     ]);
     expect(record.photos).toMatchObject([{ jobId: null, from: 'customer' }]);
-    expect(record.firstContact).toEqual({ channel: 'call', at: CALLED_AT.toISOString() });
 
     const { url } = await ok<ApiResponse<'deskCallRecording'>>(
       call('ben', 'GET', path('deskCallRecording', ivy)),
@@ -356,6 +355,13 @@ describe('a customer’s record', () => {
     // A handyman is not a customer, so there is no record to open on one.
     const team = path('deskCustomerRecord', { partyId: business.parties.contractor });
     expect((await call('ben', 'GET', team)).status).toBe(404);
+  });
+
+  it('opens for a tenant or landlord with no job of their own, on both customer reads', async () => {
+    const noJobs = (await homeRecord()).tenants[0]!.partyId;
+
+    await ok(call('ben', 'GET', path('deskCustomerRecord', { partyId: noJobs })));
+    await ok(call('ben', 'GET', path('deskCustomer', { partyId: noJobs })));
   });
 });
 

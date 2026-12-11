@@ -6,23 +6,22 @@ import type {
   DeskCustomerRecordView,
   DeskHomeRecordView,
   DeskHomeVisits,
+  DeskInvoiceRow,
   DeskNote,
   RecordPhoto,
 } from '@handy-os/contracts';
 import { jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import { addressesOfParty, addressLine, homesOf, notesAbout, type Note } from '@handy-os/identity';
-import { invoiceBalance } from '@handy-os/money';
 import { homeFilesOf, papersOfLandlord, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
-import { quoteFirstSentAt } from '@handy-os/quoting';
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { absoluteObjectUrl, photoSigner } from '../object-url';
+import { isOfTheTeam } from './customer';
+import { invoiceRows, quoteRows } from './customer-records';
 import { deskHomeVisits } from './home-visits';
 
 const {
   bridgeCalls,
   calls,
-  checkouts,
-  conversations,
   documents,
   emailLog,
   invoices,
@@ -32,17 +31,11 @@ const {
   objectives,
   parties,
   properties,
-  quotes,
-  quoteVersions,
-  roleAssignments,
   tenancies,
   turns,
 } = schema;
 
 const PHOTO_KINDS = ['customer_photo', 'customer_video', 'before', 'after'] as const;
-
-/** Moved-over quotes are written by the cutover; the old app showed them to the customer. */
-const OLD_APP = 'system:cutover';
 
 export interface RecordFiles {
   store: ObjectStore;
@@ -117,97 +110,23 @@ async function photosOf(
   return out;
 }
 
-async function quotesOfJob(
-  scope: BusinessScope,
-  jobId: string,
-): Promise<DeskHomeRecordView['jobs'][number]['quotes']> {
-  const versions = await scope.tx
-    .select({
-      id: quoteVersions.id,
-      versionNo: quoteVersions.versionNo,
-      status: quoteVersions.status,
-      totalPence: quoteVersions.totalPence,
-      createdBy: quoteVersions.createdBy,
-    })
-    .from(quoteVersions)
-    .innerJoin(
-      quotes,
-      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
-    )
-    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quotes.jobId, jobId)))
-    .orderBy(asc(quoteVersions.versionNo));
-  const paid = new Set(
-    (
-      await scope.tx
-        .select({ versionId: checkouts.quoteVersionId })
-        .from(checkouts)
-        .where(
-          and(
-            eq(checkouts.businessId, scope.businessId),
-            eq(checkouts.jobId, jobId),
-            eq(checkouts.status, 'paid'),
-          ),
-        )
-    ).map((row) => row.versionId),
-  );
-  const out = [];
-  for (const version of versions) {
-    const sentAt = await quoteFirstSentAt(scope, version.id);
-    const accepted = paid.has(version.id);
-    const fromOldApp = version.createdBy === OLD_APP;
-    if (!sentAt && !accepted && !fromOldApp) continue;
-    out.push({
-      versionId: version.id,
-      versionNo: version.versionNo,
-      status: version.status,
-      totalPence: version.totalPence,
-      sentAt: sentAt?.toISOString() ?? null,
-      accepted,
-      fromOldApp,
-    });
-  }
-  return out;
-}
-
-async function invoicesOfJob(
-  scope: BusinessScope,
-  jobId: string,
-): Promise<DeskHomeRecordView['jobs'][number]['invoices']> {
-  const rows = await scope.tx
-    .select({
-      id: invoices.id,
-      number: invoices.number,
-      status: invoices.status,
-      issuedAt: invoices.issuedAt,
-    })
+/** Every invoice on these jobs, whoever it is made out to. */
+async function invoicesOn(scope: BusinessScope, jobIds: readonly string[]): Promise<DeskInvoiceRow[]> {
+  if (!jobIds.length) return [];
+  const billed = await scope.tx
+    .selectDistinct({ partyId: invoices.customerPartyId })
     .from(invoices)
-    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId)))
-    .orderBy(asc(invoices.number));
-  const out = [];
-  for (const row of rows)
-    out.push({
-      invoiceId: row.id,
-      number: row.number,
-      status: row.status,
-      issuedAt: row.issuedAt.toISOString(),
-      ...(await invoiceTotals(scope, row.id)),
-    });
-  return out;
-}
-
-async function invoiceTotals(scope: BusinessScope, invoiceId: string) {
-  const balance = await invoiceBalance(scope, invoiceId);
-  return {
-    totalPence: balance.totalGrossPence,
-    paidPence: balance.paidPence,
-    outstandingPence: balance.outstandingPence,
-  };
+    .where(and(eq(invoices.businessId, scope.businessId), inArray(invoices.jobId, [...jobIds])));
+  const out: DeskInvoiceRow[] = [];
+  for (const { partyId } of billed) out.push(...(await invoiceRows(scope, partyId)));
+  return out.filter((invoice) => jobIds.includes(invoice.jobId));
 }
 
 async function jobsAt(
   scope: BusinessScope,
   files: RecordFiles,
   propertyId: string,
+  now: Date,
 ): Promise<DeskHomeRecordView['jobs']> {
   const rows = await scope.tx
     .select({
@@ -228,11 +147,10 @@ async function jobsAt(
     scope,
     rows.map((row) => row.customerPartyId),
   );
-  const photos = await photosOf(
-    scope,
-    files,
-    rows.map((row) => row.jobId),
-  );
+  const jobIds = rows.map((row) => row.jobId);
+  const photos = await photosOf(scope, files, jobIds);
+  const quoted = await quoteRows(scope, jobIds, now);
+  const billed = await invoicesOn(scope, jobIds);
   const out = [];
   for (const row of rows) {
     const completions = await scope.tx
@@ -251,8 +169,8 @@ async function jobsAt(
       stage: row.stage,
       createdAt: row.createdAt.toISOString(),
       customer: { partyId: row.customerPartyId, name: names.get(row.customerPartyId)! },
-      quotes: await quotesOfJob(scope, row.jobId),
-      invoices: await invoicesOfJob(scope, row.jobId),
+      quotes: quoted.filter((quote) => quote.jobId === row.jobId),
+      invoices: billed.filter((invoice) => invoice.jobId === row.jobId),
       photos: photos.filter((photo) => photo.jobId === row.jobId),
       leftovers: completions
         .filter((done) => done.snags || done.extras || done.accessNotes)
@@ -309,7 +227,7 @@ export async function deskHomeRecord(
       startedAt: tenancy.startedAt.toISOString(),
       endedAt: tenancy.endedAt?.toISOString() ?? null,
     })),
-    jobs: await jobsAt(scope, files, propertyId),
+    jobs: await jobsAt(scope, files, propertyId, now),
     file,
     visits,
     papers: papers
@@ -502,32 +420,6 @@ async function emailsOf(scope: BusinessScope, partyId: string): Promise<DeskCust
   return rows.map((row) => ({ ...row, receivedAt: row.receivedAt.toISOString() }));
 }
 
-async function firstContactOf(
-  scope: BusinessScope,
-  partyId: string,
-): Promise<DeskCustomerRecordView['firstContact']> {
-  const [first] = await scope.tx
-    .select({ channel: turns.channel, at: turns.occurredAt })
-    .from(turns)
-    .innerJoin(
-      conversations,
-      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
-    )
-    .where(
-      and(
-        eq(turns.businessId, scope.businessId),
-        eq(conversations.partyId, partyId),
-        eq(turns.direction, 'inbound'),
-      ),
-    )
-    .orderBy(asc(turns.occurredAt), asc(turns.id))
-    .limit(1);
-  return first ? { channel: first.channel, at: first.at.toISOString() } : null;
-}
-
-/** Roles that make someone staff or a handyman, whose record this is not. A tenant or landlord has one. */
-const TEAM_ROLES = ['owner', 'admin', 'operator', 'contractor'] as const;
-
 /** Null for nobody here, and for one of the team who has no job of their own. `may.email` is who may read mail. */
 export async function deskCustomerRecord(
   scope: BusinessScope,
@@ -540,21 +432,7 @@ export async function deskCustomerRecord(
     .select({ id: jobs.id, propertyId: jobs.propertyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), jobInvolves(partyId)));
-  if (!theirs.length) {
-    const [team] = await scope.tx
-      .select({ id: roleAssignments.id })
-      .from(roleAssignments)
-      .where(
-        and(
-          eq(roleAssignments.businessId, scope.businessId),
-          eq(roleAssignments.partyId, partyId),
-          inArray(roleAssignments.role, [...TEAM_ROLES]),
-          isNull(roleAssignments.revokedAt),
-        ),
-      )
-      .limit(1);
-    if (team) return null;
-  }
+  if (!theirs.length && (await isOfTheTeam(scope, partyId))) return null;
   return {
     partyId,
     homes: await customerHomes(
@@ -571,6 +449,5 @@ export async function deskCustomerRecord(
     notes: (await notesAbout(scope, { partyIds: [partyId] })).map(noteView),
     calls: await callsOf(scope, partyId, files),
     emails: may.email ? await emailsOf(scope, partyId) : [],
-    firstContact: await firstContactOf(scope, partyId),
   };
 }

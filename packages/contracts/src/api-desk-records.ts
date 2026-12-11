@@ -2,20 +2,13 @@
  * What the office holds about a home and about a customer, gathered from the record, and the words
  * it writes down about them (`desk…Record`, `deskCallRecording` and the note routes in `API_ROUTES`).
  *
- * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./money, ./api-home-file, ./api-home-visits and zod.
+ * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-desk-money, ./api-home-file, ./api-home-visits and zod.
  */
 import { z } from 'zod';
+import { DeskInvoiceRow, DeskQuoteRow } from './api-desk-money';
 import { HomeFileView } from './api-home-file';
 import { DeskHomeVisits } from './api-home-visits';
-import {
-  CALL_DIRECTIONS,
-  CALL_STATUSES,
-  CHANNELS,
-  HOME_PAPER_KINDS,
-  JOB_STAGES,
-  QUOTE_VERSION_STATUSES,
-} from './vocabulary';
-import { INVOICE_STATUSES } from './money';
+import { CALL_DIRECTIONS, CALL_STATUSES, HOME_PAPER_KINDS, JOB_STAGES } from './vocabulary';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -56,30 +49,9 @@ const RecordJob = z.object({
   stage: z.enum(JOB_STAGES),
   createdAt: at,
   customer: person,
-  /** The quote versions that reached the customer, oldest first. */
-  quotes: z.array(
-    z.object({
-      versionId: id,
-      versionNo: z.number().int(),
-      status: z.enum(QUOTE_VERSION_STATUSES),
-      totalPence: z.number().int(),
-      /** Null for one never sent from here: booked on the spot, or moved from the old app. */
-      sentAt: at.nullable(),
-      accepted: z.boolean(),
-      fromOldApp: z.boolean(),
-    }),
-  ),
-  invoices: z.array(
-    z.object({
-      invoiceId: id,
-      number: z.number().int(),
-      status: z.enum(INVOICE_STATUSES),
-      issuedAt: at,
-      totalPence: z.number().int(),
-      paidPence: z.number().int(),
-      outstandingPence: z.number().int(),
-    }),
-  ),
+  /** As the customer card and the opened job state them. */
+  quotes: z.array(DeskQuoteRow),
+  invoices: z.array(DeskInvoiceRow),
   photos: z.array(RecordPhoto),
   /** What the handyman left written down when it was finished. */
   leftovers: z.array(
@@ -146,7 +118,6 @@ export const DeskCustomerRecordView = z.object({
       unverified: z.boolean(),
     }),
   ),
-  firstContact: z.object({ channel: z.enum(CHANNELS), at }).nullable(),
 });
 export type DeskCustomerRecordView = z.infer<typeof DeskCustomerRecordView>;
 
