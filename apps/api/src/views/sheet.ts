@@ -37,6 +37,7 @@ import {
 import { extraVisitsOfJob } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { absoluteObjectUrl, photoSigner } from '../object-url';
+import { FROM_OLD_APP, quoteRows } from './customer-records';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
 
@@ -81,8 +82,10 @@ async function deskFacts(scope: BusinessScope, jobId: string, now: Date): Promis
   const invoiceId = await liveInvoiceId(scope, jobId);
   const invoice = invoiceId ? await invoiceBalance(scope, invoiceId) : null;
   return {
+    versions: await quoteRows(scope, [jobId], now),
     quote: version
       ? {
+          fromOldApp: version.createdBy === FROM_OLD_APP,
           totalPence: version.totalPence,
           lines: version.lines.map((line) => ({
             description: line.description,
