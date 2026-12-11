@@ -141,6 +141,12 @@ export const CASE_FILE: Census<CaseFile> = {
     why: 'the id of each home the person rents; its address and past repairs are values',
     read: (homes) => homes.map((home) => home.propertyId),
   },
+  landlord: {
+    kind: 'minted',
+    why: 'the id of each home the landlord lets; the rest of their record is what the desk tells them',
+    read: (record) => record.homes.map((home) => home.propertyId),
+  },
+  landlordAccount: { kind: 'value', why: 'whether the conversation is about their own record' },
   requests: {
     kind: 'minted',
     why: 'request identity, source turn and evidence ids; words are customer values',
