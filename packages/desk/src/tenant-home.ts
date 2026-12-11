@@ -9,6 +9,7 @@ import { addressLine, liveTenanciesOf, repairsAtHomes, type LiveTenancy } from '
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { customerVisibleFacts, recordFact, type CaseFile, type Party, type TenantHome } from './case-file';
 import { hasQuotedOrInvoicedJob } from './database-store';
+import { lastEventOn } from './enquiry-projection';
 import type { ChannelKind, Role } from './identity';
 
 const HOUSEHOLD_ROLES: ReadonlySet<Role> = new Set<Role>([
@@ -136,13 +137,15 @@ export async function placeAtHome(
   const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
   if (!job || job.propertyId || job.customerPartyId !== input.partyId) return;
   if (!['enquiry', 'scoping', 'chat_scoping'].includes(job.stage)) return;
+  // A job taken off a home can be put back on it, which is a new change and needs its own key.
+  const after = await lastEventOn(scope, 'jobs', job.id);
   await scope.tx.update(jobs).set({ propertyId: input.propertyId }).where(mine);
   await appendEvent(scope, {
     type: 'job.enquiry_projected',
     actor: input.by,
     subjectId: job.id,
     payload: { scopeVersion: job.scopeVersion },
-    idempotencyKey: `job.enquiry_projected:${job.id}:${from}:${input.propertyId}`,
+    idempotencyKey: `job.enquiry_projected:${job.id}:${from}:${input.propertyId}:${after}`,
     jobId: job.id,
   });
   const [objective] = await scope.tx
@@ -162,7 +165,7 @@ export async function placeAtHome(
       actor: input.by,
       subjectId: objective.id,
       payload: {},
-      idempotencyKey: `objective.enquiry_projected:${objective.id}:${from}:${input.propertyId}`,
+      idempotencyKey: `objective.enquiry_projected:${objective.id}:${from}:${input.propertyId}:${after}`,
       jobId: job.id,
     });
 }

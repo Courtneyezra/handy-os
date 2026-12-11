@@ -700,7 +700,7 @@ describe('work a landlord asks for', () => {
 
     expect(turn.stored.jobId).toBe(placed.stored.jobId);
     expect(turn.stored.file.letHome).toBeUndefined();
-    expect(turn.stored.file.job.location).toBeUndefined();
+    expect(turn.stored.file.job.location).toBeNull();
     expect(await jobRows(turn.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
     expect(turn.shown).toContain('they say this work is not at the home they let');
     expect(sentTo(phone).at(-1)).toBe(ask);
@@ -709,6 +709,23 @@ describe('work a landlord asks for', () => {
     const later = await writesIn(phone, 'It drips from the spout', working());
     expect(later.stored.file.letHome).toBeUndefined();
     expect(await jobRows(later.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
+  // The words that take a guess off can be about anything: the home they then name is still its repair.
+  it('taken off their only let home goes back once they give its postcode', async () => {
+    const phone = '+447700900630';
+    await aLandlord(first, phone, '84 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(phone, 'My kitchen tap is dripping, can someone fix it?', working());
+    const [atHome] = await jobRows(placed.partyId);
+    const off = await writesIn(phone, 'I live in Leeds, by the way', working());
+    expect(off.stored.file.letHome).toBeUndefined();
+
+    const back = await writesIn(phone, 'The tap is at NG9 2AB', working());
+
+    expect(back.stored.jobId).toBe(placed.stored.jobId);
+    expect(back.stored.file.letHome?.propertyId).toBe(atHome!.propertyId);
+    expect(back.stored.file.letHomeElsewhere).toBeUndefined();
+    expect(await jobRows(back.partyId)).toEqual([atHome]);
   });
 
   it('after a question about their homes is opened at the home it names', async () => {

@@ -21,8 +21,10 @@
  * it helps (`callWantedFirst`). Otherwise the postcode is the step. The postcode ask
  * invites whose place it is only while the case does not say; code decides that, not the lead.
  *
- * Null outside scoping, before the job has a category (finding out what it is stays the lead's), and
- * on a nudge or a released question. Pure: it reads the case.
+ * Ahead of all of these, work a landlord has said is not at the home they let asks for its postcode.
+ *
+ * Null outside scoping, on a nudge or a released question, and, but for that postcode ask, before the
+ * job has a category (finding out what it is stays the lead's). Pure: it reads the case.
  */
 import type { LeadTool, StateConfigEntry } from '@handy-os/contracts';
 import type { GateMissingField } from '@handy-os/domain';

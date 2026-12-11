@@ -434,7 +434,7 @@ function tenantFacts(c: LeadCase): string[] {
   ];
 }
 
-/** A landlord's new work at a home they let: they scope it and pay, and the postcode is on record. */
+/** A landlord's new work at a home they let, which they scope and pay for, or work they have since said is elsewhere. */
 function letHomeFacts(c: LeadCase): string[] {
   if (c.workElsewhere)
     return [

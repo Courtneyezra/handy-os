@@ -186,7 +186,6 @@ export async function noteLetHomeWork(
     delete file.letHome;
     return true;
   }
-  if (file.letHomeElsewhere) return false;
   if (!job || job.propertyId || job.tenantPartyId || job.customerPartyId !== partyId) return false;
   if (!UNQUOTED_STAGES.has(job.stage)) return false;
   if (!(await knownLandlordOf(scope, partyId)) || !(await provesLandlord(scope, input.turnId))) return false;
@@ -200,6 +199,7 @@ export async function noteLetHomeWork(
   const saidPostcode = located ? fullPostcodeIn(located.value) : null;
   if (saidPostcode && saidPostcode !== fullPostcodeIn(home.postcode)) return false;
   await placeAtHome(scope, { jobId, partyId, propertyId: home.propertyId, by: input.by, from: 'let_home' });
+  delete file.letHomeElsewhere;
   file.letHome = { propertyId: home.propertyId, address: addressLine(home.address, home.postcode) };
   if (!located && home.postcode)
     recordFact(
