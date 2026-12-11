@@ -72,7 +72,8 @@ tracker and the web form:
   Once a job has an approved quote, its handyman's sheet shows the work line by line under
   **What was agreed**, with the version, the date it was agreed and no customer price (**The quoted
   work**, saying it waits for the customer, before they book). This replaces the intake notes above.
-  Later extra work the customer accepts marks the changed lines and sends one message, and each Work
+  Extra work the customer
+  accepts later, and options they add after booking, mark the changed lines and send one message, and each Work
   card shows the date its job was last agreed.
   See [the money guide](../../packages/money/README.md#the-balance-invoice) for approved pay and receipt reimbursement.
 - **The handyman's Messages inbox** (`/messages`): existing job threads for his current lead

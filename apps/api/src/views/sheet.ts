@@ -37,6 +37,7 @@ import {
 import { extraVisitsOfJob } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { absoluteObjectUrl, photoSigner } from '../object-url';
+import { agreedWorkOf } from './agreed-work';
 import { FROM_OLD_APP, quoteRows } from './customer-records';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
@@ -284,6 +285,11 @@ export async function jobSheet(
   if (viewer === 'assigned') {
     const extra = await extraWorkForHandyman(scope, jobId);
     if (extra) sheet.extraWork = extra;
+    // Read here, not with the quote he can edit: a price held back must not hide what was paid for.
+    if (lead?.partyId === principal.partyId) {
+      const agreed = await agreedWorkOf(scope, jobId);
+      if (agreed) sheet.agreed = agreed;
+    }
   }
   if (viewer !== 'desk') return sheet;
 

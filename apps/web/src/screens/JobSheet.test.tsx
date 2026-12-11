@@ -385,15 +385,16 @@ describe('the job sheet', () => {
     supply: 'Customer supplies: shelves',
     checkOnArrival: ['Is the wall plasterboard?'],
   };
-  const openAgreed = (agreed: NonNullable<ReturnType<typeof handymanQuote>['agreed']>) =>
+  const openAgreed = (agreed: NonNullable<ReturnType<typeof sheet>['agreed']>) =>
     renderApp({
       at,
       answers: {
         ...answer('me', meAs('contractor')),
         ...answer(
           'jobSheet',
-          // The intake's own list of assumptions, which the agreed lines replace.
           sheet({
+            agreed,
+            // The intake's own list of assumptions, which the agreed lines replace.
             scope: {
               ...sheet().scope,
               lines: [
@@ -409,7 +410,6 @@ describe('the job sheet', () => {
           }),
           { jobId: JOB_ID },
         ),
-        ...answer('handymanQuote', handymanQuote(JOB_ID, { agreed }), { jobId: JOB_ID }),
       },
     });
 

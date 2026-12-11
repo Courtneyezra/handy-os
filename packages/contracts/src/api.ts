@@ -679,6 +679,37 @@ export const JobSheetExtraWork = z.object({
 });
 export type JobSheetExtraWork = z.infer<typeof JobSheetExtraWork>;
 
+/** One line of the work as the customer agreed it. No price. */
+export const HandymanAgreedLine = z.object({
+  lineKey: z.string(),
+  description: z.string(),
+  minutes,
+  included: z.array(z.string()),
+  notIncluded: z.array(z.string()),
+  /** Who brings the materials, in a sentence. Null when the quote names none for the line. */
+  supply: z.string().nullable(),
+  checkOnArrival: z.array(z.string()),
+  /** Set when an agreement after the first added or changed the line. `was` is its earlier title. */
+  changed: z.object({ on: at, added: z.boolean(), was: z.string().optional() }).optional(),
+});
+export type HandymanAgreedLine = z.infer<typeof HandymanAgreedLine>;
+
+/**
+ * The work the customer agreed: what they paid for, with the extra work they accepted and the options
+ * they added since. Before they pay, the quote they were given. Never a draft, a held change or any
+ * price.
+ */
+export const HandymanAgreedWork = z.object({
+  /** When they last agreed it. Null while waiting, and on a booked job with no agreement on record. */
+  agreedOn: at.nullable(),
+  waitingForCustomer: z.boolean(),
+  versionNo: z.number().int().min(1),
+  lines: z.array(HandymanAgreedLine),
+  /** Agreed lines a later agreement took off. */
+  removed: z.array(z.object({ description: z.string(), on: at })),
+});
+export type HandymanAgreedWork = z.infer<typeof HandymanAgreedWork>;
+
 /**
  * Where a quote version the customer has had stands. `from_old_app` is a price moved over from the
  * old app, which was never sent from here.
@@ -813,6 +844,8 @@ export const JobSheet = z.object({
   progress: z.object({ step: z.enum(PROGRESS_STEPS), day: z.iso.date() }).optional(),
   /** Extra work nobody has answered. Shown to the handyman on the job with `progress`. */
   extraWork: JobSheetExtraWork.optional(),
+  /** For the job's lead alone, once there is a quote the customer has agreed or been given. */
+  agreed: HandymanAgreedWork.optional(),
   /** Where things are in the home and what is in it. With `visit`: the desk, and the handyman once the job is his. */
   homeFile: HomeFileView.optional(),
   /** The later visits accepted extra work was given. Shown with `progress`; absent when there is none. */
@@ -3719,36 +3752,6 @@ export const HandymanQuoteLine = z.object({
 });
 export type HandymanQuoteLine = z.infer<typeof HandymanQuoteLine>;
 
-/** One line of the work as the customer agreed it. No price. */
-export const HandymanAgreedLine = z.object({
-  lineKey: z.string(),
-  description: z.string(),
-  minutes,
-  included: z.array(z.string()),
-  notIncluded: z.array(z.string()),
-  /** Who brings the materials, in a sentence. Null when the quote names none for the line. */
-  supply: z.string().nullable(),
-  checkOnArrival: z.array(z.string()),
-  /** Set when an agreement after the first added or changed the line. `was` is its earlier title. */
-  changed: z.object({ on: at, added: z.boolean(), was: z.string().optional() }).optional(),
-});
-export type HandymanAgreedLine = z.infer<typeof HandymanAgreedLine>;
-
-/**
- * The work the customer agreed: what they paid for, with any extra work they accepted since. Before
- * they pay, the quote they were given. Never a draft, a held change or any price.
- */
-export const HandymanAgreedWork = z.object({
-  /** When they last agreed it. Null while waiting, and on a booked job with no agreement on record. */
-  agreedOn: at.nullable(),
-  waitingForCustomer: z.boolean(),
-  versionNo: z.number().int().min(1),
-  lines: z.array(HandymanAgreedLine),
-  /** Agreed lines a later agreement took off. */
-  removed: z.array(z.object({ description: z.string(), on: at })),
-});
-export type HandymanAgreedWork = z.infer<typeof HandymanAgreedWork>;
-
 /**
  * The quote the assigned handyman approves or edits. His pay is the only money on it. The standing
  * version is the one a decision names; a held version, when there is one, is `pendingDecision`.
@@ -3786,8 +3789,6 @@ export const HandymanQuoteView = z.object({
    */
   withoutMedia: z.boolean().optional(),
   maxSteps: z.number().int().nonnegative(),
-  /** Absent while there is no quote the customer has agreed or been given. */
-  agreed: HandymanAgreedWork.optional(),
   lines: z.array(HandymanQuoteLine),
   /**
    * The either-or options the customer is offered, each in place of one line above. He times and

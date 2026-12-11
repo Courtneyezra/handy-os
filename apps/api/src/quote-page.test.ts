@@ -53,7 +53,7 @@ import {
   type FakePaymentProvider,
   type PaymentProvider,
 } from '@handy-os/money';
-import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { addIdentifier, createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import {
   arrangeTeam,
@@ -120,6 +120,7 @@ import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
 import { exceptionsQueue } from './views/desk';
 import { handymanWork } from './views/handyman';
 import { quoteForHandyman } from './views/quotes';
+import { jobSheet } from './views/sheet';
 import { resolveDeskException } from './actions/exceptions';
 
 const API = 'https://api.handy.example.invalid';
@@ -3055,7 +3056,9 @@ describe('extra work found on site, answered on the quote page', () => {
   it('shows the job’s handyman what was agreed, marks a later agreement, and tells them once', async () => {
     const { token, jobId, handyman } = await quoted();
     const read = (party = handyman) =>
-      withBusiness(t.db, seeded.first, (scope) => quoteForHandyman(scope, party, jobId));
+      withBusiness(t.db, seeded.first, async (scope) =>
+        jobSheet(scope, (await loadPrincipal(scope, party))!, jobId, now),
+      );
     const listed = async () =>
       (
         await withBusiness(t.db, seeded.first, (scope) => handymanWork(scope, handyman, null, null, now))
@@ -3186,6 +3189,29 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(providers.messaging.sent.map((message) => message.body)).toEqual([
       `The work on your job changed: see your job sheet. Fix the tap and put up shelves in Nottingham NG1. /jobs/${jobId}`,
     ]);
+
+    // The captain's choice on review: an unanswered message from the customer holds the quote's price
+    // back, and must not take what was agreed off his sheet.
+    const inbound = await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: seeded.first.customerPhone,
+        to: seeded.first.businessPhone,
+        body: 'Can the shelves go a bit higher?',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => now },
+    );
+    if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      attributeTurnToJob(scope, { turnId: inbound.turnId, jobId, by: TEST }),
+    );
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => quoteForHandyman(scope, handyman, jobId)),
+    ).toBeNull();
+    expect((await read())!.agreed).toEqual(changed);
   });
 
   it('puts held extra work Ben approves on his queue to the customer, with the quote link', async () => {

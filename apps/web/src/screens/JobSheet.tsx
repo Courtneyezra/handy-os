@@ -225,9 +225,6 @@ export function JobSheet({
   canDecide?: boolean;
 }) {
   const sheet = useRoute('jobSheet', { jobId });
-  // Only the job's handyman is sent the agreed work.
-  const quote = useRoute('handymanQuote', { jobId }, { enabled: sheet.data?.viewer === 'assigned' });
-  const agreed = sheet.data?.viewer === 'assigned' ? quote.data?.agreed : undefined;
   const now = useNow();
   const [packed, setPacked] = useState<Record<number, boolean>>({});
 
@@ -331,7 +328,7 @@ export function JobSheet({
           </div>
         </Card>
       </Section>
-      {agreed ? <AgreedWork work={agreed} /> : <ScopeChecks lines={scope.lines} />}
+      {sheet.data.agreed ? <AgreedWork work={sheet.data.agreed} /> : <ScopeChecks lines={scope.lines} />}
 
       <Section title="Materials" count={materials.length} about="What to bring or pick up">
         {materials.length ? (

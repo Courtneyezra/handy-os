@@ -120,7 +120,7 @@ import {
   wistiaSwatchUrl,
   cancellationWords,
 } from '@handy-os/contracts';
-import { customerInputSequence, ENDED_JOB_STAGES, sendMessage } from '@handy-os/comms';
+import { nudgeHandyman, customerInputSequence, ENDED_JOB_STAGES, sendMessage } from '@handy-os/comms';
 import { pageImageCache } from './page-image-cache';
 import {
   enqueueJob,
@@ -3600,6 +3600,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             options: parsed.data.options,
             workPence: open.workPence,
             by,
+            at: now,
           });
         } catch (error) {
           if (error instanceof ServiceOptionUnavailableError || error instanceof QuoteLinesFixedError)
@@ -3625,6 +3626,18 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           by,
           additionKey: `${open.version.id}:${priced.map((o) => o.option).join(',')}`,
         });
+        const addition = randomUUID();
+        await nudgeHandyman(
+          scope,
+          {
+            jobId: standing.jobId,
+            contractorPartyId: booking.contractorPartyId,
+            kind: 'work_changed',
+            subjectId: addition,
+            key: `work_changed:${addition}`,
+          },
+          now,
+        );
         const again = await standingOf(scope, token);
         return pageOf(scope, again!, now, false, apiBase, payable, choices, express(token));
       });

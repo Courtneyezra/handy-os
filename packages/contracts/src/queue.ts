@@ -85,7 +85,7 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'day_move_sent',
   /** Extra work his customer accepted was given a later visit of its own. */
   'extra_visit_booked',
-  /** The customer agreed a later version of the work with no later visit of its own. */
+  /** The customer agreed more or different work with no later visit of its own. */
   'work_changed',
   /** A customer complained about the work he did: her words are on his job thread (the founder, 26 Nov 2026). */
   'complaint',
