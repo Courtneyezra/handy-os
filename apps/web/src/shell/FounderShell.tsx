@@ -127,7 +127,7 @@ export function FounderShell({
           </button>
         </header>
         <Body>
-          <main className="fp">{children}</main>
+          <main className={ownPage(location) ? 'fp' : 'fp fp-tool'}>{children}</main>
         </Body>
       </Screen>
     </div>
