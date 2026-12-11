@@ -12,7 +12,8 @@ The customer's quote page keeps the old app's green and yellow, which the refere
 
 `docs/design-system/` is that package copied unchanged (its README, tokens, `index.html`, and each
 component's README and preview, plus the compiled bundle kept only as reference). The components here
-are written out as source. The compiled `bundle.js` is not a dependency of the app.
+are written out as source. Its `rounds/` folder is not part of that package: it holds the screen
+rebuild's round logs. The compiled `bundle.js` is not a dependency of the app.
 
 Two surfaces, one voice. `Screen surface="customer"` is the Handy Services brand: navy, amber, Poppins.
 `Screen surface="internal"` is Ben's desk and the founder view: slate and amber. Ben's Today screen
@@ -21,6 +22,12 @@ light colours, Space Grotesk and JetBrains Mono ([ruling 288](../../docs/rulings
 uses `Screen surface="dark"` with `hs-handyman`, dark slate pages, amber accents and Poppins 800
 headings. Its shared primitives are `HandymanTabs`, `WorkCard`, `WorkGroup`, `RoundButton`,
 `HandymanChip`, `Sheet`, `ProgressBar`, `OutlineIcon` and `OfferAccepted`, exported from this package.
+
+## The rebuild's two looks
+
+`src/looks.ts` names which tokens the staff look and the customer look use. `pnpm design:md` writes the
+root `DESIGN.md` from it, in Stitch's open format, and `/gallery` shows both. A screen keeps the styles
+above until its surface is rebuilt.
 
 ## What a screen is
 
