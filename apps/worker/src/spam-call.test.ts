@@ -94,6 +94,8 @@ async function leavesVoicemail(phone: string, words: string) {
     'select id, conversation_id, customer_party_id from bridge_calls where business_id = $1 and parent_call_sid = $2',
     [business.businessId, callSid],
   );
+  // The line rings out, so the automatic text goes after the moment the call is recorded at.
+  clock += 30_000;
   await onInboundDialEnded(
     t.db,
     business,
