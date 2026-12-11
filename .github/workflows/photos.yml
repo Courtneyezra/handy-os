@@ -1,10 +1,18 @@
 name: Screen photos
 
-# The pictures a design round is judged from (tools/photos/README.md). A crew's branch only: it is not
-# a gate on main.
+# The pictures a design round is judged from (tools/photos/README.md). It runs for a crew's branch that
+# changes what the screens or the photo command are made of, and its failure is a failed check on that
+# branch. It does not run on main.
 on:
   push:
     branches: ['inf/**']
+    paths:
+      - 'apps/web/**'
+      - 'packages/ui/**'
+      - 'tools/photos/**'
+      - 'tools/e2e/**'
+      - 'playwright.photos.config.ts'
+      - '.github/workflows/photos.yml'
   workflow_dispatch:
 
 permissions:

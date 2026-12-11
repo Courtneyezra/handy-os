@@ -7,7 +7,8 @@ credentials), signs in as each fixture person, and photographs every surface's s
 
 It needs Playwright's Chromium (`pnpm exec playwright install chromium`, or the browser at
 `PLAYWRIGHT_CHROMIUM_PATH`). On a shared computer start it through the queue for heavy runs. The
-"Screen photos" workflow runs it on every pushed `inf/` branch and on request, and keeps the pictures
+"Screen photos" workflow runs it on a pushed `inf/` branch that changes the web app, `packages/ui`,
+`tools/e2e` or this command, and on request, and keeps the pictures
 as its `screen-photos` artifact.
 
 A screen that cannot be photographed (an error page, a login that may not open it, a page that never

@@ -30,7 +30,9 @@ describe('the component gallery', () => {
     expect(screen.getByRole('heading', { name: 'Components' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: '24 minutes 18 seconds left' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Paused until 8am' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Pay £69 deposit' })).toBeInTheDocument();
+    // Today's customer components, as today's screens draw them, apart from the new customer look.
+    const surface = screen.getByRole('region', { name: 'Customer surface' });
+    expect(within(surface).getByRole('button', { name: 'Pay £69 deposit' })).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('ID checked');
     expect(document.body.textContent).not.toContain('rated 4.9');
   });

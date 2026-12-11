@@ -10,7 +10,11 @@ const BROKEN = [
   'There is nothing at this address',
   'This login has not been invited',
   'Handy could not be reached',
+  // Also the quote page's and the privacy notice's "We could not load …".
   'Could not load',
+  'This link does not open a quote',
+  'This link has run out',
+  'We could not open this page',
 ];
 
 interface Found {

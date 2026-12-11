@@ -156,6 +156,27 @@ export function Gallery() {
 
       <Cover title="Handy OS" tag="Below: every component as today’s screens draw it." />
 
+      <Section title="Customer surface">
+        <Screen surface="customer" style={{ minHeight: 0, borderRadius: 22, overflow: 'hidden' }}>
+          <TopBar
+            surface="customer"
+            logo
+            eyebrow="Your quote, Test"
+            title="Taps fixed"
+            right={
+              <Button variant="line" block={false}>
+                Message us
+              </Button>
+            }
+          />
+          <div className="hs-body hs-stack">
+            <QuotePrice amount="£204" eyebrow="Fixed price" note="Includes £34 VAT" />
+            <SlotPicker slots={SLOTS} value={slot} onChange={setSlot} label="Pick a time" />
+            <Button variant="hy">Pay £69 deposit</Button>
+          </div>
+        </Screen>
+      </Section>
+
       <Section title="Wordmark and type">
         <Wordmark />
         <Wordmark onLight />
