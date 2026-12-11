@@ -199,6 +199,12 @@ function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
             {visit.parkingNotes}
           </p>
         )}
+        {visit.notes?.map((note, index) => (
+          <p key={index}>
+            <b>{note.about === 'home' ? 'About the home: ' : 'About the customer: '}</b>
+            {note.text}
+          </p>
+        ))}
       </div>
     </Card>
   );

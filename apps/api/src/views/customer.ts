@@ -136,6 +136,24 @@ function settledOutcome(
 }
 
 const STAFF: ReadonlySet<Role> = new Set<Role>(['owner', 'admin', 'operator']);
+const TEAM: readonly Role[] = [...STAFF, 'contractor'];
+
+/** Whether they are staff or a handyman. A customer, tenant or landlord role does not make one. */
+export async function isOfTheTeam(scope: BusinessScope, partyId: string): Promise<boolean> {
+  const [role] = await scope.tx
+    .select({ id: roleAssignments.id })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.businessId, scope.businessId),
+        eq(roleAssignments.partyId, partyId),
+        inArray(roleAssignments.role, [...TEAM]),
+        isNull(roleAssignments.revokedAt),
+      ),
+    )
+    .limit(1);
+  return !!role;
+}
 
 export async function deskCustomer(
   scope: BusinessScope,
@@ -166,27 +184,14 @@ export async function deskCustomer(
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), jobInvolves(partyId)))
     .orderBy(desc(jobs.createdAt));
-  // Someone with no job is still a customer while they hold no role here: an enquiry not yet a job.
-  // This read is not a way to look up staff or handymen.
-  if (!theirs.length) {
-    const [role] = await scope.tx
-      .select({ id: roleAssignments.id })
-      .from(roleAssignments)
-      .where(
-        and(
-          eq(roleAssignments.businessId, scope.businessId),
-          eq(roleAssignments.partyId, partyId),
-          isNull(roleAssignments.revokedAt),
-        ),
-      )
-      .limit(1);
-    if (role) return null;
-  }
+  // Someone with no job still has a card: an enquiry not yet a job, a tenant or a landlord. This read
+  // is not a way to look up staff or handymen.
+  if (!theirs.length && (await isOfTheTeam(scope, partyId))) return null;
   const jobIds = theirs.map((job) => job.jobId);
   // The jobs they are the customer of. A tenant's repair is listed too, without its prices.
   const ownJobIds = theirs.filter((job) => job.customerPartyId === partyId).map((job) => job.jobId);
   const quoted = await quoteRows(scope, ownJobIds, now);
-  const billed = await invoiceRows(scope, partyId);
+  const billed = await invoiceRows(scope, { partyId });
   const ignored = await ignoredSenderOf(scope, partyId);
 
   const conversationIds = (

@@ -17,10 +17,13 @@ import {
 import {
   addHome,
   addLandlord,
+  addNote,
   issueLandlordLink,
   landlordOfLink,
   liveTenanciesOf,
   noteLandlord,
+  notesAbout,
+  NoteSubjectNotFoundError,
   partyForTypedPhone,
 } from '@handy-os/identity';
 import { createFakePaymentProvider, runLandlordPlanClock } from '@handy-os/money';
@@ -197,6 +200,33 @@ describe('erasing from a let home', () => {
       planId,
     );
     expect(charges.map((charge) => charge.status)).toEqual(['paid', 'void']);
+  });
+
+  // The notes table of the approved records plan: erasure removes the words on a person or their home.
+  it('removes the office’s notes with the person or home they are on, and takes no new one on them', async () => {
+    const home = await aLetHome(7);
+    const of = { partyIds: [home.tenantPartyId], propertyIds: [home.propertyId] };
+    const read = () =>
+      withBusiness(t.db, business, async (scope) => (await notesAbout(scope, of)).map((note) => note.text));
+    const write = (about: { partyId: string } | { propertyId: string }, text: string) =>
+      withBusiness(t.db, business, (scope) => addNote(scope, { about, text, by: writing.by }));
+    await write({ partyId: home.tenantPartyId }, 'Odalys7 works nights.');
+    await write({ propertyId: home.propertyId }, 'Dog in the yard.');
+
+    expect(await erase(home.tenantPartyId)).toMatchObject({ outcome: 'erased', redacted: { notes: 1 } });
+    // The home is the landlord's, so its note outlives the tenant.
+    expect(await read()).toEqual(['Dog in the yard.']);
+    await expect(write({ partyId: home.tenantPartyId }, 'Rang again.')).rejects.toThrow(
+      NoteSubjectNotFoundError,
+    );
+
+    expect(await erase(home.partyId)).toMatchObject({ outcome: 'erased', redacted: { notes: 1 } });
+    expect(await read()).toEqual([]);
+    const kept = await rows<{ body: string }>(
+      'select body from notes where property_id = $1',
+      home.propertyId,
+    );
+    expect(kept.map((note) => note.body)).not.toContain('Dog in the yard.');
   });
 
   it('stops an erased landlord’s link, removes Ben’s words about them and ends their tenancies', async () => {
