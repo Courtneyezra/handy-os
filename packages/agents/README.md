@@ -736,6 +736,8 @@ below names the test or journey that proves it.
   (homes, tenants, visits, repairs, papers and plan) is read fresh on every message and set out in the brief; the
   send checks allow the days, figures, bookings and handyman names it holds and no others. `send_homes_link` sends
   a fresh private link to their own number after the reply. A question about a gas record they hold is no gas work.
+  A landlord not on the plan who asks about something it covers is offered it once, in a fixed line
+  (`PLAN_COVERS_LINE`). None of this reaches a case about a piece of work.
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
   quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and

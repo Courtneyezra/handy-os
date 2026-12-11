@@ -115,6 +115,11 @@ export async function openCaseFilesOf(
   return rows.map(stored);
 }
 
+/** The open and booked cases that are pieces of work: a landlord's account conversation is none. */
+export async function openWorkFilesOf(scope: BusinessScope, partyId: string): Promise<StoredCaseFile[]> {
+  return (await openCaseFilesOf(scope, partyId, true)).filter((held) => !held.file.landlordAccount);
+}
+
 export async function caseFileOfJob(scope: BusinessScope, jobId: string): Promise<StoredCaseFile | null> {
   const [row] = await scope.tx
     .select()

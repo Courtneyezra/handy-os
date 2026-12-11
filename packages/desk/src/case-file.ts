@@ -907,7 +907,7 @@ export interface StageChange {
  */
 export interface LandlordSummary {
   homes: LandlordHomeSummary[];
-  /** Homes of theirs left out of `homes`: a large list keeps only those with something open. */
+  /** Homes of theirs left out of `homes`: on a large list, those with nothing open and not named. */
   moreHomes: string[];
   plan: {
     /** Whether a landlord can join it now. */

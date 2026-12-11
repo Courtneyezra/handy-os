@@ -582,7 +582,10 @@ async function readInboundTurn(
       // After the tenancy, so a landlord who also rents is a landlord with a home of their own.
       const landlord = await noteLandlordHomes(scope, out.held, {
         turnId: out.turnIds.at(-1)!,
-        read: () => landlordSummary(scope, out.held.partyId, {}, now()),
+        read: () => {
+          const asked = out.held.file.turns.filter((t) => t.direction === 'inbound').map((t) => t.body);
+          return landlordSummary(scope, out.held.partyId, {}, now(), asked.join('\n'));
+        },
       });
       if (tenant || landlord) out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
     }

@@ -177,8 +177,9 @@ job, which Ben checks before a price goes.
 
 **Built: the desk knows a landlord.** A landlord or property manager who writes by WhatsApp, text or email from a
 number or address known to be theirs is answered from their own record: their homes, tenants, visits, open repairs,
-papers and plan, read afresh on every message. A question about those opens no new job. Where the plan covers a home the
-desk says so once, and it can send a fresh private link to the page asked for. A web form proves nobody, so it is shown
+papers and plan, read afresh on every message. A question about those opens no new job. A landlord not on the plan who asks
+about visits or safety papers is answered, then told once that the plan covers them. The desk can send a fresh private link
+to the page asked for. A web form proves nobody, so it is shown
 none of this.
 
 **Built: the landlord's page.** A landlord's private link, or the sign-in Ben invites them to, opens

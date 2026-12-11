@@ -88,7 +88,7 @@ import {
 import { DESK_APPROVER } from '../gate';
 import { RE_QUOTE_COMING, RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { RE_MEDIA_ASK, isCallInvitation, mediaAsksIn, questionAfterPostcode } from '../tools/lead/tools';
-import { rosterFor } from '../tools/lead/landlord';
+import { PLAN_COVERS_LINE, planOffered, rosterFor } from '../tools/lead/landlord';
 import type { ModelClient } from '../models/shape';
 import type {
   LeadCase,
@@ -1937,12 +1937,8 @@ async function leadTurn(
           hooks.log(`lead agent: the landlord's link was not sent (${messageOf(error)})`);
         });
     }
-    // The plan is mentioned once: the case remembers the reply that said it.
-    if (
-      !leadCase.planMentioned &&
-      leadCase.landlord?.homes.some((home) => home.onPlan) &&
-      /\bplan\b/i.test(words)
-    )
+    // The plan is offered once: the case remembers the reply that said it.
+    if (!leadCase.planMentioned && planOffered(leadCase.landlord) && words.includes(PLAN_COVERS_LINE))
       recordFact(file, {
         key: LANDLORD_PLAN_MENTIONED,
         value: 'yes',

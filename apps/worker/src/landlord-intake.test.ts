@@ -29,6 +29,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PRODUCTION_DESK_FLAGS, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
+/** The offer a landlord off the plan is sent, typed so a change of words is seen here. */
+const PLAN_COVERS_LINE = 'Our landlord plan covers home visits and reminders for your safety papers.';
 const by = systemActor('landlord-intake-test');
 const writing = { by, createdFrom: 'staff' as const };
 
@@ -165,6 +167,65 @@ describe('a landlord at the desk', () => {
     expect(turn.stored.file.landlordAccount).toBe(true);
     expect(turn.stored.jobId).toBeNull();
     expect(await jobsOfParty(first, turn.partyId)).toEqual([]);
+  });
+
+  it('who is not on the plan is offered it once, in the reply that says so', async () => {
+    const phone = '+447700900611';
+    await aLandlord(first, phone, '34 Test Road, Beeston, NG9 2AB', 'Sam');
+
+    // A reply that only speaks of a plan has not offered it.
+    await writesIn(phone, 'Am I on a plan?', lead([says('You are not on a plan.')]));
+    const offered = await writesIn(
+      phone,
+      'When does a visit happen?',
+      lead([says(`No visit is booked. ${PLAN_COVERS_LINE}`)]),
+    );
+    const after = await writesIn(phone, 'And my papers?', lead([says('None are on file.')]));
+
+    expect(offered.shown).toContain(PLAN_COVERS_LINE);
+    expect(sentTo(phone).join('\n')).toContain(PLAN_COVERS_LINE);
+    expect(after.shown).toContain('do not offer the plan again');
+  });
+
+  it('who asks for work is shown none of their record on that job', async () => {
+    const phone = '+447700900612';
+    await aLandlord(first, phone, '36 Test Road, Beeston, NG9 2AB', 'Sam');
+    const client = new FakeModelClient({
+      router: () => routerReading(),
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? { final: { rationale: 'Answered.', outcome: 'replied', declined: false } }
+          : { tools: [says('What needs doing?')] },
+    });
+
+    const turn = await writesIn(phone, 'Can you fix a fence panel for me?', client);
+
+    expect(turn.stored.jobId).not.toBeNull();
+    expect(turn.shown).toContain('Can you fix a fence panel');
+    expect(turn.shown).not.toContain('landlord record');
+  });
+
+  it('with more homes than are listed is told every open one, and another once they name it', async () => {
+    const phone = '+447700900613';
+    const landlord = await aLandlord(first, phone, '40 Test Road, Beeston, NG9 2AB', 'Sam');
+    await withBusiness(t.db, first, async (scope) => {
+      const home = { ...writing, landlordId: landlord.landlordId };
+      // Let homes with no paper on file, so each has something open; then one with nothing.
+      for (let n = 1; n <= 15; n++)
+        await addHome(scope, {
+          ...home,
+          address: `${40 + n} Test Road, Beeston, NG9 2AB`,
+          tenants: [{ name: 'Sam Example', phone: `+4477009007${String(n).padStart(2, '0')}` }],
+        });
+      await addHome(scope, { ...home, address: '2 Quiet Close, Beeston, NG9 3CD', tenants: [] });
+    });
+
+    const turn = await writesIn(phone, 'How are my homes?');
+    const named = await writesIn(phone, 'And Quiet Close?');
+
+    for (let n = 0; n <= 15; n++) expect(turn.shown).toContain(`their home: ${40 + n} Test Road`);
+    expect(turn.shown).toContain('not detailed here: 2 Quiet Close');
+    expect(named.shown).toContain('their home: 2 Quiet Close');
   });
 
   it('is sent a private link to the page asked for, on their own number, after the reply', async () => {
@@ -340,7 +401,7 @@ const ANSWERS = [
   { reply: 'Your next visit is due on 20 October.', tools: [] },
   { reply: 'The repair at your house is with us, being priced.', tools: [] },
   {
-    reply: 'Your gas safety record runs out on 30 November. Your plan covers it, and your link follows.',
+    reply: 'Your gas safety record runs out on 30 November. Your link follows.',
     tools: [{ name: 'send_homes_link', input: { tab: 'home', property_id: '' } }],
   },
 ];

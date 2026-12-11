@@ -31,6 +31,7 @@ import {
   unansweredQuestions,
 } from '../tools/lead/tools';
 import type { LeadCase, LeadTrigger } from '../tools/lead/types';
+import { PLAN_COVERS_LINE, planOffered } from '../tools/lead/landlord';
 
 import { renderLinkedProducts, type LinkedProduct } from './product-pages';
 import { replyStyleLine } from './reply-style';
@@ -524,7 +525,6 @@ function landlordPlanFact(plan: Landlord['plan']): string {
 function landlordRecordFacts(c: LeadCase): string[] {
   const record = c.landlord;
   if (!record) return [];
-  const covered = record.homes.some((home) => home.onPlan);
   return [
     'landlord record: they are a landlord we know, writing from their own number or address. Questions about their homes, visits, repairs, papers or plan are answered from the lines below and nothing else, never as a new enquiry: ask for no postcode, photos or job. Say a day, a sum, a name or how something stands only as these lines have it. What these lines do not hold you cannot answer: say we do not have that detail here and flag_human with fact_not_approved. When they want to see their page or a paper, or a change is made there, call send_homes_link',
     ...record.homes.map(landlordHomeFact),
@@ -535,11 +535,11 @@ function landlordRecordFacts(c: LeadCase): string[] {
       : []),
     ...(record.homes.length ? [] : ['no home is on their record yet']),
     landlordPlanFact(record.plan),
-    ...(covered
+    ...(planOffered(record)
       ? [
           c.planMentioned
-            ? 'you have already told them their plan covers it: do not say it again'
-            : 'after your answer, when what they asked about is at a home on the plan, say once in one short sentence that their plan covers it, and call send_homes_link with the tab that shows it',
+            ? 'you have already told them the plan covers this: do not offer the plan again'
+            : `they are not on the plan. When what they asked about is something it covers, their home visits or safety papers and never a repair, answer first, then say this once, word for word: ${JSON.stringify(PLAN_COVERS_LINE)} Call send_homes_link with tab plan unless they asked for another page`,
         ]
       : []),
     ...(c.homes?.length ? [] : todayFact(c)),

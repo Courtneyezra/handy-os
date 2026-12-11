@@ -40,7 +40,9 @@ export async function provesLandlord(scope: BusinessScope, turnId: string): Prom
 
 /**
  * Bring a conversation in step with the landlord record of the person writing: their role, and the
- * summary the reply is written from. A message that does not prove who they are carries no summary.
+ * summary the reply is written from. A message that does not prove who they are carries no summary,
+ * and nor does a conversation about a piece of work: what the record lets a reply say is not true of
+ * that job.
  * Changes the file in place; true when it did, and the caller saves it.
  */
 export async function noteLandlordHomes(
@@ -57,7 +59,8 @@ export async function noteLandlordHomes(
   if (landlord) party.role = 'landlord';
   else if (party.role === 'landlord')
     party.role = (await hasQuotedOrInvoicedJob(scope, partyId)) ? 'known_customer' : 'new_person';
-  if (landlord && (await provesLandlord(scope, input.turnId))) file.landlord = await input.read();
+  if (landlord && file.landlordAccount && (await provesLandlord(scope, input.turnId)))
+    file.landlord = await input.read();
   else delete file.landlord;
   return before !== JSON.stringify([party.role, file.landlord ?? null]);
 }

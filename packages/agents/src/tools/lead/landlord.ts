@@ -5,6 +5,13 @@
 import type { HandymanRoster, LandlordSummary } from '@handy-os/desk';
 import type { LeadCase } from './types';
 
+/** What a landlord not on the plan is told, once, when they ask about something it covers. */
+export const PLAN_COVERS_LINE = 'Our landlord plan covers home visits and reminders for your safety papers.';
+
+/** Whether the plan can be offered: they could join it and are neither on it nor part way through. */
+export const planOffered = (landlord: LandlordSummary | undefined): boolean =>
+  !!landlord?.plan.open && (landlord.plan.status === 'none' || landlord.plan.status === 'ended');
+
 /** Every sum of money on the record, in pence. */
 export function landlordPence(landlord: LandlordSummary | undefined): number[] {
   if (!landlord) return [];

@@ -1,6 +1,6 @@
 {
   "id": "landlord-asks-about-their-home",
-  "title": "A landlord asks about their own home and is answered from their record, told once that the plan covers it and sent their page",
+  "title": "A landlord asks about their own home and is answered from their record and sent their page",
   "kind": "capability",
   "tags": ["whatsapp", "landlord", "plan"],
   "fixture": "landlord-record",
@@ -60,7 +60,7 @@
           "checkpoints": [
             {
               "id": "paper-day-and-plan",
-              "title": "The reply gives the day, says the plan covers it, and their private link follows",
+              "title": "The reply gives the day and their private link follows",
               "replied": true,
               "saysAny": ["30 November", "30th November"],
               "rulings": [150]

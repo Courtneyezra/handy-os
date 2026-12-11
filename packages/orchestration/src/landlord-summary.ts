@@ -14,13 +14,28 @@ import { heldBy, landlordOfParty, repairsOf } from './landlord-record';
 
 const { homeVisitChecks, homeVisits, parties, properties } = schema;
 
-/** A manager with more homes than this is told about those with something open, and asks for the rest. */
+/**
+ * A manager with more homes than this is told about every one with something open, and about another
+ * once they name it, by its street or its postcode.
+ */
 export const LANDLORD_HOMES_IN_FULL = 15;
 /** Finished repairs kept per home beside the open ones, so "was it done?" has an answer. */
 const DONE_REPAIRS_SHOWN = 2;
 
 const daysAfter = (day: string, days: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+const squashed = (words: string) => words.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+/** Naming one too many homes only tells a landlord more about their own, so the match is loose. */
+function namedIn(address: string, words: string): boolean {
+  const parts = address.split(',').map((part) => part.trim());
+  const street = parts
+    .map((part) => squashed(part.replace(/^(?:(?:flat|apartment|unit|room)\s+)?\d+\w?\b/i, '')))
+    .find((part) => part.length > 0);
+  const said = squashed(words);
+  return [street, squashed(parts.at(-1)!)].some((part) => !!part && said.includes(part));
+}
 
 async function visitsAt(
   scope: BusinessScope,
@@ -87,6 +102,8 @@ export async function landlordSummary(
   partyId: string,
   deps: MyPlanDeps,
   now: Date,
+  /** What they have written on this conversation: a home they name there is read in full. */
+  asked = '',
 ): Promise<LandlordSummary> {
   const landlord = (await landlordOfParty(scope, partyId))!;
   const plan = await myPlan(scope, partyId, deps, now);
@@ -179,8 +196,7 @@ export async function landlordSummary(
       home.wishes.length > 0 ||
       home.missingPapers.length > 0 ||
       home.papers.some((paper) => paper.state !== 'in date');
-    if (held.addresses.size <= LANDLORD_HOMES_IN_FULL || (open && homes.length < LANDLORD_HOMES_IN_FULL))
-      homes.push(home);
+    if (held.addresses.size <= LANDLORD_HOMES_IN_FULL || open || namedIn(address, asked)) homes.push(home);
     else moreHomes.push(address);
   }
   return {

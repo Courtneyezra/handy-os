@@ -9,6 +9,7 @@ import { runLeadTool } from './index';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import type { LeadCase } from './types';
 import { renderCase } from '../../turn/prompt';
+import { PLAN_COVERS_LINE } from './landlord';
 
 const record: LandlordSummary = {
   homes: [
@@ -72,17 +73,21 @@ describe("a landlord's record in the reply's brief", () => {
       expect(text).toContain(fact);
   });
 
-  it('asks for the plan to be mentioned once, and not again after it has been', () => {
-    expect(prompt(asking())).toContain('say once in one short sentence that their plan covers it');
-    const again = prompt(asking({ planMentioned: true }));
-    expect(again).toContain('do not say it again');
-    expect(again).not.toContain('say once in one short sentence');
+  // The approved plan's question was about a landlord not on the plan.
+  const off: LandlordSummary = { ...record, plan: { ...record.plan, status: 'none', nextCharge: null } };
+
+  it('asks for the plan to be offered once to a landlord not on it, and not again', () => {
+    expect(prompt(asking({ landlord: off }))).toContain(JSON.stringify(PLAN_COVERS_LINE));
+    const again = prompt(asking({ landlord: off, planMentioned: true }));
+    expect(again).toContain('do not offer the plan again');
+    expect(again).not.toContain(PLAN_COVERS_LINE);
   });
 
-  it('says nothing of a plan covering a home that is not on it', () => {
-    const off = { ...record, homes: record.homes.map((home) => ({ ...home, onPlan: false })) };
+  it('offers no plan to a landlord already on it, or while nobody can join', () => {
+    const closed = { ...off, plan: { ...off.plan, open: false } };
 
-    expect(prompt(asking({ landlord: off }))).not.toContain('plan covers it');
+    expect(prompt(asking())).not.toContain(PLAN_COVERS_LINE);
+    expect(prompt(asking({ landlord: closed }))).not.toContain(PLAN_COVERS_LINE);
   });
 });
 
@@ -101,6 +106,7 @@ const send = (c: LeadCase, text: string) =>
 
 describe('what a reply to a landlord may say', () => {
   it.each([
+    PLAN_COVERS_LINE,
     'Your visit is booked for Wednesday 4 November in the morning.',
     'The gas safety record runs out on 30 November.',
     'The next charge is £30 on 2 November.',
