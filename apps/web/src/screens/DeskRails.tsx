@@ -333,10 +333,14 @@ export function ActivityPanel({
   cards,
   notes,
   settings,
+  spam,
+  anyTags,
   open,
   now,
   onOpen,
-}: Pick<ActivityReads, 'cards' | 'notes' | 'settings'> & {
+}: Pick<ActivityReads, 'cards' | 'notes' | 'settings' | 'spam'> & {
+  /** Whether any sender is tagged as spam, looked at or not. */
+  anyTags: boolean;
   queue: Read<ExceptionsView>;
   home: Read<DeskHomeView>;
   /** What is on the stage now. */
@@ -347,7 +351,12 @@ export function ActivityPanel({
   const [tab, setTab] = useRemembered('hs-desk-activity-tab', ACTIVITY_TABS);
   const [sort, setSort] = useRemembered('hs-desk-activity-sort', ACTIVITY_SORTS);
   const view = home.data;
-  const groups = activityGroups(tab, sort, { home: view, queue: queue.data, cards, notes, settings }, now);
+  const groups = activityGroups(
+    tab,
+    sort,
+    { home: view, queue: queue.data, cards, notes, settings, spam },
+    now,
+  );
   const queueState = queue.isPending ? (
     <Loading label="Loading what needs you" />
   ) : (
@@ -407,6 +416,13 @@ export function ActivityPanel({
             {view.done.length === 0 && <p className="hb-empty">Nothing has happened this week.</p>}
             {view.doneSince && (
               <p className="hb-empty">{`Goes back to ${dayTimeLabel(view.doneSince)}. Older activity is not listed.`}</p>
+            )}
+            {anyTags && (
+              <p className="hb-live">
+                <button type="button" onClick={() => onOpen({ kind: 'tags' })}>
+                  All tags
+                </button>
+              </p>
             )}
             <p className="hb-live">
               <Link href="/desk/activity">Live conversations</Link>

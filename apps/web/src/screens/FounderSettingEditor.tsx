@@ -133,6 +133,8 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     flags.enabled = (edit as FounderSettingEdit<'quote_call'>).enabled;
   } else if (id === 'ring_line') {
     fields.line = asPounds((edit as FounderSettingEdit<'ring_line'>).pence);
+  } else if (id === 'spam_floor') {
+    fields.percent = String((edit as FounderSettingEdit<'spam_floor'>).percent);
   } else {
     fields.limit = asPounds((edit as FounderSettingEdit<'refund_limit'>).pence);
   }
@@ -252,6 +254,10 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
   if (id === 'ring_line') {
     const line = toPence(fields.line!);
     return all({ pence: line }, [line]);
+  }
+  if (id === 'spam_floor') {
+    const percent = toWhole(fields.percent!);
+    return all({ percent }, [percent]);
   }
   const limit = toPence(fields.limit!);
   return all({ pence: limit }, [limit]);
@@ -682,6 +688,15 @@ function Fields({
         unit="£"
         value={form.fields.line!}
         onChange={field('line')}
+      />
+    );
+  if (id === 'spam_floor')
+    return (
+      <Amount
+        label="Tag a stranger as spam when the desk is at least this sure"
+        unit="%"
+        value={form.fields.percent!}
+        onChange={field('percent')}
       />
     );
   return (

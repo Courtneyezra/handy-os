@@ -4,7 +4,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { BEN_MISSED_YOU_TEMPLATE, systemActor, type BridgeStatus } from '@handy-os/contracts';
+import { eq } from 'drizzle-orm';
+import { BEN_MISSED_YOU_TEMPLATE, agentActor, systemActor, type BridgeStatus } from '@handy-os/contracts';
 import {
   appendEvent,
   schema,
@@ -41,6 +42,7 @@ import {
 import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_RECORDING_NOTICE } from './call-settings';
 import { setConversationControl } from './conversations';
 import { receiveMessage, recordCallRecording, readCallRecording } from './inbound';
+import { tagSpam } from './spam-tags';
 import { escalateCallRecording, storeCallRecording, type RecordingCopyStore } from './recording-copy';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import {
@@ -1812,6 +1814,67 @@ describe('an inbound call to the business number', () => {
     } finally {
       await setSetting(business(), 'call.business_fallback_e164', '');
     }
+  });
+
+  // The captain, 10 Dec 2026: a tagged caller goes to voicemail, with no text and no card.
+  it('sends a number tagged as spam to voicemail, with nobody rung, no text and no card', async () => {
+    // Open hours, so an untagged caller would ring the office.
+    const before = now;
+    now = new Date('2026-10-07T09:00:00Z');
+    await setSetting(business(), 'call.business_fallback_e164', '+447700900952');
+    onTestFinished(async () => {
+      now = before;
+      await setSetting(business(), 'call.business_fallback_e164', '');
+    });
+    const from = '+447700900951';
+    const wrote = await receiveMessage(
+      t.db,
+      business(),
+      {
+        channel: 'sms',
+        from,
+        to: business().businessPhone,
+        body: 'Cheap leads for trades, reply today',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => now },
+    );
+    if (wrote.outcome !== 'recorded') throw new Error(`the message was ${wrote.outcome}`);
+    await withBusiness(t.db, business(), async (scope) => {
+      const [sender] = await scope.tx
+        .select({ partyId: schema.partyIdentifiers.partyId })
+        .from(schema.turns)
+        .innerJoin(schema.partyIdentifiers, eq(schema.partyIdentifiers.id, schema.turns.partyIdentifierId))
+        .where(eq(schema.turns.id, wrote.turnId));
+      await tagSpam(scope, {
+        partyId: sender!.partyId,
+        address: from,
+        turnId: wrote.turnId,
+        by: agentActor('spam_tag'),
+        confidence: 0.97,
+        status: 'tagged',
+        at: now,
+      });
+    });
+
+    const callSid = sid();
+    const twiml = await beginInboundCall(
+      t.db,
+      business(),
+      { callSid, from, to: business().businessPhone },
+      deps(),
+    );
+    expect(twiml).toContain('<Record');
+    expect(twiml).not.toContain('<Dial');
+    expect(said(twiml)).not.toContain('will ring you back');
+    expect(texts(from)).toEqual([]);
+    const [cards] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from exceptions e
+         join calls c on c.business_id = e.business_id and c.id = (e.context->>'callId')::uuid
+        where c.provider_call_id = $1`,
+      [callSid],
+    );
+    expect(cards?.n).toBe(0);
   });
 
   it('texts nobody for a withheld number, hangs up a loop, and records a switched-off call', async () => {

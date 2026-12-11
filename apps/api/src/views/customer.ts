@@ -6,7 +6,7 @@
  */
 import type { DeskCustomerView, DeskMessageOutcome, EventType, Role } from '@handy-os/contracts';
 import { jobContactPartyId, jobInvolves, schema, type BusinessScope } from '@handy-os/db';
-import { ignoredSenderOf } from '@handy-os/desk';
+import { spamTickOf } from '@handy-os/desk';
 import { addressesOfParty, addressLine, optOutsOfParty } from '@handy-os/identity';
 import { quoteFirstArrival } from '@handy-os/quoting';
 import { and, desc, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
@@ -116,6 +116,8 @@ function settledOutcome(
       return hasJobs ? 'read_as_not_a_job' : 'read_as_not_a_customer';
     case 'prefiltered':
       return 'stopped_unread';
+    case 'spam_tagged':
+      return 'read_as_not_a_customer';
     case 'acknowledgement':
       return 'no_reply_needed';
     case 'masked_relay':
@@ -192,7 +194,7 @@ export async function deskCustomer(
   const ownJobIds = theirs.filter((job) => job.customerPartyId === partyId).map((job) => job.jobId);
   const quoted = await quoteRows(scope, ownJobIds, now);
   const billed = await invoiceRows(scope, { partyId });
-  const ignored = await ignoredSenderOf(scope, partyId);
+  const spam = await spamTickOf(scope, partyId);
 
   const conversationIds = (
     await scope.tx
@@ -369,7 +371,7 @@ export async function deskCustomer(
     partyId,
     name: person.name,
     contact: (await addressesOfParty(scope, partyId)).map(({ kind, value }) => ({ kind, value })),
-    ...(ignored ? { ignored: { addresses: ignored.addresses, since: ignored.since.toISOString() } } : {}),
+    ...(spam ? { spam: { ...spam, since: spam.since.toISOString() } } : {}),
     jobs: theirs.map((job) => ({
       jobId: job.jobId,
       title: job.title,
@@ -468,6 +470,7 @@ async function notCustomer(
     return null;
   const last = settlements.find((s) => s.reason !== 'already_handled')?.reason;
   if (last === 'prefiltered') return 'stopped';
+  if (last === 'spam_tagged') return 'spam';
   if (last !== 'router_unattached') return null;
   const [reading] = await scope.tx
     .select({ payload: events.payload })

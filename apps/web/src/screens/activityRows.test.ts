@@ -72,7 +72,7 @@ const man = (n: number, name: string, customers: DeskHomeView['team'][number]['c
 
 const read = (tab: ActivityTab, sort: ActivitySort, items: ExceptionItem[], home?: DeskHomeView) => {
   const { cards, notes } = pileAndNotes(items);
-  return activityGroups(tab, sort, { home, queue: { items }, cards, notes, settings: null }, NOW);
+  return activityGroups(tab, sort, { home, queue: { items }, cards, notes, settings: null, spam: null }, NOW);
 };
 const titled = (groups: ReturnType<typeof read>) =>
   Object.fromEntries(groups.map((group) => [group.title, group.rows.map((row) => row.title)]));
@@ -151,7 +151,7 @@ describe('whose turn', () => {
     const groups = activityGroups(
       'turn',
       'urgent',
-      { home: undefined, queue, cards, notes, settings: null },
+      { home: undefined, queue, cards, notes, settings: null, spam: null },
       NOW,
     );
     expect(titled(groups)).toEqual({ 'Waiting on you': ['Test Note Customer', 'Opening invoices'] });
@@ -283,6 +283,7 @@ describe('latest', () => {
         cards: [],
         notes: [],
         settings: null,
+        spam: null,
       },
       new Date(now),
     );

@@ -81,7 +81,7 @@ function DoneForYou({ view, now }: { view: DeskHomeView; now: Date }) {
           {shown.map((item) => (
             <li key={item.id}>
               <Link href={`/jobs/${item.jobId}`} className="dh-link">
-                <b>{DONE_WORDS[item.kind](item.handymanName)}</b>
+                <b>{DONE_WORDS[item.kind](item.handymanName, item.sure)}</b>
                 <span>
                   {item.title}
                   {item.district ? ` · ${item.district}` : ''}
