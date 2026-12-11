@@ -618,6 +618,7 @@ sent, Paid, Booked (this week's) and On hold, which takes a job whatever its sta
 holding it up waits for Ben, with the reason. A note about a job, or a call to make, holds nothing up.
 A job whose quote moved over from the old app is not on it until the customer writes or rings, a card holds
 it up, or it is booked.
+A customer's card also has **Quotes** and **Invoices** tabs and a money line (what they owe, what they have paid, any request to stop contact), and a job's card keeps the version the customer paid on ([DeskMoney.tsx](src/screens/DeskMoney.tsx)); "Open as they see it" reads the desk's own quote preview, which holds no price and offers no booking.
 [The API places the cards](../api/src/views/pipeline.ts) from the same read as the rest of the screen,
 so it keeps itself current and nothing on it is dragged. It draws them as a **Board** (On hold across
 the top, then a column a place; on a phone the groups stack) or a **Flow** (a numbered circle a place,

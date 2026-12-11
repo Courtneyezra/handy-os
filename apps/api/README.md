@@ -222,8 +222,7 @@ their first contact; the job sheet's `desk` holds the job's versions. A tenant i
 quote moved over from the old app is marked as such (`src/views/customer-records.ts`).
 `GET /v1/desk/jobs/:jobId/quote-preview` answers the quote page as the customer sees it and writes
 nothing; it carries the link's own addresses, so a screen showing it must not offer to book.
-`GET /v1/desk/invoices/:invoiceId/pdf` opens an invoice's PDF for the desk. No desk screen shows these
-yet. Proved by `src/views/customer-records.test.ts`.
+`GET /v1/desk/invoices/:invoiceId/pdf` opens an invoice's PDF for the desk. The desk's Customer card draws these (Quotes and Invoices tabs, the money line, the Jobs tab's detail) and its Job card draws a job's versions (`apps/web/src/screens/DeskMoney.tsx`). Proved by `src/views/customer-records.test.ts`.
 
 ## The desk's vitals
 
