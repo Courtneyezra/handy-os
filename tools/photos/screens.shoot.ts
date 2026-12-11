@@ -87,6 +87,8 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
     for (const [address, change] of Object.entries(shot.changes ?? {}))
       await page.route(`**${address}`, async (route) => {
         const response = await route.fetch();
+        // A page may ask before it is signed in; that refusal is passed on as it is.
+        if (!response.ok()) return route.fulfill({ response });
         await route.fulfill({ response, json: change(await response.json(), fixture) });
       });
     await page.goto(shot.path(fixture));
