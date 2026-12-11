@@ -3,8 +3,9 @@
 `pnpm photos` starts the fixture host and web app of `tools/e2e` (two invented businesses, no
 credentials), signs in as each fixture person, and photographs every surface's screens at 1280x800 and
 390x844. Pictures land in `photos/<surface>/`, which git ignores, beside a list of the text under
-4.5:1. One surface: `pnpm photos -g desk` (the names are in `surfaces.ts`). A desk screen marked
-`light` there is photographed in the desk's light colours, switched on from its Settings.
+4.5:1. One surface: `pnpm photos -g desk` (the names are in `surfaces.ts`). A desk or founder screen
+marked `light` there is photographed in the staff look's light colours, switched on from the desk's
+Settings.
 
 It needs Playwright's Chromium (`pnpm exec playwright install chromium`, or the browser at
 `PLAYWRIGHT_CHROMIUM_PATH`). On a shared computer start it through the queue for heavy runs. The
