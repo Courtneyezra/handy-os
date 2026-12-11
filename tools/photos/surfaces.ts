@@ -14,7 +14,7 @@ export interface Shot {
   path: (fixture: Fixture) => string;
   /** The fixture login the app is opened as; a customer's link needs none. */
   person?: 'owner' | 'operator' | 'handyman' | 'landlord';
-  /** A desk screen in the desk's light colours; left out, the desk is dark. */
+  /** A staff screen in the light colours, chosen in the desk's Settings; left out, it is dark. */
   light?: true;
 }
 
@@ -22,6 +22,14 @@ const as = (person: Shot['person'], paths: Record<string, string>): Shot[] =>
   Object.entries(paths).map(([name, path]) => ({ name, person, path: () => path }));
 const light = (shots: Shot[]): Shot[] =>
   shots.map((shot) => ({ ...shot, name: `${shot.name}-light`, light: true }));
+
+/** The founder's own pages, which wear the staff look in both its colours. */
+const FOUNDER_OWN = {
+  week: '/founder',
+  'who-books': '/founder/bookings',
+  settings: '/founder/settings',
+  scoreboard: '/founder/scoreboard',
+};
 
 /** One handyman's facts, in the place of his record. */
 const teamDetails: Shot = {
@@ -96,21 +104,21 @@ export const SURFACES: Record<string, Shot[]> = {
     // The handyman login's booked job.
     { name: 'job', person: 'handyman', path: (f) => `/jobs/${f.dashboard.jobs.worktop}` },
   ],
-  'founder-pages': as('owner', {
-    week: '/founder',
-    'who-books': '/founder/bookings',
-    settings: '/founder/settings',
-    scoreboard: '/founder/scoreboard',
+  'founder-pages': [
+    ...as('owner', FOUNDER_OWN),
     // The pages that left the desk, which only the founder opens.
-    'cis-return': '/desk/cis-return',
-    'quote-page': '/desk/quote-page',
-    feed: '/desk/feed',
-    config: '/desk/config',
-    evals: '/desk/evals',
-    ladder: '/desk/ladder',
-    review: '/desk/review',
-    metrics: '/desk/metrics',
-    queue: '/desk/queue',
-  }),
+    ...as('owner', {
+      'cis-return': '/desk/cis-return',
+      'quote-page': '/desk/quote-page',
+      feed: '/desk/feed',
+      config: '/desk/config',
+      evals: '/desk/evals',
+      ladder: '/desk/ladder',
+      review: '/desk/review',
+      metrics: '/desk/metrics',
+      queue: '/desk/queue',
+    }),
+    ...light(as('owner', FOUNDER_OWN)),
+  ],
   gallery: as('operator', { components: '/gallery' }),
 };

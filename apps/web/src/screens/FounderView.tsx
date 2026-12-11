@@ -4,7 +4,12 @@
  * opens the jobs behind it. The refunds that are the founder's are listed; the provider still takes the refund.
  * So are the jobs waiting for a handyman and the under-floor prices honoured lately, which raise no card.
  */
-import { BEN_REFUND_LIMIT_PENCE, type Channel, type FounderWeek } from '@handy-os/contracts';
+import {
+  BEN_REFUND_LIMIT_PENCE,
+  type Channel,
+  type FounderView as FounderBody,
+  type FounderWeek,
+} from '@handy-os/contracts';
 import { Button, Funnel, KeyValue, Kpi, Meter, TabBar } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link } from 'wouter';
@@ -49,7 +54,7 @@ function Trace({
   if (!jobs.length) return null;
   const name = `Show the ${jobs.length} ${noun}`;
   return (
-    <div>
+    <div className="fp-show">
       <Button variant="ghost" block={false} aria-expanded={open} onClick={onToggle}>
         {name}
       </Button>
@@ -88,49 +93,49 @@ function WeekPanel({
   onToggle: (id: string) => void;
 }) {
   return (
-    <div className="hs-stack">
-      <div className="hs-kpis">
-        <Kpi
-          label="Enquiries"
-          value={String(week.enquiries.count)}
-          note={countComparison(week.enquiries.count, previous.enquiries.count, 'week')}
-          hot
+    <>
+      <div className="fp-figs">
+        <div className="hs-kpis">
+          <Kpi
+            label="Enquiries"
+            value={String(week.enquiries.count)}
+            note={countComparison(week.enquiries.count, previous.enquiries.count, 'week')}
+          />
+          <Kpi
+            label="Quote to booking"
+            value={percentLabel(week.quoteToBooking.rate)}
+            note={rateNote(week.quoteToBooking, previous.quoteToBooking)}
+          />
+          <Kpi
+            label="First reply (typical)"
+            value={week.firstReply.seconds === null ? '—' : durationLabel(week.firstReply.seconds)}
+            note={durationComparison(week.firstReply.seconds, previous.firstReply.seconds)}
+          />
+          <Kpi
+            label="Enquiry to quote (typical)"
+            value={week.enquiryToQuote.seconds === null ? '—' : durationLabel(week.enquiryToQuote.seconds)}
+            note={durationComparison(week.enquiryToQuote.seconds, previous.enquiryToQuote.seconds)}
+          />
+        </div>
+        <Trace
+          noun={week.enquiries.count === 1 ? 'enquiry' : 'enquiries'}
+          jobs={week.enquiries.jobs}
+          open={open === 'enquiries'}
+          onToggle={() => onToggle('enquiries')}
         />
-        <Kpi
-          label="Quote to booking"
-          value={percentLabel(week.quoteToBooking.rate)}
-          note={rateNote(week.quoteToBooking, previous.quoteToBooking)}
-          hot
-        />
-        <Kpi
-          label="First reply (typical)"
-          value={week.firstReply.seconds === null ? '—' : durationLabel(week.firstReply.seconds)}
-          note={durationComparison(week.firstReply.seconds, previous.firstReply.seconds)}
-        />
-        <Kpi
-          label="Enquiry to quote (typical)"
-          value={week.enquiryToQuote.seconds === null ? '—' : durationLabel(week.enquiryToQuote.seconds)}
-          note={durationComparison(week.enquiryToQuote.seconds, previous.enquiryToQuote.seconds)}
+        <Trace
+          noun={`${week.quoteToBooking.jobs.length === 1 ? 'job' : 'jobs'} booked from a sent quote`}
+          jobs={week.quoteToBooking.jobs}
+          open={open === 'booked'}
+          onToggle={() => onToggle('booked')}
         />
       </div>
-      <Trace
-        noun={week.enquiries.count === 1 ? 'enquiry' : 'enquiries'}
-        jobs={week.enquiries.jobs}
-        open={open === 'enquiries'}
-        onToggle={() => onToggle('enquiries')}
-      />
-      <Trace
-        noun={`${week.quoteToBooking.jobs.length === 1 ? 'job' : 'jobs'} booked from a sent quote`}
-        jobs={week.quoteToBooking.jobs}
-        open={open === 'booked'}
-        onToggle={() => onToggle('booked')}
-      />
       {week.enquiries.count > 0 ? (
-        <section aria-label="Where enquiries went" className="hs-card hs-stack">
-          <b>Where enquiries went</b>
+        <section aria-label="Where enquiries went" className="fp-sec">
+          <h2>Where enquiries went</h2>
           <Funnel rows={funnelRows(week.funnel)} />
           {week.largestDrop && (
-            <p className="hs-tiny hs-mut">
+            <p className="fp-drop">
               Biggest drop: {week.largestDrop.count} from {week.largestDrop.from} to {week.largestDrop.to}.
             </p>
           )}
@@ -145,137 +150,143 @@ function WeekPanel({
         <p>No enquiries that week.</p>
       )}
       {week.channels.length > 0 && (
-        <section aria-label="By channel" className="hs-card hs-stack">
-          <b>By channel</b>
-          {week.channels.map((row) => {
-            const name = CHANNEL_LABEL[row.channel];
-            return (
-              <div key={row.channel} role="group" aria-label={name} className="hs-stack">
-                <span>{name}</span>
-                <Funnel rows={funnelRows(row.funnel)} />
-                <Trace
-                  noun={`${name} enquiries`}
-                  jobs={row.funnel[0]?.jobs ?? []}
-                  open={open === row.channel}
-                  onToggle={() => onToggle(row.channel)}
-                />
-              </div>
-            );
-          })}
+        <section aria-label="By channel" className="fp-sec">
+          <h2>By channel</h2>
+          <div className="fp-channels">
+            {week.channels.map((row) => {
+              const name = CHANNEL_LABEL[row.channel];
+              return (
+                <div key={row.channel} role="group" aria-label={name} className="hs-stack">
+                  <h3>{name}</h3>
+                  <Funnel rows={funnelRows(row.funnel)} />
+                  <Trace
+                    noun={`${name} enquiries`}
+                    jobs={row.funnel[0]?.jobs ?? []}
+                    open={open === row.channel}
+                    onToggle={() => onToggle(row.channel)}
+                  />
+                </div>
+              );
+            })}
+          </div>
         </section>
       )}
-      {week.ring.linePence > 0 && (
-        <section aria-label="Quotes Ben rings" className="hs-card hs-stack">
-          <b>Quotes of {poundsLabel(week.ring.linePence)} or more</b>
+      <div className="fp-pair">
+        <div>
+          {week.ring.linePence > 0 && (
+            <section aria-label="Quotes Ben rings" className="fp-sec">
+              <h2>Quotes of {poundsLabel(week.ring.linePence)} or more</h2>
+              <KeyValue
+                rows={[
+                  ['Due a ring, Ben rang', ringShare(week.ring.rung)],
+                  ['Due a ring, Ben did not ring', ringShare(week.ring.notRung)],
+                  ['No ring was due', ringShare(week.ring.rest)],
+                ]}
+              />
+            </section>
+          )}
+          <section aria-label="Flexible bookings" className="fp-sec">
+            <h2>Flexible bookings</h2>
+            <KeyValue rows={[['Booked with Let us pick', String(week.flexible.booked.count)]]} />
+            <Trace
+              noun={week.flexible.booked.count === 1 ? 'flexible booking' : 'flexible bookings'}
+              jobs={week.flexible.booked.jobs}
+              open={open === 'flexible'}
+              onToggle={() => onToggle('flexible')}
+            />
+            <KeyValue rows={[['Days handymen picked', String(week.flexible.picked.count)]]} />
+            <Trace
+              noun={week.flexible.picked.count === 1 ? 'day a handyman picked' : 'days handymen picked'}
+              jobs={week.flexible.picked.jobs}
+              open={open === 'picked-days'}
+              onToggle={() => onToggle('picked-days')}
+            />
+          </section>
+        </div>
+        <section aria-label="Handymen" className="fp-sec">
+          <h2>Handymen</h2>
+          <div className="fp-rated">
+            <div className="hs-row hs-sp">
+              <span>Offers taken by the first handyman</span>
+              <b>{percentLabel(week.handymen.firstTook.rate)}</b>
+            </div>
+            <Meter
+              value={Math.round((week.handymen.firstTook.rate ?? 0) * 100)}
+              max={100}
+              label="Offers taken by the first handyman"
+            />
+            <Trace
+              noun="jobs the first handyman took"
+              jobs={week.handymen.firstTook.jobs}
+              open={open === 'first'}
+              onToggle={() => onToggle('first')}
+            />
+          </div>
           <KeyValue
             rows={[
-              ['Due a ring, Ben rang', ringShare(week.ring.rung)],
-              ['Due a ring, Ben did not ring', ringShare(week.ring.notRung)],
-              ['No ring was due', ringShare(week.ring.rest)],
+              [
+                'Typical time to answer an offer',
+                week.handymen.typicalAnswer.seconds === null
+                  ? '—'
+                  : durationLabel(week.handymen.typicalAnswer.seconds),
+              ],
             ]}
           />
+          <div className="fp-rated">
+            <div className="hs-row hs-sp">
+              <span>Quotes sent as drafted</span>
+              <b>{percentLabel(week.handymen.draftedAsIs.rate)}</b>
+            </div>
+            <Meter
+              value={Math.round((week.handymen.draftedAsIs.rate ?? 0) * 100)}
+              max={100}
+              label="Quotes sent as drafted"
+            />
+            <Trace
+              noun="quotes sent as drafted"
+              jobs={week.handymen.draftedAsIs.jobs}
+              open={open === 'drafted'}
+              onToggle={() => onToggle('drafted')}
+            />
+          </div>
+          <div className="fp-rated">
+            <div className="hs-row hs-sp">
+              <span>Quotes sent with no photos or video</span>
+              <b>{percentLabel(week.handymen.sentWithoutMedia.rate)}</b>
+            </div>
+            <p className="hs-tiny hs-mut">
+              {rateNote(week.handymen.sentWithoutMedia, previous.handymen.sentWithoutMedia)}
+            </p>
+            <Trace
+              noun="quotes sent with no photos or video"
+              jobs={week.handymen.sentWithoutMedia.jobs}
+              open={open === 'no-media'}
+              onToggle={() => onToggle('no-media')}
+            />
+          </div>
+          <KeyValue rows={[['Things that needed Ben', String(week.handymen.neededBen.count)]]} />
+          <Trace
+            noun="things that needed Ben"
+            jobs={week.handymen.neededBen.jobs}
+            open={open === 'ben'}
+            onToggle={() => onToggle('ben')}
+          />
         </section>
-      )}
-      <section aria-label="Flexible bookings" className="hs-card hs-stack">
-        <b>Flexible bookings</b>
-        <KeyValue rows={[['Booked with Let us pick', String(week.flexible.booked.count)]]} />
-        <Trace
-          noun={week.flexible.booked.count === 1 ? 'flexible booking' : 'flexible bookings'}
-          jobs={week.flexible.booked.jobs}
-          open={open === 'flexible'}
-          onToggle={() => onToggle('flexible')}
-        />
-        <KeyValue rows={[['Days handymen picked', String(week.flexible.picked.count)]]} />
-        <Trace
-          noun={week.flexible.picked.count === 1 ? 'day a handyman picked' : 'days handymen picked'}
-          jobs={week.flexible.picked.jobs}
-          open={open === 'picked-days'}
-          onToggle={() => onToggle('picked-days')}
-        />
-      </section>
-      <section aria-label="Handymen" className="hs-card hs-stack">
-        <b>Handymen</b>
-        <div>
-          <div className="hs-row hs-sp">
-            <span>Offers taken by the first handyman</span>
-            <b>{percentLabel(week.handymen.firstTook.rate)}</b>
-          </div>
-          <Meter
-            value={Math.round((week.handymen.firstTook.rate ?? 0) * 100)}
-            max={100}
-            label="Offers taken by the first handyman"
-          />
-          <Trace
-            noun="jobs the first handyman took"
-            jobs={week.handymen.firstTook.jobs}
-            open={open === 'first'}
-            onToggle={() => onToggle('first')}
-          />
-        </div>
-        <KeyValue
-          rows={[
-            [
-              'Typical time to answer an offer',
-              week.handymen.typicalAnswer.seconds === null
-                ? '—'
-                : durationLabel(week.handymen.typicalAnswer.seconds),
-            ],
-          ]}
-        />
-        <div>
-          <div className="hs-row hs-sp">
-            <span>Quotes sent as drafted</span>
-            <b>{percentLabel(week.handymen.draftedAsIs.rate)}</b>
-          </div>
-          <Meter
-            value={Math.round((week.handymen.draftedAsIs.rate ?? 0) * 100)}
-            max={100}
-            label="Quotes sent as drafted"
-          />
-          <Trace
-            noun="quotes sent as drafted"
-            jobs={week.handymen.draftedAsIs.jobs}
-            open={open === 'drafted'}
-            onToggle={() => onToggle('drafted')}
-          />
-        </div>
-        <div>
-          <div className="hs-row hs-sp">
-            <span>Quotes sent with no photos or video</span>
-            <b>{percentLabel(week.handymen.sentWithoutMedia.rate)}</b>
-          </div>
-          <p className="hs-tiny hs-mut">
-            {rateNote(week.handymen.sentWithoutMedia, previous.handymen.sentWithoutMedia)}
-          </p>
-          <Trace
-            noun="quotes sent with no photos or video"
-            jobs={week.handymen.sentWithoutMedia.jobs}
-            open={open === 'no-media'}
-            onToggle={() => onToggle('no-media')}
-          />
-        </div>
-        <KeyValue rows={[['Things that needed Ben', String(week.handymen.neededBen.count)]]} />
-        <Trace
-          noun="things that needed Ben"
-          jobs={week.handymen.neededBen.jobs}
-          open={open === 'ben'}
-          onToggle={() => onToggle('ben')}
-        />
-      </section>
-    </div>
+      </div>
+    </>
   );
 }
 
 function JobList({ title, rows }: { title: string; rows: readonly { job: JobRef; note: string }[] }) {
   if (!rows.length) return null;
   return (
-    <section aria-label={title} className="hs-card hs-stack">
-      <b>{title}</b>
-      <ul className="hs-stack">
+    <section aria-label={title} className="fp-sec">
+      <h2>{title}</h2>
+      <ul className="fp-lines">
         {rows.map((row) => (
           <li key={`${row.job.jobId}:${row.note}`}>
             <Link href={jobHref(row.job.jobId)}>{row.job.title}</Link>
-            <span className="hs-mut"> {row.note}</span>
+            <span> {row.note}</span>
           </li>
         ))}
       </ul>
@@ -299,110 +310,134 @@ export function FounderView() {
   const toggle = (id: string) => setOpen((current) => (current === id ? null : id));
 
   return (
-    <div className="hs-stack hs-span">
-      <p className="hs-ey">
-        {spanDates(week ? data.week.from : data.month.from, week ? data.week.to : data.month.to)}
-      </p>
-      <PageTitle title={week ? 'Your week' : 'Your month'} />
-      <TabBar
-        label="Period"
-        tabs={['Weekly', 'Monthly']}
-        current={week ? 0 : 1}
-        onChange={(index) => {
-          setPeriod(index === 0 ? 'week' : 'month');
-          setOpen(null);
-        }}
-      />
-      {week ? (
-        <WeekPanel week={data.week} previous={data.previousWeek} open={open} onToggle={toggle} />
-      ) : (
-        <div className="hs-stack">
-          <div className="hs-kpis">
-            <Kpi label="Reviews" value="—" note="not available" />
-            <Kpi label="Rework" value="—" note="not available" />
-            <Kpi
-              label="Repeat customers"
-              value={
-                data.month.repeatCustomers.count === null ? '—' : String(data.month.repeatCustomers.count)
-              }
-              note={
-                data.month.repeatCustomers.available && data.previousMonth.repeatCustomers.count !== null
-                  ? countComparison(
-                      data.month.repeatCustomers.count ?? 0,
-                      data.previousMonth.repeatCustomers.count,
-                      'month',
-                    )
-                  : 'not available'
-              }
-            />
-            <Kpi
-              label="Handymen"
-              value={data.month.roster.count === null ? '—' : String(data.month.roster.count)}
-              note={
-                data.month.roster.count !== null && data.previousMonth.roster.count !== null
-                  ? countComparison(data.month.roster.count, data.previousMonth.roster.count, 'month')
-                  : 'not available'
-              }
-            />
-            <Kpi
-              label="New handymen"
-              value={data.month.rosterNew.count === null ? '—' : String(data.month.rosterNew.count)}
-              note={
-                data.month.rosterNew.count !== null && data.previousMonth.rosterNew.count !== null
-                  ? countComparison(data.month.rosterNew.count, data.previousMonth.rosterNew.count, 'month')
-                  : 'not available'
-              }
-            />
-          </div>
-          <section aria-label="The roster" className="hs-card hs-stack">
-            <b>The roster</b>
-            {data.month.roster.people.length ? (
-              <ul aria-label="Handymen on the roster">
-                {data.month.roster.people.map((person) => (
-                  <li key={person.partyId}>{person.name}</li>
+    <div className="fp-page">
+      <div className="fp-head">
+        <div>
+          <PageTitle title={week ? 'Your week' : 'Your month'} />
+          <p className="fp-when">
+            {spanDates(week ? data.week.from : data.month.from, week ? data.week.to : data.month.to)}
+          </p>
+        </div>
+        <TabBar
+          label="Period"
+          tabs={['Weekly', 'Monthly']}
+          current={week ? 0 : 1}
+          onChange={(index) => {
+            setPeriod(index === 0 ? 'week' : 'month');
+            setOpen(null);
+          }}
+        />
+      </div>
+      <div className="fp-cols">
+        <div className="fp-main">
+          {week ? (
+            <WeekPanel week={data.week} previous={data.previousWeek} open={open} onToggle={toggle} />
+          ) : (
+            <MonthPanel data={data} open={open} onToggle={toggle} />
+          )}
+        </div>
+        <div className="fp-side">
+          <section aria-label={`Refunds past ${limit} on the job`} className="fp-sec fp-stand">
+            <h2>Past {limit} on the job</h2>
+            {data.founderRefunds.length ? (
+              <ul className="fp-lines">
+                {data.founderRefunds.map((refund) => (
+                  <li key={refund.id}>
+                    <Link href={jobHref(refund.job.jobId)}>{refund.job.title}</Link>
+                    <span className="fp-num"> {poundsLabel(refund.amountPence)}</span>
+                  </li>
                 ))}
               </ul>
             ) : (
-              <Empty title="No handymen on the roster." />
+              <p className="hs-mut">No refund past {limit} on a job is waiting.</p>
             )}
+            <p>
+              <Link href="/desk">Open the queue</Link>
+            </p>
           </section>
-          <Trace
-            noun="repeat jobs"
-            jobs={data.month.repeatCustomers.jobs}
-            open={open === 'repeat'}
-            onToggle={() => toggle('repeat')}
+          <JobList
+            title="Waiting for a handyman"
+            rows={data.waitingForHandyman.map((row) => ({
+              ...row,
+              note: row.why === 'nobody_fits' ? 'no handyman fits yet' : 'no day is free',
+            }))}
+          />
+          <JobList
+            title="Honoured below the floor, last 7 days"
+            rows={data.honouredBelowFloor.map((row) => ({ ...row, note: 'price agreed before' }))}
           />
         </div>
-      )}
-      <JobList
-        title="Waiting for a handyman"
-        rows={data.waitingForHandyman.map((row) => ({
-          ...row,
-          note: row.why === 'nobody_fits' ? 'no handyman fits yet' : 'no day is free',
-        }))}
-      />
-      <JobList
-        title="Honoured below the floor, last 7 days"
-        rows={data.honouredBelowFloor.map((row) => ({ ...row, note: 'price agreed before' }))}
-      />
-      <section aria-label={`Refunds past ${limit} on the job`} className="hs-card hs-stack">
-        <b>Past {limit} on the job</b>
-        {data.founderRefunds.length ? (
-          <ul className="hs-stack">
-            {data.founderRefunds.map((refund) => (
-              <li key={refund.id}>
-                <Link href={jobHref(refund.job.jobId)}>{refund.job.title}</Link>
-                <span> {poundsLabel(refund.amountPence)}</span>
-              </li>
+      </div>
+    </div>
+  );
+}
+
+function MonthPanel({
+  data,
+  open,
+  onToggle,
+}: {
+  data: FounderBody;
+  open: string | null;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <>
+      <div className="fp-figs">
+        <div className="hs-kpis">
+          <Kpi label="Reviews" value="—" note="not available" />
+          <Kpi label="Rework" value="—" note="not available" />
+          <Kpi
+            label="Repeat customers"
+            value={data.month.repeatCustomers.count === null ? '—' : String(data.month.repeatCustomers.count)}
+            note={
+              data.month.repeatCustomers.available && data.previousMonth.repeatCustomers.count !== null
+                ? countComparison(
+                    data.month.repeatCustomers.count ?? 0,
+                    data.previousMonth.repeatCustomers.count,
+                    'month',
+                  )
+                : 'not available'
+            }
+          />
+          <Kpi
+            label="Handymen"
+            value={data.month.roster.count === null ? '—' : String(data.month.roster.count)}
+            note={
+              data.month.roster.count !== null && data.previousMonth.roster.count !== null
+                ? countComparison(data.month.roster.count, data.previousMonth.roster.count, 'month')
+                : 'not available'
+            }
+          />
+          <Kpi
+            label="New handymen"
+            value={data.month.rosterNew.count === null ? '—' : String(data.month.rosterNew.count)}
+            note={
+              data.month.rosterNew.count !== null && data.previousMonth.rosterNew.count !== null
+                ? countComparison(data.month.rosterNew.count, data.previousMonth.rosterNew.count, 'month')
+                : 'not available'
+            }
+          />
+        </div>
+        <Trace
+          noun="repeat jobs"
+          jobs={data.month.repeatCustomers.jobs}
+          open={open === 'repeat'}
+          onToggle={() => onToggle('repeat')}
+        />
+      </div>
+      <section aria-label="The roster" className="fp-sec">
+        <h2>The roster</h2>
+        {data.month.roster.people.length ? (
+          <ul aria-label="Handymen on the roster" className="fp-lines">
+            {data.month.roster.people.map((person) => (
+              <li key={person.partyId}>{person.name}</li>
             ))}
           </ul>
         ) : (
-          <p>No refund past {limit} on a job is waiting.</p>
+          <Empty title="No handymen on the roster." />
         )}
-        <p>
-          <Link href="/desk">Open the queue</Link>
-        </p>
       </section>
-    </div>
+    </>
   );
 }
