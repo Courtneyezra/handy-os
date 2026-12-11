@@ -176,6 +176,29 @@ describe('sorting', () => {
     ]);
   });
 
+  // The pile holds its cards that are no customer's behind the customers' (ruling 290), and most
+  // urgent is the pile's own order: listed ahead of them, they read as the first thing to do.
+  it('lists the payments due and the drafts to sign behind the customers’ cards when most urgent', () => {
+    const { cards, notes } = pileAndNotes(items);
+    const standing = [
+      { key: 'payments', title: 'Payments due', about: '1 not finished' },
+      { key: 'knowledge', title: 'Knowledge base', about: '2 drafts to sign' },
+    ];
+    const groups = activityGroups(
+      'turn',
+      'urgent',
+      { home: undefined, queue: { items }, cards, notes, settings: null, standing },
+      NOW,
+    );
+    expect(groups[0]!.rows.map((row) => row.title)).toEqual([
+      'Fit a new kitchen worktop',
+      'Repair the garden fence',
+      'Payments due',
+      'Knowledge base',
+      'Opening invoices',
+    ]);
+  });
+
   it('puts whoever has waited longest first, the invoices still at the foot', () => {
     expect(mine('longest').map(([title]) => title)).toEqual([
       'Repair the garden fence',

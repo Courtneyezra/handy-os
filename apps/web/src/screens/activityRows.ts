@@ -261,17 +261,6 @@ function entriesOf({ home, queue, cards, notes, settings, spam, standing }: Acti
       stage: 'else',
       rank: -1,
     });
-  for (const card of standing ?? [])
-    out.push({
-      key: card.key,
-      opens: { kind: 'card', key: card.key },
-      tone: 'warn',
-      title: card.title,
-      about: card.about,
-      turn: 'you',
-      stage: 'else',
-      rank: -1,
-    });
   cards.forEach((stack, rank) => {
     cover(stack);
     out.push({
@@ -281,6 +270,19 @@ function entriesOf({ home, queue, cards, notes, settings, spam, standing }: Acti
       tone: isGrave(stack.items[0]!) ? 'danger' : 'warn',
       turn: 'you',
       rank,
+    });
+  });
+  // The pile holds these behind the customers' cards, so their rows follow the customers' too.
+  (standing ?? []).forEach((card, n) => {
+    out.push({
+      key: card.key,
+      opens: { kind: 'card', key: card.key },
+      tone: 'warn',
+      title: card.title,
+      about: card.about,
+      turn: 'you',
+      stage: 'else',
+      rank: cards.length + n,
     });
   });
 
