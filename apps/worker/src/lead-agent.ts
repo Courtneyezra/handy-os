@@ -164,6 +164,15 @@ function syncOnce(db: Database, context: BusinessContext): Promise<void> {
   return done;
 }
 
+/** Who a case is with: a landlord reads their own job's price, a tenant noted on it for the visit does not. */
+async function partyOfCase(scope: BusinessScope, caseId: string): Promise<string | undefined> {
+  const [owner] = await scope.tx
+    .select({ partyId: schema.caseFiles.partyId })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, caseId)));
+  return owner?.partyId;
+}
+
 /** The case's quote, read back as the agent may say it: lines, total and deposit; figures are read, never written. */
 async function readQuote(
   db: Database,
@@ -172,14 +181,17 @@ async function readQuote(
   now: Date,
   /** The reader is the landlord who pays for this repair. */
   asItsLandlord = false,
+  caseId = '',
 ): Promise<QuoteSummary | null> {
   return withBusiness(db, context, async (scope) => {
     const [quote] = await scope.tx
       .select({ jobId: schema.quotes.jobId })
       .from(schema.quotes)
       .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.id, quoteId)));
+    if (!quote) return null;
     // A tenant's repair is the landlord's to read: nothing of it, figure or link, reaches another chat.
-    if (!quote || (!asItsLandlord && (await isTenantsRepair(scope, quote.jobId)))) return null;
+    if (!asItsLandlord && (await isTenantsRepair(scope, quote.jobId, await partyOfCase(scope, caseId))))
+      return null;
     const job = await loadQuoteForJob(scope, quote.jobId);
     const sent = job ? await lastSentQuote(scope, job.quoteId) : null;
     if (!sent) return null;
@@ -763,7 +775,7 @@ export function leadAgentFor(
             )
           : null;
         const checking = !!quote && !sent && (await jobAwaitsReview(scope, jobId));
-        const tenantsRepair = await isTenantsRepair(scope, jobId);
+        const tenantsRepair = await isTenantsRepair(scope, jobId, owner.partyId);
         return {
           ...leadCase,
           state,
@@ -815,13 +827,16 @@ export function leadAgentFor(
         quoteWait: async ({ versionId, covered }) =>
           c.jobId
             ? withBusiness(db, context, async (scope) =>
-                (await isTenantsRepair(scope, c.jobId!))
+                (await isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id)))
                   ? null
                   : quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
               )
             : null,
         tenantsRepair: async () =>
-          !!c.jobId && withBusiness(db, context, (scope) => isTenantsRepair(scope, c.jobId!)),
+          !!c.jobId &&
+          withBusiness(db, context, async (scope) =>
+            isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id)),
+          ),
         // The approved quote that has not gone, sent now as the turn's reply through the one
         // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
         ...(quoteDelivery
@@ -832,7 +847,7 @@ export function leadAgentFor(
                 const standing = await withBusiness(db, context, async (scope) => {
                   await assertCurrent?.(scope);
                   // The landlord's price is never this chat's reply: its queued send carries it.
-                  if (await isTenantsRepair(scope, jobId)) return null;
+                  if (await isTenantsRepair(scope, jobId, await partyOfCase(scope, file.id))) return null;
                   const version = await unsentApprovedVersion(scope, jobId);
                   if (!version) return null;
                   const [owner] = await scope.tx
@@ -943,7 +958,7 @@ export function leadAgentFor(
           }),
         readProductLink: readLink,
         readQuote: (ref) =>
-          readQuote(db, context, ref, now(), !!c.landlordRepairs?.some((r) => r.quoteRef === ref)),
+          readQuote(db, context, ref, now(), !!c.landlordRepairs?.some((r) => r.quoteRef === ref), file.id),
         handymen: () =>
           withBusiness(db, context, async (scope) => {
             const [customer] = await scope.tx

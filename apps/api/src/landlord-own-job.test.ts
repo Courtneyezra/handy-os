@@ -30,7 +30,13 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { addHome, addIdentifier, addLandlord, createStubAuthProvider } from '@handy-os/identity';
+import {
+  addHome,
+  addIdentifier,
+  addLandlord,
+  createStubAuthProvider,
+  payerNameLockOf,
+} from '@handy-os/identity';
 import {
   createFakeDocumentStore,
   createFakePaymentProvider,
@@ -45,7 +51,7 @@ import {
   vetHandyman,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
-import { createQuoteLink, draftAgentQuote, judgeInstantPrice } from '@handy-os/quoting';
+import { createQuoteLink, draftAgentQuote, judgeInstantPrice, landlordQuoteOf } from '@handy-os/quoting';
 import { retryBookingConfirmation } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
@@ -579,7 +585,13 @@ describe("a landlord's own job on its price link", () => {
     expect(await paid.json()).toMatchObject({ outcome: 'booked' });
 
     expect((await tenantOn(job.jobId))[0]!.tenant).not.toBeNull();
-    expect((await pageOf(job.token)).landlord?.ownJob).toBe(true);
+    const page = await pageOf(job.token);
+    expect(page.landlord?.ownJob).toBe(true);
+    // No tenant gave days, so the landlord can still move the visit to any open day.
+    expect(page.dates.length).toBeGreaterThan(0);
+    // A later price on it goes out as their own, not as their tenant's report, and takes a name for the invoice.
+    expect(await scoped((scope) => landlordQuoteOf(scope, job.jobId))).toBeNull();
+    expect(await scoped((scope) => payerNameLockOf(scope, job.jobId))).not.toBe('tenant_repair');
     await runQueue();
     const told = sentTo(job.tenantPhone).join('\n');
     expect(told).toContain("It's booked with Sam on");

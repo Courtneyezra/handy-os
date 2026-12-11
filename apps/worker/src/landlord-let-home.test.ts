@@ -37,6 +37,7 @@ const writing = { by: BY, createdFrom: 'staff' as const };
 const LANDLORD = '+447700900651';
 const TENANT = '+447700900951';
 const WEB = 'https://app.handy.example.invalid';
+const ASKING_AFTER = 'How much did the doors come to?';
 
 let t: Awaited<ReturnType<typeof createTestDatabase>>;
 let business: Awaited<ReturnType<typeof seedTestBusinesses>>['first'];
@@ -71,6 +72,8 @@ const DRAFT: QuoteAgentOutput = {
   explanation: 'We will hang the three internal doors you have bought.',
 };
 
+/** What the lead's tools handed back, every round of every turn. */
+const readBack: string[] = [];
 const client = new FakeModelClient({
   router: () => routerReading(),
   specialist: (call) => {
@@ -92,27 +95,40 @@ const client = new FakeModelClient({
       };
     return { error: 'not scripted' };
   },
-  lead: ({ messages }) =>
+  lead: ({ user, messages }) =>
     messages?.at(-1)?.role === 'tool_results'
-      ? { final: { rationale: 'Scoped.', outcome: 'replied', declined: false } }
-      : {
-          tools: [
-            {
-              name: 'update_brief',
-              input: {
-                category: 'odd_jobs',
-                fields: [
-                  { key: 'job_type', value: 'fit internal doors', confidence: 0.95, evidence_message: 1 },
-                  { key: 'customer_supplies_materials', value: true, confidence: 0.95, evidence_message: 1 },
-                  { key: 'door_type__1', value: 'internal', confidence: 0.95, evidence_message: 1 },
-                  { key: 'existing_frames__1', value: true, confidence: 0.95, evidence_message: 1 },
-                ],
+      ? (readBack.push(JSON.stringify(messages.at(-1))),
+        { final: { rationale: 'Scoped.', outcome: 'replied', declined: false } })
+      : user.includes(ASKING_AFTER)
+        ? {
+            tools: [
+              { name: 'read_quote', input: { quote_ref: null } },
+              { name: 'send_message', input: { text: 'Here is where it stands.', template: null } },
+            ],
+          }
+        : {
+            tools: [
+              {
+                name: 'update_brief',
+                input: {
+                  category: 'odd_jobs',
+                  fields: [
+                    { key: 'job_type', value: 'fit internal doors', confidence: 0.95, evidence_message: 1 },
+                    {
+                      key: 'customer_supplies_materials',
+                      value: true,
+                      confidence: 0.95,
+                      evidence_message: 1,
+                    },
+                    { key: 'door_type__1', value: 'internal', confidence: 0.95, evidence_message: 1 },
+                    { key: 'existing_frames__1', value: true, confidence: 0.95, evidence_message: 1 },
+                  ],
+                },
               },
-            },
-            { name: 'transition', input: { to_stage: 'ready' } },
-            { name: 'send_message', input: { text: "Lovely. We'll get it priced up.", template: null } },
-          ],
-        },
+              { name: 'transition', input: { to_stage: 'ready' } },
+              { name: 'send_message', input: { text: "Lovely. We'll get it priced up.", template: null } },
+            ],
+          },
 });
 
 describe("a landlord's work at the home they let", () => {
@@ -227,5 +243,23 @@ describe("a landlord's work at the home they let", () => {
     expect(picked).toBe('picked');
     const after = await withBusiness(t.db, business, (scope) => tenantPickView(scope, token!, NOW));
     expect(after).toMatchObject({ state: 'booked', booked: { day: other.day } });
+
+    // The tenant is on the job for the visit, and the landlord asking about their own booked work is
+    // still read their own price.
+    const asked = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${LANDLORD}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: ASKING_AFTER,
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now },
+    );
+    if (asked.outcome !== 'recorded') throw new Error(`the message was ${asked.outcome}`);
+    await workDeskQueue(t.db, business, deps);
+    expect(readBack.join('\n')).toContain('paymentSentence');
   }, 120_000);
 });
