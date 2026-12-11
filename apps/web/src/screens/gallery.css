@@ -4,8 +4,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: var(--space-gap);
-  /* The desk's wide frame lays its children into columns: the pair takes the whole row. */
-  grid-column: 1 / -1;
 }
 /* The desk's frame is a whole screen; on the sheet it is only as tall as what it shows. */
 .hs-bens-desk.gl-staff,
