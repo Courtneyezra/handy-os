@@ -191,6 +191,8 @@ These are copies of the signed specification. They are not edited to fit the cod
 
 - `docs/rulings.md`: the captain's 289 numbered answers on what the desk should do. Where it came from,
   how to tell whether it is behind, and its classification pass: `docs/rulings-provenance.md`.
+- `docs/desk-rulebook.md`: the desk's rules in force by stage of a chat, each with its sources. Not yet
+  signed. A change to what the desk says or does changes its rule here too.
 - `packages/evals/journeys/`: the fifteen journeys. Each file's sha256 is in
   `packages/evals/journeys.signed.json`; a changed journey fails the tests until the manifest changes
   with it, so a change to the spec is always visible in review.
