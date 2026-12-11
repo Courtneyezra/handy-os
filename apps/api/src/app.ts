@@ -60,6 +60,7 @@ import {
   type RefundReason,
   type StagingAllowlist,
   reportFailure,
+  DESK_INVOICE_PDF_PATH,
 } from '@handy-os/contracts';
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
 import { databaseReady, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
@@ -80,6 +81,8 @@ import {
   NotFoundError as MoneyNotFoundError,
   MoneyRuleError,
   type PaymentProvider,
+  invoicePdfTokenOfJob,
+  loadInvoicePdf,
 } from '@handy-os/money';
 import {
   assertRoutingConfigured,
@@ -276,7 +279,7 @@ import { handymanWork } from './views/handyman';
 import { me } from './views/me';
 import { quoteForHandyman } from './views/quotes';
 import { jobSheet } from './views/sheet';
-import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
+import { createQuotePageRoutes, previewQuotePage, type QuotePageDeps } from './quote-page';
 import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
 import { mountFeed } from './feed';
 import { mountOpsConsole } from './ops';
@@ -1269,12 +1272,46 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );
-  serve('deskCustomer', ({ scope, params }) =>
-    isUuid(params.partyId) ? deskCustomer(scope, params.partyId) : Promise.resolve(null),
+  serve('deskCustomer', ({ scope, params, now }) =>
+    isUuid(params.partyId) ? deskCustomer(scope, params.partyId, now) : Promise.resolve(null),
   );
-  serve('deskJobCustomer', ({ scope, params }) =>
-    isUuid(params.jobId) ? deskJobCustomer(scope, params.jobId) : Promise.resolve(null),
+  serve('deskJobCustomer', ({ scope, params, now }) =>
+    isUuid(params.jobId) ? deskJobCustomer(scope, params.jobId, now) : Promise.resolve(null),
   );
+  const pageDeps = quotePage && { ...(photos ? { photos } : {}), ...quotePage, db: auth.db };
+  serve('deskQuotePreview', async ({ scope, params, now }) =>
+    pageDeps && isUuid(params.jobId) ? previewQuotePage(scope, params.jobId!, pageDeps, now) : null,
+  );
+  if (quotePage) {
+    // The desk reads an invoice's PDF as itself; the customer's link stays theirs.
+    app.get(DESK_INVOICE_PDF_PATH, async (c) => {
+      const principal = c.get('principal');
+      if (!can(principal, 'desk.view_all')) return refuse(403, 'forbidden');
+      const invoiceId = c.req.param('invoiceId')!;
+      const pdf = isUuid(invoiceId)
+        ? await withBusiness(auth.db, principal, async (scope) => {
+            const [invoice] = await scope.tx
+              .select({ jobId: schema.invoices.jobId, status: schema.invoices.status })
+              .from(schema.invoices)
+              .where(
+                and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.id, invoiceId)),
+              );
+            const token =
+              invoice && invoice.status !== 'void' ? await invoicePdfTokenOfJob(scope, invoice.jobId) : null;
+            return token ? loadInvoicePdf(scope, quotePage.documents, token) : null;
+          })
+        : null;
+      if (!pdf) return refuse(404, 'not_found');
+      return new Response(Buffer.from(pdf), {
+        status: 200,
+        headers: {
+          'content-type': 'application/pdf',
+          'content-disposition': 'inline; filename="invoice.pdf"',
+          'cache-control': 'private, no-store',
+        },
+      });
+    });
+  }
   serve('deskTeamList', ({ scope, now }) => deskTeamList(scope, now));
   serve('deskTeamRecord', ({ scope, params, now }) => deskTeamRecord(scope, params.partyId ?? '', now));
   serve('deskTeamNow', ({ scope, params, now }) =>

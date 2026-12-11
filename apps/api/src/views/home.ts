@@ -73,7 +73,8 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, max, ne, notInArray, or, 
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
 import { OPEN_STAGES } from './jobs';
 import { addCalendarDays, londonDate, zonedInstant } from './london';
-import { BOOKED_STAGES, pipelineOf, reasonOf } from './pipeline';
+import { FROM_OLD_APP } from './customer-records';
+import { BOOKED_STAGES, pipelineOf, reasonOf, type QuoteProgress } from './pipeline';
 
 const {
   assignments,
@@ -899,6 +900,8 @@ interface Talk {
   lastOut: Date | null;
   /** When the customer's first word since `lastOut` came. */
   unanswered: Date | null;
+  /** The customer has written or rung. */
+  heard: boolean;
 }
 
 /**
@@ -946,9 +949,10 @@ async function jobTalk(scope: BusinessScope, live: readonly LiveJob[]): Promise<
     const on = conversationOfId.get(turn.conversationId)!;
     const jobId = turn.jobId ?? on.jobId;
     if (!jobId || customerOf.get(jobId) !== on.partyId) continue;
-    const so = talk.get(jobId) ?? { lastOut: null, unanswered: null };
+    const so = talk.get(jobId) ?? { lastOut: null, unanswered: null, heard: false };
     talk.set(jobId, so);
     if (turn.direction === 'inbound') {
+      so.heard = true;
       if (!so.unanswered && (!so.lastOut || turn.at > so.lastOut)) so.unanswered = turn.at;
     } else if (turn.channel !== 'call' && turn.status !== 'pending' && turn.status !== 'failed') {
       so.lastOut = turn.at;
@@ -1002,13 +1006,22 @@ const byFlagThenDay = (a: HomeCustomer, b: HomeCustomer) =>
 async function quoteStates(
   scope: BusinessScope,
   jobIds: readonly string[],
-): Promise<Map<string, 'drafted' | 'sent'>> {
+): Promise<Map<string, QuoteProgress>> {
   const versions = await loadCurrentQuoteVersions(scope, jobIds);
   const sent = await quoteLinksWereSent(
     scope,
     [...versions.values()].filter((version) => version.status === 'approved').map((version) => version.id),
   );
-  return new Map([...versions].map(([jobId, version]) => [jobId, sent.has(version.id) ? 'sent' : 'drafted']));
+  return new Map(
+    [...versions].map(([jobId, version]) => [
+      jobId,
+      sent.has(version.id)
+        ? 'sent'
+        : version.status === 'approved' && version.createdBy === FROM_OLD_APP
+          ? 'old_app'
+          : 'drafted',
+    ]),
+  );
 }
 
 /**
@@ -1018,11 +1031,13 @@ async function quoteStates(
  */
 function stageOf(
   job: LiveJob,
-  quote: 'drafted' | 'sent' | undefined,
+  quote: QuoteProgress | undefined,
+  heard: boolean,
   week: readonly string[],
 ): FlowStage | null {
   if (BOOKED_STAGES.has(job.stage) || job.bookedDays.length)
     return job.bookedDays.some((day) => day <= week.at(-1)!) ? 'booked' : null;
+  if (quote === 'old_app' && !heard) return null;
   if (quote === 'sent') return 'sent';
   if (quote === 'drafted') return 'quote';
   return job.stage === 'enquiry' ? 'new' : 'chatting';
@@ -1273,11 +1288,11 @@ export async function deskHome(
   const clocks = await jobClocks(scope, live, now);
   const flow: HomeFlowSegment[] = FLOW_STAGES.map((stage) => ({ stage, count: 0, stuck: 0, jobs: [] }));
   for (const job of live) {
-    const stage = stageOf(job, quotesOf.get(job.jobId), week);
+    const talk = clocks.talk.get(job.jobId);
+    const stage = stageOf(job, quotesOf.get(job.jobId), !!talk?.heard, week);
     if (!stage) continue;
     const stuck = stuckJobs.has(job.jobId);
     const holder = job.lead ? (names.get(job.lead.partyId) ?? null) : null;
-    const talk = clocks.talk.get(job.jobId);
     const asked = !!talk?.lastOut && !talk.unanswered;
     const turn = turnOf(stage, stuck, holder !== null, openOffers.has(job.jobId), asked);
     const since =

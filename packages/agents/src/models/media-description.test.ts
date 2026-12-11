@@ -58,6 +58,37 @@ describe('the stored-media description route', () => {
     });
   });
 
+  // A customer may send a photo or video up to WhatsApp's 100 MB, more than one request carries.
+  it.each([
+    { kind: 'video' as const, mimeType: 'video/quicktime', part: 'video_url', shrunk: 'video/mp4' },
+    { kind: 'image' as const, mimeType: 'image/png', part: 'image_url', shrunk: 'image/jpeg' },
+  ])(
+    'reads a customer $kind too large to send whole from a shrunk copy',
+    async ({ kind, mimeType, part, shrunk }) => {
+      const http = vi.fn<typeof fetch>(
+        async () =>
+          new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(summary) } }] })),
+      );
+      const shrinkVideo = vi.fn(async () => new Uint8Array([4, 5]));
+      const shrinkImage = vi.fn(async () => new Uint8Array([4, 5]));
+      const result = await createMediaDescriber({
+        read: async () => ({ bytes: new Uint8Array(18_000_000), contentType: mimeType }),
+        env: { OPENROUTER_API_KEY: 'test-key' },
+        fetch: http,
+        shrinkVideo,
+        shrinkImage,
+      })({ ...call, kind, mimeType });
+      expect(result).toMatchObject({ ok: true, ...summary });
+      expect((kind === 'video' ? shrinkVideo : shrinkImage).mock.calls).toHaveLength(1);
+      expect((kind === 'video' ? shrinkImage : shrinkVideo).mock.calls).toHaveLength(0);
+      const body = JSON.parse(String(http.mock.calls[0]![1]?.body));
+      expect(body.messages[1].content[1]).toEqual({
+        type: part,
+        [part]: { url: `data:${shrunk};base64,BAU=` },
+      });
+    },
+  );
+
   it.each(['image', 'video'] as const)(
     'describes a stored %s through the direct route and records billed thinking tokens',
     async (kind) => {

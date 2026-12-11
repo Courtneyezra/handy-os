@@ -45,6 +45,8 @@ export {
   bookingFits,
   closeBookingMove,
   confirmBooking,
+  placeBooking,
+  PlacementRefusedError,
   type ExtraTask,
   diaryOverlap,
   holdSlot,

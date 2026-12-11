@@ -9,3 +9,4 @@ eval-results/
 .DS_Store
 playwright-report/
 test-results/
+/photos/

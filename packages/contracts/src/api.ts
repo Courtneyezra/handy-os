@@ -95,6 +95,8 @@ import {
   BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
   CIS_VERIFICATION_SOURCES,
+  INVOICE_STATUSES,
+  PAYMENT_KINDS,
   PAYMENT_OPTIONS,
   PAYOUT_RUN_STATUSES,
 } from './money';
@@ -105,6 +107,7 @@ import {
   RUNNING_LATE_MINUTES,
   BRIDGE_STATUSES,
   CHANNELS,
+  CONSENT_SCOPES,
   CONVERSATION_CONTROLS,
   DIARY_SLOTS,
   DOCUMENT_DURABILITIES,
@@ -675,6 +678,56 @@ export const JobSheetExtraWork = z.object({
 export type JobSheetExtraWork = z.infer<typeof JobSheetExtraWork>;
 
 /**
+ * Where a quote version the customer has had stands. `from_old_app` is a price moved over from the
+ * old app, which was never sent from here.
+ */
+export const DESK_QUOTE_STATES = [
+  'paid',
+  'declined',
+  'replaced',
+  'from_old_app',
+  'lapsed',
+  'opened',
+  'not_opened',
+] as const;
+export type DeskQuoteState = (typeof DESK_QUOTE_STATES)[number];
+
+/** One quote version that reached the customer, or was moved over from the old app. */
+export const DeskQuoteRow = z.object({
+  jobId: id,
+  title: z.string(),
+  versionId: id,
+  versionNo: z.number().int().positive(),
+  state: z.enum(DESK_QUOTE_STATES),
+  /** Priced in the old app, whatever has happened to it since. */
+  fromOldApp: z.boolean(),
+  /** What the customer was quoted, VAT included. */
+  totalPence: z.number().int(),
+  depositPence: z.number().int(),
+  /** When its link first reached them, and on which channel. Null where no send is recorded. */
+  sentAt: at.nullable(),
+  channel: z.enum(CHANNELS).nullable(),
+  /** When they first opened it, and how long that held the price. */
+  openedAt: at.nullable(),
+  priceHeldUntil: at.nullable(),
+  followUps: z.number().int().nonnegative(),
+  /** Set when they paid for this version. */
+  paid: z.object({ at, amountPence: z.number().int() }).nullable(),
+  /** Who holds the job now. */
+  handyman: z.string().nullable(),
+  /** The job's invoice. */
+  invoice: z
+    .object({
+      number: z.number().int().positive(),
+      totalPence: z.number().int(),
+      paidPence: z.number().int(),
+      leftPence: z.number().int(),
+    })
+    .nullable(),
+});
+export type DeskQuoteRow = z.infer<typeof DeskQuoteRow>;
+
+/**
  * The quote and the money on a job as the desk's opened job states them. `quote` is the version
  * standing on the job's scope, drafted or sent; `leftPence` is null until there is an invoice.
  */
@@ -688,8 +741,12 @@ export const JobDeskFacts = z.object({
       /** When the customer first opened it: later opens are not recorded. */
       openedAt: at.nullable(),
       followUps: z.number().int().nonnegative(),
+      /** Priced in the old app and never sent from here. */
+      fromOldApp: z.boolean(),
     })
     .nullable(),
+  /** Every version of the job's quote that reached the customer, newest first: what they agreed stays here. */
+  versions: z.array(DeskQuoteRow),
   paidPence: z.number().int(),
   refundedPence: z.number().int().nonnegative(),
   leftPence: z.number().int().nullable(),
@@ -1492,6 +1549,45 @@ export const DESK_MESSAGE_OUTCOMES = [
 ] as const;
 export type DeskMessageOutcome = (typeof DESK_MESSAGE_OUTCOMES)[number];
 
+/** One of a customer's invoices with the money received against it. */
+export const DeskInvoiceRow = z.object({
+  invoiceId: id,
+  number: z.number().int().positive(),
+  /** An unpaid balance moved over from the old app: it is no new sale. */
+  openingBalance: z.boolean(),
+  jobId: id,
+  title: z.string(),
+  issuedAt: at,
+  status: z.enum(INVOICE_STATUSES),
+  paymentOption: z.enum(PAYMENT_OPTIONS),
+  totalPence: z.number().int(),
+  vatPence: z.number().int(),
+  discountPence: z.number().int(),
+  payments: z.array(
+    z.object({
+      kind: z.enum(PAYMENT_KINDS),
+      amountPence: z.number().int(),
+      receivedAt: at,
+      provider: z.string(),
+    }),
+  ),
+  paidPence: z.number().int(),
+  /** Given back to the customer on this job. */
+  refundedPence: z.number().int().nonnegative(),
+  /** What is still to pay. Nothing on a void invoice. */
+  leftPence: z.number().int(),
+  /** When the balance was asked for, when it falls due, and when that message did not arrive. */
+  balanceAskedAt: at.nullable(),
+  balanceDueOn: z.iso.date().nullable(),
+  balanceUndeliveredAt: at.nullable(),
+  /** The staff route that opens its PDF, once there is one. */
+  pdfPath: z.string().nullable(),
+});
+export type DeskInvoiceRow = z.infer<typeof DeskInvoiceRow>;
+
+/** The staff route to an invoice's PDF. A file, so apart from `API_ROUTES`; asks `desk.view_all`. */
+export const DESK_INVOICE_PDF_PATH = '/v1/desk/invoices/:invoiceId/pdf';
+
 export const DeskCustomerView = z.object({
   partyId: id,
   name: z.string(),
@@ -1499,7 +1595,29 @@ export const DeskCustomerView = z.object({
   contact: z.array(z.object({ kind: z.string(), value: z.string() })),
   /** Present while their messages are ignored as spam: which of their addresses, and since when. */
   ignored: z.object({ addresses: z.array(z.string()).min(1), since: at }).optional(),
-  jobs: z.array(z.object({ jobId: id, title: z.string(), stage: z.enum(JOB_STAGES), createdAt: at })),
+  jobs: z.array(
+    z.object({
+      jobId: id,
+      title: z.string(),
+      stage: z.enum(JOB_STAGES),
+      createdAt: at,
+      address: z.string().nullable(),
+      bookedDay: z.iso.date().nullable(),
+      handyman: z.string().nullable(),
+      /** What they paid for the job comes to. Null until they have, and on a job someone else pays for. */
+      acceptedPence: z.number().int().nullable(),
+    }),
+  ),
+  /** What they owe across their open invoices, and what they have paid in all. */
+  money: z.object({ owedPence: z.number().int(), paidPence: z.number().int() }),
+  /** Set while they have asked us to stop contacting them. */
+  stopContact: z.object({ since: at, scopes: z.array(z.enum(CONSENT_SCOPES)).min(1) }).nullable(),
+  /** How their first message or call reached us, and when. */
+  firstContact: z.object({ channel: z.enum(CHANNELS), at }).nullable(),
+  /** Every quote they have had, newest first. A job someone else pays for shows none. */
+  quotes: z.array(DeskQuoteRow),
+  /** Every invoice made out to them, newest first. */
+  invoices: z.array(DeskInvoiceRow),
   /**
    * Set while the desk's reading is that they are no customer: no job, nothing sent to them, and
    * their last settled message was read as spam or a sales pitch, stopped before it was read, or
@@ -1517,6 +1635,10 @@ export const DeskCustomerView = z.object({
       outcome: z.enum(DESK_MESSAGE_OUTCOMES).nullable(),
       /** The job it happened on, when it was about one. */
       jobId: id.nullable(),
+      /** The sum and invoice a payment or invoice line is about, and the price a sent quote line carried. */
+      amountPence: z.number().int().optional(),
+      invoiceNumber: z.number().int().optional(),
+      versionNo: z.number().int().optional(),
     }),
   ),
   /** How many events there are to show, the ones past `timeline` included. */
@@ -4508,6 +4630,15 @@ export const API_ROUTES = {
     path: '/v1/desk/jobs/:jobId/customer',
     anyOf: ['desk.view_all'],
     response: DeskCustomerView,
+  },
+  /**
+   * The customer's quote page for one job as it stands, for the desk to look at. It records no open,
+   * starts no price lock and writes nothing.
+   */
+  deskQuotePreview: {
+    path: '/v1/desk/jobs/:jobId/quote-preview',
+    anyOf: ['desk.view_all'],
+    response: QuotePageView,
   },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },

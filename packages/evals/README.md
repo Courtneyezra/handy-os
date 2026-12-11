@@ -107,6 +107,10 @@ The fixture `tenant-repair` is a landlord on Handy's record with their home and 
 vetted handyman who fits doors; `apps/worker/src/tenant-repair-journey.test.ts` builds it and plays
 `tenant-repair-landlord-approves` on it. That door plays only the tenant's WhatsApp messages and
 refuses a checkpoint on anything but what the tenant was sent.
+The fixture `landlord-record` is a landlord on the plan with one let home, a visit due, a repair with Handy and a gas record
+running out; `apps/worker/src/landlord-intake.test.ts` builds it and plays the signed journey
+`landlord-asks-about-their-home` on it. `apps/worker/src/landlord-changes.test.ts` plays
+`landlord-files-a-paper`, a photo of a gas safety record filed on the landlord's yes.
 The fixture `night-make-safe` is a plan home and its tenant at an hour outside the working day, two on-call handymen
 and the founder's emergency rate; `apps/worker/src/tenant-repair.test.ts` builds it and plays the signed journey `night-make-safe` on it
 through the `night_*` beats and the `nightVisit`, `askedNow` and `chargedPence` checkpoints.

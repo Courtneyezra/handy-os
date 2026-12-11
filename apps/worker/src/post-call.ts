@@ -83,7 +83,7 @@ import {
   landPersonMessage,
   noteScopingBegun,
   loadCaseFile,
-  openCaseFilesOf,
+  openWorkFilesOf,
   raiseException,
   resolveException,
   SAFETY_LINES,
@@ -292,11 +292,7 @@ export async function handleCallTurn(
         const until = new Date((bridge.endedAt ?? bridge.occurredAt).getTime() + TRANSCRIPT_WAIT_MS);
         if (bridge.recording && deps.now() < until) return { outcome: 'waiting' as const, until };
         // With nothing said, several open cases cannot be told apart, and a new one must not be made.
-        if (
-          !existing &&
-          !bridge.jobId &&
-          (await openCaseFilesOf(scope, bridge.customerPartyId, true)).length > 1
-        )
+        if (!existing && !bridge.jobId && (await openWorkFilesOf(scope, bridge.customerPartyId)).length > 1)
           return nothing;
         wordless = true;
       }

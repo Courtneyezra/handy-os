@@ -261,6 +261,7 @@ export {
 export {
   backfillImageVariants,
   ensureImageVariants,
+  imageForReading,
   makeImageVariants,
   recordedVariants,
   type MadeVariant,
@@ -404,7 +405,18 @@ export {
   setHomePlace,
   type PhotoSigner,
 } from './home-file';
+export { bookOwnHomeVisit, ownBookableVisit } from './visit-booking';
 export {
+  answersLandlordAsk,
+  draftLandlordChange,
+  isPlainYes,
+  landlordVisitDays,
+  makeLandlordYes,
+  type ChatFiles,
+} from './landlord-changes';
+export {
+  addNextVisitWish,
+  checkNextVisitWish,
   dismissWish,
   HomeIssueRefused,
   homeIssuesOf,
@@ -449,3 +461,24 @@ export {
   watchGasCards,
   type GasCardRefusal,
 } from './gas-card';
+export {
+  OperatorPlacementError,
+  placeVisit,
+  recordOfflineJob,
+  type OfflineJob,
+  type PlacedVisit,
+  type PlacementRefusal,
+  type VisitPlacement,
+} from './operator-placement';
+export {
+  heldBy,
+  jobsOf,
+  landlordOfParty,
+  repairOf,
+  repairsOf,
+  invoiceOf,
+  type JobRow,
+  type Held,
+} from './landlord-record';
+export { myPlan, type MyPlanDeps } from './landlord-plan-view';
+export { LANDLORD_HOMES_IN_FULL, landlordSummary } from './landlord-summary';

@@ -95,6 +95,7 @@ import {
   setHandBackMinutes,
   vetHandyman,
   watchUnsentQuotes,
+  placeVisit,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
@@ -2512,6 +2513,26 @@ describe('a paid instant job keeps its day', () => {
       expect(await claimsOf(job.jobId)).toEqual([expect.objectContaining({ status: 'open' })]);
       // She is shown the last day, never the day held.
       expect((await picksPage(job)).booked).toMatchObject({ day: null, slot: null, doneBy: DONE_BY });
+    }, 300_000);
+
+    // Intent: the operator puts a paid visit on a chosen day for a named handyman, as already
+    // accepted, also where the day was only held and nobody had picked it.
+    it('is booked by the operator for a named handyman on a chosen day, closing its Feed claim', async () => {
+      const job = await paidFlexibly();
+      const [held] = await placesOf(job.jobId);
+      const dev = job.handymanId('Dev');
+      await scoped((scope) =>
+        placeVisit(
+          scope,
+          { jobId: job.jobId, contractorPartyId: dev, day: '2026-12-02', by: BY, tellCustomer: false },
+          new Date(),
+        ),
+      );
+      expect(await placesOf(job.jobId)).toEqual([
+        expect.objectContaining({ who: 'Dev', status: 'confirmed', day: '2026-12-02', slot: held!.slot }),
+      ]);
+      expect(await claimsOf(job.jobId)).toEqual([expect.objectContaining({ status: 'claimed' })]);
+      expect(await stageOf(job.jobId)).toBe('scheduled');
     }, 300_000);
 
     it('is neither offered nor sold while no handyman has a place to hold', async () => {

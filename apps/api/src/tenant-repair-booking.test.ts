@@ -500,7 +500,7 @@ describe("a tenant's repair on the landlord's quote page", () => {
     const record = await scoped(async (scope) => (await loadJobs(scope, [jobId])).get(jobId)!);
     expect(JSON.stringify(record)).toContain('Maya Example');
     expect(JSON.stringify(record)).not.toContain('Robin Example');
-    expect((await scoped((scope) => deskJobCustomer(scope, jobId)))?.name).toBe('Maya Example');
+    expect((await scoped((scope) => deskJobCustomer(scope, jobId, new Date())))?.name).toBe('Maya Example');
   });
 
   it('shows the handyman what was said to the tenant, and nothing sent to the landlord', async () => {

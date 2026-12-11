@@ -44,7 +44,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { addressesOfParty, optOutsOfParty, payerNameOfJob } from '@handy-os/identity';
-import { and, asc, eq, isNotNull, isNull, ne, like } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, like } from 'drizzle-orm';
 import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
 import { addDays, formatDate, ukDate } from './dates';
 import {
@@ -647,21 +647,28 @@ async function requestBalancePayment(
   });
 }
 
-async function isOpeningInvoice(scope: BusinessScope, invoiceId: string): Promise<boolean> {
-  const [event] = await scope.tx
-    .select({ id: schema.events.id })
+/** Which of these invoices hold an unpaid balance moved over from the old app. */
+export async function openingInvoiceIds(
+  scope: BusinessScope,
+  invoiceIds: readonly string[],
+): Promise<Set<string>> {
+  if (!invoiceIds.length) return new Set();
+  const rows = await scope.tx
+    .select({ invoiceId: schema.events.subjectId })
     .from(schema.events)
     .where(
       and(
         eq(schema.events.businessId, scope.businessId),
-        eq(schema.events.subjectId, invoiceId),
+        inArray(schema.events.subjectId, [...invoiceIds]),
         eq(schema.events.type, 'invoice.issued'),
         like(schema.events.idempotencyKey, 'cutover:invoices:%'),
       ),
-    )
-    .limit(1);
-  return Boolean(event);
+    );
+  return new Set(rows.map((row) => row.invoiceId));
 }
+
+const isOpeningInvoice = async (scope: BusinessScope, invoiceId: string) =>
+  (await openingInvoiceIds(scope, [invoiceId])).has(invoiceId);
 
 /**
  * When a balance carried across at cutover falls due, counted from the UK day Handy OS records or

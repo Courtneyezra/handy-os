@@ -9,6 +9,8 @@
  *   feed-seed              comments and reactions on posts, under invented tradesmen's names
  *   feed-tidy              put right the job posts made before today's rules: empty ones down, titles and estimates set
  *   feed-import            past jobs from a prepared list, with their media, into the handymen's Feed
+ *   visit-move             a paid visit to a chosen day and a named handyman, as already accepted
+ *   offline-job            a job taken outside the app, booked for a handyman with no quote
  *   setting-set            one of the settings in operator-settings.ts, through its owner's setter
  *   vat-registration       the business's VAT number, or that it is not registered
  *   legal-entity           the registered name behind the trading name, for invoices and the privacy notice
@@ -24,9 +26,10 @@
  * Whoever runs this is not signed in, so every change is recorded as `system:operator-tool`, never as
  * a person.
  *
- * Proved by operator.test.ts.
+ * Proved by operator.test.ts, and visit-move and offline-job by job-move.test.ts.
  */
 import {
+  DIARY_SLOTS,
   FEED_REACTIONS,
   HANDYMAN_SKILLS,
   HandymanDetails,
@@ -34,6 +37,7 @@ import {
   isUuid,
   joinPath,
   systemActor,
+  type DiarySlot,
   type ProductionConfig,
   type Role,
   type SenderChannel,
@@ -41,7 +45,16 @@ import {
 import { retireSenderIdentity, senderIdentityFor } from '@handy-os/comms';
 import { enqueueJob, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { unresolvedAttributionPreflight } from '@handy-os/desk';
-import { assignRole, createParty, linkLogin, loadPrincipal, resolveLogin } from '@handy-os/identity';
+import { parseTypedAddress, type TypedAddress } from '@handy-os/domain';
+import {
+  assignRole,
+  can,
+  createParty,
+  linkLogin,
+  loadPrincipal,
+  parsePhone,
+  resolveLogin,
+} from '@handy-os/identity';
 import {
   LEGAL_ENTITY_MAX_LENGTH,
   MoneySettingError,
@@ -53,12 +66,17 @@ import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { ObjectStore } from '@handy-os/money';
 import {
   FeedError,
+  OperatorPlacementError,
   addFeedComment,
   importPastJob,
+  placeVisit,
+  recordOfflineJob,
   setFeedReaction,
   tidyJobPost,
   type PastJob,
+  type PlacementRefusal,
 } from '@handy-os/orchestration';
+import { PlacementRefusedError, isDay, loadJobBooking } from '@handy-os/scheduling';
 import { z } from 'zod';
 import { HandymanRefusedError, addHandymanForOperator } from './handymen';
 import { OperatorRefusal } from './operator-refusal';
@@ -111,7 +129,16 @@ ${OPERATOR_SETTINGS.map((entry) => `        ${entry.key}  (${entry.kind}) ${entr
   sender-retire --channels <${SENDER_CHANNELS.join(',')}> [--confirm]
       Retire the business's sender on each channel named, so bootstrap registers the configured one.
   attribution-preflight
-      Read-only. List inbound turns with no trustworthy job, as JSON. Exits ${EXIT_UNRESOLVED} when there are any.`;
+      Read-only. List inbound turns with no trustworthy job, as JSON. Exits ${EXIT_UNRESOLVED} when there are any.
+  visit-move --job <job id> --handyman <party id> --day <YYYY-MM-DD> [--slot <${DIARY_SLOTS.join('|')}>] [--tell-customer] [--confirm]
+      Move a paid visit to that day, today and beside a full-day job included, and give it to the
+      handyman as already accepted. The diary is not asked whether it fits. The customer is told
+      nothing unless --tell-customer is given (a new handyman's name, or the confirmation of a day
+      booked here); the usual day-before reminder still goes.
+  offline-job --handyman <party id> --customer <name> --address "<street, town, postcode>"
+      --work <words> --day <YYYY-MM-DD> --slot <${DIARY_SLOTS.join('|')}> --minutes <n> [--phone <number>] [--confirm]
+      Record a job agreed outside the app as booked for the handyman. No quote, price or invoice, and
+      nothing is sent to the customer: the phone is kept as an access note only.`;
 
 export type OperatorRequest = { businessId: string } & (
   | { command: 'staff-add'; name: string; role: OperatorRole; clerkUser: string; confirm: boolean }
@@ -126,6 +153,27 @@ export type OperatorRequest = { businessId: string } & (
   | { command: 'legal-entity'; legalEntity: string | null; confirm: boolean }
   | { command: 'sender-retire'; channels: SenderChannel[]; confirm: boolean }
   | { command: 'attribution-preflight' }
+  | {
+      command: 'visit-move';
+      jobId: string;
+      handyman: string;
+      day: string;
+      slot: DiarySlot | null;
+      tellCustomer: boolean;
+      confirm: boolean;
+    }
+  | {
+      command: 'offline-job';
+      handyman: string;
+      customer: string;
+      address: TypedAddress;
+      work: string;
+      day: string;
+      slot: DiarySlot;
+      minutes: number;
+      phone: string | null;
+      confirm: boolean;
+    }
 );
 
 /** Each command's options: the ones that take a value, and the ones that are a bare switch. */
@@ -145,6 +193,14 @@ const OPTIONS = {
   'legal-entity': { values: ['--name'], switches: ['--clear', '--confirm'] },
   'sender-retire': { values: ['--channels'], switches: ['--confirm'] },
   'attribution-preflight': { values: [], switches: [] },
+  'visit-move': {
+    values: ['--job', '--handyman', '--day', '--slot'],
+    switches: ['--tell-customer', '--confirm'],
+  },
+  'offline-job': {
+    values: ['--handyman', '--customer', '--address', '--work', '--day', '--slot', '--minutes', '--phone'],
+    switches: ['--confirm'],
+  },
 } as const satisfies Record<string, { values: readonly string[]; switches: readonly string[] }>;
 type Command = keyof typeof OPTIONS;
 
@@ -183,6 +239,26 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
   const businessId = need('--business');
   if (!isUuid(businessId)) throw new OperatorRefusal('--business must be the business id, a uuid');
   const confirm = given.has('--confirm');
+  const id = (option: string): string => {
+    const value = need(option);
+    if (!isUuid(value)) throw new OperatorRefusal(`${option} must be a uuid`);
+    return value;
+  };
+  const day = (): string => {
+    const value = need('--day');
+    if (!isDay(value)) throw new OperatorRefusal('--day must be a date, YYYY-MM-DD');
+    return value;
+  };
+  const slot = (value: string): DiarySlot => {
+    if (!(DIARY_SLOTS as readonly string[]).includes(value))
+      throw new OperatorRefusal(`--slot must be ${DIARY_SLOTS.join(', ')}`);
+    return value as DiarySlot;
+  };
+  const words = (option: string, max: number): string => {
+    const value = need(option).replace(/\s+/g, ' ').trim();
+    if (!value || value.length > max) throw new OperatorRefusal(`${option} must be 1 to ${max} characters`);
+    return value;
+  };
 
   switch (command as Command) {
     case 'staff-add': {
@@ -269,6 +345,46 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
     }
     case 'attribution-preflight':
       return { command: 'attribution-preflight', businessId };
+    case 'visit-move': {
+      const part = given.get('--slot');
+      return {
+        command: 'visit-move',
+        businessId,
+        jobId: id('--job'),
+        handyman: id('--handyman'),
+        day: day(),
+        slot: part === undefined ? null : slot(part),
+        tellCustomer: given.has('--tell-customer'),
+        confirm,
+      };
+    }
+    case 'offline-job': {
+      const minutes = Number(need('--minutes'));
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 600)
+        throw new OperatorRefusal('--minutes must be a whole number from 1 to 600');
+      const part = slot(need('--slot'));
+      if (part !== 'full_day' && minutes > 240)
+        throw new OperatorRefusal('work over 240 minutes takes --slot full_day');
+      const address = parseTypedAddress(need('--address'));
+      if (!address)
+        throw new OperatorRefusal('--address must be "street, town, postcode", with a full postcode');
+      const typed = given.get('--phone');
+      const phone = typed === undefined ? null : parsePhone(typed);
+      if (typed !== undefined && !phone) throw new OperatorRefusal('--phone is not a phone number');
+      return {
+        command: 'offline-job',
+        businessId,
+        handyman: id('--handyman'),
+        customer: words('--customer', 120),
+        address,
+        work: words('--work', 500),
+        day: day(),
+        slot: part,
+        minutes,
+        phone,
+        confirm,
+      };
+    }
   }
 }
 
@@ -846,7 +962,6 @@ async function senderRetire(
   return retired;
 }
 
-/** Run one request against the business this environment is configured for. Answers the exit code. */
 /** What only some commands need, made by the entry point when one of them is asked for. */
 export interface OperatorDeps {
   /** Where `feed-import` puts the media it brings in. */
@@ -854,8 +969,122 @@ export interface OperatorDeps {
   /** Reads the manifest file. */
   readFile?: (path: string) => Promise<string>;
   fetch?: typeof fetch;
+  now?: Date;
 }
 
+const PLACEMENT_WORDS: Record<PlacementRefusal, string> = {
+  past_day: '--day has passed',
+  job_over: 'this job is not booked or waiting to be: it is finished, cancelled or not yet paid for',
+  not_booked: 'this job has no paid visit to move',
+  started: 'its handyman has already set off or started',
+  night_visit: 'an emergency night visit is taken by the handyman accepting it',
+  already_recorded: 'this customer already has this work booked at this address on that day',
+};
+
+/** The handyman's name, or a refusal when the party is not a handyman of this business. */
+async function handymanName(scope: BusinessScope, partyId: string): Promise<string> {
+  const principal = await loadPrincipal(scope, partyId);
+  if (!principal || !can(principal, 'jobs.view_assigned'))
+    throw new OperatorRefusal('--handyman is not a handyman of this business');
+  return partyName(scope, partyId);
+}
+
+async function partyName(scope: BusinessScope, partyId: string): Promise<string> {
+  const [party] = await scope.tx
+    .select({ name: schema.parties.displayName })
+    .from(schema.parties)
+    .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, partyId)));
+  return party?.name ?? 'unknown';
+}
+
+function refused(error: unknown): never {
+  if (error instanceof OperatorPlacementError) throw new OperatorRefusal(PLACEMENT_WORDS[error.reason]);
+  if (error instanceof PlacementRefusedError)
+    throw new OperatorRefusal(
+      error.reason === 'several_days'
+        ? 'a visit of several days can change handyman, on its first day, but not move'
+        : 'a visit of this length takes --slot full_day',
+    );
+  throw error;
+}
+
+async function visitMove(
+  scope: BusinessScope,
+  request: Extract<OperatorRequest, { command: 'visit-move' }>,
+  say: (line: string) => void,
+  now: Date,
+): Promise<boolean> {
+  const name = await handymanName(scope, request.handyman);
+  const [job] = await scope.tx
+    .select({ customerPartyId: schema.jobs.customerPartyId })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, request.jobId)));
+  if (!job) throw new OperatorRefusal('--job is not a job of this business');
+  const standing = await loadJobBooking(scope, request.jobId);
+  const placed = await placeVisit(
+    scope,
+    {
+      jobId: request.jobId,
+      contractorPartyId: request.handyman,
+      day: request.day,
+      ...(request.slot ? { slot: request.slot } : {}),
+      by: OPERATOR_ACTOR,
+      tellCustomer: request.tellCustomer,
+    },
+    now,
+  ).catch(refused);
+  say(`  ${await partyName(scope, job.customerPartyId)}, job ${request.jobId}`);
+  const before = placed.before!;
+  const holder = before.contractorPartyId
+    ? await partyName(scope, before.contractorPartyId)
+    : 'nobody confirmed';
+  say(
+    `    now:  ${before.day} ${before.slot}, ${standing?.moveKind === 'handyman' ? 'waiting for a handyman' : holder}`,
+  );
+  say(`    then: ${request.day} ${placed.slot}, ${name}, accepted`);
+  if (!placed.changed) return false;
+  say(
+    placed.told
+      ? '  the customer is sent the usual message about it'
+      : request.tellCustomer
+        ? '  there is no message for a new day with the same handyman: tell the customer yourself'
+        : '  the customer is sent nothing now; the usual day-before reminder still goes for a later day',
+  );
+  return true;
+}
+
+async function offlineJob(
+  scope: BusinessScope,
+  request: Extract<OperatorRequest, { command: 'offline-job' }>,
+  say: (line: string) => void,
+  now: Date,
+): Promise<boolean> {
+  const name = await handymanName(scope, request.handyman);
+  const made = await recordOfflineJob(
+    scope,
+    {
+      customerName: request.customer,
+      phone: request.phone,
+      address: request.address,
+      work: request.work,
+      day: request.day,
+      slot: request.slot,
+      minutes: request.minutes,
+      contractorPartyId: request.handyman,
+      by: OPERATOR_ACTOR,
+    },
+    now,
+  ).catch(refused);
+  const { line1, line2, town, postcode } = request.address;
+  say(`  ${request.customer}, ${[line1, line2, town, postcode].filter(Boolean).join(', ')}`);
+  say(`  ${JSON.stringify(request.work)}`);
+  say(`  booked ${request.day} ${request.slot}, ${request.minutes} minutes, for ${name}, accepted`);
+  say('  no quote, price or invoice, and nothing is sent to the customer');
+  if (request.confirm) say(`  job ${made.jobId}`);
+  return true;
+}
+
+/** Run one request against the business this environment is configured for. Answers the exit code. */
 export async function runOperator(
   db: Database,
   config: OperatorConfig,
@@ -944,5 +1173,9 @@ export async function runOperator(
       return change(db, request, say, (scope) => legalEntity(scope, request, say));
     case 'sender-retire':
       return change(db, request, say, (scope) => senderRetire(scope, request, config, say));
+    case 'visit-move':
+      return change(db, request, say, (scope) => visitMove(scope, request, say, deps.now ?? new Date()));
+    case 'offline-job':
+      return change(db, request, say, (scope) => offlineJob(scope, request, say, deps.now ?? new Date()));
   }
 }

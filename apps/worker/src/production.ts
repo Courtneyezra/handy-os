@@ -52,6 +52,7 @@ import {
   configuredVroom,
   queueExpiringPapers,
   watchGasCards,
+  imageForReading,
   videoForReading,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
@@ -151,7 +152,13 @@ export function workerComposition(
       twilio: createTwilioCustomerMediaProvider(twilio),
       resend: createResendCustomerMediaProvider({ apiKey: config.resendApiKey, ...fetched }),
     }),
-    onFailure: (about: { turnId: string; documentId: string; stage: string; status?: number }) =>
+    onFailure: (about: {
+      turnId: string;
+      documentId: string;
+      stage: string;
+      status?: number;
+      reason?: string;
+    }) =>
       reportFailure({ about: 'customer media import', ...about }, new Error('customer media copy failed')),
   };
   const recordingTranscriber = createDeepgramCallTranscriber({
@@ -188,6 +195,7 @@ export function workerComposition(
   const describe = createMediaDescriber({
     read: (path) => objects.get(path),
     shrinkVideo: videoForReading,
+    shrinkImage: imageForReading,
     env: {
       OPENROUTER_API_KEY: config.openRouterApiKey,
       GEMINI_API_KEY: config.geminiApiKey,

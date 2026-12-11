@@ -175,6 +175,13 @@ and again the next morning, then leads Ben's list to ring. In an emergency the t
 steps and the landlord is told at once. One reported only through the web form stays the tenant's own
 job, which Ben checks before a price goes.
 
+**Built: the desk knows a landlord.** A landlord or property manager who writes by WhatsApp, text or email from a
+number or address known to be theirs is answered from their own record: their homes, tenants, visits, open repairs,
+papers and plan, read afresh on every message. A question about those opens no new job. A landlord not on the plan who asks
+about visits or safety papers is answered, then told once that the plan covers them. The desk can send a fresh private link
+to the page asked for. A web form proves nobody, so it is shown
+none of this.
+
 **Built: the landlord's page.** A landlord's private link, or the sign-in Ben invites them to, opens
 **Your homes**, with **Home**, **Repairs**, **Homes** and **Plan**. The link lasts 30 days, until a newer one
 replaces it, and holds that landlord's rights on that browser. A landlord with no session can have a fresh

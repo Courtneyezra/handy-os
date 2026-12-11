@@ -102,12 +102,13 @@ export async function videoPreviewClip(bytes: Uint8Array): Promise<Uint8Array | 
   }
 }
 
-/** The longest ffmpeg may take over a video of found work. */
+/** The longest ffmpeg may take over a video made for reading. */
 const READING_TIMEOUT_MS = 90_000;
 
 /**
- * A handyman's video of found work as a model is sent it: small enough to send whole, with what he
- * says kept. Null when ffmpeg is missing or cannot read the file.
+ * A video as a model is sent it: small enough to send whole, with what is said kept. Made for a
+ * handyman's video of found work, and for a customer's video too large to send whole. Null when
+ * ffmpeg is missing or cannot read the file.
  */
 export async function videoForReading(bytes: Uint8Array): Promise<Uint8Array | null> {
   const dir = await mkdtemp(join(tmpdir(), 'handy-reading-'));

@@ -14,7 +14,7 @@ import {
   createTwilioCustomerMediaProvider,
   storeCustomerTurnMedia,
   validCustomerMedia,
-  MAX_CUSTOMER_VIDEO_BYTES,
+  MAX_CUSTOMER_MEDIA_BYTES,
 } from './inbound-media';
 
 const png = new Uint8Array(
@@ -36,14 +36,14 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-async function arrival(contentType = 'image/png') {
+async function arrival(contentType = 'image/png', mediaRef = `${ref}/${serial}`) {
   const result = await receiveMessage(t.db, seeded.first, {
     channel: 'whatsapp',
     from: `+447700900${serial++}`,
     to: seeded.first.businessPhone,
     body: '',
     providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
-    media: [{ contentType, ref: `${ref}/${serial}` }],
+    media: [{ contentType, ref: mediaRef }],
   });
   if (result.outcome !== 'recorded') throw new Error('test media did not arrive');
   return result;
@@ -87,7 +87,14 @@ describe('the customer media copy', () => {
       const onFailure = vi.fn();
       const provider = {
         read: async () => {
-          if (failure === 'download') throw new Error('provider unavailable');
+          // How Node's fetch reports a connection the far side closed.
+          if (failure === 'download')
+            throw new TypeError('fetch failed', {
+              cause: Object.assign(new Error('other side closed'), {
+                name: 'SocketError',
+                code: 'UND_ERR_SOCKET',
+              }),
+            });
           return { bytes: failure === 'validation' ? png : mp4, contentType: 'video/mp4' };
         },
       };
@@ -108,9 +115,74 @@ describe('the customer media copy', () => {
         turnId: turn.turnId,
         documentId: expect.any(String),
         stage: failure,
+        ...(failure === 'download' ? { reason: 'network:UND_ERR_SOCKET' } : {}),
       });
     },
   );
+
+  /** Twilio's media resource for a fresh WhatsApp file: a 307 to its CDN, which answers with the file. */
+  async function whatsappVideo(file: Response) {
+    const turn = await arrival(
+      'video/mp4',
+      `twilio/messages/MM${'c'.repeat(32)}/media/ME${randomUUID().replaceAll('-', '')}`,
+    );
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 307,
+          headers: { location: 'https://mms.twiliocdn.com/AC_test_only/0123456789abcdef0123456789abcdef' },
+        }),
+      )
+      .mockResolvedValueOnce(file);
+    const provider = createTwilioCustomerMediaProvider({
+      accountSid: 'AC_test_only',
+      authToken: 'test_only_token',
+      fetch: fetcher,
+    });
+    return { turn, provider };
+  }
+
+  // Sweep err-2ceab479: WhatsApp videos over 16 MiB were refused, and the business asked to see
+  // every photo and video a customer sends.
+  it('copies an 18 MB WhatsApp video, over the old 16 MiB limit', async () => {
+    const video = new Uint8Array(18_000_000);
+    video.set(mp4);
+    const { turn, provider } = await whatsappVideo(
+      new Response(video, { headers: { 'content-type': 'video/mp4', 'content-length': '18000000' } }),
+    );
+    const store = memoryObjectStore({ durability: 'stored' });
+    const onFailure = vi.fn();
+    await storeCustomerTurnMedia(t.db, seeded.first, turn.turnId, { store, provider, onFailure });
+    const [doc] = await t.admin<{ storage_key: string; durability: string }>(
+      `select d.storage_key, d.durability from documents d join turns t on t.business_id=d.business_id and t.media ? d.id::text where t.id=$1`,
+      [turn.turnId],
+    );
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(doc!.durability).toBe('stored');
+    expect((await store.get(doc!.storage_key))!.bytes.byteLength).toBe(18_000_000);
+  });
+
+  // Sweep err-2ceab479: download failures were logged with nothing to say why.
+  it('names why a download was refused, such as a file declared over the limit', async () => {
+    const { turn, provider } = await whatsappVideo(
+      new Response(new ReadableStream<Uint8Array>(), {
+        headers: { 'content-type': 'video/mp4', 'content-length': String(MAX_CUSTOMER_MEDIA_BYTES + 1) },
+      }),
+    );
+    const onFailure = vi.fn();
+    await storeCustomerTurnMedia(t.db, seeded.first, turn.turnId, {
+      store: memoryObjectStore({ durability: 'stored' }),
+      provider,
+      onFailure,
+    });
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith({
+      turnId: turn.turnId,
+      documentId: expect.any(String),
+      stage: 'download',
+      reason: 'too_large',
+    });
+  });
 });
 
 describe('customer media validation', () => {
@@ -128,7 +200,7 @@ describe('customer media validation', () => {
         contentType: 'image/svg+xml',
       }),
     ).toBe(false);
-    const oversized = new Uint8Array(MAX_CUSTOMER_VIDEO_BYTES + 1);
+    const oversized = new Uint8Array(MAX_CUSTOMER_MEDIA_BYTES + 1);
     oversized.set(mp4);
     expect(validCustomerMedia('customer_video', { bytes: oversized, contentType: 'video/mp4' })).toBe(false);
   });
@@ -179,12 +251,30 @@ describe('authenticated Twilio downloads', () => {
     );
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+  // Sweep err-2ceab479: refused on its declared size alone, the file's connection stayed open and
+  // went on pulling megabytes nobody would read.
+  it('stops downloading a file whose declared size is over the limit', async () => {
+    let cancelled = false;
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled = true;
+        },
+      }),
+      { headers: { 'content-type': 'video/mp4', 'content-length': String(MAX_CUSTOMER_MEDIA_BYTES + 1) } },
+    );
+    const fetcher = vi.fn<typeof fetch>(async () => response);
+    await expect(createTwilioCustomerMediaProvider({ ...config, fetch: fetcher }).read(ref)).rejects.toThrow(
+      'too large',
+    );
+    expect(cancelled).toBe(true);
+  });
   it('bounds a streamed response even without a content-length header', async () => {
     let cancelled = false;
     const response = new Response(
       new ReadableStream<Uint8Array>({
         start(controller) {
-          controller.enqueue(new Uint8Array(MAX_CUSTOMER_VIDEO_BYTES + 1));
+          controller.enqueue(new Uint8Array(MAX_CUSTOMER_MEDIA_BYTES + 1));
         },
         cancel() {
           cancelled = true;
@@ -243,7 +333,7 @@ describe('Resend inbound attachment downloads', () => {
     },
   );
   it('refuses a declared size over the limit before downloading, and an unknown reference', async () => {
-    const fetcher = vi.fn<typeof fetch>(async () => described({ size: MAX_CUSTOMER_VIDEO_BYTES + 1 }));
+    const fetcher = vi.fn<typeof fetch>(async () => described({ size: MAX_CUSTOMER_MEDIA_BYTES + 1 }));
     const provider = createResendCustomerMediaProvider({ apiKey: 're_test', fetch: fetcher });
     await expect(provider.read(resendRef)).rejects.toThrow('too large');
     await expect(provider.read('resend/emails/../attachments/x')).rejects.toThrow('reference');

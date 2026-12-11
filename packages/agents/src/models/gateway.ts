@@ -896,15 +896,23 @@ export async function gatewayVisionCall(
           role: 'user',
           content: [
             { type: 'text', text: req.userPrompt },
-            req.mimeType.startsWith('video/')
+            req.mimeType === 'application/pdf'
               ? {
-                  type: 'video_url',
-                  video_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
+                  type: 'file',
+                  file: {
+                    filename: 'paper.pdf',
+                    file_data: `data:${req.mimeType};base64,${req.bytes.toString('base64')}`,
+                  },
                 }
-              : {
-                  type: 'image_url',
-                  image_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
-                },
+              : req.mimeType.startsWith('video/')
+                ? {
+                    type: 'video_url',
+                    video_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
+                  }
+                : {
+                    type: 'image_url',
+                    image_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
+                  },
           ],
         },
       ],

@@ -60,7 +60,7 @@ import { and, eq } from 'drizzle-orm';
 import { officeVoicemailAnswered } from './call-bridge';
 import { callContentAllowed } from './call-content';
 import { conversationOfReplyKey, deskMailboxKey, ensureConversation, noteEmailThread } from './conversations';
-import { MAX_CUSTOMER_PHOTO_BYTES, MAX_CUSTOMER_VIDEO_BYTES } from './inbound-media';
+import { MAX_CUSTOMER_MEDIA_BYTES } from './inbound-media';
 import { detectOptOut } from './opt-out-detect';
 import { liveJobsOf } from './live-jobs';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
@@ -153,7 +153,8 @@ export interface InboundMedia {
 }
 
 /** An attachment the desk cannot open as it arrived; a voice note's carries the provider's pointer to its audio. */
-type UnopenedMedia = { unopened: 'document' } | { unopened: 'voice note'; ref: string; contentType: string };
+type UnopenedMedia =
+  { unopened: 'document'; ref?: string } | { unopened: 'voice note'; ref: string; contentType: string };
 
 const mediaKind = (contentType: string): DocumentKind | null =>
   /^image\//i.test(contentType) ? 'customer_photo' : /^video\//i.test(contentType) ? 'customer_video' : null;
@@ -174,10 +175,13 @@ async function recordMedia(
     const kind = mediaKind(item.contentType);
     if (!kind) {
       // A voice note keeps where the provider holds it, so the worker can transcribe it (ruling 206).
+      // A PDF keeps its pointer too: a landlord's safety paper is filed from it.
       unopened.push(
         /^audio\//i.test(item.contentType)
           ? { unopened: 'voice note', ref: item.ref, contentType: item.contentType }
-          : { unopened: 'document' },
+          : item.contentType.toLowerCase() === 'application/pdf'
+            ? { unopened: 'document', ref: item.ref }
+            : { unopened: 'document' },
       );
       skipped += 1;
       continue;
@@ -451,12 +455,7 @@ function emailMedia(email: ReceivedEmail): { media: InboundMedia[]; skipped: num
     if (/^image\//i.test(a.contentType) && a.inline && a.size < MIN_INLINE_IMAGE_BYTES) continue;
     const kind = mediaKind(a.contentType);
     // Other kinds go through as unopened, like WhatsApp's; too many or too large are counted only.
-    if (
-      kind &&
-      (kept >= MAX_EMAIL_MEDIA ||
-        a.size > (kind === 'customer_photo' ? MAX_CUSTOMER_PHOTO_BYTES : MAX_CUSTOMER_VIDEO_BYTES))
-    )
-      skipped += 1;
+    if (kind && (kept >= MAX_EMAIL_MEDIA || a.size > MAX_CUSTOMER_MEDIA_BYTES)) skipped += 1;
     else {
       if (kind) kept += 1;
       media.push({ contentType: a.contentType, ref: `resend/emails/${email.id}/attachments/${a.id}` });

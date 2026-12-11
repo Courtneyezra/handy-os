@@ -596,6 +596,8 @@ behind a header above the card. The top bar switches between three views, **Card
 no job yet, each in exactly one place: Calls in, Messages in, Handy chatting, Being priced, Quote
 sent, Paid, Booked (this week's) and On hold, which takes a job whatever its stage while a card
 holding it up waits for Ben, with the reason. A note about a job, or a call to make, holds nothing up.
+A job whose quote moved over from the old app is not on it until the customer writes or rings, a card holds
+it up, or it is booked.
 [The API places the cards](../api/src/views/pipeline.ts) from the same read as the rest of the screen,
 so it keeps itself current and nothing on it is dragged. It draws them as a **Board** (On hold across
 the top, then a column a place; on a phone the groups stack) or a **Flow** (a numbered circle a place,
@@ -752,8 +754,9 @@ A handyman's face is his photo, which Ben sets on the desk's handyman page, or h
 there is one. Every job video starts muted with a speaker at its bottom right (top right on the quote
 check, above the video's own controls); one tap is sound for every video until it is tapped off. The other internal
 surfaces retain their existing shell. The approved handyman visual source is recorded in
-[the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` renders each component
-on invented data; it is not in the navigation.
+[the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` is the component sheet: the two
+looks of [DESIGN.md](../../DESIGN.md), then each component as today's screens draw it, on invented data;
+it is not in the navigation.
 
 `src/ui/` holds only the page chrome the components leave to a screen (`PageTitle`, `Section`, `Eyebrow`, `Muted`,
 `CardLink`, `Empty`, `Failed`, `Loading`, `Notice`). The reference's customer line "ID checked ·
