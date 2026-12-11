@@ -678,6 +678,7 @@ function applyEffect(
       return true;
     case 'home_issue':
     case 'homes_link':
+    case 'landlord_ask':
       return false;
     case 'reply':
       return false;
@@ -1704,6 +1705,9 @@ async function leadTurn(
     await flush();
     result = { ...result, calls: [...result.calls, ...next.calls] };
     if (!next.reply) return false;
+    // The rewrite cannot ask again, and their yes is only ever to the line code wrote.
+    const text = next.reply.text;
+    if (result.effects.some((e) => e.kind === 'landlord_ask' && !text.includes(e.line))) return false;
     result = {
       ...result,
       reply: next.reply,
@@ -1844,7 +1848,12 @@ async function leadTurn(
       return { result, sent: null, held: true, note: 'lead agent: the reply could not be rendered' };
     }
     const bubbles: RenderedBubble[] = template ? [{ text: words, gapMs: 0 }] : rendered!.bubbles;
-    const named = await handymanNameHold(file, party, lead, leadCase, words);
+    // A street in a change's line said back may share a handyman's name: those words are code's.
+    const modelsOwn = result.effects.reduce(
+      (rest, effect) => (effect.kind === 'landlord_ask' ? rest.replaceAll(effect.line, '') : rest),
+      words,
+    );
+    const named = await handymanNameHold(file, party, lead, leadCase, modelsOwn);
     if (named) {
       if (await rewrite(words, named)) return answer();
       hooks.hold('send_refused', named);
@@ -1937,6 +1946,15 @@ async function leadTurn(
           hooks.log(`lead agent: the landlord's link was not sent (${messageOf(error)})`);
         });
     }
+    // Their yes is to a question they have been sent, so one that did not go waits for nothing.
+    for (const effect of result.effects)
+      if (effect.kind === 'landlord_ask' && words.includes(effect.line))
+        file.landlordAsk = {
+          change: effect.change,
+          line: effect.line,
+          turnId: turn.id,
+          at: hooks.now.toISOString(),
+        };
     // The plan is offered once: the case remembers the reply that said it.
     if (!leadCase.planMentioned && planOffered(leadCase.landlord) && words.includes(PLAN_COVERS_LINE))
       recordFact(file, {

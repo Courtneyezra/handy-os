@@ -146,6 +146,20 @@ export const CASE_FILE: Census<CaseFile> = {
     why: 'the id of each home the landlord lets; the rest of their record is what the desk tells them',
     read: (record) => record.homes.map((home) => home.propertyId),
   },
+  landlordAsk: {
+    kind: 'minted',
+    why: 'the home, file and message of the change they were asked about; the line is said to them',
+    read: ({ change, turnId }) => [
+      change.propertyId,
+      turnId,
+      ...(change.kind === 'paper' ? Object.values(change.source) : []),
+    ],
+  },
+  landlordDone: {
+    kind: 'minted',
+    why: 'the message their yes came in; what was done is said to them',
+    read: ({ turnId }) => [turnId],
+  },
   landlordAccount: { kind: 'value', why: 'whether the conversation is about their own record' },
   requests: {
     kind: 'minted',

@@ -136,6 +136,7 @@ import {
 } from './dbos/lead-nudges';
 import type { Desk } from '@handy-os/agents';
 import { syncControl } from './desk-intake';
+import { landlordChangePorts, type LandlordChatDeps } from './landlord-chat';
 import { deskInputGuard } from './desk-currentness';
 
 /**
@@ -502,6 +503,8 @@ export function leadAgentFor(
   quoteDelivery?: { providers: Providers; publicSiteOrigin?: string; compose?: QuoteMessageComposer },
   /** The gate a landlord's private link leaves by. Absent, none is sent. */
   links?: { providers: Providers; publicSiteOrigin?: string },
+  /** How a landlord's papers are fetched and read. */
+  papers: LandlordChatDeps = {},
 ): LeadDeskDeps {
   return {
     ...(links
@@ -782,6 +785,7 @@ export function leadAgentFor(
     },
     ports(file, c): LeadPorts {
       return {
+        landlordChanges: landlordChangePorts(db, context, file.id, now, papers),
         serviceArea: (postcode) => withBusiness(db, context, (scope) => isInServiceArea(scope, postcode)),
         outOfAreaLine: (postcode) =>
           withBusiness(db, context, async (scope) => {

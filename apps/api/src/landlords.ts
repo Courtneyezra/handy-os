@@ -47,20 +47,14 @@ import {
 import {
   addHomeItem,
   addPaper,
+  bookOwnHomeVisit,
   prepareItemPhoto,
   preparePaper,
   removeHomeItem,
   setHomePlace,
   type ObjectStore,
 } from '@handy-os/orchestration';
-import {
-  bookHomeVisit,
-  HomeVisitNotFoundError,
-  homeVisitById,
-  homeVisitPaidFor,
-  HomeVisitRefused,
-  planHomeVisits,
-} from '@handy-os/scheduling';
+import { planHomeVisits } from '@handy-os/scheduling';
 
 export interface LandlordDeps {
   /** What the link's text is sent through. Absent, a link is made and reported not sent. */
@@ -237,13 +231,9 @@ export async function bookOwnVisit(
   request: LandlordBookVisitRequest,
   deps: LandlordDeps,
 ) {
-  await withBusiness(db, writer.context, async (scope) => {
-    const visit = await homeVisitById(scope, request.visitId);
-    if (visit?.landlordId !== landlordId) throw new HomeVisitNotFoundError();
-    if (visit.status === 'planned' && !(await homeVisitPaidFor(scope, visit)))
-      throw new HomeVisitRefused('not_open');
-    await bookHomeVisit(scope, { ...request, by: writer.by }, deps.now?.() ?? new Date());
-  });
+  await withBusiness(db, writer.context, (scope) =>
+    bookOwnHomeVisit(scope, { ...request, landlordId, by: writer.by }, deps.now?.() ?? new Date()),
+  );
   return { ok: true as const };
 }
 

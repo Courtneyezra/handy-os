@@ -153,7 +153,8 @@ export interface InboundMedia {
 }
 
 /** An attachment the desk cannot open as it arrived; a voice note's carries the provider's pointer to its audio. */
-type UnopenedMedia = { unopened: 'document' } | { unopened: 'voice note'; ref: string; contentType: string };
+type UnopenedMedia =
+  { unopened: 'document'; ref?: string } | { unopened: 'voice note'; ref: string; contentType: string };
 
 const mediaKind = (contentType: string): DocumentKind | null =>
   /^image\//i.test(contentType) ? 'customer_photo' : /^video\//i.test(contentType) ? 'customer_video' : null;
@@ -174,10 +175,13 @@ async function recordMedia(
     const kind = mediaKind(item.contentType);
     if (!kind) {
       // A voice note keeps where the provider holds it, so the worker can transcribe it (ruling 206).
+      // A PDF keeps its pointer too: a landlord's safety paper is filed from it.
       unopened.push(
         /^audio\//i.test(item.contentType)
           ? { unopened: 'voice note', ref: item.ref, contentType: item.contentType }
-          : { unopened: 'document' },
+          : item.contentType.toLowerCase() === 'application/pdf'
+            ? { unopened: 'document', ref: item.ref }
+            : { unopened: 'document' },
       );
       skipped += 1;
       continue;

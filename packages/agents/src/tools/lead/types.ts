@@ -22,7 +22,14 @@ import type {
   HouseRules,
   TenantDay,
 } from '@handy-os/contracts';
-import type { ApprovedKnowledge, HandymanRoster, LandlordSummary, TenantHome } from '@handy-os/desk';
+import type {
+  ApprovedKnowledge,
+  ChatPaperSource,
+  HandymanRoster,
+  LandlordChange,
+  LandlordSummary,
+  TenantHome,
+} from '@handy-os/desk';
 import type { Coverage } from '@handy-os/domain';
 import type { QuotePricedBy } from '@handy-os/quoting';
 import type { z } from 'zod';
@@ -151,6 +158,8 @@ export interface LeadCase {
   homes?: TenantHome[];
   /** The record of the landlord writing, read for this message. */
   landlord?: LandlordSummary;
+  /** What their yes in this message did to their record, or why it could not. */
+  landlordDone?: string;
   /** Whether this conversation has already told them their plan covers it. */
   planMentioned?: boolean;
   /** Set once this job is a repair the tenant's landlord pays for. */
@@ -406,6 +415,19 @@ export interface QuoteDelivery {
   sent: { turnId: string; channel: string; body: string; answered: boolean } | null;
 }
 
+export interface LandlordChangePorts {
+  /** The free half days for the home's visit, from the diary their page reads. */
+  visitDays(
+    propertyId: string,
+  ): Promise<{ days: { day: string; slot: 'am' | 'pm'; say: string }[] } | { refused: string }>;
+  /** Checks a change could be made and writes the line said back; nothing is changed. */
+  draft(change: LandlordChange): Promise<{ line: string } | { refused: string }>;
+  /** The photo or PDF they sent, `back` files before the newest. Null when there is none. */
+  paper(back: number): Promise<ChatPaperSource | null>;
+  /** What is printed on it. */
+  readPaper(source: ChatPaperSource): Promise<{ reading: string } | { refused: string }>;
+}
+
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
 export interface LeadPorts {
   /** Desk validates the existing extraction before any writer round. No extra inference. */
@@ -461,6 +483,8 @@ export interface LeadPorts {
     alone?: boolean;
   }): Promise<void>;
   transitionStage?(to: JobStage): Promise<void>;
+  /** The small changes a landlord can make to their own record (./landlord-changes.ts). */
+  landlordChanges?: LandlordChangePorts;
   /**
    * The action's level on the autonomy ladder now (`autonomyLevel`, @handy-os/desk), read at
    * decision time on every turn, so a level a person moves holds from the next turn. Absent, each
@@ -549,6 +573,8 @@ export type LeadEffect =
   /** The customer named the live offer in their own words, in the message numbered `turnN`: the desk tags the job (`LeadDeskDeps.tagOffer`). */
   | { kind: 'offer_mention'; turnN: number }
   | { kind: 'homes_link'; tab: LandlordPageTab; propertyId: string | null }
+  /** A change said back in `line`, kept as waiting for their yes once the reply that says it has gone. */
+  | { kind: 'landlord_ask'; change: LandlordChange; line: string }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
   | { kind: 'offer_call'; when: 'now' }

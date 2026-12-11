@@ -65,7 +65,7 @@ describe("a landlord's record in the reply's brief", () => {
       '"Leaking tap" (booked Tuesday 27 October 2026)',
       'gas safety record runs out Monday 30 November 2026 (runs out soon)',
       'not on file: energy certificate',
-      'tenants asked for at the next visit: "Paint the hall"',
+      'to check at the next visit: "Paint the hall"',
       'active, 1 home on it at £30 a month a home',
       'next charge £30 on Monday 2 November 2026',
       'repairs up to £250 go ahead without asking them, and up to £400 in an emergency',

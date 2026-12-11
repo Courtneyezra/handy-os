@@ -109,6 +109,7 @@ import type {
   LeadToolDef,
   ToolRun,
 } from './types';
+import { LANDLORD_CHANGE_TOOLS } from './landlord-changes';
 import { landlordBooked, landlordDays, landlordHalves, landlordPence, rosterFor } from './landlord';
 import { linkIsUsable } from './types';
 import { pageSentenceList, pageStartDay, quotePageSentences } from './quote-page';
@@ -639,6 +640,10 @@ export function scopingQuestionsIn(text: string): string[] {
 /** A name asked without a postcode beside it: no question about the job, and the question budget does not count it. */
 const nameOnlyAsk = (q: string): boolean => asksForName(q) && !/\bpost\s?code\b/i.test(q);
 
+/** The say-back lines `draftLandlordChange` writes (@handy-os/orchestration): a confirmation of their own record, never a question about a job. */
+const RE_LANDLORD_ASK =
+  /^Shall we (?:(?:book|move) the visit |add ".*" to the next visit |note for .* where to find |add this to the list for |file the .* running out on )/i;
+
 /**
  * The questions that count as asked about the job: the budget, the questions waiting on the customer
  * and the one after the postcode. A photo or video request worded as a question is none of them: it is
@@ -650,7 +655,12 @@ export function jobDetailAsks(text: string): string[] {
   // "Shall we update your quote?" is the desk's confirmation, never a question about the job: it does
   // not count against any budget (the captain, HAO-846; Niro's was refused with all 5 spent).
   return questionParts(text).filter(
-    (q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q) && !RE_REQUOTE_ASK.test(q),
+    (q) =>
+      !isCallInvitation(q) &&
+      !RE_MEDIA_ASK.test(q) &&
+      !nameOnlyAsk(q) &&
+      !RE_REQUOTE_ASK.test(q) &&
+      !RE_LANDLORD_ASK.test(q),
   );
 }
 
@@ -2090,7 +2100,15 @@ const stageReply: (
         ]),
       )
       .join(' ');
-    const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
+    // A change asked about is said back in the line code wrote, whole: the yes is to those words, so
+    // nothing in them is a claim of the model's to check.
+    const asking = ctx.effects.find((e) => e.kind === 'landlord_ask')?.line;
+    if (asking && !text.includes(asking))
+      return refuse(
+        `the reply must carry this line word for word, so that their yes is to what will be done: ${asking}`,
+      );
+    const linkless = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
+    const checked = asking ? linkless.replaceAll(asking, '') : linkless;
     const reading = safety ? null : namesReading(checked);
     if (reading)
       return refuse(
@@ -2178,7 +2196,10 @@ const stageReply: (
     // Only the handyman who accepted the job is named to the customer (ruling 276): an open offer
     // is not an acceptance, so nobody offered it is named, and nobody at all before he accepts.
     const roster = ctx.ports.handymen ? await ctx.ports.handymen() : null;
-    const named = roster ? unacceptedHandymanNamed(text, rosterFor(roster, c)) : null;
+    // A street in the line said back may share a handyman's name: those words are code's.
+    const named = roster
+      ? unacceptedHandymanNamed(asking ? text.replaceAll(asking, '') : text, rosterFor(roster, c))
+      : null;
     if (named)
       return refuse(
         roster!.accepted
@@ -2419,6 +2440,7 @@ const stageReply: (
         !RE_MEDIA_ASK.test(q) &&
         !nameOnlyAsk(q) &&
         !RE_REQUOTE_ASK.test(q) &&
+        !RE_LANDLORD_ASK.test(q) &&
         (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
     );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget && c.addedWork) {
@@ -3186,4 +3208,5 @@ export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   escalate,
   record_home_issue: recordHomeIssue,
   send_homes_link: sendHomesLink,
+  ...LANDLORD_CHANGE_TOOLS,
 } as unknown as Readonly<Record<LeadTool, LeadToolDef<never>>>;

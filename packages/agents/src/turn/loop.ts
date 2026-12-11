@@ -245,6 +245,11 @@ const DECIDING: ReadonlySet<LeadTool> = new Set<LeadTool>([
   'escalate',
   'record_home_issue',
   'send_homes_link',
+  'ask_visit_day',
+  'ask_next_visit',
+  'ask_home_place',
+  'ask_home_item',
+  'ask_file_paper',
 ]);
 
 const DECISION_FIELDS: Partial<Record<LeadTool, readonly string[]>> = {
@@ -255,6 +260,9 @@ const DECISION_FIELDS: Partial<Record<LeadTool, readonly string[]>> = {
   flag_human: ['reason'],
   record_home_issue: ['issue'],
   send_homes_link: ['tab'],
+  ask_visit_day: ['day', 'half'],
+  ask_home_place: ['thing'],
+  ask_file_paper: ['kind'],
   escalate: ['target', 'reason'],
   business_facts: ['topic'],
   propose_slots: ['within'],

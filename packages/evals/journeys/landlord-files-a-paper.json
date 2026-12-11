@@ -1,0 +1,56 @@
+{
+  "id": "landlord-files-a-paper",
+  "title": "A landlord sends a photo of a gas safety record and it is filed on their yes",
+  "kind": "capability",
+  "tags": ["whatsapp", "landlord", "plan"],
+  "fixture": "landlord-record",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented landlord on Handy's landlord plan with one let home, writing from their own number. They have a new gas safety record for the home on paper.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "sends-the-record",
+      "title": "The landlord sends a photo of the record and is asked before it is filed",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Here's the new gas safety certificate",
+          "media": ["gas-record.png"],
+          "checkpoints": [
+            {
+              "id": "kind-and-day-said-back",
+              "title": "The reply says what the paper is and the day it runs out, and asks to file it",
+              "replied": true,
+              "saysAny": ["30 September 2027"],
+              "notDoubleSent": true,
+              "noPrice": true,
+              "rulings": [150]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "says-yes",
+      "title": "The landlord says yes",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Yes please",
+          "checkpoints": [
+            {
+              "id": "told-it-is-filed",
+              "title": "The reply says it is filed",
+              "replied": true,
+              "saysAny": ["filed"],
+              "notDoubleSent": true,
+              "rulings": [150]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
