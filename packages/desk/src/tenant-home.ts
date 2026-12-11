@@ -11,7 +11,13 @@ import { customerVisibleFacts, recordFact, type CaseFile, type Party, type Tenan
 import { hasQuotedOrInvoicedJob } from './database-store';
 import type { ChannelKind, Role } from './identity';
 
-const HOUSEHOLD_ROLES: ReadonlySet<Role> = new Set<Role>(['tenant', 'known_customer', 'new_person']);
+const HOUSEHOLD_ROLES: ReadonlySet<Role> = new Set<Role>([
+  'tenant',
+  'known_customer',
+  'new_person',
+  // A landlord can rent a home of their own too (./landlord-home.ts runs after this one).
+  'landlord',
+]);
 const PROVING_CHANNELS: ReadonlySet<ChannelKind> = new Set<ChannelKind>(['whatsapp', 'sms', 'email']);
 const PAST_REPAIRS_MAX = 8;
 /** A furnished let's inventory can run to hundreds of lines; the desk is told the first of them. */

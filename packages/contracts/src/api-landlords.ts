@@ -187,6 +187,27 @@ export const LANDLORD_LINK_PATTERN = /^[A-Za-z0-9_-]{44}$/;
 /** The page of the app a landlord's link opens. */
 export const landlordFormPath = (token: string): string => `/landlord/${token}`;
 
+/** The tabs of a landlord's own page the desk can send them to; `papers` is a home's own page. */
+export const LANDLORD_PAGE_TABS = ['home', 'repairs', 'visits', 'plan', 'papers'] as const;
+export type LandlordPageTab = (typeof LANDLORD_PAGE_TABS)[number];
+
+const MY_HOMES_PAGE = /^\/my-homes(\/homes(\/[0-9a-f-]{36})?|\/visits|\/plan|\/repairs)?$/;
+
+/** The query on a private link naming the page it opens on. */
+export const LANDLORD_LINK_PAGE_PARAM = 'to';
+
+export function landlordPagePath(tab: LandlordPageTab, propertyId: string | null): string {
+  if (tab === 'home') return '/my-homes';
+  if (tab === 'papers') return propertyId ? `/my-homes/homes/${propertyId}` : '/my-homes/homes';
+  return `/my-homes/${tab}`;
+}
+
+/** The page a link's query names, or their first page when it names none of theirs. */
+export function landlordPageOf(search: string): string {
+  const to = new URLSearchParams(search).get(LANDLORD_LINK_PAGE_PARAM);
+  return to && MY_HOMES_PAGE.test(to) ? to : '/my-homes';
+}
+
 /** The token in a landlord link's path, or null when the path is not one. */
 export function landlordTokenOf(pathname: string): string | null {
   const match = /^\/landlord\/([A-Za-z0-9_-]+)\/?$/.exec(pathname);

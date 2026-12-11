@@ -33,6 +33,8 @@ import {
   type LeadTool,
   parseTenantDaysNote,
   TENANT_DAYS_NOTE,
+  LANDLORD_PAGE_TABS,
+  type LandlordPageTab,
 } from '@handy-os/contracts';
 import {
   BUBBLE_CEILING,
@@ -107,6 +109,7 @@ import type {
   LeadToolDef,
   ToolRun,
 } from './types';
+import { landlordBooked, landlordDays, landlordHalves, landlordPence, rosterFor } from './landlord';
 import { linkIsUsable } from './types';
 import { pageSentenceList, pageStartDay, quotePageSentences } from './quote-page';
 import { nameAgain, ownToAnswer, unsureOfVideo, WHO_PRICED_SENTENCE, whoPricedAsked } from './own-to-answer';
@@ -989,8 +992,12 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
   const repairs = ctx.leadCase.landlordRepairs ?? [];
   // A landlord is asked which home and told the days its tenant gave: a house number is no time, and
   // those days are not ones we are offering.
-  const unaddressed = repairs
-    .flatMap((repair) => repair.home.split(','))
+  const homeNames = [
+    ...repairs.map((repair) => repair.home),
+    ...(ctx.leadCase.landlord?.homes.map((home) => home.address) ?? []),
+  ];
+  const unaddressed = homeNames
+    .flatMap((home) => home.split(','))
     .map((part) => part.trim())
     .filter((part) => /\d/.test(part) && /\p{L}/u.test(part))
     .reduce(
@@ -1044,7 +1051,11 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     );
   if (repeated) return repeated[0];
   const tenantDays = repairs.flatMap((repair) => repair.days);
-  const dates = [...ctx.state.slots.map((s) => s.date), ...tenantDays.map((d) => d.day)];
+  const dates = [
+    ...ctx.state.slots.map((s) => s.date),
+    ...tenantDays.map((d) => d.day),
+    ...landlordDays(ctx.leadCase.landlord),
+  ];
   const allowed = new Set(dates);
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/London',
@@ -1105,7 +1116,11 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     ['am', 'mornings?'],
     ['pm', 'afternoons?'],
   ] as const)
-    if (tenantDays.some((d) => d.slot === null || d.slot === half))
+    if (
+      [...tenantDays, ...landlordHalves(ctx.leadCase.landlord)].some(
+        (d) => d.slot === null || d.slot === half,
+      )
+    )
       remaining = remaining.replace(new RegExp(`\\b${word}\\b`, 'g'), '');
   const weekdays = new Set(dates.map(weekdayOf));
   remaining = remaining.replace(
@@ -2108,7 +2123,11 @@ const stageReply: (
     const amountCheck = lineAmounts.reduce((rest, clause) => rest.replace(clause, ''), checked);
     // A figure the customer typed is theirs to be given back (HAO-681: "We hear you on the £600" was
     // refused); only a figure of ours is a price.
-    const theirs = new Set(c.thread.filter((m) => m.from === 'customer').flatMap((m) => figuresIn(m.text)));
+    // A landlord's own record is a source too: its sums are said as it holds them.
+    const theirs = new Set([
+      ...c.thread.filter((m) => m.from === 'customer').flatMap((m) => figuresIn(m.text)),
+      ...landlordPence(c.landlord),
+    ]);
     if (figuresIn(amountCheck).some((pence) => !theirs.has(pence)))
       return refusePrice(
         `no price: totals, deposits, balances and splits use the exact paymentSentence returned by read_quote; a line price must name the matching current quote line`,
@@ -2147,7 +2166,9 @@ const stageReply: (
       );
     // A booking, an acceptance or a payment happens on the quote page, never in a message (ruling 12:
     // "picker for booking"): it is said only once the case holds it, and a refund never.
-    const claimed = safety ? null : unsupportedStateClaim(checked, caseStanding(c));
+    const stated = safety ? null : unsupportedStateClaim(checked, caseStanding(c));
+    // "Your visit is booked" is true of a landlord whose record holds the booking.
+    const claimed = stated?.kind === 'booking' && landlordBooked(c.landlord) ? null : stated;
     if (claimed)
       return refuse(
         claimed.kind === 'refund'
@@ -2157,7 +2178,7 @@ const stageReply: (
     // Only the handyman who accepted the job is named to the customer (ruling 276): an open offer
     // is not an acceptance, so nobody offered it is named, and nobody at all before he accepts.
     const roster = ctx.ports.handymen ? await ctx.ports.handymen() : null;
-    const named = roster ? unacceptedHandymanNamed(text, roster) : null;
+    const named = roster ? unacceptedHandymanNamed(text, rosterFor(roster, c)) : null;
     if (named)
       return refuse(
         roster!.accepted
@@ -2609,6 +2630,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
           booked: 'scheduled',
           post_job: 'done',
           not_serviceable: 'not_serviceable',
+          landlord: 'enquiry',
         } as const
       )[c.state];
     const to = args.to_stage === 'ready' ? 'scoping' : 'not_serviceable';
@@ -2946,7 +2968,7 @@ const FLAG_REASONS = [
 const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   name: 'flag_human',
   description:
-    'Note a side matter in Ben’s activity list without stopping the conversation: it holds nothing, nobody writes to the customer because of it, and your reply is still theirs. new_job opens a separate case for new work only once this job is done; fact_not_approved puts a business question the knowledge base cannot answer on the knowledge-gaps list; question_for_ben, customer_request, media_review, safety and other are notes. Note only what Ben should know, never your own next step (asking for the postcode, a photo, a video or a detail is your reply’s job).',
+    'Note a side matter in Ben’s activity list without stopping the conversation: it holds nothing, nobody writes to the customer because of it, and your reply is still theirs. new_job opens a separate case for new work, once this job is done or from a landlord’s questions about their homes; fact_not_approved puts a business question the knowledge base cannot answer on the knowledge-gaps list; question_for_ben, customer_request, media_review, safety and other are notes. Note only what Ben should know, never your own next step (asking for the postcode, a photo, a video or a detail is your reply’s job).',
   input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
@@ -2978,7 +3000,8 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
       );
     }
     // Every job a customer lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026).
-    if (args.reason === 'new_job' && ctx.leadCase.state !== 'post_job')
+    // A landlord's account conversation is no job, so work they ask for there is a case of its own.
+    if (args.reason === 'new_job' && !['post_job', 'landlord'].includes(ctx.leadCase.state))
       return refuse(
         ctx.leadCase.state === 'chat_scoping' || ctx.leadCase.state === 'ready'
           ? 'every job the customer lists stays on this case, one visit and one quote: add it to job_type with update_brief (several jobs separated by semicolons, category odd_jobs when they differ) and keep scoping'
@@ -3054,6 +3077,23 @@ const escalate: LeadToolDef<{
 
 /** What a tenant is told once a request that can wait is on their landlord's list. */
 export const WISH_KEPT_LINE = "I've put that on your landlord's list.";
+
+const sendHomesLink: LeadToolDef<{ tab: LandlordPageTab; property_id: string }> = {
+  name: 'send_homes_link',
+  description:
+    "Send the landlord a fresh private link to their own page, as a message of its own to their phone after your reply. tab is the part they need: home, repairs, visits, plan, or papers for one home's papers, where property_id is that home's id and is otherwise an empty string. You never see or write the link: say in your reply that it follows in a separate message.",
+  input: z.strictObject({ tab: z.enum(LANDLORD_PAGE_TABS), property_id: z.string() }),
+  run(args, ctx) {
+    const homes = ctx.leadCase.landlord?.homes;
+    if (!homes) return refuse('only a landlord writing from their own number or address has a page to send');
+    if (args.property_id && !homes.some((h) => h.propertyId === args.property_id))
+      return refuse('property_id is the id of one of their homes, or an empty string');
+    if (ctx.effects.some((e) => e.kind === 'homes_link'))
+      return refuse('their link is already being sent after this reply');
+    ctx.effects.push({ kind: 'homes_link', tab: args.tab, propertyId: args.property_id || null });
+    return ok({ link: 'sent as its own message to their phone after your reply' });
+  },
+};
 
 const HOME_ISSUE_KINDS_ASKED = ['sorted', 'wish', 'returned'] as const;
 
@@ -3145,4 +3185,5 @@ export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   flag_human: flagHuman,
   escalate,
   record_home_issue: recordHomeIssue,
+  send_homes_link: sendHomesLink,
 } as unknown as Readonly<Record<LeadTool, LeadToolDef<never>>>;

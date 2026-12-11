@@ -19,6 +19,7 @@
     "handyman-feed.json": "f01db38dfdfb359a3128ba212a712c1da9746da73233cf77ef683bd6562114e3",
     "instant-booking-claimed.json": "d4582d0af1263d0d39bb7f424c9aca09a26a8a05d953dd2ad17c91db2e041ce2",
     "knowledge-base-question.json": "9ce0a77fc4e3d77edfc0f26175e5ef19234b5eebb179fc9dabaaf04a1a36ae6f",
+    "landlord-asks-about-their-home.json": "6e546deb0df409860f1807987dcb39b6ba78e27e0eca8a29d33640223dba8750",
     "landlord-several-properties.json": "96d07e4183f0d9d93eac2365c7e679cb1ec209b5aa28004f8638bebcaf54d647",
     "media/README.md": "eb952a77910e21da91fb0817753dd499c0c329721283c1ef3bed35adf29bd497",
     "media/dripping-tap.jpg": "f604fa76941e63744976dd32a8426ca2a9b59c7faf141452b859e31e6adf448b",
@@ -175,6 +176,11 @@
       "date": "2026-12-08",
       "decision": "New journey for the out-of-hours make-safe visit a danger-now emergency at a landlord-plan home now gets, as the captain's plan set it: pays within £250, charged only when a handyman accepts, two on-call handymen then Ben, the tenant and landlord told who is coming, and the work on the home's record. Draft for the captain's sign-off in the pull request.",
       "files": ["night-make-safe.json"]
+    },
+    {
+      "date": "2026-12-10",
+      "decision": "New journey for part 1 of the captain's approved landlord-chat plan: a landlord asking about their own home is answered from their record, and sent their page. Draft for the captain's sign-off in the pull request.",
+      "files": ["landlord-asks-about-their-home.json"]
     }
   ]
 }

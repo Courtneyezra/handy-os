@@ -126,6 +126,7 @@ export {
   LANDLORD_LINK_DAYS,
   landlordById,
   landlordForPhone,
+  knownLandlordOf,
   LandlordNotFoundError,
   landlordOfLink,
   LandlordRefusedError,

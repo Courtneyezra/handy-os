@@ -26,6 +26,7 @@ export const AGENT_TOOLS = [
   'flag_human',
   'escalate',
   'record_home_issue',
+  'send_homes_link',
   'rate_card',
   'materials_catalogue',
   'materials_search',
@@ -60,6 +61,7 @@ export const ROUTER_INTENTS = [
   'recruitment',
   'supplier_or_spam',
   'unclear',
+  'landlord_account',
 ] as const;
 export type RouterIntent = (typeof ROUTER_INTENTS)[number];
 
