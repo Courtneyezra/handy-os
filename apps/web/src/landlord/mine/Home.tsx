@@ -78,9 +78,6 @@ export function TodoVisit({
         <Chip tone="s">Home visit</Chip>
       </p>
       <h2>{visit.open?.first ? 'Pick a day for the first visit' : 'Pick a day for the next visit'}</h2>
-      <p className="hs-mine-sub">
-        <Address address={visit.address} />
-      </p>
       <BookVisit visit={visit} book={book} dueSaid />
     </Card>
   );
