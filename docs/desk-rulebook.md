@@ -53,6 +53,7 @@ rule.
 | S11  | Gives one short acknowledgement to "I'll get back to you" or a promise of more, then waits.                                                                                                                  | 8, 19, 90             | signed      |
 | S12  | While scoping, reads a product link the customer sends, and searches the web for how a linked or named product is assembled or fitted, at most two links and two searches a turn.                            | captain 25 Oct; built | new         |
 | S13  | The postcode question may also ask whether the job is at the customer's own home or one they rent out or manage, once and only while nothing says. No other question invites anything about their situation. | captain 5 Nov; built  | new         |
+| S14  | Explains the video ask once more, and only once, to a customer unsure what to film.                                                                                                                          | founder 26 Nov        | new         |
 
 ## 3. The quote
 
@@ -136,13 +137,14 @@ rule.
 
 ## 8. Staff in a chat
 
-| Rule | The desk                                                                                                                                                              | Sources                  | Status       |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------ |
-| T1   | Puts no content checks on Ben's own words. Only the channel's rules apply.                                                                                            | 43, 145                  | signed       |
-| T2   | Stays out of every conversation with a customer a person has taken over, until it is handed back.                                                                     | 115, 152                 | signed       |
-| T3   | Treats a staff message as taking the chat: the AI may draft but sends nothing, takes what staff said as fact, and restarts the follow-up clock when the chat returns. | 15, 60; built; audit     | conflict X16 |
-| T4   | Lets the assigned handyman message the customer through the business number, with the desk's safety checks.                                                           | 262                      | signed       |
-| T5   | Keeps Ben in charge of a customer until a handyman takes over.                                                                                                        | direction: Ben in charge | signed       |
+| Rule | The desk                                                                                                                                                                                                                                           | Sources                  | Status         |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------------- |
+| T1   | Puts no content checks on Ben's own words. Only the channel's rules apply.                                                                                                                                                                         | 43, 145                  | signed         |
+| T2   | Stays out of every conversation with a customer a person has taken over, until it is handed back.                                                                                                                                                  | 115, 152                 | signed         |
+| T3   | Keeps replying after a staff member sends from the desk's reply box, unless they press Take over (T2). A staff message into a chat a handyman holds takes it for the staff member. Once a quote has gone, a staff message restarts its follow-ups. | 60; built                | conflict X16   |
+| T4   | Lets the assigned handyman message the customer through the business number, with the desk's safety checks.                                                                                                                                        | 262                      | signed         |
+| T5   | Keeps Ben in charge of a customer until a handyman takes over.                                                                                                                                                                                     | direction: Ben in charge | signed         |
+| T6   | Treats every staff message as taking the chat: the AI drafts but sends nothing, and treats what staff said as fact.                                                                                                                                | audit                    | new, not built |
 
 ## 9. Stops
 
@@ -192,53 +194,53 @@ rule.
 
 ## Open conflicts
 
-| Conflict             | What disagrees                                                                                                                                                                                                                                            |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| X1 Call times        | Answer 289 says a call works as answer 250 stands: call now or one of 3 times, one retry, and (revised 24 Nov) the nearest free times from Ben's diary. The desk books no call time and rings a call-now once; only a booked callback still gets a retry. |
-| X2 Guide range       | The AI pricing direction sends every quote through with no handover. A job Ben sets to a guide range, or one never judged, goes out unbookable and becomes Ben's.                                                                                         |
-| X3 Chasing Ben       | Answer 248 says Ben after 2 hours and the captain after 4. That chase is not built: instead the desk messages Ben after 5 minutes and the owner after 20, counted 8 AM to 8 PM, about a card blocking a customer, and no owner number is set by default.  |
-| X4 Scoping reminders | Answers 8 and 281 say acknowledge, then quiet, apart from one follow-up to a bare hello. The desk reminds after an unanswered scoping reply twice.                                                                                                        |
-| X5 Two live jobs     | Answer 277 says ask which job. A message naming neither of two booked jobs is held for Ben.                                                                                                                                                               |
-| X6 Sign-off          | Answer 190 signs "Thanks / Ben" on a reply that closes something. The current reply path signs nothing; the older one still does. The 26 Oct decision removes it from fixed lines only.                                                                   |
-| X7 Coming back       | Answers 139 and 273 say never promise to come back, and 269 says "we". The missed-call lines say "Ben here ... I'll ring you back" (answers 162, 250), and one line says "We'll come back to you."                                                        |
-| X8 Days in chat      | Answer 12 says never offer a slot. The current reply instructions let it offer, not promise, a day read from the diary.                                                                                                                                   |
-| X9 Emoji             | Answer 264 allows one wave, smile or laugh. Every quote message carries a pointing hand, often with a wave.                                                                                                                                               |
-| X10 Emergency call   | Answer 279 says push them to ring us. Where the business has no number of its own, the desk offers to ring them.                                                                                                                                          |
-| X11 Refused callers  | Answer 188 chose a keep-in-touch WhatsApp even to a caller who refused. It was not built, on data protection grounds; nothing is sent. The captain has not confirmed that change.                                                                         |
-| X12 Hours wording    | The 6 Dec hours decision says "open 24/7". The desk's banned words include "24/7".                                                                                                                                                                        |
-| X13 Changing a quote | Answer 243 (revised 24 Nov) re-prices at once and gives Ben the revision where the customer asks outright for a change. The desk asks first, and re-prices on a yes.                                                                                      |
-| X14 Identity         | Answer 283 holds a doubt about who we are. The desk's identity reason holds a doubt about who the customer is.                                                                                                                                            |
-| X15 No day to book   | Answers 144, 171 and 191 give a thread with no bookable date to Ben with no timing. Where the quote page shows no free day, the desk says so and raises no card.                                                                                          |
-| X16 Staff reply      | Answer 60 hands the chat back to the desk as soon as a person has replied. The desk treats a staff message as taking the chat until it is handed back.                                                                                                    |
-| X17 Complaint lines  | Answers 89, 205 and 247 send Ben's own lines for a complaint, refund or trust doubt, as he signed them. The desk is given no signed line: it words its own apology, keeps plain default lines for a complaint and a refund, and has no trust line.        |
-| X18 Landlord prices  | The 4 Dec revision of answer 26 sends a landlord's repair price with no check unless it is big or complex. A later decision to have the AI price everything sends big and complex ones too.                                                               |
+| Conflict             | What disagrees                                                                                                                                                                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| X1 Call times        | Answer 289 says a call works as answer 250 stands: call now or one of 3 times, one retry, and (revised 24 Nov) the nearest free times from Ben's diary. The desk books no call time and rings a call-now once; only a booked callback still gets a retry.                           |
+| X2 Guide range       | The AI pricing direction sends every quote through with no handover. A job Ben sets to a guide range, or one never judged, goes out unbookable and becomes Ben's.                                                                                                                   |
+| X3 Chasing Ben       | Answer 248 says Ben after 2 hours and the captain after 4. That chase is not built: instead the desk messages Ben after 5 minutes and the owner after 20, counted 8 AM to 8 PM, about a card blocking a customer, and no owner number is set by default.                            |
+| X4 Scoping reminders | Answers 8 and 281 say acknowledge, then quiet, apart from one follow-up to a bare hello. The desk reminds after an unanswered scoping reply twice.                                                                                                                                  |
+| X5 Two live jobs     | Answer 277 says ask which job. A message naming neither of two booked jobs is held for Ben.                                                                                                                                                                                         |
+| X6 Sign-off          | Answer 190 signs "Thanks / Ben" on a reply that closes something. The current reply path signs nothing; the older one still does. The 26 Oct decision removes it from fixed lines only.                                                                                             |
+| X7 Coming back       | Answers 139 and 273 say never promise to come back, and 269 says "we". The missed-call lines say "Ben here ... I'll ring you back" (answers 162, 250), and one line says "We'll come back to you."                                                                                  |
+| X8 Days in chat      | Answer 12 says never offer a slot. The current reply instructions let it offer, not promise, a day read from the diary.                                                                                                                                                             |
+| X9 Emoji             | Answer 264 allows one wave, smile or laugh. Every quote message carries a pointing hand, often with a wave.                                                                                                                                                                         |
+| X10 Emergency call   | Answer 279 says push them to ring us. Where the business has no number of its own, the desk offers to ring them.                                                                                                                                                                    |
+| X11 Refused callers  | Answer 188 chose a keep-in-touch WhatsApp even to a caller who refused. It was not built, on data protection grounds; nothing is sent. The captain has not confirmed that change.                                                                                                   |
+| X12 Hours wording    | The 6 Dec hours decision says "open 24/7". The desk's banned words include "24/7".                                                                                                                                                                                                  |
+| X13 Changing a quote | Answer 243 (revised 24 Nov) re-prices at once and gives Ben the revision where the customer asks outright for a change. The desk asks first, and re-prices on a yes.                                                                                                                |
+| X14 Identity         | Answer 283 holds a doubt about who we are. The desk's identity reason holds a doubt about who the customer is.                                                                                                                                                                      |
+| X15 No day to book   | Answers 144, 171 and 191 give a thread with no bookable date to Ben with no timing. Where the quote page shows no free day, the desk says so and raises no card.                                                                                                                    |
+| X16 Staff reply      | Answer 60 hands the chat back to the desk as soon as a person has replied. A reply from the desk's reply box leaves the desk replying, but one into a chat a handyman holds takes it until it is handed back. A design audit proposes that every staff message takes the chat (T6). |
+| X17 Complaint lines  | Answers 89, 205 and 247 send Ben's own lines for a complaint, refund or trust doubt, as he signed them. The desk is given no signed line: it words its own apology, keeps plain default lines for a complaint and a refund, and has no trust line.                                  |
+| X18 Landlord prices  | The 4 Dec revision of answer 26 sends a landlord's repair price with no check unless it is big or complex. A later decision to have the AI price everything sends big and complex ones too.                                                                                         |
 
 ## Unnumbered sources
 
 Line numbers are as of 11 Dec 2026.
 
-| Source                              | Where it is recorded                                                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| founder 13 Nov                      | `packages/desk/src/render.ts:95`                                                                                      |
-| founder 18 Nov                      | packages/comms/src/gate.ts:988; apps/worker/src/failure-holding.ts:3                                                  |
-| founder 19 Nov                      | packages/desk/src/call-offer.ts:161; packages/comms/src/call-runs.ts:16                                               |
-| founder 22 Nov                      | packages/contracts/src/api-picks.ts:217; packages/domain/src/fast-track.ts:2                                          |
-| founder 26 Nov                      | packages/agents/src/desk.ts:1784; packages/agents/src/tools/lead/tools.ts:2507; packages/agents/src/turn/prompt.ts:83 |
-| founder 30 Nov                      | packages/quoting/src/follow-up-times.ts:2; packages/agents/src/tools/lead/own-to-answer.ts:10                         |
-| founder Dec                         | `packages/quoting/src/price-writer.ts:4596`                                                                           |
-| captain 5 Nov                       | packages/desk/src/whose-place.ts:80; packages/agents/src/tools/lead/tools.ts:903                                      |
-| captain 25 Oct                      | `packages/evals/journeys.signed.json:52`; packages/agents/src/turn/product-pages.ts:2                                 |
-| captain 26 Oct                      | packages/desk/src/fixed-lines.ts:42; packages/comms/src/call-bridge.ts:61; packages/agents/src/desk.ts:4511           |
-| captain 5 Dec                       | packages/comms/src/call-bridge.ts:635; packages/desk/src/call-offer.ts:23                                             |
-| captain 6 and 7 Dec                 | packages/quoting/src/follow-up-times.ts:4 and :51                                                                     |
-| captain 6 Dec                       | packages/contracts/src/person-name.ts:138                                                                             |
-| captain 6 Dec (landlords)           | the note under answer 26                                                                                              |
-| first-release requirements          | `docs/handover/PRD.md` requirements 4 to 7; the note under answer 162                                                 |
-| direction: AI pricing               | `packages/quoting/src/price-writer.ts:4596`                                                                           |
-| direction: Ben in charge            | standing direction of 6 Dec 2026; not recorded elsewhere in this project                                              |
-| direction: hours                    | `packages/contracts/src/knowledge-base-seed.json:44`                                                                  |
-| direction: no repeating, typed name | packages/agents/src/tools/lead/tools.ts:1280 (the name); the rest is not recorded elsewhere in this project           |
-| direction: no AI card               | `apps/web/src/quote/LandlordApproval.tsx:4`                                                                           |
+| Source                              | Where it is recorded                                                                                                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| founder 13 Nov                      | `packages/desk/src/render.ts:95`                                                                                                                                           |
+| founder 18 Nov                      | packages/comms/src/gate.ts:988; apps/worker/src/failure-holding.ts:3                                                                                                       |
+| founder 19 Nov                      | packages/desk/src/call-offer.ts:161; packages/comms/src/call-runs.ts:16                                                                                                    |
+| founder 22 Nov                      | packages/contracts/src/api-picks.ts:217; packages/domain/src/fast-track.ts:2                                                                                               |
+| founder 26 Nov                      | packages/agents/src/desk.ts:1784; packages/agents/src/tools/lead/tools.ts:2507; packages/agents/src/turn/prompt.ts:83; packages/agents/src/tools/lead/own-to-answer.ts:216 |
+| founder 30 Nov                      | packages/quoting/src/follow-up-times.ts:2; packages/agents/src/tools/lead/own-to-answer.ts:10                                                                              |
+| founder Dec                         | `packages/quoting/src/price-writer.ts:4596`                                                                                                                                |
+| captain 5 Nov                       | packages/desk/src/whose-place.ts:80; packages/agents/src/tools/lead/tools.ts:903                                                                                           |
+| captain 25 Oct                      | `packages/evals/journeys.signed.json:52`; packages/agents/src/turn/product-pages.ts:2                                                                                      |
+| captain 26 Oct                      | packages/desk/src/fixed-lines.ts:42; packages/comms/src/call-bridge.ts:61; packages/agents/src/desk.ts:4511                                                                |
+| captain 5 Dec                       | packages/comms/src/call-bridge.ts:635; packages/desk/src/call-offer.ts:23                                                                                                  |
+| captain 6 and 7 Dec                 | packages/quoting/src/follow-up-times.ts:4 and :51                                                                                                                          |
+| captain 6 Dec                       | packages/contracts/src/person-name.ts:138                                                                                                                                  |
+| captain 6 Dec (landlords)           | the note under answer 26                                                                                                                                                   |
+| first-release requirements          | `docs/handover/PRD.md` requirements 4 to 7; the note under answer 162                                                                                                      |
+| direction: AI pricing               | `packages/quoting/src/price-writer.ts:4596`                                                                                                                                |
+| direction: Ben in charge            | standing direction of 6 Dec 2026; not recorded elsewhere in this project                                                                                                   |
+| direction: hours                    | `packages/contracts/src/knowledge-base-seed.json:44`                                                                                                                       |
+| direction: no repeating, typed name | packages/agents/src/tools/lead/tools.ts:1280 (the name); the rest is not recorded elsewhere in this project                                                                |
+| direction: no AI card               | `apps/web/src/quote/LandlordApproval.tsx:4`                                                                                                                                |
 
 | `built` rule | Where the behaviour is                                                                                                                                |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -258,6 +260,16 @@ Line numbers are as of 11 Dec 2026.
 | C11          | `apps/worker/src/call-summary.ts`                                                                                                                     |
 | H9           | `packages/agents/src/turn/desk-turn.ts:1665`                                                                                                          |
 | R8           | `packages/desk/src/safety-lines.ts:27`                                                                                                                |
+| F11          | `packages/agents/src/turn/runaway.ts:21`; `apps/api/src/actions/exceptions.ts:503`                                                                    |
+| S8           | `packages/agents/src/turn/next-step.ts:245`                                                                                                           |
+| S12          | `packages/agents/src/turn/product-pages.ts:2`                                                                                                         |
+| S13          | `packages/agents/src/tools/lead/tools.ts:907`; `packages/agents/src/turn/prompt.ts:50`                                                                |
+| Q6           | `packages/agents/src/quote-message.ts:129`                                                                                                            |
+| Q9           | `packages/orchestration/src/quote-wait.ts:37`                                                                                                         |
+| Q10          | `packages/agents/src/tools/lead/tools.ts:1690`                                                                                                        |
+| T3           | `packages/comms/src/gate.ts:1038`; `apps/api/src/desk-writing.ts:182`                                                                                 |
+| O5           | `packages/desk/src/call-offer.ts:312`; `packages/comms/src/call-bridge.ts:3025`                                                                       |
+| R4           | `packages/desk/src/fixed-lines.ts:42`; `packages/agents/src/quote-message.ts:155`                                                                     |
 
 ## Where every answer went
 
