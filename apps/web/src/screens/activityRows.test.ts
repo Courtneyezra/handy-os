@@ -187,7 +187,7 @@ describe('sorting', () => {
     const groups = activityGroups(
       'turn',
       'urgent',
-      { home: undefined, queue: { items }, cards, notes, settings: null, standing },
+      { home: undefined, queue: { items }, cards, notes, settings: null, spam: null, standing },
       NOW,
     );
     expect(groups[0]!.rows.map((row) => row.title)).toEqual([
