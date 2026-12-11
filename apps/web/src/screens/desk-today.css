@@ -2377,3 +2377,83 @@
   text-align: left;
   cursor: pointer;
 }
+
+/* Quotes, invoices and money on the customer and job cards. */
+.hs-bens-desk .dm-line p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+}
+.hs-bens-desk .dm-line .dm-stop {
+  margin-top: 4px;
+  color: var(--desk-warn);
+}
+.hs-bens-desk .dm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-bens-desk .dm-item,
+.hs-bens-desk .dm-preview {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+}
+.hs-bens-desk .dm-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+}
+.hs-bens-desk .dm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.hs-bens-desk .dm-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+.hs-bens-desk .dm-facts dt {
+  color: var(--desk-fg-3);
+  font-size: 11px;
+}
+.hs-bens-desk .dm-facts dd {
+  margin: 0;
+  font-size: 12.5px;
+}
+.hs-bens-desk .dm-warn {
+  margin: 0;
+  color: var(--desk-warn);
+  font-size: 12.5px;
+}
+.hs-bens-desk :is(.dm-pays, .dm-lines) {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+.hs-bens-desk :is(.dm-pays, .dm-lines) li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+@media (max-width: 899.98px) {
+  .hs-bens-desk .dm-facts {
+    grid-template-columns: 1fr;
+  }
+}

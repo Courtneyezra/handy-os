@@ -20,7 +20,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
 import { quotePath } from '../lib/deskQuote';
-import { plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
+import { plural, poundsLabel, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
 import { useRing } from './CallButton';
 import { CardWriter, ChatWriter, type Asked, type WriteAsk } from './ChatWriter';
 import { CompletionRefund, unhappyCheckOf } from './CompletionCheck';
@@ -32,6 +32,7 @@ import { Decision, Facts, Panel, StageTrack, usePhoneWidth } from './deskPanels'
 import { NudgeButton } from './DeskRails';
 import { chipOf, spansSeveral, stackTitle, type CardChip, type Stack } from './deskStacks';
 import { EraseCustomer } from './EraseCustomer';
+import { InvoicesTab, jobDetail, MoneyLine, QuotesTab } from './DeskMoney';
 import { DeskJobMoney } from './JobMoney';
 import { IgnoredSender } from './IgnoredSender';
 import { ForBen } from './JobSheet';
@@ -838,6 +839,7 @@ const MOMENTS: Record<string, string> = {
   'assignment.released': 'The handyman came off the job',
   'quote.version_approved': 'Quote approved',
   'quote.link_created': 'Quote sent to the customer',
+  'quote.opened': 'Opened the quote',
   'checkout.paid': 'Customer paid',
   'payment.received': 'Payment received',
   'booking.confirmed': 'Job booked',
@@ -890,6 +892,35 @@ function momentOf(event: TimelineEvent): string | undefined {
   if (event.type === 'exception.resolved' && (event.by === 'system' || event.by === 'agent'))
     return 'No longer needed Ben';
   return MOMENTS[event.type];
+}
+/** The quote, invoice and sum a moment is about, said after its words. */
+function detailOf(event: TimelineEvent): string | undefined {
+  const parts = [
+    event.versionNo ? `version ${event.versionNo}` : null,
+    event.amountPence != null ? poundsLabel(event.amountPence) : null,
+    event.invoiceNumber ? `invoice ${event.invoiceNumber}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : undefined;
+}
+/** The record keeps no event for a customer opening a quote; each version's `openedAt` is its moment. */
+function withOpenings(customer: DeskCustomerView | undefined): TimelineEvent[] {
+  if (!customer) return [];
+  const opened = customer.quotes.flatMap((row) =>
+    row.openedAt
+      ? [
+          {
+            id: `opened:${row.versionId}`,
+            type: 'quote.opened',
+            at: row.openedAt,
+            by: 'them' as const,
+            outcome: null,
+            jobId: row.jobId,
+            versionNo: row.versionNo,
+          },
+        ]
+      : [],
+  );
+  return [...customer.timeline, ...opened].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 const BY: Record<TimelineEvent['by'], string> = {
   them: 'by them',
@@ -960,7 +991,7 @@ function CustomerCard({
   );
   const found = target.jobId ? byJob : byParty;
   const customer = found.data;
-  const [tab, setTab] = useState<'timeline' | 'jobs'>('timeline');
+  const [tab, setTab] = useState<'timeline' | 'jobs' | 'quotes' | 'invoices'>('timeline');
   const [everything, setEverything] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
   const onPhone = usePhoneWidth();
@@ -972,7 +1003,7 @@ function CustomerCard({
   const phone = customer?.contact.find((one) => one.value.startsWith('+'));
   const email = customer?.contact.find((one) => one.value.includes('@'));
   const titles = new Map((customer?.jobs ?? []).map((job) => [job.jobId, job.title]));
-  const events = (customer?.timeline ?? []).filter(
+  const events = withOpenings(customer).filter(
     (event) => (everything || momentOf(event)) && (!only || event.jobId === only),
   );
   const name = customer?.name ?? 'Customer';
@@ -1022,6 +1053,7 @@ function CustomerCard({
         </p>
       ) : (
         <>
+          <MoneyLine customer={customer} />
           <IgnoredSender customer={customer} now={now} />
           {/* A message stopped or read as spam is what the spam tick already says. */}
           {notCustomer && !(customer.spam?.ticked && notCustomer !== 'other') && (
@@ -1038,6 +1070,22 @@ function CustomerCard({
             </button>
             <button type="button" role="tab" aria-selected={tab === 'jobs'} onClick={() => setTab('jobs')}>
               Jobs<span>{customer.jobs.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'quotes'}
+              onClick={() => setTab('quotes')}
+            >
+              Quotes<span>{customer.quotes.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'invoices'}
+              onClick={() => setTab('invoices')}
+            >
+              Invoices<span>{customer.invoices.length}</span>
             </button>
           </div>
           {tab === 'timeline' && (
@@ -1076,14 +1124,16 @@ function CustomerCard({
                   {events.map((event) => {
                     const moment = momentOf(event);
                     const job = event.jobId ? titles.get(event.jobId) : undefined;
+                    const detail = detailOf(event);
                     const by = !event.outcome || MESSAGES[event.outcome].by ? BY[event.by] : undefined;
                     return (
                       <li key={event.id} className={moment ? undefined : 'dk-minor'}>
                         <time dateTime={event.at}>{momentLabel(event.at, now)}</time>
                         <span>
                           <b>{moment ?? MINOR[event.type] ?? wordsOf(event.type)}</b>
-                          {(job || by) && (
+                          {(job || by || detail) && (
                             <small>
+                              {detail ? `${detail} ` : null}
                               {job ? (
                                 <button
                                   type="button"
@@ -1111,11 +1161,18 @@ function CustomerCard({
                   key: job.jobId,
                   jobId: job.jobId,
                   title: job.title,
-                  about: `${STAGE_LABELS[job.stage]} · opened ${timeLabel(job.createdAt, now)}`,
+                  about: [
+                    `${STAGE_LABELS[job.stage]} · opened ${timeLabel(job.createdAt, now)}`,
+                    jobDetail(job),
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
                 }))}
                 onOpen={onOpen}
               />
             )}
+            {tab === 'quotes' && <QuotesTab customer={customer} />}
+            {tab === 'invoices' && <InvoicesTab customer={customer} />}
           </div>
           {canErase && (
             <div className="dk-erase">
