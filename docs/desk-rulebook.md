@@ -119,6 +119,7 @@ rule.
 | C11  | Keeps every call in the conversation with its transcript and a short summary.                                                                                                                                                                                                                       | 20, 166; built                                     | signed            |
 | C12  | Adds action points to the call's record beside the summary and transcript.                                                                                                                                                                                                                          | 166                                                | signed, not built |
 | C13  | After a minute unanswered, says so and puts the customer on Ben's ring list, and mentions call times only when the customer names one.                                                                                                                                                              | audit                                              | new, not built    |
+| C14  | While a call asked for now is still waiting or ringing, a message that only adds detail keeps it. A withdrawal, a move to another time or an ask to be rung elsewhere takes it back.                                                                                                                | captain 8 Dec; built                               | new               |
 
 ## 7. Holds and Ben
 
@@ -137,14 +138,14 @@ rule.
 
 ## 8. Staff in a chat
 
-| Rule | The desk                                                                                                                                                                                                                                           | Sources                  | Status         |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------------- |
-| T1   | Puts no content checks on Ben's own words. Only the channel's rules apply.                                                                                                                                                                         | 43, 145                  | signed         |
-| T2   | Stays out of every conversation with a customer a person has taken over, until it is handed back.                                                                                                                                                  | 115, 152                 | signed         |
-| T3   | Keeps replying after a staff member sends from the desk's reply box, unless they press Take over (T2). A staff message into a chat a handyman holds takes it for the staff member. Once a quote has gone, a staff message restarts its follow-ups. | 60; built                | conflict X16   |
-| T4   | Lets the assigned handyman message the customer through the business number, with the desk's safety checks.                                                                                                                                        | 262                      | signed         |
-| T5   | Keeps Ben in charge of a customer until a handyman takes over.                                                                                                                                                                                     | direction: Ben in charge | signed         |
-| T6   | Treats every staff message as taking the chat: the AI drafts but sends nothing, and treats what staff said as fact.                                                                                                                                | audit                    | new, not built |
+| Rule | The desk                                                                                                                                                                                                                                                                                         | Sources                  | Status         |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ | -------------- |
+| T1   | Puts no content checks on Ben's own words. Only the channel's rules apply.                                                                                                                                                                                                                       | 43, 145                  | signed         |
+| T2   | Stays out of every conversation with a customer a person has taken over, until it is handed back.                                                                                                                                                                                                | 115, 152                 | signed         |
+| T3   | Keeps replying after a staff member sends from the desk's reply box, unless they press Take over (T2). A staff message into a chat a handyman holds takes it for the staff member. Once a quote has gone, a staff message restarts its follow-ups. Ben replies through the admin, not a handset. | 15, 60; built            | conflict X16   |
+| T4   | Lets the assigned handyman message the customer through the business number, with the desk's safety checks.                                                                                                                                                                                      | 262                      | signed         |
+| T5   | Keeps Ben in charge of a customer until a handyman takes over.                                                                                                                                                                                                                                   | direction: Ben in charge | signed         |
+| T6   | Treats every staff message as taking the chat: the AI drafts but sends nothing, and treats what staff said as fact.                                                                                                                                                                              | audit                    | new, not built |
 
 ## 9. Stops
 
@@ -235,6 +236,7 @@ Line numbers are as of 11 Dec 2026.
 | captain 6 and 7 Dec                 | packages/quoting/src/follow-up-times.ts:4 and :51                                                                                                                          |
 | captain 6 Dec                       | packages/contracts/src/person-name.ts:138                                                                                                                                  |
 | captain 6 Dec (landlords)           | the note under answer 26                                                                                                                                                   |
+| captain 8 Dec                       | `tools/conversations/scenarios/216-call-now-ben-leg.yaml:73`                                                                                                               |
 | first-release requirements          | `docs/handover/PRD.md` requirements 4 to 7; the note under answer 162                                                                                                      |
 | direction: AI pricing               | `packages/quoting/src/price-writer.ts:4596`                                                                                                                                |
 | direction: Ben in charge            | standing direction of 6 Dec 2026; not recorded elsewhere in this project                                                                                                   |
@@ -270,6 +272,7 @@ Line numbers are as of 11 Dec 2026.
 | T3           | `packages/comms/src/gate.ts:1038`; `apps/api/src/desk-writing.ts:182`                                                                                 |
 | O5           | `packages/desk/src/call-offer.ts:312`; `packages/comms/src/call-bridge.ts:3025`                                                                       |
 | R4           | `packages/desk/src/fixed-lines.ts:42`; `packages/agents/src/quote-message.ts:155`                                                                     |
+| C14          | `packages/agents/src/desk.ts:807`                                                                                                                     |
 
 ## Where every answer went
 
