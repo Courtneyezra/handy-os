@@ -261,6 +261,7 @@ export {
 export {
   backfillImageVariants,
   ensureImageVariants,
+  imageForReading,
   makeImageVariants,
   recordedVariants,
   type MadeVariant,

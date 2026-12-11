@@ -21,12 +21,7 @@ import {
 } from '@handy-os/db/testing';
 import { deskEmailFor } from './conversations';
 import { sendMessage } from './gate';
-import {
-  inboundDocumentIds,
-  inboundUnopened,
-  MAX_CUSTOMER_PHOTO_BYTES,
-  MAX_CUSTOMER_VIDEO_BYTES,
-} from './inbound-media';
+import { inboundDocumentIds, inboundUnopened, MAX_CUSTOMER_MEDIA_BYTES } from './inbound-media';
 import { recordClassifiedOptOut } from './classified-opt-out';
 import { parseMailbox } from './prefilter';
 import {
@@ -910,8 +905,8 @@ describe('an inbound email', () => {
   it.each([
     ['an application/pdf attachment', [attachment('application/pdf')]],
     ['an audio/ogg attachment', [attachment('audio/ogg')]],
-    ['a photo over the size limit', [attachment('image/jpeg', MAX_CUSTOMER_PHOTO_BYTES + 1)]],
-    ['a video over the size limit', [attachment('video/mp4', MAX_CUSTOMER_VIDEO_BYTES + 1)]],
+    ['a photo over the size limit', [attachment('image/jpeg', MAX_CUSTOMER_MEDIA_BYTES + 1)]],
+    ['a video over the size limit', [attachment('video/mp4', MAX_CUSTOMER_MEDIA_BYTES + 1)]],
     ['a ninth photo', Array.from({ length: MAX_EMAIL_MEDIA + 1 }, () => attachment('image/jpeg'))],
   ])('puts %s on Ben’s desk for inbox review once', async (_name, attachments) => {
     const received = email({ attachments });
