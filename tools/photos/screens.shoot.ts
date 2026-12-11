@@ -15,6 +15,7 @@ const BROKEN = [
   'This link does not open a quote',
   'This link has run out',
   'We could not open this page',
+  'No such job',
 ];
 
 interface Found {
@@ -29,9 +30,11 @@ async function settle(page: Page, pending: Set<unknown>) {
   let quiet = 0;
   for (const until = Date.now() + 30_000; quiet < 5;) {
     if (Date.now() > until) throw new Error(`${page.url()} never finished loading`);
+    // The quote page's skeleton says what it is preparing, not that it is loading.
     const loading = await page
       .getByRole('status')
       .filter({ hasText: /^(Loading|Opening)/ })
+      .or(page.locator('.ex-skeleton'))
       .count();
     quiet = pending.size === 0 && loading === 0 ? quiet + 1 : 0;
     await page.waitForTimeout(100);

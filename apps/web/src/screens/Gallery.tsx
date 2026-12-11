@@ -140,7 +140,8 @@ export function Gallery() {
   const [asked, setAsked] = useState(false);
 
   return (
-    <div className="hs-stack">
+    // The sheet takes the wide frame's whole row, so the two staff themes sit side by side.
+    <div className="hs-stack hs-span">
       <PageTitle title="Components" about="The design system, on invented data." />
 
       <Section title="Staff look">

@@ -10,6 +10,8 @@
 /* The desk's frame is a whole screen; on the sheet it is only as tall as what it shows. */
 .hs-bens-desk.gl-staff,
 .hs-bens-desk.gl-staff .hb-screen {
+  /* From 900px the desk's frame is also one screen high. */
+  height: auto;
   min-height: 0;
   border-radius: var(--desk-radius-lg);
   overflow: hidden;

@@ -3,7 +3,7 @@ export interface Fixture {
   businessId: string;
   quote: { token: string };
   choice: { token: string };
-  journey: { jobId: string };
+  dashboard: { jobs: { worktop: string } };
   customerPage: { instant: { token: string }; guide: { token: string } };
   landlordApproval: { saved: { token: string } };
 }
@@ -12,7 +12,7 @@ export interface Shot {
   name: string;
   path: (fixture: Fixture) => string;
   /** The fixture login the app is opened as; a customer's link needs none. */
-  person?: 'owner' | 'operator' | 'handyman' | 'journey' | 'landlord';
+  person?: 'owner' | 'operator' | 'handyman' | 'landlord';
 }
 
 const as = (person: Shot['person'], paths: Record<string, string>): Shot[] =>
@@ -75,7 +75,8 @@ export const SURFACES: Record<string, Shot[]> = {
       me: '/me',
       statements: '/statements',
     }),
-    { name: 'job', person: 'journey', path: (f) => `/jobs/${f.journey.jobId}` },
+    // The handyman login's booked job.
+    { name: 'job', person: 'handyman', path: (f) => `/jobs/${f.dashboard.jobs.worktop}` },
   ],
   'founder-pages': as('owner', {
     week: '/founder',
