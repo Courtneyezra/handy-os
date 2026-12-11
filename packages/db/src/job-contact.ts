@@ -34,6 +34,12 @@ export async function isTenantsRepair(
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job?.tenantPartyId) return false;
+  if (!(await tenantWasNoted(scope, jobId))) return true;
+  return readerPartyId !== undefined && readerPartyId !== job.customerPartyId;
+}
+
+/** Whether a job's tenant was put on it for the visit, rather than being the one who reported it. */
+export async function tenantWasNoted(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [noted] = await scope.tx
     .select({ id: events.id })
     .from(events)
@@ -45,6 +51,5 @@ export async function isTenantsRepair(
       ),
     )
     .limit(1);
-  if (!noted) return true;
-  return readerPartyId !== undefined && readerPartyId !== job.customerPartyId;
+  return !!noted;
 }

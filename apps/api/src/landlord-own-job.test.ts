@@ -53,7 +53,7 @@ import {
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { createQuoteLink, draftAgentQuote, judgeInstantPrice, landlordQuoteOf } from '@handy-os/quoting';
-import { retryBookingConfirmation } from '@handy-os/scheduling';
+import { retryBookingConfirmation, ukDateWords } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -328,7 +328,7 @@ async function runQueue() {
       if (work.type === 'customer.handyman_assigned')
         await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, deps);
       if (work.type === 'booking.confirm_notice')
-        await retryBookingConfirmation(t.db, business, p.bookingId!, deps);
+        await retryBookingConfirmation(t.db, business, p.bookingId!, deps, p.moveId);
       if (work.type === 'tenant_picks.link_notice')
         await sendTenantPickLink(t.db, business, { jobId: p.jobId! }, { ...deps, publicSiteOrigin: WEB });
     }
@@ -510,6 +510,9 @@ describe("a landlord's own job on its price link", () => {
     });
     expect(picked.status).toBe(200);
     expect(await confirmedBookings(job.jobId)).toEqual([{ day: other.day, slot: other.slots[0] }]);
+    // Their own pick is not sent back to them.
+    await runQueue();
+    expect(sentTo(job.tenantPhone).join('\n')).toBe(told);
     // The tenant on the job does not turn the landlord's page into a tenant's repair.
     expect((await pageOf(job.token)).landlord?.ownJob).toBe(true);
     // The day is the tenant's, so a shut one is Ben's to arrange.
@@ -564,6 +567,19 @@ describe("a landlord's own job on its price link", () => {
     });
     expect(sentTo(job.phone).at(-1)).toContain('#change-date');
     expect(sentTo(job.tenantPhone).join('\n')).not.toContain('#change-date');
+
+    // The landlord's new day is the tenant's to hear, with no price and no link.
+    const heard = sentTo(job.tenantPhone).length;
+    const other = (await pageOf(job.token)).dates.find((date) => date.day !== pick.day)!;
+    const held = await post('holdDateChange', job.token, { day: other.day, slot: other.slots[0] });
+    const { changeId, feePence } = (await held.json()) as { changeId: string; feePence: number };
+    const moved = await post('confirmDateChange', job.token, { changeId, acceptedFeePence: feePence });
+    expect(moved.status).toBe(200);
+    await runQueue();
+    const news = sentTo(job.tenantPhone).slice(heard);
+    expect(news).toHaveLength(1);
+    expect(news[0]).toContain(`It's booked with Sam on ${ukDateWords(other.day)}, arriving between`);
+    expect(news[0]).not.toMatch(/£|https?:|quote\//);
   });
 
   it("opens the landlord page on a property manager's own job at a home they manage", async () => {
