@@ -562,7 +562,10 @@ behind a header above the card. The top bar switches between three views, **Card
   card with no customer (money on no job, the desk down) has no bar.
 - **Calls are for a phone.** **Call** is on the bar and the cards below 900px only. At a computer a
   card's call to the customer becomes **Write to** them, a handyman's call is left out, and a card left
-  with no button gets **Got it**.
+  with no button gets **Got it**. A card's call to the customer is Ben's own: his phone rings first,
+  then the customer's, from a business line, and a card about a job keeps the call on that job
+  (`deskJobCall`). It never goes through the handyman's **Call** on his job page, which rings him and
+  needs his Handy number.
 - **Writing to her** (`screens/ChatWriter.tsx`): the box stays under the chat, beside a card, on an
   opened job, on a card's full page and on her history. A button
   that asks or tells her something (pick a day, pay again, no handyman, a late price, confirm the work)

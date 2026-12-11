@@ -513,6 +513,24 @@ describe('the cards that need Ben, one layout each', () => {
     expect(within(card).getByText('Move the booking')).toBeVisible();
   });
 
+  // The production error sweep's err-000630cb: Call on a desk card about a job went through the
+  // handyman's own button, which was refused while he held no Handy number. Ben's Call is his own call.
+  it('a booked day now shut, on a phone: Call rings the customer through Ben, not the handyman', async () => {
+    asPhone();
+    const { calls } = open(
+      [held('date_clash')],
+      answer('deskJobCall', { bridgeId: uuid(77), status: 'ringing_assignee' }, { jobId: uuid(7) }),
+    );
+    const card = await settled(['Booked: Tue 10 Nov, morning', 'With: Ravi Example']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Call' }));
+    expect(await within(card).findByRole('status')).toHaveTextContent(
+      'Calling Priya through the Handy number.',
+    );
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+      API_ROUTES.deskJobCall.path.replace(':jobId', uuid(7)),
+    ]);
+  });
+
   it('a complaint: what is paid and refunded, who did it, the refund and the close', async () => {
     open([{ ...base, id: `complaint:${uuid(1)}`, kind: 'complaint', reason: 'complaint', refundedPence: 0 }]);
     const card = await settled(['Paid: £49.00', 'Refunded: £0.00', 'Done by: Ravi Example']);
