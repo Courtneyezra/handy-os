@@ -152,11 +152,15 @@ describe('the pipeline tab', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Next card' }));
     expect(heading()).toHaveTextContent('Test job 40');
     const views = () => screen.getByRole('navigation', { name: 'Desk views' });
-    expect(within(views()).getByRole('link', { name: 'Cards' })).toHaveAttribute('aria-current', 'page');
+    const cards = () => within(views()).getByRole('link', { name: /^Cards/ });
+    expect(cards()).toHaveAttribute('aria-current', 'page');
+    expect(cards()).toHaveAccessibleName('Cards');
     await userEvent.click(within(views()).getByRole('link', { name: 'Pipeline' }));
     expect(within(views()).getByRole('link', { name: 'Pipeline' })).toHaveAttribute('aria-current', 'page');
     expect(await tile('Hang a mirror')).toBeVisible();
-    await userEvent.click(within(views()).getByRole('link', { name: 'Cards' }));
+    // Ruling 290: away from the cards, their tab says how many wait on him.
+    expect(cards()).toHaveAccessibleName('Cards 2 waiting on you');
+    await userEvent.click(cards());
     expect(heading()).toHaveTextContent('Test job 40');
   });
 

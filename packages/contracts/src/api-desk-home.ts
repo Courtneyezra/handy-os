@@ -500,11 +500,34 @@ export const ServicesView = z.strictObject({
 });
 export type ServicesView = z.infer<typeof ServicesView>;
 
+/**
+ * One closed week's main numbers, Monday to Sunday, London: the founder's week counts Ben also sees,
+ * and what customers paid in, summed from the ledger.
+ */
+export const DeskVitalsWeek = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  /** Jobs first heard of in the week. */
+  enquiries: z.number().int().nonnegative(),
+  /** The week's jobs whose quote was sent, and how many of those were booked. */
+  quotesSent: z.number().int().nonnegative(),
+  quotesBooked: z.number().int().nonnegative(),
+  /** What customers paid in during the week. Refunds are not taken off. */
+  paidInPence: pence,
+});
+export type DeskVitalsWeek = z.infer<typeof DeskVitalsWeek>;
+
+/** The desk's vitals: the last week that has closed, against the week before. */
+export const DeskVitalsView = z.object({ week: DeskVitalsWeek, previousWeek: DeskVitalsWeek });
+export type DeskVitalsView = z.infer<typeof DeskVitalsView>;
+
 export const DESK_HOME_ROUTES = {
   /** What is left on each prepaid service, read at most every 5 minutes. Stores nothing. */
   deskServices: { path: '/v1/desk/services', anyOf: ['approvals.decide'], response: ServicesView },
   /** Ben's home: the report, then the team board. It decides and sends nothing. */
   deskHome: { path: '/v1/desk/home', anyOf: ['approvals.decide'], response: DeskHomeView },
+  /** Last week's main numbers against the week before, for the desk's top bar: the founder and Ben. */
+  deskVitals: { path: '/v1/desk/vitals', anyOf: ['vitals.view'], response: DeskVitalsView },
   /**
    * Nudge the handyman about a customer's message waiting on him: the `customer_message` notice
    * again, through the queue and the one gate. At most once an hour per job.

@@ -1,60 +1,56 @@
 // @vitest-environment jsdom
-/** What the desk did on its own, at `/desk/activity`, and the ways to it from the overview. */
+/**
+ * What happened lately at its old address, `/desk/activity`: the page folded into Today's Activity
+ * panel (ruling 290), so the address opens the panel at Latest.
+ */
 import { API_ROUTES } from '@handy-os/contracts';
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyDeskHome, meAs, minutesAgo, uuid } from '../test/fixtures';
 import { LIVE_REFRESH_MS } from '../api/hooks';
-import { answer, refusal, renderApp, type Answers } from '../test/harness';
+import { answer, asPhone, refusal, renderApp, type Answers } from '../test/harness';
 
-const ME = answer('me', meAs('operator', 'Test Operator'));
+const DESK = {
+  ...answer('me', meAs('operator', 'Test Operator')),
+  ...answer('deskExceptions', { items: [] }),
+  ...answer('settingProposals', { proposals: [] }),
+};
+const panel = () => screen.findByRole('region', { name: 'Activity' });
+
+beforeEach(() => localStorage.clear());
 
 describe('live conversations', () => {
-  // The home's latest list also carries what others did, for Today's Activity panel (HAO-269); this
-  // block is still the desk's own doing.
-  it('renders what the desk did on its own at /desk/activity, five at a time', async () => {
-    const kinds = ['scoped', 'quote_drafted', 'quote_sent', 'offered', 'booked', 'chased'] as const;
+  it('opens Activity at Latest at /desk/activity, whatever tab he left it on, and remembers his own', async () => {
+    localStorage.setItem('hs-desk-activity-tab', 'stage');
     renderApp({
       at: '/desk/activity',
       answers: {
-        ...ME,
+        ...DESK,
         ...answer(
           'deskHome',
           emptyDeskHome({
             done: [
               {
-                id: uuid(699),
-                at: minutesAgo(1),
-                kind: 'customer_wrote',
-                jobId: null,
-                customerPartyId: uuid(500),
-                title: 'No job yet',
-                district: null,
-                handymanName: null,
-              },
-              ...kinds.map((kind, index) => ({
-                id: uuid(700 + index),
-                at: minutesAgo(10 + index * 60),
-                kind,
-                jobId: uuid(800 + index),
-                title: `Done job ${index}`,
+                id: uuid(703),
+                at: minutesAgo(10),
+                kind: 'offered',
+                jobId: uuid(803),
+                title: 'Done job 3',
                 district: 'NG1',
-                handymanName: kind === 'offered' || kind === 'booked' ? 'Test Handyman 1' : null,
-              })),
+                handymanName: 'Test Handyman 1',
+              },
             ],
           }),
         ),
       },
     });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
-    const section = screen.getByRole('region', { name: 'Done for you' });
-    expect(within(section).getAllByRole('listitem')).toHaveLength(5);
-    expect(within(section).getByText('Offered to Test Handyman 1')).toBeVisible();
-    expect(within(section).getByText('10 min ago')).toBeVisible();
-    expect(within(section).queryByText('Chased the customer')).toBeNull();
-    await userEvent.click(within(section).getByRole('button', { name: 'See all' }));
-    expect(within(section).getAllByRole('listitem')).toHaveLength(6);
+    const activity = await panel();
+    expect(within(activity).getByRole('button', { name: 'Latest' })).toHaveAttribute('aria-pressed', 'true');
+    const row = await within(activity).findByRole('button', { name: /Offered to Test Handyman 1/ });
+    expect(row).toHaveTextContent('Done job 3 · NG1');
+    expect(row).toHaveTextContent('10 min');
+    expect(localStorage.getItem('hs-desk-activity-tab')).toBe('stage');
   });
 
   // The approved plan for quotes to send themselves (December 2026): a card the rules no longer
@@ -63,7 +59,7 @@ describe('live conversations', () => {
     renderApp({
       at: '/desk/activity',
       answers: {
-        ...ME,
+        ...DESK,
         ...answer(
           'deskHome',
           emptyDeskHome({
@@ -86,16 +82,15 @@ describe('live conversations', () => {
     expect(screen.getByText(/Fix a tap/)).toBeVisible();
   });
 
-  it('is linked from the foot of Latest on the overview and from More', async () => {
-    renderApp({
-      at: '/desk',
-      answers: { ...ME, ...answer('deskExceptions', { items: [] }), ...answer('deskHome', emptyDeskHome()) },
-    });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
-    await userEvent.click(await screen.findByRole('button', { name: 'Latest' }));
-    const links = screen.getAllByRole('link', { name: 'Live conversations' });
-    expect(links.length).toBe(2);
-    for (const link of links) expect(link).toHaveAttribute('href', '/desk/activity');
+  // Ruling 98: on a phone a view is one column, with the way back to the cards.
+  it('opens over the cards on a phone, with the way back to them', async () => {
+    asPhone();
+    renderApp({ at: '/desk/activity', answers: { ...DESK, ...answer('deskHome', emptyDeskHome()) } });
+    const activity = await panel();
+    expect(within(activity).getByRole('button', { name: 'Latest' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to cards' }));
+    expect(screen.queryByRole('region', { name: 'Activity' })).toBeNull();
+    expect(await screen.findByRole('region', { name: "This morning's brief" })).toBeVisible();
   });
 });
 
@@ -105,15 +100,16 @@ describe('live conversations when a refresh fails', () => {
 
   it('keeps what loaded on screen', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const answers: Answers = { ...ME, ...answer('deskHome', emptyDeskHome()) };
+    const answers: Answers = { ...DESK, ...answer('deskHome', emptyDeskHome()) };
     const { calls } = renderApp({ at: '/desk/activity', answers });
-    await screen.findByRole('region', { name: 'Done for you' });
+    const activity = await panel();
+    await within(activity).findByText('Nothing has happened this week.');
     const asked = () => calls.filter((one) => one.path === API_ROUTES.deskHome.path).length;
     const before = asked();
     answers[API_ROUTES.deskHome.path] = refusal(500, 'internal');
     await act(() => vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS + 1_000));
     expect(asked()).toBeGreaterThan(before);
-    expect(screen.getByRole('region', { name: 'Done for you' })).toBeVisible();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(activity).getByText('Nothing has happened this week.')).toBeVisible();
+    expect(within(activity).queryByRole('alert')).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+/* The offers calendar is shown only on the desk, so it wears the desk's colours in both themes. */
 .hs-offers-cal {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -13,26 +14,30 @@
 .hs-offers-cal [role='columnheader'] {
   min-height: 0;
   text-align: center;
-  color: var(--fg-3, #6b7280);
+  color: var(--desk-fg-2);
 }
 .hs-offers-cal [role='gridcell'] {
-  background: var(--bg-2, #f3f4f6);
+  background: var(--desk-bg-3);
 }
+/* A day of another month: an outline and quieter words, never a see-through cell, which would dim
+   its number below what can be read. */
 .hs-offers-cal [data-outside='true'] {
-  opacity: 0.45;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--desk-line-1);
+  color: var(--desk-fg-3);
 }
 .hs-offers-cal [data-today='true'] {
-  outline: 2px solid var(--accent, #d97706);
+  outline: 2px solid var(--desk-accent);
 }
 .hs-offers-cal [data-offer] {
-  background: var(--accent-dim, #fde9c4);
+  background: var(--desk-accent-dim);
 }
 .hs-offers-cal [data-offer][data-status='upcoming'] {
-  background: var(--bg-3, #e5e7eb);
+  background: var(--desk-line-1);
 }
 .hs-offers-cal [data-offer][data-status='finished'],
 .hs-offers-cal [data-offer][data-status='ended_early'] {
-  background: var(--bg-3, #e5e7eb);
+  background: var(--desk-line-1);
   opacity: 0.7;
 }
 .hs-offers-cal small {

@@ -77,7 +77,13 @@ describe('roles and permissions as data', () => {
       'offers.manage',
       'showcase.manage',
       'threads.hold',
+      'vitals.view',
     ]);
+  });
+
+  // Intent (the desk hub plan's answer on who sees Vitals): the founder and Ben, so an admin does not.
+  it('only the founder and Ben see the desk’s vitals', () => {
+    expect(ROLES.filter((role) => can(principal(role), 'vitals.view')).sort()).toEqual(['operator', 'owner']);
   });
 
   // Intent (HAO-723): offers are the founder's and Ben's alone, so an admin does not get them.

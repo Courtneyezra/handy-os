@@ -353,6 +353,8 @@ describe('GET /v1/me', () => {
       'customers.see_contact',
       'feed.manage',
       'offers.manage',
+      // Ruling 290: the desk's vitals are the founder's and Ben's.
+      'vitals.view',
     ]);
     expect(handyman.capabilities).not.toContain('customers.see_contact');
   });

@@ -126,7 +126,9 @@
   text-transform: uppercase;
 }
 
-/* Ben's Today screen (ruling 288): dark unless he picks light. */
+/* Ben's Today screen (ruling 288): dark unless he picks light. A handyman's calendar is dark on
+   either, so what the desk draws inside it keeps the dark colours. */
+.hs-bens-desk .hs-days-desk .hs-cal-wrap,
 .hs-bens-desk {
   --desk-bg-0: #05070d;
   --desk-bg-1: #0a0e18;

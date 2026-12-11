@@ -2,7 +2,7 @@
 /**
  * Intent (the founder, 4 Dec 2026): manual quoting is on the desk. A quote that cannot go, or whose
  * message cannot be delivered, says why and keeps Send. Ben opens the quote card from the
- * top bar, a job's card or All jobs, sets each job's time, parts and price, checks what the customer
+ * top bar or a job's card, sets each job's time, parts and price, checks what the customer
  * will read and sends it; a price too low for a profit does not go, and half-made work is kept on
  * that computer.
  */
@@ -182,9 +182,11 @@ describe('where the quote card opens', () => {
     expect(view.path()).toBe(quotePath);
   });
 
-  it('is behind All jobs’ Build a quote link', async () => {
-    const view = renderApp({ at: '/desk/jobs', answers: desk() });
-    await userEvent.click(await screen.findByRole('link', { name: 'Build a quote' }));
+  // Ruling 290: a desk job link opens the job's card on Today, and its quote is one press from there.
+  it('is behind the job card a desk job link opens', async () => {
+    const view = renderApp({ at: `/desk/jobs/${work.jobId}`, answers: desk() });
+    const note = await screen.findByRole('region', { name: 'Job' });
+    await userEvent.click(await within(note).findByRole('link', { name: 'Change quote' }));
     expect(await card()).toBeInTheDocument();
     expect(view.path()).toBe(quotePath);
   });

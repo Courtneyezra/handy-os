@@ -1,7 +1,7 @@
 /**
- * Navigation follows capabilities. The handyman uses the approved dark shell and Ben's Today screen
- * its own (`DeskShell`); the other desk pages and the founder's keep the reference shell and wide
- * layout.
+ * Navigation follows capabilities. The handyman uses the approved dark shell and the desk's one
+ * screen its own (`DeskShell`); the founder's pages, the pages that left the desk and a job's own
+ * page keep the reference shell.
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, Button, HandymanTabs, OutlineIcon, Screen, TopBar } from '@handy-os/ui';
@@ -10,10 +10,10 @@ import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
-import { FEED_AGAIN, navFor, type NavItem } from './nav';
+import { builderToolsFor, FEED_AGAIN, navFor, type NavItem } from './nav';
 import { DeskShell } from './DeskShell';
 import { ServicesChip } from './ServicesChip';
-import { quoteAt } from '../lib/deskQuote';
+import { deskPlace } from '../lib/deskPlace';
 
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
   return (
@@ -131,11 +131,13 @@ export function AppShell({
 }) {
   const [location] = useLocation();
   const items = navFor(me.capabilities);
-  // The desk's own navigation (DeskTabs) is Ben's only one. Founder screens are not the desk's, so
-  // the main bar stays there for whoever has no other way back.
+  // The desk's own top bar is Ben's only navigation. Founder screens are not the desk's, so the main
+  // bar stays there for whoever has no other way back.
   const deskOnly = routeOpenTo('deskHome', me.capabilities) && !routeOpenTo('founderView', me.capabilities);
   const mainBar = !(deskOnly && !location.startsWith('/founder'));
   const hasBar = mainBar && items.length > 1;
+  const tools = builderToolsFor(me.capabilities);
+  const onTool = tools.some((item) => item.href === location);
   const wide =
     location.startsWith('/desk') || location.startsWith('/gallery') || location.startsWith('/founder');
 
@@ -166,7 +168,7 @@ export function AppShell({
     );
   }
 
-  if (/^\/desk(\/pipeline|\/team(\/[^/]+)?)?$/.test(location) || quoteAt(location))
+  if (routeOpenTo('deskHome', me.capabilities) && deskPlace(location))
     return (
       <DeskShell me={me} onSignOut={onSignOut}>
         {children}
@@ -191,6 +193,11 @@ export function AppShell({
       {mainBar && (
         <nav aria-label="Main" className="hs-tabbar hs-nav-wide">
           <NavLinks items={items} location={location} />
+        </nav>
+      )}
+      {onTool && (
+        <nav aria-label="Builder tools" className="hs-tabbar hs-nav-wide">
+          <NavLinks items={tools} location={location} />
         </nav>
       )}
       <Body>{children}</Body>

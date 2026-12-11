@@ -1,28 +1,34 @@
 /**
- * Ben's one screen, in three views: the cards, the pipeline of every live job (`DeskPipeline`) and
- * the team (`DeskTeam`). A job pressed on the pipeline or in the team opens its card among the cards.
+ * Ben's one screen (ruling 290), in four views: the cards, the pipeline of every live job
+ * (`DeskPipeline`), the team (`DeskTeam`) and the landlords (`DeskLandlords`). A job pressed on the
+ * pipeline or in the team opens its card among the cards. Which view, and what is open on it, is the
+ * address (`deskPlace`), so an old page's address lands where its work now is.
  *
  * In the cards view, a pile of cards in the middle, one at a time; the team to the left; to the right
- * Activity: what waits on him, what moves without him, the notes that need nothing from him and what
- * happened lately, under tabs he can sort (HAO-269). One customer's cards fold into one stack,
- * whatever jobs and conversations they are about (the founder's instruction of 23 Nov 2026). With no
- * card up, the stage holds the morning brief. Narrower than 900px it is one column at a time
- * (ruling 98).
+ * Activity: what waits on him, what moves without him, the notes that need nothing from him, the
+ * email log and what happened lately, under tabs he can sort (HAO-269). One customer's cards fold
+ * into one stack, whatever jobs and conversations they are about (the founder's instruction of
+ * 23 Nov 2026). The pile also holds a card each for the settings he co-signs, the payments not yet
+ * finished and the knowledge base drafts he may sign, while there are any. With no card up, the
+ * stage holds the morning brief. Settings, the payments, a mail and a card in full open on the
+ * stage as a sheet with Close. Narrower than 900px it is one column at a time (ruling 98).
  *
- * It reads `deskExceptions` and `deskHome` and decides nothing itself: every button is an action the
- * API already offers, through the card that carries it (`ExceptionCard`).
+ * It reads the desk's own routes and decides nothing itself: every button is an action the API
+ * already offers, through the card or the form that carries it.
  *
  * The layout is adapted from Infinitary (src/renderer/src/features/shell and features/stage).
  * Copyright (c) 2026 Infinitary Labs, Inc. MIT License: apps/web/public/third-party-notices.txt.
  */
 import { routeOpenTo, type PipelineCard } from '@handy-os/contracts';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
+import { deskPlace, teamPath, type DeskPlace } from '../lib/deskPlace';
 import { quoteAt, quotePath } from '../lib/deskQuote';
+import { plural } from '../lib/format';
 import { useMediaQuery } from '../lib/useMediaQuery';
-import { Failed, Loading } from '../ui/states';
+import { Empty, Failed, Loading } from '../ui/states';
 import {
   AsideButton,
   Chip,
@@ -33,21 +39,36 @@ import {
   type DeskCardTarget,
 } from './DeskCard';
 import type { WriteAsk } from './ChatWriter';
+import { EmailRows, OpenedEmail } from './DeskEmail';
+import { DeskException } from './DeskException';
 import { SettingsToCosign } from './DeskExceptions';
 import type { Opens } from './activityRows';
+import { draftsToSign, KnowledgeToSign } from './DeskKnowledge';
+import { DeskLandlords } from './DeskLandlords';
+import { DeskPayouts, PaymentsDue, paymentsDue } from './DeskPayouts';
 import { DeskPipeline } from './DeskPipeline';
 import { DeskQuoteCard } from './DeskQuoteCard';
 import { ActivityPanel, TeamPanel, workingThisWeek } from './DeskRails';
+import { DeskSettings } from './DeskSettings';
+import { DeskSheet } from './DeskSheet';
 import { arrivalsOf, pileAndNotes, stackTitle } from './deskStacks';
 import { Brief, Pile } from './DeskStage';
 import { DeskTeam } from './DeskTeam';
+import { DeskVisitPay } from './DeskVisitPay';
 import { DeskWhoFor } from './DeskWhoFor';
 import { useDeskPile, type PileCard } from './useDeskPile';
 
 export { stacksOf } from './deskStacks';
 
-/** No customer's key can be this: theirs are ids, or start with what they name. */
+/** No customer's key can be one of these: theirs are ids, or start with what they name. */
 const SETTINGS = 'settings';
+const PAYMENTS = 'payments';
+const KNOWLEDGE = 'knowledge';
+
+const CARDS: DeskPlace = { view: 'cards' };
+
+/** A read the pile waits for: one this person may not ask is not waited for. */
+const settled = (open: boolean, read: { isPending: boolean }) => !open || !read.isPending;
 
 /** One column at a time below this width (ruling 98). */
 const NARROW = '(max-width: 899.98px)';
@@ -63,20 +84,33 @@ export function DeskOverview() {
   const capabilities = me.data?.capabilities ?? [];
   const canManage = capabilities.includes('business.manage');
   const canDecide = routeOpenTo('deskTakeThread', capabilities);
+  const may = {
+    payments: routeOpenTo('deskPayouts', capabilities),
+    knowledge: routeOpenTo('deskKnowledge', capabilities),
+    email: routeOpenTo('deskEmail', capabilities),
+  };
+  const payouts = useRoute('deskPayouts', {}, { enabled: may.payments, refetchInterval: LIVE_REFRESH_MS });
+  const knowledge = useRoute('deskKnowledge', undefined, {
+    enabled: may.knowledge,
+    refetchInterval: LIVE_REFRESH_MS,
+  });
+  const emails = useRoute('deskEmail', undefined, { enabled: may.email, refetchInterval: LIVE_REFRESH_MS });
 
   const narrow = useMediaQuery(NARROW);
   const [location, go] = useLocation();
-  const pipeline = location === '/desk/pipeline';
-  const team = /^\/desk\/team(?:\/([^/]+))?$/.exec(location);
-  // The quote card is held in the address, so the top bar, a job's card and All jobs all open it.
+  const place = deskPlace(location) ?? CARDS;
+  const sheet = place.view === 'cards' ? place.sheet : undefined;
+  // The quote card is held in the address, so the top bar, a job's card and the pipeline all open it.
   const quoting = routeOpenTo('deskManualQuote', capabilities) ? quoteAt(location) : null;
   const quotingJob = quoting && quoting !== 'who' ? quoting.jobId : null;
   // The job Ben has just started from New quote, whose card opens ready for its first line.
   const [started, setStarted] = useState<string | null>(null);
-  const leaveQuote = () => {
-    if (quoting) go('/desk');
+  /** Back to the cards from whatever the address holds over them. */
+  const leave = () => {
+    if (location !== '/desk') go('/desk');
   };
   const [note, setNote] = useState<DeskCardTarget | null>(null);
+  const [mail, setMail] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelName | null>(null);
   const [talking, setTalking] = useState(false);
   // A card's button opened the chat: on whose, which may be an older card's job, and for which card.
@@ -94,9 +128,38 @@ export function DeskOverview() {
         title: 'Settings to co-sign',
       }
     : null;
-  // Both reads settle before the pile is first laid, so the settings do not arrive as a new card.
+  const due = payouts.data ? paymentsDue(payouts.data) : 0;
+  const payments: PileCard | null =
+    payouts.data && due > 0
+      ? {
+          key: PAYMENTS,
+          arrivals: Object.fromEntries(
+            [
+              ...payouts.data.jobs.map((job) => job.jobId),
+              ...payouts.data.visits.map((visit) => visit.visitId),
+            ].map((id) => [id, 0]),
+          ),
+          title: 'Payments due',
+        }
+      : null;
+  const drafts = knowledge.data ? draftsToSign(knowledge.data.entries, capabilities) : [];
+  const toSign: PileCard | null = drafts.length
+    ? {
+        key: KNOWLEDGE,
+        // A draft rewritten since he put the card aside is a new one to read.
+        arrivals: Object.fromEntries(drafts.map((entry) => [`${entry.id}:${entry.draft?.versionId}`, 0])),
+        title: 'Knowledge base drafts to sign',
+      }
+    : null;
+  const standing = [
+    ...(payments ? [{ key: PAYMENTS, title: payments.title, about: `${due} not finished` }] : []),
+    ...(toSign
+      ? [{ key: KNOWLEDGE, title: 'Knowledge base', about: `${plural(drafts.length, 'draft')} to sign` }]
+      : []),
+  ];
+  // Every read settles before the pile is first laid, so none of these arrives as a new card.
   const cards: PileCard[] | undefined =
-    queue.data && !proposals.isPending
+    queue.data && !proposals.isPending && settled(may.payments, payouts) && settled(may.knowledge, knowledge)
       ? [
           ...(settings ? [settings] : []),
           ...stacks.map((stack) => ({
@@ -104,26 +167,59 @@ export function DeskOverview() {
             arrivals: arrivalsOf(stack.items),
             title: stackTitle(stack.items),
           })),
+          // A customer's card leads: the payments and the drafts wait their turn behind them.
+          ...[payments, toSign].filter((card) => card !== null),
         ]
       : undefined;
-  const showing = !pipeline && !team && !quoting && !note && !(narrow && panel);
+  const showing = place.view === 'cards' && !quoting && !sheet && !mail && !note && !(narrow && panel);
   const pile = useDeskPile(cards, showing);
   const top = pile.current;
   const stack = stacks.find((one) => one.key === top?.key);
   // A note he opened keeps its place when something to decide arrives for the same customer.
   const noteStack =
     note?.kind === 'note' ? [...stacks, ...notes].find((one) => one.key === note.key) : undefined;
-  const talk = note ? conversationOf(noteStack) : top && !top.gone ? conversationOf(stack) : null;
+  const over = !!quoting || !!sheet || !!mail;
+  const talk = over
+    ? null
+    : note
+      ? conversationOf(noteStack)
+      : top && !top.gone
+        ? conversationOf(stack)
+        : null;
   const shown = note ? (note.kind === 'note' ? note.key : undefined) : top?.key;
   const ready = write && write.key === shown ? write : null;
-  const beside = talking && !quoting ? (ready ?? talk) : null;
+  const beside = talking && !over ? (ready ?? talk) : null;
   const shut = () => {
     setTalking(false);
     setWrite(null);
   };
   useEffect(() => {
-    if (quoteAt(location)) setPanel(null);
+    const at = deskPlace(location);
+    if (quoteAt(location) || (at?.view === 'cards' && at.sheet)) setPanel(null);
   }, [location]);
+
+  // An address that names an Activity tab opens Activity on a phone, once: he may then go back.
+  const askedTab = place.view === 'cards' ? place.activity : undefined;
+  const [answeredTab, setAnsweredTab] = useState<string | undefined>(undefined);
+  if (askedTab !== answeredTab) {
+    setAnsweredTab(askedTab);
+    if (askedTab && narrow) setPanel('activity');
+  }
+
+  // The receipts' old address brings the first card that holds one to the front, once.
+  const receipts = place.view === 'cards' && !!place.receipts;
+  const receiptKey = receipts
+    ? stacks.find((one) => one.items.some((item) => item.kind === 'receipt_to_check'))?.key
+    : undefined;
+  const receiptsShown = useRef(false);
+  const { show } = pile;
+  useEffect(() => {
+    if (!receipts) receiptsShown.current = false;
+    else if (receiptKey && !receiptsShown.current) {
+      receiptsShown.current = true;
+      show(receiptKey);
+    }
+  }, [receipts, receiptKey, show]);
 
   const asked = () => {
     focusRef.current = true;
@@ -132,15 +228,23 @@ export function DeskOverview() {
   };
   const openNote = (target: DeskCardTarget) => {
     asked();
-    leaveQuote();
+    leave();
+    setMail(null);
     setNote(target);
   };
   const openCard = (key: string) => {
     asked();
-    leaveQuote();
+    leave();
+    setMail(null);
     setNote(null);
     if (key !== top?.key) shut();
     pile.show(key);
+  };
+  const openMail = (emailId: string) => {
+    asked();
+    leave();
+    shut();
+    setMail(emailId);
   };
   const openRow = (opens: Opens) => {
     if (opens.kind === 'card') openCard(opens.key);
@@ -155,18 +259,15 @@ export function DeskOverview() {
     if (asking) openCard(asking.key);
     else if (pressed.jobId) openNote({ kind: 'job', jobId: pressed.jobId });
     else if (pressed.callerPartyId) openNote({ kind: 'customer', partyId: pressed.callerPartyId });
-    else return;
-    go('/desk');
   };
   const openFromTeam = (jobId: string, exceptionId?: string) => {
     const asking = stacks.find((one) => one.items.some((item) => item.id === exceptionId));
     if (asking) openCard(asking.key);
     else openNote({ kind: 'job', jobId });
-    go('/desk');
   };
   const openHandyman = (partyId: string) => {
     setPanel(null);
-    go(`/desk/team/${partyId}`);
+    go(teamPath(partyId));
   };
 
   useEffect(() => {
@@ -174,7 +275,8 @@ export function DeskOverview() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (panel) setPanel(null);
-      else if (quoting) leaveQuote();
+      else if (quoting || sheet) leave();
+      else if (mail) setMail(null);
       else if (beside) shut();
       else if (note) setNote(null);
     };
@@ -184,15 +286,23 @@ export function DeskOverview() {
 
   const onStage = quotingJob
     ? quotingJob
-    : note?.kind === 'job'
-      ? note.jobId
-      : note?.kind === 'invoices'
-        ? 'invoices'
-        : note?.kind === 'note'
-          ? note.key
-          : note
-            ? null
-            : (top?.key ?? null);
+    : sheet
+      ? sheet.kind === 'job'
+        ? sheet.jobId
+        : sheet.kind === 'payments'
+          ? PAYMENTS
+          : null
+      : mail
+        ? null
+        : note?.kind === 'job'
+          ? note.jobId
+          : note?.kind === 'invoices'
+            ? 'invoices'
+            : note?.kind === 'note'
+              ? note.key
+              : note
+                ? null
+                : (top?.key ?? null);
 
   const panels: Record<PanelName, () => ReactElement> = {
     activity: () => (
@@ -202,15 +312,51 @@ export function DeskOverview() {
         cards={stacks}
         notes={notes}
         settings={settings ? SETTINGS : null}
+        standing={standing}
         open={onStage}
         now={now}
         onOpen={openRow}
+        email={
+          may.email
+            ? {
+                unread: emails.data?.unread,
+                rows: <EmailRows list={emails} open={mail} now={now} onOpen={openMail} />,
+              }
+            : undefined
+        }
+        asked={askedTab}
       />
     ),
     team: () => <TeamPanel home={home} onHandyman={openHandyman} />,
   };
 
-  const closed = () => go('/desk');
+  /** A page this person may not open says so in the sheet's place. */
+  const sheetOf = (
+    label: string,
+    open: boolean,
+    body: () => ReactNode,
+    { wide = false, closeWords }: { wide?: boolean; closeWords?: string } = {},
+  ) => (
+    <DeskSheet
+      label={label}
+      onClose={leave}
+      closeWords={closeWords}
+      className={wide ? 'hb-sheet-wide' : undefined}
+    >
+      {open ? body() : <Empty title="This isn't open to you" />}
+    </DeskSheet>
+  );
+  /** One of the pile's own cards: what waits on him that is no customer's. */
+  const standingCard = (label: string, body: ReactNode) => (
+    <section aria-label="Needs you" tabIndex={-1} className="hb-card">
+      <div className="hb-card-meta">
+        <Chip kind="Decision" />
+        <span className="hb-mono">{label}</span>
+        <AsideButton onClick={pile.putAside} />
+      </div>
+      <div className="hb-card-body">{body}</div>
+    </section>
+  );
   /** A customer's cards or notes as one card, wherever it stands. */
   const needCard = (
     key: string,
@@ -252,7 +398,7 @@ export function DeskOverview() {
       jobId={quotingJob}
       focusAdd={quotingJob === started}
       narrow={narrow}
-      onClose={closed}
+      onClose={leave}
       onDone={() => {
         setNote(null);
         go('/desk');
@@ -266,8 +412,47 @@ export function DeskOverview() {
         setStarted(jobId);
         go(quotePath(jobId));
       }}
-      onClose={closed}
+      onClose={leave}
     />
+  ) : sheet?.kind === 'brief' ? (
+    <div className="hb-brief-at">
+      <Brief now={now} />
+      {pile.count > 0 && (
+        <button type="button" className="hb-btn" onClick={leave}>
+          {`Back to cards (${pile.count})`}
+        </button>
+      )}
+    </div>
+  ) : sheet?.kind === 'item' ? (
+    // On a card Close means closing what it asks, so leaving the card is named for where it goes.
+    sheetOf(
+      'Card',
+      routeOpenTo('deskExceptions', capabilities),
+      () => <DeskException exceptionId={sheet.exceptionId} />,
+      { closeWords: 'Back to cards' },
+    )
+  ) : sheet?.kind === 'job' ? (
+    <DeskCard
+      key={sheet.jobId}
+      target={{ kind: 'job', jobId: sheet.jobId }}
+      now={now}
+      canDecide={canDecide}
+      focus={focus}
+      onOpen={openNote}
+      onClose={leave}
+    />
+  ) : sheet?.kind === 'payments' ? (
+    sheetOf('Payments', may.payments, () => <DeskPayouts />, { wide: true })
+  ) : sheet?.kind === 'visit' ? (
+    sheetOf('Home visit payment', routeOpenTo('deskVisitMoney', capabilities), () => (
+      <DeskVisitPay visitId={sheet.visitId} />
+    ))
+  ) : sheet?.kind === 'settings' ? (
+    <DeskSettings page={sheet.page} capabilities={capabilities} narrow={narrow} onClose={leave} />
+  ) : mail ? (
+    <DeskSheet key={mail} label="Email" onClose={() => setMail(null)}>
+      <OpenedEmail emailId={mail} />
+    </DeskSheet>
   ) : note?.kind === 'note' ? (
     needCard(note.key, note.title, { aside: closeNote, done: closeNote, words: 'Back to cards' })
   ) : note ? (
@@ -287,24 +472,17 @@ export function DeskOverview() {
       onStep={pile.step}
       onNew={() => openCard(pile.unseen[0]!)}
     >
-      {top.key === SETTINGS && !top.gone ? (
-        <section aria-label="Needs you" tabIndex={-1} className="hb-card">
-          <div className="hb-card-meta">
-            <Chip kind="Decision" />
-            <span className="hb-mono">Business settings</span>
-            <AsideButton onClick={pile.putAside} />
-          </div>
-          <div className="hb-card-body">
-            <SettingsToCosign />
-          </div>
-        </section>
-      ) : (
-        needCard(top.key, top.title, {
-          aside: pile.putAside,
-          done: pile.dismiss,
-          words: pile.count > 1 ? 'Next card' : 'Show the morning brief',
-        })
-      )}
+      {top.key === SETTINGS && !top.gone
+        ? standingCard('Business settings', <SettingsToCosign />)
+        : top.key === PAYMENTS && !top.gone && payouts.data
+          ? standingCard('Payments', <PaymentsDue view={payouts.data} />)
+          : top.key === KNOWLEDGE && !top.gone
+            ? standingCard('Knowledge base', <KnowledgeToSign drafts={drafts} capabilities={capabilities} />)
+            : needCard(top.key, top.title, {
+                aside: pile.putAside,
+                done: pile.dismiss,
+                words: pile.count > 1 ? 'Next card' : 'Show the morning brief',
+              })}
     </Pile>
   ) : cards ? (
     <Brief now={now} />
@@ -319,7 +497,7 @@ export function DeskOverview() {
 
   const stage = (
     <div className="hb-stage">
-      {narrow && !note && !quoting && failures}
+      {narrow && !note && !over && failures}
       <div className="hb-table">
         {!(narrow && beside) && card}
         {beside && (
@@ -340,7 +518,7 @@ export function DeskOverview() {
     team: ['Team', home.data ? workingThisWeek(home.data) : ''],
   };
 
-  if (pipeline)
+  if (place.view === 'pipeline')
     return (
       <div className="hs-span hb-pipeline">
         <h1 className="hs-sr">Pipeline</h1>
@@ -350,12 +528,13 @@ export function DeskOverview() {
       </div>
     );
 
-  if (team)
+  if (place.view === 'team')
     return (
       <div className="hs-span hb-team-tab">
         <h1 className="hs-sr">Team</h1>
         <DeskTeam
-          partyId={team[1] ?? null}
+          partyId={place.partyId}
+          part={place.part}
           home={home.data}
           now={now}
           capabilities={capabilities}
@@ -364,6 +543,24 @@ export function DeskOverview() {
           onJob={openFromTeam}
           onCard={(exceptionId, jobId) => openFromTeam(jobId, exceptionId)}
         />
+        {/* The place of the box where Ben will ask the desk to act. */}
+        <div className="hb-foot" aria-hidden="true" />
+      </div>
+    );
+
+  if (place.view === 'landlords')
+    return (
+      <div className="hs-span hb-team-tab">
+        <h1 className="hs-sr">Landlords</h1>
+        {routeOpenTo('deskLandlords', capabilities) ? (
+          <DeskLandlords
+            landlordId={place.landlordId}
+            capabilities={capabilities}
+            onList={() => go('/desk/landlords')}
+          />
+        ) : (
+          <Empty title="This isn't open to you" />
+        )}
         {/* The place of the box where Ben will ask the desk to act. */}
         <div className="hb-foot" aria-hidden="true" />
       </div>
