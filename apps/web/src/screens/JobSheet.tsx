@@ -24,6 +24,7 @@ import {
   wordsOf,
 } from '../lib/format';
 import { MediaStrip } from '../ui/MediaStrip';
+import { AgreedWork } from './AgreedWork';
 import { Muted, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CustomerPhone } from './CustomerPhone';
@@ -224,6 +225,9 @@ export function JobSheet({
   canDecide?: boolean;
 }) {
   const sheet = useRoute('jobSheet', { jobId });
+  // Only the job's handyman is sent the agreed work.
+  const quote = useRoute('handymanQuote', { jobId }, { enabled: sheet.data?.viewer === 'assigned' });
+  const agreed = sheet.data?.viewer === 'assigned' ? quote.data?.agreed : undefined;
   const now = useNow();
   const [packed, setPacked] = useState<Record<number, boolean>>({});
 
@@ -327,7 +331,7 @@ export function JobSheet({
           </div>
         </Card>
       </Section>
-      <ScopeChecks lines={scope.lines} />
+      {agreed ? <AgreedWork work={agreed} /> : <ScopeChecks lines={scope.lines} />}
 
       <Section title="Materials" count={materials.length} about="What to bring or pick up">
         {materials.length ? (

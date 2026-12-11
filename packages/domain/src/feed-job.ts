@@ -112,6 +112,9 @@ export function identifying(text: string, names: readonly string[] = []): boolea
   return nameWords(names).some((word) => new RegExp(`\\b${escaped(word)}\\b`, 'iu').test(text));
 }
 
+/** Whether the words carry a sum of money or a rate. */
+export const namesPrice = (text: string): boolean => RE_PRICE.test(text);
+
 /** Words as the Feed may show them, or null: nothing that prices, times or identifies. */
 export function feedSafe(text: string, names: readonly string[] = []): string | null {
   const said = text.replace(/\s+/g, ' ').trim();

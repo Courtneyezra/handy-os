@@ -24,6 +24,7 @@ import {
   welcomeGiftOffer,
 } from '@handy-os/quoting';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { agreedWorkOf } from './agreed-work';
 import { mediaAtQuote } from './media';
 import { presentationOfVersion } from './presentation';
 
@@ -158,6 +159,7 @@ export async function quoteForHandyman(
         handymanPartyId: partyId,
       })
     : null;
+  const agreed = await agreedWorkOf(scope, jobId, current);
   const lineView = (line: QuoteLineView) => {
     const step = line.aiMinutes == null ? null : stepMinutesFor(line.aiMinutes, settings.timeSteps);
     const allowed =
@@ -214,6 +216,7 @@ export async function quoteForHandyman(
     welcomeGift: gift !== null,
     withoutMedia: (await mediaAtQuote(scope, jobId, null)).withoutMedia,
     maxSteps: settings.handymanMaxSteps,
+    ...(agreed ? { agreed } : {}),
     ...(openQuestions.length ? { openQuestions } : {}),
     ...(options.length
       ? {

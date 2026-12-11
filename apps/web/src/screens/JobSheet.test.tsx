@@ -375,6 +375,76 @@ describe('the job sheet', () => {
     expect(document.body).not.toHaveTextContent('3 Example Road');
   });
 
+  // HAO-965: the allocated handyman sees the quote the customer accepted, as the approved plan sets out.
+  const line = {
+    lineKey: 'line_1',
+    description: 'Put up three shelves',
+    minutes: 90,
+    included: ['Fix three shelves to the wall'],
+    notIncluded: ['Painting the wall'],
+    supply: 'Customer supplies: shelves',
+    checkOnArrival: ['Is the wall plasterboard?'],
+  };
+  const openAgreed = (agreed: NonNullable<ReturnType<typeof handymanQuote>['agreed']>) =>
+    renderApp({
+      at,
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...answer(
+          'jobSheet',
+          // The intake's own list of assumptions, which the agreed lines replace.
+          sheet({
+            scope: {
+              ...sheet().scope,
+              lines: [
+                {
+                  description: 'Shelves',
+                  minutes: 90,
+                  aiMinutes: 90,
+                  assumptions: ['The wall is brick'],
+                  notIncluded: [],
+                },
+              ],
+            },
+          }),
+          { jobId: JOB_ID },
+        ),
+        ...answer('handymanQuote', handymanQuote(JOB_ID, { agreed }), { jobId: JOB_ID }),
+      },
+    });
+
+  it('shows the handyman what was agreed, line by line, and marks what a later agreement changed', async () => {
+    openAgreed({
+      agreedOn: '2026-12-03T10:00:00.000Z',
+      waitingForCustomer: false,
+      versionNo: 2,
+      lines: [
+        { ...line, changed: { on: '2026-12-05T10:00:00.000Z', added: false, was: 'Put up two shelves' } },
+      ],
+      removed: [{ description: 'Hang a mirror', on: '2026-12-05T10:00:00.000Z' }],
+    });
+    const agreed = await screen.findByRole('region', { name: 'What was agreed' });
+    expect(agreed).toHaveTextContent('Agreed Thu 3 Dec');
+    expect(agreed).toHaveTextContent('Version 2');
+    expect(agreed).toHaveTextContent('Put up three shelves1h 30m');
+    expect(agreed).toHaveTextContent('Changed Sat 5 Dec');
+    expect(agreed).toHaveTextContent('Was: Put up two shelves');
+    expect(agreed).toHaveTextContent('Included: Fix three shelves to the wall');
+    expect(agreed).toHaveTextContent('Not included: Painting the wall');
+    expect(agreed).toHaveTextContent('Customer supplies: shelves');
+    expect(agreed).toHaveTextContent('Check on arrival: Is the wall plasterboard?');
+    expect(agreed).toHaveTextContent('Taken off Sat 5 Dec: Hang a mirror');
+    expect(screen.queryByRole('region', { name: 'What the price assumes' })).not.toBeInTheDocument();
+  });
+
+  it('says a quoted job nobody has booked is waiting for the customer, above the same lines', async () => {
+    openAgreed({ agreedOn: null, waitingForCustomer: true, versionNo: 1, lines: [line], removed: [] });
+    const quoted = await screen.findByRole('region', { name: 'The quoted work' });
+    expect(quoted).toHaveTextContent('Waiting for the customer to book');
+    expect(quoted).toHaveTextContent('Put up three shelves');
+    expect(quoted).not.toHaveTextContent('Agreed');
+  });
+
   it('shows the real progress result after each job action', async () => {
     const tasks = sheet().tasks;
     const photos = tasks.flatMap((task, index) => [

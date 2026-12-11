@@ -69,6 +69,11 @@ tracker and the web form:
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
   work found on site, finish, and a receipt for a material he bought, which goes to Ben to
   check. Finished work remains available with owed and paid amounts; the job sheet shows his pay.
+  Once a job has an approved quote, its handyman's sheet shows the work line by line under
+  **What was agreed**, with the version, the date it was agreed and no customer price (**The quoted
+  work**, saying it waits for the customer, before they book). This replaces the intake notes above.
+  Later extra work the customer accepts marks the changed lines and sends one message, and each Work
+  card shows the date its job was last agreed.
   See [the money guide](../../packages/money/README.md#the-balance-invoice) for approved pay and receipt reimbursement.
 - **The handyman's Messages inbox** (`/messages`): existing job threads for his current lead
   assignments, with a signed job photo when available, customer name, job, last message and time.

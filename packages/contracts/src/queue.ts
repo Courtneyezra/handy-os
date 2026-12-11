@@ -85,6 +85,8 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'day_move_sent',
   /** Extra work his customer accepted was given a later visit of its own. */
   'extra_visit_booked',
+  /** The customer agreed a later version of the work with no later visit of its own. */
+  'work_changed',
   /** A customer complained about the work he did: her words are on his job thread (the founder, 26 Nov 2026). */
   'complaint',
 ] as const;
@@ -357,7 +359,7 @@ export const QUEUE_REGISTRY = {
    * review (`review_waiting`), his completion came back with what is missing (`completion_returned`),
    * a text to his number was put on the newest of two jobs (`message_filed`), his customer was
    * sent the link to choose another day (`day_move_sent`), and extra work they accepted was given a
-   * later visit (`extra_visit_booked`).
+   * later visit (`extra_visit_booked`) or, with no visit of its own, changed the job (`work_changed`).
    *
    * His customer rang and did not reach him, because he did not take the call or was on another
    * (`customer_rang`, the founder, 24 Nov 2026): the call is his to return, and nobody else's.

@@ -540,6 +540,8 @@ export const AssignedJobCard = JobCard.extend({
   customerName: z.string(),
   assignedAt: at,
   pay: JobPayView.optional(),
+  /** When the customer last agreed the work; absent with no agreement on record. */
+  agreedOn: at.optional(),
   /** First day of the confirmed booking, used to order Work cards. */
   bookingDay: z.iso.date().optional(),
   /** Actual booked days; gaps are not booked. Use membership for today's work. */
@@ -3717,6 +3719,36 @@ export const HandymanQuoteLine = z.object({
 });
 export type HandymanQuoteLine = z.infer<typeof HandymanQuoteLine>;
 
+/** One line of the work as the customer agreed it. No price. */
+export const HandymanAgreedLine = z.object({
+  lineKey: z.string(),
+  description: z.string(),
+  minutes,
+  included: z.array(z.string()),
+  notIncluded: z.array(z.string()),
+  /** Who brings the materials, in a sentence. Null when the quote names none for the line. */
+  supply: z.string().nullable(),
+  checkOnArrival: z.array(z.string()),
+  /** Set when an agreement after the first added or changed the line. `was` is its earlier title. */
+  changed: z.object({ on: at, added: z.boolean(), was: z.string().optional() }).optional(),
+});
+export type HandymanAgreedLine = z.infer<typeof HandymanAgreedLine>;
+
+/**
+ * The work the customer agreed: what they paid for, with any extra work they accepted since. Before
+ * they pay, the quote they were given. Never a draft, a held change or any price.
+ */
+export const HandymanAgreedWork = z.object({
+  /** When they last agreed it. Null while waiting, and on a booked job with no agreement on record. */
+  agreedOn: at.nullable(),
+  waitingForCustomer: z.boolean(),
+  versionNo: z.number().int().min(1),
+  lines: z.array(HandymanAgreedLine),
+  /** Agreed lines a later agreement took off. */
+  removed: z.array(z.object({ description: z.string(), on: at })),
+});
+export type HandymanAgreedWork = z.infer<typeof HandymanAgreedWork>;
+
 /**
  * The quote the assigned handyman approves or edits. His pay is the only money on it. The standing
  * version is the one a decision names; a held version, when there is one, is `pendingDecision`.
@@ -3754,6 +3786,8 @@ export const HandymanQuoteView = z.object({
    */
   withoutMedia: z.boolean().optional(),
   maxSteps: z.number().int().nonnegative(),
+  /** Absent while there is no quote the customer has agreed or been given. */
+  agreed: HandymanAgreedWork.optional(),
   lines: z.array(HandymanQuoteLine),
   /**
    * The either-or options the customer is offered, each in place of one line above. He times and
