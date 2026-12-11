@@ -40,6 +40,8 @@ export interface Shot {
   pictures?: Record<string, string>;
   /** Buttons pressed, by name and in order, before the picture is taken. */
   press?: string[];
+  /** Folds opened, by the words on them and in order, before the picture is taken. */
+  open?: string[];
   /**
    * The screen is made as tall as the page before the picture: a bar held at the screen's foot is then
    * drawn at the page's foot, not across the words where the first screen ends.
@@ -325,6 +327,13 @@ export const SURFACES: Record<string, Shot[]> = {
       { tall: true },
     ),
     { name: 'home', person: 'landlord', path: (f) => `/my-homes/homes/${f.landlord.elm}`, tall: true },
+    {
+      name: 'home-file-open',
+      person: 'landlord',
+      path: (f) => `/my-homes/homes/${f.landlord.elm}`,
+      open: ['Nothing on file yet'],
+      tall: true,
+    },
     // The landlord with a plan and a saved card, in the invented week.
     ...as(
       'planLandlord',

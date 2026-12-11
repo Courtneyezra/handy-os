@@ -23,6 +23,6 @@ those pages' one read itself, with an invented view checked against the API's co
 No fixture leaves anything waiting for a landlord either: the `needs-you` shots give the fixture
 landlord with a plan an invented week (prices to approve, a visit to pick a day for, a paper running
 out) on top of their own read, checked against the same contract. A shot may name buttons
-to press before its picture, and may ask for a screen as tall as its page, so that a bar held at the
+to press or folds to open before its picture, and may ask for a screen as tall as its page, so that a bar held at the
 screen's foot is drawn at the page's foot and not across the words. Not photographed: every other
 screen reached only by tapping.
