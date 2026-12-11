@@ -191,7 +191,7 @@ export async function deskCustomer(
   // The jobs they are the customer of. A tenant's repair is listed too, without its prices.
   const ownJobIds = theirs.filter((job) => job.customerPartyId === partyId).map((job) => job.jobId);
   const quoted = await quoteRows(scope, ownJobIds, now);
-  const billed = await invoiceRows(scope, partyId);
+  const billed = await invoiceRows(scope, { partyId });
   const ignored = await ignoredSenderOf(scope, partyId);
 
   const conversationIds = (

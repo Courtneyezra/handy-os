@@ -6,7 +6,6 @@ import type {
   DeskCustomerRecordView,
   DeskHomeRecordView,
   DeskHomeVisits,
-  DeskInvoiceRow,
   DeskNote,
   RecordPhoto,
 } from '@handy-os/contracts';
@@ -24,7 +23,6 @@ const {
   calls,
   documents,
   emailLog,
-  invoices,
   jobCompletions,
   jobs,
   landlords,
@@ -110,18 +108,6 @@ async function photosOf(
   return out;
 }
 
-/** Every invoice on these jobs, whoever it is made out to. */
-async function invoicesOn(scope: BusinessScope, jobIds: readonly string[]): Promise<DeskInvoiceRow[]> {
-  if (!jobIds.length) return [];
-  const billed = await scope.tx
-    .selectDistinct({ partyId: invoices.customerPartyId })
-    .from(invoices)
-    .where(and(eq(invoices.businessId, scope.businessId), inArray(invoices.jobId, [...jobIds])));
-  const out: DeskInvoiceRow[] = [];
-  for (const { partyId } of billed) out.push(...(await invoiceRows(scope, partyId)));
-  return out.filter((invoice) => jobIds.includes(invoice.jobId));
-}
-
 async function jobsAt(
   scope: BusinessScope,
   files: RecordFiles,
@@ -150,7 +136,7 @@ async function jobsAt(
   const jobIds = rows.map((row) => row.jobId);
   const photos = await photosOf(scope, files, jobIds);
   const quoted = await quoteRows(scope, jobIds, now);
-  const billed = await invoicesOn(scope, jobIds);
+  const billed = await invoiceRows(scope, { jobIds });
   const out = [];
   for (const row of rows) {
     const completions = await scope.tx
