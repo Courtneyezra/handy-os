@@ -129,10 +129,10 @@ import type { Actor } from './actors';
  * holds the personal data; the event says that it changed.
  */
 
-/** The tables whose rows are state: every change to one is an event. The database test holds this list to the schema. */
 export const SPAM_TAG_STATUSES = ['tagged', 'checked', 'untagged'] as const;
 export type SpamTagStatus = (typeof SPAM_TAG_STATUSES)[number];
 
+/** The tables whose rows are state: every change to one is an event. The database test holds this list to the schema. */
 export const DOMAIN_TABLES = [
   'businesses',
   'parties',

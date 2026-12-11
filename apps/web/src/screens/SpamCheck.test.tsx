@@ -80,3 +80,16 @@ it('lays no card when every tag has been looked at', async () => {
   await waitFor(() => expect(screen.getByText('Nothing needs you.')).toBeVisible());
   expect(screen.queryByRole('heading', { name: 'Spam to check' })).toBeNull();
 });
+
+// The captain's answer of 11 Dec 2026 on where every tag is opened once none waits: "Add an All tags
+// link in Activity's Latest whenever any tag exists".
+it('opens every tag from Latest when none waits to be checked', async () => {
+  renderApp({ at: '/desk', answers: desk([{ ...tag, status: 'checked' }]) });
+  await userEvent.click(await screen.findByRole('button', { name: 'Latest' }));
+  await userEvent.click(screen.getByRole('button', { name: 'All tags' }));
+  const shown = await screen.findByRole('region', { name: 'Spam tags' });
+  expect(within(shown).getByRole('checkbox', { name: 'Spam: Lead Boost Example' })).toBeChecked();
+  expect(within(shown).queryByRole('button', { name: 'All look right' })).toBeNull();
+  await userEvent.click(within(shown).getByRole('button', { name: 'Back to cards' }));
+  expect(screen.queryByRole('region', { name: 'Spam tags' })).toBeNull();
+});

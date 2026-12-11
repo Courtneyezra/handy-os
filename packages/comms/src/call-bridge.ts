@@ -752,6 +752,19 @@ async function raiseUnreachedMiss(scope: BusinessScope, bridgeId: string, now: D
   await raiseCallBackNow(scope, { ...row, conversationId: row.conversationId }, now);
 }
 
+/**
+ * "Call back now." for the missed inbound call this turn records, once its caller is no longer
+ * ignored. Nothing for a call that connected.
+ */
+export async function raiseCardForMissedCall(scope: BusinessScope, turnId: string, now: Date): Promise<void> {
+  const [row] = await scope.tx
+    .select()
+    .from(bridgeCalls)
+    .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.turnId, turnId)));
+  if (!row || (row.status !== 'missed' && row.status !== 'customer_missed')) return;
+  await raiseUnreachedMiss(scope, row.id, now);
+}
+
 /** The queued look at a missed inbound call two working hours on (`raiseInboundMissCard`). */
 export async function checkMissedCall(
   db: Database,

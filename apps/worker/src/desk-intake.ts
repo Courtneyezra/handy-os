@@ -178,13 +178,13 @@ import {
   caseRouterInput,
   routerContact,
   classifyBurst,
+  asReleased,
   recordedRouting,
   routerQuestionsOf,
   type RoutedBurst,
   openCasesOf,
   prefilterTurn,
   type CaseRouterDeps,
-  asReleased,
   readAsSpam,
 } from './case-routing';
 import { queueLandlordEmergencyNotice } from './landlord-reminder';
@@ -1154,6 +1154,7 @@ async function prepare(
       now,
     );
     classified.push(...burst.map((t) => t.id));
+    // The burst may end on a message sent since the untick, which the untick still stands over.
     if (released) classification = asReleased(classification);
     else if (
       readAsSpam(classification) &&

@@ -4284,12 +4284,6 @@ const ExtraDeclinedResponse = z.object({
   lineKey: z.string(),
 });
 
-/**
- * The routes. A route is a GET unless it says POST. `placeCall` places a bridged call. The handyman's
- * message leaves through the one outbound gate. Ben's routing of a held message sends nothing. The
- * job's progress, photos, completion and extra work are the handyman's taps and the customer's
- * answer to extra work.
- */
 /** One number or email address tagged as spam. */
 export const DeskSpamTag = z.object({
   id,
@@ -4312,6 +4306,12 @@ export const DeskSpamTag = z.object({
 });
 export type DeskSpamTag = z.infer<typeof DeskSpamTag>;
 
+/**
+ * The routes. A route is a GET unless it says POST. `placeCall` places a bridged call. The handyman's
+ * message leaves through the one outbound gate. Ben's routing of a held message sends nothing. The
+ * job's progress, photos, completion and extra work are the handyman's taps and the customer's
+ * answer to extra work.
+ */
 export const API_ROUTES = {
   ...DESK_RECORD_ROUTES,
   ...LANDLORD_ROUTES,

@@ -5,7 +5,13 @@
  * record of it, here because the call bridge reads it too.
  */
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_SPAM_TAG_FLOOR, SPAM_TAG_FLOOR_SETTING, type Actor } from '@handy-os/contracts';
+import {
+  DEFAULT_ROUTER_LOW_CONFIDENCE,
+  DEFAULT_SPAM_TAG_FLOOR,
+  ROUTER_LOW_CONFIDENCE_SETTING,
+  SPAM_TAG_FLOOR_SETTING,
+  type Actor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { addressesOfParty } from '@handy-os/identity';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
@@ -26,6 +32,18 @@ export async function spamTagFloorOf(scope: BusinessScope): Promise<number> {
   return isFloor(row?.value) ? row.value : DEFAULT_SPAM_TAG_FLOOR;
 }
 
+/**
+ * The lowest spam floor that does anything: under the router's low-confidence floor it hands the
+ * message to Ben, so no tag follows.
+ */
+export async function lowestSpamTagFloorOf(scope: BusinessScope): Promise<number> {
+  const [row] = await scope.tx
+    .select({ value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, ROUTER_LOW_CONFIDENCE_SETTING)));
+  return isFloor(row?.value) ? row.value : DEFAULT_ROUTER_LOW_CONFIDENCE;
+}
+
 export async function setSpamTagFloor(
   scope: BusinessScope,
   floor: number,
@@ -33,6 +51,8 @@ export async function setSpamTagFloor(
   at?: Date,
 ): Promise<{ changed: boolean }> {
   if (!isFloor(floor)) throw new TypeError('the spam floor is a number from 0 to 1');
+  if (floor < (await lowestSpamTagFloorOf(scope)))
+    throw new TypeError('the spam floor cannot be under the router low-confidence floor');
   if (floor === (await spamTagFloorOf(scope))) return { changed: false };
   const { changed } = await writeSetting(scope, {
     key: SPAM_TAG_FLOOR_SETTING,

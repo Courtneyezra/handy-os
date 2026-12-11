@@ -82,7 +82,9 @@ export type Opens =
   | { kind: 'note'; key: string; title: string }
   | { kind: 'job'; jobId: string }
   | { kind: 'customer'; partyId: string }
-  | { kind: 'invoices' };
+  | { kind: 'invoices' }
+  /** Every spam tag, whether or not one waits to be checked. */
+  | { kind: 'tags' };
 
 export type Nudge = Extract<HomeProposal, { kind: 'nudge' }>;
 

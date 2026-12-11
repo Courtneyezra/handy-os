@@ -4341,12 +4341,6 @@ export const cisStatements = pgTable(
 // ---------------------------------------------------------------- Ben's exceptions
 
 /**
- * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,
- * ranked by urgency and then by age. Resolving closes the row; the same public key may be raised
- * again afterwards. A refund that takes a job past £250 has assignee `founder`: Ben sees it and does
- * not decide it.
- */
-/**
  * A number or email address tagged as spam, by the desk or by Ben. While a row is `tagged` or
  * `checked` nothing of theirs is answered. An `untagged` row stays, so the desk never tags that
  * address again over Ben's word.
@@ -4381,6 +4375,12 @@ export const spamTags = pgTable(
   ],
 );
 
+/**
+ * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,
+ * ranked by urgency and then by age. Resolving closes the row; the same public key may be raised
+ * again afterwards. A refund that takes a job past £250 has assignee `founder`: Ben sees it and does
+ * not decide it.
+ */
 export const exceptions = pgTable(
   'exceptions',
   {

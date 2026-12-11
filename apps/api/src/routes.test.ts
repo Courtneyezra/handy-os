@@ -3169,6 +3169,10 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect((await post('price_card', { edit: card, previewKey: previewed.previewKey })).status).toBe(409);
 
     // The refund limit is the business's: the founder's week and Ben's queue read it.
+    // A spam floor under the router's 70% would tag nobody (the floor asked for on 10 Dec 2026).
+    expect((await post('spam_floor', { percent: 69 }, 'owner', true)).status).toBe(400);
+    expect((await post('spam_floor', { percent: 70 }, 'owner', true)).status).toBe(200);
+
     const limit = API_ROUTES.founderSettingPreview.response.parse(
       await (await post('refund_limit', { pence: 40_000 }, 'owner', true)).json(),
     );

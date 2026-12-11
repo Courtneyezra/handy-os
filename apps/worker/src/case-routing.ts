@@ -36,7 +36,13 @@ import {
   type OpenCase,
 } from '@handy-os/agents';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { recordAgentDecision, type CaseFile, type Role, type StoredCaseFile } from '@handy-os/desk';
+import {
+  recordAgentDecision,
+  type CaseFile,
+  type Role,
+  type StoredCaseFile,
+  releasedBurst,
+} from '@handy-os/desk';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
 const { partyIdentifiers, settings, turns } = schema;
@@ -296,6 +302,12 @@ export const asReleased = (routed: RoutedBurst): RoutedBurst =>
     : { ...routed, intent: 'new_enquiry', attachment: 'new', caseId: null };
 
 export async function recordedRouting(scope: BusinessScope, turnId: string): Promise<RoutedBurst | null> {
+  const routed = await routingOnRecord(scope, turnId);
+  return routed && (await releasedBurst(scope, turnId)) ? asReleased(routed) : routed;
+}
+
+/** The router's own reading, which the record keeps whatever Ben decided about the sender since. */
+async function routingOnRecord(scope: BusinessScope, turnId: string): Promise<RoutedBurst | null> {
   const [prior] = await scope.tx
     .select({
       payload: schema.events.payload,
@@ -375,5 +387,6 @@ export async function classifyBurst(
   if (prior) return prior;
   const route = await routeCase(input, router.client, { lowConfidence: await lowConfidenceFloor(scope) });
   await recordRouting(scope, { turnId, route, at });
-  return { ...route, prefiltered: !!route.prefiltered };
+  const routed = { ...route, prefiltered: !!route.prefiltered };
+  return (await releasedBurst(scope, turnId)) ? asReleased(routed) : routed;
 }

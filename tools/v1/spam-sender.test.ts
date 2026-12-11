@@ -250,6 +250,21 @@ it('unticking answers the latest message once, through the desk', async () => {
   expect(done.find((item) => item.kind === 'spam_tagged')?.sure).toBeDefined();
 }, 180_000);
 
+it('takes an untick again after a re-tick, before the desk has read anything', async () => {
+  const phone = '+447700900814';
+  sure = 0.97;
+  await writesIn(phone, 'My fence panel came down in the wind, can you help');
+  await productionDeskReads();
+  const { partyId } = (await tagOf(phone))!;
+  for (const press of ['stopIgnoringSender', 'tagSender', 'stopIgnoringSender'] as const) {
+    clock += 60_000;
+    expect((await api(press, { partyId })).status).toBe(200);
+  }
+  expect(await tagOf(phone)).toBeUndefined();
+  await productionDeskReads();
+  expect(sentTo(phone)).toHaveLength(1);
+}, 180_000);
+
 it('closes the card as spam, hears nothing more from that number, and Undo hears it again', async () => {
   // Under the floor the desk tags nobody itself, so the choice is Ben's on the card.
   await withBusiness(t.db, business, (scope) => setSpamTagFloor(scope, 1, systemActor('test'), now()));

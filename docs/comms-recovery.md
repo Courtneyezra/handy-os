@@ -140,7 +140,9 @@ a stranger (no job, no open enquiry, not a landlord, tenant, handyman or staff, 
 `router.known_suppliers`) and the address has never had a tag, the address is tagged. Nothing is sent
 and no card is raised; the turn settles `spam_tagged`. Later messages are skipped before any model reads
 them, though a stop said in so many words is still recorded. A tagged number that rings goes to
-voicemail: nobody is rung, no text is sent and no call card is raised.
+voicemail: nobody is rung, no text is sent and no call card is raised, and a card already up for the
+call that tagged it is cleared. Business settings refuse a floor under the router's low-confidence floor
+(`router.low_confidence`), below which a reading goes to Ben and tags nobody.
 
 **Under the floor Ben chooses.** The card for a `router_unattached` turn from such a stranger offers
 **Spam: close and ignore this number** (or **address**). It closes the card with nothing sent and writes
@@ -148,11 +150,14 @@ a `checked` tag.
 
 **Ben checks.** While any tag waits, one **Spam to check** card is on the pile, Activity lists it under
 what waits on him and the morning brief counts the senders. **Looks right** and **All look right** mark
-tags `checked`; **All tags** also lists the checked ones.
+tags `checked`; **All tags** also lists the checked ones. While any tag exists, **All tags** under
+Activity's Latest opens the same list.
 
 **Unticking** the sender, on that card or on their customer card, removes the tag and any
 known-supplier entry, and queues the desk to answer their latest message, with what they sent while
-tagged read alongside it, unless a message has gone to them since. The desk never tags that address
+tagged read alongside it, unless a message has gone to them since; the automatic missed-call text does
+not count. Ben's reading then stands over the router's: what it read as no customer is a new enquiry.
+Where the latest was a missed call, its **Call back now.** card goes up. The desk never tags that address
 again by itself; ticking the box again does. Erasing a customer removes the address from their tags.
 
 The code is `packages/desk/src/spam-sender.ts` and `packages/comms/src/spam-tags.ts`;

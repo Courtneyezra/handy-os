@@ -334,10 +334,13 @@ export function ActivityPanel({
   notes,
   settings,
   spam,
+  anyTags,
   open,
   now,
   onOpen,
 }: Pick<ActivityReads, 'cards' | 'notes' | 'settings' | 'spam'> & {
+  /** Whether any sender is tagged as spam, looked at or not. */
+  anyTags: boolean;
   queue: Read<ExceptionsView>;
   home: Read<DeskHomeView>;
   /** What is on the stage now. */
@@ -413,6 +416,13 @@ export function ActivityPanel({
             {view.done.length === 0 && <p className="hb-empty">Nothing has happened this week.</p>}
             {view.doneSince && (
               <p className="hb-empty">{`Goes back to ${dayTimeLabel(view.doneSince)}. Older activity is not listed.`}</p>
+            )}
+            {anyTags && (
+              <p className="hb-live">
+                <button type="button" className="dk-link" onClick={() => onOpen({ kind: 'tags' })}>
+                  All tags
+                </button>
+              </p>
             )}
             <p className="hb-live">
               <Link href="/desk/activity">Live conversations</Link>

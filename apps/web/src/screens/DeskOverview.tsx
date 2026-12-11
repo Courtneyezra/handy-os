@@ -80,7 +80,8 @@ export function DeskOverview() {
   const leaveQuote = () => {
     if (quoting) go('/desk');
   };
-  const [note, setNote] = useState<DeskCardTarget | null>(null);
+  // What he opened over the pile: a card of its own, or every spam tag.
+  const [note, setNote] = useState<DeskCardTarget | Extract<Opens, { kind: 'tags' }> | null>(null);
   const [panel, setPanel] = useState<PanelName | null>(null);
   const [talking, setTalking] = useState(false);
   // A card's button opened the chat: on whose, which may be an older card's job, and for which card.
@@ -143,7 +144,7 @@ export function DeskOverview() {
     setFocusToken((token) => token + 1);
     setPanel(null);
   };
-  const openNote = (target: DeskCardTarget) => {
+  const openNote = (target: NonNullable<typeof note>) => {
     asked();
     leaveQuote();
     setNote(target);
@@ -158,7 +159,7 @@ export function DeskOverview() {
   const openRow = (opens: Opens) => {
     if (opens.kind === 'card') openCard(opens.key);
     else {
-      if (opens.kind === 'note') shut();
+      if (opens.kind === 'note' || opens.kind === 'tags') shut();
       openNote(opens);
     }
   };
@@ -216,6 +217,7 @@ export function DeskOverview() {
         notes={notes}
         settings={settings ? SETTINGS : null}
         spam={spam ? { key: SPAM, count: unchecked.length } : null}
+        anyTags={!!tagged.data?.tags.length}
         open={onStage}
         now={now}
         onOpen={openRow}
@@ -284,6 +286,10 @@ export function DeskOverview() {
     />
   ) : note?.kind === 'note' ? (
     needCard(note.key, note.title, { aside: closeNote, done: closeNote, words: 'Back to cards' })
+  ) : note?.kind === 'tags' ? (
+    <section aria-label="Spam tags" className="hb-card">
+      <SpamCheck tags={tagged.data?.tags ?? []} now={now} onOpen={openRow} onBack={closeNote} />
+    </section>
   ) : note ? (
     <DeskCard
       target={note}

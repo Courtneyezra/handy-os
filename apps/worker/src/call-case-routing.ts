@@ -69,7 +69,6 @@ import {
   recordedRouting,
   type CaseRouterDeps,
   type RoutedBurst,
-  asReleased,
   readAsSpam,
 } from './case-routing';
 
@@ -308,7 +307,7 @@ export async function routeCallTurn(
   const files = await openWorkFilesOf(scope, partyId);
   const live = await liveJobsOf(scope, partyId);
   const openCases = await openCasesOf(scope, files, [...live, ...(await deskStartedJobsOf(scope, partyId))]);
-  const read = await classifyBurst(
+  const routed = await classifyBurst(
     scope,
     {
       channel: 'call',
@@ -322,7 +321,6 @@ export async function routeCallTurn(
     router,
     now,
   );
-  const routed = released ? asReleased(read) : read;
   if (
     !released &&
     readAsSpam(routed) &&

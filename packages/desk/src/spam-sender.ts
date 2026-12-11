@@ -7,6 +7,7 @@
 import {
   isSpamAddress,
   knownSuppliersOf,
+  raiseCardForMissedCall,
   setSupplierListed,
   spamTagFloorOf,
   spamTagsOn,
@@ -18,14 +19,28 @@ import {
 import { agentActor, type Actor } from '@handy-os/contracts';
 import { appendEvent, jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import { addressesOfParty, can, knownLandlordOf, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
-import { and, asc, desc, eq, gt, inArray, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lte, notExists } from 'drizzle-orm';
 import { resolveCommunicationRecovery } from './communication-recovery';
 import { openCaseFilesOf } from './database-store';
 import type { OpenException } from './exceptions';
 
 export const SPAM_TAGGER = agentActor('spam_tag');
 
-const { jobs, partyIdentifiers, turns } = schema;
+const { bridgeCalls, jobs, partyIdentifiers, turns } = schema;
+
+/** A reply of ours: not the text that follows a missed call by itself, which answers nothing. */
+const aReply = (scope: BusinessScope) =>
+  and(
+    eq(turns.businessId, scope.businessId),
+    eq(turns.direction, 'outbound'),
+    inArray(turns.status, ['sent', 'delivered']),
+    notExists(
+      scope.tx
+        .select({ id: bridgeCalls.id })
+        .from(bridgeCalls)
+        .where(and(eq(bridgeCalls.businessId, turns.businessId), eq(bridgeCalls.missedTextTurnId, turns.id))),
+    ),
+  );
 
 /**
  * The address a sender may be tagged on, or null. Never anyone who may be a customer or works with
@@ -235,7 +250,12 @@ async function releaseLatest(
   at: Date,
 ): Promise<void> {
   const [latest] = await scope.tx
-    .select({ id: turns.id, conversationId: turns.conversationId, occurredAt: turns.occurredAt })
+    .select({
+      id: turns.id,
+      conversationId: turns.conversationId,
+      occurredAt: turns.occurredAt,
+      channel: turns.channel,
+    })
     .from(turns)
     .innerJoin(
       partyIdentifiers,
@@ -260,25 +280,20 @@ async function releaseLatest(
     actor: by,
     subjectId: latest.id,
     payload: {},
-    idempotencyKey: `turn.spam_released:${latest.id}`,
+    // With the untick's time: a sender ignored again and unticked again is read again.
+    idempotencyKey: `turn.spam_released:${latest.id}:${at.toISOString()}`,
     occurredAt: at,
     partyId,
   });
+  // The tag cleared Ben's card for their missed call: it is theirs to ring back again.
+  if (latest.channel === 'call') await raiseCardForMissedCall(scope, latest.id, at);
 }
 
 async function answeredSince(scope: BusinessScope, conversationId: string, since: Date): Promise<boolean> {
   const [sent] = await scope.tx
     .select({ id: turns.id })
     .from(turns)
-    .where(
-      and(
-        eq(turns.businessId, scope.businessId),
-        eq(turns.conversationId, conversationId),
-        eq(turns.direction, 'outbound'),
-        inArray(turns.status, ['sent', 'delivered']),
-        gt(turns.occurredAt, since),
-      ),
-    )
+    .where(and(aReply(scope), eq(turns.conversationId, conversationId), gt(turns.occurredAt, since)))
     .limit(1);
   return !!sent;
 }
@@ -311,10 +326,8 @@ export async function releasedBurst(scope: BusinessScope, turnId: string): Promi
     .from(turns)
     .where(
       and(
-        eq(turns.businessId, scope.businessId),
+        aReply(scope),
         eq(turns.conversationId, turn.conversationId),
-        eq(turns.direction, 'outbound'),
-        inArray(turns.status, ['sent', 'delivered']),
         lte(turns.occurredAt, turn.occurredAt),
       ),
     )
