@@ -513,6 +513,7 @@ const RE_MEDIA_DECLINED =
 export function photoDue(c: LeadCase): boolean {
   return (
     c.state === 'chat_scoping' &&
+    !c.workElsewhere &&
     !!c.brief.fields.job_type &&
     weHaveReplied(c) &&
     !c.thread.some((m) => m.media.length > 0) &&
@@ -2405,7 +2406,9 @@ const stageReply: (
         `"${nameAsk}": the name is asked once, beside the postcode in the same one question (for example "What's the postcode for the job, and what name should we put the quote under?"); on its own only once the postcode is in and scoping needs nothing more, in a reply that asks nothing else`,
       );
     const stillNeeded =
-      postcodeAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped' ? scopingStillNeeded(c) : [];
+      postcodeAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && !c.workElsewhere
+        ? scopingStillNeeded(c)
+        : [];
     if (stillNeeded.length)
       return refuse(
         c.questionsAsked >= caseQuestionBudget(c, ctx.config)

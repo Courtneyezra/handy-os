@@ -26,7 +26,14 @@ import {
   type SendResult,
 } from '@handy-os/comms';
 import { quoteLinkPath, systemActor, type QueueJobPayload } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  isTenantsRepair,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { raiseBookingChange, raiseDateClash } from '@handy-os/desk';
 import { loadPaidCheckout } from '@handy-os/money';
 import { askForAnotherDayAutomatically, JobMoveRefusedError } from './job-move';
@@ -49,7 +56,7 @@ type Prepared =
   | { carded: string }
   | { customerPartyId: string; url: string; bookingId: string; round: number | null };
 
-const { jobs, turns } = schema;
+const { conversations, jobs, turns } = schema;
 
 /** The link to the quote page's date picker: the public origin, or the app's own. */
 export async function pickerUrl(
@@ -70,7 +77,7 @@ export async function runDayMove(
   const { now } = deps;
   const prepared: Prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
+      .select({ customerPartyId: jobs.customerPartyId, tenantPicksAt: jobs.tenantPicksAt })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, work.jobId)));
     if (!job) return { skip: 'no_job' };
@@ -101,8 +108,21 @@ export async function runDayMove(
       }
       return { carded: why };
     };
-    // The date picker is on the landlord's quote page, and the day is the tenant's: Ben arranges it.
-    if (job.tenantPartyId) return card('tenants_repair');
+    // The date picker is on the landlord's quote page: where the day is the tenant's, Ben arranges it.
+    // A landlord's own job whose day they picked stays theirs to move, though its tenant is noted.
+    const [asker] =
+      work.reason === 'date_clash'
+        ? []
+        : await scope.tx
+            .select({ partyId: conversations.partyId })
+            .from(turns)
+            .innerJoin(
+              conversations,
+              and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+            )
+            .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, work.subjectId)));
+    if (job.tenantPicksAt || (await isTenantsRepair(scope, work.jobId, asker?.partyId)))
+      return card('tenants_repair');
     if (!deps.gate) return card('notices_not_configured');
     if (work.reason === 'date_clash') {
       try {

@@ -2,8 +2,9 @@
 /**
  * The landlord's page for a tenant's repair (HAO-568 piece 2): the price reassures and is approved
  * with the saved card; a homeowner's page is the page it was. On a landlord's or manager's own job
- * (HAO-590) no tenant gives days, so the landlord picks the day Approve books. The client answers the
- * contract.
+ * (HAO-590) no tenant gives days, so the landlord picks the day Approve books. At a home they let, they
+ * may leave the day to their tenant instead (part 3 of the approved landlord-chat plan). The client
+ * answers the contract.
  */
 import '@testing-library/jest-dom/vitest';
 import '../test/dom';
@@ -344,6 +345,51 @@ describe('a landlord opening the price of their own job', () => {
     show(own({ savedCard: null }));
     expect(await screen.findByRole('button', { name: /Tue 8 Dec/ })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: 'Pick a day' })).toBeNull();
+  });
+});
+
+describe('a landlord opening the price of their own job at a home they let', () => {
+  const letHome = (over: Partial<NonNullable<View['landlord']>> = {}): View =>
+    QuotePageView.parse({
+      ...asLandlord({ ownJob: true, tenantAtHome: true, tenantDays: [], limitPence: 0, ...over }),
+      dates: [{ day: '2026-12-08', slots: ['am'] }],
+    });
+
+  it('leaves the day to their tenant unless they pick it, and asks for no day', async () => {
+    const user = userEvent.setup();
+    const calls = show(letHome());
+    expect(await screen.findByRole('radio', { name: /My tenant picks/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.queryByRole('radiogroup', { name: 'Pick a day' })).toBeNull();
+    expect(screen.getByLabelText('The price')).toHaveTextContent(
+      'Sam will come on a weekday your tenant picks.',
+    );
+    await user.click(screen.getByRole('button', { name: /Approve and pay £31/ }));
+    expect(await screen.findByRole('heading', { name: /booked in/i })).toBeInTheDocument();
+    expect(calls.tenantPicks).toEqual([true]);
+    expect(calls.places).toEqual([{}]);
+  });
+
+  it('books the day they pick themselves when they choose to', async () => {
+    const user = userEvent.setup();
+    const calls = show(letHome());
+    await user.click(await screen.findByRole('radio', { name: /I pick the day/ }));
+    expect(screen.getByRole('button', { name: /Approve and pay £31/ })).toBeDisabled();
+    await user.click(screen.getByRole('radio', { name: /Tue 8 Dec/ }));
+    await user.click(screen.getByRole('button', { name: /Approve and pay £31/ }));
+    await screen.findByRole('heading', { name: /booked in/i });
+    expect(calls.tenantPicks).toEqual([false]);
+    expect(calls.places).toEqual([{ day: '2026-12-08', slot: 'am' }]);
+  });
+
+  it('offers only the pay sheet, and no tenant to pick, where there is no saved card', async () => {
+    show(letHome({ savedCard: null }));
+    expect(await screen.findByRole('button', { name: /Tue 8 Dec/ })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /My tenant picks/ })).toBeNull();
+    // The pay sheet takes the day they pick, so nothing may promise the tenant one.
+    expect(screen.queryByText(/your tenant/i)).toBeNull();
   });
 });
 

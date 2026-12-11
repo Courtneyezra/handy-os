@@ -746,6 +746,12 @@ below names the test or journey that proves it.
   Work they ask for there opens as its own case (`new_job`).
   A landlord not on the plan who asks about something it covers is offered it once, in a fixed line
   (`PLAN_COVERS_LINE`). None of this reaches a case about a piece of work.
+- **Work at a home they let.** Intake places a landlord's new job at the let home their words pick out,
+  or at their only home where that one is let (`noteLetHomeWork`). The case then carries `letHome`: the
+  lead scopes it as any customer's job and asks for no postcode, no whose-place and no tenant days. Where
+  they say the work is somewhere else, it asks for that postcode. A home only guessed comes off the job as
+  they say it, is not guessed again, and the postcode ask goes ahead of scoping and the video ask; a home
+  they named comes off once the postcode is in.
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
   quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and

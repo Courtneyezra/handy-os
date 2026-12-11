@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { receiveMessage, retireSenderIdentity } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { systemActor, type JobStage } from '@handy-os/contracts';
+import { partyActor, systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -174,6 +174,52 @@ describe('the booking confirmation', () => {
       expect(await sentByWorker()).toEqual([]);
     },
   );
+
+  // Intent: a tenant noted on their landlord's own job, told the day, hears the one the landlord moves it to.
+  it('tells a noted tenant the new day when the landlord moves it', async () => {
+    const f = await fixture();
+    const tenantPhone = `+447700900${serial++}`;
+    const landlord = await inside(async (scope) => {
+      const tenant = await createParty(scope, { displayName: 'Sam Example', createdFrom: 'staff', by: TEST });
+      await addIdentifier(scope, {
+        partyId: tenant,
+        address: { kind: 'phone_e164', value: tenantPhone },
+        source: 'test',
+        by: TEST,
+      });
+      const [job] = await scope.tx
+        .update(schema.jobs)
+        .set({ tenantPartyId: tenant })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, f.jobId)))
+        .returning({ propertyId: schema.jobs.propertyId, payer: schema.jobs.customerPartyId });
+      await appendEvent(scope, {
+        type: 'job.tenant_noted',
+        actor: TEST,
+        subjectId: f.jobId,
+        payload: { tenantPartyId: tenant, propertyId: job!.propertyId! },
+        idempotencyKey: `job.tenant_noted:${f.jobId}:${tenant}`,
+        jobId: f.jobId,
+      });
+      return job!.payer;
+    });
+    await f.book('2026-10-20', 'am');
+    await f.stage('scheduled');
+    await sentByWorker();
+    await inside(async (scope) => {
+      const by = partyActor(landlord);
+      const held = await holdDateChange(scope, { jobId: f.jobId, day: '2026-10-22', slot: 'pm', by }, now);
+      await confirmDateChange(
+        scope,
+        { jobId: f.jobId, changeId: held.changeId, acceptedFeePence: held.feePence, by },
+        now,
+      );
+    });
+    expect((await sentByWorker()).filter((message) => message.to === tenantPhone)).toEqual([
+      expect.objectContaining({
+        body: expect.stringContaining('Thursday 22 October 2026, arriving between 2pm and 6pm'),
+      }),
+    ]);
+  });
 
   it('uses the approved template once her window has shut', async () => {
     await configure({ booking_confirmation_v1: { id: SID, approved: true } });

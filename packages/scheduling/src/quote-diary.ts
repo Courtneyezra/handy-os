@@ -1,5 +1,5 @@
 import { systemActor } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { isTenantsRepair, schema, type BusinessScope } from '@handy-os/db';
 import { keptToGivenDays } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
 import { openDays } from './capacity';
@@ -19,15 +19,16 @@ export async function keptToTenantDays<Slot extends string>(
   jobId: string,
   diary: { dates: Array<{ day: string; slots: Slot[] }>; nextWorkingDay: string | null },
 ): Promise<{ dates: Array<{ day: string; slots: Slot[] }>; nextWorkingDay: string | null }> {
+  // A landlord's own job is kept to no tenant's days, though a tenant is noted on it for the visit.
+  if (!(await isTenantsRepair(scope, jobId))) return diary;
   const [job] = await scope.tx
     .select({
-      tenantPartyId: schema.jobs.tenantPartyId,
       tenantDays: schema.jobs.tenantDays,
       tenantPicksAt: schema.jobs.tenantPicksAt,
     })
     .from(schema.jobs)
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-  if (!job?.tenantPartyId) return diary;
+  if (!job) return diary;
   // The landlord left the day to the tenant, who picks from any open day: the days they gave earlier no longer bind.
   if (job.tenantPicksAt) return diary;
   if (!job.tenantDays?.length && (await bookedByLandlordPlan(scope, jobId))) return diary;

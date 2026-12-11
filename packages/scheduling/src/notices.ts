@@ -385,21 +385,25 @@ export async function sendBookingConfirmation(
   deps: GateDeps,
 ): Promise<SendResult | null> {
   let last: SendResult | null = null;
-  const outcome = await confirmBooked(db, context, bookingId, deps, 1, (result) => (last = result));
+  const outcome = await confirmBooked(db, context, bookingId, deps, 1, {
+    seen: (result) => (last = result),
+  });
   return outcome === 'not_sendable' ? null : last;
 }
 
 /**
  * The queued send of a booking's confirmation (`booking.confirm_notice`): `retry` means it has not
- * gone and should be tried again later; `exhausted` that every keyed try failed.
+ * gone and should be tried again later; `exhausted` that every keyed try failed. With `moveId` it
+ * tells a moved day to the contact alone, once for that move.
  */
 export async function retryBookingConfirmation(
   db: Database,
   context: BusinessContext,
   bookingId: string,
   deps: GateDeps,
+  moveId?: string,
 ): Promise<'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted'> {
-  return confirmBooked(db, context, bookingId, deps, BOOKING_CONFIRMATION_SLOTS);
+  return confirmBooked(db, context, bookingId, deps, BOOKING_CONFIRMATION_SLOTS, { moveId });
 }
 
 async function confirmBooked(
@@ -408,7 +412,7 @@ async function confirmBooked(
   bookingId: string,
   deps: GateDeps,
   slots: number,
-  seen?: (result: SendResult) => void,
+  { seen, moveId }: { seen?: (result: SendResult) => void; moveId?: string | undefined },
 ): Promise<'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted'> {
   const visit = await withBusiness(db, context, (scope) => bookedVisit(scope, bookingId));
   if (!visit) return 'not_sendable';
@@ -418,13 +422,13 @@ async function confirmBooked(
       context,
       visit,
       BOOKING_CONFIRMATION_TEMPLATE,
-      slotKey(`booking.confirmed.notice:${bookingId}`, slot),
+      slotKey(`booking.confirmed.notice:${bookingId}${moveId ? `:${moveId}` : ''}`, slot),
       deps,
     );
     seen?.(result);
     return result;
   });
-  if (!visit.tenantsRepair) return theirs;
+  if (!visit.tenantsRepair || moveId) return theirs;
   // The landlord paid, so hears the day whatever became of the tenant's message.
   const landlords = await tellLandlordOfVisit(db, context, visit, visit.tenantsRepair, slots, deps);
   // `retry` first: a message still to be tried keeps the confirmation queued.

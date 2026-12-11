@@ -21,7 +21,11 @@ export function dateChangeLane(
     return withBusiness(db, context, async (scope) => {
       if (!(await loadPaidCheckout(scope, jobId))) return null;
       // The picker is on the landlord's quote page: a tenant asking to move the visit is not sent it.
-      if (await isTenantsRepair(scope, jobId)) return null;
+      const [owner] = await scope.tx
+        .select({ partyId: schema.caseFiles.partyId })
+        .from(schema.caseFiles)
+        .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)));
+      if (await isTenantsRepair(scope, jobId, owner?.partyId)) return null;
       let picker;
       try {
         picker = await dateChangePicker(scope, jobId, now);
