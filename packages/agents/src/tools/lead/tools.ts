@@ -2968,7 +2968,7 @@ const FLAG_REASONS = [
 const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   name: 'flag_human',
   description:
-    'Note a side matter in Ben’s activity list without stopping the conversation: it holds nothing, nobody writes to the customer because of it, and your reply is still theirs. new_job opens a separate case for new work only once this job is done; fact_not_approved puts a business question the knowledge base cannot answer on the knowledge-gaps list; question_for_ben, customer_request, media_review, safety and other are notes. Note only what Ben should know, never your own next step (asking for the postcode, a photo, a video or a detail is your reply’s job).',
+    'Note a side matter in Ben’s activity list without stopping the conversation: it holds nothing, nobody writes to the customer because of it, and your reply is still theirs. new_job opens a separate case for new work, once this job is done or from a landlord’s questions about their homes; fact_not_approved puts a business question the knowledge base cannot answer on the knowledge-gaps list; question_for_ben, customer_request, media_review, safety and other are notes. Note only what Ben should know, never your own next step (asking for the postcode, a photo, a video or a detail is your reply’s job).',
   input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
@@ -3000,7 +3000,8 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
       );
     }
     // Every job a customer lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026).
-    if (args.reason === 'new_job' && ctx.leadCase.state !== 'post_job')
+    // A landlord's account conversation is no job, so work they ask for there is a case of its own.
+    if (args.reason === 'new_job' && !['post_job', 'landlord'].includes(ctx.leadCase.state))
       return refuse(
         ctx.leadCase.state === 'chat_scoping' || ctx.leadCase.state === 'ready'
           ? 'every job the customer lists stays on this case, one visit and one quote: add it to job_type with update_brief (several jobs separated by semicolons, category odd_jobs when they differ) and keep scoping'

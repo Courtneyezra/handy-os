@@ -120,6 +120,38 @@ async function writesIn(
   return { partyId: arrived.partyId, ...(await read(business, arrived.partyId, client)) };
 }
 
+const cardsFor = (business: SeededBusiness, partyId: string) =>
+  withBusiness(t.db, business, (scope) =>
+    scope.tx
+      .select({ reason: schema.exceptions.reason })
+      .from(schema.exceptions)
+      .innerJoin(
+        schema.conversations,
+        and(
+          eq(schema.conversations.businessId, schema.exceptions.businessId),
+          eq(schema.conversations.id, schema.exceptions.conversationId),
+        ),
+      )
+      .where(
+        and(
+          eq(schema.exceptions.businessId, scope.businessId),
+          eq(schema.conversations.partyId, partyId),
+          eq(schema.exceptions.kind, 'escalation'),
+        ),
+      ),
+  );
+
+/** A lead whose router reads a landlord's question as given. */
+const reading = (over: Partial<typeof ASKED>) =>
+  new FakeModelClient({
+    router: (call) =>
+      call.system.startsWith('You route one inbound message') ? { ...ASKED, ...over } : routerReading(),
+    lead: ({ messages }) =>
+      messages?.at(-1)?.role === 'tool_results'
+        ? { final: { rationale: 'Answered.', outcome: 'replied', declined: false } }
+        : { tools: [says('Let me look.')] },
+  });
+
 /** A landlord with one home and a tenant in it. */
 async function aLandlord(business: SeededBusiness, phone: string, address: string, tenant: string) {
   return withBusiness(t.db, business, async (scope) => {
@@ -167,6 +199,53 @@ describe('a landlord at the desk', () => {
     expect(turn.stored.file.landlordAccount).toBe(true);
     expect(turn.stored.jobId).toBeNull();
     expect(await jobsOfParty(first, turn.partyId)).toEqual([]);
+  });
+
+  // The desk answers and holds a complaint itself, with its own card, as on any first message.
+  it('puts one card in front of Ben, not two, for a first question that is also a complaint', async () => {
+    const phone = '+447700900614';
+    await aLandlord(first, phone, '62 Test Road, Beeston, NG9 2AB', 'Sam');
+
+    const turn = await writesIn(
+      phone,
+      "I'm fed up with you lot. Who is in at my house?",
+      reading({ anger_at_us: true }),
+    );
+
+    expect(turn.stored.file.landlordAccount).toBe(true);
+    expect(await cardsFor(first, turn.partyId)).toHaveLength(1);
+  });
+
+  it('puts nothing in front of Ben for a first question about their gas record', async () => {
+    const phone = '+447700900616';
+    await aLandlord(first, phone, '66 Test Road, Beeston, NG9 2AB', 'Sam');
+
+    const turn = await writesIn(
+      phone,
+      'When does my gas safety record run out?',
+      lead([says('There is no gas safety record on file for your house.')]),
+    );
+
+    expect(await cardsFor(first, turn.partyId)).toEqual([]);
+    expect(turn.stored.file.held).toEqual([]);
+    expect(JSON.stringify(turn.stored.file)).not.toContain('read as a safety matter');
+  });
+
+  it('has the new work they ask for there opened as its own case', async () => {
+    const phone = '+447700900617';
+    await aLandlord(first, phone, '68 Test Road, Beeston, NG9 2AB', 'Sam');
+    await writesIn(phone, 'Who is in at my house?');
+
+    const turn = await writesIn(
+      phone,
+      'Can you also put a shelf up there?',
+      lead([
+        { name: 'flag_human', input: { reason: 'new_job', note: 'a shelf to put up' } },
+        says('We will pick that up.'),
+      ]),
+    );
+
+    expect(await jobsOfParty(first, turn.partyId)).toHaveLength(1);
   });
 
   it('who is not on the plan is offered it once, in the reply that says so', async () => {

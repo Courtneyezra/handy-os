@@ -46,6 +46,7 @@ import {
   refundMatch,
   stressMatch,
   trustDoubtMatch,
+  withoutGasRecordAsk,
   type ModelCallRecord,
   type SafetyEmergencyKind,
 } from '@handy-os/desk';
@@ -336,7 +337,8 @@ async function readRoute(
     asRead?.intent === 'landlord_account' && input.contact.kind !== 'landlord'
       ? { ...asRead, intent: 'new_enquiry' }
       : asRead;
-  const found = caseBelts(input.text);
+  // A landlord asking after a gas record they hold asks for no gas work, so no safety belt reads it so.
+  const found = caseBelts(input.contact.kind === 'landlord' ? withoutGasRecordAsk(input.text) : input.text);
   const pressed = modelReading ? pressedForPrice(input, modelReading, found) : null;
   const shocked = modelReading && !pressed ? shockedAtPrice(input, modelReading, found) : null;
   const lowered: CaseReading | null =

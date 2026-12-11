@@ -1338,16 +1338,6 @@ async function prepare(
       jobId: null,
       by: DESK_INTAKE,
     });
-    if (classification.escalations.length)
-      await raiseEscalation(scope, {
-        subjectId: row.id,
-        escalations: classification.escalations,
-        turnId: row.id,
-        conversationId: row.conversationId,
-        jobId: null,
-        by: DESK_INTAKE,
-        at: now,
-      });
     return { go: true, held, turnIds: wait.turnIds, holder, route: null, classification };
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.

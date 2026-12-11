@@ -22,11 +22,12 @@ const route = (
   intent: 'landlord_account' | 'new_enquiry',
   kind: CaseRouterInput['contact']['kind'],
   openCases: OpenCase[],
+  text = 'When is my visit?',
 ) =>
   routeCase(
     {
       channel: 'whatsapp',
-      text: 'When is my visit?',
+      text,
       mediaCount: 0,
       contact: { known: true, kind },
       openCases,
@@ -64,6 +65,17 @@ describe('a question about a landlord’s own record', () => {
       attachment: 'new',
       intent: 'new_enquiry',
     });
+  });
+
+  // A gas safety record is a paper on a let home: asking after it asks for no gas work.
+  it('about the gas record they hold is no safety matter, and a smell of gas still is one', async () => {
+    const asks = 'When does my gas safety record run out?';
+
+    expect((await route('landlord_account', 'landlord', [], asks)).escalations).toEqual([]);
+    expect((await route('new_enquiry', 'customer', [], asks)).escalations).toContain('safety');
+    expect(
+      (await route('landlord_account', 'landlord', [], 'I can smell gas at my house')).escalations,
+    ).toContain('safety');
   });
 
   it('read from somebody who is no landlord, is a new enquiry', async () => {
