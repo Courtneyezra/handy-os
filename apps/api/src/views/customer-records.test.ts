@@ -376,7 +376,7 @@ describe('a quote that went out', () => {
         address: expect.any(String),
         bookedDay: '2026-10-08',
         handyman: 'Sam Sample',
-        propertyId: expect.any(String),
+        propertyId: seeded.first.propertyId,
         acceptedPence: invoice!.totalPence,
       },
     ]);

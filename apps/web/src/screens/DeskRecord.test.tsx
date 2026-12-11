@@ -402,6 +402,45 @@ it('puts a call on its own timeline line, once, with how it ended', async () => 
   expect(within(card).queryByText('Nothing recorded yet.')).toBeNull();
 });
 
+it('says a call still going is in progress, not unanswered', async () => {
+  renderApp({
+    at: '/desk/pipeline',
+    answers: {
+      ...base(),
+      ...answer(
+        'deskCustomer',
+        {
+          ...customer,
+          timeline: [
+            {
+              id: uuid(700),
+              type: 'turn.recorded',
+              at: minutesAgo(61),
+              by: 'them',
+              outcome: 'called',
+              jobId: null,
+            },
+          ],
+          total: 1,
+        },
+        { partyId: CALLER },
+      ),
+      ...answer(
+        'deskCustomerRecord',
+        { ...record, calls: [{ ...record.calls[0]!, status: 'in_progress', durationSeconds: null }] },
+        { partyId: CALLER },
+      ),
+    },
+  });
+  const card = await openCustomer();
+  const lines = await within(card).findAllByRole('listitem');
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toHaveTextContent('Rang us');
+  expect(lines[0]).toHaveTextContent('They rang, in progress');
+  expect(within(lines[0]!).getByRole('button', { name: 'Play' })).toBeVisible();
+  expect(within(card).queryByText('Nothing recorded yet.')).toBeNull();
+});
+
 it('lists a team email among the timeline lines, marks an unverified one and opens it on the stage', async () => {
   renderApp({
     at: '/desk/pipeline',

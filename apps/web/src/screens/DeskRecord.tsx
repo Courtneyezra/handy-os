@@ -201,6 +201,8 @@ export function CallExtras({ call }: { call: RecordCall }) {
 /** How a call ended, in Ben's words: minutes only for one that was answered. */
 export function callWords(call: RecordCall): string {
   const who = call.direction === 'inbound' ? 'They rang' : 'We rang';
+  if (call.status === 'queued' || call.status === 'ringing') return `${who}, ringing`;
+  if (call.status === 'in_progress') return `${who}, in progress`;
   if (call.status !== 'completed') return `${who}, not answered`;
   return call.durationSeconds ? `${who}, ${Math.max(1, Math.round(call.durationSeconds / 60))} min` : who;
 }
