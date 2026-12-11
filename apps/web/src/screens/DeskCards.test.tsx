@@ -63,7 +63,7 @@ const booked: Partial<JobSheet> = {
   job: job(7, { title: 'Repair the garden fence', stage: 'scheduled', area: 'Nottingham NG2' }),
   lead: { partyId: uuid(901), name: 'Ravi Example', assignedAt: minutesAgo(200) },
   booking: { days: ['2026-11-10'], slot: 'am', movable: true, dayMovable: true, move: null },
-  desk: { quote: null, paidPence: 4900, refundedPence: 0, leftPence: 37100 },
+  desk: { versions: [], quote: null, paidPence: 4900, refundedPence: 0, leftPence: 37100 },
 };
 
 const sheetOf = (over: Partial<JobSheet> = booked) =>
@@ -779,7 +779,9 @@ describe('an opened job, in the same layout', () => {
       job: job(7, { title: 'Repair the garden fence', stage: 'quoted' }),
       booking: null,
       desk: {
+        versions: [],
         quote: {
+          fromOldApp: false,
           totalPence: 42000,
           lines: [{ description: 'Replace two fence panels', pence: 42000 }],
           sentAt: '2026-10-05T08:00:00.000Z',
@@ -807,7 +809,9 @@ describe('an opened job, in the same layout', () => {
       job: job(7, { title: 'Repair the garden fence', stage: 'chat_scoping' }),
       booking: null,
       desk: {
+        versions: [],
         quote: {
+          fromOldApp: false,
           totalPence: 42000,
           lines: [{ description: 'Replace two fence panels', pence: 42000 }],
           sentAt: null,

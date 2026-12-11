@@ -32,6 +32,11 @@ const sales: DeskCustomerView = {
   name: 'Example Accounts',
   contact: [{ kind: 'phone_e164', value: '+447700900931' }],
   jobs: [],
+  money: { owedPence: 0, paidPence: 0 },
+  stopContact: null,
+  firstContact: null,
+  quotes: [],
+  invoices: [],
   notCustomer: 'spam',
   total: 412,
   timeline: [

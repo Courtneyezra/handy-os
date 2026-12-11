@@ -166,7 +166,13 @@ export {
   SPOKE_TO_US_SECONDS,
   spokeToUs,
 } from './follow-up-record';
-export { quoteFirstSentAt, quoteQuietness, unbookedQuotesSent, type UnbookedQuote } from './quiet-quotes';
+export {
+  quoteFirstArrival,
+  quoteFirstSentAt,
+  quoteQuietness,
+  unbookedQuotesSent,
+  type UnbookedQuote,
+} from './quiet-quotes';
 export {
   AFTER_PAGE_STEP_MS,
   dayThreeFollowUpDue,
