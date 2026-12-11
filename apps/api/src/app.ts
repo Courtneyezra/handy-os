@@ -74,6 +74,9 @@ import {
   claimInvitation,
   PermissionDeniedError,
   type Principal,
+  addNote,
+  NoteSubjectNotFoundError,
+  setAccessNotes,
 } from '@handy-os/identity';
 import {
   requestOpeningBalances,
@@ -198,6 +201,7 @@ import {
   type LandlordDeps,
 } from './landlords';
 import { deskLandlord, deskLandlords } from './views/landlords';
+import { deskCallRecording, deskCustomerRecord, deskHomeRecord } from './views/records';
 import {
   commandFailure,
   postComplete,
@@ -692,6 +696,26 @@ export function createApp(options: AppOptions): Hono<Env> {
     payments: payments ?? quotePage?.payments ?? null,
     ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
   });
+  serve('deskHomeRecord', ({ scope, params, now, requestUrl }) =>
+    isUuid(params.propertyId)
+      ? deskHomeRecord(scope, params.propertyId, now, { store: photos, requestUrl })
+      : Promise.resolve(null),
+  );
+  serve('deskCustomerRecord', ({ scope, principal, params, requestUrl }) =>
+    isUuid(params.partyId)
+      ? deskCustomerRecord(
+          scope,
+          params.partyId,
+          { email: can(principal, 'email.read') },
+          { store: photos, requestUrl },
+        )
+      : Promise.resolve(null),
+  );
+  serve('deskCallRecording', ({ scope, params, requestUrl }) =>
+    isUuid(params.callId)
+      ? deskCallRecording(scope, params.callId, { store: photos, requestUrl })
+      : Promise.resolve(null),
+  );
   serve('deskLandlords', ({ scope, now }) => deskLandlords(scope, now));
   serve('deskLandlord', ({ scope, params, now, requestUrl }) =>
     isUuid(params.landlordId)
@@ -1465,7 +1489,10 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskNudgeHandyman'
       | 'deskEmailRead'
       | 'closeAsSpam'
-      | 'stopIgnoringSender',
+      | 'stopIgnoringSender'
+      | 'deskCustomerNote'
+      | 'deskHomeNote'
+      | 'deskHomeAccess',
   >(
     key: K,
     act: (ask: {
@@ -1493,6 +1520,41 @@ export function createApp(options: AppOptions): Hono<Env> {
       }
     });
   };
+
+  // The office's own notes on a customer or a home, and the words for getting in and parking.
+  const writeDown = async <T>(principal: Principal, write: (scope: BusinessScope) => Promise<T>) => {
+    try {
+      return await withBusiness(auth.db, principal, write);
+    } catch (error) {
+      if (error instanceof NoteSubjectNotFoundError) throw new DeskActionError(404, 'not_found');
+      throw error;
+    }
+  };
+  const named = (value: string | undefined) => {
+    if (!isUuid(value)) throw new DeskActionError(404, 'not_found');
+    return value;
+  };
+  for (const [key, subject] of [
+    ['deskCustomerNote', (params: Record<string, string>) => ({ partyId: named(params.partyId) })],
+    ['deskHomeNote', (params: Record<string, string>) => ({ propertyId: named(params.propertyId) })],
+  ] as const)
+    servePost(key, async ({ principal, params, body }) => {
+      const about = subject(params);
+      const { text } = API_ROUTES[key].body.parse(body);
+      return {
+        noteId: await writeDown(principal, (scope) =>
+          addNote(scope, { about, text, by: partyActor(principal.partyId) }),
+        ),
+      };
+    });
+  servePost('deskHomeAccess', async ({ principal, params, body }) => {
+    const propertyId = named(params.propertyId);
+    const words = API_ROUTES.deskHomeAccess.body.parse(body);
+    await writeDown(principal, (scope) =>
+      setAccessNotes(scope, { propertyId, ...words, by: partyActor(principal.partyId) }),
+    );
+    return { accessNotes: words.accessNotes || null, parkingNotes: words.parkingNotes || null };
+  });
 
   servePost('deskErasurePerson', ({ principal, body }) =>
     withBusiness(auth.db, principal, (scope) =>

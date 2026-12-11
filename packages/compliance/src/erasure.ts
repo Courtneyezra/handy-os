@@ -31,6 +31,8 @@
  *   goes   a home visit's notes, added room names and photos, for the landlord and for whoever rented
  *          the home when it was made; the landlord's booked visits leave the diary and their report
  *          links stop.
+ *   goes   the office's notes on them, and on a home whose address goes. A home another party is
+ *          linked to keeps its notes, as it keeps its address.
  *   goes   an erased landlord's saved card, with their plan: it ends at once, nothing more is taken
  *          and a month still owed is dropped. What they paid stays with the ledger.
  *   stays  a quote's lines as they were sold (description, time, price, the customer's answer) and
@@ -73,6 +75,7 @@ import {
   redactHomeIssue,
   redactHomeVisitCheck,
   redactLandlordNote,
+  redactNote,
   redactTenancy,
   eraseIdentifier,
   erasePartyName,
@@ -125,6 +128,7 @@ const {
   homeItems,
   homePlaces,
   landlordNotes,
+  notes,
   tenancies,
   homeVisits,
   homeIssues,
@@ -706,6 +710,21 @@ async function completeRequest(
     ids(linkedProperties).filter((id) => !keptPropertyIds.has(id)),
     (id) => redactProperty(scope, id, how),
   );
+  // Notes on the person go; notes on a home go with its address, so a shared home keeps them.
+  const droppedPropertyIds = ids(linkedProperties).filter((id) => !keptPropertyIds.has(id));
+  const writtenDown = await tx
+    .select({ id: notes.id })
+    .from(notes)
+    .where(
+      and(
+        eq(notes.businessId, businessId),
+        or(
+          inArray(notes.partyId, partyIds),
+          droppedPropertyIds.length ? inArray(notes.propertyId, droppedPropertyIds) : undefined,
+        ),
+      ),
+    );
+  await count('notes', ids(writtenDown), (id) => redactNote(scope, id, how));
 
   const cardsOf = or(
     theirConversations.length ? inArray(exceptions.conversationId, theirConversations) : undefined,
@@ -750,7 +769,7 @@ async function completeRequest(
     ids(theirTenancies.filter((tenancy) => partyIds.includes(tenancy.tenantPartyId))),
     (id) => redactTenancy(scope, id, how),
   );
-  const notes = theirLandlords.length
+  const landlordWords = theirLandlords.length
     ? await tx
         .select({ id: landlordNotes.id })
         .from(landlordNotes)
@@ -758,7 +777,7 @@ async function completeRequest(
           and(eq(landlordNotes.businessId, businessId), inArray(landlordNotes.landlordId, theirLandlords)),
         )
     : [];
-  await count('landlord_notes', ids(notes), (id) => redactLandlordNote(scope, id, how));
+  await count('landlord_notes', ids(landlordWords), (id) => redactLandlordNote(scope, id, how));
 
   // What an erased landlord typed about their homes goes: where things are, and what is in them.
   const filedPlaces = theirLandlords.length
