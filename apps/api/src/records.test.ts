@@ -358,10 +358,15 @@ describe('a customer’s record', () => {
   });
 
   it('opens for a tenant or landlord with no job of their own, on both customer reads', async () => {
-    const noJobs = (await homeRecord()).tenants[0]!.partyId;
+    const record = await homeRecord();
 
-    await ok(call('ben', 'GET', path('deskCustomerRecord', { partyId: noJobs })));
-    await ok(call('ben', 'GET', path('deskCustomer', { partyId: noJobs })));
+    for (const partyId of [record.tenants[0]!.partyId, record.landlord!.partyId]) {
+      expect((await customerRecord(partyId)).partyId).toBe(partyId);
+      const card = await ok<ApiResponse<'deskCustomer'>>(
+        call('ben', 'GET', path('deskCustomer', { partyId })),
+      );
+      expect(card).toMatchObject({ partyId, jobs: [] });
+    }
   });
 });
 
