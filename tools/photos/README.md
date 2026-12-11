@@ -18,5 +18,6 @@ finishes loading) fails the run. A low contrast does not: it is listed for the s
 contrast check reads computed colours; it cannot see text over a picture or gradient, which it lists
 apart, or one element laid over another that is not its parent.
 
-Not photographed: a tenant's pick-a-day link and a visit report, which have no fixture link, and
-screens reached only by tapping.
+No fixture makes a tenant's pick-a-day link or a visit report's link, so the command answers each of
+those pages' one read itself, with an invented view checked against the API's contract (`surfaces.ts`).
+Not photographed: screens reached only by tapping.

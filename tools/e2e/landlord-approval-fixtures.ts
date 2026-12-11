@@ -37,8 +37,11 @@ const TENANT_DAY = { saved: '2026-10-12', payOnly: '2026-10-13' } as const;
 
 export type LandlordApprovalName = 'saved' | 'payOnly' | 'ownJob';
 export interface LandlordApprovalFixtures {
+  /** The landlord, for a login that opens their signed-in page. */
+  partyId: string;
   tokens: Record<LandlordApprovalName, string>;
   jobs: Record<LandlordApprovalName, string>;
+  homes: Record<LandlordApprovalName, string>;
 }
 
 export async function seedLandlordApprovalFixtures(
@@ -214,5 +217,14 @@ export async function seedLandlordApprovalFixtures(
     });
     await postJobToFeed(scope, own.jobId, now());
   });
-  return { tokens, jobs };
+  return {
+    partyId: landlord.partyId,
+    tokens,
+    jobs,
+    homes: {
+      saved: homes.saved.propertyId,
+      payOnly: homes.payOnly.propertyId,
+      ownJob: homes.ownJob.propertyId,
+    },
+  };
 }

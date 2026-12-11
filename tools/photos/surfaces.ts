@@ -1,3 +1,12 @@
+import {
+  TENANT_PICK_API_PATH,
+  TenantPickView,
+  VISIT_REPORT_API_PATH,
+  VisitReportView,
+  tenantPickPath,
+  visitReportPath,
+} from '@handy-os/contracts';
+
 /** The part of the fixture host's `/__e2e/fixture` answer the addresses are built from. */
 export interface Fixture {
   businessId: string;
@@ -5,7 +14,8 @@ export interface Fixture {
   choice: { token: string };
   dashboard: { jobs: { worktop: string } };
   customerPage: { instant: { token: string }; guide: { token: string } };
-  landlordApproval: { saved: { token: string } };
+  landlord: { elm: string };
+  landlordApproval: { saved: { token: string; jobId: string; propertyId: string } };
   handymen: { diary: string };
 }
 
@@ -13,9 +23,13 @@ export interface Shot {
   name: string;
   path: (fixture: Fixture) => string;
   /** The fixture login the app is opened as; a customer's link needs none. */
-  person?: 'owner' | 'operator' | 'handyman' | 'landlord';
+  person?: 'owner' | 'operator' | 'handyman' | 'landlord' | 'planLandlord';
   /** A staff screen in the light colours, chosen in the desk's Settings; left out, it is dark. */
   light?: true;
+  /** Reads the command answers itself, for a link no fixture makes: the API path asked, the JSON given. */
+  answers?: Record<string, unknown>;
+  /** Pictures the command serves itself: the address asked, the repository file given. */
+  pictures?: Record<string, string>;
 }
 
 const as = (person: Shot['person'], paths: Record<string, string>): Shot[] =>
@@ -37,6 +51,50 @@ const teamDetails: Shot = {
   person: 'operator',
   path: (f) => `/desk/team/${f.handymen.diary}/details`,
 };
+
+// No fixture makes a tenant's pick-a-day link or a visit report's link, so each page's one read is
+// answered here: an invented view, checked against the contract the API answers by.
+const PICK_TOKEN = 'photo-tenant-pick-a-day'.padEnd(38, '0');
+const REPORT_TOKEN = 'photo-home-visit-report'.padEnd(44, '0');
+const MOULD = '/__photo/mould-on-grout.jpg';
+const TENANT_PICK = TenantPickView.parse({
+  state: 'open',
+  jobTitle: 'Kitchen tap drips',
+  business: 'Handy Services',
+  booked: { day: '2026-10-15', slot: 'am', handymanFirstName: null },
+  pickBy: '2026-10-14T16:00:00.000Z',
+  dates: [
+    { day: '2026-10-16', slots: ['am', 'pm'] },
+    { day: '2026-10-19', slots: ['am', 'pm'] },
+    { day: '2026-10-20', slots: ['am'] },
+    { day: '2026-10-21', slots: ['am', 'pm'] },
+  ],
+});
+const VISIT_REPORT = VisitReportView.parse({
+  business: 'Handy Services',
+  address: '14 Elm Road, Nottingham, NG5 1AA',
+  visitedOn: '2026-10-06',
+  nextVisitDue: '2027-04-06',
+  checks: [
+    { kind: 'smoke_alarm', name: 'Smoke alarm in the hall', state: 'good', note: '', photos: [] },
+    {
+      kind: 'co_alarm',
+      name: 'Carbon monoxide alarm',
+      state: 'fixed',
+      note: 'New batteries fitted.',
+      photos: [],
+    },
+    {
+      kind: 'damp',
+      name: 'Damp and mould',
+      state: 'needs_work',
+      note: 'Mould on the grout by the bath.',
+      photos: [{ of: 'photo', url: MOULD }],
+    },
+    { kind: 'room', name: 'Kitchen', state: 'good', note: '', photos: [] },
+    { kind: 'room', name: 'Loft', state: 'not_here', note: '', photos: [] },
+  ],
+});
 
 /** One entry per design surface, in the order the rebuild takes them, then the component sheet. */
 export const SURFACES: Record<string, Shot[]> = {
@@ -81,7 +139,36 @@ export const SURFACES: Record<string, Shot[]> = {
       plan: '/my-homes/plan',
       repairs: '/my-homes/repairs',
     }),
+    { name: 'home', person: 'landlord', path: (f) => `/my-homes/homes/${f.landlord.elm}` },
+    // The landlord with a plan, a saved card and three prices waiting for a yes.
+    ...as('planLandlord', {
+      'plan-landlord-your-homes': '/my-homes',
+      'plan-landlord-repairs': '/my-homes/repairs',
+      'plan-landlord-homes': '/my-homes/homes',
+      'plan-landlord-plan': '/my-homes/plan',
+    }),
+    {
+      name: 'plan-landlord-repair',
+      person: 'planLandlord',
+      path: (f) => `/my-homes/repairs/${f.landlordApproval.saved.jobId}`,
+    },
+    {
+      name: 'plan-landlord-home',
+      person: 'planLandlord',
+      path: (f) => `/my-homes/homes/${f.landlordApproval.saved.propertyId}`,
+    },
     { name: 'price-link', path: (f) => `/quote/${f.landlordApproval.saved.token}` },
+    {
+      name: 'tenant-pick-a-day',
+      path: () => tenantPickPath(PICK_TOKEN),
+      answers: { [`${TENANT_PICK_API_PATH}/${PICK_TOKEN}`]: TENANT_PICK },
+    },
+    {
+      name: 'visit-report',
+      path: () => visitReportPath(REPORT_TOKEN),
+      answers: { [`${VISIT_REPORT_API_PATH}/${REPORT_TOKEN}`]: VISIT_REPORT },
+      pictures: { [MOULD]: 'packages/evals/journeys/media/mould-on-grout.jpg' },
+    },
   ],
   'quote-page': [
     { name: 'quote', path: (f) => `/quote/${f.quote.token}` },

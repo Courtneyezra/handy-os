@@ -80,6 +80,10 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
     });
     page.on('requestfinished', (request) => pending.delete(request));
     page.on('requestfailed', (request) => pending.delete(request));
+    for (const [address, json] of Object.entries(shot.answers ?? {}))
+      await page.route(`**${address}`, (route) => route.fulfill({ json }));
+    for (const [address, path] of Object.entries(shot.pictures ?? {}))
+      await page.route(`**${address}`, (route) => route.fulfill({ path }));
     await page.goto(shot.path(fixture));
     await settle(page, pending);
     for (const words of BROKEN)
