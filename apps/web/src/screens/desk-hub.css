@@ -134,6 +134,13 @@
 .hs-bens-desk .hb-vitals-panel a:hover {
   background: none;
 }
+/* The name has no box of its own, so the bar's gap alone leaves it nearer New quote's edge than the
+   boxed words either side of it stand from theirs. A phone's second row is spaced for itself. */
+@media (min-width: 900px) {
+  .hs-bens-desk .hb-who {
+    margin-inline-start: 8px;
+  }
+}
 
 /* ---------------------------------------------------------------- a page on the stage */
 
