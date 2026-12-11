@@ -525,6 +525,40 @@ export async function bookingFits(
   return { startsAt: bookedStart(booking.firstDay, booking.slot, capacities[0]?.window) };
 }
 
+/** The job's work goes with its place: the tasks the first handyman was to do are the new one's. */
+async function passTasks(
+  scope: BusinessScope,
+  booking: Pick<BookingRow, 'id' | 'jobId' | 'contractorPartyId'>,
+  to: string,
+  by: Actor,
+  now: Date,
+): Promise<void> {
+  const from = booking.contractorPartyId;
+  const passed = await scope.tx
+    .update(tasks)
+    .set({ assigneePartyId: to })
+    .where(
+      and(
+        eq(tasks.businessId, scope.businessId),
+        eq(tasks.jobId, booking.jobId),
+        eq(tasks.assigneePartyId, from),
+      ),
+    )
+    .returning({ id: tasks.id });
+  const handover = await recordedTimes(scope, booking.id, 'booking.handyman_changed');
+  for (const task of passed)
+    await appendEvent(scope, {
+      type: 'task.assignee_changed',
+      actor: by,
+      subjectId: task.id,
+      payload: { jobId: booking.jobId, fromPartyId: from, toPartyId: to },
+      idempotencyKey: `task.assignee_changed:${task.id}:${handover}`,
+      occurredAt: now,
+      jobId: booking.jobId,
+      partyId: to,
+    });
+}
+
 /**
  * Pass a confirmed booking to another handyman: the same job, the same days, the same part of the
  * day. Refused (`SlotUnavailableError`) when his diary cannot take it there. A slot the customer was
@@ -584,30 +618,7 @@ export async function transferBooking(
     jobId: booking.jobId,
     partyId: input.toContractorPartyId,
   });
-  // The job's work goes with its place: the tasks the first handyman was to do are the new one's.
-  const passed = await scope.tx
-    .update(tasks)
-    .set({ assigneePartyId: input.toContractorPartyId })
-    .where(
-      and(
-        eq(tasks.businessId, scope.businessId),
-        eq(tasks.jobId, booking.jobId),
-        eq(tasks.assigneePartyId, from),
-      ),
-    )
-    .returning({ id: tasks.id });
-  const handover = await recordedTimes(scope, booking.id, 'booking.handyman_changed');
-  for (const task of passed)
-    await appendEvent(scope, {
-      type: 'task.assignee_changed',
-      actor: input.by,
-      subjectId: task.id,
-      payload: { jobId: booking.jobId, fromPartyId: from, toPartyId: input.toContractorPartyId },
-      idempotencyKey: `task.assignee_changed:${task.id}:${handover}`,
-      occurredAt: now,
-      jobId: booking.jobId,
-      partyId: input.toContractorPartyId,
-    });
+  await passTasks(scope, booking, input.toContractorPartyId, input.by, now);
   await closeBookingMove(
     scope,
     {
@@ -763,6 +774,8 @@ export async function confirmBooking(
      * itself after its commit and the queued one is only the retry.
      */
     confirmationDueAt?: Date;
+    /** False books the day without a word to the customer. */
+    tellCustomer?: boolean;
   },
   now: Date = new Date(),
 ): Promise<ConfirmedBooking> {
@@ -839,17 +852,18 @@ export async function confirmBooking(
     partyId: booking.contractorPartyId,
   });
   await createLineTasks(scope, booking, input.by, now, input.declinedLineKeys ?? [], input.extraTasks ?? []);
-  // Queued here so that every way of booking a visit tells her its day.
-  await enqueueJob(
-    scope,
-    {
-      type: 'booking.confirm_notice',
-      payload: { bookingId: booking.id },
-      dedupeKey: `booking.confirm_notice:${booking.id}`,
-      runAt: input.confirmationDueAt ?? now,
-    },
-    now,
-  );
+  // Queued here so that every way of booking a visit tells her its day, unless it is to be quiet.
+  if (input.tellCustomer !== false)
+    await enqueueJob(
+      scope,
+      {
+        type: 'booking.confirm_notice',
+        payload: { bookingId: booking.id },
+        dedupeKey: `booking.confirm_notice:${booking.id}`,
+        runAt: input.confirmationDueAt ?? now,
+      },
+      now,
+    );
   // A hold still running is booked as it stands; say whether the diary has shut any of its days since.
   return { ...answer, booked: true, closedDays: await closedDaysOf(scope, booking, now) };
 }
@@ -1108,4 +1122,183 @@ export async function recordImportedBooking(
     partyId: input.contractorPartyId,
   });
   return { bookingId, created: true };
+}
+
+/** The visit cannot be put there as it stands: it takes several days, or more than a half day. */
+export class PlacementRefusedError extends Error {
+  constructor(readonly reason: 'several_days' | 'needs_full_day') {
+    super(reason);
+    this.name = 'PlacementRefusedError';
+  }
+}
+
+export interface Placement {
+  jobId: string;
+  contractorPartyId: string;
+  /** The day the work starts, 'YYYY-MM-DD' in UK time. */
+  day: string;
+  slot: SlotType;
+  /** How long the work takes: used only for a job with no place yet. */
+  minutes: number;
+  by: Actor;
+  /** Send the confirmation of a day booked here. A visit already confirmed is never re-announced. */
+  tellCustomer: boolean;
+  declinedLineKeys?: readonly string[];
+  extraTasks?: readonly ExtraTask[];
+}
+
+export interface PlacedBooking {
+  bookingId: string;
+  /** False when the visit was already exactly there: nothing was written. */
+  changed: boolean;
+  /** True when this call confirmed the booking. */
+  booked: boolean;
+}
+
+/**
+ * Put a job's visit where it has been agreed outside the app (a reschedule or a booking taken by
+ * phone). It deliberately does not ask the resolver: the day may be today past its cut-off, one
+ * beside a full-day job, or one his diary shuts. A confirmed visit keeps its booking and its tasks;
+ * a day only held for it, or none, becomes a confirmed booking. A visit of several days keeps its
+ * days, so only its handyman can change.
+ */
+export async function placeBooking(
+  scope: BusinessScope,
+  input: Placement,
+  now: Date = new Date(),
+): Promise<PlacedBooking> {
+  const { jobId, contractorPartyId, day, slot, by } = input;
+  if (!isUuid(jobId) || !isUuid(contractorPartyId))
+    throw new TypeError('a booking is for a job and a handyman: both are uuids');
+  if (!isDay(day)) throw new TypeError(`a day is written YYYY-MM-DD, not ${JSON.stringify(day)}`);
+  const found = await loadJobBooking(scope, jobId);
+  // Both diaries, always in the same order, as `transferBooking` takes them.
+  for (const partyId of [
+    ...new Set([found?.contractorPartyId ?? contractorPartyId, contractorPartyId]),
+  ].sort())
+    await lockDiary(scope, partyId);
+  const live = found ? await lockedBooking(scope, found.id) : null;
+  const days = live && live.firstDay === day ? live.days : [day];
+  if (live && live.firstDay !== day && live.days.length > 1) throw new PlacementRefusedError('several_days');
+  const minutes = live?.minutes ?? input.minutes;
+  if (slot !== 'full_day' && (days.length > 1 || minutes > SLOT_CAPACITY_MIN.am))
+    throw new PlacementRefusedError('needs_full_day');
+
+  if (live?.status !== 'confirmed') {
+    if (live) await release(scope, live, 'replaced', by, now);
+    const bookingId = randomUUID();
+    const holdExpiresAt = new Date(now.getTime() + 60_000);
+    await scope.tx.insert(bookings).values({
+      id: bookingId,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId,
+      status: 'held',
+      slot,
+      days,
+      firstDay: days[0]!,
+      lastDay: days.at(-1)!,
+      minutes,
+      heldBy: by,
+      heldAt: now,
+      holdExpiresAt,
+      startsAt: bookedStart(day, slot),
+      earlyStartRequest: live?.earlyStartRequest ?? null,
+    });
+    await appendEvent(scope, {
+      type: 'booking.held',
+      actor: by,
+      subjectId: bookingId,
+      payload: {
+        contractorPartyId,
+        day,
+        slot,
+        days: days.length,
+        holdExpiresAt: holdExpiresAt.toISOString(),
+      },
+      idempotencyKey: `booking.held:${bookingId}`,
+      occurredAt: now,
+      jobId,
+      partyId: contractorPartyId,
+    });
+    await confirmBooking(
+      scope,
+      {
+        bookingId,
+        by,
+        tellCustomer: input.tellCustomer,
+        declinedLineKeys: input.declinedLineKeys,
+        extraTasks: input.extraTasks,
+      },
+      now,
+    );
+    return { bookingId, changed: true, booked: true };
+  }
+
+  const handyman = live.contractorPartyId !== contractorPartyId;
+  const moved = live.firstDay !== day || live.slot !== slot;
+  const waiting = openMoveOf(live) !== null;
+  if (!handyman && !moved && !waiting) return { bookingId: live.id, changed: false, booked: false };
+  // A new day the customer was choosing for themselves is overtaken by this one.
+  const [choosing] = await scope.tx
+    .select()
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.changeOfBookingId, live.id),
+        eq(bookings.status, 'held'),
+      ),
+    );
+  if (choosing) await release(scope, choosing, 'replaced', by, now);
+  await scope.tx
+    .update(bookings)
+    .set({
+      contractorPartyId,
+      slot,
+      days,
+      firstDay: days[0]!,
+      lastDay: days.at(-1)!,
+      ...(moved ? { startsAt: bookedStart(day, slot) } : {}),
+    })
+    .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, live.id)));
+  if (moved)
+    await appendEvent(scope, {
+      type: 'booking.moved',
+      actor: by,
+      subjectId: live.id,
+      payload: { day, slot, days: days.length, minutes },
+      idempotencyKey: `booking.moved:${live.id}:placed:${now.toISOString()}`,
+      occurredAt: now,
+      jobId,
+      partyId: contractorPartyId,
+    });
+  if (handyman) {
+    await appendEvent(scope, {
+      type: 'booking.handyman_changed',
+      actor: by,
+      subjectId: live.id,
+      payload: {
+        fromContractorPartyId: live.contractorPartyId,
+        toContractorPartyId: contractorPartyId,
+        day,
+        slot,
+      },
+      idempotencyKey: `booking.handyman_changed:${live.id}:${await recordedTimes(scope, live.id, 'booking.handyman_changed')}`,
+      occurredAt: now,
+      jobId,
+      partyId: contractorPartyId,
+    });
+    await passTasks(scope, live, contractorPartyId, by, now);
+  }
+  await closeBookingMove(
+    scope,
+    {
+      booking: { ...live, contractorPartyId },
+      outcome: moved ? 'day_changed' : 'handyman_changed',
+      by,
+    },
+    now,
+  );
+  return { bookingId: live.id, changed: true, booked: false };
 }

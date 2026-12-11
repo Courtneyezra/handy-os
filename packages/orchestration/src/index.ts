@@ -449,3 +449,12 @@ export {
   watchGasCards,
   type GasCardRefusal,
 } from './gas-card';
+export {
+  OperatorPlacementError,
+  placeVisit,
+  recordOfflineJob,
+  type OfflineJob,
+  type PlacedVisit,
+  type PlacementRefusal,
+  type VisitPlacement,
+} from './operator-placement';
