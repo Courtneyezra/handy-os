@@ -395,6 +395,27 @@ export async function redactJob(scope: BusinessScope, jobId: string, how: Redact
   return true;
 }
 
+/**
+ * The days a tenant said they are in go from a landlord's own job they were only noted on for the
+ * visit; its scope and timing are the landlord's words and stay.
+ */
+export async function redactTenantDays(
+  scope: BusinessScope,
+  jobId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId));
+  const [job] = await scope.tx
+    .select({ tenantDays: schema.jobs.tenantDays })
+    .from(schema.jobs)
+    .where(mine)
+    .for('update');
+  if (!job?.tenantDays) return false;
+  await scope.tx.update(schema.jobs).set({ tenantDays: null }).where(mine);
+  await record(scope, 'job.redacted', jobId, how, true);
+  return true;
+}
+
 /** The title an enquiry is given before anyone has said what the job is: nobody's words. */
 const UNTITLED = 'New enquiry';
 
