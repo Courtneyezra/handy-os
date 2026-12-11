@@ -40,6 +40,22 @@ export function inboundUnopened(media: unknown): ('voice note' | 'document')[] {
     : [];
 }
 
+/** The PDFs on a turn's media record, by where the provider holds each: copied only when one is filed. */
+export function inboundPdfs(media: unknown): string[] {
+  return Array.isArray(media)
+    ? media.flatMap((item: unknown) =>
+        item &&
+        typeof item === 'object' &&
+        'unopened' in item &&
+        item.unopened === 'document' &&
+        'ref' in item &&
+        typeof item.ref === 'string'
+          ? [item.ref]
+          : [],
+      )
+    : [];
+}
+
 export interface CustomerMediaProvider {
   read(ref: string): Promise<{ bytes: Uint8Array; contentType: string }>;
 }
@@ -250,6 +266,8 @@ export function validCustomerMedia(
         );
     }
   }
+  if (kind === 'pdf')
+    return contentType === 'application/pdf' && b.subarray(0, 5).toString('ascii') === '%PDF-';
   if (kind === 'customer_video') {
     if (contentType === 'video/mp4' || contentType === 'video/quicktime')
       return b.length >= 12 && b.subarray(4, 8).toString('ascii') === 'ftyp';

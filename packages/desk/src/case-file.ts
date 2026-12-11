@@ -21,6 +21,7 @@
  * approver's words. Every held item is also in the flag record. A send carries a run id, an
  * approver and the facts it was written from.
  */
+import type { AddPaperRequest, HomePlaceKind } from '@handy-os/contracts';
 import type { CustomerRequest } from './requests';
 import { randomUUID } from 'node:crypto';
 import { isCallRecordKey, type ModelRoute } from './record-types';
@@ -963,7 +964,37 @@ export interface TenantHome {
   };
 }
 
+/** The chat file a paper is filed from: a photo the desk copied, or a PDF still with the provider. */
+export type ChatPaperSource = { documentId: string } | { ref: string };
+
+/** A small change to a landlord's own record. No money moves in any of them. */
+export type LandlordChange =
+  | { kind: 'visit_day'; propertyId: string; day: string; slot: 'am' | 'pm' }
+  | { kind: 'next_visit'; propertyId: string; title: string }
+  | { kind: 'home_place'; propertyId: string; place: HomePlaceKind; where: string }
+  | {
+      kind: 'home_item';
+      propertyId: string;
+      item: string;
+      make: string;
+      model: string;
+      year: number | null;
+    }
+  | {
+      kind: 'paper';
+      propertyId: string;
+      source: ChatPaperSource;
+      paper: Omit<AddPaperRequest, 'documentId'>;
+    };
+
 export interface CaseFile {
+  /**
+   * A change said back to the landlord and waiting for their yes in their next message. Kept only
+   * once the reply that says `line` has gone.
+   */
+  landlordAsk?: { change: LandlordChange; line: string; turnId: string; at: string };
+  /** What their yes did, or why it could not, for the reply to the turn that carried it. */
+  landlordDone?: { turnId: string; text: string };
   /** The home or homes the person rents (./tenant-home.ts). Absent for everyone else. */
   homes?: TenantHome[];
   /** The record of the landlord writing (./landlord-home.ts). Absent for everyone else. */

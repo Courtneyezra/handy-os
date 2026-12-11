@@ -27,6 +27,13 @@ export const AGENT_TOOLS = [
   'escalate',
   'record_home_issue',
   'send_homes_link',
+  'visit_days',
+  'ask_visit_day',
+  'ask_next_visit',
+  'ask_home_place',
+  'ask_home_item',
+  'read_paper',
+  'ask_file_paper',
   'rate_card',
   'materials_catalogue',
   'materials_search',
@@ -47,6 +54,12 @@ export const TOOL_PRECONDITIONS = {
   read_quote: 'contact_identity',
   read_case_notes: 'contact_identity',
   record_home_issue: 'contact_identity',
+  ask_visit_day: 'contact_identity',
+  ask_next_visit: 'contact_identity',
+  ask_home_place: 'contact_identity',
+  ask_home_item: 'contact_identity',
+  read_paper: 'contact_identity',
+  ask_file_paper: 'contact_identity',
 } as const satisfies Partial<Record<AgentTool, string>>;
 export type ToolPrecondition = (typeof TOOL_PRECONDITIONS)[keyof typeof TOOL_PRECONDITIONS];
 

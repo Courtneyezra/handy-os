@@ -654,6 +654,21 @@ describe('the census: the set is exactly what the provenance tables say', () => 
       },
     },
     landlordAccount: true,
+    landlordAsk: {
+      change: {
+        kind: 'paper',
+        propertyId: x('CaseFile.landlordAsk.change.propertyId'),
+        source: { documentId: x('CaseFile.landlordAsk.change.source') },
+        paper: { kind: 'gas_safety', dueOn: '2027-09-30' },
+      },
+      line: 'Shall we file the gas safety record for 16 Test Road, running out on 30 September 2027?',
+      turnId: x('CaseFile.landlordAsk.turnId'),
+      at: '2026-12-11T09:00:00.000Z',
+    },
+    landlordDone: {
+      turnId: x('CaseFile.landlordDone.turnId'),
+      text: 'The gas safety record for 16 Test Road is filed.',
+    },
     briefCompletedAt: x('CaseFile.briefCompletedAt'),
     scopeReviewTurnId: x('CaseFile.scopeReviewTurnId'),
     requoteAskedTurnId: x('CaseFile.requoteAskedTurnId'),

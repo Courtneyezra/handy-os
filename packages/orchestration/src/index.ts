@@ -404,7 +404,18 @@ export {
   setHomePlace,
   type PhotoSigner,
 } from './home-file';
+export { bookOwnHomeVisit, ownBookableVisit } from './visit-booking';
 export {
+  answersLandlordAsk,
+  draftLandlordChange,
+  isPlainYes,
+  landlordVisitDays,
+  makeLandlordYes,
+  type ChatFiles,
+} from './landlord-changes';
+export {
+  addNextVisitWish,
+  checkNextVisitWish,
   dismissWish,
   HomeIssueRefused,
   homeIssuesOf,

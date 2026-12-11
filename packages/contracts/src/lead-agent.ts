@@ -43,6 +43,13 @@ export const LEAD_TOOLS = [
   'escalate',
   'record_home_issue',
   'send_homes_link',
+  'visit_days',
+  'ask_visit_day',
+  'ask_next_visit',
+  'ask_home_place',
+  'ask_home_item',
+  'read_paper',
+  'ask_file_paper',
 ] as const satisfies readonly AgentTool[];
 export type LeadTool = (typeof LEAD_TOOLS)[number];
 
@@ -66,6 +73,13 @@ export const LEAD_AUTONOMY_AT_LAUNCH: Readonly<Record<LeadTool, AutonomyLevel>> 
   escalate: 'auto',
   record_home_issue: 'auto',
   send_homes_link: 'auto',
+  visit_days: 'auto',
+  ask_visit_day: 'auto',
+  ask_next_visit: 'auto',
+  ask_home_place: 'auto',
+  ask_home_item: 'auto',
+  read_paper: 'auto',
+  ask_file_paper: 'auto',
 };
 
 /**

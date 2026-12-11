@@ -488,7 +488,7 @@ function landlordHomeFact(home: Landlord['homes'][number]): string {
       : []),
     ...(home.missingPapers.length ? [`not on file: ${home.missingPapers.map(paperName).join(', ')}`] : []),
     ...(home.wishes.length
-      ? [`tenants asked for at the next visit: ${home.wishes.map((w) => JSON.stringify(w)).join(', ')}`]
+      ? [`to check at the next visit: ${home.wishes.map((w) => JSON.stringify(w)).join(', ')}`]
       : []),
   ];
   return `their home: ${home.address} (property_id ${home.propertyId}): ${parts.join('. ')}`;
@@ -527,6 +527,11 @@ function landlordRecordFacts(c: LeadCase): string[] {
   if (!record) return [];
   return [
     'landlord record: they are a landlord we know, writing from their own number or address. Questions about their homes, visits, repairs, papers or plan are answered from the lines below and nothing else, never as a new enquiry: ask for no postcode, photos or job. Say a day, a sum, a name or how something stands only as these lines have it. What these lines do not hold you cannot answer: say we do not have that detail here and flag_human with fact_not_approved. When they want to see their page or a paper, or a change is made there, call send_homes_link',
+    ...(c.landlordDone
+      ? [
+          `their message said yes to the change you asked about, and this is what happened, so say it: ${JSON.stringify(c.landlordDone)}`,
+        ]
+      : []),
     ...record.homes.map(landlordHomeFact),
     ...(record.moreHomes.length
       ? [
