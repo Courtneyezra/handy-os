@@ -71,6 +71,22 @@ const RE_ONLY_WHERE = new RegExp(`^\\s*(?:${WHERE_LEAD}${WHERE_ASK}${WHERE_TAIL}
 // The pattern backtracks, so a long message is never read as a lone where question.
 const WHERE_MAX_CHARS = 400;
 
+// A gas safety record is a paper on a let home, so asking when it runs out or to see it asks for no
+// gas work. A check, a service, and a record to be booked or renewed are work, and stay.
+const RE_GAS_PAPER = /\b(?:gas(?:\s+safety)?\s+(?:record|certificate|cert|paper(?:work)?)s?|cp12)\b/gi;
+const RE_ASKS_AFTER_PAPER =
+  /\b(?:run(?:s|ning)?\s+out|expir\w*|due|in\s+date|valid|on\s+file|see|copy|send\s+me|download|where)\b/i;
+const RE_ASKS_FOR_PAPER_WORK = /\b(?:book|arrange|renew|need(?:s|ed)?|organise|sort)\b/i;
+
+/** The words with a question about a gas record already held taken out of them. */
+export function withoutGasRecordAsk(text: string): string {
+  return text.replace(/[^.!?\n]+/g, (sentence) =>
+    RE_ASKS_AFTER_PAPER.test(sentence) && !RE_ASKS_FOR_PAPER_WORK.test(sentence)
+      ? sentence.replace(RE_GAS_PAPER, 'record')
+      : sentence,
+  );
+}
+
 /** The first regulated word the text states, a denied mention or one said to be fine aside. */
 export function regulatedMatch(text: string): string | null {
   if (text.length <= WHERE_MAX_CHARS && RE_ONLY_WHERE.test(text)) return null;

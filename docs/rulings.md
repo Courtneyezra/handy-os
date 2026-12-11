@@ -525,6 +525,10 @@ Revised 4 Dec 2026 (captain): the two-party repair is built (see 26). A landlord
 still treated as a customer's.
 Revised 6 Dec 2026 (captain): a property manager kept as a landlord joins the plan as any landlord does and pays by
 saved card; one monthly bill for a manager is not built (see 26).
+Revised 10 Dec 2026 (captain): a landlord or property manager writing from their own number is known as one: the desk
+answers from their homes, tenants, visits, repairs, papers and plan, and makes small changes after their yes. Work they
+ask for at one of their let homes is that home's repair, priced to them and booked on a day their tenant is in. Work at
+a home they live in is still a customer's enquiry.
 
 **151. MCP for the desk's tools.** "we will use mcps", 22 Sep 2026, after discussing the rebuilt artifact's
 recommendation of in-process allow-listed shelves. The specialists' tools are served through MCP servers

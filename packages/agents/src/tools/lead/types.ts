@@ -9,6 +9,7 @@
  * here opens a table, names a provider or sends a message.
  */
 import type {
+  LandlordPageTab,
   PresentationDirectives,
   PictureStatement,
   AutonomyLevel,
@@ -21,7 +22,7 @@ import type {
   HouseRules,
   TenantDay,
 } from '@handy-os/contracts';
-import type { ApprovedKnowledge, HandymanRoster, TenantHome } from '@handy-os/desk';
+import type { ApprovedKnowledge, HandymanRoster, LandlordSummary, TenantHome } from '@handy-os/desk';
 import type { Coverage } from '@handy-os/domain';
 import type { QuotePricedBy } from '@handy-os/quoting';
 import type { z } from 'zod';
@@ -148,6 +149,10 @@ export interface LeadCase {
   whosePlaceSaid?: boolean;
   /** Set for a tenant who has written from their own number: the home or homes they rent. */
   homes?: TenantHome[];
+  /** The record of the landlord writing, read for this message. */
+  landlord?: LandlordSummary;
+  /** Whether this conversation has already told them their plan covers it. */
+  planMentioned?: boolean;
   /** Set once this job is a repair the tenant's landlord pays for. */
   tenantRepair?: { priceSentToLandlord: boolean };
   /** Set for a landlord writing while a price for a tenant's repair waits for their yes. */
@@ -543,6 +548,7 @@ export type LeadEffect =
   | { kind: 'customer_name'; name: string }
   /** The customer named the live offer in their own words, in the message numbered `turnN`: the desk tags the job (`LeadDeskDeps.tagOffer`). */
   | { kind: 'offer_mention'; turnN: number }
+  | { kind: 'homes_link'; tab: LandlordPageTab; propertyId: string | null }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
   | { kind: 'offer_call'; when: 'now' }

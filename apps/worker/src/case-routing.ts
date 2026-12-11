@@ -119,7 +119,8 @@ export function openCasesBefore(standing: StoredCaseFile | null): OpenCase[] {
     const recent = recentBeforeReply(file.turns);
     cases.push({
       ref: `case:${standing.jobId ?? file.id}`,
-      label: file.job.type ?? 'enquiry',
+      label: file.landlordAccount ? 'questions about their own homes' : (file.job.type ?? 'enquiry'),
+      ...(file.landlordAccount ? { account: true as const } : {}),
       stage: file.stage,
       lastActivityAt: last ? new Date(last.at) : null,
       ...(recent.length ? { recent } : {}),
@@ -183,12 +184,19 @@ export async function openCasesOf(
   return openCases;
 }
 
+/** Who the router is told is writing: `landlord` only where the message itself proves it. */
+export const routerContact = (role: Role, landlord: boolean): CaseRouterInput['contact'] => ({
+  known: role !== 'new_person',
+  kind: landlord ? 'landlord' : 'customer',
+});
+
 /** What the router reads from the burst the desk is about to take. */
 export function caseRouterInput(
   turn: CaseFile['turns'][number],
   role: Role,
   openCases: readonly OpenCase[],
   at: Date,
+  landlord = false,
 ): CaseRouterInput {
   return {
     channel:
@@ -200,7 +208,7 @@ export function caseRouterInput(
         : 'whatsapp',
     text: turn.body,
     mediaCount: turn.media.length,
-    contact: { known: role !== 'new_person', kind: 'customer' },
+    contact: routerContact(role, landlord),
     openCases,
     at,
   };

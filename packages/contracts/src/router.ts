@@ -21,7 +21,7 @@ export const PREFILTER_REASONS = [
 export type PrefilterReason = (typeof PREFILTER_REASONS)[number];
 
 /** Who a sender is on the business's record, as the pre-filter reads it. */
-export const CONTACT_KINDS = ['customer', 'handyman', 'supplier', 'staff', 'unknown'] as const;
+export const CONTACT_KINDS = ['customer', 'landlord', 'handyman', 'supplier', 'staff', 'unknown'] as const;
 export type ContactKind = (typeof CONTACT_KINDS)[number];
 
 /**

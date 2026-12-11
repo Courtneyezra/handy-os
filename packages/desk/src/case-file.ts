@@ -900,6 +900,52 @@ export interface StageChange {
   reopened?: true;
 }
 
+/**
+ * A landlord's record as the desk answers from it, read again on every message
+ * (./landlord-home.ts). Days are ISO dates and money is pence; tenants are named only as their
+ * landlord named them, and repairs and wishes only by the record's titles, never a tenant's words.
+ */
+export interface LandlordSummary {
+  homes: LandlordHomeSummary[];
+  /** Homes of theirs left out of `homes`: on a large list, those with nothing open and not named. */
+  moreHomes: string[];
+  plan: {
+    /** Whether a landlord can join it now. */
+    open: boolean;
+    status: 'none' | 'joining' | 'active' | 'ended';
+    monthlyFeePence: number;
+    homesOnPlan: number;
+    nextCharge: { on: string; pence: number } | null;
+    owedPence: number | null;
+    spendingLimitPence: number;
+    emergencyLimitPence: number;
+    cardSaved: boolean;
+    foundingHomesLeft: number;
+    endsOn: string | null;
+  };
+}
+
+export interface LandlordHomeSummary {
+  propertyId: string;
+  address: string;
+  onPlan: boolean;
+  tenants: string[];
+  nextVisit: {
+    day: string | null;
+    dueOn: string;
+    half: 'am' | 'pm' | null;
+    handyman: string | null;
+    booked: boolean;
+  } | null;
+  lastVisit: { day: string; needsWork: string[]; reportSent: boolean } | null;
+  repairs: { title: string; stands: string; day: string | null }[];
+  papers: { kind: string; dueOn: string; state: 'in date' | 'runs out soon' | 'overdue' }[];
+  /** Kinds a let home needs that are not on file. */
+  missingPapers: string[];
+  /** What their tenants have asked to have done at the next visit. */
+  wishes: string[];
+}
+
 export interface TenantHome {
   propertyId: string;
   address: string;
@@ -920,6 +966,13 @@ export interface TenantHome {
 export interface CaseFile {
   /** The home or homes the person rents (./tenant-home.ts). Absent for everyone else. */
   homes?: TenantHome[];
+  /** The record of the landlord writing (./landlord-home.ts). Absent for everyone else. */
+  landlord?: LandlordSummary;
+  /**
+   * This conversation is about the landlord's own record rather than a piece of work: it has no job,
+   * and a new job they ask for is another conversation's.
+   */
+  landlordAccount?: true;
   briefCompletedAt?: string;
   scopeReviewTurnId?: string;
   /**
@@ -1535,6 +1588,9 @@ export function recordFact(
   return accept(fact);
 }
 
+/** Kept once a reply has told a landlord their plan covers what they asked about. */
+export const LANDLORD_PLAN_MENTIONED = 'landlord_plan_mentioned';
+
 /**
  * Facts the desk writes for Ben, never for a customer: each carries an admin link, an internal note
  * or what he may want to request before pricing. They sit on the file like any other fact, so the
@@ -1556,6 +1612,7 @@ export const INTERNAL_FACT_KEYS: readonly string[] = [
   'post_call_decided',
   'post_call_follow_up_waiting',
   'full_address_asked',
+  LANDLORD_PLAN_MENTIONED,
 ];
 
 /** True when the fact was written for Ben, not for the customer. Matches the key and any `key:label` form. */

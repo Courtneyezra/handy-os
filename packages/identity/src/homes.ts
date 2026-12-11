@@ -155,6 +155,26 @@ export async function homesOf(scope: BusinessScope, landlordPartyId: string) {
     .orderBy(asc(properties.createdAt), asc(properties.id));
 }
 
+/**
+ * The landlord record the desk may speak from, or null. A public form makes a landlord record for
+ * any number typed into it, so a record alone proves nothing: it counts once they confirmed the
+ * number on WhatsApp, where Ben or one of us added them, or once a home is on it (only they, from
+ * their own link, or one of us can put one there).
+ */
+export async function knownLandlordOf(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<{ landlordId: string } | null> {
+  const [row] = await scope.tx
+    .select({ id: landlords.id, addedBy: landlords.addedBy, confirmed: landlords.browserHash })
+    .from(landlords)
+    .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.partyId, partyId)));
+  if (!row) return null;
+  const known =
+    row.addedBy.startsWith('party:') || !!row.confirmed || !!(await homesOf(scope, partyId)).length;
+  return known ? { landlordId: row.id } : null;
+}
+
 /** A home's address on one line, as it is shown. */
 export function addressLine(address: unknown, postcode: string | null): string {
   const parts = (address ?? {}) as Record<string, unknown>;

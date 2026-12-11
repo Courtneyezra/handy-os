@@ -30,6 +30,7 @@ import {
   TENANT_DAYS_ASK_LINE,
   TENANT_DAYS_NOTE,
   type Escalation,
+  type LandlordPageTab,
   type LeadState,
   type StateConfigEntry,
 } from '@handy-os/contracts';
@@ -81,10 +82,13 @@ import {
   type SendProposal,
   type Turn,
   type WindowState,
+  LANDLORD_PLAN_MENTIONED,
+  recordFact,
 } from '@handy-os/desk';
 import { DESK_APPROVER } from '../gate';
 import { RE_QUOTE_COMING, RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { RE_MEDIA_ASK, isCallInvitation, mediaAsksIn, questionAfterPostcode } from '../tools/lead/tools';
+import { PLAN_COVERS_LINE, planOffered, rosterFor } from '../tools/lead/landlord';
 import type { ModelClient } from '../models/shape';
 import type {
   LeadCase,
@@ -94,7 +98,7 @@ import type {
   QuoteDelivery,
   QuoteWaitLine,
 } from '../tools/lead/types';
-import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
+import { LEAD_FACT_BY, gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
 import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
 import { repairPriceReply } from './next-step';
 import { confirmSameAddress } from '../scoping-tools';
@@ -134,6 +138,11 @@ export interface LeadDeskDeps {
   openCase?(file: CaseFile, turn: Turn, note: string): Promise<void>;
   /** Keeps the name the customer gave on their party, as typed (the one writer is `confirmPartyName`). */
   nameCustomer?(file: CaseFile, partyId: string, name: string, turnId: string): Promise<void>;
+  /** Sends a landlord their private link, opening on the page the tool named, to their own number. */
+  sendHomesLink?(
+    file: CaseFile,
+    link: { partyId: string; tab: LandlordPageTab; propertyId: string | null },
+  ): Promise<void>;
   /** Tags the job with the offer the customer named, if one is live now (the one writer is `tagJobWithOffer`). */
   tagOffer?(file: CaseFile, jobId: string): Promise<void>;
   /** The services the tools read through, for this conversation. */
@@ -668,6 +677,7 @@ function applyEffect(
     case 'escalate':
       return true;
     case 'home_issue':
+    case 'homes_link':
       return false;
     case 'reply':
       return false;
@@ -837,7 +847,10 @@ async function handymanNameHold(
 ): Promise<string | null> {
   const roster = await lead.ports(file, leadCase).handymen?.();
   if (!roster) return null;
-  const named = unacceptedHandymanNamed(words, { ...roster, customer: roster.customer ?? party.name });
+  const named = unacceptedHandymanNamed(words, {
+    ...rosterFor(roster, leadCase),
+    customer: roster.customer ?? party.name,
+  });
   return named ? unacceptedHandymanHold(named, roster, unsent) : null;
 }
 
@@ -1914,6 +1927,24 @@ async function leadTurn(
       if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;
     }
     recordReplyWent(file, party, hooks, result, sent);
+    // The link follows the reply that said it was coming, and never one that did not go.
+    for (const effect of result.effects) {
+      if (effect.kind !== 'homes_link') continue;
+      await lead
+        .sendHomesLink?.(file, { partyId: turn.partyId, tab: effect.tab, propertyId: effect.propertyId })
+        .catch((error: unknown) => {
+          rethrowObsoleteWork(error);
+          hooks.log(`lead agent: the landlord's link was not sent (${messageOf(error)})`);
+        });
+    }
+    // The plan is offered once: the case remembers the reply that said it.
+    if (!leadCase.planMentioned && planOffered(leadCase.landlord) && words.includes(PLAN_COVERS_LINE))
+      recordFact(file, {
+        key: LANDLORD_PLAN_MENTIONED,
+        value: 'yes',
+        source: { kind: 'thread', turnId: sent.turnId },
+        by: LEAD_FACT_BY,
+      });
     if (answers && hooks.jobId)
       await lead
         .quoteAnswered?.(file, { jobId: hooks.jobId, turnId: sent.turnId })

@@ -731,6 +731,14 @@ below names the test or journey that proves it.
   lead-loop tests beside
   [`tenant-intake.test.ts`](../../apps/worker/src/tenant-intake.test.ts).
 
+- **A landlord asking about their own homes.** On WhatsApp, text or a known email address, a confirmed landlord
+  (`noteLandlordHomes`, `@handy-os/desk`) has one standing case in the `landlord` state, with no job. Their record
+  (homes, tenants, visits, repairs, papers and plan) is read fresh on every message and set out in the brief; the
+  send checks allow the days, figures, bookings and handyman names it holds and no others. `send_homes_link` sends
+  a fresh private link to their own number after the reply. A question about a gas record they hold is no gas work.
+  Work they ask for there opens as its own case (`new_job`).
+  A landlord not on the plan who asks about something it covers is offered it once, in a fixed line
+  (`PLAN_COVERS_LINE`). None of this reaches a case about a piece of work.
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
   quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and
@@ -746,7 +754,8 @@ below names the test or journey that proves it.
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
   category selection follows the [taxonomy](../contracts/src/gate-taxonomy.json).
-  `flag_human` refuses `new_job` before `post_job`. The
+  `flag_human` refuses `new_job` before `post_job`, except in the `landlord` state, whose conversation
+  is no job. The
   [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets) owns per-job requirements,
   evidence ownership and question budgets, including lists whose jobs share a category. The case
   lists each job's fields and what scoping still needs. The job list is what the customer has

@@ -244,6 +244,7 @@ const DECIDING: ReadonlySet<LeadTool> = new Set<LeadTool>([
   'flag_human',
   'escalate',
   'record_home_issue',
+  'send_homes_link',
 ]);
 
 const DECISION_FIELDS: Partial<Record<LeadTool, readonly string[]>> = {
@@ -253,6 +254,7 @@ const DECISION_FIELDS: Partial<Record<LeadTool, readonly string[]>> = {
   record_response: ['response'],
   flag_human: ['reason'],
   record_home_issue: ['issue'],
+  send_homes_link: ['tab'],
   escalate: ['target', 'reason'],
   business_facts: ['topic'],
   propose_slots: ['within'],

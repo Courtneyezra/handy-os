@@ -26,12 +26,20 @@ import {
 import {
   GATE_TAXONOMY,
   KNOWLEDGE_BASE_SEED,
+  LANDLORD_LINK_PAGE_PARAM,
   QUOTE_GUARANTEE_MONTHS,
+  landlordPagePath,
   outOfAreaWords,
   systemActor,
   type LeadState,
 } from '@handy-os/contracts';
-import { deskEmailFor, refusedMobile, type Providers } from '@handy-os/comms';
+import {
+  deskEmailFor,
+  landlordFormUrl,
+  refusedMobile,
+  sendLandlordLink,
+  type Providers,
+} from '@handy-os/comms';
 import {
   schema,
   withBusiness,
@@ -118,7 +126,7 @@ import {
   weekdayOf,
   priorityWithheldOn,
 } from '@handy-os/scheduling';
-import { confirmPartyName } from '@handy-os/identity';
+import { confirmPartyName, issueLandlordLink, knownLandlordOf } from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
@@ -492,8 +500,40 @@ export function leadAgentFor(
    * quote goes by its queued send and the turn's reply goes as written.
    */
   quoteDelivery?: { providers: Providers; publicSiteOrigin?: string; compose?: QuoteMessageComposer },
+  /** The gate a landlord's private link leaves by. Absent, none is sent. */
+  links?: { providers: Providers; publicSiteOrigin?: string },
 ): LeadDeskDeps {
   return {
+    ...(links
+      ? {
+          async sendHomesLink(_file, { partyId, tab, propertyId }) {
+            const url = await withBusiness(db, context, async (scope) => {
+              await assertCurrent?.(scope);
+              const landlord = await knownLandlordOf(scope, partyId);
+              if (!landlord) return null;
+              const link = await issueLandlordLink(scope, {
+                landlordId: landlord.landlordId,
+                by: systemActor('lead'),
+                now: now(),
+              });
+              const page = await landlordFormUrl(scope, link.token, links.publicSiteOrigin);
+              const to = new URLSearchParams({
+                [LANDLORD_LINK_PAGE_PARAM]: landlordPagePath(tab, propertyId),
+              });
+              return page && `${page}?${to}`;
+            });
+            if (!url) throw new Error('no address to build their link from');
+            const sent = await sendLandlordLink(
+              db,
+              context,
+              { partyId, url },
+              { providers: links.providers, now, whatsappInWindow: true },
+            );
+            if (sent.outcome !== 'sent')
+              throw new Error(sent.outcome === 'refused' ? sent.reason : sent.outcome);
+          },
+        }
+      : {}),
     ...(nudges
       ? {
           nudges: {

@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 289 answers, the highest being 289, as at 7 Dec 2026                        |
-| sha256 of `docs/rulings.md` | `b1d75425437d6b0e6a8fec01ca67d1c49ac1fef29febb365157bce7f57b1cffb`          |
+| sha256 of `docs/rulings.md` | `738137d381c253237e451905cddddc98622553897bcaff20df6b0b14bd8b90c7`          |
 
 ## Is the copy current?
 
@@ -59,11 +59,11 @@ renumbered.
 | 15   | a production thread id and a customer's first name              | customer identifier | `[thread id removed] ([customer name removed])` |
 | 361  | a mobile phone number                                           | phone number        | `[phone number removed]`                        |
 | 380  | a customer's first name, twice (a case study and its task name) | customer identifier | `[customer name removed]`, `[removed]`          |
-| 766  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
-| 958  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 1007 | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 1049 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
-| 1050 | a customer's postcode                                           | address             | `[postcode removed]`                            |
+| 770  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
+| 962  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1011 | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1053 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
+| 1054 | a customer's postcode                                           | address             | `[postcode removed]`                            |
 
 Left in, on purpose: the first names of the people who run the business and the names of products and
 suppliers. They are not customers, and the answers do not read without them.
@@ -139,6 +139,7 @@ notes forward, and the live record must be given the same revisions.
 | 26     | 5 Dec 2026  | the landlord's signed-in page: repairs, homes, visits, costs and certificates, with the tenant's repair messages         |
 | 26     | 6 Dec 2026  | the landlord plan: £30 a home a month by saved card, 12 months, visits with the paid fee, and booking within a limit     |
 | 150    | 6 Dec 2026  | a manager kept as a landlord joins and pays as one; one monthly bill is not built                                        |
+| 150    | 10 Dec 2026 | the desk knows a landlord writing from their own number and answers from their record; let-home work is a repair         |
 
 Answer 140 (24 Nov 2026) lets the desk state a customer's quote's two prices and its Fixed-price guarantee line as
 facts of it. On 7 Dec 2026 the founder dropped the Fixed-price guarantee from prices, so no new quote carries that line
