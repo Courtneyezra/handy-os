@@ -49,6 +49,7 @@ import {
   memoryObjectStore,
   sendTenantPickLink,
   vetHandyman,
+  runDayMove,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { createQuoteLink, draftAgentQuote, judgeInstantPrice, landlordQuoteOf } from '@handy-os/quoting';
@@ -289,6 +290,22 @@ const tenantOn = (jobId: string) =>
     [business.businessId, jobId],
   );
 
+/** The worker's turn on a booked day that has to move. */
+const dayMove = (jobId: string, reason: 'date_clash' | 'booking_change', subjectId: string) =>
+  runDayMove(
+    t.db,
+    business,
+    { jobId, reason, subjectId },
+    { gate: { providers }, webBaseUrl: WEB, now: new Date() },
+  );
+const bookingIdOf = async (jobId: string) =>
+  (
+    await t.admin<{ id: string }>(
+      `select id from bookings where business_id = $1 and job_id = $2 and status = 'confirmed'`,
+      [business.businessId, jobId],
+    )
+  )[0]!.id;
+
 /** The worker's turn on what booking queues, as the worker runs it. */
 async function runQueue() {
   const ran = new Set<string>();
@@ -495,6 +512,11 @@ describe("a landlord's own job on its price link", () => {
     expect(await confirmedBookings(job.jobId)).toEqual([{ day: other.day, slot: other.slots[0] }]);
     // The tenant on the job does not turn the landlord's page into a tenant's repair.
     expect((await pageOf(job.token)).landlord?.ownJob).toBe(true);
+    // The day is the tenant's, so a shut one is Ben's to arrange.
+    expect(await dayMove(job.jobId, 'date_clash', await bookingIdOf(job.jobId))).toEqual({
+      outcome: 'carded',
+      reason: 'tenants_repair',
+    });
   });
 
   it('at a home they let, books the day they pick themselves and tells the tenant the day and arrival', async () => {
@@ -517,6 +539,31 @@ describe("a landlord's own job on its price link", () => {
     expect(told).toContain("It's booked with Sam on");
     expect(told).toContain('arriving between');
     expect(told).not.toMatch(/£|pick-a-day|quote\//);
+
+    // The tenant asking to move it is not sent the landlord's page.
+    const asked = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${job.tenantPhone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: 'Can we move it to another day?',
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now: () => new Date() },
+    );
+    if (asked.outcome !== 'recorded') throw new Error(`the message was ${asked.outcome}`);
+    expect(await dayMove(job.jobId, 'booking_change', asked.turnId)).toEqual({
+      outcome: 'carded',
+      reason: 'tenants_repair',
+    });
+    // The handyman's diary shutting the day the landlord picked sends the landlord the picker.
+    expect(await dayMove(job.jobId, 'date_clash', await bookingIdOf(job.jobId))).toMatchObject({
+      outcome: 'sent',
+    });
+    expect(sentTo(job.phone).at(-1)).toContain('#change-date');
+    expect(sentTo(job.tenantPhone).join('\n')).not.toContain('#change-date');
   });
 
   it("opens the landlord page on a property manager's own job at a home they manage", async () => {
