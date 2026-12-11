@@ -34,22 +34,25 @@ rule.
 | F11  | Ignores automatic replies, and Ben can mark a stranger's number as spam, with an undo.                                                                                                                                                                                                                                                                | built                               | new    |
 | F12  | Confirms a returning customer's address as "Is this job at the same address as last time?" and never reads it out. A number from the web form is not spoken back until they write from it.                                                                                                                                                            | 176, 220, 224, 225, 237             | signed |
 | F13  | Sends one follow-up, 2 hours after a bare hello goes quiet, on WhatsApp only and at whatever hour that falls: "Hi, just checking in. What can we help you with?"                                                                                                                                                                                      | 281                                 | signed |
+| F14  | Takes a customer's first name from their WhatsApp profile only when it reads as a real first name, and asks for it otherwise.                                                                                                                                                                                                                         | captain 6 Dec                       | new    |
 
 ## 2. Scoping
 
-| Rule | The desk                                                                                                                                                                                 | Sources       | Status      |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ----------- |
-| S1   | Asks only what is needed to price. Day-of-job questions wait until the quote is accepted.                                                                                                | 257           | signed      |
-| S2   | Keeps several jobs on one case and one quote, a line for each, and gets details for each. It never asks "is that everything?".                                                           | 187, 265      | signed      |
-| S3   | Asks once for a short narrated video, with the reason. It asks for a photo only where a video adds nothing, never insists and never holds up the quote for media.                        | 3, 265, 282   | signed      |
-| S4   | Mentions one light detail of what a photo shows.                                                                                                                                         | 92            | signed      |
-| S5   | Needs a full postcode before drafting a quote and asks for it last. A corrected postcode is written into the quote.                                                                      | 167, 175, 264 | signed      |
-| S6   | Asks at most one more question about the job after the postcode.                                                                                                                         | 268           | signed      |
-| S7   | Never asks again for something it holds, and records what the handyman will need with where it came from.                                                                                | 202, 204      | signed      |
-| S8   | Asks one thing at a time. When the customer cannot tell, it records "not known" for the handyman to check on arrival.                                                                    | built         | new         |
-| S9   | Asks the customer once to confirm a job that came only from a call before pricing it.                                                                                                    | 201           | signed      |
-| S10  | After a scoping reply with no answer, reminds the customer after 4 and again after 24 hours counted from 8 AM to 8 PM (the second about two days later), never past WhatsApp's 24 hours. | built         | conflict X4 |
-| S11  | Gives one short acknowledgement to "I'll get back to you" or a promise of more, then waits.                                                                                              | 8, 19, 90     | signed      |
+| Rule | The desk                                                                                                                                                                                                     | Sources               | Status      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- | ----------- |
+| S1   | Asks only what is needed to price. Day-of-job questions wait until the quote is accepted.                                                                                                                    | 257                   | signed      |
+| S2   | Keeps several jobs on one case and one quote, a line for each, and gets details for each. It never asks "is that everything?".                                                                               | 187, 265              | signed      |
+| S3   | Asks once for a short narrated video, with the reason. It asks for a photo only where a video adds nothing, never insists and never holds up the quote for media.                                            | 3, 265, 282           | signed      |
+| S4   | Mentions one light detail of what a photo shows.                                                                                                                                                             | 92                    | signed      |
+| S5   | Needs a full postcode before drafting a quote and asks for it last. A corrected postcode is written into the quote.                                                                                          | 167, 175, 264         | signed      |
+| S6   | Asks at most one more question about the job after the postcode.                                                                                                                                             | 268                   | signed      |
+| S7   | Never asks again for something it holds, and records what the handyman will need with where it came from.                                                                                                    | 202, 204              | signed      |
+| S8   | Asks one thing at a time. When the customer cannot tell, it records "not known" for the handyman to check on arrival.                                                                                        | built                 | new         |
+| S9   | Asks the customer once to confirm a job that came only from a call before pricing it.                                                                                                                        | 201                   | signed      |
+| S10  | After a scoping reply with no answer, reminds the customer after 4 and again after 24 hours counted from 8 AM to 8 PM (the second about two days later), never past WhatsApp's 24 hours.                     | built                 | conflict X4 |
+| S11  | Gives one short acknowledgement to "I'll get back to you" or a promise of more, then waits.                                                                                                                  | 8, 19, 90             | signed      |
+| S12  | While scoping, reads a product link the customer sends, and searches the web for how a linked or named product is assembled or fitted, at most two links and two searches a turn.                            | captain 25 Oct; built | new         |
+| S13  | The postcode question may also ask whether the job is at the customer's own home or one they rent out or manage, once and only while nothing says. No other question invites anything about their situation. | captain 5 Nov; built  | new         |
 
 ## 3. The quote
 
@@ -223,10 +226,12 @@ Line numbers are as of 11 Dec 2026.
 | founder 26 Nov                      | packages/agents/src/desk.ts:1784; packages/agents/src/tools/lead/tools.ts:2507; packages/agents/src/turn/prompt.ts:83 |
 | founder 30 Nov                      | packages/quoting/src/follow-up-times.ts:2; packages/agents/src/tools/lead/own-to-answer.ts:10                         |
 | founder Dec                         | `packages/quoting/src/price-writer.ts:4596`                                                                           |
-| captain 25 Oct                      | `packages/evals/journeys.signed.json:52`                                                                              |
+| captain 5 Nov                       | packages/desk/src/whose-place.ts:80; packages/agents/src/tools/lead/tools.ts:903                                      |
+| captain 25 Oct                      | `packages/evals/journeys.signed.json:52`; packages/agents/src/turn/product-pages.ts:2                                 |
 | captain 26 Oct                      | packages/desk/src/fixed-lines.ts:42; packages/comms/src/call-bridge.ts:61; packages/agents/src/desk.ts:4511           |
 | captain 5 Dec                       | packages/comms/src/call-bridge.ts:635; packages/desk/src/call-offer.ts:23                                             |
 | captain 6 and 7 Dec                 | packages/quoting/src/follow-up-times.ts:4 and :51                                                                     |
+| captain 6 Dec                       | packages/contracts/src/person-name.ts:138                                                                             |
 | captain 6 Dec (landlords)           | the note under answer 26                                                                                              |
 | first-release requirements          | `docs/handover/PRD.md` requirements 4 to 7; the note under answer 162                                                 |
 | direction: AI pricing               | `packages/quoting/src/price-writer.ts:4596`                                                                           |
