@@ -1,10 +1,15 @@
 import {
+  API_ROUTES,
+  MyLandlordView,
+  MyRepairDetail,
   TENANT_PICK_API_PATH,
   TenantPickView,
   VISIT_REPORT_API_PATH,
   VisitReportView,
   tenantPickPath,
   visitReportPath,
+  type MyHome,
+  type MyRepair,
 } from '@handy-os/contracts';
 
 /** The part of the fixture host's `/__e2e/fixture` answer the addresses are built from. */
@@ -28,12 +33,21 @@ export interface Shot {
   light?: true;
   /** Reads the command answers itself, for a link no fixture makes: the API path asked, the JSON given. */
   answers?: Record<string, unknown>;
+  /** Reads the fixture host answers and the command adds to: the API path asked, what becomes of its answer. */
+  changes?: Record<string, (answer: unknown, fixture: Fixture) => unknown>;
   /** Pictures the command serves itself: the address asked, the repository file given. */
   pictures?: Record<string, string>;
+  /** Buttons pressed, by name and in order, before the picture is taken. */
+  press?: string[];
+  /**
+   * The screen is made as tall as the page before the picture: a bar held at the screen's foot is then
+   * drawn at the page's foot, not across the words where the first screen ends.
+   */
+  tall?: boolean;
 }
 
-const as = (person: Shot['person'], paths: Record<string, string>): Shot[] =>
-  Object.entries(paths).map(([name, path]) => ({ name, person, path: () => path }));
+const as = (person: Shot['person'], paths: Record<string, string>, rest: Partial<Shot> = {}): Shot[] =>
+  Object.entries(paths).map(([name, path]) => ({ name, person, path: () => path, ...rest }));
 const light = (shots: Shot[]): Shot[] =>
   shots.map((shot) => ({ ...shot, name: `${shot.name}-light`, light: true }));
 
@@ -96,6 +110,129 @@ const VISIT_REPORT = VisitReportView.parse({
   ],
 });
 
+// No fixture leaves a price waiting on a landlord's own page, so the fixture landlord's read is given
+// invented repairs at her two let homes: two prices to approve, one repair booked, one done.
+const REPAIR_IDS = [1, 2, 3, 4].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+const DRIP = '/__photo/dripping-tap.jpg';
+const repairAt = (
+  home: Pick<MyHome, 'propertyId' | 'address' | 'tenants'>,
+  n: number,
+  title: string,
+  rest: Partial<MyRepair>,
+): MyRepair => ({
+  jobId: REPAIR_IDS[n]!,
+  title,
+  propertyId: home.propertyId,
+  address: home.address,
+  state: 'needs_yes',
+  step: 'priced',
+  tenant: { ...home.tenants[0]!, movedOut: false },
+  reportedAt: '2026-10-05T09:00:00.000Z',
+  price: null,
+  quotePath: null,
+  toConfirm: false,
+  booking: null,
+  paidPence: 0,
+  invoicePence: null,
+  finishedAt: null,
+  confirmed: false,
+  ...rest,
+});
+function needingYou(answer: unknown, fixture: Fixture): MyLandlordView {
+  const view = MyLandlordView.parse(answer);
+  const first = view.homes.find((home) => home.propertyId === fixture.landlord.elm);
+  const second = view.homes.find((home) => home !== first && home.tenants.length);
+  if (!first?.tenants.length || !second) throw new Error('the fixture landlord no longer has two let homes');
+  const quotePath = `/quote/${fixture.landlordApproval.saved.token}`;
+  const repairs = [
+    repairAt(first, 0, 'Kitchen tap drips', {
+      price: {
+        totalPence: 14400,
+        days: [
+          { day: '2026-10-15', slot: 'am' },
+          { day: '2026-10-16', slot: null },
+        ],
+        lapsed: false,
+      },
+      quotePath,
+    }),
+    repairAt(second, 1, 'Bathroom fan is loud', {
+      price: { totalPence: 9600, days: [{ day: '2026-10-19', slot: 'pm' }], lapsed: false },
+      quotePath,
+    }),
+    repairAt(second, 2, 'Hallway light flickers', {
+      state: 'booked',
+      step: 'booked',
+      booking: { day: '2026-10-13', handyman: 'Ali' },
+      paidPence: 3600,
+    }),
+    repairAt(first, 3, 'Gutter cleared', {
+      state: 'done',
+      step: 'done',
+      booking: { day: '2026-09-22', handyman: 'Ali' },
+      paidPence: 8400,
+      invoicePence: 8400,
+      finishedAt: '2026-09-22T15:00:00.000Z',
+      confirmed: true,
+    }),
+  ];
+  const open = (home: MyHome) =>
+    repairs.filter((repair) => repair.propertyId === home.propertyId && repair.state !== 'done').length;
+  return MyLandlordView.parse({
+    ...view,
+    repairs,
+    homes: view.homes.map((home) => ({ ...home, openRepairs: open(home) })),
+  });
+}
+const NEEDS_YOU = { [API_ROUTES.myLandlord.path]: needingYou };
+// The first invented repair's own page: its read is answered whole, with a free-licence photo.
+const REPAIR_DETAIL = MyRepairDetail.parse({
+  repair: repairAt(
+    {
+      propertyId: '00000000-0000-4000-8000-0000000000a0',
+      address: '14 Elm Road, Nottingham, NG5 1AA',
+      tenants: [{ name: 'Maya Example', mobile: '+447700900811' }],
+    },
+    0,
+    'Kitchen tap drips',
+    {
+      price: {
+        totalPence: 14400,
+        days: [
+          { day: '2026-10-15', slot: 'am' },
+          { day: '2026-10-16', slot: null },
+        ],
+        lapsed: false,
+      },
+      quotePath: '/quote/sample',
+    },
+  ),
+  whatsapp: null,
+  messages: [
+    {
+      from: 'tenant',
+      at: '2026-10-05T09:00:00.000Z',
+      kind: 'message',
+      body: 'The kitchen tap drips all night.',
+    },
+    {
+      from: 'handy',
+      at: '2026-10-05T09:02:00.000Z',
+      kind: 'message',
+      body: 'Thanks Maya. Is it the hot side or the cold?',
+    },
+    {
+      from: 'tenant',
+      at: '2026-10-05T09:04:00.000Z',
+      kind: 'message',
+      body: 'The hot side. Here is a photo.',
+    },
+  ],
+  messagesHeld: null,
+  photos: [{ url: DRIP, media: 'photo' }],
+  invoice: null,
+});
+
 /** One entry per design surface, in the order the rebuild takes them, then the component sheet. */
 export const SURFACES: Record<string, Shot[]> = {
   desk: [
@@ -132,36 +269,77 @@ export const SURFACES: Record<string, Shot[]> = {
     ]),
   ],
   'landlord-pages': [
-    ...as('landlord', {
-      'your-homes': '/my-homes',
-      homes: '/my-homes/homes',
-      visits: '/my-homes/visits',
-      plan: '/my-homes/plan',
-      repairs: '/my-homes/repairs',
-    }),
-    { name: 'home', person: 'landlord', path: (f) => `/my-homes/homes/${f.landlord.elm}` },
-    // The landlord with a plan, a saved card and three prices waiting for a yes.
-    ...as('planLandlord', {
-      'plan-landlord-your-homes': '/my-homes',
-      'plan-landlord-repairs': '/my-homes/repairs',
-      'plan-landlord-homes': '/my-homes/homes',
-      'plan-landlord-plan': '/my-homes/plan',
-    }),
+    ...as(
+      'landlord',
+      {
+        'your-homes': '/my-homes',
+        homes: '/my-homes/homes',
+        visits: '/my-homes/visits',
+        plan: '/my-homes/plan',
+        repairs: '/my-homes/repairs',
+      },
+      { tall: true },
+    ),
+    { name: 'home', person: 'landlord', path: (f) => `/my-homes/homes/${f.landlord.elm}`, tall: true },
+    ...as(
+      'landlord',
+      {
+        'needs-you': '/my-homes',
+        'needs-you-repairs': '/my-homes/repairs',
+        'needs-you-homes': '/my-homes/homes',
+      },
+      { changes: NEEDS_YOU, tall: true },
+    ),
+    {
+      name: 'needs-you-repair',
+      person: 'landlord',
+      path: () => `/my-homes/repairs/${REPAIR_IDS[0]}`,
+      changes: NEEDS_YOU,
+      answers: { [`${API_ROUTES.myLandlord.path}/repairs/${REPAIR_IDS[0]}`]: REPAIR_DETAIL },
+      pictures: { [DRIP]: 'packages/evals/journeys/media/dripping-tap.jpg' },
+      tall: true,
+    },
+    {
+      name: 'needs-you-home',
+      person: 'landlord',
+      path: (f) => `/my-homes/homes/${f.landlord.elm}`,
+      changes: NEEDS_YOU,
+      tall: true,
+    },
+    // The landlord with a plan and a saved card.
+    ...as(
+      'planLandlord',
+      {
+        'plan-landlord-repairs': '/my-homes/repairs',
+        'plan-landlord-homes': '/my-homes/homes',
+        'plan-landlord-plan': '/my-homes/plan',
+      },
+      { tall: true },
+    ),
     {
       name: 'plan-landlord-repair',
       person: 'planLandlord',
       path: (f) => `/my-homes/repairs/${f.landlordApproval.saved.jobId}`,
+      tall: true,
     },
     {
       name: 'plan-landlord-home',
       person: 'planLandlord',
       path: (f) => `/my-homes/homes/${f.landlordApproval.saved.propertyId}`,
+      tall: true,
     },
     { name: 'price-link', path: (f) => `/quote/${f.landlordApproval.saved.token}` },
     {
       name: 'tenant-pick-a-day',
       path: () => tenantPickPath(PICK_TOKEN),
       answers: { [`${TENANT_PICK_API_PATH}/${PICK_TOKEN}`]: TENANT_PICK },
+    },
+    {
+      name: 'tenant-picked',
+      path: () => tenantPickPath(PICK_TOKEN),
+      answers: { [`${TENANT_PICK_API_PATH}/${PICK_TOKEN}`]: TENANT_PICK },
+      press: ['Afternoon'],
+      tall: true,
     },
     {
       name: 'visit-report',
