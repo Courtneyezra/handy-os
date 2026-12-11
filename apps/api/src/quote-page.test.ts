@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  notifyHandyman,
   receiveMessage,
   linkConversationJob,
   setConversationControl,
@@ -52,7 +53,7 @@ import {
   type FakePaymentProvider,
   type PaymentProvider,
 } from '@handy-os/money';
-import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { addIdentifier, createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import {
   arrangeTeam,
@@ -117,6 +118,9 @@ import { samplePhoto, sampleVideo } from '@handy-os/orchestration/testing';
 import { createQuotePageRoutes, PAGE_IMAGE_CACHE_CONTROL, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
 import { exceptionsQueue } from './views/desk';
+import { handymanWork } from './views/handyman';
+import { quoteForHandyman } from './views/quotes';
+import { jobSheet } from './views/sheet';
 import { resolveDeskException } from './actions/exceptions';
 
 const API = 'https://api.handy.example.invalid';
@@ -3045,6 +3049,169 @@ describe('extra work found on site, answered on the quote page', () => {
       ),
     ).toEqual({ total: after.quote!.totalPence });
     expect(errors).toEqual([]);
+  });
+
+  // HAO-965, from the captain's words: the handyman who is allocated cannot see the quote that was
+  // accepted. The approved plan has their sheet show the agreed work, and one message when it changes.
+  it('shows the job’s handyman what was agreed, marks a later agreement, and tells them once', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const read = (party = handyman) =>
+      withBusiness(t.db, seeded.first, async (scope) =>
+        jobSheet(scope, (await loadPrincipal(scope, party))!, jobId, now),
+      );
+    const listed = async () =>
+      (
+        await withBusiness(t.db, seeded.first, (scope) => handymanWork(scope, handyman, null, null, now))
+      ).booked.find((card) => card.jobId === jobId);
+    const changeNotices = () =>
+      t.admin<{ payload: { subjectId: string } }>(
+        `select payload from queue.jobs where type = 'handyman.notify' and payload->>'jobId' = $1
+         and payload->>'kind' = 'work_changed'`,
+        [jobId],
+      );
+
+    const quotedOnly = (await read())!.agreed!;
+    expect(quotedOnly).toMatchObject({ waitingForCustomer: true, agreedOn: null, removed: [] });
+
+    const started = await checkout(token, DEPOSIT);
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    await webhook(reference);
+    const paid = (await read())!.agreed!;
+    const paidAt = minutesOn(4).toISOString();
+    expect(paid).toMatchObject({ waitingForCustomer: false, agreedOn: paidAt, removed: [] });
+    expect(paid.lines.map((line) => line.description)).toEqual([
+      'Fix the dripping kitchen tap',
+      'Put up three shelves',
+    ]);
+    expect(paid.lines.filter((line) => line.changed)).toEqual([]);
+    expect(JSON.stringify(paid)).not.toMatch(/pence|price|total|deposit|£/i);
+    expect((await listed())?.agreedOn).toBe(paidAt);
+    expect(await read(await seedFixtureHandyman(t.db, seeded.first, 'Pat Example', NOW))).toBeNull();
+
+    // A version a person approves after the payment, which the customer has not accepted, is not agreed.
+    const standing = await loadedQuote(jobId);
+    await approveOrEditQuote(t.db, seeded.first, {
+      versionId: standing!.id,
+      byPartyId: seeded.first.parties.operator,
+      edit: { lines: [{ lineKey: 'line_1', minutes: standing!.lines[0]!.minutes + 15 }] },
+    });
+    expect((await read())!.agreed).toEqual(paid);
+
+    const notices = { providers: texting, now: () => now };
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+    const proposed = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman,
+        line: { title: 'Board over the hole', category: 'general_fixing', minutes: 20 },
+      },
+      { ...notices, quoteLinkUrl: (linkToken) => `${API}${quoteLinkPath(linkToken)}` },
+    );
+    expect((await read())!.agreed).toEqual(paid);
+    expect(await changeNotices()).toEqual([]);
+
+    now = minutesOn(30);
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+      notices,
+    });
+    for (let press = 0; press < 2; press++)
+      expect((await post(path('acceptExtraWork', token), { extraWorkId: proposed.extraWorkId })).status).toBe(
+        200,
+      );
+
+    const changed = (await read())!.agreed!;
+    expect(changed.agreedOn).toBe(now.toISOString());
+    expect(changed.versionNo).toBeGreaterThan(paid.versionNo);
+    expect(changed.lines.find((line) => line.description === 'Board over the hole')?.changed).toEqual({
+      on: now.toISOString(),
+      added: true,
+    });
+    // The version they accepted also carries the longer tap job, so that line is marked with it.
+    expect(changed.lines.map((line) => [line.description, line.changed?.added, line.minutes])).toEqual([
+      ['Fix the dripping kitchen tap', false, paid.lines[0]!.minutes + 15],
+      ['Put up three shelves', undefined, paid.lines[1]!.minutes],
+      ['Board over the hole', true, 20],
+    ]);
+    expect((await listed())?.agreedOn).toBe(now.toISOString());
+
+    const queued = await changeNotices();
+    expect(queued).toHaveLength(1);
+    const providers = createFakeProviders();
+    const phone = '+447700900777';
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: handyman,
+        address: { kind: 'phone_e164', value: phone },
+        source: 'test',
+        by: TEST,
+      }),
+    );
+    await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${seeded.first.businessPhone}`,
+        body: 'Ready for job updates.',
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now: () => now },
+    );
+    const { subjectId } = queued[0]!.payload;
+    for (let delivery = 0; delivery < 2; delivery++)
+      await notifyHandyman(
+        t.db,
+        seeded.first,
+        // The key the worker gives it, so a job run again is the same send.
+        {
+          jobId,
+          contractorPartyId: handyman,
+          kind: 'work_changed',
+          idempotencyKey: `handyman.work_changed:${subjectId}`,
+        },
+        { providers, now: () => now },
+      );
+    // As every notice: the words, then the job's title, area and the link to its sheet.
+    expect(providers.messaging.sent.map((message) => message.body)).toEqual([
+      `The work on your job changed: see your job sheet. Fix the tap and put up shelves in Nottingham NG1. /jobs/${jobId}`,
+    ]);
+
+    // The captain's choice on review: an unanswered message from the customer holds the quote's price
+    // back, and must not take what was agreed off his sheet.
+    const inbound = await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: seeded.first.customerPhone,
+        to: seeded.first.businessPhone,
+        body: 'Can the shelves go a bit higher?',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => now },
+    );
+    if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      attributeTurnToJob(scope, { turnId: inbound.turnId, jobId, by: TEST }),
+    );
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => quoteForHandyman(scope, handyman, jobId)),
+    ).toBeNull();
+    expect((await read())!.agreed).toEqual(changed);
   });
 
   it('puts held extra work Ben approves on his queue to the customer, with the quote link', async () => {

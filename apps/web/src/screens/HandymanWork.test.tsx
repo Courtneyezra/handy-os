@@ -237,6 +237,14 @@ describe('the handyman’s work', () => {
     expect(section('With the customer')).toHaveTextContent('Quote sent');
   });
 
+  // HAO-965: the approved plan puts the agreed date on each job in his work list.
+  it('shows when each booked job was agreed', async () => {
+    const booked = assigned(4, { title: 'Fit a worktop', agreedOn: '2026-12-03T10:00:00.000Z' });
+    renderApp({ at: '/work', answers: { ...ME, ...work({ booked: [booked] }) } });
+    await screen.findByRole('tablist', { name: 'My work' });
+    expect(within(section('Booked')).getByRole('link')).toHaveTextContent('Agreed Thu 3 Dec');
+  });
+
   it('keeps completed work visible with owed and paid amounts', async () => {
     const finished = assigned(8, {
       stage: 'closed',

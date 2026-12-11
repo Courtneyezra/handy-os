@@ -6141,7 +6141,8 @@ export async function addServiceOptionLines(
  */
 export async function addServiceOptionLinesAfterBooking(
   scope: BusinessScope,
-  input: ServiceOptionsChoice,
+  /** `at` is when they added them, kept on the event: the job sheet dates the lines by it. */
+  input: ServiceOptionsChoice & { at: Date },
 ): Promise<PricedServiceOption[]> {
   const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
   if (!version) throw new QuoteVersionNotFoundError(input.versionId);
@@ -6169,6 +6170,7 @@ export async function addServiceOptionLinesAfterBooking(
     type: 'quote.service_options_chosen',
     actor: input.by,
     subjectId: version.id,
+    occurredAt: input.at,
     payload: {
       quoteId: version.quoteId,
       versionNo: version.versionNo,

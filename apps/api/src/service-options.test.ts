@@ -14,6 +14,7 @@ import {
   systemActor,
 } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
+import { loadPrincipal } from '@handy-os/identity';
 import { replayPriceFactors, type PriceFactorBasis } from '@handy-os/domain';
 import {
   createTestDatabase,
@@ -40,6 +41,8 @@ import {
   type QuoteFixture,
 } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
+import { agreedDates } from './views/agreed-work';
+import { jobSheet } from './views/sheet';
 
 const API = 'https://api.handy.example.invalid';
 /** Tuesday 6 October 2026, 11:00 in the UK. */
@@ -409,6 +412,56 @@ describe('the priced service options', () => {
       2_500,
     );
     expect(current.totalPence).toBe((original!.total_gross_pence as number) + offered.pricePence);
+  });
+
+  // HAO-965, the captain's choice on its review: options added after booking are marked Added with
+  // their date on the handyman's sheet, and he is sent the change message.
+  it('marks an option added after booking on his sheet, dates it, and tells him once', async () => {
+    const fixture = await quoted();
+    const day = pickADayOf(await page(fixture.token));
+    const started = await post(path('checkout', fixture.token), {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(started.status).toBe(200);
+    await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
+    const sheet = () =>
+      withBusiness(t.db, business, async (scope) =>
+        jobSheet(scope, (await loadPrincipal(scope, fixture.handyman))!, fixture.jobId, NOW),
+      );
+    const before = (await sheet())!.agreed!;
+    expect(before.lines.filter((line) => line.changed)).toEqual([]);
+
+    const addedAt = new Date(NOW.getTime() + 3_600_000);
+    try {
+      clock = addedAt;
+      for (let press = 0; press < 2; press++)
+        await post(path('extras', fixture.token), { options: ['key_collection'] });
+    } finally {
+      clock = NOW;
+    }
+
+    const after = (await sheet())!.agreed!;
+    expect(after.agreedOn).toBe(addedAt.toISOString());
+    expect(after.versionNo).toBe(before.versionNo);
+    expect(after.removed).toEqual([]);
+    expect(after.lines.map((line) => [line.lineKey, line.changed])).toEqual([
+      ...before.lines.map((line) => [line.lineKey, undefined]),
+      ['service_option:key_collection', { on: addedAt.toISOString(), added: true }],
+    ]);
+    expect(
+      await withBusiness(t.db, business, async (scope) =>
+        (await agreedDates(scope, [fixture.jobId])).get(fixture.jobId),
+      ),
+    ).toBe(addedAt.toISOString());
+    expect(
+      await t.admin(
+        `select payload->>'contractorPartyId' as to from queue.jobs where type = 'handyman.notify'
+         and payload->>'jobId' = $1 and payload->>'kind' = 'work_changed'`,
+        [fixture.jobId],
+      ),
+    ).toEqual([{ to: fixture.handyman }]);
   });
 
   it('leaves the options chosen behind when a lapsed quote is issued again, and offers them afresh', async () => {
