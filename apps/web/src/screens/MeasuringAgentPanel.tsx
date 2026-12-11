@@ -96,8 +96,8 @@ export function MeasuringAgentPanel() {
   const latest = data.log.find((l) => l.by === 'agent' && l.report);
 
   return (
-    <section className="hs-stack" aria-label="Measuring agent">
-      <h3 className="hs-ey">Measuring agent</h3>
+    <section className="fp-sec fp-agent" aria-label="Measuring agent">
+      <h2>Measuring agent</h2>
       <Muted>
         Once a week it reads how each running page test has booked, across every kind of customer together,
         and shifts how many links each variant is shown to. It keeps a fifth of links on the standard page,
@@ -135,7 +135,7 @@ export function MeasuringAgentPanel() {
                 </li>
               ))}
             </ul>
-            <div>
+            <div className="fp-actions">
               <Button
                 variant="slate"
                 size="sm"
@@ -146,7 +146,7 @@ export function MeasuringAgentPanel() {
                 {t.locked
                   ? `Unlock ${QUOTE_PAGE_TEST_WORDS[t.test]}`
                   : `Lock ${QUOTE_PAGE_TEST_WORDS[t.test]}`}
-              </Button>{' '}
+              </Button>
               {t.canUndo ? (
                 <Button
                   variant="slate"

@@ -1,7 +1,7 @@
 /**
- * Navigation follows capabilities. The handyman uses the approved dark shell and the desk's one
- * screen its own (`DeskShell`); the founder's pages, the pages that left the desk and a job's own
- * page keep the reference shell.
+ * Navigation follows capabilities. The handyman uses the approved dark shell, the desk's one screen
+ * its own (`DeskShell`) and the founder's pages theirs (`FounderShell`), both in the staff look; the
+ * pages that left the desk and a job's own page keep the reference shell.
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, Button, HandymanTabs, OutlineIcon, Screen, TopBar } from '@handy-os/ui';
@@ -12,6 +12,7 @@ import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
 import { builderToolsFor, FEED_AGAIN, navFor, type NavItem } from './nav';
 import { DeskShell } from './DeskShell';
+import { FounderShell, founderPlace } from './FounderShell';
 import { ServicesChip } from './ServicesChip';
 import { deskPlace } from '../lib/deskPlace';
 
@@ -131,10 +132,9 @@ export function AppShell({
 }) {
   const [location] = useLocation();
   const items = navFor(me.capabilities);
-  // The desk's own top bar is Ben's only navigation. Founder screens are not the desk's, so the main
-  // bar stays there for whoever has no other way back.
+  // The desk's own top bar is Ben's only navigation; the founder's pages have a frame of their own.
   const deskOnly = routeOpenTo('deskHome', me.capabilities) && !routeOpenTo('founderView', me.capabilities);
-  const mainBar = !(deskOnly && !location.startsWith('/founder'));
+  const mainBar = !deskOnly;
   const hasBar = mainBar && items.length > 1;
   const tools = builderToolsFor(me.capabilities);
   const onTool = tools.some((item) => item.href === location);
@@ -173,6 +173,13 @@ export function AppShell({
       <DeskShell me={me} onSignOut={onSignOut}>
         {children}
       </DeskShell>
+    );
+
+  if (founderPlace(location))
+    return (
+      <FounderShell me={me} onSignOut={onSignOut}>
+        {children}
+      </FounderShell>
     );
 
   return (
