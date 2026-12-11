@@ -9,7 +9,14 @@ import {
   type HandymanAgreedWork,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { customerSuppliedIn, feedSupply, namesPrice, questionOwners, stillToConfirm } from '@handy-os/domain';
+import {
+  customerSuppliedIn,
+  feedSupply,
+  namesPrice,
+  questionOwners,
+  stillToConfirm,
+  withoutPrice,
+} from '@handy-os/domain';
 import { loadPaidCheckout } from '@handy-os/money';
 import {
   readQuoteForJob,
@@ -56,7 +63,7 @@ function linesOf(version: QuoteVersionView): HandymanAgreedLine[] {
     const supply = feedSupply({ materials, assumptions: assumed[index]! });
     return {
       lineKey: line.lineKey,
-      description: line.description,
+      description: withoutPrice(line.description),
       minutes: line.minutes,
       included: [
         ...new Set([

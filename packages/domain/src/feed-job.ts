@@ -115,6 +115,21 @@ export function identifying(text: string, names: readonly string[] = []): boolea
 /** Whether the words carry a sum of money or a rate. */
 export const namesPrice = (text: string): boolean => RE_PRICE.test(text);
 
+// RE_PRICE only has to find a sum; taking one out has to take every digit of it.
+const RE_SUM = /£\s?\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?\s?(?:p|pence|pounds?|quid|gbp)\b|\bper hour\b/gi;
+
+/** The words with every sum and rate taken out, for a line that cannot be left off. */
+export const withoutPrice = (text: string): string =>
+  namesPrice(text)
+    ? text
+        .replace(RE_SUM, '')
+        .replace(/\(\s*\)/g, '')
+        .replace(/\s+/g, ' ')
+        .replace(/ (?=[,.;:)])/g, '')
+        .replace(/[\s,;:-]+$/, '')
+        .trim()
+    : text;
+
 /** Words as the Feed may show them, or null: nothing that prices, times or identifies. */
 export function feedSafe(text: string, names: readonly string[] = []): string | null {
   const said = text.replace(/\s+/g, ' ').trim();
