@@ -43,8 +43,8 @@ const ivy = { partyId: '', callId: '' };
 
 const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
 
-const call = (as: Login, method: 'GET' | 'POST', path: string, body?: unknown) =>
-  app.request(`${API}${path}`, {
+const call = (as: Login, method: 'GET' | 'POST', path: string, body?: unknown, to = app) =>
+  to.request(`${API}${path}`, {
     method,
     headers: {
       authorization: `Bearer ${as}`,
@@ -73,13 +73,9 @@ const customerRecord = (partyId: string) =>
 const sheet = (as: Login) =>
   ok<ApiResponse<'jobSheet'>>(call(as, 'GET', path('jobSheet', { jobId: noor.jobId })));
 
-beforeAll(async () => {
-  t = await createTestDatabase();
-  const seeded = await seedTestBusinesses(t.db);
-  business = seeded.first;
-  other = seeded.second;
-  app = createApp({
-    photos: store,
+const appOver = (photos: typeof store) =>
+  createApp({
+    photos,
     providers: createFakeProviders(),
     auth: {
       db: t.db,
@@ -95,6 +91,13 @@ beforeAll(async () => {
       ),
     },
   } as Parameters<typeof createApp>[0]);
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  const seeded = await seedTestBusinesses(t.db);
+  business = seeded.first;
+  other = seeded.second;
+  app = appOver(store);
   await scoped(async (scope) => {
     for (const [login, partyId] of Object.entries({
       ben: business.parties.operator,
@@ -323,6 +326,17 @@ describe('a customer’s record', () => {
     const audio = await app.request(url);
     expect([...new Uint8Array(await audio.arrayBuffer())]).toEqual([4, 5, 6]);
     expect((await call('handyman', 'GET', path('deskCallRecording', ivy))).status).toBe(403);
+  });
+
+  it('offers no audio until a store that keeps files has copied it', async () => {
+    const keeping = appOver(memoryObjectStore({ durability: 'stored' }));
+    const record = await ok<ApiResponse<'deskCustomerRecord'>>(
+      call('ben', 'GET', path('deskCustomerRecord', ivy), undefined, keeping),
+    );
+
+    expect(record.calls).toMatchObject([{ callId: ivy.callId, recording: false }]);
+    const played = await call('ben', 'GET', path('deskCallRecording', ivy), undefined, keeping);
+    expect(played.status).toBe(404);
   });
 
   it('names a tenant’s landlord and home, and finds mail sent from a customer’s own address', async () => {

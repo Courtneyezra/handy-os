@@ -381,7 +381,11 @@ async function customerHomes(
  * Their calls: those the provider reported against them, and the bridged ones to them. A bridge is
  * one call here, though the provider reports each of its legs.
  */
-async function callsOf(scope: BusinessScope, partyId: string): Promise<DeskCustomerRecordView['calls']> {
+async function callsOf(
+  scope: BusinessScope,
+  partyId: string,
+  files: RecordFiles,
+): Promise<DeskCustomerRecordView['calls']> {
   const bridges = await scope.tx
     .select()
     .from(bridgeCalls)
@@ -421,7 +425,7 @@ async function callsOf(scope: BusinessScope, partyId: string): Promise<DeskCusto
       durationSeconds: bridge?.durationSeconds ?? row.durationSeconds,
       transcript: words?.body.trim() || null,
       summary: words?.summary ?? null,
-      recording: !!(await recordingDocument(scope, row.id)),
+      recording: !!(await recordingUrl(scope, row.id, files)),
     });
   }
   return out;
@@ -453,13 +457,22 @@ async function recordingDocument(scope: BusinessScope, callId: string) {
   return file ?? null;
 }
 
+/** Null too while a store that keeps files has not yet copied this one. */
+async function recordingUrl(
+  scope: BusinessScope,
+  callId: string,
+  files: RecordFiles,
+): Promise<string | null> {
+  const file = await recordingDocument(scope, callId);
+  return file ? urlOf(files, file) : null;
+}
+
 export async function deskCallRecording(
   scope: BusinessScope,
   callId: string,
   files: RecordFiles,
 ): Promise<{ url: string } | null> {
-  const file = await recordingDocument(scope, callId);
-  const url = file ? await urlOf(files, file) : null;
+  const url = await recordingUrl(scope, callId, files);
   return url ? { url } : null;
 }
 
@@ -556,7 +569,7 @@ export async function deskCustomerRecord(
       partyId,
     ),
     notes: (await notesAbout(scope, { partyIds: [partyId] })).map(noteView),
-    calls: await callsOf(scope, partyId),
+    calls: await callsOf(scope, partyId, files),
     emails: may.email ? await emailsOf(scope, partyId) : [],
     firstContact: await firstContactOf(scope, partyId),
   };

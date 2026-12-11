@@ -527,8 +527,9 @@ export const landlordNotes = pgTable(
 );
 
 /**
- * The office's note on a customer or on a home, read by every handyman on that customer's jobs
- * there. A landlord's note (`landlord_notes`) is never one: it is the office's own.
+ * The office's note on a customer or on a home. A handyman reads it only while a job is booked for
+ * them: a person's note on that person's jobs at any address, a home's on any customer's job there.
+ * A landlord's note (`landlord_notes`) is never one: it is the office's own.
  */
 export const notes = pgTable(
   'notes',
