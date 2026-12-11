@@ -103,7 +103,7 @@ function StaffSample({ theme }: { theme: 'dark' | 'light' }) {
 
 function CustomerSample({ slot, onSlot }: { slot: number; onSlot: (index: number) => void }) {
   return (
-    <div className="gl-customer" data-palette={customerLook.palette}>
+    <div className="gl-customer">
       <Screen surface="customer" style={{ minHeight: 0 }}>
         <TopBar
           surface="customer"

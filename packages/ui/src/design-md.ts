@@ -104,12 +104,8 @@ const table = (head: string[], rows: string[][]) =>
     .map((row) => `| ${row.map((cell) => cell.replaceAll('|', '\\|')).join(' | ')} |`)
     .join('\n');
 
-const CUSTOMER_WORDS = {
-  quote:
-    'Green and yellow on dark navy, as the quote page has them: a green mark for what is chosen, one yellow button that books, and white cards on a pale page.',
-  brand:
-    'Navy and amber, the Handy Services brand: a navy top bar, an amber price, cream notes and white cards on a pale page.',
-};
+const CUSTOMER_WORDS =
+  'Green and yellow on dark navy, as the quote page has them: a green mark for what is chosen, one yellow button that books, and white cards on a pale page.';
 
 export function designMd(): string {
   const body = `
@@ -131,7 +127,7 @@ person, dense but unhurried, one card in front. Dark by default, with light on r
 
 ### Customer look
 
-For homeowners, landlords and tenants. ${CUSTOMER_WORDS[customerLook.palette]} It reads as a local
+For homeowners, landlords and tenants. ${CUSTOMER_WORDS} It reads as a local
 business, on a phone first.
 
 ## Colors

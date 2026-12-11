@@ -51,26 +51,26 @@
 }
 
 /* The quote page's green and yellow on dark navy, over the shared customer components. */
-.gl-customer[data-palette='quote'] .hs-top-cust,
-.gl-customer[data-palette='quote'] .hs-price {
+.gl-customer .hs-top-cust,
+.gl-customer .hs-price {
   background: var(--slate-900);
 }
-.gl-customer[data-palette='quote'] .hs-top-cust .hs-ey,
-.gl-customer[data-palette='quote'] .hs-price .hs-ey {
+.gl-customer .hs-top-cust .hs-ey,
+.gl-customer .hs-price .hs-ey {
   color: var(--quote-green-light) !important;
 }
-.gl-customer[data-palette='quote'] .hs-price .hs-amt {
+.gl-customer .hs-price .hs-amt {
   color: var(--white);
 }
-.gl-customer[data-palette='quote'] .hs-btn-hy {
+.gl-customer .hs-btn-hy {
   background: var(--quote-yellow);
   color: var(--navy);
 }
-.gl-customer[data-palette='quote'] .hs-slot[aria-pressed='true'] {
+.gl-customer .hs-slot[aria-pressed='true'] {
   border-color: var(--quote-green);
   background: var(--quote-green);
   color: var(--slate-900);
 }
-.gl-customer[data-palette='quote'] .hs-slot[aria-pressed='true'] .hs-tiny {
+.gl-customer .hs-slot[aria-pressed='true'] .hs-tiny {
   color: var(--slate-900);
 }

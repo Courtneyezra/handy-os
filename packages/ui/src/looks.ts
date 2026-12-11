@@ -18,61 +18,36 @@ export const staffLook = {
   type: source.desk.type,
 } as const;
 
-/** The two sets of colours the customer's pages are drawn in today; the customer look is one of them. */
-const CUSTOMER_PALETTES = {
-  quote: [
-    'slate-900',
-    'navy',
-    'white',
-    'page-customer',
-    'slate-600',
-    'slate-500',
-    'slate-300',
-    'slate-200',
-    'slate-100',
-    'quote-green',
-    'quote-green-light',
-    'quote-green-pale',
-    'quote-green-deep',
-    'quote-yellow',
-    'quote-yellow-deep',
-    'slot-line',
-    'good',
-    'bad',
-  ],
-  brand: [
-    'navy',
-    'amber',
-    'cream',
-    'page-customer',
-    'white',
-    'slate-900',
-    'slate-600',
-    'slate-500',
-    'slate-200',
-    'slate-100',
-    'slot-line',
-    'good',
-    'bad',
-  ],
-} as const;
-
-const customerPalette: keyof typeof CUSTOMER_PALETTES = 'quote';
-
-const BUTTONS = {
-  quote: { background: 'quote-yellow', text: 'navy' },
-  brand: { background: 'amber', text: 'navy' },
-} as const;
+/** The colours of the customer's quote page: the customer look. */
+const CUSTOMER_COLORS = [
+  'slate-900',
+  'navy',
+  'white',
+  'page-customer',
+  'slate-600',
+  'slate-500',
+  'slate-300',
+  'slate-200',
+  'slate-100',
+  'quote-green',
+  'quote-green-light',
+  'quote-green-pale',
+  'quote-green-deep',
+  'quote-yellow',
+  'quote-yellow-deep',
+  'slot-line',
+  'good',
+  'bad',
+];
 
 export const customerLook = {
-  palette: customerPalette as keyof typeof CUSTOMER_PALETTES,
   font: source.type.families.sans,
-  colors: CUSTOMER_PALETTES[customerPalette].map((name) => {
+  colors: CUSTOMER_COLORS.map((name) => {
     const token = source.color.tokens.find((candidate) => candidate.name === name);
     if (!token) throw new Error(`tokens.json has no colour ${name}`);
     return token;
   }),
-  button: BUTTONS[customerPalette],
+  button: { background: 'quote-yellow', text: 'navy' },
   radii: source.radius.tokens.map((token) => ({ ...token, name: token.name.slice('radius-'.length) })),
   type: source.type.groups.flatMap((group) => group.styles),
 } as const;
