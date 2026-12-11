@@ -438,7 +438,7 @@ function tenantFacts(c: LeadCase): string[] {
 function letHomeFacts(c: LeadCase): string[] {
   if (!c.letHome) return [];
   return [
-    `let home: this job is at ${c.letHome}, a home they let, and they are its landlord. Scope it with them as any customer's job. Do not ask for the postcode or whose place it is, and ask them for no tenant days: after approving the price they can leave the day to their tenant`,
+    `let home: this job is at ${c.letHome}, a home they let and are the landlord of, unless they say it is somewhere else: then ask for the postcode of where it is and record it. Otherwise do not ask for the postcode or whose place it is. Scope it with them as any customer's job, and ask them for no tenant days: after approving the price they can leave the day to their tenant`,
   ];
 }
 

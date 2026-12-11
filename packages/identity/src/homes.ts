@@ -545,7 +545,7 @@ export async function repairLandlordStands(scope: BusinessScope, jobId: string):
  * The home of a landlord's or property manager's own job: no tenant reported it, its customer is
  * kept as a landlord or manager, and it is at a home they keep. Null for any other job, including
  * theirs at a home not on their record. Their price link is the landlord's page, where they pick
- * the day: no tenant gives one.
+ * the day or, at a let home, leave it to their tenant: no tenant gives days for it.
  */
 export async function landlordOwnJobOf(
   scope: BusinessScope,

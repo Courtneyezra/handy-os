@@ -1064,7 +1064,8 @@ async function showcaseImageKey(
 
 /**
  * The landlord's page: a tenant's repair whose landlord still stands, or the landlord's or manager's
- * own job at a home they keep, where they pick the day. Empty on any other job.
+ * own job at a home they keep, where they pick the day or, at a let home, may leave it to their
+ * tenant. Empty on any other job.
  */
 async function repairHomeOnPage(
   scope: BusinessScope,
@@ -2800,8 +2801,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * A landlord approves the tenant's repair, or their own job on the day they picked, at this price,
-   * charged to the card on their plan. Nothing is charged on a lapsed price or a day that has gone;
+   * A landlord approves the tenant's repair, or their own job on the day they picked or, at a let
+   * home, left to their tenant, at this price, charged to the card on their plan. Nothing is charged on a lapsed price or a day that has gone;
    * pressing it again after it booked answers the booked page.
    */
   async function approveSavedCardRoute(token: string, request: Request): Promise<Response> {
