@@ -137,8 +137,11 @@
 
 /* ---------------------------------------------------------------- a page on the stage */
 
-.hs-bens-desk .hb-table > .hb-sheet-wide {
-  flex-basis: 880px;
+/* A width only where the stage is a row: on a phone it is a column, and a basis there is a height. */
+@media (min-width: 900px) {
+  .hs-bens-desk .hb-table > .hb-sheet-wide {
+    flex-basis: 880px;
+  }
 }
 .hs-bens-desk .hb-sheet .hb-card-meta {
   padding-block-end: 2px;
@@ -177,6 +180,17 @@
   margin: 0;
   color: var(--desk-fg-1);
   font-size: 12.5px;
+}
+/* A row of buttons takes a second line before any button squeezes its words. */
+.hs-bens-desk :is(.hb-sheet, .dtm-main, .dtm-phone) .hs-row {
+  flex-wrap: wrap;
+}
+/* The browser's own bevel around a group of fields is near white on the dark desk. */
+.hs-bens-desk :is(.hb-sheet, .dtm-main, .dtm-phone) fieldset {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
 }
 .hs-bens-desk .hb-brief-at {
   display: flex;
