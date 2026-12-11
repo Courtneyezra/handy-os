@@ -57,6 +57,12 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
     });
     page.on('requestfinished', (request) => pending.delete(request));
     page.on('requestfailed', (request) => pending.delete(request));
+    if (shot.light) {
+      // Chosen as Ben chooses it, so this command keeps no copy of where the desk remembers it.
+      await page.goto('/desk/settings');
+      await page.getByRole('button', { name: 'Light colours' }).click();
+      await page.getByRole('button', { name: 'Dark colours' }).waitFor();
+    }
     await page.goto(shot.path(fixture));
     await settle(page, pending);
     for (const words of BROKEN)

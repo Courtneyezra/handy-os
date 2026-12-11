@@ -14,10 +14,21 @@ export interface Shot {
   path: (fixture: Fixture) => string;
   /** The fixture login the app is opened as; a customer's link needs none. */
   person?: 'owner' | 'operator' | 'handyman' | 'landlord';
+  /** A desk screen in the desk's light colours; left out, the desk is dark. */
+  light?: true;
 }
 
 const as = (person: Shot['person'], paths: Record<string, string>): Shot[] =>
   Object.entries(paths).map(([name, path]) => ({ name, person, path: () => path }));
+const light = (shots: Shot[]): Shot[] =>
+  shots.map((shot) => ({ ...shot, name: `${shot.name}-light`, light: true }));
+
+/** One handyman's facts, in the place of his record. */
+const teamDetails: Shot = {
+  name: 'team-details',
+  person: 'operator',
+  path: (f) => `/desk/team/${f.handymen.diary}/details`,
+};
 
 /** One entry per design surface, in the order the rebuild takes them, then the component sheet. */
 export const SURFACES: Record<string, Shot[]> = {
@@ -39,9 +50,20 @@ export const SURFACES: Record<string, Shot[]> = {
       knowledge: '/desk/knowledge',
       erasure: '/desk/erasure',
     }),
-    // One handyman's facts and his working days, in the place of his record.
-    { name: 'team-details', person: 'operator', path: (f) => `/desk/team/${f.handymen.diary}/details` },
+    teamDetails,
+    // His working days, in the place of his record.
     { name: 'team-days', person: 'operator', path: (f) => `/desk/team/${f.handymen.diary}/days` },
+    // The pages that folded into the desk, in its light colours too.
+    ...light([
+      ...as('operator', {
+        today: '/desk',
+        'add-handyman': '/desk/team/new',
+        payouts: '/desk/payouts',
+        offers: '/desk/offers',
+        knowledge: '/desk/knowledge',
+      }),
+      teamDetails,
+    ]),
   ],
   'landlord-pages': [
     ...as('landlord', {
