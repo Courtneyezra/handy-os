@@ -429,6 +429,7 @@ export function leadCaseOf(
     // A job at a home they let is not their repair as a tenant, whatever else they rent.
     ...(file.homes && !file.letHome ? { homes: file.homes } : {}),
     ...(file.letHome ? { letHome: file.letHome.address } : {}),
+    ...(file.letHomeElsewhere && !file.job.location ? { workElsewhere: true as const } : {}),
     // Only to the message that proves them: a web form or a call is never told a landlord's record.
     ...(file.landlord && LANDLORD_CHANNELS.has(turn.channel) ? { landlord: file.landlord } : {}),
     ...(file.landlordDone &&

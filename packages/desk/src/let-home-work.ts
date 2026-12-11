@@ -12,7 +12,7 @@ import { and, eq } from 'drizzle-orm';
 import { customerVisibleFacts, recordFact, type CaseFile } from './case-file';
 import { provesLandlord, NOT_LANDLORDS } from './landlord-home';
 import { fullPostcodeIn } from './lexicon';
-import { placeAtHome } from './tenant-home';
+import { leaveHome, placeAtHome } from './tenant-home';
 
 /** The `field` of the location fact a landlord's let home gives a conversation. */
 export const LET_HOME_FIELD = 'landlord.home';
@@ -132,6 +132,12 @@ export function letHomeNamed(said: string, letHomes: readonly LetHome[], onlyHom
   return letHomes[0]!;
 }
 
+const saidSoFar = (file: CaseFile): string =>
+  file.turns
+    .filter((turn) => turn.direction === 'inbound')
+    .map((turn) => turn.body)
+    .join('\n');
+
 /**
  * Bring a landlord's new piece of work in step with the home it is at: the job's property, the
  * postcode on the case, and the home the desk is told of. Their tenant is not put on the job: the
@@ -158,10 +164,29 @@ export async function noteLetHomeWork(
     const home = (await homesOf(scope, partyId)).find((h) => h.propertyId === file.letHome!.propertyId);
     const said = located ? fullPostcodeIn(located.value) : null;
     const moved = !home || (!!said && said !== fullPostcodeIn(home.postcode));
+    // A home that was only guessed comes off at once, so that its postcode is not taken for the job's.
+    if (
+      home &&
+      !moved &&
+      job?.propertyId === home.propertyId &&
+      UNQUOTED_STAGES.has(job.stage) &&
+      !letHomeNamed(saidSoFar(file), [home], false) &&
+      ELSEWHERE.test(wordsOf(saidSoFar(file)).join(' '))
+    ) {
+      await leaveHome(scope, { jobId, propertyId: home.propertyId, by: input.by });
+      file.facts = file.facts.filter(
+        (fact) => !(fact.source.kind === 'customer_record' && fact.source.field === LET_HOME_FIELD),
+      );
+      if (located?.source.kind === 'customer_record') file.job.location = null;
+      delete file.letHome;
+      file.letHomeElsewhere = true;
+      return true;
+    }
     if (!moved && job?.propertyId === file.letHome.propertyId) return false;
     delete file.letHome;
     return true;
   }
+  if (file.letHomeElsewhere) return false;
   if (!job || job.propertyId || job.tenantPartyId || job.customerPartyId !== partyId) return false;
   if (!UNQUOTED_STAGES.has(job.stage)) return false;
   if (!(await knownLandlordOf(scope, partyId)) || !(await provesLandlord(scope, input.turnId))) return false;
@@ -169,11 +194,7 @@ export async function noteLetHomeWork(
   if (!letHomes.length) return false;
   const onlyHome =
     (await homesOf(scope, partyId)).length === 1 && !(await liveTenanciesOf(scope, partyId)).length;
-  const said = file.turns
-    .filter((turn) => turn.direction === 'inbound')
-    .map((turn) => turn.body)
-    .join('\n');
-  const home = letHomeNamed(said, letHomes, onlyHome);
+  const home = letHomeNamed(saidSoFar(file), letHomes, onlyHome);
   if (!home) return false;
   // A postcode they gave themselves for another place stands over the home.
   const saidPostcode = located ? fullPostcodeIn(located.value) : null;

@@ -167,6 +167,46 @@ export async function placeAtHome(
     });
 }
 
+/** Take a job that has no price yet off a home it turned out not to be at. */
+export async function leaveHome(
+  scope: BusinessScope,
+  input: { jobId: string; propertyId: string; by: Actor },
+): Promise<void> {
+  const { jobs, objectives } = schema;
+  const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
+  if (!job || job.propertyId !== input.propertyId) return;
+  await scope.tx.update(jobs).set({ propertyId: null }).where(mine);
+  await appendEvent(scope, {
+    type: 'job.enquiry_projected',
+    actor: input.by,
+    subjectId: job.id,
+    payload: { scopeVersion: job.scopeVersion },
+    idempotencyKey: `job.enquiry_projected:${job.id}:left:${input.propertyId}`,
+    jobId: job.id,
+  });
+  const [objective] = await scope.tx
+    .update(objectives)
+    .set({ propertyId: null })
+    .where(
+      and(
+        eq(objectives.businessId, scope.businessId),
+        eq(objectives.id, job.objectiveId),
+        eq(objectives.propertyId, input.propertyId),
+      ),
+    )
+    .returning({ id: objectives.id });
+  if (objective)
+    await appendEvent(scope, {
+      type: 'objective.enquiry_projected',
+      actor: input.by,
+      subjectId: objective.id,
+      payload: {},
+      idempotencyKey: `objective.enquiry_projected:${objective.id}:left:${input.propertyId}`,
+      jobId: job.id,
+    });
+}
+
 /**
  * Bring a conversation in step with the person's tenancies: their role, the home or homes they rent,
  * and, where there is one home, where the job is. A person whose tenancy ended is an ordinary

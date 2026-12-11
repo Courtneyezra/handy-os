@@ -666,6 +666,51 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(turn.partyId)).toEqual([expect.objectContaining({ postcode: 'NG7 4DU' })]);
   });
 
+  // Said without a postcode, the guessed home still comes off, and the postcode is asked at once.
+  it('guessed onto their only let home is asked its postcode once they say it is elsewhere', async () => {
+    const phone = '+447700900629';
+    await aLandlord(first, phone, '83 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(phone, 'My kitchen tap is dripping, can someone fix it?', working());
+    expect(placed.stored.file.letHome).toBeDefined();
+    const ask = "What's the postcode for that job?";
+    const corrected = new FakeModelClient({
+      router: () => routerReading({ intent: 'unclear', entities: { job: null, location: null, when: null } }),
+      specialist: (call) =>
+        call.user.startsWith('Choose the job category')
+          ? { category: 'tap_replacement' }
+          : { error: 'not scripted' },
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? { final: { rationale: 'Asked.', outcome: 'replied', declined: false } }
+          : {
+              tools: [
+                {
+                  name: 'update_brief',
+                  input: {
+                    category: 'tap_replacement',
+                    fields: [{ key: 'job_type', value: 'fix tap', confidence: 0.95, evidence_message: 1 }],
+                  },
+                },
+                says(ask),
+              ],
+            },
+    });
+
+    const turn = await writesIn(phone, 'No, this is at my own house, not the place I let.', corrected);
+
+    expect(turn.stored.jobId).toBe(placed.stored.jobId);
+    expect(turn.stored.file.letHome).toBeUndefined();
+    expect(turn.stored.file.job.location).toBeUndefined();
+    expect(await jobRows(turn.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+    expect(turn.shown).toContain('they say this work is not at the home they let');
+    expect(sentTo(phone).at(-1)).toBe(ask);
+
+    // Their own house is never guessed back onto the home they let.
+    const later = await writesIn(phone, 'It drips from the spout', working());
+    expect(later.stored.file.letHome).toBeUndefined();
+    expect(await jobRows(later.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   it('after a question about their homes is opened at the home it names', async () => {
     const phone = '+447700900626';
     const landlord = await aLandlord(first, phone, '80 Test Road, Beeston, NG9 2AB', 'Sam');

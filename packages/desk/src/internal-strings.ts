@@ -166,6 +166,7 @@ export const CASE_FILE: Census<CaseFile> = {
     why: 'the id of the home the work is at; its address is a value',
     read: (home) => [home.propertyId],
   },
+  letHomeElsewhere: { kind: 'value', why: 'whether they said guessed let-home work is somewhere else' },
   requests: {
     kind: 'minted',
     why: 'request identity, source turn and evidence ids; words are customer values',

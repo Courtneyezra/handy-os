@@ -1006,6 +1006,8 @@ export interface CaseFile {
   landlordAccount?: true;
   /** The home a landlord lets that this piece of work is at (./let-home-work.ts). */
   letHome?: { propertyId: string; address: string };
+  /** They said work guessed onto a let home is somewhere else: it is never guessed onto one again. */
+  letHomeElsewhere?: true;
   briefCompletedAt?: string;
   scopeReviewTurnId?: string;
   /**

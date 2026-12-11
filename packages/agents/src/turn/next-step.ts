@@ -128,6 +128,8 @@ export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigE
   if (c.state !== 'chat_scoping' || repairPriceReply(c)) return null;
   if (trigger === 'scoped') return { kind: 'ready', ...readyName(c) };
   if (trigger !== 'inbound') return null;
+  // Asked on the turn they say it, ahead of scoping and the video: the case has no place to price.
+  if (c.workElsewhere) return { kind: 'ask_postcode', invite: false };
   if (!c.brief.category || !c.brief.fields.job_type) return null;
   const ctx = { leadCase: c, config };
   const reopened = c.brief.reopened?.fields ?? [];
