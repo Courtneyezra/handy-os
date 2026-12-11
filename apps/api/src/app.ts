@@ -238,6 +238,7 @@ import { deskCustomer, deskJobCustomer } from './views/customer';
 import { deadLetters } from './views/dead-letters';
 import { emailLogList, emailLogOne, markEmailRead } from './views/email-log';
 import { founderView } from './views/founder';
+import { deskVitals } from './views/vitals';
 import { founderBookings } from './views/founder-bookings';
 import {
   founderSetting,
@@ -1382,6 +1383,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   serve('founderView', ({ scope, now }) => founderView(scope, now));
+  serve('deskVitals', ({ scope, now }) => deskVitals(scope, now));
   serve('founderBookings', ({ scope, now }) => founderBookings(scope, now));
   serve('measuringAgent', ({ scope }) => measuringAgentView(scope));
   app.post(API_ROUTES.measuringAgentEdit.path, async (c) => {

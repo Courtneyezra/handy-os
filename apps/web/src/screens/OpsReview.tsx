@@ -11,7 +11,6 @@ import { usePost, useRoute } from '../api/hooks';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { ConversationThread } from './ConversationThread';
-import { DeskTabs } from './DeskTabs';
 
 const VERDICTS = [
   { verdict: 'approved', label: 'Fine as sent', variant: 'amber' },
@@ -113,7 +112,6 @@ export function OpsReview() {
   const done = threads.filter((t) => t.reviewed === t.decisions).length;
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
       <PageTitle
         title="Review"
         about={`The first ${sample.data.sample} threads the agents worked, plus the ongoing sample of SKU auto-sent quotes. Read them after the fact; nothing waits on you.`}

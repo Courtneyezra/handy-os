@@ -1,0 +1,504 @@
+/*
+ * What the desk gained when its other pages folded into it (ruling 290): the bar's count, vitals and
+ * Settings, a page opened on the stage as a sheet, and the folded pages' own parts in the desk's
+ * colours. Loaded after desk-today.css, whose tokens and shared parts it uses.
+ */
+
+/* ---------------------------------------------------------------- the bar */
+
+.hs-bens-desk .hb-tab-count {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--desk-warn-dim);
+  color: var(--desk-warn);
+  font-family: var(--desk-font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
+}
+.hs-bens-desk .hb-gear {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--desk-radius-md);
+  color: var(--desk-fg-2);
+}
+.hs-bens-desk .hb-gear:hover,
+.hs-bens-desk .hb-gear[aria-current='page'] {
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .hb-gear .hs-outline {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.5;
+}
+
+.hs-bens-desk .hb-vitals {
+  position: relative;
+  flex: none;
+}
+.hs-bens-desk .hb-vitals > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--desk-radius-md);
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+  list-style: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hs-bens-desk .hb-vitals > summary::-webkit-details-marker {
+  display: none;
+}
+.hs-bens-desk .hb-vitals > summary:hover,
+.hs-bens-desk .hb-vitals[open] > summary {
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .hb-vitals-when {
+  color: var(--desk-fg-3);
+}
+.hs-bens-desk .hb-vital b {
+  color: var(--desk-fg-1);
+  font-family: var(--desk-font-mono);
+  font-weight: 500;
+}
+.hs-bens-desk .hb-vital-arrow {
+  width: 9px;
+  height: 9px;
+  margin-inline-start: 5px;
+  fill: currentColor;
+  stroke: none;
+}
+.hs-bens-desk .hb-vital-arrow[data-turn='up'] {
+  color: var(--desk-ok);
+}
+.hs-bens-desk .hb-vital-arrow[data-turn='down'] {
+  color: var(--desk-warn);
+}
+.hs-bens-desk .hb-vital-arrow[data-turn='level'] {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.hs-bens-desk .hb-vitals-panel {
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  padding: 12px 14px;
+  gap: 10px;
+}
+.hs-bens-desk .hb-vitals-panel table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.hs-bens-desk .hb-vitals-panel caption {
+  padding-block-end: 8px;
+  color: var(--desk-fg-1);
+  font-weight: 500;
+  text-align: start;
+}
+.hs-bens-desk .hb-vitals-panel :is(th, td) {
+  padding: 5px 0;
+  border-top: 1px solid var(--desk-line-1);
+  color: var(--desk-fg-2);
+  font-weight: 400;
+  text-align: start;
+  vertical-align: top;
+}
+.hs-bens-desk .hb-vitals-panel thead :is(th, td) {
+  border-top: 0;
+  color: var(--desk-fg-3);
+  font-size: 11.5px;
+}
+.hs-bens-desk .hb-vitals-panel :is(td, thead th) {
+  padding-inline-start: 12px;
+}
+.hs-bens-desk .hb-vitals-panel tbody td {
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .hb-vitals-panel a {
+  align-self: flex-start;
+  padding: 0;
+  color: var(--desk-accent-text);
+  text-decoration: underline;
+}
+.hs-bens-desk .hb-vitals-panel a:hover {
+  background: none;
+}
+/* The name has no box of its own, so the bar's gap alone leaves it nearer New quote's edge than the
+   boxed words either side of it stand from theirs. A phone's second row is spaced for itself. */
+@media (min-width: 900px) {
+  .hs-bens-desk .hb-who {
+    margin-inline-start: 8px;
+  }
+}
+
+/* ---------------------------------------------------------------- a page on the stage */
+
+/* A width only where the stage is a row: on a phone it is a column, and a basis there is a height. */
+@media (min-width: 900px) {
+  .hs-bens-desk .hb-table > .hb-sheet-wide {
+    flex-basis: 880px;
+  }
+}
+.hs-bens-desk .hb-sheet .hb-card-meta {
+  padding-block-end: 2px;
+}
+.hs-bens-desk .hb-sheet-body {
+  gap: 12px;
+}
+.hs-bens-desk .hb-sheet :is(h2, h3) {
+  margin: 0;
+  color: var(--desk-fg-1);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.hs-bens-desk .hb-sheet h2 {
+  font-size: 18px;
+  line-height: 1.25;
+}
+.hs-bens-desk .hb-sheet h3 {
+  font-size: 14px;
+}
+.hs-bens-desk :is(.hb-sheet, .dtm-main, .dtm-phone, .hb-card-body) .hs-tiny {
+  font-size: 12.5px;
+}
+.hs-bens-desk :is(.hb-sheet, .dtm-main, .dtm-phone) a:not([class]) {
+  color: var(--desk-accent-text);
+}
+.hs-bens-desk :is(.hb-sheet, .dtm-main, .dtm-phone) .hs-ey {
+  margin: 0;
+  color: var(--desk-fg-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.hs-bens-desk :is(.hb-sheet, .dtm-main, .dtm-phone) :is([role='status'], [role='alert']) {
+  margin: 0;
+  color: var(--desk-fg-1);
+  font-size: 12.5px;
+}
+/* A row of buttons takes a second line before any button squeezes its words. */
+.hs-bens-desk :is(.hb-sheet, .dtm-main, .dtm-phone) .hs-row {
+  flex-wrap: wrap;
+}
+/* The browser's own bevel around a group of fields is near white on the dark desk. */
+.hs-bens-desk :is(.hb-sheet, .dtm-main, .dtm-phone) fieldset {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+}
+.hs-bens-desk .hb-brief-at {
+  display: flex;
+  flex: 0 1 560px;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  margin-block: auto;
+}
+.hs-bens-desk .hb-brief-at > .hb-brief {
+  align-self: stretch;
+}
+
+/* Settings: the list of pages, and the page he picked beside it. */
+.hs-bens-desk .ds {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.hs-bens-desk .ds-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hs-bens-desk .ds-menu :is(a, button) {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--desk-radius-sm);
+  background: none;
+  color: var(--desk-fg-2);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.hs-bens-desk .ds-menu :is(a, button):hover {
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .ds-menu a[aria-current='page'] {
+  background: var(--desk-accent-dim);
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .ds-menu > [role='group'] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-block-start: 8px;
+  padding-block-start: 8px;
+  border-top: 1px solid var(--desk-line-1);
+}
+.hs-bens-desk .ds-menu .hb-label {
+  padding: 2px 10px 4px;
+}
+.hs-bens-desk .ds-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.hs-bens-desk .ds-page > .hb-btn {
+  align-self: flex-start;
+}
+
+/* A mail, opened from Activity's Email tab. */
+.hs-bens-desk .de-mail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.hs-bens-desk .de-who {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.hs-bens-desk .de-who dt {
+  color: var(--desk-fg-3);
+}
+.hs-bens-desk .de-who dd {
+  margin: 0;
+  color: var(--desk-fg-1);
+  overflow-wrap: anywhere;
+}
+.hs-bens-desk .de-warn {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-warn-dim);
+  color: var(--desk-warn);
+  font-size: 12.5px;
+}
+.hs-bens-desk .de-words {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-1);
+  color: var(--desk-fg-1);
+  font-family: var(--desk-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hs-bens-desk .de-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  font-size: 12.5px;
+  list-style: none;
+}
+.hs-bens-desk .de-files a {
+  color: var(--desk-accent-text);
+}
+
+/* The payments not yet finished: a row each, opening its approval and its bank transfer. */
+.hs-bens-desk .dd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-bens-desk .dd-row {
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+}
+.hs-bens-desk .dd-row > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--desk-radius-md);
+  list-style: none;
+  cursor: pointer;
+}
+.hs-bens-desk .dd-row > summary::-webkit-details-marker {
+  display: none;
+}
+.hs-bens-desk .dd-row > summary:hover {
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .dd-row[open] > summary {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .dd-row > :not(summary) {
+  padding: 12px;
+}
+.hs-bens-desk .hb-card-body > section > h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+/* Erase, at the foot of a customer's card. */
+.hs-bens-desk .dk-erase {
+  padding-block-start: 10px;
+  border-top: 1px solid var(--desk-line-1);
+}
+
+/* ---------------------------------------------------------------- Activity, with the email log */
+
+.hs-bens-desk .hb-activity-tabs {
+  flex-wrap: wrap;
+  border-radius: 15px;
+}
+.hs-bens-desk .hb-activity-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.hs-bens-desk .hb-activity-tabs .hb-tab-count {
+  min-width: 16px;
+  padding: 0 4px;
+}
+/* Five tabs and a count stand in one row once the screen has the room for a wider rail. */
+@media (min-width: 1280px) {
+  .hs-bens-desk .hb {
+    grid-template-columns: 300px minmax(0, 1fr) 348px;
+  }
+}
+
+/* ---------------------------------------------------------------- Team and Landlords */
+
+.hs-bens-desk .dtm-add {
+  align-self: flex-start;
+  margin: 6px 6px 0;
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+}
+.hs-bens-desk .dtm-add[aria-current='page'] {
+  background: var(--desk-accent-dim);
+}
+.hs-bens-desk a.dtm-man {
+  text-decoration: none;
+}
+.hs-bens-desk .dtm-line[aria-expanded='true'] {
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .dtm-form {
+  margin: 4px 0 8px 24px;
+  padding: 12px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-1);
+}
+.hs-bens-desk .dtm-form label,
+.hs-bens-desk :is(.dtm-new, .dtm-days, .dll-record, .dll-add) label {
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+}
+.hs-bens-desk .dtm-said {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-accent-dim);
+  color: var(--desk-fg-1);
+  font-size: 12.5px;
+}
+.hs-bens-desk :is(.dtm-new, .dtm-days, .dll-record) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 760px;
+}
+.hs-bens-desk :is(.dtm-new, .dtm-days, .dll-record, .dtm-form) :is(h2, h3) {
+  margin: 0;
+  color: var(--desk-fg-1);
+  font-weight: 500;
+}
+.hs-bens-desk :is(.dtm-new, .dtm-days, .dll-record) h2.hs-big {
+  font-size: 18px;
+}
+.hs-bens-desk .dll-new {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 6px;
+}
+.hs-bens-desk .dll-new > .hb-btn {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+}
+.hs-bens-desk .dll-add {
+  padding: 10px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+}
+
+/* ---------------------------------------------------------------- one column at a time (ruling 98) */
+
+@media (max-width: 899.98px) {
+  .hs-bens-desk .hb-gear {
+    width: 44px;
+    height: 44px;
+  }
+  .hs-bens-desk .hb-vitals > summary,
+  .hs-bens-desk :is(.ds-menu a, .ds-menu button, .dtm-add, .dll-new > .hb-btn) {
+    min-height: 44px;
+  }
+  .hs-bens-desk .hb-vitals > summary {
+    gap: 8px;
+    padding: 0 6px;
+  }
+  /* The name takes what the second row has left. */
+  .hs-bens-desk .hb-who {
+    flex: 1 1 0;
+  }
+  .hs-bens-desk .hb-vitals-panel {
+    right: auto;
+    left: 0;
+  }
+  .hs-bens-desk .hb-table > .hb-brief-at {
+    flex: none;
+    margin-block: 0;
+  }
+  .hs-bens-desk .ds {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hs-bens-desk .dtm-form {
+    margin-inline-start: 0;
+  }
+}

@@ -821,7 +821,7 @@ does not sit in Needs me.
 - **Chosen variant.** One ranked list. A grouped layout was the variant not chosen.
 
 Ben also edits the [knowledge base](packages/desk/README.md#the-knowledge-base) from the desk’s
-Knowledge base tab (`/desk/knowledge`).
+Settings (`/desk/knowledge`).
 
 #### S11 — One exception
 

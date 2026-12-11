@@ -226,9 +226,11 @@ export interface ActivityReads {
   settings: string | null;
   /** The spam check card and how many senders wait on it, while any does. */
   spam: { key: string; count: number } | null;
+  /** The pile's other cards that are no customer's, such as the payments due: each a row under what waits on him. */
+  standing?: readonly { key: string; title: string; about: string }[] | undefined;
 }
 
-function entriesOf({ home, queue, cards, notes, settings, spam }: ActivityReads): Entry[] {
+function entriesOf({ home, queue, cards, notes, settings, spam, standing }: ActivityReads): Entry[] {
   const jobs = jobsOf(home);
   const out: Entry[] = [];
   /** The jobs already shown: on a card first, then a nudge, then a note. */
@@ -268,6 +270,19 @@ function entriesOf({ home, queue, cards, notes, settings, spam }: ActivityReads)
       tone: isGrave(stack.items[0]!) ? 'danger' : 'warn',
       turn: 'you',
       rank,
+    });
+  });
+  // The pile holds these behind the customers' cards, so their rows follow the customers' too.
+  (standing ?? []).forEach((card, n) => {
+    out.push({
+      key: card.key,
+      opens: { kind: 'card', key: card.key },
+      tone: 'warn',
+      title: card.title,
+      about: card.about,
+      turn: 'you',
+      stage: 'else',
+      rank: cards.length + n,
     });
   });
 

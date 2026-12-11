@@ -327,6 +327,10 @@ export function RingList({ rings, now }: { rings: readonly HomeRing[]; now: Date
   );
 }
 
+/** Activity's tabs: the four over the jobs, and the email log before Latest for whoever may read it. */
+const PANEL_TABS = [...ACTIVITY_TABS.slice(0, -1), ['email', 'Email'], ...ACTIVITY_TABS.slice(-1)] as const;
+type PanelTab = (typeof PANEL_TABS)[number][0];
+
 export function ActivityPanel({
   queue,
   home,
@@ -335,10 +339,13 @@ export function ActivityPanel({
   settings,
   spam,
   anyTags,
+  standing,
   open,
   now,
   onOpen,
-}: Pick<ActivityReads, 'cards' | 'notes' | 'settings' | 'spam'> & {
+  email,
+  asked,
+}: Pick<ActivityReads, 'cards' | 'notes' | 'settings' | 'spam' | 'standing'> & {
   /** Whether any sender is tagged as spam, looked at or not. */
   anyTags: boolean;
   queue: Read<ExceptionsView>;
@@ -347,16 +354,36 @@ export function ActivityPanel({
   open: string | null;
   now: Date;
   onOpen: (opens: Opens) => void;
+  /** The email log, for whoever may read it: its unread count and its rows. */
+  email?: { unread: number | undefined; rows: ReactNode } | undefined;
+  /** The tab the address asks for. */
+  asked?: 'email' | 'latest' | undefined;
 }) {
-  const [tab, setTab] = useRemembered('hs-desk-activity-tab', ACTIVITY_TABS);
+  const [kept, keep] = useRemembered<PanelTab>('hs-desk-activity-tab', PANEL_TABS);
   const [sort, setSort] = useRemembered('hs-desk-activity-sort', ACTIVITY_SORTS);
+  // An address that names a tab shows it until he presses one; only his own press is remembered.
+  const [answered, setAnswered] = useState<string | undefined>(undefined);
+  const [named, setNamed] = useState<PanelTab | null>(null);
+  if (asked !== answered) {
+    setAnswered(asked);
+    setNamed(asked ?? null);
+  }
+  const setTab = (next: PanelTab) => {
+    setNamed(null);
+    keep(next);
+  };
+  const picked = named ?? kept;
+  const tab = picked === 'email' && !email ? 'turn' : picked;
   const view = home.data;
-  const groups = activityGroups(
-    tab,
-    sort,
-    { home: view, queue: queue.data, cards, notes, settings, spam },
-    now,
-  );
+  const groups =
+    tab === 'email'
+      ? []
+      : activityGroups(
+          tab,
+          sort,
+          { home: view, queue: queue.data, cards, notes, settings, spam, standing },
+          now,
+        );
   const queueState = queue.isPending ? (
     <Loading label="Loading what needs you" />
   ) : (
@@ -375,13 +402,19 @@ export function ActivityPanel({
       className="hb-activity"
     >
       <div className="hb-activity-tabs" role="group" aria-label="View">
-        {ACTIVITY_TABS.map(([value, words]) => (
+        {PANEL_TABS.filter(([value]) => value !== 'email' || email).map(([value, words]) => (
           <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)}>
             {words}
+            {value === 'email' && !!email?.unread && ' '}
+            {value === 'email' && !!email?.unread && (
+              <span className="hb-tab-count">
+                {email.unread} <span className="hs-sr">unread</span>
+              </span>
+            )}
           </button>
         ))}
       </div>
-      {tab === 'latest' ? (
+      {tab === 'latest' || tab === 'email' ? (
         <p className="hb-sort">Sorted by Newest first</p>
       ) : (
         <label className="hb-sort">
@@ -396,7 +429,7 @@ export function ActivityPanel({
         </label>
       )}
       <div className="hb-scroll">
-        <RingList rings={view?.rings ?? []} now={now} />
+        {tab === 'email' ? email?.rows : <RingList rings={view?.rings ?? []} now={now} />}
         {(tab === 'stage' || tab === 'handyman') && queueState}
         {groups.map((group) => (
           <Group key={`${tab}:${group.key}`} group={group} open={open} onOpen={onOpen}>
@@ -410,7 +443,7 @@ export function ActivityPanel({
             )}
           </Group>
         ))}
-        {homeState}
+        {tab !== 'email' && homeState}
         {tab === 'latest' && view && (
           <>
             {view.done.length === 0 && <p className="hb-empty">Nothing has happened this week.</p>}
@@ -424,9 +457,6 @@ export function ActivityPanel({
                 </button>
               </p>
             )}
-            <p className="hb-live">
-              <Link href="/desk/activity">Live conversations</Link>
-            </p>
           </>
         )}
       </div>

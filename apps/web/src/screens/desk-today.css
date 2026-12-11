@@ -73,7 +73,7 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  margin-inline-end: auto;
+  margin-inline-end: 8px;
   font-size: 12.5px;
   color: var(--desk-fg-3);
 }
@@ -85,14 +85,17 @@
 .hs-bens-desk .hb-brand b {
   font-weight: 500;
 }
+/* The views stand beside the mark, and everything else in the bar is pushed to its end. */
 .hs-bens-desk .hb-tabs {
   display: flex;
   flex: none;
   gap: 2px;
+  margin-inline-end: auto;
 }
 .hs-bens-desk .hb-tabs a {
   display: flex;
   align-items: center;
+  gap: 6px;
   min-height: 32px;
   padding: 0 12px;
   border-radius: var(--desk-radius-md);
@@ -126,33 +129,6 @@
   background: var(--desk-bg-3);
 }
 
-.hs-bens-desk .hb-more {
-  position: relative;
-}
-.hs-bens-desk .hb-more > summary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  color: var(--desk-fg-3);
-  list-style: none;
-  cursor: pointer;
-}
-.hs-bens-desk .hb-more > summary::-webkit-details-marker {
-  display: none;
-}
-.hs-bens-desk .hb-more > summary:hover,
-.hs-bens-desk .hb-more[open] > summary {
-  background: var(--desk-bg-3);
-  color: var(--desk-fg-1);
-}
-.hs-bens-desk .hb-more .hs-outline {
-  width: 16px;
-  height: 16px;
-  stroke-width: 1.5;
-}
 .hs-bens-desk .hb-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -531,7 +507,7 @@
   color: var(--desk-fg-3);
   font-size: 12.5px;
 }
-.hs-bens-desk :is(.hb-all, .hb-live a, .hb-live button) {
+.hs-bens-desk :is(.hb-all, .hb-live button) {
   display: inline-flex;
   align-items: center;
   min-height: 30px;
@@ -544,7 +520,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-.hs-bens-desk :is(.hb-all, .hb-live a, .hb-live button):hover {
+.hs-bens-desk :is(.hb-all, .hb-live button):hover {
   text-decoration: underline;
 }
 .hs-bens-desk .hb-live {
@@ -1718,15 +1694,6 @@
 
 /* The screen holds still on a desk: the rails and the card scroll inside it. */
 @media (min-width: 900px) {
-  /* Centred on the bar itself, however long the name beside the other controls. */
-  .hs-bens-desk .hb-top {
-    position: relative;
-  }
-  .hs-bens-desk .hb-tabs {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-  }
   .hs-bens-desk,
   .hs-bens-desk .hb-screen {
     height: 100dvh;
@@ -1772,10 +1739,24 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  /* The tightest spacing that fits three views, the name and Sign out on a phone 375 pixels wide,
-     with each tab at least 44 pixels square. */
+  /* Two rows: the views and Sign out, then last week's number, Settings, New quote and the name.
+     The first row is the tightest spacing that fits four views and Sign out on a phone 375 pixels
+     wide, with each tab at least 44 pixels square. */
   .hs-bens-desk .hb-top {
+    flex-wrap: wrap;
     gap: 4px;
+    height: auto;
+    padding: 4px 8px;
+  }
+  .hs-bens-desk .hb-top::after {
+    content: '';
+    flex-basis: 100%;
+  }
+  .hs-bens-desk .hb-top > :not(.hb-brand, .hb-tabs, .hb-out) {
+    order: 1;
+  }
+  .hs-bens-desk .hb-brand {
+    margin-inline-end: 0;
   }
   .hs-bens-desk .hb-tabs {
     gap: 0;
@@ -1895,13 +1876,12 @@
   }
 
   /* Touch targets: 44px, as on the rest of the phone screens. */
-  .hs-bens-desk .hb-icon,
-  .hs-bens-desk .hb-more > summary {
+  .hs-bens-desk .hb-icon {
     width: 44px;
     height: 44px;
   }
   .hs-bens-desk :is(.hb-out, .hb-row, .hb-man, .hb-fold, .hb-new, .hb-btn, .hs-btn),
-  .hs-bens-desk :is(.hb-activity-tabs button, .hb-all, .hb-live a, .hb-live button),
+  .hs-bens-desk :is(.hb-activity-tabs button, .hb-all, .hb-live button),
   /* Named in full: the sort box's own height would outrank the plain select below. */
   .hs-bens-desk .hb-sort select,
   .hs-bens-desk .hb-nudge > .hs-btn,
@@ -1915,11 +1895,6 @@
   .hs-bens-desk .hb-menu a {
     display: flex;
     align-items: center;
-  }
-  .hs-bens-desk .hb-menu {
-    position: fixed;
-    top: 52px;
-    right: 8px;
   }
 }
 
@@ -2341,32 +2316,7 @@
   }
 }
 
-/*
- * A phone's bar has no width for New quote and More pages beside the tabs, the name shown whole and
- * Sign out, so where there is a New quote those two take a second row.
- */
 @media (max-width: 479.98px) {
-  .hs-bens-desk .hb-top:has(.hb-new-quote) {
-    flex-wrap: wrap;
-    height: auto;
-    padding-block: 4px;
-  }
-  .hs-bens-desk .hb-new-quote,
-  .hs-bens-desk .hb-new-quote + nav {
-    order: 1;
-  }
-  .hs-bens-desk .hb-new-quote {
-    flex: 1 0 calc(100% - 48px);
-    justify-content: center;
-  }
-  /* A row that wraps moves the name or Sign out down before it shrinks either: the name takes what is left. */
-  .hs-bens-desk .hb-top:has(.hb-new-quote) .hb-who {
-    flex: 1 1 0;
-  }
-  .hs-bens-desk .hb-top:has(.hb-new-quote) .hb-menu {
-    top: 100px;
-    max-height: calc(100dvh - 112px);
-  }
   /* Beside the card's two buttons a customer's name and town wrap word by word. */
   .hs-bens-desk .hq-card .hb-card-meta {
     flex-wrap: wrap;

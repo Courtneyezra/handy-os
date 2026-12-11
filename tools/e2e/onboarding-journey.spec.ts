@@ -21,8 +21,8 @@ test('Ben adds a handyman, who accepts the invitation on his phone, sets his wee
   await page.goto('/');
   await page.evaluate(() => localStorage.setItem('iphone-person', 'operator'));
 
-  // Ben: the handymen list, then "Add a handyman".
-  await page.goto('/desk/handymen');
+  // Ben: the Team view's list, then "Add a handyman".
+  await page.goto('/desk/team');
   await page.getByRole('link', { name: 'Add a handyman' }).tap();
   const form = page.getByRole('form', { name: 'Add a handyman' });
   await form.getByLabel('Name').fill('Taylor Example');
@@ -35,7 +35,8 @@ test('Ben adds a handyman, who accepts the invitation on his phone, sets his wee
   await shot(page, info, 'onboarding-01-add-a-handyman');
   await form.getByRole('button', { name: 'Add him' }).tap();
 
-  // His page: the invitation went by text, and he still needs a masked number.
+  // His Details open in the record's place: the invitation went by text, and he still needs a masked number.
+  await expect(page).toHaveURL(/\/desk\/team\/[^/]+\/details$/);
   await expect(page.getByRole('heading', { name: 'Taylor Example' })).toBeVisible();
   await expect(page.getByRole('status').first()).toContainText('Invitation sent by text');
   await expect(page.getByText('He needs a masked number')).toBeVisible();
@@ -88,7 +89,7 @@ test('Ben adds a handyman, who accepts the invitation on his phone, sets his wee
   ).toBeVisible();
   await shot(his, info, 'onboarding-05-offered');
 
-  // Ben's desk shows him signed in.
+  // His Details on Ben's desk show him signed in.
   await page.reload();
   await expect(page.getByText('Signed in').first()).toBeVisible();
   await shot(page, info, 'onboarding-06-desk-signed-in');

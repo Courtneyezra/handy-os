@@ -10,11 +10,11 @@ people who run the business see all of it and step in only on exceptions.
 This repository replaces `handyservices-app`. It is being built in phases; **this is phase 0, the
 foundations**. What exists is the scaffold, the core data model, the event record, roles, the
 specification, the channel layer, the ledger with the money rules, the pricing engine with quote
-versions, the customer's quote page with book-and-pay through the payment provider, Ben's desk
-with the 8am brief, and the founder's week and settings. No handyman prices or approves a quote: only Handy's AI or Ben does, and Ben gets a draft still unsent after two days only where the system has no next step for it.
+versions, the customer's quote page with book-and-pay through the payment provider, Ben's desk,
+one screen that holds all its work, with the 8am brief, and the founder's week and settings. No handyman prices or approves a quote: only Handy's AI or Ben does, and Ben gets a draft still unsent after two days only where the system has no next step for it.
 Ben resolves and reassigns from his exceptions queue, and decides what becomes of a held
 message. A job posts itself to the handymen's Feed, the first tab of the handyman app, as soon as it has a quote (one moved from the old app waits for its next quote version): and a
-handyman sees one there only when it is booked for him or up for grabs, with nothing to price or time; the time it really took is recorded once it is finished, and Ben takes posts
+handyman sees one there only when it is booked for him or up for grabs, with nothing to price or time; the time it really took is recorded once it is finished, and the founder takes posts
 down from the desk's Feed page (posting tips and staged jobs is parked). Under customer picks Handy's price goes out with no handyman approving it: the system approves the draft (`agent:picks`), a complex one included, though a price a tenant would be sent, on a job that could not become the landlord's, waits for Ben; while no handyman fits a job its price stands unsent, the customer is told once and no card goes up; the customer books it at once, and paying for it books the day to the handyman whose diary holds it, who has an hour to hand it back before the claim reopens on the Feed; with Let us pick she pays less on labour and names no day: a day is held, suitable handymen pick one on the Feed, and if none has, the held day is booked to its holder three days before it, and a handyman with a free time inside 48 hours may ask her to take it earlier, which moves nothing without her yes within two hours; one with only a guide range is Ben's. No handyman names a price of their own. A price can follow the customer's cell (whose property, price leaning, returning or new) by a factor on labour that the measuring agent sets from bookings, widening one step at a time as they prove it, with no fixed cap; it is off until the founder switches it on, which needs the founder's word that the privacy notice's price paragraph, printed while it is on, is signed off (`quoting.customer_price`). The one-at-a-time offer chain is retired, except a night make-safe visit's, which asks two on-call handymen and then Ben for ten minutes each. Work a landlord asks for in chat at a home they let is placed there as theirs to pay for. A landlord paying a tenant's repair, or their own job at a let home, with the card on their plan may leave the day to the tenant: the first weekday three days ahead is booked, the tenant is sent a link with no price (`/pick-a-day/:token`), and may move it to any open weekday free for three days, after which the named day stands. Stripe card payments and refunds are built; contractor payouts have no live provider.
 
 Read [`STRATEGY.md`](STRATEGY.md) before you build or fix anything: its Vision section says which changes to accept or resist, and its Roadmap what comes first.
@@ -192,7 +192,7 @@ the journey that proves it.
 
 These are copies of the signed specification. They are not edited to fit the code.
 
-- `docs/rulings.md`: the captain's 289 numbered answers on what the desk should do. Where it came from,
+- `docs/rulings.md`: the captain's 290 numbered answers on what the desk should do. Where it came from,
   how to tell whether it is behind, and its classification pass: `docs/rulings-provenance.md`.
 - `packages/evals/journeys/`: the fifteen journeys. Each file's sha256 is in
   `packages/evals/journeys.signed.json`; a changed journey fails the tests until the manifest changes

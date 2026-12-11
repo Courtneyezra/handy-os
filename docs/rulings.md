@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 7 Dec 2026, this record holds 289 answers, the highest being 289. A copy that does not
+AS AT 11 Dec 2026, this record holds 290 answers, the highest being 290. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1523,6 +1523,24 @@ redrawn screen chose the screen he works from, with this palette: "Infinitary's 
 calm, ember for what needs Ben. It replaces ruling 95's slate and amber on the desk, so the desk no longer matches the
 handyman app." And this type: "Space Grotesk, with JetBrains Mono for times and amounts, as Infinitary uses. The desk
 stops sharing Poppins with the handyman app and the customer pages." The screen is dark by default, with light
-available. The other desk pages keep their look, as do the handyman app, the customer's pages and the founder view.
+available. The other desk pages keep their look, as do the handyman app, the customer's pages and the founder view. SUPERSEDED for the desk pages that fold into Today by answer 290.
 
 **289. A call is offered unprompted only when the chat cannot get what the price needs (supersedes the reasons of 270 and the human-touch purpose of 259).** Captain, 7 Dec 2026: "We need to re-think/refine the logic behind when a call is offered as there is no real advantage of a call at the minute it's offering to jobs we could easily quote via agent scoping." Chosen on the plan's option A: under the default setting the desk offers a call unprompted, in working hours and once, only when the customer says the job is hard to explain in writing, or the job is still unnamed after the desk asked what it is and asked for a video (273's condition; in working hours the call replaces the flag for Ben). Never once a photo or video is in, never on the first reply, never to a customer who asked for text only or has spoken to us. The number of jobs, the likely size or the £300 threshold, a spent question budget, a business question the desk cannot answer and "are you AI?" are no longer reasons. A customer who asks is still rung, and danger now still gets the safety line and "ring us now" (279). How a call works (250), 264, 273, 279 and 282 stand; the quote's call line and Ben's ring are untouched.
+
+**290. The desk is one hub: what it needs folds into Today, in that screen's look (supersedes the last sentence of 288
+for the pages that fold in).** Captain, 11 Dec 2026, on the plan for the desk: "We need to iterate the whole desk as
+this need to become our hub without the need to acces other pages", and of its pages menu: "we are trying to consolidate
+only whats needed into the desk". The plan was saved with its recommended answers standing. Today is the desk's one
+screen, under one top bar: its views (Cards, Pipeline, Team, Landlords), last week's vitals, Settings and New quote. The
+morning brief, live conversations, all jobs, receipts to check and a card's own page were already Today's work, so they
+stop being pages and each old address lands where that work is. A handyman's details, his working days and adding one
+sit inside Team, where Details changes each fact in place. Landlords is a view, those due a call first. Email is a tab
+in Activity with its unread count. Owed money is a Payments due card on the pile while a payment is unfinished, and the
+knowledge base a card while a draft waits for a signature Ben may give. Erasing a person's data is an action on the
+customer's card, for whoever may erase. Vitals: "We only want to show the very main business vitals as a button on the
+desk". They are enquiries, quotes booked as a share of quotes sent, and money paid in, for last week against the week
+before, shown to the founder and Ben. The calendar, with each offer on its dates, opens from Settings ("offers can be
+accessed from a settings menu"). The quote page, the Feed page, the CIS return, the scoreboard, the founder's week, Who
+books, the business settings and the builder's tools are not the desk's: they are the founder's, reached from The
+business in Settings, they keep their own look, and Ben no longer opens them. The pages that fold in wear the Today
+screen's palette and type in both themes. On a phone (98) a view is one column with a way back to the cards.

@@ -42,11 +42,34 @@ async function settle(page: Page, pending: Set<unknown>) {
   await page.evaluate('document.fonts.ready');
 }
 
-async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixture, folder: string) {
+const signedInAs = (person: NonNullable<Shot['person']>) =>
+  `localStorage.setItem('iphone-person', ${JSON.stringify(person)})`;
+
+/** What the browser keeps once the desk's light colours are chosen from its Settings. */
+async function lightColours(browser: Browser, info: TestInfo, person: Shot['person']) {
   const context = await browser.newContext(info.project.use);
   try {
-    if (shot.person)
-      await context.addInitScript(`localStorage.setItem('iphone-person', ${JSON.stringify(shot.person)})`);
+    if (person) await context.addInitScript(signedInAs(person));
+    const page = await context.newPage();
+    // Chosen as Ben chooses it, so this command keeps no copy of where the desk remembers it.
+    await page.goto('/desk/settings');
+    await page.getByRole('button', { name: 'Light colours' }).click();
+    await page.getByRole('button', { name: 'Dark colours' }).waitFor();
+    return await context.storageState();
+  } finally {
+    await context.close();
+  }
+}
+
+async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixture, folder: string) {
+  // The colours are chosen in a browser of their own, so the screen photographed is the first this
+  // one opens, as for every other shot: opened after Settings in the same page, it never settled.
+  const context = await browser.newContext({
+    ...info.project.use,
+    ...(shot.light ? { storageState: await lightColours(browser, info, shot.person) } : {}),
+  });
+  try {
+    if (shot.person) await context.addInitScript(signedInAs(shot.person));
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));

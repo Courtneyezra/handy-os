@@ -16,10 +16,10 @@ import {
 } from '@handy-os/contracts';
 import { Button, Chip } from '@handy-os/ui';
 import { useState } from 'react';
+import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 
 const FILTERS = ['all', 'fact_check', 'draft', 'approved', 'retired'] as const;
 type Filter = (typeof FILTERS)[number];
@@ -332,6 +332,46 @@ function EntryCard({
   );
 }
 
+/** The drafts waiting for a signature this person may give. A retired entry's draft waits for nobody. */
+export const draftsToSign = (
+  entries: readonly KnowledgeEntryView[],
+  capabilities: readonly Capability[],
+): KnowledgeEntryView[] =>
+  entries.filter(
+    (entry) =>
+      entry.draft !== null &&
+      entry.status !== 'retired' &&
+      capabilities.includes(kbApproveCapability(entry.topic, entry.key)),
+  );
+
+/** The card shows this many drafts; the rest are in the knowledge base. */
+const DRAFTS_SHOWN = 5;
+
+/** The Knowledge base card, on the pile while a draft waits for his signature. */
+export function KnowledgeToSign({
+  drafts,
+  capabilities,
+}: {
+  drafts: readonly KnowledgeEntryView[];
+  capabilities: readonly Capability[];
+}) {
+  const more = drafts.length - DRAFTS_SHOWN;
+  return (
+    <section aria-label="Knowledge base drafts to sign" className="hs-stack">
+      <h2>Knowledge base drafts to sign</h2>
+      <p className="hb-row-about">The agents say only approved words; a draft is never said.</p>
+      <ul className="hs-stack">
+        {drafts.slice(0, DRAFTS_SHOWN).map((entry) => (
+          <EntryCard key={entry.id} entry={entry} capabilities={capabilities} />
+        ))}
+      </ul>
+      <Link href="/desk/knowledge" className="dk-link">
+        {more > 0 ? `${more} more in the knowledge base` : 'Open the knowledge base'}
+      </Link>
+    </section>
+  );
+}
+
 export function DeskKnowledge() {
   const knowledge = useRoute('deskKnowledge');
   const me = useRoute('me');
@@ -343,8 +383,8 @@ export function DeskKnowledge() {
   const shown = knowledge.data.entries.filter((e) => shows(filter, e) && matches(search, e));
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
       <PageTitle
+        level={2}
         title="Knowledge base"
         about="What we tell customers about the business. The agents say only approved words; a draft is never said."
       />
