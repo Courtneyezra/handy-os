@@ -733,6 +733,8 @@ export const JobDeskFacts = z.object({
   paidPence: z.number().int(),
   refundedPence: z.number().int().nonnegative(),
   leftPence: z.number().int().nullable(),
+  /** Where the job is, so its address opens the home record; null while the job has no home on file. */
+  home: z.object({ propertyId: id, address: z.string() }).nullable().optional(),
 });
 export type JobDeskFacts = z.infer<typeof JobDeskFacts>;
 

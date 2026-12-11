@@ -151,7 +151,7 @@ export function HomeRecord({
       <section className="dr-section" aria-label="Getting in and parking">
         <h3>Getting in and parking</h3>
         {canAccess ? (
-          <Access key={`${home.accessNotes}|${home.parkingNotes}`} home={home} />
+          <Access key={home.propertyId} home={home} />
         ) : (
           <p className="dk-quiet">
             {[home.accessNotes, home.parkingNotes].filter(Boolean).join(' · ') || 'Nothing noted.'}
@@ -163,7 +163,7 @@ export function HomeRecord({
         <Notes
           notes={home.notes}
           now={now}
-          readers={readersOf(handymen, 'the customers’')}
+          readers={readersOf(handymen, 'this home’s')}
           add={
             canNote
               ? {

@@ -29,7 +29,14 @@ import { CompletionRefund, unhappyCheckOf } from './CompletionCheck';
 import { ConversationThread } from './ConversationThread';
 import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
 import { HomeRecord } from './DeskHomeRecord';
-import { CallLine, Notes, Photos as RecordPhotos, readersOf } from './DeskRecord';
+import {
+  CallExtras,
+  callWords,
+  Notes,
+  Photos as RecordPhotos,
+  readersOf,
+  type RecordCall,
+} from './DeskRecord';
 import { aboutHandyman, faceLabel, hasNoCustomer } from './deskFaces';
 import { jobFaceOf } from './deskJobFace';
 import { Decision, Facts, Panel, StageTrack, usePhoneWidth } from './deskPanels';
@@ -419,8 +426,6 @@ function JobCard({
   const conversationId = byJob.data?.conversationId ?? '';
   const thread = useRoute('deskThread', { conversationId }, { enabled: !!conversationId });
   const home = useRoute('deskHome');
-  const owner = useRoute('deskJobCustomer', { jobId });
-  const here = owner.data?.jobs.find((job) => job.jobId === jobId);
   const phone = usePhoneWidth();
   const people = useRoute('deskHandymen', undefined, { enabled: phone });
   const [chat, setChat] = useState(false);
@@ -509,13 +514,13 @@ function JobCard({
           <>
             <StageTrack stage={data.job.stage} priced={face.point === 'pricing'} />
             <Decision>{face.decision}</Decision>
-            {here?.propertyId && here.address && (
+            {data.desk?.home && (
               <button
                 type="button"
                 className="dk-link dr-address"
-                onClick={() => onOpen({ kind: 'home', propertyId: here.propertyId! })}
+                onClick={() => onOpen({ kind: 'home', propertyId: data.desk!.home!.propertyId })}
               >
-                {here.address}
+                {data.desk.home.address}
               </button>
             )}
             <Facts facts={face.facts} />
@@ -1011,11 +1016,12 @@ const FIRST_BY: Record<Channel, string> = {
 
 /** How a home stands to this customer: where they had a job, rent or let. */
 function homeWords(home: DeskCustomerRecordView['homes'][number]): string {
+  const landlord = home.tenancies[0]?.landlord.name;
   const parts = home.as.map((how) =>
     how === 'job'
       ? 'A job here'
       : how === 'tenant'
-        ? `Tenant${home.tenancies.find((one) => one.landlord)?.landlord ? ` of ${home.tenancies.find((one) => one.landlord)!.landlord!.name}` : ''}`
+        ? `Tenant${landlord ? ` of ${landlord}` : ''}`
         : 'They let it',
   );
   return parts.join(' · ');
@@ -1046,6 +1052,12 @@ function HomeCard({
     </Shell>
   );
 }
+
+type TimelineLine = { at: string; key: string } & (
+  | { event: DeskCustomerView['timeline'][number] }
+  | { call: RecordCall }
+  | { mail: DeskCustomerRecordView['emails'][number] }
+);
 
 function CustomerCard({
   target,
@@ -1081,6 +1093,10 @@ function CustomerCard({
   const conversationId = (target.jobId ? undefined : target.conversationId) ?? thread.data?.conversationId;
   const phone = customer?.contact.find((one) => one.value.startsWith('+'));
   const email = customer?.contact.find((one) => one.value.includes('@'));
+  // The header shows the first number and email; the rest are listed beside how they first reached us.
+  const more = (customer?.contact ?? [])
+    .map((one) => one.value)
+    .filter((value) => value !== phone?.value && value !== email?.value);
   const titles = new Map((customer?.jobs ?? []).map((job) => [job.jobId, job.title]));
   const events = withOpenings(customer).filter(
     (event) => (everything || momentOf(event)) && (!only || event.jobId === only),
@@ -1098,6 +1114,34 @@ function CustomerCard({
   const record = recorded.data;
   const calls = record?.calls ?? [];
   const mails = record?.emails ?? [];
+  // A call has its own line on the timeline (it carries no call id), so its recording rides that line:
+  // the nearest unused call of the same direction within a quarter of an hour.
+  const callLine = new Map<string, RecordCall>();
+  const unlined = new Set(calls.map((call) => call.callId));
+  for (const event of customer?.timeline ?? []) {
+    if (event.outcome !== 'called' && event.outcome !== 'we_called') continue;
+    const direction = event.outcome === 'called' ? 'inbound' : 'outbound';
+    const away = (call: RecordCall) => Math.abs(Date.parse(call.at) - Date.parse(event.at));
+    const near = calls
+      .filter((call) => unlined.has(call.callId) && call.direction === direction && away(call) <= 15 * 60_000)
+      .sort((a, b) => away(a) - away(b))[0];
+    if (near) {
+      callLine.set(event.id, near);
+      unlined.delete(near.callId);
+    }
+  }
+  // A call with no line of its own, and the team's emails, stand among the events by their time.
+  const lines: TimelineLine[] = [
+    ...events.map((event) => ({ at: event.at, key: event.id, event })),
+    ...(only
+      ? []
+      : [
+          ...calls
+            .filter((call) => unlined.has(call.callId))
+            .map((call) => ({ at: call.at, key: call.callId, call })),
+          ...mails.map((mail) => ({ at: mail.receivedAt, key: mail.emailId, mail })),
+        ]),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return (
     <Shell
       label={notCustomer ? 'Not a customer' : 'Customer'}
@@ -1147,9 +1191,9 @@ function CustomerCard({
           {notCustomer && !(customer.spam?.ticked && notCustomer !== 'other') && (
             <p className="dk-quiet">{`${NOT_CUSTOMER[notCustomer]} No reply was sent and no job was opened.`}</p>
           )}
-          {(customer.contact.length > 1 || customer.firstContact) && (
+          {(more.length > 0 || customer.firstContact) && (
             <p className="dr-contacts">
-              {customer.contact.length > 1 && `${customer.contact.map((one) => one.value).join(' · ')}. `}
+              {more.length > 0 && `Also ${more.join(' · ')}. `}
               {customer.firstContact &&
                 `First reached us by ${FIRST_BY[customer.firstContact.channel]}, ${timeLabel(customer.firstContact.at, now)}.`}
             </p>
@@ -1227,41 +1271,55 @@ function CustomerCard({
             {tab === 'timeline' && customer.total > customer.timeline.length && (
               <p className="dk-quiet">{`Newest ${customer.timeline.length} of ${customer.total}.`}</p>
             )}
-            {tab === 'timeline' && (calls.length > 0 || mails.length > 0) && (
-              <ul className="dv-list" aria-label="Calls and emails">
-                {calls.map((call) => (
-                  <CallLine key={call.callId} call={call} now={now} />
-                ))}
-                {mails.map((mail) => (
-                  <li key={mail.emailId} className="dv-card">
-                    <button
-                      type="button"
-                      className="dv-row"
-                      onClick={() => onOpen({ kind: 'email', emailId: mail.emailId })}
-                    >
-                      <span className="dv-row-main">
-                        <b>{mail.subject ?? 'Email'}</b>
-                        <small>{`${mail.from ?? 'Unknown sender'} · ${timeLabel(mail.receivedAt, now)}`}</small>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
             {tab === 'timeline' &&
-              (events.length ? (
+              (lines.length ? (
                 <ol className="dk-timeline">
-                  {events.map((event) => {
+                  {lines.map((line) => {
+                    if ('mail' in line)
+                      return (
+                        <li key={line.key}>
+                          <time dateTime={line.at}>{momentLabel(line.at, now)}</time>
+                          <span>
+                            <button
+                              type="button"
+                              className="dk-link"
+                              onClick={() => onOpen({ kind: 'email', emailId: line.mail.emailId })}
+                            >
+                              {line.mail.subject ?? 'Email'}
+                            </button>
+                            <small>
+                              {[
+                                line.mail.from ?? 'Unknown sender',
+                                line.mail.unverified ? 'Unverified' : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </small>
+                          </span>
+                        </li>
+                      );
+                    if ('call' in line)
+                      return (
+                        <li key={line.key}>
+                          <time dateTime={line.at}>{momentLabel(line.at, now)}</time>
+                          <span>
+                            <b>{callWords(line.call)}</b>
+                            <CallExtras call={line.call} />
+                          </span>
+                        </li>
+                      );
+                    const event = line.event;
                     const moment = momentOf(event);
                     const job = event.jobId ? titles.get(event.jobId) : undefined;
                     const detail = detailOf(event);
                     const by = !event.outcome || MESSAGES[event.outcome].by ? BY[event.by] : undefined;
+                    const call = callLine.get(event.id);
                     return (
                       <li key={event.id} className={moment ? undefined : 'dk-minor'}>
                         <time dateTime={event.at}>{momentLabel(event.at, now)}</time>
                         <span>
                           <b>{moment ?? MINOR[event.type] ?? wordsOf(event.type)}</b>
-                          {(job || by || detail) && (
+                          {(job || by || detail || call) && (
                             <small>
                               {detail ? `${detail} ` : null}
                               {job ? (
@@ -1274,8 +1332,10 @@ function CustomerCard({
                                 </button>
                               ) : null}
                               {by ? ` ${by}` : null}
+                              {call ? ` ${callWords(call)}` : null}
                             </small>
                           )}
+                          {call && <CallExtras call={call} />}
                         </span>
                       </li>
                     );

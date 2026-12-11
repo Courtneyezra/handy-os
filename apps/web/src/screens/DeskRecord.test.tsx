@@ -13,7 +13,7 @@ import type {
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
-import { emptyDeskHome, meAs, minutesAgo, uuid } from '../test/fixtures';
+import { emptyDeskHome, job, meAs, minutesAgo, sheet, uuid } from '../test/fixtures';
 import { answer, asPhone, renderApp } from '../test/harness';
 
 const CALLER = uuid(600);
@@ -251,6 +251,18 @@ it('names the handymen on live jobs above the notes, and saves a new one against
     at: '/desk/pipeline',
     answers: {
       ...base(),
+      // A job only accepted has no door the handyman reads notes at yet, so its handyman is not named.
+      ...answer(
+        'deskCustomer',
+        {
+          ...customer,
+          jobs: [
+            ...customer.jobs,
+            { ...customer.jobs[0]!, jobId: uuid(642), stage: 'accepted', handyman: 'Ana Sample' },
+          ],
+        },
+        { partyId: CALLER },
+      ),
       ...answer('deskCustomerNote', { noteId: uuid(671) }, { partyId: CALLER }),
     },
   });
@@ -327,6 +339,13 @@ it('saves a home’s getting-in words in place', async () => {
   );
 });
 
+it('names the handymen on live jobs at this home above the home’s notes', async () => {
+  renderApp({ at: `/desk/homes/${HOME}`, answers: base() });
+  expect(
+    await screen.findByText('Every handyman on this home’s jobs reads these notes. On a live job now: Sam.'),
+  ).toBeVisible();
+});
+
 it('says so when a home cannot be opened', async () => {
   renderApp({
     at: `/desk/homes/${OTHER}`,
@@ -340,4 +359,134 @@ it('goes back to the cards from a home on a phone', async () => {
   renderApp({ at: `/desk/homes/${HOME}`, answers: base() });
   await userEvent.click(await screen.findByRole('button', { name: 'Back to cards' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Home' })).toBeNull());
+});
+
+const MAIL = uuid(690);
+
+it('puts a call on its own timeline line, once, with how it ended', async () => {
+  renderApp({
+    at: '/desk/pipeline',
+    answers: {
+      ...base(),
+      ...answer(
+        'deskCustomer',
+        {
+          ...customer,
+          timeline: [
+            {
+              id: uuid(700),
+              type: 'turn.recorded',
+              at: minutesAgo(61),
+              by: 'them',
+              outcome: 'called',
+              jobId: null,
+            },
+          ],
+          total: 1,
+        },
+        { partyId: CALLER },
+      ),
+      ...answer(
+        'deskCustomerRecord',
+        { ...record, calls: [{ ...record.calls[0]!, status: 'no_answer', durationSeconds: 0 }] },
+        { partyId: CALLER },
+      ),
+    },
+  });
+  const card = await openCustomer();
+  const lines = await within(card).findAllByRole('listitem');
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toHaveTextContent('Rang us');
+  expect(lines[0]).toHaveTextContent('They rang, not answered');
+  expect(within(lines[0]!).getByRole('button', { name: 'Play' })).toBeVisible();
+  expect(within(card).queryByText('Nothing recorded yet.')).toBeNull();
+});
+
+it('lists a team email among the timeline lines, marks an unverified one and opens it on the stage', async () => {
+  renderApp({
+    at: '/desk/pipeline',
+    answers: {
+      ...base(),
+      ...answer(
+        'deskCustomerRecord',
+        {
+          ...record,
+          calls: [],
+          emails: [
+            {
+              emailId: MAIL,
+              from: 'priya@example.invalid',
+              subject: 'Shelf photos',
+              receivedAt: minutesAgo(30),
+              unverified: true,
+            },
+          ],
+        },
+        { partyId: CALLER },
+      ),
+      ...answer(
+        'deskEmailOne',
+        {
+          id: MAIL,
+          from: 'priya@example.invalid',
+          fromName: null,
+          to: ['maintenance@example.invalid'],
+          subject: 'Shelf photos',
+          receivedAt: minutesAgo(30),
+          unread: false,
+          unverified: true,
+          attachmentCount: 0,
+          cc: [],
+          text: 'The shelf is on the floor.',
+          attachments: [],
+          customer: null,
+        },
+        { emailId: MAIL },
+      ),
+    },
+  });
+  const card = await openCustomer();
+  expect(await within(card).findByText('priya@example.invalid · Unverified')).toBeVisible();
+  await userEvent.click(within(card).getByRole('button', { name: 'Shelf photos' }));
+  expect(await screen.findByText('The shelf is on the floor.')).toBeVisible();
+});
+
+it('lists only the contacts the header leaves out', async () => {
+  renderApp({ at: '/desk/pipeline', answers: base() });
+  const card = await openCustomer();
+  expect(await within(card).findByText(/Also \+447700900932\./)).toBeVisible();
+  expect(within(card).queryByText(/Also .*priya@example\.invalid/)).toBeNull();
+});
+
+it('opens the home from a job’s address on the Jobs tab and on the job card', async () => {
+  const withHome = {
+    ...answer(
+      'jobSheet',
+      sheet({
+        viewer: 'desk',
+        job: job(7, { title: 'Fit a shelf', stage: 'scheduled' }),
+        desk: {
+          versions: [],
+          quote: null,
+          paidPence: 0,
+          refundedPence: 0,
+          leftPence: null,
+          home: { propertyId: HOME, address: '4 Example Road' },
+        },
+      }),
+      { jobId: uuid(7) },
+    ),
+  };
+  renderApp({ at: `/desk/jobs/${uuid(7)}`, answers: { ...base(), ...withHome } });
+  const job7 = await screen.findByRole('region', { name: 'Job' });
+  await userEvent.click(await within(job7).findByRole('button', { name: '4 Example Road' }));
+  expect(await screen.findByRole('region', { name: 'Home' })).toBeVisible();
+});
+
+it('opens the home from a job’s address on the customer’s Jobs tab', async () => {
+  renderApp({ at: '/desk/pipeline', answers: base() });
+  const card = await openCustomer();
+  await userEvent.click(within(card).getByRole('tab', { name: /Jobs/ }));
+  await userEvent.click((await within(card).findAllByRole('button', { name: '4 Example Road' }))[0]!);
+  expect(await screen.findByRole('region', { name: 'Home' })).toBeVisible();
 });

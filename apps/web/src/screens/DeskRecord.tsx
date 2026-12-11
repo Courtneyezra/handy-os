@@ -20,7 +20,7 @@ export const QUOTE_STATE_WORDS: Record<DeskQuoteRow['state'], string> = {
 };
 
 /** The stages where a handyman holds the job and still has it open. */
-const LIVE_STAGES: ReadonlySet<JobStage> = new Set(['accepted', 'scheduled', 'in_progress', 'verifying']);
+const LIVE_STAGES: ReadonlySet<JobStage> = new Set(['scheduled', 'in_progress', 'verifying']);
 
 /** Everyone who reads a note: the handymen on live jobs now, named, among every handyman on those jobs. */
 export function readersOf(
@@ -155,22 +155,19 @@ function AddNote({
   );
 }
 
-/** A call: when, how long, a button to play it, and what was said. */
-export function CallLine({
-  call,
-  now,
-}: {
-  call: {
-    callId: string;
-    at: string;
-    direction: string;
-    durationSeconds: number | null;
-    transcript: string | null;
-    summary: string | null;
-    recording: boolean;
-  };
-  now: Date;
-}) {
+export interface RecordCall {
+  callId: string;
+  at: string;
+  direction: string;
+  status: string;
+  durationSeconds: number | null;
+  transcript: string | null;
+  summary: string | null;
+  recording: boolean;
+}
+
+/** What a call adds to its line: a button to play it, and what was said. */
+export function CallExtras({ call }: { call: RecordCall }) {
   const client = useApiClient();
   const [audio, setAudio] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -181,19 +178,13 @@ export function CallLine({
       () => setSaid('The recording could not be played.'),
     );
   };
-  const length =
-    call.durationSeconds === null ? '' : ` · ${Math.max(1, Math.round(call.durationSeconds / 60))} min`;
   return (
-    <li className="dv-card dr-call">
-      <span className="dr-call-head">
-        <b>{call.direction === 'inbound' ? 'They rang' : 'We rang'}</b>
-        <small>{`${timeLabel(call.at, now)}${length}`}</small>
-        {call.recording && !audio && (
-          <button type="button" className="hs-btn hs-btn-ghost" onClick={play}>
-            Play
-          </button>
-        )}
-      </span>
+    <>
+      {call.recording && !audio && (
+        <button type="button" className="hs-btn hs-btn-ghost dr-play" onClick={play}>
+          Play
+        </button>
+      )}
       {audio && <audio controls autoPlay src={audio} aria-label="Call recording" />}
       {said && <p role="alert">{said}</p>}
       {call.summary && <small>{call.summary}</small>}
@@ -203,8 +194,15 @@ export function CallLine({
           <p className="dr-transcript">{call.transcript}</p>
         </details>
       )}
-    </li>
+    </>
   );
+}
+
+/** How a call ended, in Ben's words: minutes only for one that was answered. */
+export function callWords(call: RecordCall): string {
+  const who = call.direction === 'inbound' ? 'They rang' : 'We rang';
+  if (call.status !== 'completed') return `${who}, not answered`;
+  return call.durationSeconds ? `${who}, ${Math.max(1, Math.round(call.durationSeconds / 60))} min` : who;
 }
 
 /** A job at a home with where its quote and invoice stand. */

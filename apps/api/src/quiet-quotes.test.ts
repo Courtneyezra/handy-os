@@ -274,6 +274,7 @@ describe('the desk facts on a job sheet', () => {
       paidPence: 0,
       refundedPence: 0,
       leftPence: null,
+      home: { propertyId: expect.any(String), address: expect.any(String) },
     });
     expect(desk.quote!.totalPence).toBe(quote!.current!.totalPence);
     expect(desk.quote!.lines.map((line) => line.description)).toEqual(['Synthetic repair']);

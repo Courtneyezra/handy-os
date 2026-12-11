@@ -21,8 +21,7 @@
   background: var(--desk-bg-3);
 }
 .hs-bens-desk .dr-photos small,
-.hs-bens-desk .dr-note small,
-.hs-bens-desk .dr-call small {
+.hs-bens-desk .dr-note small {
   color: var(--desk-fg-3);
   font-size: 11.5px;
 }
@@ -61,8 +60,7 @@
 .hs-bens-desk .dr-add .hs-btn {
   justify-self: start;
 }
-.hs-bens-desk .dr-note,
-.hs-bens-desk .dr-call {
+.hs-bens-desk .dr-note {
   display: grid;
   gap: 4px;
   padding: 8px 10px;
@@ -73,16 +71,7 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.hs-bens-desk .dr-call-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.hs-bens-desk .dr-call-head .hs-btn {
-  margin-left: auto;
-}
-.hs-bens-desk .dr-call audio {
+.hs-bens-desk .dk-timeline audio {
   width: 100%;
 }
 .hs-bens-desk .dr-money {
@@ -106,4 +95,7 @@
   margin: 0;
   color: var(--desk-fg-2);
   font-size: 12.5px;
+}
+.hs-bens-desk .dr-play {
+  justify-self: start;
 }
