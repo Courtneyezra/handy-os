@@ -7,6 +7,7 @@
  */
 export { color, fontFamily, layout, radius, space, tokenSource, typeNames, typeStyle } from './tokens';
 export type { TypeStyle } from './tokens';
+export { customerLook, spacing, staffLook } from './looks';
 export {
   Avatar,
   initialsOf,

@@ -752,8 +752,9 @@ A handyman's face is his photo, which Ben sets on the desk's handyman page, or h
 there is one. Every job video starts muted with a speaker at its bottom right (top right on the quote
 check, above the video's own controls); one tap is sound for every video until it is tapped off. The other internal
 surfaces retain their existing shell. The approved handyman visual source is recorded in
-[the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` renders each component
-on invented data; it is not in the navigation.
+[the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` is the component sheet: the two
+looks of [DESIGN.md](../../DESIGN.md), then each component as today's screens draw it, on invented data;
+it is not in the navigation.
 
 `src/ui/` holds only the page chrome the components leave to a screen (`PageTitle`, `Section`, `Eyebrow`, `Muted`,
 `CardLink`, `Empty`, `Failed`, `Loading`, `Notice`). The reference's customer line "ID checked ·

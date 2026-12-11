@@ -1,0 +1,76 @@
+/* The component sheet only (`/gallery`): the two looks of DESIGN.md. No product screen loads these
+   classes. */
+.gl-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--space-gap);
+  /* The desk's wide frame lays its children into columns: the pair takes the whole row. */
+  grid-column: 1 / -1;
+}
+/* The desk's frame is a whole screen; on the sheet it is only as tall as what it shows. */
+.hs-bens-desk.gl-staff,
+.hs-bens-desk.gl-staff .hb-screen {
+  min-height: 0;
+  border-radius: var(--desk-radius-lg);
+  overflow: hidden;
+}
+.gl-pad {
+  padding: 16px;
+}
+.gl-pad h3,
+.gl-customer h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.gl-customer {
+  max-width: var(--column-max);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+.gl-swatches,
+.gl-type {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gl-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--space-tight);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.gl-swatches i {
+  display: block;
+  height: 32px;
+  border: 1px solid var(--slate-400);
+  border-radius: 6px;
+}
+.gl-type li {
+  margin-block-end: 4px;
+}
+
+/* The quote page's green and yellow on dark navy, over the shared customer components. */
+.gl-customer[data-palette='quote'] .hs-top-cust,
+.gl-customer[data-palette='quote'] .hs-price {
+  background: var(--slate-900);
+}
+.gl-customer[data-palette='quote'] .hs-top-cust .hs-ey,
+.gl-customer[data-palette='quote'] .hs-price .hs-ey {
+  color: var(--quote-green-light) !important;
+}
+.gl-customer[data-palette='quote'] .hs-price .hs-amt {
+  color: var(--white);
+}
+.gl-customer[data-palette='quote'] .hs-btn-hy {
+  background: var(--quote-yellow);
+  color: var(--navy);
+}
+.gl-customer[data-palette='quote'] .hs-slot[aria-pressed='true'] {
+  border-color: var(--quote-green);
+  background: var(--quote-green);
+  color: var(--slate-900);
+}
+.gl-customer[data-palette='quote'] .hs-slot[aria-pressed='true'] .hs-tiny {
+  color: var(--slate-900);
+}

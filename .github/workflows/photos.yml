@@ -1,0 +1,41 @@
+name: Screen photos
+
+# The pictures a design round is judged from (tools/photos/README.md). A crew's branch only: it is not
+# a gate on main.
+on:
+  push:
+    branches: ['inf/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: photos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  photos:
+    name: screen photos
+    runs-on: ubuntu-latest
+    # Playwright's image of the locked version, as CI's iPhone lane uses.
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        timeout-minutes: 5
+      - run: pnpm photos
+        timeout-minutes: 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen-photos
+          path: photos/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { tokenSource } from '@handy-os/ui';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
@@ -8,7 +9,22 @@ import { Gallery } from './Gallery';
 
 afterEach(() => cleanup());
 
+// Intent: the design foundation (the screen rebuild's piece 0): /gallery is the component sheet for
+// both looks of DESIGN.md.
 describe('the component gallery', () => {
+  it('shows the staff look in dark and light and the customer look, with the colours tokens.json names', () => {
+    render(<Gallery />);
+    const staff = screen.getByRole('region', { name: 'Staff look' });
+    for (const theme of ['dark', 'light'])
+      expect(within(staff).getByRole('heading', { name: `Staff look, ${theme}` })).toBeInTheDocument();
+    for (const { name } of tokenSource.desk.color)
+      if (name !== 'desk-shadow')
+        expect(within(staff).getAllByText(name.slice('desk-'.length))).toHaveLength(2);
+    const customer = screen.getByRole('region', { name: 'Customer look' });
+    expect(within(customer).getByText('quote-yellow')).toBeInTheDocument();
+    expect(within(customer).getByRole('button', { name: 'Pay £69 deposit' })).toBeInTheDocument();
+  });
+
   it('shows the components on invented data, and not the trust line', () => {
     render(<Gallery />);
     expect(screen.getByRole('heading', { name: 'Components' })).toBeInTheDocument();

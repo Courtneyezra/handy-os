@@ -1,0 +1,19 @@
+# Screen photos
+
+`pnpm photos` starts the fixture host and web app of `tools/e2e` (two invented businesses, no
+credentials), signs in as each fixture person, and photographs every surface's screens at 1280x800 and
+390x844. Pictures land in `photos/<surface>/`, which git ignores, beside a list of the text under
+4.5:1. One surface: `pnpm photos -g desk` (the names are in `surfaces.ts`).
+
+It needs Playwright's Chromium (`pnpm exec playwright install chromium`, or the browser at
+`PLAYWRIGHT_CHROMIUM_PATH`). On a shared computer start it through the queue for heavy runs. The
+"Screen photos" workflow runs it on every pushed `inf/` branch and on request, and keeps the pictures
+as its `screen-photos` artifact.
+
+A screen that cannot be photographed (an error page, a login that may not open it, a page that never
+finishes loading) fails the run. A low contrast does not: it is listed for the surface's round. The
+contrast check reads computed colours; it cannot see text over a picture or gradient, which it lists
+apart, or one element laid over another that is not its parent.
+
+Not photographed: a tenant's pick-a-day link and a visit report, which have no fixture link, and
+screens reached only by tapping.
