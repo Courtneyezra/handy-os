@@ -10,6 +10,7 @@ import {
   visitReportPath,
   type MyHome,
   type MyRepair,
+  type MyVisit,
 } from '@handy-os/contracts';
 
 /** The part of the fixture host's `/__e2e/fixture` answer the addresses are built from. */
@@ -110,17 +111,26 @@ const VISIT_REPORT = VisitReportView.parse({
   ],
 });
 
-// No fixture leaves a price waiting on a landlord's own page, so the fixture landlord's read is given
-// invented repairs at her two let homes: two prices to approve, one repair booked, one done.
-const REPAIR_IDS = [1, 2, 3, 4].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+// No fixture leaves anything waiting on a landlord's own page, so the plan landlord's read is given an
+// invented week: two prices to approve, a first visit to pick a day for, a repair and a visit booked,
+// a repair done and a gas safety record about to run out.
+const INVENTED = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 const DRIP = '/__photo/dripping-tap.jpg';
+const TAP_PRICE = {
+  totalPence: 14400,
+  days: [
+    { day: '2026-10-15', slot: 'am' as const },
+    { day: '2026-10-16', slot: null },
+  ],
+  lapsed: false,
+};
 const repairAt = (
   home: Pick<MyHome, 'propertyId' | 'address' | 'tenants'>,
   n: number,
   title: string,
   rest: Partial<MyRepair>,
 ): MyRepair => ({
-  jobId: REPAIR_IDS[n]!,
+  jobId: INVENTED(n),
   title,
   propertyId: home.propertyId,
   address: home.address,
@@ -138,35 +148,43 @@ const repairAt = (
   confirmed: false,
   ...rest,
 });
+const visitAt = (home: MyHome, n: number, open: Partial<NonNullable<MyVisit['open']>>): MyVisit => ({
+  propertyId: home.propertyId,
+  address: home.address,
+  open: {
+    visitId: INVENTED(n),
+    status: 'planned',
+    first: true,
+    dueOn: '2026-10-07',
+    day: null,
+    slot: null,
+    started: false,
+    options: [],
+    ...open,
+  },
+  last: null,
+});
 function needingYou(answer: unknown, fixture: Fixture): MyLandlordView {
   const view = MyLandlordView.parse(answer);
-  const first = view.homes.find((home) => home.propertyId === fixture.landlord.elm);
+  const first = view.homes.find((home) => home.propertyId === fixture.landlordApproval.saved.propertyId);
   const second = view.homes.find((home) => home !== first && home.tenants.length);
-  if (!first?.tenants.length || !second) throw new Error('the fixture landlord no longer has two let homes');
+  const unlet = view.homes.find((home) => !home.tenants.length);
+  if (!first?.tenants.length || !second || !unlet)
+    throw new Error("the plan landlord's three fixture homes have changed");
   const quotePath = `/quote/${fixture.landlordApproval.saved.token}`;
   const repairs = [
-    repairAt(first, 0, 'Kitchen tap drips', {
-      price: {
-        totalPence: 14400,
-        days: [
-          { day: '2026-10-15', slot: 'am' },
-          { day: '2026-10-16', slot: null },
-        ],
-        lapsed: false,
-      },
-      quotePath,
-    }),
-    repairAt(second, 1, 'Bathroom fan is loud', {
+    repairAt(first, 1, 'Kitchen tap drips', { price: TAP_PRICE, quotePath }),
+    repairAt(second, 2, 'Bathroom fan is loud', {
       price: { totalPence: 9600, days: [{ day: '2026-10-19', slot: 'pm' }], lapsed: false },
       quotePath,
     }),
-    repairAt(second, 2, 'Hallway light flickers', {
+    repairAt(second, 3, 'Hallway light flickers', {
       state: 'booked',
       step: 'booked',
       booking: { day: '2026-10-13', handyman: 'Ali' },
       paidPence: 3600,
     }),
-    repairAt(first, 3, 'Gutter cleared', {
+    repairAt(first, 4, 'Gutter cleared', {
       state: 'done',
       step: 'done',
       booking: { day: '2026-09-22', handyman: 'Ali' },
@@ -178,10 +196,45 @@ function needingYou(answer: unknown, fixture: Fixture): MyLandlordView {
   ];
   const open = (home: MyHome) =>
     repairs.filter((repair) => repair.propertyId === home.propertyId && repair.state !== 'done').length;
+  const gasRecord: MyHome['papers'][number] = {
+    paperId: INVENTED(7),
+    kind: 'gas_safety',
+    dueOn: '2026-11-20',
+    issuedOn: '2025-11-21',
+    reference: null,
+    givenToTenant: null,
+    updatePending: false,
+    due: true,
+    overdue: false,
+    url: null,
+  };
   return MyLandlordView.parse({
     ...view,
     repairs,
-    homes: view.homes.map((home) => ({ ...home, openRepairs: open(home) })),
+    visits: [
+      visitAt(first, 5, {
+        options: [
+          { day: '2026-10-20', slot: 'am' },
+          { day: '2026-10-21', slot: 'pm' },
+          { day: '2026-10-22', slot: 'am' },
+        ],
+      }),
+      visitAt(unlet, 6, { status: 'booked', day: '2026-11-02', slot: 'am' }),
+    ],
+    homes: view.homes.map((home) => ({
+      ...home,
+      openRepairs: open(home),
+      ...(home === first && {
+        papers: [gasRecord],
+        // As the record answers once it holds that paper.
+        rental:
+          home.rental?.map((row) =>
+            row.id === 'gas'
+              ? { ...row, answer: '21 November 2025', missing: null, source: 'Gas safety record' }
+              : row,
+          ) ?? null,
+      }),
+    })),
   });
 }
 const NEEDS_YOU = { [API_ROUTES.myLandlord.path]: needingYou };
@@ -189,23 +242,13 @@ const NEEDS_YOU = { [API_ROUTES.myLandlord.path]: needingYou };
 const REPAIR_DETAIL = MyRepairDetail.parse({
   repair: repairAt(
     {
-      propertyId: '00000000-0000-4000-8000-0000000000a0',
-      address: '14 Elm Road, Nottingham, NG5 1AA',
-      tenants: [{ name: 'Maya Example', mobile: '+447700900811' }],
+      propertyId: INVENTED(0),
+      address: '21 Plan Road, Leeds, LS1 4AP',
+      tenants: [{ name: 'Maya Tenant', mobile: '+447700900821' }],
     },
-    0,
+    1,
     'Kitchen tap drips',
-    {
-      price: {
-        totalPence: 14400,
-        days: [
-          { day: '2026-10-15', slot: 'am' },
-          { day: '2026-10-16', slot: null },
-        ],
-        lapsed: false,
-      },
-      quotePath: '/quote/sample',
-    },
+    { price: TAP_PRICE, quotePath: '/quote/sample' },
   ),
   whatsapp: null,
   messages: [
@@ -269,6 +312,7 @@ export const SURFACES: Record<string, Shot[]> = {
     ]),
   ],
   'landlord-pages': [
+    // A landlord with no plan and nothing waiting: the quiet pages and the plan's offer.
     ...as(
       'landlord',
       {
@@ -281,8 +325,9 @@ export const SURFACES: Record<string, Shot[]> = {
       { tall: true },
     ),
     { name: 'home', person: 'landlord', path: (f) => `/my-homes/homes/${f.landlord.elm}`, tall: true },
+    // The landlord with a plan and a saved card, in the invented week.
     ...as(
-      'landlord',
+      'planLandlord',
       {
         'needs-you': '/my-homes',
         'needs-you-repairs': '/my-homes/repairs',
@@ -292,40 +337,26 @@ export const SURFACES: Record<string, Shot[]> = {
     ),
     {
       name: 'needs-you-repair',
-      person: 'landlord',
-      path: () => `/my-homes/repairs/${REPAIR_IDS[0]}`,
+      person: 'planLandlord',
+      path: () => `/my-homes/repairs/${INVENTED(1)}`,
       changes: NEEDS_YOU,
-      answers: { [`${API_ROUTES.myLandlord.path}/repairs/${REPAIR_IDS[0]}`]: REPAIR_DETAIL },
+      answers: { [`${API_ROUTES.myLandlord.path}/repairs/${INVENTED(1)}`]: REPAIR_DETAIL },
       pictures: { [DRIP]: 'packages/evals/journeys/media/dripping-tap.jpg' },
       tall: true,
     },
     {
       name: 'needs-you-home',
-      person: 'landlord',
-      path: (f) => `/my-homes/homes/${f.landlord.elm}`,
+      person: 'planLandlord',
+      path: (f) => `/my-homes/homes/${f.landlordApproval.saved.propertyId}`,
       changes: NEEDS_YOU,
       tall: true,
     },
-    // The landlord with a plan and a saved card.
-    ...as(
-      'planLandlord',
-      {
-        'plan-landlord-repairs': '/my-homes/repairs',
-        'plan-landlord-homes': '/my-homes/homes',
-        'plan-landlord-plan': '/my-homes/plan',
-      },
-      { tall: true },
-    ),
+    // The same landlord as the fixture wrote them: the plan, and a repair Handy is still pricing.
+    { name: 'plan-landlord-plan', person: 'planLandlord', path: () => '/my-homes/plan', tall: true },
     {
       name: 'plan-landlord-repair',
       person: 'planLandlord',
       path: (f) => `/my-homes/repairs/${f.landlordApproval.saved.jobId}`,
-      tall: true,
-    },
-    {
-      name: 'plan-landlord-home',
-      person: 'planLandlord',
-      path: (f) => `/my-homes/homes/${f.landlordApproval.saved.propertyId}`,
       tall: true,
     },
     { name: 'price-link', path: (f) => `/quote/${f.landlordApproval.saved.token}` },
