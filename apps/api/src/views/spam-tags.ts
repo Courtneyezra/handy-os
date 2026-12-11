@@ -1,6 +1,6 @@
 /** The tags in force, as the "Spam to check" card and "All tags" read them. */
 import { liveSpamTags } from '@handy-os/comms';
-import type { DeskSpamTag } from '@handy-os/contracts';
+import { knownName, type DeskSpamTag } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 
@@ -50,7 +50,7 @@ export async function deskSpamTags(scope: BusinessScope): Promise<{ tags: DeskSp
     return {
       id: tag.id,
       partyId: tag.partyId,
-      name: names.get(tag.partyId) || tag.address,
+      name: knownName(names.get(tag.partyId)) ?? tag.address,
       address: tag.address,
       channel: tagging?.channel ?? (tag.address.includes('@') ? 'email' : 'whatsapp'),
       status: tag.status === 'tagged' ? 'tagged' : 'checked',

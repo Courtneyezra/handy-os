@@ -175,7 +175,8 @@ it('tags a stranger read as selling at 70% sure by default: no reply, no card, a
   expect(await cardOf(pitch.conversationId)).toBeUndefined();
   expect(sentTo(phone)).toEqual([]);
   const tag = (await tagOf(phone))!;
-  expect(tag).toMatchObject({ status: 'tagged', sure: 70, again: 0, call: false });
+  // No name came with the message, so their number is what Ben tells them apart by.
+  expect(tag).toMatchObject({ name: phone, status: 'tagged', sure: 70, again: 0, call: false });
   expect(await spamOf(tag.partyId)).toMatchObject({ ticked: true, addresses: [phone] });
   expect(await briefLines()).toContain('1 sender tagged as spam to check.');
 
