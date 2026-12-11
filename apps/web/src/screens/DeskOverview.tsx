@@ -35,9 +35,11 @@ import {
 import type { WriteAsk } from './ChatWriter';
 import { SettingsToCosign } from './DeskExceptions';
 import type { Opens } from './activityRows';
+import { SpamCheck } from './SpamCheck';
 import { DeskPipeline } from './DeskPipeline';
 import { DeskQuoteCard } from './DeskQuoteCard';
 import { ActivityPanel, TeamPanel, workingThisWeek } from './DeskRails';
+import { plural } from '../lib/format';
 import { arrivalsOf, pileAndNotes, stackTitle } from './deskStacks';
 import { Brief, Pile } from './DeskStage';
 import { DeskTeam } from './DeskTeam';
@@ -48,6 +50,7 @@ export { stacksOf } from './deskStacks';
 
 /** No customer's key can be this: theirs are ids, or start with what they name. */
 const SETTINGS = 'settings';
+const SPAM = 'spam_check';
 
 /** One column at a time below this width (ruling 98). */
 const NARROW = '(max-width: 899.98px)';
@@ -60,6 +63,7 @@ export function DeskOverview() {
   const home = useRoute('deskHome', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const queue = useRoute('deskExceptions', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const proposals = useRoute('settingProposals', undefined, { refetchInterval: LIVE_REFRESH_MS });
+  const tagged = useRoute('deskSpamTags', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const capabilities = me.data?.capabilities ?? [];
   const canManage = capabilities.includes('business.manage');
   const canDecide = routeOpenTo('deskTakeThread', capabilities);
@@ -76,7 +80,8 @@ export function DeskOverview() {
   const leaveQuote = () => {
     if (quoting) go('/desk');
   };
-  const [note, setNote] = useState<DeskCardTarget | null>(null);
+  // What he opened over the pile: a card of its own, or every spam tag.
+  const [note, setNote] = useState<DeskCardTarget | Extract<Opens, { kind: 'tags' }> | null>(null);
   const [panel, setPanel] = useState<PanelName | null>(null);
   const [talking, setTalking] = useState(false);
   // A card's button opened the chat: on whose, which may be an older card's job, and for which card.
@@ -94,11 +99,20 @@ export function DeskOverview() {
         title: 'Settings to co-sign',
       }
     : null;
-  // Both reads settle before the pile is first laid, so the settings do not arrive as a new card.
+  const unchecked = tagged.data?.tags.filter((tag) => tag.status === 'tagged') ?? [];
+  const spam: PileCard | null = unchecked.length
+    ? {
+        key: SPAM,
+        arrivals: Object.fromEntries(unchecked.map((tag) => [tag.id, 0])),
+        title: 'Spam to check',
+      }
+    : null;
+  // Every read settles before the pile is first laid, so neither card arrives as a new one.
   const cards: PileCard[] | undefined =
-    queue.data && !proposals.isPending
+    queue.data && !proposals.isPending && !tagged.isPending
       ? [
           ...(settings ? [settings] : []),
+          ...(spam ? [spam] : []),
           ...stacks.map((stack) => ({
             key: stack.key,
             arrivals: arrivalsOf(stack.items),
@@ -130,7 +144,7 @@ export function DeskOverview() {
     setFocusToken((token) => token + 1);
     setPanel(null);
   };
-  const openNote = (target: DeskCardTarget) => {
+  const openNote = (target: NonNullable<typeof note>) => {
     asked();
     leaveQuote();
     setNote(target);
@@ -145,7 +159,7 @@ export function DeskOverview() {
   const openRow = (opens: Opens) => {
     if (opens.kind === 'card') openCard(opens.key);
     else {
-      if (opens.kind === 'note') shut();
+      if (opens.kind === 'note' || opens.kind === 'tags') shut();
       openNote(opens);
     }
   };
@@ -202,6 +216,8 @@ export function DeskOverview() {
         cards={stacks}
         notes={notes}
         settings={settings ? SETTINGS : null}
+        spam={spam ? { key: SPAM, count: unchecked.length } : null}
+        anyTags={!!tagged.data?.tags.length}
         open={onStage}
         now={now}
         onOpen={openRow}
@@ -270,6 +286,10 @@ export function DeskOverview() {
     />
   ) : note?.kind === 'note' ? (
     needCard(note.key, note.title, { aside: closeNote, done: closeNote, words: 'Back to cards' })
+  ) : note?.kind === 'tags' ? (
+    <section aria-label="Spam tags" className="hb-card">
+      <SpamCheck tags={tagged.data?.tags ?? []} now={now} onOpen={openRow} onBack={closeNote} />
+    </section>
   ) : note ? (
     <DeskCard
       target={note}
@@ -297,6 +317,15 @@ export function DeskOverview() {
           <div className="hb-card-body">
             <SettingsToCosign />
           </div>
+        </section>
+      ) : top.key === SPAM && !top.gone ? (
+        <section aria-label="Needs you" tabIndex={-1} className="hb-card">
+          <div className="hb-card-meta">
+            <Chip kind="Decision" />
+            <span className="hb-mono">{plural(unchecked.length, 'sender')}</span>
+            <AsideButton onClick={pile.putAside} />
+          </div>
+          <SpamCheck tags={tagged.data?.tags ?? []} now={now} onOpen={openRow} />
         </section>
       ) : (
         needCard(top.key, top.title, {

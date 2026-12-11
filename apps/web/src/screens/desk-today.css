@@ -531,7 +531,7 @@
   color: var(--desk-fg-3);
   font-size: 12.5px;
 }
-.hs-bens-desk :is(.hb-all, .hb-live a) {
+.hs-bens-desk :is(.hb-all, .hb-live a, .hb-live button) {
   display: inline-flex;
   align-items: center;
   min-height: 30px;
@@ -544,7 +544,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-.hs-bens-desk :is(.hb-all, .hb-live a):hover {
+.hs-bens-desk :is(.hb-all, .hb-live a, .hb-live button):hover {
   text-decoration: underline;
 }
 .hs-bens-desk .hb-live {
@@ -1901,7 +1901,7 @@
     height: 44px;
   }
   .hs-bens-desk :is(.hb-out, .hb-row, .hb-man, .hb-fold, .hb-new, .hb-btn, .hs-btn),
-  .hs-bens-desk :is(.hb-activity-tabs button, .hb-all, .hb-live a),
+  .hs-bens-desk :is(.hb-activity-tabs button, .hb-all, .hb-live a, .hb-live button),
   /* Named in full: the sort box's own height would outrank the plain select below. */
   .hs-bens-desk .hb-sort select,
   .hs-bens-desk .hb-nudge > .hs-btn,
@@ -2376,4 +2376,54 @@
     flex-basis: 100%;
     order: 1;
   }
+}
+
+.hs-bens-desk .dk-tick {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.hs-bens-desk .dk-tick input {
+  flex: none;
+  margin-top: 3px;
+}
+.hs-bens-desk .dk-tick > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The All tags card has no meta row above its title to space it from the card's edge. */
+.hs-bens-desk .hb-card-head.dk-spam-head {
+  padding-top: 20px;
+}
+.hs-bens-desk .dk-spam {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-bens-desk .dk-spam li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.hs-bens-desk .dk-spam small {
+  color: var(--desk-fg-2);
+}
+.hs-bens-desk .dk-spam-name {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
 }

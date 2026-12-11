@@ -30,6 +30,7 @@ import {
   type PlaceCallRefusal,
   type Providers,
   type VoiceProvider,
+  checkSpamTags,
 } from '@handy-os/comms';
 import {
   API_ROUTES,
@@ -65,7 +66,7 @@ import {
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
 import { databaseReady, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
-import { type EnquiryLocation, startDeskQuote, stopIgnoringSender } from '@handy-os/desk';
+import { type EnquiryLocation, startDeskQuote, stopIgnoringSender, tagSenderAgain } from '@handy-os/desk';
 import {
   LandlordNotFoundError,
   LandlordRefusedError,
@@ -232,6 +233,7 @@ import {
   signOffFromDesk,
 } from './job-money';
 import { deskBrief } from './views/brief';
+import { deskSpamTags } from './views/spam-tags';
 import { deskCustomer, deskJobCustomer } from './views/customer';
 import { deadLetters } from './views/dead-letters';
 import { emailLogList, emailLogOne, markEmailRead } from './views/email-log';
@@ -1293,6 +1295,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   const readServices = servicesReader(options.serviceReaders, () => auth.now?.() ?? new Date());
   serve('deskServices', () => readServices());
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
+  serve('deskSpamTags', ({ scope }) => deskSpamTags(scope));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );
@@ -1492,7 +1495,9 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'stopIgnoringSender'
       | 'deskCustomerNote'
       | 'deskHomeNote'
-      | 'deskHomeAccess',
+      | 'deskHomeAccess'
+      | 'tagSender'
+      | 'confirmSpam',
   >(
     key: K,
     act: (ask: {
@@ -1716,6 +1721,21 @@ export function createApp(options: AppOptions): Hono<Env> {
     if (!isUuid(partyId)) throw new DeskActionError(404, 'not_found');
     return withBusiness(auth.db, principal, async (scope) => {
       await stopIgnoringSender(scope, { partyId, by: partyActor(principal.partyId), at: now });
+      return { outcome: 'done' as const };
+    });
+  });
+  servePost('tagSender', ({ principal, params, now }) => {
+    const partyId = params.partyId ?? '';
+    if (!isUuid(partyId)) throw new DeskActionError(404, 'not_found');
+    return withBusiness(auth.db, principal, async (scope) => {
+      await tagSenderAgain(scope, { partyId, by: partyActor(principal.partyId), at: now });
+      return { outcome: 'done' as const };
+    });
+  });
+  servePost('confirmSpam', ({ principal, body, now }) => {
+    const { ids } = body as { ids?: string[] };
+    return withBusiness(auth.db, principal, async (scope) => {
+      await checkSpamTags(scope, { ...(ids ? { ids } : {}), by: partyActor(principal.partyId), at: now });
       return { outcome: 'done' as const };
     });
   });

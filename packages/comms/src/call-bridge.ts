@@ -3,6 +3,7 @@ import {
   greetingFirstName,
   HANDYMAN_MISSED_CALL_TEMPLATE,
 } from '@handy-os/contracts';
+import { isSpamParty } from './spam-tags';
 import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
@@ -645,6 +646,7 @@ async function raiseInboundMissCard(
   },
   now: Date,
 ): Promise<void> {
+  if (row.customerPartyId && (await isSpamParty(scope, row.customerPartyId))) return;
   if (row.customerPartyId && !(await phoneOf(scope, row.customerPartyId))) {
     await raiseWithheldCard(scope, row, now);
     return;
@@ -729,6 +731,7 @@ async function raiseCallBackNow(
     )
     .limit(1);
   if (ringing || (await heardFromSince(scope, row))) return;
+  if (row.customerPartyId && (await isSpamParty(scope, row.customerPartyId))) return;
   await raiseException(scope, {
     kind: 'held',
     reason: 'call_back_now',
@@ -747,6 +750,19 @@ async function raiseUnreachedMiss(scope: BusinessScope, bridgeId: string, now: D
   const [row] = await scope.tx.select().from(bridgeCalls).where(own(scope, bridgeId));
   if (!row || row.direction !== 'inbound' || row.contractorPartyId || !row.conversationId) return;
   await raiseCallBackNow(scope, { ...row, conversationId: row.conversationId }, now);
+}
+
+/**
+ * "Call back now." for the missed inbound call this turn records, once its caller is no longer
+ * ignored. Nothing for a call that connected.
+ */
+export async function raiseCardForMissedCall(scope: BusinessScope, turnId: string, now: Date): Promise<void> {
+  const [row] = await scope.tx
+    .select()
+    .from(bridgeCalls)
+    .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.turnId, turnId)));
+  if (!row || (row.status !== 'missed' && row.status !== 'customer_missed')) return;
+  await raiseUnreachedMiss(scope, row.id, now);
 }
 
 /** The queued look at a missed inbound call two working hours on (`raiseInboundMissCard`). */
@@ -2529,6 +2545,7 @@ async function ensureMissedText(
     if (row.missedTextTurnId) return { send: false as const, sent: true };
     // Their voicemail answering is a miss like no answer: they are texted (`onCustomerMachine`).
     if (!textFollowsMiss(row) || !row.customerPartyId) return { send: false as const, sent: false };
+    if (await isSpamParty(scope, row.customerPartyId)) return { send: false as const, sent: false };
     // A number Ben dialled that nobody on record held: we do not know who they are, so no text.
     if (isDialledNew(row)) return { send: false as const, sent: false };
     const settings = await loadCallSettings(scope);
@@ -3061,14 +3078,17 @@ export async function beginInboundCall(
     // Outside call hours nobody is rung: straight to the missed-call text, the voicemail and the
     // call task. With `call.inbound_hours` at `always` there is no outside.
     const closed = closedFor(settings, now);
-    const route = closed
-      ? ('text' as const)
-      : nextInboundLeg(
-          { assignee: assigneePhone, business: settings.officeLeg },
-          { assignee: false, business: false },
-          line.number,
-          deps.dialAllowed,
-        );
+    // A number tagged as spam rings nobody: it goes to voicemail, with no text and no card.
+    const spam = !!customerPartyId && (await isSpamParty(scope, customerPartyId));
+    const route =
+      closed || spam
+        ? ('text' as const)
+        : nextInboundLeg(
+            { assignee: assigneePhone, business: settings.officeLeg },
+            { assignee: false, business: false },
+            line.number,
+            deps.dialAllowed,
+          );
     // No barging: the office is on a call, so this one does not ring it.
     // A call we placed that is still waiting for Ready has rung nobody: a live caller is rung ahead of it.
     const busy = route === 'business' && (await benBusy(scope, now));
@@ -3148,17 +3168,21 @@ async function missedInbound(
   return withBusiness(db, context, async (scope) => {
     const settings = await loadCallSettings(scope);
     const row = await lockBridge(scope, bridgeId);
-    const words = missedWords(
-      settings,
-      sent,
-      row?.occurredAt ?? null,
-      row?.direction === 'inbound' && row.contractorPartyId
-        ? {
-            firstName: await handymanFirstName(scope, row.contractorPartyId),
-            busy: row.error === HANDYMAN_BUSY,
-          }
-        : null,
-    );
+    // No call back is promised to a number tagged as spam.
+    const spam = !!row?.customerPartyId && (await isSpamParty(scope, row.customerPartyId));
+    const words = spam
+      ? MISSED_LINE
+      : missedWords(
+          settings,
+          sent,
+          row?.occurredAt ?? null,
+          row?.direction === 'inbound' && row.contractorPartyId
+            ? {
+                firstName: await handymanFirstName(scope, row.contractorPartyId),
+                busy: row.error === HANDYMAN_BUSY,
+              }
+            : null,
+        );
     if (callerGone || !row || !recordingOn(row) || row.redactedAt || !row.callId || !row.conversationId)
       return sayThenHangup(settings.voice, words);
     const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
@@ -3299,7 +3323,8 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
     open.customerPartyId &&
     open.conversationId &&
     !open.error &&
-    !open.withheld
+    !open.withheld &&
+    !(await isSpamParty(scope, open.customerPartyId))
   ) {
     const [firstEnabled] = await scope.tx
       .select({ value: schema.settings.value })

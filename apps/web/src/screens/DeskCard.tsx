@@ -1019,8 +1019,8 @@ function CustomerCard({
       ) : (
         <>
           <IgnoredSender customer={customer} now={now} />
-          {/* A listed sender's message stopped unread is what the ignored line already says. */}
-          {notCustomer && !(customer.ignored && notCustomer === 'stopped') && (
+          {/* A message stopped or read as spam is what the spam tick already says. */}
+          {notCustomer && !(customer.spam?.ticked && notCustomer !== 'other') && (
             <p className="dk-quiet">{`${NOT_CUSTOMER[notCustomer]} No reply was sent and no job was opened.`}</p>
           )}
           <div className="dk-tabs" role="tablist" aria-label="This customer">
