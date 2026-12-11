@@ -434,6 +434,41 @@ export async function repairLandlordStands(scope: BusinessScope, jobId: string):
 }
 
 /**
+ * The home of a landlord's or property manager's own job: no tenant reported it, its customer is
+ * kept as a landlord or manager, and it is at a home they keep. Null for any other job, including
+ * theirs at a home not on their record. Their price link is the landlord's page, where they pick
+ * the day: no tenant gives one.
+ */
+export async function landlordOwnJobOf(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ home: string } | null> {
+  const [job] = await scope.tx
+    .select({ address: properties.address, postcode: properties.postcode })
+    .from(jobs)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, jobs.businessId), eq(landlords.partyId, jobs.customerPartyId)),
+    )
+    .innerJoin(
+      properties,
+      and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
+    )
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.id, jobId),
+        isNull(jobs.tenantPartyId),
+        or(
+          eq(properties.managingPartyId, jobs.customerPartyId),
+          and(isNull(properties.managingPartyId), eq(properties.ownerPartyId, jobs.customerPartyId)),
+        ),
+      ),
+    );
+  return job ? { home: addressLine(job.address, job.postcode) } : null;
+}
+
+/**
  * Make a tenant's repair the landlord's to pay for, before it is priced: the landlord becomes the
  * job's customer and the tenant is kept as the person to talk to. Only a job at a home the person
  * rents now, from someone who has written or rung from their own number, and only while no price has
@@ -684,7 +719,17 @@ export async function landlordOfLink(scope: BusinessScope, token: string, now: D
     .select()
     .from(landlords)
     .where(
-      and(eq(landlords.businessId, scope.businessId), eq(landlords.linkTokenHash, hashLinkToken(token))),
+      and(
+        eq(landlords.businessId, scope.businessId),
+        or(
+          eq(landlords.linkTokenHash, hashLinkToken(token)),
+          // A browser confirmed on WhatsApp, for as long as the link it was confirmed with.
+          and(
+            eq(landlords.browserHash, hashLinkToken(token)),
+            eq(landlords.browserLinkHash, landlords.linkTokenHash),
+          ),
+        ),
+      ),
     );
   return row?.linkExpiresAt && row.linkExpiresAt > now ? row : null;
 }

@@ -1,11 +1,13 @@
 /**
- * Two of a landlord's tenants' repairs, priced at Handy's instant price and sent to the landlord, for
- * the price-link journey on an iPhone: invented people on Ofcom's drama numbers, written through the
- * same services the desk uses. No model is called.
+ * Two of a landlord's tenants' repairs and one job of the landlord's own, priced at Handy's instant
+ * price and sent to the landlord, for the price-link journey on an iPhone: invented people on Ofcom's
+ * drama numbers, written through the same services the desk uses. No model is called.
  *
  * `saved` is at a home that is on the landlord's plan with a card, so its page offers Approve with
  * the saved card. `payOnly` is at a home the plan does not cover, so its page offers the pay sheet.
  * Both belong to the repair's tenant, who gave a day; the landlord's price link is the one sent.
+ * `ownJob` is the landlord's own, at a third home on the plan with no tenant: its page asks the
+ * landlord for the day.
  */
 import { randomUUID } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
@@ -33,7 +35,7 @@ const VETTED_ON = new Date('2026-10-01T09:00:00Z');
  */
 const TENANT_DAY = { saved: '2026-10-12', payOnly: '2026-10-13' } as const;
 
-export type LandlordApprovalName = 'saved' | 'payOnly';
+export type LandlordApprovalName = 'saved' | 'payOnly' | 'ownJob';
 export interface LandlordApprovalFixtures {
   tokens: Record<LandlordApprovalName, string>;
   jobs: Record<LandlordApprovalName, string>;
@@ -79,10 +81,18 @@ export async function seedLandlordApprovalFixtures(
         tenants: [{ name: 'Tom Tenant', phone: '07700 900822' }],
       }),
     ),
+    ownJob: await withBusiness(db, business, (scope) =>
+      addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '25 Own Road, Leeds, LS1 4AP',
+        tenants: [],
+      }),
+    ),
   };
   await joinedPlan(db, business, {
     landlordId: landlord.landlordId,
-    propertyIds: [homes.saved.propertyId],
+    propertyIds: [homes.saved.propertyId, homes.ownJob.propertyId],
     at: now(),
     provider,
   });
@@ -155,5 +165,54 @@ export async function seedLandlordApprovalFixtures(
       await postJobToFeed(scope, fixture.jobId, now());
     });
   }
+
+  // The landlord's own job: they asked for it, no tenant reported it, so no tenant gives a day.
+  const own = await seedQuoteFixture(db, business, {
+    handyman: '',
+    lead: false,
+    title: 'Landlord approval ownJob',
+    customer: landlord.partyId,
+  });
+  jobs.ownJob = own.jobId;
+  tokens.ownJob = own.token;
+  await withBusiness(db, business, async (scope) => {
+    const propertyId = homes.ownJob.propertyId;
+    await scope.tx
+      .update(schema.properties)
+      .set({ ...LEEDS, locationSource: 'postcode', postcode: 'LS1 4AP' })
+      .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, propertyId)));
+    await appendEvent(scope, {
+      type: 'property.address_recorded',
+      actor: BY,
+      subjectId: propertyId,
+      payload: {},
+      idempotencyKey: `e2e-landlord-approval:property:${propertyId}`,
+    });
+    await scope.tx
+      .update(schema.jobs)
+      .set({ propertyId })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, own.jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: BY,
+      subjectId: own.jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `e2e-landlord-approval:moved:${own.jobId}`,
+      jobId: own.jobId,
+    });
+    await judgeInstantPrice(scope, {
+      quoteId: own.quoteId,
+      jobId: own.jobId,
+      scopeVersion: 1,
+      modelConfident: true,
+      note: null,
+      lineConfidences: [0.95, 0.95],
+      openQuestionImpacts: [],
+      by: BY,
+      attemptKey: `e2e-landlord-approval:${own.jobId}`,
+      now: now(),
+    });
+    await postJobToFeed(scope, own.jobId, now());
+  });
   return { tokens, jobs };
 }

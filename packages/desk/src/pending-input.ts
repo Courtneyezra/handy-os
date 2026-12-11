@@ -14,7 +14,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { DESK_INBOUND_TOPIC } from '@handy-os/contracts';
-import { contactOfJob, jobInvolves, schema, type BusinessScope } from '@handy-os/db';
+import { contactOfJob, jobInvolves, notLandlordJoin, schema, type BusinessScope } from '@handy-os/db';
 import { coveredByReply, SCOPE_CHANGED_HOLD, upgradeCaseFile, type CaseFile } from './case-file';
 import { restrictedScopeReview, turnWords } from './requests';
 import { recordAgentDecision } from './decision-log';
@@ -217,6 +217,7 @@ export async function quoteUpdateAsked(
           eq(turns.businessId, scope.businessId),
           eq(turns.conversationId, question.conversationId),
           eq(turns.direction, 'inbound'),
+          notLandlordJoin,
           gt(turns.occurredAt, question.occurredAt),
         ),
       )
@@ -421,6 +422,7 @@ export async function pendingQuoteInputs(
       and(
         eq(turns.businessId, scope.businessId),
         eq(turns.direction, 'inbound'),
+        notLandlordJoin,
         inArray(conversations.partyId, partyIds),
         or(gt(events.seq, earliest), requiresReaders),
       ),
@@ -705,7 +707,7 @@ export async function unresolvedAttributionPreflight(scope: BusinessScope): Prom
         eq(events.type, 'turn.recorded'),
       ),
     )
-    .where(and(eq(turns.businessId, scope.businessId), eq(turns.direction, 'inbound')));
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.direction, 'inbound'), notLandlordJoin));
   const rows = await scope.tx
     .select({ id: turns.id, jobId: turns.jobId })
     .from(turns)

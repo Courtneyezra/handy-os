@@ -83,7 +83,7 @@ export async function landlordSessionOf(auth: Auth, request: Request): Promise<P
 }
 
 /** The body, read as JSON of a small size; null for anything else. */
-async function jsonBody(request: Request): Promise<unknown> {
+export async function jsonBody(request: Request): Promise<unknown> {
   if (!isJson(request) || Number(request.headers.get('content-length') ?? 0) > MAX_BYTES) return null;
   const text = await request.text();
   if (Buffer.byteLength(text) > MAX_BYTES) return null;

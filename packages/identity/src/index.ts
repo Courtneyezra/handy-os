@@ -116,6 +116,7 @@ export {
   businessOfLandlordLink,
   endTenancy,
   handRepairToLandlord,
+  landlordOwnJobOf,
   repairLandlordStands,
   homesOf,
   issueLandlordLink,
@@ -135,4 +136,12 @@ export {
   type HomeRepair,
   type LiveTenancy,
 } from './homes';
+export {
+  closeLandlordConfirmation,
+  confirmLandlordCode,
+  landlordAwaiting,
+  landlordConfirmationState,
+  refuseTeamNumber,
+  startLandlordConfirmation,
+} from './landlord-confirm';
 export { canonicalHash, lockProperties, serviceDedupeKey } from './property-key';

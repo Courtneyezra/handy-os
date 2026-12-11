@@ -84,7 +84,8 @@ Each of these things happens in exactly one place. Do not add a second.
   `appendEvent` fails.
 - The lint refuses an insert into `events` or `event_outbox` anywhere but `appendEvent`'s own file.
 - Integrations are fed from `event_outbox`, written with the event. The worker consumes the desk's
-  topic (every inbound turn); nothing consumes any other yet.
+  topic (every inbound turn but a landlord's join message, which its own job answers and the desk never reads);
+  nothing consumes any other yet.
 - `appendEvent` also sends a `pg_notify` (ids only, held until commit). The API's one listener fans it out to the desk's live stream, `GET /v1/desk/live`, which marks the browser's reads stale; polling stays as the fallback.
 - An event payload carries ids and state, never contact details or words a person wrote. The event
   record cannot be erased, so personal data stays in the row the event points at.

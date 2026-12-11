@@ -1223,6 +1223,8 @@ export const HeldException = z.object({
       request: z.string(),
       /** On a `quote_frozen` card: the other changes held on the quote, which closing the card settles too. */
       alsoAsked: z.array(z.string()).optional(),
+      /** The number or email address Ben may close this card as spam for, ignoring what it sends later. */
+      senderToIgnore: z.string().optional(),
       originalMessage: z.string().nullable(),
       outgoingMessage: z.string().nullable(),
       outgoingStatus: z.enum(TURN_STATUSES).nullable(),
@@ -1466,22 +1468,59 @@ export type DeskHandymenView = z.infer<typeof DeskHandymenView>;
  * One customer as the desk sees them: how to reach them, their jobs, and what has happened across
  * all of those jobs, newest first. The timeline carries event types and times, never a person's words.
  */
+/**
+ * What became of a message, where the event's type alone does not say. A message of theirs: they
+ * wrote or rang. One of ours: the first to them (`we_wrote`), a reply, or one that did not or may
+ * not have arrived. A settled message of theirs: what the desk did when it did not simply answer.
+ */
+export const DESK_MESSAGE_OUTCOMES = [
+  'wrote',
+  'called',
+  'we_called',
+  'we_wrote',
+  'we_replied',
+  'not_sent',
+  'send_unknown',
+  'sending',
+  'read_as_not_a_customer',
+  'read_as_not_a_job',
+  'stopped_unread',
+  'no_reply_needed',
+  'no_reply_sent',
+  'passed_to_handyman',
+  'desk_failed',
+] as const;
+export type DeskMessageOutcome = (typeof DESK_MESSAGE_OUTCOMES)[number];
+
 export const DeskCustomerView = z.object({
   partyId: id,
   name: z.string(),
   /** How they can be reached, the best first. */
   contact: z.array(z.object({ kind: z.string(), value: z.string() })),
+  /** Present while their messages are ignored as spam: which of their addresses, and since when. */
+  ignored: z.object({ addresses: z.array(z.string()).min(1), since: at }).optional(),
   jobs: z.array(z.object({ jobId: id, title: z.string(), stage: z.enum(JOB_STAGES), createdAt: at })),
+  /**
+   * Set while the desk's reading is that they are no customer: no job, nothing sent to them, and
+   * their last settled message was read as spam or a sales pitch, stopped before it was read, or
+   * otherwise read as not from a customer.
+   */
+  notCustomer: z.enum(['spam', 'stopped', 'other']).nullable(),
+  /** The newest events, the record's own bookkeeping left out. */
   timeline: z.array(
     z.object({
       id,
       type: z.string(),
       at,
-      actor: z.enum(EVENT_ACTOR_KINDS),
+      /** Who did it: this person, one of the business's staff or handymen, another person, or the system. */
+      by: z.enum(['them', 'staff', 'handyman', 'someone', 'agent', 'system']),
+      outcome: z.enum(DESK_MESSAGE_OUTCOMES).nullable(),
       /** The job it happened on, when it was about one. */
       jobId: id.nullable(),
     }),
   ),
+  /** How many events there are to show, the ones past `timeline` included. */
+  total: z.number().int().nonnegative(),
 });
 export type DeskCustomerView = z.infer<typeof DeskCustomerView>;
 
@@ -2289,6 +2328,9 @@ export const QuoteApproveRequest = z.strictObject({
   versionId: z.uuid(),
   /** The landlord leaves the day to their tenant, who is sent a link to pick a weekday daytime. */
   tenantPicks: z.boolean().optional(),
+  /** On the landlord's own job, which no tenant gives days for: the day and part of it they picked. */
+  day: day.optional(),
+  slot: slot.optional(),
 });
 export type QuoteApproveRequest = z.infer<typeof QuoteApproveRequest>;
 
@@ -2366,11 +2408,12 @@ export const QuotePageView = z.object({
     .nullable()
     .optional(),
   jobTitle: z.string(),
-  /** On a tenant's repair, the home it is at, for the landlord who may let several. */
+  /** On a landlord's page, the home the job is at, for the landlord who may let several. */
   repairHome: z.string().optional(),
   /**
-   * Present only on a tenant's repair opened by its landlord: the page then reassures and approves
-   * rather than sells. A homeowner's view has none.
+   * Present only on a tenant's repair opened by its landlord, or on a landlord's or manager's own job
+   * at a home they keep: the page then reassures and approves rather than sells. A homeowner's view
+   * has none.
    */
   landlord: z
     .object({
@@ -2379,10 +2422,15 @@ export const QuotePageView = z.object({
       /** Their limit for a repair without asking, and whether this price is within it. */
       limitPence: pence,
       withinLimit: z.boolean(),
-      /** The days the tenant said they are in. */
+      /** The days the tenant said they are in. Empty on the landlord's own job. */
       tenantDays: z.array(z.object({ day, slot: z.enum(['am', 'pm']).nullable() })),
       /** Booked by the plan without the landlord pressing anything, under their limit. */
       bookedUnderLimit: z.boolean(),
+      /**
+       * The landlord's or manager's own job, at a home they keep, with no tenant to give days: they
+       * pick the day from those Handy's price can start, and Approve books it. Absent on a tenant's repair.
+       */
+      ownJob: z.literal(true).optional(),
     })
     .optional(),
   /** Null only when the page is `unavailable`. */
@@ -3108,10 +3156,12 @@ export const QUOTE_PAGE_ROUTES = {
   /** POST a `QuoteChoicePriceRequest`: what the lines kept come to at a tier. Reads only. Answers `QuoteChoicePrice`. */
   price: '/public/v1/quotes/:token/price',
   /**
-   * POST a `QuoteApproveRequest`: a landlord approves a tenant's repair at the price shown, charged to
-   * the card on their plan. Answers the view; refused with `quote_changed` (the price shown is no
-   * longer the one that stands), `price_expired`, `no_saved_card`, `not_bookable`,
-   * `payment_in_progress` (a payment is already being taken) or `card_declined` (402).
+   * POST a `QuoteApproveRequest`: a landlord approves a tenant's repair, or their own job on the day
+   * they picked, at the price shown, charged to the card on their plan. Answers the view; refused with
+   * `quote_changed` (the price shown is no longer the one that stands), `price_expired`,
+   * `no_saved_card`, `not_bookable`, `payment_in_progress` (a payment is already being taken),
+   * `pick_a_day` (their own job, with no day picked), `slot_unavailable` (the day picked has gone) or
+   * `card_declined` (402). A day on a tenant's repair, or `tenantPicks` on their own job, is 422.
    */
   approveSavedCard: '/public/v1/quotes/:token/approve',
   /** POST: the customer asks to message the business. Its WhatsApp goes to them through the gate. Answers `QuoteMessageUsSent`. */
@@ -4236,6 +4286,22 @@ export const API_ROUTES = {
         }),
       ),
     }),
+  },
+  /** Close a card as spam with nothing sent, and ignore what its sender writes from here on. */
+  closeAsSpam: {
+    path: '/v1/desk/exceptions/:exceptionId/spam',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: ExceptionActionResult,
+  },
+  /** The undo of `closeAsSpam`: their messages are read again. */
+  stopIgnoringSender: {
+    path: '/v1/desk/customers/:partyId/stop-ignoring',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: z.object({ outcome: z.literal('done') }),
   },
   resolveException: {
     path: '/v1/desk/exceptions/:exceptionId/resolve',

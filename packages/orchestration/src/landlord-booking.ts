@@ -5,12 +5,15 @@
  * anything that stops it leaves them the price to answer as before. An emergency takes the first free
  * handyman and waits for neither. The same booking runs when the landlord presses Approve on the
  * price page (`approveWithSavedCard`): then the price may be over their limit, because they chose it.
+ * Their own job at a home they keep has no tenant to give days, so only their press books it, on the
+ * day they picked.
  *
  * It takes the same steps as the quote page's instant route and the payment webhook, at the standard
- * price: a tenant's repair offers no date tiers.
+ * price: a landlord's page offers no date tiers.
  */
-import { systemActor, type Actor, type JobStage } from '@handy-os/contracts';
+import { systemActor, type Actor, type DiarySlot, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { landlordOwnJobOf } from '@handy-os/identity';
 import { EMERGENCY_NOTE_PREFIX, LEAD_FLAG_FACT } from '@handy-os/agents';
 import { clearPaymentFailed, transitionJobStage } from '@handy-os/desk';
 import {
@@ -34,7 +37,7 @@ import {
   recordCheckoutEconomics,
   steppedCharge,
 } from '@handy-os/quoting';
-import { and, eq, gte, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { isWeekday, openTenantPicks, TENANT_PICK_FIRST_DAY_AHEAD } from './tenant-picks';
 import { addDays, ukDay } from '@handy-os/scheduling';
 import {
@@ -46,8 +49,17 @@ import {
   startInstantBooking,
 } from './picks';
 
-const { checkouts, conversations, events, exceptions, jobs, landlordPlanHomes, landlords, quoteVersions } =
-  schema;
+const {
+  checkouts,
+  conversations,
+  events,
+  exceptions,
+  jobClaims,
+  jobs,
+  landlordPlanHomes,
+  landlords,
+  quoteVersions,
+} = schema;
 
 const BOOKER: Actor = systemActor('landlord_plan');
 /** The landlord's own press of Approve on the price: a booking they asked for, over any limit. */
@@ -61,6 +73,14 @@ const EMERGENCY_BEFORE_JOB_MS = 24 * 60 * 60_000;
 const UNBOOKED: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
 
 export type LandlordBooking = 'booked' | 'declined' | 'waiting' | 'not_due';
+/** The landlord's own press: as the plan's booking, or the day they picked on their own job has gone. */
+export type LandlordApproval = LandlordBooking | 'slot_unavailable';
+
+/** A day and part of it the landlord picked for their own job. */
+export interface PickedPlace {
+  day: string;
+  slot: DiarySlot;
+}
 
 /**
  * Whether the tenant wrote of an emergency this repair answers. An urgent reading alone no longer
@@ -210,9 +230,10 @@ export async function cardPlanOf(scope: BusinessScope, job: { customerPartyId: s
 }
 
 /**
- * The plan's card and limit for this tenant's repair, or null when the home is not on a live plan
- * with a card. `approvable` is whether Approve on the price page would go through now: the repair is
- * still unbooked and priced at Handy's instant price. The page offers the card only then.
+ * The plan's card and limit for this tenant's repair or the landlord's own job, or null when the home
+ * is not on a live plan with a card. `approvable` is whether Approve on the price page would go
+ * through now: the job is still unbooked and priced at Handy's instant price. The page offers the
+ * card only then.
  */
 export async function approvableCardOf(scope: BusinessScope, jobId: string) {
   const [job] = await scope.tx
@@ -225,7 +246,8 @@ export async function approvableCardOf(scope: BusinessScope, jobId: string) {
     })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (!job?.tenantPartyId || !job.propertyId) return null;
+  if (!job?.propertyId) return null;
+  if (!job.tenantPartyId && !(await landlordOwnJobOf(scope, jobId))) return null;
   const held = await cardPlanOf(scope, { ...job, propertyId: job.propertyId });
   if (!held) return null;
   const { plan } = held;
@@ -238,10 +260,13 @@ export async function approvableCardOf(scope: BusinessScope, jobId: string) {
   };
 }
 
-/** The landlord's saved card and the checkout to charge it for, or null when they are to be asked. */
+/**
+ * The landlord's saved card and the checkout to charge it for, or null when they are to be asked.
+ * `slot_unavailable` only on their own job: the day they picked is no longer one anybody can start.
+ */
 async function prepare(
   scope: BusinessScope,
-  input: { jobId: string; versionId: string; tenantPicks?: boolean },
+  input: { jobId: string; versionId: string; tenantPicks?: boolean; place?: PickedPlace },
   now: Date,
   by: Actor,
 ) {
@@ -250,13 +275,27 @@ async function prepare(
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
     .for('update');
-  if (!job?.tenantPartyId || !job.propertyId || job.closedAt || !UNBOOKED.includes(job.stage)) return null;
+  if (!job?.propertyId || job.closedAt || !UNBOOKED.includes(job.stage)) return null;
+  // Their own job has no tenant to give days: it is booked only by their press, on the day picked.
+  const picked = job.tenantPartyId ? null : input.place;
+  if (!job.tenantPartyId && (by !== APPROVER || !picked || !(await landlordOwnJobOf(scope, job.id))))
+    return null;
   const held = await cardPlanOf(scope, { ...job, propertyId: job.propertyId });
   if (!held) return null;
   const { plan, card } = held;
   const earlier = await ownOpenCheckout(scope, job.id, by);
-  if (earlier.checkout)
-    return earlier.checkout.providerReference ? null : { card, checkout: earlier.checkout };
+  if (earlier.checkout) {
+    if (earlier.checkout.providerReference) return null;
+    // A press cut short is charged again on its own checkout, whose key the provider charges once. On
+    // their own job the day it holds moves first to the one picked this time: the price is the same
+    // on every day, as the page sells no date tiers.
+    if (
+      picked &&
+      !(await movedToPicked(scope, { jobId: job.id, checkout: earlier.checkout, picked, by }, now))
+    )
+      return 'slot_unavailable' as const;
+    return { card, checkout: earlier.checkout };
+  }
   if (earlier.others) return null;
 
   const [standing] = await scope.tx
@@ -264,11 +303,13 @@ async function prepare(
     .from(quoteVersions)
     .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, input.versionId)));
   if (standing?.status !== 'approved') return null;
-  const emergency = await isEmergency(scope, { ...job, tenantPartyId: job.tenantPartyId });
+  const emergency = job.tenantPartyId
+    ? await isEmergency(scope, { ...job, tenantPartyId: job.tenantPartyId })
+    : false;
   // The landlord left the day to the tenant: no day was given, and the one we name is the first
   // weekday far enough ahead for the tenant to pick another (`openTenantPicks`).
-  const tenantPicks = input.tenantPicks === true && by === APPROVER && !emergency;
-  if (!emergency && !tenantPicks && !job.tenantDays?.length) return null;
+  const tenantPicks = !picked && input.tenantPicks === true && by === APPROVER && !emergency;
+  if (!picked && !emergency && !tenantPicks && !job.tenantDays?.length) return null;
   const version = await loadQuoteVersion(scope, input.versionId);
   if (!version || version.jobId !== job.id) return null;
   const kept = version.lines.filter((line) => line.status !== 'declined');
@@ -294,8 +335,9 @@ async function prepare(
   const earliest = addDays(ukDay(now), TENANT_PICK_FIRST_DAY_AHEAD);
   const places = (await instantDays(scope, job.id, now, emergency || tenantPicks))
     .filter(({ day }) => !tenantPicks || (day >= earliest && isWeekday(day)))
-    .flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot })));
-  if (!places.length) return null;
+    .flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot })))
+    .filter(({ day, slot }) => !picked || (day === picked.day && slot === picked.slot));
+  if (!places.length) return picked ? ('slot_unavailable' as const) : null;
   const economics = await customerContribution(
     scope,
     version,
@@ -326,7 +368,7 @@ async function prepare(
       if (!(error instanceof PicksBookRefusal) || error.refusal !== 'slot_unavailable') throw error;
     }
   }
-  if (!claimId) return null;
+  if (!claimId) return picked ? ('slot_unavailable' as const) : null;
   const { checkout } = await openCheckout(
     scope,
     {
@@ -352,30 +394,81 @@ async function prepare(
   return { card, checkout };
 }
 
+/**
+ * Whether the checkout of a press cut short now holds the day picked, moving its claim there when it
+ * held another. False when nobody can start on the day picked; the earlier day is then kept.
+ */
+async function movedToPicked(
+  scope: BusinessScope,
+  input: { jobId: string; checkout: { id: string; expiresAt: Date }; picked: PickedPlace; by: Actor },
+  now: Date,
+): Promise<boolean> {
+  const { jobId, checkout, picked, by } = input;
+  const [held] = await scope.tx
+    .select({ day: jobClaims.day, slot: jobClaims.slot })
+    .from(jobClaims)
+    .where(
+      and(
+        eq(jobClaims.businessId, scope.businessId),
+        eq(jobClaims.jobId, jobId),
+        eq(jobClaims.checkoutId, checkout.id),
+      ),
+    )
+    .orderBy(desc(jobClaims.createdAt))
+    .limit(1);
+  if (held?.day === picked.day && held.slot === picked.slot) return true;
+  const open = (await instantDays(scope, jobId, now, false)).some(
+    ({ day, slots }) => day === picked.day && slots.includes(picked.slot),
+  );
+  if (!open) return false;
+  try {
+    const { claimId } = await startInstantBooking(
+      scope,
+      {
+        jobId,
+        ...picked,
+        by,
+        holdMinutes: Math.max(1, (checkout.expiresAt.getTime() - now.getTime()) / 60_000),
+      },
+      now,
+    );
+    await attachClaimCheckout(scope, { claimId, checkoutId: checkout.id, by }, now);
+    return true;
+  } catch (error) {
+    if (!(error instanceof PicksBookRefusal) || error.refusal !== 'slot_unavailable') throw error;
+    return false;
+  }
+}
+
 /** Safe to repeat: a try cut short charges the same checkout, which the provider takes once. */
-export const bookWithinLandlordLimit = (
+export async function bookWithinLandlordLimit(
   money: PlanMoney,
   input: { jobId: string; versionId: string },
   now: Date,
-): Promise<LandlordBooking> => bookWithSavedCard(money, input, now, BOOKER);
+): Promise<LandlordBooking> {
+  const booked = await bookWithSavedCard(money, input, now, BOOKER);
+  // Only a day a landlord picked can be gone, and the plan's own booking picks none.
+  return booked === 'slot_unavailable' ? 'not_due' : booked;
+}
 
 /**
  * The landlord pressing Approve on the price page: the same booking and the same saved card, at any
- * price and not only within their limit. Safe to repeat for the same reason: a second press takes up
- * the checkout the first opened, and the provider charges its idempotency key once.
+ * price and not only within their limit, and on their own job the day they picked (`place`). Safe to
+ * repeat for the same reason: a second press takes up the checkout the first opened, on the day it
+ * holds, and the provider charges its idempotency key once.
  */
 export const approveWithSavedCard = (
   money: PlanMoney,
-  input: { jobId: string; versionId: string; tenantPicks?: boolean },
+  input: { jobId: string; versionId: string; tenantPicks?: boolean; place?: PickedPlace },
   now: Date,
-): Promise<LandlordBooking> => bookWithSavedCard(money, input, now, APPROVER);
+): Promise<LandlordApproval> => bookWithSavedCard(money, input, now, APPROVER);
 
 async function bookWithSavedCard(
   money: PlanMoney,
-  input: { jobId: string; versionId: string; tenantPicks?: boolean },
+  input: { jobId: string; versionId: string; tenantPicks?: boolean; place?: PickedPlace },
   now: Date,
   by: Actor,
-): Promise<LandlordBooking> {
+): Promise<LandlordApproval> {
   const cards = money.provider.cards;
   if (!cards) return 'not_due';
   let ready: Awaited<ReturnType<typeof prepare>>;
@@ -387,6 +480,7 @@ async function bookWithSavedCard(
     throw error;
   }
   if (!ready) return 'not_due';
+  if (ready === 'slot_unavailable') return ready;
   const { checkout, card } = ready;
   const result = await cards.charge({
     idempotencyKey: `landlord-booking:${checkout.id}`,

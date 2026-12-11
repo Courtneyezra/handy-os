@@ -282,6 +282,11 @@ export const QUEUE_REGISTRY = {
    */
   'masked.relay': { payload: z.strictObject({ turnId: id }) },
   /**
+   * A WhatsApp message that is a landlord's join message: confirm the number where its code is live,
+   * and reply with the link, or say the code no longer works. The desk never reads it.
+   */
+  'landlord.join': { payload: z.strictObject({ turnId: id }) },
+  /**
    * A job's masked session opened for a new lead (the assignment) after another handyman had it:
    * tell the customer, once, from his number, who has the job now and that he will be in touch.
    */

@@ -4,6 +4,7 @@
  * for a week from its start.
  */
 import { schema, type BusinessScope } from '@handy-os/db';
+import { ignoredSenderOf } from '@handy-os/desk';
 import { OFFICE_HOURS, workingMillisBetween } from '@handy-os/scheduling';
 import { and, eq, gte, inArray, like } from 'drizzle-orm';
 
@@ -52,13 +53,16 @@ export async function speedToLead(scope: BusinessScope, now: Date) {
   const ids = [...first.keys()];
   if (!ids.length) return [];
   const leads = await scope.tx
-    .select({ id: conversations.id, name: parties.displayName })
+    .select({ id: conversations.id, partyId: conversations.partyId, name: parties.displayName })
     .from(conversations)
     .innerJoin(
       parties,
       and(eq(parties.businessId, conversations.businessId), eq(parties.id, conversations.partyId)),
     )
     .where(and(eq(conversations.businessId, scope.businessId), inArray(conversations.id, ids)));
+  // Nobody owes a reply to a sender Ben called spam.
+  const ignored = new Set<string>();
+  for (const lead of leads) if (await ignoredSenderOf(scope, lead.partyId)) ignored.add(lead.id);
   const humanMessages = await scope.tx
     .select({ id: turns.conversationId, at: turns.occurredAt })
     .from(turns)
@@ -102,7 +106,7 @@ export async function speedToLead(scope: BusinessScope, now: Date) {
   return leads
     .flatMap((lead) => {
       const started = first.get(lead.id);
-      if (!started) return [];
+      if (!started || ignored.has(lead.id)) return [];
       const contacted = human.get(lead.id);
       const workingMinutes = Math.floor(
         workingMillisBetween(started, contacted ?? now, OFFICE_HOURS) / 60_000,

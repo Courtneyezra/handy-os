@@ -72,6 +72,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raisePaidWithoutDate, raiseUnassigned, transitionJobStage } from '@handy-os/desk';
+import { landlordOwnJobOf } from '@handy-os/identity';
 import {
   flexibleSaleAllowed,
   flexOptionsOf,
@@ -603,8 +604,10 @@ async function instantPageDiary(scope: BusinessScope, jobId: string, version: Qu
   const dates = diary.dates.filter((date) => inside(date.day));
   const laterDates = diary.dates.length > dates.length;
   // Each tier as the page reads it (apps/api's `recordedQuoteChoices.tiersOf`): Pick a Day's bands
-  // count only once the version has priced one.
-  const tiers = (job?.tenantPartyId ? [] : (flexOptionsOf(version.flexOptions)?.tiers ?? [])).map(
+  // count only once the version has priced one. A landlord's page, for a tenant's repair or their
+  // own job, sells none.
+  const landlords = Boolean(job?.tenantPartyId) || (await landlordOwnJobOf(scope, jobId)) !== null;
+  const tiers = (landlords ? [] : (flexOptionsOf(version.flexOptions)?.tiers ?? [])).map(
     ({ routeBands, days, ...option }) => {
       const banded = routeBanded({ routeBands, pricedBands: option.pricedBands });
       return {

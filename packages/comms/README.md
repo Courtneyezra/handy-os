@@ -143,12 +143,12 @@ The pre-filters are deterministic and pure. Worker intake runs
 known-contact and system-SMS filters, so those messages can reach the communication model even
 when they never reach a specialist. Ingest filters reject messages before a turn is recorded.
 
-| Pre-filter     | Where it runs                                                                                   | Proved by                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Known contacts | the case router; a known supplier is the `router.known_suppliers` setting, read at the intake   | `src/prefilter.test.ts`, `apps/worker/src/case-routing.test.ts` |
-| System SMS     | the case router and the intake; SMS only, so a code forwarded on WhatsApp still reaches a model | `src/prefilter.test.ts`, `apps/worker/src/case-routing.test.ts` |
-| Bounce headers | email ingest: bounces, auto-replies, bulk mail and no-reply senders never become a turn         | `src/prefilter.test.ts`, `src/inbound.test.ts`                  |
-| Web form bot   | form ingest: a filled hidden field, a form sent in under three seconds, or link stuffing        | `src/prefilter.test.ts`, `src/inbound.test.ts`                  |
+| Pre-filter     | Where it runs                                                                                                           | Proved by                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Known contacts | the case router; a known supplier or an ignored spam sender is the `router.known_suppliers` setting, read at the intake | `src/prefilter.test.ts`, `apps/worker/src/case-routing.test.ts` |
+| System SMS     | the case router and the intake; SMS only, so a code forwarded on WhatsApp still reaches a model                         | `src/prefilter.test.ts`, `apps/worker/src/case-routing.test.ts` |
+| Bounce headers | email ingest: bounces, auto-replies, bulk mail and no-reply senders never become a turn                                 | `src/prefilter.test.ts`, `src/inbound.test.ts`                  |
+| Web form bot   | form ingest: a filled hidden field, a form sent in under three seconds, or link stuffing                                | `src/prefilter.test.ts`, `src/inbound.test.ts`                  |
 
 A bot's form is answered by the form route exactly as a person's is, so the check tells a bot
 nothing. The web page sends the hidden field (`apps/web/src/enquire/EnquirePage.tsx`). It does not
@@ -410,7 +410,9 @@ and that their landlord sees their repair messages. It goes once for each tenanc
 WhatsApp, as the proposed `tenant_welcome_v1` utility template once their window is shut, and by text if
 WhatsApp refuses the number. While `comms.approved_templates` does not name that copy, nothing is tried,
 and the waiting welcomes go once it does. The worker looks every minute. A landlord's
-private link (`system.landlord_link`) is texted when Ben asks or they join from the offer form. One they ask
+private link (`system.landlord_link`) is texted when Ben asks, or when they ask the offer form for a text.
+A landlord who sends the form's `Join Handy` code on WhatsApp is answered there with the link
+(`answerLandlordJoin`, job `landlord.join`); the message starts no desk work. One they ask
 for themselves goes on WhatsApp while their window is open, in the same words, and by text otherwise. Proved
 by `src/landlord-messages.test.ts`, `apps/api/src/landlords.test.ts` and
 `apps/api/src/landlord-session.test.ts`.

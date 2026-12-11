@@ -88,6 +88,9 @@ export {
   setCallSetting,
   setPublicOrigin,
   setSenderSwitch,
+  knownSuppliersOf,
+  setSupplierListed,
+  supplierListedSince,
   type CallSettingName,
 } from './settings';
 export {
@@ -257,6 +260,7 @@ export {
   type ServiceBalance,
 } from './providers/balances';
 export {
+  answerLandlordJoin,
   landlordFormUrl,
   sendLandlordLink,
   sendTenantWelcomes,
@@ -413,6 +417,7 @@ export {
   ignoredReason,
   KNOWN_SUPPLIERS_SETTING,
   knownSupplierAddresses,
+  supplierAddress,
   parseMailbox,
   prefilter,
   systemSmsReason,

@@ -196,13 +196,15 @@ and take off homes, change the card and leave there. A failed payment is retried
 card. A tenant's repair priced within the landlord's spending limit (£150 to start; £250 for an
 emergency) is booked on one of the tenant's days, the deposit is taken from the saved card and the
 landlord is told. An emergency within the emergency limit takes the first free handyman, without
-waiting for the tenant's days. Joining is open only under terms whose wording the captain has approved (version 2, which names the free first month, is waiting for that).
-A new landlord comes in from the offer page at `/landlords` (the old `/property-managers` serves the same page): a short form makes them a landlord, or finds the one with that number, and texts their own link, which opens with slides to add a home and its tenants. "Call me first" texts nothing and leaves Ben a note. Visits are
+waiting for the tenant's days. A landlord's or manager's own job at a home they keep opens the same
+landlord's page from its price link, with no Let us pick or Priority: no tenant gives days, so they pick a
+day a handyman can start, and approving takes the deposit from the saved card and books it. Joining is open only under terms whose wording the captain has approved (version 2, which names the free first month, is waiting for that).
+A new landlord comes in from the offer page at `/landlords` (the old `/property-managers` serves the same page): a short form makes them a landlord, or finds the one with that number, and asks them to send a typed code on WhatsApp from it (or to have their link texted instead); the page then carries on into their own page, which opens with slides to add a home and its tenants. "Call me first" sends nothing and leaves Ben a note. Visits are
 given only for homes on a paid plan; Ben can still book one himself.
 
 **Not built.** One monthly bill for a manager in place of a saved card. A
 tenant cannot move a booked repair to another day themselves. A landlord's or letting agent's own
-enquiries are treated as any customer's.
+enquiries are otherwise treated as any customer's.
 
 **V1 must never**
 

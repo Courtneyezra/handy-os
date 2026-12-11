@@ -7,6 +7,7 @@ import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
+import { landlordJoinDoors } from './landlord-join-doors';
 import { seedFeedFixtures } from './feed-fixtures';
 import { PICKS_LOGINS, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
 import { seedLandlordFixtures } from './landlord-fixtures';
@@ -218,7 +219,7 @@ const provider = createStubAuthProvider(
   ),
 );
 const fake = createFakePaymentProvider({ now });
-// A landlord's two tenants' repairs, priced and sent: the landlord's price-link journey.
+// A landlord's two tenants' repairs and a job of their own, priced and sent: the landlord's price-link journey.
 const landlordApproval = await seedLandlordApprovalFixtures(database.db, business, now, fake);
 /** Where each payment returns to once paid, and where its back link goes: the quote page that started it. */
 const returns = new Map<string, string>();
@@ -534,12 +535,13 @@ const picksContext = {
 };
 const picks = await seedPicksJobs(picksContext);
 const onboarding = onboardingDoors({ db: database.db, business, providers, now });
+const landlordJoin = landlordJoinDoors({ db: database.db, business, providers, now });
 const server = serve({
   hostname: '127.0.0.1',
   port: apiPort,
   fetch: async (request) => {
     const url = new URL(request.url);
-    const door = await onboarding(request, url);
+    const door = (await onboarding(request, url)) ?? (await landlordJoin(request, url));
     if (door) return door;
     // Takes the live stream away and ends the open ones, or gives it back: what a dropped stream looks like.
     if (url.pathname === '/__e2e/live/drop' && request.method === 'POST') {
@@ -589,6 +591,7 @@ const server = serve({
         landlordApproval: {
           saved: { token: landlordApproval.tokens.saved },
           payOnly: { token: landlordApproval.tokens.payOnly },
+          ownJob: { token: landlordApproval.tokens.ownJob },
         },
         customerPage: {
           instant: { token: customerPage.tokens.instant },
