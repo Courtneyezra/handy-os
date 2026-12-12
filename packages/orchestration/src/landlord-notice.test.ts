@@ -121,7 +121,7 @@ describe('a landlord’s reminder', () => {
     expect(reminded.sent).toEqual([
       expect.objectContaining({
         to: plan.phone,
-        body: `Hi Robin, a reminder that you pay £30 a month for each home on your Handy Services landlord plan. You can see your payments or leave here: ${ORIGIN}/my-homes/plan`,
+        body: `Hi Robin, a reminder that you pay a month for each home on your Handy Services landlord plan: the price it joined at, and £5 more for each let room after the first in a house let room by room. You can see your payments or leave here: ${ORIGIN}/my-homes/plan`,
       }),
     ]);
   });
