@@ -83,6 +83,7 @@ import {
   instantPageFlexible,
   instantPagePriority,
   instantPageStart,
+  instantPageWhen,
   instantPageToday,
   nobodyEligible,
   quotePicksView,
@@ -871,7 +872,7 @@ export function leadAgentFor(
                     ? { publicSiteOrigin: quoteDelivery.publicSiteOrigin }
                     : {}),
                   ...(quoteDelivery.compose ? { compose: quoteDelivery.compose } : {}),
-                  pageStart: instantPageStart,
+                  pageStart: instantPageWhen,
                   now: now(),
                   jobId,
                   quoteId: standing.quoteId,

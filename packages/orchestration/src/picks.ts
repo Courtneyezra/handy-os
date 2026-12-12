@@ -86,6 +86,7 @@ import {
   priorityReachEnds,
   routeBanded,
   tierDays,
+  type InstantPageStart,
   type QuoteVersionView,
   withdrawOwnPrice,
 } from '@handy-os/quoting';
@@ -679,6 +680,27 @@ export async function instantPageStart(
     : dates.map((date) => date.day);
   const [day] = offered.sort();
   return day ? { day } : null;
+}
+
+/**
+ * When Handy's price's page can be booked, as the quote message that takes her the link says it: the
+ * first day its calendar offers (`instantPageStart`); with none, Priority while the page sells it
+ * (`instantPagePriority`), else a part of today at Priority's price (`instantPageToday`); null when it
+ * books nothing, where the page says it has no dates (apps/web's express/choice.ts `noDayOnOffer`).
+ * Exception 12e9e3d0, 9 Dec 2026: a page sold Priority on its only two days while its quote message
+ * said there were no dates online.
+ */
+export async function instantPageWhen(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<InstantPageStart> {
+  const start = await instantPageStart(scope, jobId, version, now);
+  if (start) return start;
+  if (await instantPagePriority(scope, jobId, version, now)) return { day: null, sooner: 'priority' };
+  if (await instantPageToday(scope, jobId, version, now)) return { day: null, sooner: 'today' };
+  return null;
 }
 
 /** The day a claim is for, how long its work takes, and her request to start early with it. */

@@ -1023,9 +1023,10 @@ back to the frozen link.
   earlier call's line only on a first message, refused in a chat already going with the 👋, where a
   first name we have is said once inside a line instead; no price in words, guarantee or booking claim, as the
   lead's own replies; people first and the instant price only for an instant version, when it can be done only as
-  its quote page says it (the page's earliest start, or no dates online yet, and never done within a
-  span of days; read through `instantPageStart` in
-  @handy-os/orchestration), the link exactly as given on its own line, the call line only where the
+  its quote page says it (the page's earliest start; with no day to pick but Priority, or today at its
+  price, on sale, that it books that at the Priority price; or no dates online yet; never done within a
+  span of days; read through `instantPageWhen` in
+  @handy-os/orchestration, [`instant-days-parity.test.ts`](../../apps/api/src/instant-days-parity.test.ts)), the link exactly as given on its own line, the call line only where the
   house rule says so, 👋 👉 ⭐ only, the name question the lead asked kept as its own question, never a figure, a timing or that the quote
   is coming), written again up to three times with the reasons, then the short fixed message. A
   sentence of the business's approved words that the lead's answer says (its knowledge base, read at
