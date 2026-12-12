@@ -7,6 +7,7 @@ import {
   ServiceOptionSet,
   standardQuotePresentation,
 } from './customer-picture';
+import { ARRIVAL_WINDOW_STARTS } from './arrival';
 import { MeasuringAgentEdit, MeasuringAgentView } from './measuring-agent';
 import { CustomerPriceEdit, CustomerPriceView } from './customer-price';
 import {
@@ -3014,6 +3015,8 @@ export const QuoteCheckoutRequest = z
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The service options the customer adds: each one of `serviceOptions`. */
     options: ServiceOptionSet.optional(),
+    /** The two hours the customer wants, when they add the arrival window: needs Pick a Day and sits inside the part of the day picked. */
+    arrivalWindow: z.enum(ARRIVAL_WINDOW_STARTS).optional(),
     /**
      * Pay in the device wallet: the answer is a `QuoteWalletCheckoutStarted`, whose secret the
      * provider's script confirms the payment with, in place of a pay page.

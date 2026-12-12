@@ -11,6 +11,7 @@ import {
   QuoteChoicePrice,
   QuoteCheckoutStarted,
   QuotePageView,
+  arrivalWindowStartsIn,
   systemActor,
 } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -245,6 +246,7 @@ describe('the priced service options', () => {
       paymentOption: 'deposit_then_balance',
       declined: [door],
       options,
+      arrivalWindow: arrivalWindowStartsIn(day.slots[0]!)[0],
     };
     const response = await post(path('checkout', fixture.token), choice);
     expect(response.status).toBe(200);
@@ -358,6 +360,82 @@ describe('the priced service options', () => {
       ),
     );
     expect(paid!.approvedPayPence).toBeGreaterThan(payAtRateCard(kept.slice(0, 2), card));
+  });
+
+  // Intent: the captain's "the paid two-hour window becomes real": she picks the two hours inside
+  // the part of the day she picked, and what she was told is kept with the payment.
+  it('keeps the two hours she picked on her payment, and refuses a window with no valid hours', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    const day = pickADayOf(view);
+    const slot = day.slots[0]!;
+    const base = {
+      day: day.day,
+      slot,
+      paymentOption: 'deposit_then_balance',
+      declined: [doorOf(view)],
+    };
+    const book = (extra: Record<string, unknown>) =>
+      post(path('checkout', fixture.token), { ...base, ...extra });
+    const refusals = [
+      // The extra with no hours, hours without the extra, and hours outside the part she picked.
+      { options: ['arrival_window'] },
+      { arrivalWindow: arrivalWindowStartsIn(slot)[0] },
+      { options: ['arrival_window'], arrivalWindow: arrivalWindowStartsIn(slot === 'am' ? 'pm' : 'am')[0] },
+    ];
+    for (const extra of refusals) {
+      const refused = await book(extra);
+      expect([refused.status, await refused.json()]).toEqual([409, { error: 'window_unavailable' }]);
+    }
+    expect(await t.admin('select 1 from checkouts where job_id = $1', [fixture.jobId])).toEqual([]);
+
+    const start = arrivalWindowStartsIn(slot).at(-1)!;
+    const started = await book({ options: ['arrival_window'], arrivalWindow: start });
+    expect(started.status).toBe(200);
+    expect(await t.admin('select arrival from checkouts where job_id = $1', [fixture.jobId])).toEqual([
+      { arrival: { kind: 'window', start } },
+    ]);
+    // Her confirmation names those two hours, not the part of the day.
+    await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
+    const told = providers.messaging.sent.at(-1)!.body;
+    expect(told).toContain(
+      slot === 'am' ? 'arriving between 11am and 1pm.' : 'arriving between 4pm and 6pm.',
+    );
+  });
+
+  it('keeps only the day for a way that names no part of it, and the part for Pick a day', async () => {
+    const part = await quoted();
+    const partView = await page(part.token);
+    const partDay = pickADayOf(partView);
+    const plain = await post(path('checkout', part.token), {
+      day: partDay.day,
+      slot: partDay.slots[0],
+      paymentOption: 'deposit_then_balance',
+      declined: [doorOf(partView)],
+    });
+    expect(plain.status).toBe(200);
+    expect(await t.admin('select arrival from checkouts where job_id = $1', [part.jobId])).toEqual([
+      { arrival: { kind: 'part' } },
+    ]);
+
+    const flex = await quoted();
+    const flexView = await page(flex.token);
+    await offerFlexDays(
+      t.db,
+      business,
+      flex,
+      { flex: [{ date: pickADayOf(flexView).day, routeReason: 'Already nearby that morning' }] },
+      NOW,
+    );
+    const flexible = await post(path('checkout', flex.token), {
+      tier: 'flex',
+      days: [pickADayOf(flexView).day],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(flexible.status).toBe(200);
+    expect(await t.admin('select arrival from checkouts where job_id = $1', [flex.jobId])).toEqual([
+      { arrival: { kind: 'day' } },
+    ]);
   });
 
   it('carries the options chosen with the job when extra work is found and accepted', async () => {

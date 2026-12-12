@@ -357,7 +357,6 @@ it('offers the extras she did not take once she has paid, and adds them to what 
   expect(before.extrasToAdd?.map((o) => [o.option, o.pricePence])).toEqual([
     ['photo_report', 1_500],
     ['tenant_liaison', 2_500],
-    ['arrival_window', expect.any(Number)],
     ['key_collection', 2_500],
     ['alarm_check', 1_500],
   ]);
@@ -371,7 +370,7 @@ it('offers the extras she did not take once she has paid, and adds them to what 
   // £15, £25 and £15 more after the job; nothing more is paid now.
   expect(after.booking!.balancePence).toBe(owedBefore + 5_500);
   expect(after.booking!.paidPence).toBe(paidBefore);
-  expect(after.extrasToAdd?.map((o) => o.option)).toEqual(['tenant_liaison', 'arrival_window']);
+  expect(after.extrasToAdd?.map((o) => o.option)).toEqual(['tenant_liaison']);
   expect(after.quote!.lines.filter((line) => line.serviceOption).map((line) => line.pricePence)).toEqual([
     1_500, 2_500, 1_500,
   ]);
@@ -397,10 +396,19 @@ it('adds an extra once: asked again it is refused and the balance stays', async 
 it('prices an extra after paying exactly as it was priced before: the same for anyone', async () => {
   const { view, addExtras } = await paidPlain();
   const offered = (await view()).extrasToAdd!;
-  const arrival = offered.find((o) => o.option === 'arrival_window')!;
+  const keys = offered.find((o) => o.option === 'key_collection')!;
   const { booking: before } = await view();
-  const after = QuotePageView.parse(await (await addExtras(['arrival_window'])).json());
-  expect(after.booking!.balancePence - before!.balancePence).toBe(arrival.pricePence);
+  const after = QuotePageView.parse(await (await addExtras(['key_collection'])).json());
+  expect(after.booking!.balancePence - before!.balancePence).toBe(keys.pricePence);
+}, 180_000);
+
+// Intent: the paid arrival window is two hours inside the part of the day she picked, so it is sold
+// while booking and cannot be added once the part is fixed.
+it('does not offer or accept the arrival window after paying', async () => {
+  const { view, addExtras } = await paidPlain();
+  expect((await view()).extrasToAdd?.some((o) => o.option === 'arrival_window')).toBe(false);
+  const refused = await addExtras(['arrival_window']);
+  expect([refused.status, await refused.json()]).toEqual([409, { error: 'option_unavailable' }]);
 }, 180_000);
 
 it('stops offering and refuses extras from the day of the visit', async () => {

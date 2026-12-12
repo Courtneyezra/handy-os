@@ -153,6 +153,7 @@ import {
   type PostalAddress,
   type PricedLine,
   type WelcomeGiftGrant,
+  type ArrivalTold,
   type SendLine,
   LANDLORD_CHARGE_STATUSES,
   LANDLORD_PLAN_END_REASONS,
@@ -3696,6 +3697,12 @@ export const checkouts = pgTable(
     amountPence: pence('amount_pence'),
     /** The welcome gift the customer picked, done free on the visit this payment books. Null for none. */
     welcomeGift: jsonb('welcome_gift').$type<WelcomeGiftGrant>(),
+    /**
+     * What the customer was told to expect of the time of the visit this payment books: the part of
+     * the day they picked, the day only, or the two hours they paid for. Null on a checkout opened
+     * before this was kept: the visit's messages then name the part of the day it holds.
+     */
+    arrival: jsonb('arrival').$type<ArrivalTold>(),
     /** When its payment window ends, with the held date and never after the price lock: the provider takes no payment for it after this. */
     expiresAt: at('expires_at').notNull(),
     status: text('status', { enum: CHECKOUT_STATUSES }).notNull().default('open'),

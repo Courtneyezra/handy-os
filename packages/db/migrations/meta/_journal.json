@@ -1177,6 +1177,13 @@
       "when": 1797064531559,
       "tag": "0167_let_rooms",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1797072333299,
+      "tag": "0168_rare_beyonder",
+      "breakpoints": true
     }
   ]
 }

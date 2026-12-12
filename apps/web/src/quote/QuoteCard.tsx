@@ -85,6 +85,8 @@ export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = 
   early_start_required:
     'Priority starts within your cancellation period. Please tick the box to ask us to start.',
   option_unavailable: 'One of the extras you added is no longer on offer. Please check your choice again.',
+  window_unavailable:
+    'Pick two hours inside the morning, afternoon or day you chose, or take the window off.',
   not_booked: 'It is too late to add extras to this visit. Message us and we will see what we can do.',
   no_room: 'This visit has no room for those extras. Message us and we will fit them in if we can.',
 };

@@ -33,6 +33,7 @@ const STOP_WORDS: Record<QuoteStopReason, string> = {
   gift_unavailable: 'the free extra was unavailable',
   early_start_required: 'early start not agreed',
   option_unavailable: 'that extra was unavailable',
+  window_unavailable: 'the arrival window had no valid two hours',
   wallet_unavailable: 'wallet payment unavailable',
   invalid: 'address not accepted',
   address_outside_quote: 'address outside the quoted area',
