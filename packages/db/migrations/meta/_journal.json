@@ -1191,6 +1191,13 @@
       "when": 1797082750204,
       "tag": "0169_open_sebastian_shaw",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1797083295144,
+      "tag": "0170_faulty_gorilla_man",
+      "breakpoints": true
     }
   ]
 }

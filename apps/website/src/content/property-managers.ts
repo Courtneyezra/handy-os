@@ -3,7 +3,7 @@
  * figures are the plan's own, read from the contracts, and nothing on it has a clock. It offers no gas
  * safety checks and no gas work, which Handy does not do.
  */
-import { FOUNDING_OFFER, LANDLORD_PLAN } from '@handy-os/contracts';
+import { FOUNDING_OFFER, LANDLORD_PLAN, joinPricePence } from '@handy-os/contracts';
 import { BRAND_FACTS } from '../facts';
 import type { OfferContent } from '../landing/config';
 
@@ -268,7 +268,7 @@ export const landlordOffer: { path: string; title: string; description: string; 
     },
     agents: {
       heading: 'Letting agents and block managers',
-      text: 'Send us the work order. We contact the tenant and book the slot, and photos and the invoice follow the job.',
+      text: `Send us the work order. We contact the tenant and book the slot, and photos and the invoice follow the job. If you manage homes for their owners, you can join the plan without the planned visits for ${pounds(joinPricePence(false))} a home, ${pounds(LANDLORD_PLAN.visitsPence)} less, as you inspect them yourself.`,
     },
     before: {
       heading: 'Before you join',

@@ -10,6 +10,7 @@ import {
   MyPlan,
   homeMonthlyPence,
   joiningRoomFeePence,
+  joinPricePence,
 } from '@handy-os/contracts';
 import { type BusinessScope } from '@handy-os/db';
 import { leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/domain';
@@ -85,6 +86,8 @@ export async function myPlan(
   return MyPlan.parse({
     open: agreement.approvedOn !== null,
     monthlyFeePence: LANDLORD_PLAN.monthlyFeePence,
+    noVisitsFeePence: landlord.kind === 'manager' ? joinPricePence(false) : null,
+    visits: running?.visits ?? true,
     foundingHomesLeft: Math.max(0, (deps.foundingHomes ?? FOUNDING_OFFER.homes) - given.size),
     agreementVersion: agreement.version,
     status: plan?.status ?? 'none',
@@ -113,7 +116,7 @@ export async function myPlan(
       propertyId: home.propertyId,
       monthlyPence:
         priceOn.get(home.propertyId) ??
-        homeMonthlyPence(LANDLORD_PLAN.monthlyFeePence, roomFee, home.letRooms),
+        homeMonthlyPence(joinPricePence(running?.visits ?? true), roomFee, home.letRooms),
       letRooms: home.letRooms,
       address: addressLine(home.address, home.postcode),
       onPlan: onPlan.has(home.propertyId),
