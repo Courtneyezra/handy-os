@@ -252,6 +252,7 @@ async function raiseCharge(
     periodNumber: number;
     periodStart: string;
     homes: string[];
+    homePence: number[];
     pence: number;
     tryOn: string;
     at: Date;
