@@ -17,6 +17,7 @@ import type {
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
+  addressLine,
   can,
   notesAbout,
   payerNameLockOf,
@@ -89,7 +90,25 @@ async function deskFacts(scope: BusinessScope, jobId: string, now: Date): Promis
   const version = (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId);
   const invoiceId = await liveInvoiceId(scope, jobId);
   const invoice = invoiceId ? await invoiceBalance(scope, invoiceId) : null;
+  const [place] = await scope.tx
+    .select({
+      propertyId: schema.properties.id,
+      address: schema.properties.address,
+      postcode: schema.properties.postcode,
+    })
+    .from(schema.jobs)
+    .innerJoin(
+      schema.properties,
+      and(
+        eq(schema.properties.businessId, schema.jobs.businessId),
+        eq(schema.properties.id, schema.jobs.propertyId),
+      ),
+    )
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
   return {
+    home: place
+      ? { propertyId: place.propertyId, address: addressLine(place.address, place.postcode) }
+      : null,
     versions: await quoteRows(scope, [jobId], now),
     quote: version
       ? {

@@ -7,6 +7,7 @@ export interface Fixture {
   customerPage: { instant: { token: string }; guide: { token: string } };
   landlordApproval: { saved: { token: string } };
   handymen: { diary: string };
+  landlord: { elm: string };
 }
 
 export interface Shot {
@@ -59,6 +60,8 @@ export const SURFACES: Record<string, Shot[]> = {
       erasure: '/desk/erasure',
     }),
     teamDetails,
+    // A home's record on the stage of Today: its people, jobs, photos, notes and file.
+    { name: 'home-record', person: 'operator', path: (f) => `/desk/homes/${f.landlord.elm}` },
     // His working days, in the place of his record.
     { name: 'team-days', person: 'operator', path: (f) => `/desk/team/${f.handymen.diary}/days` },
     // The pages that folded into the desk, in its light colours too.
