@@ -19,10 +19,10 @@ export const LANDLORD_PLAN_TEMPLATES = {
   joined: 'landlord_plan_joined_v1',
   payment_failed: 'landlord_plan_payment_failed_v1',
   payment_gave_up: 'landlord_plan_payment_gave_up_v1',
-  reminder: 'landlord_plan_reminder_v1',
+  reminder: 'landlord_plan_reminder_v2',
   ended: 'landlord_plan_ended_v1',
   ended_owing: 'landlord_plan_ended_owing_v1',
-  terms_change: 'landlord_plan_terms_change_v1',
+  terms_change: 'landlord_plan_terms_change_v2',
 } as const;
 
 interface Copy {
@@ -95,14 +95,14 @@ export const LANDLORD_NOTICE_COPY: Readonly<Record<string, Copy>> = {
     'Hi {{1}}, we still could not take the monthly payment for your landlord plan. Please change your card on your homes page. Someone at Handy will be in touch.',
   ),
   [LANDLORD_PLAN_TEMPLATES.reminder]: planCopy(
-    'Hi {{1}}, a reminder that you pay £30 a month for each home on your Handy Services landlord plan. You can see your payments or leave on your homes page.',
+    'Hi {{1}}, a reminder that you pay a month for each home on your Handy Services landlord plan: the price it joined at, and £5 more for each let room after the first in a house let room by room. You can see your payments or leave on your homes page.',
   ),
   [LANDLORD_PLAN_TEMPLATES.ended]: planCopy(
     'Hi {{1}}, your Handy Services landlord plan has ended and nothing more will be taken each month. Your plan is on your homes page.',
   ),
   [LANDLORD_PLAN_TEMPLATES.terms_change]: {
     ...planCopy(
-      'Hi {{1}}, your Handy Services landlord plan has new terms from {{2}}: a handyman on call can make your home safe at night, and we prepare the answers for your rental database entry. The price stays £30 a month for each home. You can read them, and leave before then, on your homes page.',
+      'Hi {{1}}, your Handy Services landlord plan has new terms from {{2}}: each home keeps the price it joined at, and a house let room by room pays £5 a month more for each let room after the first. Homes already on your plan pay no room fee. You can read them, and leave before then, on your homes page.',
     ),
     variables: { '1': 'name', '2': 'day' },
   },

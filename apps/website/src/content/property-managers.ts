@@ -9,6 +9,7 @@ import type { OfferContent } from '../landing/config';
 
 const pounds = (pence: number) => `£${pence / 100}`;
 const fee = pounds(LANDLORD_PLAN.monthlyFeePence);
+const roomFee = pounds(LANDLORD_PLAN.roomFeePence);
 const { minimumMonths, coolingOffDays, spendingLimitPence, emergencyLimitPence } = LANDLORD_PLAN;
 const foundingHeading = `The first ${FOUNDING_OFFER.homes} homes get their first month free`;
 const minimum = `At least ${minimumMonths} months`;
@@ -17,12 +18,12 @@ const coolingOff = `${coolingOffDays} days to change your mind`;
 export const landlordOffer: { path: string; title: string; description: string; content: OfferContent } = {
   path: 'landlords',
   title: 'Landlord Maintenance Plan in Nottingham & Derby | {brand}',
-  description: `A monthly plan for landlords in Nottingham and Derby: ${fee} a home. Your tenants message us, you see a fixed price first and say yes. The first ${FOUNDING_OFFER.homes} homes get their first month free.`,
+  description: `A monthly plan for landlords in Nottingham and Derby: ${fee} a home, with ${roomFee} more for each further let room in a house let room by room. Your tenants message us, you see a fixed price first and say yes. The first ${FOUNDING_OFFER.homes} homes get their first month free.`,
   content: {
     eyebrow: 'Handy Landlord Plan',
     h1: 'Your tenants message us. You just say yes.',
     lede: `Tenants report repairs to us at any hour, you see a fixed price first, and every home has a record of what was done.`,
-    price: { figure: fee, per: 'a month for each home', note: 'VAT included' },
+    price: { figure: fee, per: 'a month for each home', note: `VAT included. A house let room by room pays ${roomFee} more for each let room after the first. A home keeps the price it joined at.` },
     founding: {
       line: `${foundingHeading}.`,
       heading: foundingHeading,

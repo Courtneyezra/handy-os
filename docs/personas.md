@@ -204,7 +204,7 @@ certificates and invoices. A repair that is not paid for leaves the page when it
 terms and pay the first month on the payment provider's page, which saves their card. The first 50 homes
 to join have their first month free: for them the card is saved with nothing taken, and the first £30 is
 taken a month later. Each home costs
-£30 a month, VAT included, for at least 12 months, with 14 days to cancel for a full refund. They add
+£30 a month, plus £5 for each let room after the first in a house let room by room, VAT included, for at least 12 months, with 14 days to cancel for a full refund. They add
 and take off homes, change the card and leave there. A failed payment is retried twice, then Ben has a
 card. A tenant's repair priced within the landlord's spending limit (£150 to start; £250 for an
 emergency) is booked on one of the tenant's days, the deposit is taken from the saved card and the

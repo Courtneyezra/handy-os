@@ -9,6 +9,7 @@
 import {
   GATE_TAXONOMY,
   HOME_PLACE_WORDS,
+  LANDLORD_PLAN,
   type StateConfigEntry,
   TENANT_DAYS_NOTE,
 } from '@handy-os/contracts';
@@ -507,7 +508,7 @@ function landlordHomeFact(home: Landlord['homes'][number]): string {
 }
 
 function landlordPlanFact(plan: Landlord['plan']): string {
-  const fee = `${sumOnRecord(plan.monthlyFeePence)} a month a home`;
+  const fee = `${sumOnRecord(plan.monthlyFeePence)} a month a home, ${sumOnRecord(LANDLORD_PLAN.roomFeePence)} more for each let room after the first in a house let room by room, and a home keeps the price it joined at`;
   const standing =
     plan.status === 'active'
       ? `active, ${plan.homesOnPlan} home${plan.homesOnPlan === 1 ? '' : 's'} on it at ${fee}`
