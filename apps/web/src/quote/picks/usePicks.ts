@@ -59,6 +59,7 @@ export function payingThrough(client: QuoteClient, instantOffered: boolean): Quo
       declined,
       options,
       gift,
+      tenant,
       startWithinCancellationPeriod,
       paymentOption,
     } = request;
@@ -72,6 +73,7 @@ export function payingThrough(client: QuoteClient, instantOffered: boolean): Quo
       ...(declined?.length ? { declined } : {}),
       ...(options?.length ? { options } : {}),
       ...(gift ? { gift } : {}),
+      ...(tenant ? { tenant } : {}),
       ...(startWithinCancellationPeriod ? { startWithinCancellationPeriod } : {}),
     };
   };

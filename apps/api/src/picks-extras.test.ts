@@ -173,7 +173,6 @@ async function bookedWith(options: string[] | undefined) {
 it('offers the extras on Handy’s price at the business’s prices, none chosen', async () => {
   const { page } = await bookedWith(undefined);
   expect(page.serviceOptions?.map((o) => [o.option, o.fixedPence])).toEqual([
-    ['tenant_liaison', expect.any(Number)],
     ['arrival_window', expect.any(Number)],
     ['key_collection', 2_500],
     ['alarm_check', 1_500],
@@ -354,7 +353,6 @@ it('offers the extras she did not take once she has paid, and adds them to what 
   const before = await view();
   expect(before.state).toBe('accepted');
   expect(before.extrasToAdd?.map((o) => [o.option, o.pricePence])).toEqual([
-    ['tenant_liaison', 2_500],
     ['key_collection', 2_500],
     ['alarm_check', 1_500],
   ]);
@@ -368,7 +366,7 @@ it('offers the extras she did not take once she has paid, and adds them to what 
   // £25 and £15 more after the job; nothing more is paid now.
   expect(after.booking!.balancePence).toBe(owedBefore + 4_000);
   expect(after.booking!.paidPence).toBe(paidBefore);
-  expect(after.extrasToAdd?.map((o) => o.option)).toEqual(['tenant_liaison']);
+  expect(after.extrasToAdd?.map((o) => o.option)).toEqual([]);
   expect(after.quote!.lines.filter((line) => line.serviceOption).map((line) => line.pricePence)).toEqual([
     2_500, 1_500,
   ]);

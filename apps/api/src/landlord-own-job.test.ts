@@ -136,23 +136,34 @@ async function anOwnJob(
     plan?: boolean;
     /** The home is let: somebody lives in it and rents it from them. */
     let?: boolean;
+    /** Another job for a landlord an earlier call made, at the same home. */
+    again?: Awaited<ReturnType<typeof anOwnJob>>;
   } = {},
-) {
-  const phone = `+4477009007${String(n).padStart(2, '0')}`;
+): Promise<{
+  jobId: string;
+  token: string;
+  phone: string;
+  tenantPhone: string;
+  address: string;
+  keeper: { partyId: string; landlordId: string; propertyId: string };
+}> {
+  const phone = options.again?.phone ?? `+4477009007${String(n).padStart(2, '0')}`;
   const kind = options.kind ?? 'landlord';
   const address = `${n} Test Road, Beeston, NG9 2AB`;
   const tenantPhone = `+4477009008${String(n).padStart(2, '0')}`;
-  const keeper = await scoped(async (scope) => {
-    const landlord = await addLandlord(scope, { ...writing, name: 'Robin Example', phone, kind });
-    const { propertyId } = await addHome(scope, {
-      ...writing,
-      landlordId: landlord.landlordId,
-      address,
-      ...(kind === 'manager' ? { ownerName: 'Ola Example' } : {}),
-      tenants: options.let ? [{ name: 'Sam Example', phone: tenantPhone }] : [],
-    });
-    return { ...landlord, propertyId };
-  });
+  const keeper =
+    options.again?.keeper ??
+    (await scoped(async (scope) => {
+      const landlord = await addLandlord(scope, { ...writing, name: 'Robin Example', phone, kind });
+      const { propertyId } = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address,
+        ...(kind === 'manager' ? { ownerName: 'Ola Example' } : {}),
+        tenants: options.let ? [{ name: 'Sam Example', phone: tenantPhone }] : [],
+      });
+      return { ...landlord, propertyId };
+    }));
   const arrived = await receiveMessage(
     t.db,
     business,
@@ -176,22 +187,24 @@ async function anOwnJob(
   });
   if ((options.at ?? 'theirs') === 'theirs')
     await scoped(async (scope) => {
-      await scope.tx
-        .update(schema.properties)
-        .set({ latitude: HOME.latitude, longitude: HOME.longitude, locationSource: 'postcode' })
-        .where(
-          and(
-            eq(schema.properties.businessId, scope.businessId),
-            eq(schema.properties.id, keeper.propertyId),
-          ),
-        );
-      await appendEvent(scope, {
-        type: 'property.address_recorded',
-        actor: BY,
-        subjectId: keeper.propertyId,
-        payload: {},
-        idempotencyKey: `own-job:property:${keeper.propertyId}`,
-      });
+      if (!options.again) {
+        await scope.tx
+          .update(schema.properties)
+          .set({ latitude: HOME.latitude, longitude: HOME.longitude, locationSource: 'postcode' })
+          .where(
+            and(
+              eq(schema.properties.businessId, scope.businessId),
+              eq(schema.properties.id, keeper.propertyId),
+            ),
+          );
+        await appendEvent(scope, {
+          type: 'property.address_recorded',
+          actor: BY,
+          subjectId: keeper.propertyId,
+          payload: {},
+          idempotencyKey: `own-job:property:${keeper.propertyId}`,
+        });
+      }
       await scope.tx
         .update(schema.jobs)
         .set({ propertyId: keeper.propertyId })
@@ -245,14 +258,14 @@ async function anOwnJob(
     }),
   );
   const { token } = await scoped((scope) => createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY }));
-  if ((options.at ?? 'theirs') === 'theirs' && (options.plan ?? true))
+  if (!options.again && (options.at ?? 'theirs') === 'theirs' && (options.plan ?? true))
     await joinedPlan(t.db, business, {
       landlordId: keeper.landlordId,
       propertyIds: [keeper.propertyId],
       at: new Date(),
       provider: payments,
     });
-  return { jobId, token, phone, tenantPhone, address };
+  return { jobId, token, phone, tenantPhone, address, keeper };
 }
 
 const path = (route: keyof typeof QUOTE_PAGE_ROUTES, link: string) =>
@@ -660,5 +673,145 @@ describe("a landlord's own job on its price link", () => {
     expect(told).toContain("It's booked with Sam on");
     expect(told).toContain('arriving between');
     expect(told).not.toMatch(/£|pick-a-day|quote\//);
+  });
+
+  /** The pay sheet's booking of Handy's price with the extras given, settled by the provider's notice. */
+  async function paidOnSheet(token: string, extras: Record<string, unknown>) {
+    const { started, day } = await startedOnSheet(token, extras);
+    if (started.status !== 200) return { started, outcome: null, day };
+    return { started, day, ...(await settled(started)) };
+  }
+  /** Opens the checkout on the first place that still fits the extras, leaving it unpaid. */
+  async function startedOnSheet(token: string, extras: Record<string, unknown>) {
+    // The extra adds a quarter of an hour, so the first place offered may no longer fit it.
+    let started!: Response;
+    let day!: { day: string; slot: string };
+    places: for (const offered of (await picksOf(token)).instant!.days)
+      for (const slot of offered.slots) {
+        day = { day: offered.day, slot };
+        started = await post('bookInstant', token, {
+          day: offered.day,
+          slot,
+          paymentOption: 'deposit_then_balance',
+          ...extras,
+        });
+        if (started.status === 200 || (await started.clone().json()).error !== 'slot_unavailable')
+          break places;
+      }
+    return { started, day };
+  }
+  async function settled(started: Response) {
+    const reference = QuoteCheckoutStarted.parse(await started.json())
+      .payUrl.split('/')
+      .at(-1)!;
+    payments.settlePayment(reference, new Date());
+    const delivery = payments.webhookFor(reference, SECRET, new Date());
+    const paid = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+      method: 'POST',
+      body: delivery.rawBody,
+      headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+    });
+    return { outcome: (await paid.json()) as { outcome: string } };
+  }
+  const pickerOf = (view: QuotePageView) => view.serviceOptions?.find((o) => o.option === 'tenant_liaison');
+  const factorOf = (jobId: string) =>
+    t.admin<{ options: Array<{ option: string; free?: string }> }>(
+      `select f->'inputs'->'options' as options
+         from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id,
+              jsonb_array_elements(v.pricing->'factors') f
+        where v.business_id = $1 and q.job_id = $2 and f->>'name' = 'service_option'`,
+      [business.businessId, jobId],
+    );
+  const linePence = (jobId: string) =>
+    t.admin<{ labour_pence: number }>(
+      `select l.labour_pence from quote_lines l join quote_versions v
+         on v.business_id = l.business_id and v.id = l.quote_version_id
+         join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+        where l.business_id = $1 and q.job_id = $2 and l.line_key = 'service_option:tenant_liaison'`,
+      [business.businessId, jobId],
+    );
+
+  it("sells the tenant's day picker free on a landlord's first job, then at £25, and sends the tenant the link", async () => {
+    vi.setSystemTime(NOW);
+    const first = await anOwnJob(21, { let: true, plan: false });
+    expect(pickerOf(await openedView(first.token))).toMatchObject({
+      label: 'Your tenant picks the day',
+      fixedPence: 0,
+      free: 'first_job',
+    });
+    const paid = await paidOnSheet(first.token, { options: ['tenant_liaison'] });
+    expect(paid.outcome).toMatchObject({ outcome: 'booked' });
+    expect(await linePence(first.jobId)).toEqual([{ labour_pence: 0 }]);
+    expect((await factorOf(first.jobId))[0]!.options).toEqual([
+      expect.objectContaining({ option: 'tenant_liaison', fixedPence: 0, free: 'first_job' }),
+    ]);
+    await runQueue();
+    const told = sentTo(first.tenantPhone).join('\n');
+    expect(told).toMatch(new RegExp(`${WEB}/pick-a-day/[A-Za-z0-9_-]+`));
+    expect(told).not.toMatch(/£/);
+
+    // The trial is used: the landlord's next job at the home asks the extra's own price.
+    const next = await anOwnJob(21, { let: true, again: first });
+    expect(pickerOf(await openedView(next.token))).toMatchObject({ fixedPence: 2_500 });
+    expect(pickerOf(await openedView(next.token))?.free).toBeUndefined();
+  });
+
+  it('keeps the trial for a landlord whose first choice was never paid', async () => {
+    vi.setSystemTime(NOW);
+    const first = await anOwnJob(22, { let: true, plan: false });
+    // The checkout is opened and left unpaid.
+    const { started } = await startedOnSheet(first.token, { options: ['tenant_liaison'] });
+    expect(started.status).toBe(200);
+    const next = await anOwnJob(22, { let: true, again: first });
+    expect(pickerOf(await openedView(next.token))).toMatchObject({ free: 'first_job' });
+  });
+
+  it('includes the day picker on a home of their plan, whatever jobs came before', async () => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(23, { let: true });
+    expect(pickerOf(await openedView(job.token))).toMatchObject({ fixedPence: 0, free: 'plan' });
+  });
+
+  it('records the tenant a landlord names when the home has none, and sends them the link', async () => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(24, { plan: false });
+    expect((await openedView(job.token)).landlord?.tenantAtHome).toBeUndefined();
+    const tenantMobile = '+447700900881';
+    const paid = await paidOnSheet(job.token, {
+      options: ['tenant_liaison'],
+      tenant: { firstName: 'Priya', mobile: tenantMobile },
+    });
+    expect(paid.outcome).toMatchObject({ outcome: 'booked' });
+    const tenancies = await t.admin<{ given_name: string }>(
+      'select given_name from tenancies where business_id = $1 and property_id = $2 and ended_at is null',
+      [
+        business.businessId,
+        (await scoped((s) => s.tx.select().from(schema.jobs).where(eq(schema.jobs.id, job.jobId))))[0]!
+          .propertyId,
+      ],
+    );
+    expect(tenancies).toEqual([{ given_name: 'Priya' }]);
+    await runQueue();
+    expect(sentTo(tenantMobile).join('\n')).toMatch(/\/pick-a-day\//);
+  });
+
+  it('refuses the day picker where no tenant is on record and none is named, before anything is held', async () => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(25, { plan: false });
+    const none = await paidOnSheet(job.token, { options: ['tenant_liaison'] });
+    expect(none.started.status).toBe(409);
+    expect(await none.started.json()).toEqual({ error: 'tenant_invalid' });
+    const bad = await paidOnSheet(job.token, {
+      options: ['tenant_liaison'],
+      tenant: { firstName: 'Priya', mobile: 'not a number' },
+    });
+    expect(bad.started.status).toBe(409);
+    expect(await checkoutsOf(job.jobId)).toEqual([]);
+  });
+
+  it('does not offer the day picker on a job that is not a landlord’s own', async () => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(26, { at: 'elsewhere' });
+    expect(pickerOf(await pageOf(job.token))).toBeUndefined();
   });
 });

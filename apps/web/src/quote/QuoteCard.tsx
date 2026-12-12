@@ -24,6 +24,7 @@ import type {
   QuotePageLine,
   QuotePageView,
   ServiceOption,
+  TenantAtHome,
 } from '@handy-os/contracts';
 import { EARLY_START_REQUEST } from '@handy-os/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -87,6 +88,7 @@ export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = 
   option_unavailable: 'One of the extras you added is no longer on offer. Please check your choice again.',
   window_unavailable:
     'Pick two hours inside the morning, afternoon or day you chose, or take the window off.',
+  tenant_invalid: 'We could not use that mobile number for your tenant. Please check it.',
   not_booked: 'It is too late to add extras to this visit. Message us and we will see what we can do.',
   no_room: 'This visit has no room for those extras. Message us and we will fit them in if we can.',
 };
@@ -124,6 +126,11 @@ export interface QuoteCardProps {
   setDeclined: (next: string[]) => void;
   picked: ServiceOption[];
   setPicked: (next: ServiceOption[]) => void;
+  /**
+   * The tenant a landlord gives with the day picker, where none is on record. The landlord's page
+   * asks for it beside the pay sheet, so the extra is not listed again under "Add to your visit".
+   */
+  tenant?: TenantAtHome;
   gift: string | null;
   onGiftChange?: ((gift: string | null) => void) | undefined;
   /** A first visit: the price seal pulses. A return visit sees it calm, as the old page did. */
@@ -144,6 +151,7 @@ export function QuoteCard({
   setDeclined,
   picked,
   setPicked,
+  tenant,
   gift,
   onGiftChange,
   calm = false,
@@ -177,11 +185,18 @@ export function QuoteCard({
   // The service options: those already lines of the quote stand; otherwise the ones picked here.
   // Only the API prices them (a percentage is on the work at the tier), so a page without it offers none.
   const offeredOptions = client.price ? (view.serviceOptions ?? []) : [];
+  // On a landlord's page the day picker has its own place beside the pay sheet.
+  const listedOptions = view.landlord
+    ? offeredOptions.filter((o) => o.option !== 'tenant_liaison')
+    : offeredOptions;
   const recordedOptions = quote.lines.flatMap((line) => (line.serviceOption ? [line.serviceOption] : []));
   const adding = recordedOptions.length
     ? []
     : offeredOptions.map((o) => o.option).filter((option) => picked.includes(option));
   const options = recordedOptions.length ? recordedOptions : adding;
+  const tenantWanted = options.includes('tenant_liaison') && view.landlord?.tenantAtHome !== true;
+  const tenantGiven =
+    !tenantWanted || (tenant !== undefined && tenant.firstName.trim() !== '' && tenant.mobile.trim() !== '');
 
   // Every line kept is the price the page already has; a line left out, or an option added, is the
   // API's to price. A gift's minutes change the days the diary can take, so its days are the API's too.
@@ -330,6 +345,7 @@ export function QuoteCard({
 
   const ready =
     due !== null &&
+    tenantGiven &&
     !(repriced && (choicePrice.isPending || choicePrice.isPlaceholderData || choicePrice.isError)) &&
     !(banded && (dayPrice.isPending || dayPrice.isError)) &&
     (!priority || earlyStart) &&
@@ -393,6 +409,9 @@ export function QuoteCard({
       ...(activeGift ? { gift: activeGift } : {}),
       ...(priority ? { startWithinCancellationPeriod: true as const } : {}),
       ...(options.length ? { options } : {}),
+      ...(tenantWanted && tenant
+        ? { tenant: { firstName: tenant.firstName.trim(), mobile: tenant.mobile.trim() } }
+        : {}),
     });
   };
 
@@ -443,9 +462,9 @@ export function QuoteCard({
         ) : null
       }
       options={
-        offeredOptions.length > 0 && !view.checkout ? (
+        listedOptions.length > 0 && !view.checkout ? (
           <AddToVisit
-            offered={offeredOptions}
+            offered={listedOptions}
             chosen={adding}
             prices={choicePrice.data?.serviceOptions}
             disabled={pay.isPending}
@@ -761,11 +780,13 @@ export function QuoteCard({
                     </motion.div>
                   ) : (
                     <p className="text-[11px] text-center leading-relaxed text-slate-400">
-                      {priority && day && slot && !earlyStart
-                        ? 'Tick the box to ask us to start within your cancellation period.'
-                        : chooser === 'up_to_dates'
-                          ? 'Pick your dates to hold and pay. There is no pay-later option.'
-                          : 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'}
+                      {!tenantGiven
+                        ? 'Give your tenant’s first name and mobile number to carry on.'
+                        : priority && day && slot && !earlyStart
+                          ? 'Tick the box to ask us to start within your cancellation period.'
+                          : chooser === 'up_to_dates'
+                            ? 'Pick your dates to hold and pay. There is no pay-later option.'
+                            : 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'}
                     </p>
                   )}
                   <Protection businessName={view.business.name} trust={view.trust} />

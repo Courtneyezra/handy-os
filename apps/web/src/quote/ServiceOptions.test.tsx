@@ -352,3 +352,96 @@ describe('the service options on the quote', () => {
     expect(asked.prices).toEqual([]);
   });
 });
+
+describe("the tenant's day picker on a landlord's own job", () => {
+  const PICKER = {
+    option: 'tenant_liaison',
+    label: 'Your tenant picks the day',
+    summary: 'We text your tenant a link with no price on it.',
+    fixedPence: 0,
+    percentBps: 0,
+    minutes: 15,
+    free: 'first_job',
+  } as const;
+  const landlordPage = (tenantAtHome: boolean) =>
+    QuotePageView.parse({
+      ...OPEN,
+      repairHome: '14 Test Road, Beeston, NG9 2AB',
+      serviceOptions: [OPTIONS[0], PICKER],
+      landlord: {
+        savedCard: null,
+        limitPence: 0,
+        withinLimit: false,
+        tenantDays: [],
+        bookedUnderLimit: false,
+        ownJob: true,
+        ...(tenantAtHome ? { tenantAtHome: true } : {}),
+      },
+    });
+  /** The API prices the picker at nothing and the photo report at £15, as for a landlord's first job. */
+  const withPicker = (page: View, asked: Asked): QuoteClient => ({
+    ...client(page, asked),
+    price: async (request) => {
+      asked.prices.push(request);
+      const work = 24_000;
+      const total = work + (request.options?.includes('photo_report') ? 1_500 : 0);
+      return {
+        totalPence: total,
+        discountPence: 0,
+        vatPence: 0,
+        deposit: { duePence: Math.round(total * 0.3), balancePence: total - Math.round(total * 0.3) },
+        dates: [{ day: '2026-10-09', slots: ['pm'] }],
+        dateTiers: [],
+        serviceOptions: [
+          { option: 'photo_report', pricePence: 1_500 },
+          { option: 'tenant_liaison', pricePence: 0 },
+        ],
+      };
+    },
+  });
+
+  it('is offered beside the pay sheet, free on the first job, and not listed again under Add to your visit', async () => {
+    const user = userEvent.setup();
+    render(<Page page={landlordPage(true)} asked={fresh()} api={withPicker(landlordPage(true), fresh())} />);
+    expect(await screen.findByRole('checkbox', { name: /Your tenant picks the day/ })).not.toBeChecked();
+    expect(screen.getByText(/Free on your first job/)).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: /Add to your visit/ }));
+    const extras = screen.getByRole('list', { name: 'Add to your visit' });
+    expect(within(extras).queryByText(/tenant picks/i)).toBeNull();
+  });
+
+  it('asks who lives there when nobody is on record, holds payment until it has them, and sends them with the extra', async () => {
+    const user = userEvent.setup();
+    const asked = fresh();
+    render(<Page page={landlordPage(false)} asked={asked} api={withPicker(landlordPage(false), asked)} />);
+    await user.click(await screen.findByRole('checkbox', { name: /Your tenant picks the day/ }));
+    await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
+    expect(screen.queryByRole('button', { name: /Book Fri 9 Oct/ })).toBeNull();
+    expect(screen.getByText(/Give your tenant’s first name and mobile number/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/first name/i), ' Priya ');
+    await user.type(screen.getByLabelText(/mobile number/i), '07700 900 881');
+    await user.click(await screen.findByRole('button', { name: /Book Fri 9 Oct/ }));
+    expect(asked.checkouts).toEqual([
+      {
+        paymentOption: 'deposit_then_balance',
+        day: '2026-10-09',
+        slot: 'pm',
+        options: ['tenant_liaison'],
+        tenant: { firstName: 'Priya', mobile: '07700 900 881' },
+      },
+    ]);
+  });
+
+  it('asks for no tenant where one is on record', async () => {
+    const user = userEvent.setup();
+    const asked = fresh();
+    render(<Page page={landlordPage(true)} asked={asked} api={withPicker(landlordPage(true), asked)} />);
+    await user.click(await screen.findByRole('checkbox', { name: /Your tenant picks the day/ }));
+    expect(screen.queryByLabelText(/first name/i)).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
+    await user.click(await screen.findByRole('button', { name: /Book Fri 9 Oct/ }));
+    expect(asked.checkouts).toEqual([
+      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'pm', options: ['tenant_liaison'] },
+    ]);
+  });
+});
