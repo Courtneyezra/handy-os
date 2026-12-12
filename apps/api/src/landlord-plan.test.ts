@@ -383,20 +383,19 @@ describe('the founding offer on the plan view', () => {
 });
 
 describe('the agreement as shipped', () => {
-  it('lets a landlord join: the captain approved version 3’s words on 9 December 2026', async () => {
+  it('keeps joining closed on the shipped version 4 until the captain approves its words', async () => {
     const { propertyId } = await landlordWithHome('lena', '+447700900983', '33 Test Road, Beeston, NG9 2AB');
     const shipped = appWith(null);
     const view = () =>
       ok<ApiResponse<'myPlan'>>(request('myPlan', undefined, { as: 'lena', using: shipped }));
 
-    expect(await view()).toMatchObject({ open: true, agreementVersion: 3, status: 'none' });
-    await ok(
-      request(
-        'myPlanJoin',
-        { agreementVersion: 3, propertyIds: [propertyId] },
-        { as: 'lena', using: shipped },
-      ),
+    expect(await view()).toMatchObject({ open: false, agreementVersion: 4, status: 'none' });
+    const refused = await request(
+      'myPlanJoin',
+      { agreementVersion: 4, propertyIds: [propertyId] },
+      { as: 'lena', using: shipped },
     );
-    expect(await view()).toMatchObject({ status: 'joining' });
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ error: 'joining_closed' });
   });
 });
