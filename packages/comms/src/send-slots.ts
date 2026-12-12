@@ -51,11 +51,16 @@ export function sendDisposition(result: SendResult): 'sent' | 'refused' | 'in_fl
  *
  * `pastRefusals` is for a send a person asks for again: what barred an earlier try may be gone, so
  * a refusal on the record leaves that slot behind as a failure does.
+ *
+ * `everyTry` says `slots` holds a key for every try the send is given, as a queued send's does for
+ * each try of its job. A fresh try that fails on the last slot then answers `exhausted`, as the next
+ * try would. Without it, `slots` may be only the keys usable now (a first try made at once, with its
+ * retries queued), and that failure answers `retry`.
  */
 export async function sendInSlots(
   slots: number,
   run: (slot: number) => Promise<SendResult>,
-  { pastRefusals = false } = {},
+  { pastRefusals = false, everyTry = false } = {},
 ): Promise<'sent' | 'refused' | 'retry' | 'exhausted'> {
   for (let slot = 0; slot < slots; slot++) {
     const result = await run(slot);
@@ -64,7 +69,8 @@ export async function sendInSlots(
     if (disposition === 'sent' || disposition === 'refused') return disposition;
     if (disposition === 'in_flight') return 'retry';
     // A fresh try that failed: leave the next slot for the next attempt.
-    if (!('duplicate' in result && result.duplicate)) return 'retry';
+    if (!('duplicate' in result && result.duplicate))
+      return everyTry && slot === slots - 1 ? 'exhausted' : 'retry';
   }
   return 'exhausted';
 }

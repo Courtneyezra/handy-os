@@ -27,6 +27,7 @@ import {
   TENANT_BOOKED_WORDS,
   greetingFirstName,
   PROPOSED_TEMPLATES,
+  queueMaxAttempts,
   systemActor,
   VISIT_RUNNING_LATE_TEMPLATE,
   type Actor,
@@ -413,8 +414,11 @@ async function whatsappElseText(
   );
 }
 
-/** How many keyed tries a booking confirmation can take; more than its queue job is given. */
-export const BOOKING_CONFIRMATION_SLOTS = 4;
+/**
+ * How many keyed tries a booking confirmation can take: one made at once where the caller sends it
+ * itself, then one for each try of its queued send (`booking.confirm_notice`).
+ */
+export const BOOKING_CONFIRMATION_SLOTS = 1 + queueMaxAttempts('booking.confirm_notice');
 
 /** How long after the booking a caller that sends the confirmation itself has its queued retry fall due. */
 export const BOOKING_CONFIRMATION_RETRY_DELAY_MS = 2 * 60_000;

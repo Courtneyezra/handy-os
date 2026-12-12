@@ -8,7 +8,7 @@
  * meanwhile gets none. The words say "tomorrow", so nothing goes on any other day.
  */
 import { ENDED_JOB_STAGES, sendInSlots, slotKey, type GateDeps } from '@handy-os/comms';
-import { BOOKING_REMINDER_TEMPLATE, type JobStage } from '@handy-os/contracts';
+import { BOOKING_REMINDER_TEMPLATE, queueMaxAttempts, type JobStage } from '@handy-os/contracts';
 import {
   enqueueJob,
   schema,
@@ -26,8 +26,8 @@ const { bookings, extraWork, jobs } = schema;
 /** The UK wall-clock time reminders go, the day before the visit. */
 export const BOOKING_REMINDER_UK_TIME = '18:00';
 
-/** How many keyed tries one booking's reminder for one day can take. */
-export const BOOKING_REMINDER_SLOTS = 4;
+/** How many keyed tries one booking's reminder for one day can take: one for each try of its job. */
+export const BOOKING_REMINDER_SLOTS = queueMaxAttempts('booking.reminder');
 
 /**
  * Work reported done needs no reminder, whether or not it has been checked yet. Read when asked:
@@ -140,22 +140,26 @@ export async function sendBookingReminder(
       : null,
   );
   if (!visit) return 'not_sendable';
-  return sendInSlots(BOOKING_REMINDER_SLOTS, (slot) => {
-    const key = slotKey(`booking.reminder:${reminder.bookingId}:${reminder.day}`, slot);
-    // The approved reminder promises a message when he sets off, which a return for extra work does not send.
-    if (visit.extraWork)
-      return sendJobNotice(
-        db,
-        context,
-        {
-          toPartyId: visit.customerPartyId,
-          preparedThrough: visit.preparedThrough,
-          jobId: visit.jobId,
-          body: `${visit.handymanName} will be back tomorrow, ${ukDateWords(visit.day)}, ${visitArrivalWords(visit)}, to do the extra work you accepted.`,
-          idempotencyKey: key,
-        },
-        deps,
-      );
-    return sendVisitNotice(db, context, visit, BOOKING_REMINDER_TEMPLATE, key, deps);
-  });
+  return sendInSlots(
+    BOOKING_REMINDER_SLOTS,
+    (slot) => {
+      const key = slotKey(`booking.reminder:${reminder.bookingId}:${reminder.day}`, slot);
+      // The approved reminder promises a message when he sets off, which a return for extra work does not send.
+      if (visit.extraWork)
+        return sendJobNotice(
+          db,
+          context,
+          {
+            toPartyId: visit.customerPartyId,
+            preparedThrough: visit.preparedThrough,
+            jobId: visit.jobId,
+            body: `${visit.handymanName} will be back tomorrow, ${ukDateWords(visit.day)}, ${visitArrivalWords(visit)}, to do the extra work you accepted.`,
+            idempotencyKey: key,
+          },
+          deps,
+        );
+      return sendVisitNotice(db, context, visit, BOOKING_REMINDER_TEMPLATE, key, deps);
+    },
+    { everyTry: true },
+  );
 }

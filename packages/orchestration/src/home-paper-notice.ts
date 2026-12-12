@@ -153,5 +153,12 @@ export async function sendHomePaperNotice(
     );
   });
   if (!message) return 'not_due';
-  return sendToLandlord(db, context, message, `home_paper.${input.notice}:${input.paperId}`, deps);
+  return sendToLandlord(
+    db,
+    context,
+    message,
+    `home_paper.${input.notice}:${input.paperId}`,
+    'home_paper.notice',
+    deps,
+  );
 }

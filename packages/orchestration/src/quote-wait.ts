@@ -72,7 +72,6 @@ import {
   conversationOf,
   customerInputSequence,
   ENDED_JOB_STAGES,
-  sendDisposition,
   sendMessage,
   sendStatusesByKey,
   sendInSlots,
@@ -669,15 +668,12 @@ export async function sendAvailabilityNotice(
     if (reach.channel !== 'email' && reach.email) return send('email', key);
     return reach.channel === 'whatsapp' && reach.mobile ? send('sms', key) : first;
   };
-  const lastKey: { result?: SendResult } = {};
-  const outcome = await sendInSlots(NOTICE_SLOTS, async (slot) => {
-    const result = await tryKey(slotKey(`quote_notice:${about}:${versionId}`, slot));
-    if (slot === NOTICE_SLOTS - 1) lastKey.result = result;
-    return result;
-  });
-  // `sendInSlots` answers `retry` when the last key's own try fails, though no key is left. With a key
-  // for each try of the job, that was its last try: it ends `exhausted`, as any notice out of keys
-  // does, so the error sweep keeps one tag for one failure.
-  const spent = outcome === 'retry' && !!lastKey.result && sendDisposition(lastKey.result) === 'failed';
-  return { outcome: spent ? 'exhausted' : outcome };
+  // A failed try on the last key ends `exhausted`, as any notice out of keys does, so the error sweep
+  // keeps one tag for one failure.
+  const outcome = await sendInSlots(
+    NOTICE_SLOTS,
+    (slot) => tryKey(slotKey(`quote_notice:${about}:${versionId}`, slot)),
+    { everyTry: true },
+  );
+  return { outcome };
 }

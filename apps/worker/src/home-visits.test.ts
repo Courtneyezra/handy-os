@@ -11,8 +11,8 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient, type DescribeCall, type QuoteAgentOutput } from '@handy-os/agents';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { createFakeProviders, triedThroughSuspension, type FakeProviders } from '@handy-os/comms/testing';
+import { queueMaxAttempts, systemActor, type QueueJobPayload } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -31,6 +31,7 @@ import {
   prepareVisitPhoto,
   reportRunningLate,
   saveVisitCheck,
+  sendHomeVisitLateNotice,
   setContractorProfile,
   startHomeVisit,
   vetHandyman,
@@ -345,6 +346,41 @@ describe('a handyman running late for home visits', () => {
     expect((await openCards('late_visit_untold')).map((card) => card.visit).sort()).toEqual(
       [first.visitId, second.visitId].sort(),
     );
+  });
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('texts the tenant on the last try of the notice’s job while Twilio refuses every send before it', async () => {
+    vi.setSystemTime(NOW);
+    const home = await plannedVisit('15', '+447700900869', '+447700900870');
+    await withBusiness(t.db, business, (scope) =>
+      bookHomeVisit(scope, { visitId: home.visitId, day: '2026-10-13', slot: 'am', by: TEST }, NOW),
+    );
+    const atNine = new Date('2026-10-13T08:00:00Z');
+    vi.setSystemTime(atNine);
+    expect(
+      await reportRunningLate(
+        t.db,
+        business,
+        { visitId: home.visitId, byPartyId: handyman(), minutes: 120 },
+        atNine,
+      ),
+    ).toEqual({ told: 1, toMove: 0 });
+    const [job] = await t.admin<{ payload: QueueJobPayload<'home_visit.late_notice'> }>(
+      `select payload from queue.jobs where type = 'home_visit.late_notice' and payload->>'visitId' = $1`,
+      [home.visitId],
+    );
+    const tries = queueMaxAttempts('home_visit.late_notice');
+    const told = await triedThroughSuspension(tries, (suspended) =>
+      sendHomeVisitLateNotice(t.db, business, job!.payload, { gate: { providers: suspended }, now: atNine }),
+    );
+    expect(told.outcomes).toEqual([...Array<string>(tries - 1).fill('retry'), 'sent']);
+    expect(told.sent).toEqual([
+      expect.objectContaining({
+        to: '+447700900870',
+        body: 'Hi Sam, Test is running about 2 hours late today. Your new arrival time for the home check is between 11am and 3pm. Sorry for the wait.',
+      }),
+    ]);
   });
 });
 
