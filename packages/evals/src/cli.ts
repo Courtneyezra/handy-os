@@ -4,12 +4,13 @@
  *   pnpm evals:list                                   every journey with its stages and checkpoints, then each V1 journey
  *   pnpm evals:list -- --rulings-source <file>        also compare docs/rulings.md with the live record
  *
- * Exit 1 when a journey file is invalid, a journey cites an answer the rulings record does not hold,
+ * Exit 1 when a journey file is invalid, a journey cites an answer the rulings record does not hold, code, tests or a journey cites an answer the rulebook marks overtaken,
  * the record disagrees with itself, or it is behind the live record it was compared with.
  */
 import { pathToFileURL } from 'node:url';
 import { productionHostRefusal } from '@handy-os/contracts';
 import { checkpointsOf, loadJourneys, loadV1Journeys, type Journey } from './journey-schema';
+import { checkOvertakenCitations } from './overtaken';
 import { readRulings, rulingsProblems, staleness } from './rulings';
 
 export function main(argv: string[]): number {
@@ -28,6 +29,7 @@ export function main(argv: string[]): number {
   const problems: string[] = [];
   const rulings = readRulings();
   problems.push(...rulingsProblems(rulings).map((p) => `docs/rulings.md: ${p}`));
+  problems.push(...checkOvertakenCitations());
   const held = new Set(rulings.answers);
 
   const cite = (journey: Journey, where: string): void => {
