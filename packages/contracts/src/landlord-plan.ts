@@ -29,13 +29,20 @@ export const LANDLORD_PLAN = {
 /** The first agreement version that charges the room fee: a home put on a plan agreed to an earlier version pays none. */
 export const ROOM_FEE_FROM_AGREEMENT_VERSION = 4;
 
+export const joiningRoomFeePence = (agreementVersion: number): number =>
+  agreementVersion >= ROOM_FEE_FROM_AGREEMENT_VERSION ? LANDLORD_PLAN.roomFeePence : 0;
+
 /**
  * What one home pays a month: the price it joined at, plus the room fee it joined under for each let
  * room beyond the first. A home on the plan before the room fee existed joined under no fee, so it keeps
- * its price however many rooms it lets. A home with no rooms recorded counts as one.
+ * its price however many rooms it lets. `letRooms` is the home's recorded count; null, a home let to one
+ * household, counts as one room. Every caller passes it, so no price leaves the rooms out by default.
  */
-export const homeMonthlyPence = (joinedPence: number, joinedRoomFeePence: number, letRooms = 1): number =>
-  joinedPence + joinedRoomFeePence * Math.max(0, Math.floor(letRooms) - 1);
+export const homeMonthlyPence = (
+  joinedPence: number,
+  joinedRoomFeePence: number,
+  letRooms: number | null,
+): number => joinedPence + joinedRoomFeePence * Math.max(0, Math.floor(letRooms ?? 1) - 1);
 
 /**
  * The founding offer: the first `homes` homes to join the plan have their first month free, each home
@@ -268,8 +275,10 @@ export const MyPlan = z.object({
       propertyId: id,
       address: z.string(),
       onPlan: z.boolean(),
-      /** What the home pays a month: the price it joined at, or the price it would join at now. */
+      /** What the home pays a month: the price it joined at, or the price it would join at now, with its let rooms. */
       monthlyPence: pence,
+      /** Rooms let on their own, as recorded on the home; null: let to one household. */
+      letRooms: z.number().int().nullable(),
       /** The home has had its free month, or holds one: joining does not give it another. */
       freeMonthUsed: z.boolean(),
     }),

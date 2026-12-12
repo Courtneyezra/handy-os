@@ -648,12 +648,20 @@ describe('a signed-in landlord’s homes', () => {
 });
 
 const homes = [
-  { propertyId: HOME, address: ADDRESS, onPlan: false, monthlyPence: 3000, freeMonthUsed: false },
+  {
+    propertyId: HOME,
+    address: ADDRESS,
+    onPlan: false,
+    monthlyPence: 3000,
+    letRooms: null,
+    freeMonthUsed: false,
+  },
   {
     propertyId: EMPTY_HOME,
     address: '8 Test Close, Beeston, NG9 2AB',
     onPlan: false,
     monthlyPence: 3000,
+    letRooms: null,
     freeMonthUsed: false,
   },
 ];
@@ -737,11 +745,12 @@ describe('a landlord’s plan', () => {
         ...answer('myPlan', {
           ...notJoined,
           foundingHomesLeft: 5,
-          // A shared house, priced above a single let.
+          // A shared house of 6 let rooms, priced above a single let.
           homes: notJoined.homes.map((home, i) => ({
             ...home,
             freeMonthUsed: true,
             monthlyPence: i === 0 ? 3000 : 5500,
+            letRooms: i === 0 ? null : 6,
           })),
         }),
       },
@@ -750,8 +759,10 @@ describe('a landlord’s plan', () => {
 
     expect(form).not.toHaveTextContent(/homes? ha(s|ve) their first month free/);
     const homes = within(within(form).getByRole('group', { name: 'Homes to put on the plan' }));
-    expect(homes.getByRole('checkbox', { name: /8 Test Close/ })).toHaveAccessibleName(/£55 a month/);
-    expect(homes.getByRole('checkbox', { name: /£30 a month/ })).toBeVisible();
+    expect(homes.getByRole('checkbox', { name: /8 Test Close/ })).toHaveAccessibleName(
+      /£55 a month for 6 let rooms/,
+    );
+    expect(homes.getByRole('checkbox', { name: /£30 a month$/ })).toBeVisible();
     expect(form).toHaveTextContent('£85 today');
   });
 
@@ -776,6 +787,19 @@ describe('a landlord’s plan', () => {
         { spendingLimitPence: 20_000, emergencyLimitPence: 25_000 },
       ]),
     );
+  });
+
+  it('shows what each home on the plan pays a month, with the let rooms it is charged for (agreement version 4)', async () => {
+    planPage({
+      ...onPlan,
+      nextCharge: { on: '2027-01-04', pence: 7500 },
+      homes: [{ ...onPlan.homes[0]!, monthlyPence: 4500, letRooms: 4 }, onPlan.homes[1]!],
+    });
+    const list = within(await screen.findByRole('list', { name: 'Homes on the plan' }));
+    const [shared, single] = list.getAllByRole('listitem');
+
+    expect(within(shared!).getByText('On the plan, £45 a month for 4 let rooms')).toBeVisible();
+    expect(within(single!).getByText('On the plan, £30 a month')).toBeVisible();
   });
 
   it('tells a landlord whose card failed what is taken after the month that did not go through', async () => {

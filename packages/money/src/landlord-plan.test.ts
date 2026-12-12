@@ -733,6 +733,75 @@ describe('a home added to a plan agreed under version 3 (HAO-1043 part 1)', () =
   });
 });
 
+describe('each let room after the first adds the room fee (agreement version 4)', () => {
+  /** A home's let rooms as the landlord states them on their page or Ben corrects them: null is one household. */
+  const letRooms = (propertyId: string, count: number | null, day: string) =>
+    scoped(async (scope) => {
+      await scope.tx
+        .update(schema.properties)
+        .set({ letRooms: count })
+        .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, propertyId)));
+      await appendEvent(scope, {
+        type: 'home_facts.set',
+        actor: BY,
+        subjectId: propertyId,
+        payload: { propertyId },
+        idempotencyKey: `test-let-rooms:${propertyId}:${day}`,
+        occurredAt: on(day),
+      });
+    });
+
+  it('charges the rooms on record from the next month raised, and keeps each month at the price it took', async () => {
+    const plan = await aPlan(2);
+    await letRooms(plan.homes[0]!, 4, '2026-10-20');
+    await clock(plan, '2026-11-07');
+    await letRooms(plan.homes[0]!, null, '2026-11-20');
+    await clock(plan, '2026-12-07');
+
+    // £30 a home, and £30 + 3 × £5 = £45 for the home with 4 let rooms.
+    expect(await months(plan.planId)).toEqual([
+      ['2026-10-07', 6000, 'paid'],
+      ['2026-11-07', 7500, 'paid'],
+      ['2026-12-07', 6000, 'paid'],
+    ]);
+    const [shared, single] = plan.homes as [string, string];
+    expect(
+      (await charges(plan.planId)).map((charge) =>
+        Object.fromEntries(charge.homes.map((home, i) => [home, charge.homePence[i]])),
+      ),
+    ).toEqual([
+      { [shared]: 3000, [single]: 3000 },
+      { [shared]: 4500, [single]: 3000 },
+      { [shared]: 3000, [single]: 3000 },
+    ]);
+    expect(taken(plan.provider)).toEqual([6000, 7500, 6000]);
+  });
+
+  it('counts the rooms already on record in the month taken at joining', async () => {
+    const landlord = await aLandlord(1);
+    await letRooms(landlord.homes[0]!, 3, '2026-10-01');
+    const { planId, provider } = await joinedPlan(t.db, business, {
+      landlordId: landlord.landlordId,
+      propertyIds: landlord.homes,
+      at: JOINED,
+    });
+
+    expect(await months(planId)).toEqual([['2026-10-07', 4000, 'paid']]);
+    expect(taken(provider)).toEqual([4000]);
+  });
+
+  it('keeps £30 for a shared house on a plan agreed under version 3, which has no room fee', async () => {
+    const plan = await aPlan(1, 1, 3);
+    await letRooms(plan.homes[0]!, 6, '2026-10-20');
+    await clock(plan, '2026-11-07');
+
+    expect(await months(plan.planId)).toEqual([
+      ['2026-10-07', 3000, 'paid'],
+      ['2026-11-07', 3000, 'paid'],
+    ]);
+  });
+});
+
 describe('the notice of a new agreement version, which the agreement promises 30 days ahead', () => {
   const termsNotices = (planId: string) =>
     t.admin<{ id: string }>(
