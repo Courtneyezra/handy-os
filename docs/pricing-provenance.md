@@ -107,12 +107,12 @@ The arithmetic is the source's. These are the places it differs, each on purpose
 
 ## The service options
 
-Two launch prices of the service options (`DEFAULT_SERVICE_OPTIONS` in
-`packages/quoting/src/quote-agent-settings.ts`) are the old app's figures, as the pricing-strategy
-report carried them: tenant liaison and access at +£25, and the firm-slot premium of £30 plus 6% of
-the work, now the guaranteed two-hour arrival window. No file of the old app was copied for them,
-and the figures are prices, not records of anyone. The photo report (£15) and key collection (£25)
-had no price in the old app. Theirs are drafts for the captain's review. The smoke and CO alarm
+Tenant liaison and access at +£25 is the old app's figure, as the pricing-strategy report carried
+it (`DEFAULT_SERVICE_OPTIONS` in `packages/quoting/src/quote-agent-settings.ts`). The old app's
+firm-slot premium was £30 plus 6% of the work; the guaranteed two-hour arrival window is now £15
+flat and the photo report is free on every job, so the quote page does not sell it (`INCLUDED_ON_EVERY_JOB`; the HAO-1046 pricing review, Part 4). No file of
+the old app was copied for them, and the figures are prices, not records of anyone. Key collection
+(£25) had no price in the old app. Theirs are drafts for the captain's review. The smoke and CO alarm
 check (£15, 15 minutes) is the captain's own price, set when the captain approved the add-ons plan.
 
 ## The price card and the pay card

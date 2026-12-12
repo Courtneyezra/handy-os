@@ -77,6 +77,9 @@ const pricedAtPriceCard = (version: Pick<QuoteVersionView, 'pricing'>): boolean 
 /** What a landlord is not charged for on a repair their tenant reported: both come with it. */
 export const TENANT_REPAIR_INCLUDED = ['photo_report', 'tenant_liaison'] as const satisfies ServiceOption[];
 
+/** Free on every job: never sold, whatever the business's settings say (the pricing review, HAO-1046). */
+export const INCLUDED_ON_EVERY_JOB = ['photo_report'] as const satisfies ServiceOption[];
+
 /** The options switched on, in the vocabulary's order. */
 const enabledOf = (config: ServiceOptionsConfig): ServiceOptionOffered[] =>
   SERVICE_OPTIONS.flatMap((option) => {
@@ -105,8 +108,9 @@ async function enabledFor(scope: BusinessScope, version: QuoteVersionView): Prom
     frozen.success && frozen.data.serviceOptions
       ? frozen.data.serviceOptions
       : enabledOf(await loadServiceOptionsConfig(scope));
-  if (!(await isTenantsRepair(scope, version.jobId))) return offered;
-  return offered.filter((o) => !(TENANT_REPAIR_INCLUDED as readonly ServiceOption[]).includes(o.option));
+  const sold = offered.filter((o) => !(INCLUDED_ON_EVERY_JOB as readonly ServiceOption[]).includes(o.option));
+  if (!(await isTenantsRepair(scope, version.jobId))) return sold;
+  return sold.filter((o) => !(TENANT_REPAIR_INCLUDED as readonly ServiceOption[]).includes(o.option));
 }
 
 /**

@@ -394,8 +394,8 @@ tracker and the web form:
     Their place is held while they pay, and payment confirms it. An in-progress checkout shows its
     recorded payment choice and amount; the [API guide](../api/README.md#the-customers-choices-wp7)
     owns that response contract.
-  - **Add to your visit**, the old card's dashed slot under the jobs, opens to the priced service options the API offers: a photo report, tenant
-    liaison, a guaranteed arrival window, key collection and a smoke and CO alarm check, each at the business's one price. A
+  - **Add to your visit**, the old card's dashed slot under the jobs, opens to the priced service options the API offers: tenant
+    liaison, a guaranteed arrival window (£15 flat), key collection and a smoke and CO alarm check, each at the business's one price. The photo report is free on every job, so it is never sold here. A
     percentage is shown as words until the API prices the choice; adding or removing one asks the API
     for the total, the deposit and the days again. The options chosen are booked with the visit and
     shown afterwards as lines added to it. Proved by `ServiceOptions.test.tsx`; the rules are the
