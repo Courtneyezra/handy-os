@@ -197,8 +197,8 @@ waits for no customer invoice, repays no materials, and is within the Constructi
 so it needs the business's CIS employer reference as any scheme payment does. Proved by
 `src/visit-payouts.test.ts` and `apps/api/src/home-visits.test.ts`.
 
-**A landlord on the plan pays £30 a month for each home** (`LANDLORD_PLAN` in
-`@handy-os/contracts`), by a card saved on the provider's own page. Joining is closed until the
+**A landlord on the plan pays £30 a month for each home, and £5 more for each let room after the first in a house let room by room** (`LANDLORD_PLAN` in
+`@handy-os/contracts`; the plan counts homes and rooms let, never tenants, and tenants never pay), by a card saved on the provider's own page. Joining is closed until the
 agreement's wording is approved (`LANDLORD_AGREEMENT.approvedOn`; version 4 awaits it). Each home keeps the
 price it joined at, recorded in `landlord_plan_homes.joined_pence` (homes put on before it keep £30), and a
 month charges the sum of those prices through `homeMonthlyPence`, which adds the room fee the home joined under (`joined_room_fee_pence`; none for homes already on the plan) for each let room after
