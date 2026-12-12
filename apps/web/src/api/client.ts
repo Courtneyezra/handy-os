@@ -46,6 +46,8 @@ export interface ApiClient {
    * PUT bytes to a signed upload URL. The URL is the credential: no session header is sent.
    */
   put(url: string, body: Blob, headers: Readonly<Record<string, string>>): Promise<void>;
+  /** A file the API serves to staff, such as an invoice's PDF: the same credential as a route, the bytes back. */
+  file(path: string): Promise<Blob>;
 }
 
 export interface ApiClientOptions {
@@ -81,19 +83,21 @@ export function createApiClient({
   baseUrl = '',
   fetch: request = fetch,
 }: ApiClientOptions): ApiClient {
+  async function credential(): Promise<Record<string, string>> {
+    if (!session) return {};
+    const token = await session.getToken();
+    // A login that names no business, or has no credential, is nobody: the API would say the same.
+    if (!token || !session.businessId) throw new ApiFailure(401, 'unauthenticated');
+    return { authorization: `Bearer ${token}`, [BUSINESS_HEADER]: session.businessId };
+  }
+
   async function call<K extends ApiRouteKey>(
     key: K,
     params: Readonly<Record<string, string>> | undefined,
     init?: { method: 'POST'; body: string },
     query?: Readonly<Record<string, string>>,
   ): Promise<ApiResponse<K>> {
-    let signedIn: Record<string, string> = {};
-    if (session) {
-      const token = await session.getToken();
-      // A login that names no business, or has no credential, is nobody: the API would say the same.
-      if (!token || !session.businessId) throw new ApiFailure(401, 'unauthenticated');
-      signedIn = { authorization: `Bearer ${token}`, [BUSINESS_HEADER]: session.businessId };
-    }
+    const signedIn = await credential();
 
     let response: Response;
     try {
@@ -125,6 +129,17 @@ export function createApiClient({
   return {
     get: (key, params, query) => call(key, params, undefined, query),
     post: (key, params, body) => call(key, params, { method: 'POST', body: JSON.stringify(body) }),
+    async file(path) {
+      const headers = await credential();
+      let response: Response;
+      try {
+        response = await request(`${baseUrl}${path}`, { headers });
+      } catch {
+        throw new ApiFailure(0, 'unreachable');
+      }
+      if (!response.ok) throw new ApiFailure(response.status, 'not_found');
+      return response.blob();
+    },
     async put(url, body, headers) {
       let response: Response;
       try {

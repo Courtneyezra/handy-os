@@ -414,7 +414,9 @@ tracker and the web form:
   [the page's tests](src/privacy/PrivacyPage.test.tsx) and the iPhone lane; the production steps are
   in [the deploy guide](../../docs/deploy.md#the-privacy-notice).
 - **The founder's week** (`/founder`), for whoever may manage the business: the last closed week and
-  month against the one before. The week's funnel, and the same one for each channel, runs Enquiries,
+  month against the one before, chosen by **Weekly** or **Monthly** beside the title. A computer shows
+  the figures and the funnel on the left and what stands outside them on the right (refunds past the
+  limit, then the two lists); a phone shows one column, figures first. The week's funnel, and the same one for each channel, runs Enquiries,
   Scoped, Quote sent, Opened, Book tapped, Accepted and Booked. A figure this record cannot count says
   it is not available. A refund that takes the job past Ben's configured limit, or one Ben moved
   there, is listed there; paying it stays with the provider. **Flexible bookings** counts the jobs
@@ -618,6 +620,7 @@ sent, Paid, Booked (this week's) and On hold, which takes a job whatever its sta
 holding it up waits for Ben, with the reason. A note about a job, or a call to make, holds nothing up.
 A job whose quote moved over from the old app is not on it until the customer writes or rings, a card holds
 it up, or it is booked.
+A customer's card also has **Quotes** and **Invoices** tabs and a money line (what they owe, what they have paid, any request to stop contact), and a job's card keeps the version the customer paid on ([DeskMoney.tsx](src/screens/DeskMoney.tsx)); "Open as they see it" reads the desk's own quote preview, which holds no price and offers no booking.
 [The API places the cards](../api/src/views/pipeline.ts) from the same read as the rest of the screen,
 so it keeps itself current and nothing on it is dragged. It draws them as a **Board** (On hold across
 the top, then a column a place; on a phone the groups stack) or a **Flow** (a numbered circle a place,
@@ -666,8 +669,11 @@ sheet in the middle of Today with **Close** (`DeskSheet.tsx`).
   the pages that are not the desk's. A computer shows the list beside the page; a phone the list, then
   the page with **All settings**.
 - **The business**: the founder's week, Who books, business settings, the scoreboard, the CIS return,
-  the quote page, the Feed page and the builder's tools keep their own look and are the founder's
-  alone (`founder` in `shell/nav.ts`). Ben is told there is nothing at those addresses.
+  the quote page, the Feed page and the builder's tools are the founder's alone (`founder` in
+  `shell/nav.ts`). Ben is told there is nothing at those addresses. The first four wear the staff look
+  under a bar of their own (`shell/FounderShell.tsx`, `screens/founder.css`): those pages as tabs,
+  **Desk**, and **More** for the rest. They follow the colours chosen in the desk's Settings. The
+  CIS return, the quote page, the Feed page and the builder's tools keep their own look.
 - A **Knowledge base** card stands on the pile while a draft waits for a signature Ben may give.
 
 `/desk/needs` leads to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
@@ -791,7 +797,9 @@ Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md)
 surfaces follow `docs/design-system/` and which use the approved handyman previews.
 Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
 and the founder view use slate and amber, except Today (`/desk`), which has its own colours and type
-([ruling 288](../../docs/rulings.md)). The handyman uses the dark shell with Work, Today and Messages
+([ruling 288](../../docs/rulings.md)), and the founder's week, Who books, Settings and Scoreboard
+(`/founder`, `/founder/*`), which wear the same staff look
+([their round](../../docs/design-system/rounds/founder-pages.md)). The handyman uses the dark shell with Work, Today and Messages
 bottom tabs and a top bar of the Handy mark and word with his days on the right; sign out is on Me.
 A handyman's face is his photo, which Ben sets on the desk's handyman page, or his initials until
 there is one. Every job video starts muted with a speaker at its bottom right (top right on the quote

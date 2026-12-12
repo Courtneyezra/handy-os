@@ -185,21 +185,33 @@ describe('Ben', () => {
 });
 
 describe('the founder', () => {
-  it('lands on the week, and still has the desk', async () => {
+  // PRODUCT.md, who sees what: the founder's pages are one surface, and ruling 290 keeps the desk and
+  // the pages that left it within the founder's reach.
+  it('lands on the week, with the founder’s pages in the bar and every other page a click away', async () => {
     const { path } = renderApp({
       answers: { ...answer('me', meAs('owner', 'Test Owner')), ...answer('founderView', emptyFounderView()) },
     });
     expect(await screen.findByRole('heading', { name: 'Your week' })).toBeInTheDocument();
     expect(path()).toBe('/founder');
-    expect(navLabels()).toEqual([
-      'The week',
-      'Who books',
-      'Desk',
-      'CIS return',
-      'Quote page',
-      'Feed',
-      'Settings',
-      'Scoreboard',
+    expect(navLabels()).toEqual(['The week', 'Who books', 'Settings', 'Scoreboard']);
+    expect(screen.getByRole('link', { name: 'Desk' })).toHaveAttribute('href', '/desk');
+
+    const others = screen.getByRole('navigation', { name: 'Other pages' });
+    await userEvent.click(within(others).getByText('More'));
+    expect(
+      within(others)
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')]),
+    ).toEqual([
+      ['CIS return', '/desk/cis-return'],
+      ['Quote page', '/desk/quote-page'],
+      ['Feed', '/desk/feed'],
+      ['Config', '/desk/config'],
+      ['Evals', '/desk/evals'],
+      ['Autonomy', '/desk/ladder'],
+      ['Review', '/desk/review'],
+      ['Metrics', '/desk/metrics'],
+      ['Stuck work', '/desk/queue'],
     ]);
   });
 });
