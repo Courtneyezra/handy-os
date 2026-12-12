@@ -660,6 +660,8 @@ const homes = [
 const notJoined: MyPlan = {
   open: true,
   monthlyFeePence: 3000,
+  noVisitsFeePence: null,
+  visits: true,
   foundingHomesLeft: 0,
   agreementVersion: 1,
   status: 'none',
