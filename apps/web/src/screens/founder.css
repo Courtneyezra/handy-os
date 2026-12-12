@@ -583,7 +583,7 @@
 }
 
 /* A list of cases to open: ruled rows with the words on the left, where a ghost button would centre them. */
-.hs-bens-desk .fp-tool ol > li > .hs-btn {
+.hs-bens-desk .fp-tool ol > li.hs-stack > .hs-btn.hs-btn {
   align-self: stretch;
   justify-content: flex-start;
   width: 100%;
