@@ -3458,9 +3458,12 @@ export const landlordPlanHomes = pgTable(
     removedAt: at('removed_at'),
     /** The founding offer made this home's first month free: its plan's first charge leaves it out, and the home never gets that month free again. */
     freeMonth: boolean('free_month').notNull().default(false),
+    /** The monthly price this home joined at, before any room fee. It is the plan's price when the home was put on, and what every later month charges for it. Homes put on before this column existed keep £30. */
+    joinedPence: integer('joined_pence').notNull().default(3000),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
+    check('landlord_plan_homes_joined_check', sql`${t.joinedPence} > 0`),
     within(
       'landlord_plan_homes_plan_fk',
       [t.businessId, t.planId],

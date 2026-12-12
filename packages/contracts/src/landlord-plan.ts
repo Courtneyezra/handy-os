@@ -11,8 +11,10 @@ import { z } from 'zod';
 export const LANDLORD_TERMS_NOTICE_DAYS = 30;
 
 export const LANDLORD_PLAN = {
-  /** For each home on the plan, VAT included. */
+  /** What a home joining the plan now pays a month, VAT included. A home keeps the price it joined at. */
   monthlyFeePence: 3000,
+  /** Added for each let room of a home beyond its first, VAT included. */
+  roomFeePence: 500,
   minimumMonths: 12,
   /** Counted in whole days after the day of joining. */
   coolingOffDays: 14,
@@ -23,6 +25,13 @@ export const LANDLORD_PLAN = {
   retryAfterDays: [3, 7],
   reminderEveryMonths: 6,
 } as const;
+
+/**
+ * What one home pays a month: the price it joined at, plus the room fee for each let room beyond the first.
+ * A home with no rooms recorded counts as one.
+ */
+export const homeMonthlyPence = (joinedPence: number, letRooms = 1): number =>
+  joinedPence + LANDLORD_PLAN.roomFeePence * Math.max(0, Math.floor(letRooms) - 1);
 
 /**
  * The founding offer: the first `homes` homes to join the plan have their first month free, each home
@@ -47,15 +56,17 @@ export const LANDLORD_AGREEMENT: {
     readonly points?: readonly string[];
   }[];
 } = {
-  version: 3,
+  version: 4,
+  // Version 4 prices each home by the price it joined at and adds the room fee, and is awaiting the captain's wording approval.
   // Version 3 replaces "We do not promise night call-outs" with night make-safe visits and adds the rental-database
   // pack (on top of version 2's founding offer): the captain approved the words on this day.
-  approvedOn: '2026-12-09',
+  approvedOn: null,
   sections: [
     {
       title: 'The price',
       paragraphs: [
         '£30 a month for each home on your plan, VAT included, by the card you save. You pay the first month today, then the same date each month.',
+        'A home that is let room by room costs £5 a month more for each let room after the first. A home keeps the price it joined at: if the price for new homes goes up later, the homes already on your plan stay at the price they joined at.',
       ],
     },
     {

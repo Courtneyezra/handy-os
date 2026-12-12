@@ -4,7 +4,7 @@
  * they must name the same numbers the money code uses.
  */
 import { describe, expect, it } from 'vitest';
-import { FOUNDING_OFFER, LANDLORD_AGREEMENT, LANDLORD_PLAN } from './landlord-plan';
+import { FOUNDING_OFFER, homeMonthlyPence, LANDLORD_AGREEMENT, LANDLORD_PLAN } from './landlord-plan';
 
 const text = LANDLORD_AGREEMENT.sections
   .flatMap((section) => [section.title, ...section.paragraphs, ...(section.points ?? [])])
@@ -18,6 +18,15 @@ describe('the landlord agreement', () => {
       `The first ${FOUNDING_OFFER.homes} homes to join the plan have their first month free`,
     );
     expect(text).toContain(`£${LANDLORD_PLAN.monthlyFeePence / 100} a month`);
+    expect(text).toContain(`£${LANDLORD_PLAN.roomFeePence / 100} a month more for each let room`);
+  });
+
+  it('prices a home at its joined price plus £5 for each let room after the first (HAO-1043)', () => {
+    expect(homeMonthlyPence(3000, 1)).toBe(3000);
+    expect(homeMonthlyPence(3000, 2)).toBe(3500);
+    expect(homeMonthlyPence(3000, 6)).toBe(5500);
+    expect(homeMonthlyPence(3000, 0)).toBe(3000);
+    expect(homeMonthlyPence(2000)).toBe(2000);
   });
 
   it('says a free home’s first visit waits for its first paid month (the captain chose to tell landlords)', () => {
@@ -28,9 +37,11 @@ describe('the landlord agreement', () => {
     expect(LANDLORD_AGREEMENT.version).toBeGreaterThan(1);
   });
 
-  it('is version 3, approved on 9 December 2026, and no longer says night call-outs are not promised (HAO-765 piece 4)', () => {
-    expect(LANDLORD_AGREEMENT.version).toBe(3);
-    expect(LANDLORD_AGREEMENT.approvedOn).toBe('2026-12-09');
+  it('is version 4, which joining waits to open on the captain approving its words, and no longer says night call-outs are not promised (HAO-765 piece 4)', () => {
+    expect(LANDLORD_AGREEMENT.version).toBe(4);
+    expect(LANDLORD_AGREEMENT.approvedOn).toBeNull();
+    expect(text).toContain('£5 a month more for each let room after the first');
+    expect(text).toContain('A home keeps the price it joined at');
     expect(text).not.toContain('We do not promise night call-outs');
     expect(text).toContain('send them to make the home safe');
     expect(text).toContain(`within your emergency limit`);

@@ -8,7 +8,7 @@ import { type BusinessScope } from '@handy-os/db';
 import { leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/domain';
 import { addressLine, homesOf, LandlordNotFoundError } from '@handy-os/identity';
 import {
-  chargeableHomes,
+  chargeablePence,
   foundingHomesGiven,
   isLeftFoundingTry,
   monthsToRaise,
@@ -55,9 +55,8 @@ export async function myPlan(
     // owed; one already raised, passed over for having no homes, or behind an owed month is not.
     const comingNow = !owedCharge(charges) && toRaise.some((month) => month.periodNumber === current);
     const on = planPeriodStart(plan.joinedOn!, comingNow ? current : current + 1);
-    const homes = (await chargeableHomes(scope, plan)).length;
-    if (homes && (!plan.endsOn || on < plan.endsOn))
-      nextCharge = { on, pence: homes * LANDLORD_PLAN.monthlyFeePence };
+    const pence = await chargeablePence(scope, plan);
+    if (pence && (!plan.endsOn || on < plan.endsOn)) nextCharge = { on, pence };
     if (!plan.endsOn) {
       const would = leavingOn(plan.joinedOn!, today, LANDLORD_PLAN);
       leaving = {
@@ -91,10 +90,7 @@ export async function myPlan(
             later: behind.length
               ? {
                   months: behind.length,
-                  pence: behind.reduce(
-                    (sum, month) => sum + month.homes.length * LANDLORD_PLAN.monthlyFeePence,
-                    0,
-                  ),
+                  pence: behind.reduce((sum, month) => sum + month.pence, 0),
                 }
               : null,
           }

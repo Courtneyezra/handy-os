@@ -11,6 +11,7 @@ import {
   LANDLORD_AGREEMENT,
   LANDLORD_PLAN,
   exceptionKey,
+  homeMonthlyPence,
   systemActor,
   type Actor,
   type CardDeclineReason,
@@ -130,14 +131,6 @@ export async function planCharges(scope: BusinessScope, planId: string): Promise
 export const owedCharge = (charges: readonly LandlordChargeRow[]) =>
   charges.find((charge) => charge.status === 'due' || charge.status === 'failed') ?? null;
 
-/** The homes on the plan that are still the landlord's: what the next month charges for. */
-export async function chargeableHomes(scope: BusinessScope, plan: LandlordPlanRow): Promise<string[]> {
-  const landlord = await landlordById(scope, plan.landlordId);
-  if (!landlord) return [];
-  const held = new Set((await homesOf(scope, landlord.partyId)).map((home) => home.propertyId));
-  return (await planHomeIds(scope, plan.id)).filter((propertyId) => held.has(propertyId));
-}
-
 /**
  * The homes a month is charged for: those on the plan on its payment date, by the dates they were put
  * on and taken off, and still the landlord's. A home added after that date is first charged for the
@@ -147,9 +140,9 @@ async function homesForMonth(
   scope: BusinessScope,
   plan: LandlordPlanRow,
   periodStart: string,
-): Promise<string[]> {
+): Promise<MonthHomes> {
   const landlord = await landlordById(scope, plan.landlordId);
-  if (!landlord) return [];
+  if (!landlord) return { homes: [], pence: 0 };
   const held = new Set((await homesOf(scope, landlord.partyId)).map((home) => home.propertyId));
   const rows = await scope.tx
     .select()
@@ -159,7 +152,34 @@ async function homesForMonth(
   const on = rows.filter(
     (row) => ukDate(row.addedAt) <= periodStart && (!row.removedAt || ukDate(row.removedAt) > periodStart),
   );
-  return [...new Set(on.map((row) => row.propertyId))].filter((propertyId) => held.has(propertyId));
+  const priced = new Map<string, number>();
+  for (const row of on)
+    if (held.has(row.propertyId) && !priced.has(row.propertyId)) priced.set(row.propertyId, row.joinedPence);
+  return { homes: [...priced.keys()], pence: monthPence(priced.values()) };
+}
+
+/** A month's charge: each home's joined price (with one let room each until homes record theirs). */
+const monthPence = (joined: Iterable<number>) =>
+  [...joined].reduce((sum, pence) => sum + homeMonthlyPence(pence), 0);
+
+type MonthHomes = { homes: string[]; pence: number };
+
+/** What the next month charges: the plan's homes that are still the landlord's pay in a month now. */
+export async function chargeablePence(scope: BusinessScope, plan: LandlordPlanRow): Promise<number> {
+  const landlord = await landlordById(scope, plan.landlordId);
+  if (!landlord) return 0;
+  const held = new Set((await homesOf(scope, landlord.partyId)).map((home) => home.propertyId));
+  const rows = await scope.tx
+    .select()
+    .from(landlordPlanHomes)
+    .where(
+      and(
+        eq(landlordPlanHomes.businessId, scope.businessId),
+        eq(landlordPlanHomes.planId, plan.id),
+        isNull(landlordPlanHomes.removedAt),
+      ),
+    );
+  return monthPence(rows.filter((row) => held.has(row.propertyId)).map((row) => row.joinedPence));
 }
 
 /**
@@ -171,7 +191,7 @@ export async function monthsToRaise(
   scope: BusinessScope,
   plan: LandlordPlanRow,
   at: Date,
-): Promise<Array<{ periodNumber: number; periodStart: string; homes: string[] }>> {
+): Promise<Array<{ periodNumber: number; periodStart: string; homes: string[]; pence: number }>> {
   if (!plan.joinedOn) return [];
   let last: number;
   if (plan.status === 'active') last = planPeriodAt(plan.joinedOn, ukDate(at));
@@ -179,15 +199,15 @@ export async function monthsToRaise(
     last = Math.min(planPeriodAt(plan.joinedOn, ukDate(at)), planPeriodAt(plan.joinedOn, plan.endsOn) - 1);
   else return [];
   const charges = await planCharges(scope, plan.id);
-  const owed: Array<{ periodNumber: number; periodStart: string; homes: string[] }> = [];
+  const owed: Array<{ periodNumber: number; periodStart: string; homes: string[]; pence: number }> = [];
   for (
     let number = Math.max(0, ...charges.map((charge) => charge.periodNumber)) + 1;
     number <= last;
     number += 1
   ) {
     const periodStart = planPeriodStart(plan.joinedOn, number);
-    const homes = await homesForMonth(scope, plan, periodStart);
-    if (homes.length) owed.push({ periodNumber: number, periodStart, homes });
+    const month = await homesForMonth(scope, plan, periodStart);
+    if (month.homes.length) owed.push({ periodNumber: number, periodStart, ...month });
   }
   return owed;
 }
@@ -220,9 +240,15 @@ async function putHomeOn(
   freeMonth = false,
 ) {
   const rowId = randomUUID();
-  await scope.tx
-    .insert(landlordPlanHomes)
-    .values({ id: rowId, businessId: scope.businessId, planId, propertyId, addedAt: at, freeMonth });
+  await scope.tx.insert(landlordPlanHomes).values({
+    id: rowId,
+    businessId: scope.businessId,
+    planId,
+    propertyId,
+    addedAt: at,
+    freeMonth,
+    joinedPence: LANDLORD_PLAN.monthlyFeePence,
+  });
   await appendEvent(scope, {
     type: 'landlord_plan_home.added',
     actor: by,
@@ -236,10 +262,17 @@ async function putHomeOn(
 async function raiseCharge(
   scope: BusinessScope,
   plan: LandlordPlanRow,
-  input: { periodNumber: number; periodStart: string; homes: string[]; tryOn: string; at: Date },
+  input: {
+    periodNumber: number;
+    periodStart: string;
+    homes: string[];
+    pence: number;
+    tryOn: string;
+    at: Date;
+  },
 ): Promise<string> {
   const chargeId = randomUUID();
-  const pence = input.homes.length * LANDLORD_PLAN.monthlyFeePence;
+  const pence = input.pence;
   await scope.tx.insert(landlordCharges).values({
     id: chargeId,
     businessId: scope.businessId,
@@ -519,6 +552,7 @@ export async function startPlan(
     periodNumber: 0,
     periodStart: ukDate(input.now),
     homes: paying,
+    pence: paying.length * homeMonthlyPence(LANDLORD_PLAN.monthlyFeePence),
     tryOn: ukDate(input.now),
     at: input.now,
   });

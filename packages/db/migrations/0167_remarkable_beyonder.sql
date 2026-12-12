@@ -1,0 +1,2 @@
+ALTER TABLE "landlord_plan_homes" ADD COLUMN "joined_pence" integer DEFAULT 3000 NOT NULL;--> statement-breakpoint
+ALTER TABLE "landlord_plan_homes" ADD CONSTRAINT "landlord_plan_homes_joined_check" CHECK ("landlord_plan_homes"."joined_pence" > 0);

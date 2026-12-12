@@ -9,7 +9,7 @@
  * drama numbers.
  */
 import { FOUNDING_OFFER, LANDLORD_AGREEMENT, systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -656,22 +656,68 @@ describe('reminders', () => {
   });
 });
 
-describe('the notice of version 3, which the agreement promises 30 days ahead', () => {
+describe('each home pays the price it joined at (HAO-1043 part 1)', () => {
+  const homeRows = (planId: string) =>
+    t.admin<{ joined_pence: number }>(
+      'select joined_pence from landlord_plan_homes where business_id = $1 and plan_id = $2 order by added_at, id',
+      [business.businessId, planId],
+    );
+
+  it('records the current price on each home that joins, and each month charges the sum of the recorded prices', async () => {
+    const plan = await aPlan(2);
+    expect((await homeRows(plan.planId)).map((row) => row.joined_pence)).toEqual([3000, 3000]);
+    // One home joined earlier, at a price the plan no longer asks of new homes.
+    await scoped(async (scope) => {
+      const [row] = await scope.tx
+        .select()
+        .from(schema.landlordPlanHomes)
+        .where(
+          and(
+            eq(schema.landlordPlanHomes.businessId, scope.businessId),
+            eq(schema.landlordPlanHomes.planId, plan.planId),
+          ),
+        )
+        .orderBy(asc(schema.landlordPlanHomes.addedAt), asc(schema.landlordPlanHomes.id))
+        .limit(1);
+      await scope.tx
+        .update(schema.landlordPlanHomes)
+        .set({ joinedPence: 2000 })
+        .where(
+          and(
+            eq(schema.landlordPlanHomes.businessId, scope.businessId),
+            eq(schema.landlordPlanHomes.id, row!.id),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'landlord_plan_home.added',
+        actor: BY,
+        subjectId: row!.id,
+        payload: { planId: plan.planId, propertyId: row!.propertyId },
+        idempotencyKey: `test-earlier-price:${row!.id}`,
+        occurredAt: JOINED,
+      });
+    });
+    await clock(plan, '2026-11-07');
+    expect(await months(plan.planId)).toEqual([
+      ['2026-10-07', 6000, 'paid'],
+      ['2026-11-07', 5000, 'paid'],
+    ]);
+  });
+});
+
+describe('the notice of version 4, which the agreement promises 30 days ahead', () => {
   const termsNotices = (planId: string) =>
     t.admin<{ id: string }>(
       "select id from queue.jobs where business_id = $1 and type = 'landlord_plan.notice' and payload->>'notice' = 'terms_change' and payload->>'planId' = $2",
       [business.businessId, planId],
     );
 
-  it('goes once to a landlord who joined under version 2 and to nobody who joined under version 3', async () => {
+  it('goes to nobody while the captain has not approved version 4’s words', async () => {
+    expect(LANDLORD_AGREEMENT.approvedOn).toBeNull();
     const old = await aPlan(1, 1, 2);
-    const current = await aPlan(1);
-    for (const plan of [old, current]) {
-      await clock(plan, '2026-11-07');
-      await clock(plan, '2026-11-08');
-    }
-    expect(await termsNotices(old.planId)).toHaveLength(1);
-    expect(await termsNotices(current.planId)).toHaveLength(0);
+    await clock(old, '2026-11-07');
+    await clock(old, '2026-11-08');
+    expect(await termsNotices(old.planId)).toHaveLength(0);
   });
 });
 
