@@ -128,6 +128,12 @@ describe('the landlords', () => {
     await waitFor(() => expect(posted()).toEqual([`/v1/desk/tenancies/${TENANCY}/move-out`]));
   });
 
+  it('opens a home’s record from the landlord’s home', async () => {
+    const { path } = renderApp({ at: `/desk/landlords/${LANDLORD}`, answers: base });
+    await userEvent.click(await screen.findByRole('link', { name: 'Open the home record' }));
+    await waitFor(() => expect(path()).toBe(`/desk/homes/${HOME}`));
+  });
+
   // Piece 4 of the approved landlord offer plan: the home's access notes show in its file, which Ben edits.
   it('shows Ben the home’s access notes in its file and saves a place through his route', async () => {
     const withFile: LandlordView = {

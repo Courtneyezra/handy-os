@@ -733,6 +733,8 @@ export const JobDeskFacts = z.object({
   paidPence: z.number().int(),
   refundedPence: z.number().int().nonnegative(),
   leftPence: z.number().int().nullable(),
+  /** Where the job is, so its address opens the home record; null while the job has no home on file. */
+  home: z.object({ propertyId: id, address: z.string() }).nullable().optional(),
 });
 export type JobDeskFacts = z.infer<typeof JobDeskFacts>;
 
@@ -1556,6 +1558,8 @@ export const DeskCustomerView = z.object({
       stage: z.enum(JOB_STAGES),
       createdAt: at,
       address: z.string().nullable(),
+      /** The home record the address opens; null where the job has no home on file. */
+      propertyId: id.nullable(),
       bookedDay: z.iso.date().nullable(),
       handyman: z.string().nullable(),
       /** What they paid for the job comes to. Null until they have, and on a job someone else pays for. */
