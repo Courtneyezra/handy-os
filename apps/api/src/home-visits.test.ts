@@ -323,14 +323,14 @@ describe('a home’s visits', () => {
     clock = NOW;
     const home = await aLetHome('95');
     const { visitId } = (await homeOf(home.landlordId)).visits.open!;
-    const [{ property_id: propertyId }] = await t.admin<{ property_id: string }>(
+    const [row] = await t.admin<{ property_id: string }>(
       'select property_id from home_visits where id = $1',
       [visitId],
     );
-    await ok(call('ben', 'POST', path('deskHomeLetRooms', { propertyId: propertyId! }), { letRooms: 3 }));
+    const propertyId = row!.property_id;
+    await ok(call('ben', 'POST', path('deskHomeLetRooms', { propertyId }), { letRooms: 3 }));
     expect(
-      (await call('ben', 'POST', path('deskHomeLetRooms', { propertyId: propertyId! }), { letRooms: 1 }))
-        .status,
+      (await call('ben', 'POST', path('deskHomeLetRooms', { propertyId }), { letRooms: 1 })).status,
     ).toBe(400);
     await ok(call('ben', 'POST', path('deskBookVisit', { visitId }), { day: '2026-10-30', slot: 'pm' }));
     await notices();
@@ -357,7 +357,7 @@ describe('a home’s visits', () => {
       );
     }
     await ok(post('handymanVisitFinish', { visitId }));
-    expect(await homeRecordOf(propertyId!)).toMatchObject({ letRooms: 3, letRoomsSeen: 2 });
+    expect(await homeRecordOf(propertyId)).toMatchObject({ letRooms: 3, letRoomsSeen: 2 });
   });
 
   it('keeps a booked visit’s half day: the diary cannot be shut over it, and handing it back frees it', async () => {
