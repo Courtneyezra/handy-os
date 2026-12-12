@@ -128,8 +128,8 @@ const currentOf = (fixture: QuoteFixture) =>
 const pickADayOf = (view: QuotePageView) =>
   view.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.days[0]!;
 const doorOf = (view: QuotePageView) => view.quote!.lines.find((l) => /back door/.test(l.description))!.key;
-/** The arrival window's price on work that comes to `work`: £30 and 6% of it. */
-const windowOn = (work: number) => 3_000 + Math.round((work * 600) / 10_000);
+/** The arrival window's price: £15 flat, whatever the work comes to. */
+const windowOn = (_work: number) => 1_500;
 
 describe('the priced service options', () => {
   it('offers every customer the same options at the business’s prices, and only on a price-card quote', async () => {
@@ -138,7 +138,6 @@ describe('the priced service options', () => {
     const a = await page(returning.token);
     const b = await page(newcomer.token);
     expect(a.serviceOptions?.map((o) => o.option)).toEqual([
-      'photo_report',
       'tenant_liaison',
       'arrival_window',
       'key_collection',
@@ -155,19 +154,26 @@ describe('the priced service options', () => {
       percentBps: 0,
     });
     expect(a.serviceOptions?.find((o) => o.option === 'arrival_window')).toMatchObject({
-      fixedPence: 3_000,
-      percentBps: 600,
+      fixedPence: 1_500,
+      percentBps: 0,
       minutes: 0,
     });
     // Who the customer is moves nothing: the same work and options are the same price.
     expect(b.serviceOptions).toEqual(a.serviceOptions);
-    const options = ['arrival_window', 'photo_report'];
+    const options = ['arrival_window', 'alarm_check'];
     expect(await price(newcomer.token, { options })).toEqual(await price(returning.token, { options }));
 
     // A quote priced before Handy's card pays a labour share, not his card on time: none is offered.
     const engine = await quoted({ drafter: 'engine' });
     expect((await page(engine.token)).serviceOptions).toBeUndefined();
-    const refused = await post(path('price', engine.token), { options: ['photo_report'] });
+    const refused = await post(path('price', engine.token), { options: ['alarm_check'] });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'option_unavailable' }]);
+  });
+
+  it('never sells the photo report: it comes free with every job', async () => {
+    const fixture = await quoted();
+    expect((await page(fixture.token)).serviceOptions?.map((o) => o.option)).not.toContain('photo_report');
+    const refused = await post(path('price', fixture.token), { options: ['photo_report'] });
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'option_unavailable' }]);
   });
 
@@ -178,10 +184,9 @@ describe('the priced service options', () => {
     const chosen = await price(fixture.token, {
       declined: [door],
       tier: 'flex',
-      options: ['photo_report', 'arrival_window'],
+      options: ['alarm_check', 'arrival_window'],
     });
     expect(work.serviceOptions).toEqual([
-      { option: 'photo_report', pricePence: 1_500 },
       { option: 'tenant_liaison', pricePence: 2_500 },
       { option: 'arrival_window', pricePence: windowOn(work.totalPence) },
       { option: 'key_collection', pricePence: 2_500 },
@@ -236,7 +241,7 @@ describe('the priced service options', () => {
     const before = await currentOf(fixture);
     const view = await page(fixture.token);
     const door = doorOf(view);
-    const options = ['arrival_window', 'photo_report'];
+    const options = ['arrival_window', 'alarm_check'];
     const work = await price(fixture.token, { declined: [door] });
     const expected = await price(fixture.token, { declined: [door], options });
     const day = pickADayOf(view);
@@ -264,8 +269,8 @@ describe('the priced service options', () => {
           line.priceBasis,
           line.linePence,
         ]),
-        ['service_option:photo_report', 'accepted', 'service_option', 1_500],
         ['service_option:arrival_window', 'accepted', 'service_option', windowOn(work.totalPence)],
+        ['service_option:alarm_check', 'accepted', 'service_option', 1_500],
       ],
     );
     // The price record has the choice beside the date tier, one effect per line, for every entry.
@@ -279,17 +284,17 @@ describe('the priced service options', () => {
       inputs: {
         options: [
           {
-            option: 'photo_report',
-            lineKey: 'service_option:photo_report',
+            option: 'arrival_window',
+            lineKey: 'service_option:arrival_window',
             fixedPence: 1_500,
             percentBps: 0,
             workPence: work.totalPence,
           },
           {
-            option: 'arrival_window',
-            lineKey: 'service_option:arrival_window',
-            fixedPence: 3_000,
-            percentBps: 600,
+            option: 'alarm_check',
+            lineKey: 'service_option:alarm_check',
+            fixedPence: 1_500,
+            percentBps: 0,
             workPence: work.totalPence,
           },
         ],
@@ -303,7 +308,7 @@ describe('the priced service options', () => {
       {
         quoteId: fixture.quoteId,
         versionNo: version.versionNo,
-        options: ['photo_report', 'arrival_window'],
+        options: ['arrival_window', 'alarm_check'],
         optionsPence: 1_500 + windowOn(work.totalPence),
       },
     ]);
@@ -320,13 +325,13 @@ describe('the priced service options', () => {
     expect(holding.serviceOptions).toBeUndefined();
     expect(holding.quote!.totalPence).toBe(expected.totalPence);
     expect(holding.quote!.lines.slice(-2).map((line) => line.serviceOption)).toEqual([
-      'photo_report',
       'arrival_window',
+      'alarm_check',
     ]);
 
     // Cancelled, the options stand with the answers: another set is refused, the same set books.
     await post(path('cancel', fixture.token));
-    const other = await post(path('checkout', fixture.token), { ...choice, options: ['photo_report'] });
+    const other = await post(path('checkout', fixture.token), { ...choice, options: ['alarm_check'] });
     expect([other.status, await other.json()]).toEqual([409, { error: 'lines_fixed' }]);
     const retry = await post(path('checkout', fixture.token), { ...choice, options: [...options].reverse() });
     expect(retry.status).toBe(200);
@@ -342,7 +347,7 @@ describe('the priced service options', () => {
     ]);
     expect(tasks.map((task) => [task.title, task.estimated_minutes])).toEqual(
       expect.arrayContaining([
-        ['Photo report', 15],
+        ['Smoke and CO alarm check', 15],
         ['Guaranteed 2-hour arrival window', 0],
       ]),
     );
@@ -550,7 +555,7 @@ describe('the priced service options', () => {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
-      options: ['photo_report'],
+      options: ['alarm_check'],
     });
     expect(started.status).toBe(200);
     await post(path('cancel', fixture.token));
@@ -567,7 +572,7 @@ describe('the priced service options', () => {
       expect(after.lines.reduce((sum, line) => sum + line.linePence, 0)).toBe(after.totalPence);
       const basis = (after.pricing as { factorBasis: PriceFactorBasis }).factorBasis;
       expect(replayPriceFactors(basis).totalPence).toBe(after.totalPence);
-      expect((await page(fixture.token)).serviceOptions?.map((o) => o.option)).toContain('photo_report');
+      expect((await page(fixture.token)).serviceOptions?.map((o) => o.option)).toContain('alarm_check');
     } finally {
       clock = NOW;
     }
