@@ -3498,10 +3498,7 @@ export const landlordCharges = pgTable(
     pence: pence('pence'),
     homes: uuid('homes').array().notNull(),
     /** What each of `homes` was charged, in the same order, so a month can be explained later. Months raised before this column have none. */
-    homePence: integer('home_pence')
-      .array()
-      .notNull()
-      .default(sql`'{}'`),
+    homePence: integer('home_pence').array().notNull(),
     status: text('status', { enum: LANDLORD_CHARGE_STATUSES }).notNull().default('due'),
     /** Tries of the saved card that were declined. */
     declines: integer('declines').notNull().default(0),

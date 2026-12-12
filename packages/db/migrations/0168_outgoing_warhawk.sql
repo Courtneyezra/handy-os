@@ -1,0 +1,1 @@
+ALTER TABLE "landlord_charges" ALTER COLUMN "home_pence" DROP DEFAULT;
