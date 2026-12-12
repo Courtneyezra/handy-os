@@ -197,7 +197,7 @@ describe('the price factors on a quote agent draft', () => {
     const drafted = await draftAgentQuote(t.db, business, draftInput(business, jobId));
     const v = await version(business, drafted.versionId);
     // 1.5 hours at plumbing's £77 and a £8.99 cartridge at the card's 27%; the shelf's half hour at
-    // shelving's £62 comes to £31; the visit's £146.50 of labour is above its £95 minimum, so
+    // shelving's £62 comes to £31; the visit's £146.50 of labour is above its highest minimum (plumbing's £102), so
     // the floor adds nothing: £115.50 + £31 + £11.42, to the pound.
     expect(v.totalPence).toBe(15800);
     const entries = priced(v);

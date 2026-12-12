@@ -13,7 +13,7 @@ import { PresentationDirectives } from '@handy-os/contracts';
  * What the model never decides, because code does:
  *
  * - **A price.** The model is shown no money: catalogue items by name and unit, past quotes by their
- *   time and materials. The price is the rate card's arithmetic and the business's price factors
+ *   description and materials, never their time. The price is the rate card's arithmetic and the business's price factors
  *   (`priceWithFactors` in @handy-os/domain), written by the one price writer in `@handy-os/quoting`;
  *   `previewQuotePrice` here is the same arithmetic for the eval trial.
  * - **A catalogue item.** A material that is not in the catalogue the tools returned is taken off the

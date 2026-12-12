@@ -89,7 +89,7 @@ export type PriceFactorEntryName =
 export type PriceFactorStage =
   'base' | 'line' | 'structural' | 'bundle' | 'customer_choice' | 'protection' | 'rounding';
 
-/** The version of each rule this code implements. A record of another is not replayed. */
+/** The version of each rule this code implements. A record of another is not replayed, except the older versions listed in `PRICE_FACTOR_REPLAYABLE_VERSIONS`. */
 export const PRICE_FACTOR_VERSIONS: Readonly<
   Record<
     PriceFactorEntryName | 'tier_capacity' | 'date_tier' | 'priority_tier' | 'date_route' | 'service_option',
@@ -486,6 +486,8 @@ export function areaOf(card: PriceCard, postcode: string | null): string | null 
 interface Beside {
   minutes: number;
   pence: number;
+  /** The labour in `pence`: it counts towards the visit minimum (category_floor version 2). */
+  labourPence?: number;
 }
 
 /**
@@ -507,6 +509,12 @@ function withTypedPrices(
     {
       minutes: typed.reduce((sum, line) => sum + Math.max(0, line.minutes), 0),
       pence: typed.reduce((sum, line) => sum + line.typedPricePence!, 0),
+      labourPence: typed.reduce(
+        (sum, line) =>
+          sum +
+          Math.max(0, line.typedPricePence! - lineMaterialsAtMarkup(line.materials, card.materialsMarkupBps)),
+        0,
+      ),
     },
   );
   let next = 0;
@@ -687,7 +695,10 @@ export function priceWithFactors(
         0,
         ...input.map((l) => (l.minutes > 0 ? (l.categoryMinimumPence ?? 0) : 0)),
       );
-      const shortfall = Math.max(0, visitMinimum - heldLabour.reduce((sum, d) => sum + d, 0));
+      const shortfall = Math.max(
+        0,
+        visitMinimum - (beside.labourPence ?? 0) - heldLabour.reduce((sum, d) => sum + d, 0),
+      );
       const share = shareOut(
         shortfall,
         heldLabour.some((d) => d > 0) ? heldLabour : input.map((l) => (l.minutes > 0 ? 1 : 0)),

@@ -426,7 +426,7 @@ draftAgentQuote           the agent's lines -> Handy's price card and the price 
     category minimums, held against all their labour and any shortfall shared over the tasks.
     Version 1 (each task at its own minimum) is kept so a stored basis replays; a stored
     `quoting.price_factors` row that names `category_floor` version 1 keeps pricing new quotes at 1
-    until the founder saves it at 2. The quote agent is shown past quotes' descriptions and
+    until that row is rewritten at 2 (no founder screen writes it; only code does). The quote agent is shown past quotes' descriptions and
     materials but never their times.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
     time block (4 hours on site 5% off labour, 8 hours 10%) and whole pounds are on; the legacy

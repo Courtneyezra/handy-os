@@ -325,6 +325,22 @@ describe('the price factors', () => {
       expect(again).toEqual(price);
     });
 
+    it('version 2 counts a typed line’s labour towards the visit minimum', () => {
+      // Ben typed £200 for a mount; a 15-minute shelf beside it is not raised to its own £55.
+      const mount: FactorLineInput = {
+        key: 'mount',
+        category: 'tv_mounting',
+        minutes: 90,
+        materials: [],
+        categoryMinimumPence: 12_000,
+        typedPricePence: 20_000,
+      };
+      const shelf = { ...SHELF, minutes: 15 };
+      const price = labour(2, [mount, shelf]);
+      expect(price.lines.map((l) => l.labourPence)).toEqual([20_000, 1125]);
+      expect(labour(1, [mount, shelf]).lines[1]!.labourPence).toBe(5500);
+    });
+
     it('is version 2 by default', () => {
       expect(DEFAULT_PRICE_FACTORS.category_floor.version).toBe(2);
       expect(() => labour(2, [SHELF])).not.toThrow();

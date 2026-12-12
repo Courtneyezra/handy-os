@@ -206,6 +206,22 @@ describe('the lines kept, priced as if they were the whole quote', () => {
     }
   });
 
+  // HAO-1046 part 1: the visit minimum is shared over the whole quote, so crossing out the big
+  // jobs must hold what is kept to its own visit's minimum, as a quote of only those jobs does.
+  it('holds the jobs kept to the visit minimum when the larger jobs are crossed out', async () => {
+    const { before, kept, pricedNow, alone } = await cross({ tap: 30, shelves: 90, door: 45 }, [
+      'shelves',
+      'door',
+    ]);
+    // Plumbing's £102 minimum binds a lone half-hour tap; beside the others it did not.
+    expect(alone.lines.map((l) => l.labourPence)).toEqual([10_200]);
+    expect(before.lines.find((l) => l.lineKey === 'tap')!.labourPence).toBeLessThan(10_200);
+    expect(sum(pricedNow)).toBe(sum(alone.lines));
+    expect(sum(kept)).toBe(sum(alone.lines));
+    // The floor's move is the line's labour, which his pay and the date tiers read.
+    expect(kept.map((l) => l.labourPence)).toEqual([10_200]);
+  });
+
   it('keeps the 5% when the jobs kept are still over four hours', async () => {
     const { before, kept, alone } = await cross({ tap: 150, shelves: 100, door: 60 }, ['door']);
     expect(timeBlock(before.pricing)).toBe(5);
