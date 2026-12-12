@@ -32,7 +32,7 @@ import { PRODUCTION_DESK_FLAGS, workDeskQueue, type DeskWorkerDeps } from './des
 // The shipped agreement is unapproved, so joining is shut and the desk offers no plan. The offer this
 // file tests is the one made once the captain has approved the words.
 vi.mock('@handy-os/contracts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@handy-os/contracts')>();
+  const actual = await importOriginal<Record<string, unknown> & { LANDLORD_AGREEMENT: object }>();
   return { ...actual, LANDLORD_AGREEMENT: { ...actual.LANDLORD_AGREEMENT, approvedOn: '2026-12-09' } };
 });
 
