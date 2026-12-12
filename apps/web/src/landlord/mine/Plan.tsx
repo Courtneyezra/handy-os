@@ -130,6 +130,7 @@ function Join({ plan }: { plan: MyPlan }) {
               <span>
                 <Address address={home.address} />
               </span>
+              <span className="hs-mine-sub">{pounds(home.monthlyPence)} a month</span>
             </label>
           ))}
         </fieldset>

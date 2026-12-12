@@ -712,6 +712,27 @@ describe('each home pays the price it joined at (HAO-1043 part 1)', () => {
   });
 });
 
+describe('a home added to a plan agreed under version 3 (HAO-1043 part 1)', () => {
+  it('records no room fee, because that landlord agreed to £30 a home', async () => {
+    const plan = await aPlan(2, 1, 3);
+    await scoped((scope) =>
+      setPlanHome(scope, {
+        planId: plan.planId,
+        propertyId: plan.homes[1]!,
+        onPlan: true,
+        by: BY,
+        now: on('2026-10-10'),
+      }),
+    );
+    const fees = await t.admin<{ joined_room_fee_pence: number }>(
+      'select joined_room_fee_pence from landlord_plan_homes where business_id = $1 and plan_id = $2',
+      [business.businessId, plan.planId],
+    );
+    expect(fees).toHaveLength(2);
+    expect(fees.map((row) => row.joined_room_fee_pence)).toEqual([0, 0]);
+  });
+});
+
 describe('the notice of a new agreement version, which the agreement promises 30 days ahead', () => {
   const termsNotices = (planId: string) =>
     t.admin<{ id: string }>(

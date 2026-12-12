@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import {
   LANDLORD_AGREEMENT,
   LANDLORD_PLAN,
+  ROOM_FEE_FROM_AGREEMENT_VERSION,
   exceptionKey,
   homeMonthlyPence,
   systemActor,
@@ -219,6 +220,7 @@ async function putHomeOn(
   propertyId: string,
   by: Actor,
   at: Date,
+  agreementVersion: number,
   freeMonth = false,
 ) {
   const rowId = randomUUID();
@@ -230,7 +232,8 @@ async function putHomeOn(
     addedAt: at,
     freeMonth,
     joinedPence: LANDLORD_PLAN.monthlyFeePence,
-    joinedRoomFeePence: LANDLORD_PLAN.roomFeePence,
+    // A landlord still on an earlier version agreed to a price with no room fee.
+    joinedRoomFeePence: agreementVersion >= ROOM_FEE_FROM_AGREEMENT_VERSION ? LANDLORD_PLAN.roomFeePence : 0,
   });
   await appendEvent(scope, {
     type: 'landlord_plan_home.added',
@@ -526,7 +529,7 @@ export async function startPlan(
     partyId: landlord.partyId,
   });
   for (const propertyId of homes)
-    await putHomeOn(scope, planId, propertyId, input.by, input.now, free.has(propertyId));
+    await putHomeOn(scope, planId, propertyId, input.by, input.now, agreement.version, free.has(propertyId));
   // The first month's charge is for the homes outside the founding offer; with none, joining is
   // finished by saving the card (`completeCardPage`).
   const paying = homes.filter((propertyId) => !free.has(propertyId));
@@ -1016,7 +1019,8 @@ export async function setPlanHome(
   if (!held) throw new LandlordPlanRefusedError('unknown_home');
   const on = (await planHomeIds(scope, plan.id)).includes(input.propertyId);
   if (on === input.onPlan) return;
-  if (input.onPlan) return putHomeOn(scope, plan.id, input.propertyId, input.by, input.now);
+  if (input.onPlan)
+    return putHomeOn(scope, plan.id, input.propertyId, input.by, input.now, plan.agreementVersion);
   const [row] = await scope.tx
     .update(landlordPlanHomes)
     .set({ removedAt: input.now })

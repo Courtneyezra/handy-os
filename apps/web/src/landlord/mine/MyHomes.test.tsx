@@ -734,14 +734,21 @@ describe('a landlord’s plan', () => {
         ...answer('myPlan', {
           ...notJoined,
           foundingHomesLeft: 5,
-          homes: notJoined.homes.map((home) => ({ ...home, freeMonthUsed: true })),
+          // A shared house, priced above a single let.
+          homes: notJoined.homes.map((home, i) => ({
+            ...home,
+            freeMonthUsed: true,
+            monthlyPence: i === 0 ? 3000 : 5500,
+          })),
         }),
       },
     });
     const form = await screen.findByRole('form', { name: 'Join the plan' });
 
     expect(form).not.toHaveTextContent(/homes? ha(s|ve) their first month free/);
-    expect(form).toHaveTextContent('£60 today');
+    expect(form).toHaveTextContent('£30 a month');
+    expect(form).toHaveTextContent('£55 a month');
+    expect(form).toHaveTextContent('£85 today');
   });
 
   it('says joining is not open while the terms are not approved', async () => {

@@ -26,6 +26,9 @@ export const LANDLORD_PLAN = {
   reminderEveryMonths: 6,
 } as const;
 
+/** The first agreement version that charges the room fee: a home put on a plan agreed to an earlier version pays none. */
+export const ROOM_FEE_FROM_AGREEMENT_VERSION = 4;
+
 /**
  * What one home pays a month: the price it joined at, plus the room fee it joined under for each let
  * room beyond the first. A home on the plan before the room fee existed joined under no fee, so it keeps
