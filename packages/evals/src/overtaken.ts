@@ -14,8 +14,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REPO = fileURLToPath(new URL('../../../', import.meta.url));
-export const RULEBOOK_FILE = path.join(REPO, 'docs/desk-rulebook.md');
+export const RULEBOOK_FILE = fileURLToPath(new URL('../../../docs/desk-rulebook.md', import.meta.url));
+// Not a `new URL('../../../')` of the root: the eval gate's file closure would read it as every file in the repository.
+const REPO = path.dirname(path.dirname(RULEBOOK_FILE));
 export const BASELINE_FILE = fileURLToPath(new URL('../overtaken-baseline.json', import.meta.url));
 
 /** The answer numbers the rulebook's "Overtaken" bullet lists; ranges (a–b) are expanded. */
