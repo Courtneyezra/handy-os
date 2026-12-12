@@ -9,7 +9,7 @@
   "needs": [
     "knowledge-base"
   ],
-  "note": "Facts about the business come only from reviewed knowledge-base rows, answered as written with words around them (answers 140, 71, 182); a guarantee, insurance, money or safety row needs Ben's sign-off (answers 140, 208), an unreviewed row is never used (answer 207), and a question with no approved words is a flagged item rather than a guess (answers 165, 238). The sandbox fixture has reviewed rows for insurance, areas and payment, and deliberately unreviewed rows for weekends and the guarantee.",
+  "note": "Facts about the business come only from reviewed knowledge-base rows, answered as written with words around them (answers 140, 182, 267); a guarantee, insurance, money or safety row needs Ben's sign-off (answers 140, 208), an unreviewed row is never used (answer 207), and a question with no approved words is a flagged item rather than a guess (answers 165, 238). The sandbox fixture has reviewed rows for insurance, areas and payment, and deliberately unreviewed rows for weekends and the guarantee.",
   "persona": {
     "name": "Alan Birch",
     "about": "A homeowner in West Bridgford, Nottingham, with a dripping bath tap and a towel rail off the wall. He is cautious about trades and asks a few questions before going further.",
