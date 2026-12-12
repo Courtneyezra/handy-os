@@ -746,8 +746,9 @@ describe('a landlord’s plan', () => {
     const form = await screen.findByRole('form', { name: 'Join the plan' });
 
     expect(form).not.toHaveTextContent(/homes? ha(s|ve) their first month free/);
-    expect(form).toHaveTextContent('£30 a month');
-    expect(form).toHaveTextContent('£55 a month');
+    const homes = within(within(form).getByRole('group', { name: 'Homes to put on the plan' }));
+    expect(homes.getByRole('checkbox', { name: /8 Test Close/ })).toHaveAccessibleName(/£55 a month/);
+    expect(homes.getByRole('checkbox', { name: /£30 a month/ })).toBeVisible();
     expect(form).toHaveTextContent('£85 today');
   });
 

@@ -535,12 +535,17 @@ export async function startPlan(
   const paying = homes.filter((propertyId) => !free.has(propertyId));
   if (!paying.length) return { planId, chargeId: null };
   const plan = await lockPlan(scope, planId);
+  // Each home's price is what putHomeOn recorded for it, never worked out again here.
+  const joined = await homesForMonth(scope, plan, ukDate(input.now));
+  const owed = joined.homes.flatMap((propertyId, i) =>
+    paying.includes(propertyId) ? [{ propertyId, pence: joined.homePence[i]! }] : [],
+  );
   const chargeId = await raiseCharge(scope, plan, {
     periodNumber: 0,
     periodStart: ukDate(input.now),
-    homes: paying,
-    homePence: paying.map(() => homeMonthlyPence(LANDLORD_PLAN.monthlyFeePence, LANDLORD_PLAN.roomFeePence)),
-    pence: paying.length * homeMonthlyPence(LANDLORD_PLAN.monthlyFeePence, LANDLORD_PLAN.roomFeePence),
+    homes: owed.map((home) => home.propertyId),
+    homePence: owed.map((home) => home.pence),
+    pence: owed.reduce((sum, home) => sum + home.pence, 0),
     tryOn: ukDate(input.now),
     at: input.now,
   });
