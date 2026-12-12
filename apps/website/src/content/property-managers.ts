@@ -23,7 +23,11 @@ export const landlordOffer: { path: string; title: string; description: string; 
     eyebrow: 'Handy Landlord Plan',
     h1: 'Your tenants message us. You just say yes.',
     lede: `Tenants report repairs to us at any hour, you see a fixed price first, and every home has a record of what was done.`,
-    price: { figure: fee, per: 'a month for each home', note: `VAT included. A house let room by room pays ${roomFee} more for each let room after the first. A home keeps the price it joined at.` },
+    price: {
+      figure: fee,
+      per: 'a month for each home',
+      note: `VAT included. A house let room by room pays ${roomFee} more for each let room after the first. A home keeps the price it joined at.`,
+    },
     founding: {
       line: `${foundingHeading}.`,
       heading: foundingHeading,

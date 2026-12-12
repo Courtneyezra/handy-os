@@ -72,8 +72,8 @@ function Offer({ plan }: { plan: MyPlan }) {
       </ul>
       <p className="hs-mine-sub">
         VAT included, for at least {LANDLORD_PLAN.minimumMonths} months. A house let room by room pays{' '}
-        {pounds(LANDLORD_PLAN.roomFeePence)} more a month for each let room after the first, and a home keeps the
-        price it joined at. Repairs each have their own price. We do no gas work.
+        {pounds(LANDLORD_PLAN.roomFeePence)} more a month for each let room after the first, and a home keeps
+        the price it joined at. Repairs each have their own price. We do no gas work.
       </p>
     </Card>
   );
