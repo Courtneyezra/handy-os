@@ -1,5 +1,5 @@
 {
-  "id": "75800b0e-0f78-4b0f-9d80-91fef19d2676",
+  "id": "a3fc4ac8-ef5b-4537-a694-92750b56ad5a",
   "prevId": "0911ad73-bb67-44f5-928e-9a2579322064",
   "version": "7",
   "dialect": "postgresql",
@@ -7794,6 +7794,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "let_rooms_seen": {
+          "name": "let_rooms_seen",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "report_token_hash": {
           "name": "report_token_hash",
           "type": "text",
@@ -10016,13 +10022,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "home_pence": {
-          "name": "home_pence",
-          "type": "integer[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -10364,18 +10363,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "joined_pence": {
-          "name": "joined_pence",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "joined_room_fee_pence": {
-          "name": "joined_room_fee_pence",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
         }
       },
       "indexes": {
@@ -10464,12 +10451,7 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "landlord_plan_homes_joined_check": {
-          "name": "landlord_plan_homes_joined_check",
-          "value": "\"landlord_plan_homes\".\"joined_pence\" > 0 and \"landlord_plan_homes\".\"joined_room_fee_pence\" >= 0"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.landlord_plans": {
@@ -14438,6 +14420,12 @@
         },
         "bedrooms": {
           "name": "bedrooms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "let_rooms": {
+          "name": "let_rooms",
           "type": "integer",
           "primaryKey": false,
           "notNull": false

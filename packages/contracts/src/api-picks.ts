@@ -13,6 +13,7 @@
  * ./vocabulary, ./money, ./customer-picture and zod.
  */
 import { z } from 'zod';
+import { ARRIVAL_WINDOW_STARTS } from './arrival';
 import { ServiceOptionSet } from './customer-picture';
 import { PAYMENT_OPTIONS } from './money';
 import { DIARY_SLOTS, FLEX_TIERS } from './vocabulary';
@@ -304,6 +305,8 @@ export const QuoteBookInstantRequest = z
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The extras she added: charged as lines of the booking, none until she asks. */
     options: ServiceOptionSet.optional(),
+    /** The two hours picked for the arrival window extra: see `QuoteCheckoutRequest`. */
+    arrivalWindow: z.enum(ARRIVAL_WINDOW_STARTS).optional(),
     /** The gift the customer picked: one of the page's `welcomeGift.options`, by id. */
     gift: z.uuid().optional(),
     wallet: z.literal(true).optional(),

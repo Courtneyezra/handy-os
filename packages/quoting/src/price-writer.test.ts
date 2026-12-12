@@ -2686,6 +2686,26 @@ describe('quoteReadyWords', () => {
     expect(`${words({ day: '2026-10-19' })} ${words(null)}`).not.toMatch(/7 days/);
   });
 
+  // Exception 12e9e3d0, 9 Dec 2026: a page whose only days were Priority's was sent "no dates online".
+  it('says a page with no day to pick but Priority, or today, books that at the Priority price', () => {
+    const words = (sooner: 'priority' | 'today') =>
+      quoteReadyWords({
+        firstName: 'Priya',
+        job: null,
+        instant: true,
+        start: { day: null, sooner },
+        link,
+        callLine: null,
+      });
+    expect(words('priority')).toContain(
+      "It's a *fixed price*, no visit needed. There's no day to pick just now, but you can book it now with *Priority*, at the Priority price shown on your quote.",
+    );
+    expect(words('today')).toContain(
+      "It's a *fixed price*, no visit needed. There's no other day to pick just now, but you can book it for today, at the Priority price shown on your quote, while that time is free.",
+    );
+    expect(`${words('priority')} ${words('today')}`).not.toMatch(/no dates|message us/);
+  });
+
   it('claims no instant price for a quote without one, and reads without a name or a job', () => {
     expect(quoteReadyWords({ firstName: null, job: null, instant: false, link, callLine: null })).toBe(
       ['Hi there 👋', 'Your quote is ready.', `👉 See your quote: ${link}`, 'Handy Services'].join('\n\n'),

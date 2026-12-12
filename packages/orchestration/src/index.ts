@@ -343,6 +343,7 @@ export {
   instantPagePriority,
   instantPageStart,
   instantPageToday,
+  instantPageWhen,
   picksDiary,
   picksToday,
   jobOfPost,
@@ -387,6 +388,7 @@ export {
 } from './home-visits';
 export {
   addPaper,
+  correctLetRooms,
   entriesUpdated,
   markEntryUpdated,
   papersOfLandlord,

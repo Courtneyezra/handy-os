@@ -194,6 +194,7 @@ These are copies of the signed specification. They are not edited to fit the cod
 
 - `docs/rulings.md`: the captain's 290 numbered answers on what the desk should do. Where it came from,
   how to tell whether it is behind, and its classification pass: `docs/rulings-provenance.md`.
+- `docs/desk-rulebook.md`: the desk's rules by stage of a chat, each with its sources. Signed in part: on 12 Dec 2026 the captain signed the rules from F1 to C12 with no open disagreement (Q5, a design-audit proposal, was held); every other rule keeps its status, `signed` on a record answer or standing direction, otherwise `new` or `conflict`. A new decision changes the rule, which stays `new` until the captain signs it; code that departs from a rule is a code defect.
 - `packages/evals/journeys/`: the fifteen journeys. Each file's sha256 is in
   `packages/evals/journeys.signed.json`; a changed journey fails the tests until the manifest changes
   with it, so a change to the spec is always visible in review.

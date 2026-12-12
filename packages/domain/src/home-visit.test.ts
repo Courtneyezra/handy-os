@@ -4,7 +4,14 @@
  * missed; before and after photos for each fix".
  */
 import { describe, expect, it } from 'vitest';
-import { nextHomeVisitDue, noticeInTime, visitLineGaps, type VisitChecklistLine } from './home-visit';
+import {
+  homeVisitMinutes,
+  nextHomeVisitDue,
+  noticeInTime,
+  roomsForLetRooms,
+  visitLineGaps,
+  type VisitChecklistLine,
+} from './home-visit';
 
 const untouched: VisitChecklistLine = {
   kind: 'room',
@@ -51,5 +58,32 @@ describe('a tenant’s notice', () => {
   it('is in time a full 24 hours ahead and not a minute less', () => {
     expect(noticeInTime(new Date('2026-10-28T08:00:00Z'), starts)).toBe(true);
     expect(noticeInTime(new Date('2026-10-28T08:01:00Z'), starts)).toBe(false);
+  });
+});
+
+describe('a home let room by room (HAO-1043 part 2)', () => {
+  it('holds 10 more minutes of diary for each let room beyond the first', () => {
+    expect(homeVisitMinutes(null)).toBe(120);
+    expect(homeVisitMinutes(2)).toBe(130);
+    expect(homeVisitMinutes(6)).toBe(170);
+  });
+
+  it('replaces the bedroom line with a line for each let room, where the bedroom stood', () => {
+    expect(roomsForLetRooms(['Kitchen', 'Bedroom', 'Outside'], 3)).toEqual([
+      'Kitchen',
+      'Let room 1',
+      'Let room 2',
+      'Let room 3',
+      'Outside',
+    ]);
+  });
+
+  it('resizes the let-room lines an earlier visit left and leaves a one-household home alone', () => {
+    expect(roomsForLetRooms(['Kitchen', 'Let room 1', 'Let room 2', 'Let room 3'], 2)).toEqual([
+      'Kitchen',
+      'Let room 1',
+      'Let room 2',
+    ]);
+    expect(roomsForLetRooms(['Kitchen', 'Bedroom'], null)).toEqual(['Kitchen', 'Bedroom']);
   });
 });

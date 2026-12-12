@@ -6,6 +6,7 @@
  * ./api-home-file and zod.
  */
 import { z } from 'zod';
+import { LetRoomsCount } from './let-rooms';
 import { LandlordBookVisitRequest, OpenVisit } from './api-home-visits';
 import {
   AddItemRequest,
@@ -177,6 +178,8 @@ export const MyHome = z.object({
   ownerName: z.string().nullable(),
   /** Written by the landlord; null until they have. */
   bedrooms: z.number().int().nullable(),
+  /** Rooms let on their own, as the landlord said; null when the home is let to one household. */
+  letRooms: z.number().int().nullable(),
   dwellingType: z.string().nullable(),
   noGas: z.boolean(),
   /** The answers for the rental database; null while the home is not on the landlord plan. */
@@ -357,6 +360,7 @@ export const DWELLING_TYPES = ['Detached house', 'Semi-detached house', 'Terrace
 /** What the landlord knows about a home that Handy cannot read from a paper. A null clears it. */
 export const SetHomeFactsRequest = z.strictObject({
   bedrooms: z.number().int().min(0).max(HOME_BEDROOMS_MAX).nullable(),
+  letRooms: LetRoomsCount,
   dwellingType: z.enum(DWELLING_TYPES).nullable(),
   noGas: z.boolean(),
 });

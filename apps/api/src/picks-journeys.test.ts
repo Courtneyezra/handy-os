@@ -3046,6 +3046,25 @@ describe('a paid instant job keeps its day', () => {
    * 48 hours, offered only while an eligible handyman has an open diary day in that time, and the day
    * the booking holds stays inside it.
    */
+  // Intent: the paid two-hour window is real, so the handyman is shown the two hours she picked.
+  it('shows the handyman the two hours she paid for, beside his job', async () => {
+    const job = await herJob({ drafted: true, only: 'Dev' });
+    await job.pay(
+      await job.book({
+        tier: 'pick_a_day',
+        day: '2026-11-27',
+        slot: 'am',
+        paymentOption: 'deposit_then_balance',
+        options: ['arrival_window'],
+        arrivalWindow: '10:00',
+      }),
+    );
+    await job.runQueue();
+    expect((await job.feedPost('Dev')).post!.extras).toEqual([
+      { option: 'arrival_window', label: 'Guaranteed 2-hour arrival window: 10am to 12pm' },
+    ]);
+  }, 300_000);
+
   describe('Priority as a faster Handy’s price', () => {
     type Job = Awaited<ReturnType<typeof herJob>>;
     /** Booked on Monday at 17:00: the two days that are within 48 hours. */
@@ -3145,10 +3164,17 @@ describe('a paid instant job keeps its day', () => {
       expect(await claimsOf(job.jobId)).toEqual([]);
       expect(await placesOf(job.jobId)).toEqual([]);
 
+      const before = job.toHer().length;
       await job.pay(await job.book(PRIORITY));
+      // Intent: the captain's complaint that a customer was told "9am" without picking a time.
       expect(await placesOf(job.jobId)).toEqual([
         expect.objectContaining({ who: 'Dev', status: 'confirmed', day: WITHIN[1] }),
       ]);
+      await job.runQueue();
+      const told = job.toHer().slice(before);
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatch(/, arriving sometime during the day\. We'll message you when he sets off\.$/);
+      expect(told[0]).not.toMatch(/\d(am|pm)/);
       expect(await promisedBy(job.jobId)).toEqual([{ status: 'claimed', through: WITHIN[1] }]);
       expect((await picksPage(job)).booked).toMatchObject({ day: WITHIN[1], priority: true });
     }, 300_000);

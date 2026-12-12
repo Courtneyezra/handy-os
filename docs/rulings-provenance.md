@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 290 answers, the highest being 290, as at 11 Dec 2026                       |
-| sha256 of `docs/rulings.md` | `c905980b5d88111951672c770ea6cb7591a7b1bbc6dcc29dd525cf0e549dfaac`          |
+| sha256 of `docs/rulings.md` | `740271a589848d6c8540f9367c0464e6bf7801654538ddd99d8072573c4130cf`          |
 
 ## Is the copy current?
 
@@ -57,7 +57,7 @@ be given that mark too.
 
 The record was written as working notes and named real people and real jobs in eight places. Nothing
 that identifies a customer is copied into this repository, so those eight strings were replaced with a
-bracketed note and everything else is byte for byte the source, except the supersession marks below. No answer was changed, removed or
+bracketed note and everything else is byte for byte the source, except the supersession marks and the two header lines below. No answer was changed, removed or
 renumbered.
 
 | Line | What was there                                                  | Class               | Now reads                                       |
@@ -81,28 +81,64 @@ committed. The test fails a copy that carries a phone number or an email address
 
 `docs/handover/PRD.md` is the requirements of record for the first release and overrides the signed
 specification where they disagree, and so does a later answer of the captain's that replaces an
-earlier one. Where a ruling's detail conflicts with either, the copy marks that detail SUPERSEDED in
+earlier one, or a later decision of the captain or the founder that the record does not number. Where a ruling's detail conflicts with either, the copy marks that detail SUPERSEDED in
 place, with a pointer to what replaces it. No answer is deleted, reworded or renumbered, the
 original words stay beside the mark, and each mark is appended to an existing line, so it moves no
-line number above. A refresh from the live record carries these marks forward.
+line number above. A refresh from the live record carries these marks forward. The header's two
+descriptive lines were rewritten in place on 11 Dec 2026 to name the rulebook and to say whose words the
+record holds.
 
-| Answer | Detail marked                                                       | Superseded by                                                                        |
-| ------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| 162    | "Always a text": every missed call gets one SMS                     | PRD requirement 4: line type first, WhatsApp utility template, SMS only off WhatsApp |
-| 250    | the customer sees the business number                               | PRD requirement 6, TECHNICAL-DECISIONS 11: the bridge dials from the pool number     |
-| 250    | short whisper, then connected automatically, no key press           | PRD requirement 6, TECHNICAL-DECISIONS 11: a one-key accept                          |
-| 250    | the after-call follow-up waits 5 minutes for Ben                    | PRD requirement 7, WP2's done-when: the follow-up within two minutes of `call.ended` |
-| 255    | the follow-up after a call Ben answers waits 5 minutes (both cases) | PRD requirement 7, WP2's done-when: within two minutes of `call.ended`               |
-| 187    | one "is that everything?" when there is more than one job           | The captain, 23 Oct 2026, golden-conversation review Q12: "(b) Never ask it"         |
-| 264    | a call offered only when the customer asks for one                  | answer 266: call first, as the PRD has it                                            |
-| 89     | the fixed lines in Ben's first person "I"                           | answer 269: the desk speaks as "we"                                                  |
-| 266    | a call offered to every new enquiry once the jobs are described     | answer 270: a call only for several, unclear, large or hard-to-explain jobs          |
-| 245    | discounts and haggling stay Ben's                                   | answer 277: the desk handles haggling without Ben                                    |
-| 256    | an immediate bridged call offered on an emergency                   | answer 279: the customer is asked to call us now; the conversation carries on        |
-| 74     | a free quote and no call-out charge                                 | answer 280: no fee promised or named; paid visits are a later outcome                |
-| 95     | slate and amber on Ben's Today screen                               | answer 288: Infinitary's palette and type on that screen                             |
-| 288    | the other desk pages keep their look                                | answer 290: the pages that fold into Today wear that screen's look                   |
-| 290    | the founder's pages keep their own look                             | the captain, 11 Dec 2026: one staff look, from the desk, and one customer look       |
+| Answer            | Detail marked                                                                | Superseded by                                                                        |
+| ----------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 162               | "Always a text": every missed call gets one SMS                              | PRD requirement 4: line type first, WhatsApp utility template, SMS only off WhatsApp |
+| 250               | the customer sees the business number                                        | PRD requirement 6, TECHNICAL-DECISIONS 11: the bridge dials from the pool number     |
+| 250               | short whisper, then connected automatically, no key press                    | PRD requirement 6, TECHNICAL-DECISIONS 11: a one-key accept                          |
+| 250               | the after-call follow-up waits 5 minutes for Ben                             | PRD requirement 7, WP2's done-when: the follow-up within two minutes of `call.ended` |
+| 255               | the follow-up after a call Ben answers waits 5 minutes (both cases)          | PRD requirement 7, WP2's done-when: within two minutes of `call.ended`               |
+| 187               | one "is that everything?" when there is more than one job                    | The captain, 23 Oct 2026, golden-conversation review Q12: "(b) Never ask it"         |
+| 264               | a call offered only when the customer asks for one                           | answer 266: call first, as the PRD has it                                            |
+| 89                | the fixed lines in Ben's first person "I"                                    | answer 269: the desk speaks as "we"                                                  |
+| 266               | a call offered to every new enquiry once the jobs are described              | answer 270: a call only for several, unclear, large or hard-to-explain jobs          |
+| 245               | discounts and haggling stay Ben's                                            | answer 277: the desk handles haggling without Ben                                    |
+| 256               | an immediate bridged call offered on an emergency                            | answer 279: the customer is asked to call us now; the conversation carries on        |
+| 74                | a free quote and no call-out charge                                          | answer 280: no fee promised or named; paid visits are a later outcome                |
+| 95                | slate and amber on Ben's Today screen                                        | answer 288: Infinitary's palette and type on that screen                             |
+| 8                 | "no follow-up work" after "not yet"                                          | answer 281; quote follow-ups (founder, 30 Nov 2026)                                  |
+| 10                | the call offered on the first reply                                          | answer 289                                                                           |
+| 14                | the desk says Ben will come back                                             | answers 247, 273                                                                     |
+| 21                | the whole thread is Ben's on a complaint, refund, trust doubt or gas         | answers 247, 254, 283                                                                |
+| 68                | count missed follow-ups first                                                | answer 154                                                                           |
+| 69                | one unchecked claim in an answer                                             | answer 267                                                                           |
+| 71                | only trust and policy questions answered                                     | answers 267, 283                                                                     |
+| 72                | a facts list                                                                 | answer 267                                                                           |
+| 101               | preset messages only                                                         | answer 262                                                                           |
+| 103               | job value hidden from the handyman                                           | answer 263                                                                           |
+| 130               | the desk stops after booking                                                 | answers 156, 274                                                                     |
+| 137               | a money card, a figure only on a second ask                                  | answer 238                                                                           |
+| 138               | a change of details waits for Ben's tap                                      | answer 253                                                                           |
+| 143               | when a call is offered                                                       | answers 250, 289                                                                     |
+| 156               | the desk keeps talking after booking                                         | answer 274                                                                           |
+| 170               | silence when the AI fails                                                    | the founder, 18 Nov 2026: one holding line                                           |
+| 179               | what stops a whole conversation                                              | answers 254, 283                                                                     |
+| 183               | booked jobs stay with the desk                                               | answer 274                                                                           |
+| 186               | Ben prices every quote                                                       | answer 261                                                                           |
+| 216               | money cards Ben can keep                                                     | answer 238                                                                           |
+| 217               | sign-off judged by what a row says                                           | answer 226                                                                           |
+| 222               | Ben told once per customer to keep an eye                                    | answer 251                                                                           |
+| 238               | anger and stress are held                                                    | answer 283                                                                           |
+| 242               | no automatic follow-up on a call                                             | answer 255                                                                           |
+| 258               | when the call offer fires                                                    | answer 289                                                                           |
+| 259               | the call as the human touch point                                            | answer 289                                                                           |
+| 270               | the reasons for offering a call                                              | answer 289                                                                           |
+| 277 clarification | a quick call offered for an unanswered question                              | answer 289                                                                           |
+| 278               | a daily cap of 30 replies                                                    | the captain, 26 Oct 2026: a runaway guard instead                                    |
+| 140               | the Fixed-price guarantee line and a second price stated as facts of a quote | the founder, 7 Dec 2026: no new quote carries either                                 |
+| 172               | booking help is a callback while booking is broken                           | booking is built                                                                     |
+| 192               | Ben's quote message carries a call line he may edit                          | answers 261, 264                                                                     |
+| 274               | the handyman approves the quote before the desk stays silent                 | customer picks, founder 21 Nov 2026                                                  |
+| 276               | the name is first told with the quote the handyman approved                  | customer picks, founder 21 Nov 2026                                                  |
+| 288               | the other desk pages keep their look                                         | answer 290: the pages that fold into Today wear that screen's look                   |
+| 290               | the founder's pages keep their own look                                      | the captain, 11 Dec 2026: one staff look, from the desk, and one customer look       |
 
 ## Dated revisions
 
@@ -150,8 +186,8 @@ notes forward, and the live record must be given the same revisions.
 | 150    | 10 Dec 2026 | the desk knows a landlord writing from their own number and answers from their record; let-home work is a repair         |
 
 Answer 140 (24 Nov 2026) lets the desk state a customer's quote's two prices and its Fixed-price guarantee line as
-facts of it. On 7 Dec 2026 the founder dropped the Fixed-price guarantee from prices, so no new quote carries that line
-(a quote paid with it before the drop keeps it) and the desk has no line to name. The ruling stays as signed in `docs/rulings.md`, with no revised note there, and
+facts of it. On 7 Dec 2026 the founder dropped the Fixed-price guarantee from prices, so no new quote carries that line or the second price (the total with it)
+(a quote paid with it before the drop keeps it) and the desk has no line to name. The ruling stays as signed in `docs/rulings.md`, with its 24 Nov revision marked superseded for the guarantee line and the second price (table above), and
 it still holds for any guarantee the desk would otherwise invent: the desk treats any "Fixed-price guarantee" wording
 as an unapproved guarantee.
 

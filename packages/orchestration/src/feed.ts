@@ -50,6 +50,7 @@ import { postcodeDistrict } from '@handy-os/domain';
 import { partsAsTimed, serviceOptionOfLine } from '@handy-os/quoting';
 import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
+import { arrivalWindowWords } from '@handy-os/scheduling';
 import { jobPostWords, type JobPostWords } from './feed-job';
 import { shownPost, titleOf, worded, type ShownPart } from './feed-kept';
 import { jobsWithGap } from './gap-offers';
@@ -60,6 +61,7 @@ import { uploadedWorkExample, WorkGalleryError } from './work-gallery';
 
 const {
   assignments,
+  checkouts,
   documents,
   events,
   feedComments,
@@ -897,9 +899,24 @@ async function extrasOf(
     .from(quoteLines)
     .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
     .orderBy(asc(quoteLines.position), asc(quoteLines.id));
+  const [told] = await scope.tx
+    .select({ arrival: checkouts.arrival })
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.jobId, jobId),
+        inArray(checkouts.status, ['open', 'paid']),
+      ),
+    )
+    .orderBy(desc(checkouts.createdAt))
+    .limit(1);
+  // The customer paid to have him arrive in two hours of their choosing: the hours go with the extra.
+  const hours = told?.arrival?.kind === 'window' ? arrivalWindowWords(told.arrival.start) : null;
   return lines.flatMap((line) => {
     const option = line.status === 'declined' ? null : serviceOptionOfLine(line);
-    return option ? [{ option, label: line.label }] : [];
+    if (!option) return [];
+    return [{ option, label: option === 'arrival_window' && hours ? `${line.label}: ${hours}` : line.label }];
   });
 }
 

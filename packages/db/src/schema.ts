@@ -153,6 +153,7 @@ import {
   type PostalAddress,
   type PricedLine,
   type WelcomeGiftGrant,
+  type ArrivalTold,
   type SendLine,
   LANDLORD_CHARGE_STATUSES,
   LANDLORD_PLAN_END_REASONS,
@@ -439,6 +440,8 @@ export const properties = pgTable(
     propertyType: text('property_type'),
     /** What the landlord said, for the rental database; null until they have. */
     bedrooms: integer('bedrooms'),
+    /** How many rooms are let on their own, from 2; null is a home let to one household. */
+    letRooms: integer('let_rooms'),
     /** The landlord said the home has no gas supply, so there is no gas safety record to keep. */
     noGas: boolean('no_gas').notNull().default(false),
     ownerPartyId: uuid('owner_party_id'),
@@ -621,6 +624,8 @@ export const homeVisits = pgTable(
     finishedBy: uuid('finished_by'),
     /** What finishing it earns the handyman, before any deduction, as it stood when he finished. */
     payPence: integer('pay_pence'),
+    /** The let rooms the handyman found at this visit; null when the home has none or it was not finished. */
+    letRoomsSeen: integer('let_rooms_seen'),
     /** The sha256 of the live link to its report, hex. Never the token itself. */
     reportTokenHash: text('report_token_hash'),
     reportExpiresAt: at('report_expires_at'),
@@ -3699,6 +3704,12 @@ export const checkouts = pgTable(
     amountPence: pence('amount_pence'),
     /** The welcome gift the customer picked, done free on the visit this payment books. Null for none. */
     welcomeGift: jsonb('welcome_gift').$type<WelcomeGiftGrant>(),
+    /**
+     * What the customer was told to expect of the time of the visit this payment books: the part of
+     * the day they picked, the day only, or the two hours they paid for. Null on a checkout opened
+     * before this was kept: the visit's messages then name the part of the day it holds.
+     */
+    arrival: jsonb('arrival').$type<ArrivalTold>(),
     /** When its payment window ends, with the held date and never after the price lock: the provider takes no payment for it after this. */
     expiresAt: at('expires_at').notNull(),
     status: text('status', { enum: CHECKOUT_STATUSES }).notNull().default('open'),

@@ -122,6 +122,7 @@ const daysAfter = (day: string, days: number) =>
 
 interface HomeFacts {
   bedrooms: number | null;
+  letRooms: number | null;
   noGas: boolean;
   dwellingType: string | null;
 }
@@ -132,6 +133,7 @@ async function factsOf(scope: BusinessScope, propertyIds: string[]): Promise<Map
         .select({
           id: properties.id,
           bedrooms: properties.bedrooms,
+          letRooms: properties.letRooms,
           noGas: properties.noGas,
           dwellingType: properties.propertyType,
         })
@@ -358,6 +360,7 @@ export async function myLandlord(
       address,
       ownerName: ownerNames.get(propertyId) ?? null,
       bedrooms: facts.get(propertyId)!.bedrooms,
+      letRooms: facts.get(propertyId)!.letRooms,
       dwellingType: facts.get(propertyId)!.dwellingType,
       noGas: facts.get(propertyId)!.noGas,
       rental: onPlan.has(propertyId)

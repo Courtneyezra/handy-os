@@ -23,16 +23,19 @@ import { CommercialScopeError, isInstantFeeLine } from '@handy-os/quoting';
  * `customer-accepts-two-of-three-lines-and-pays-deposit` and `customer-picks-flex-and-hold-confirms`
  * (packages/evals/v1).
  */
-import type {
-  DiarySlot,
-  FlexTier,
-  PricedLine,
-  QuoteCheckoutPrice,
-  QuoteCheckoutRefusal,
-  QuoteCheckoutRequest,
-  QuoteDateTier,
-  QuotePageLine,
-  ServiceOption,
+import {
+  arrivalWindowStartsIn,
+  type ArrivalTold,
+  type ArrivalWindowStart,
+  type DiarySlot,
+  type FlexTier,
+  type PricedLine,
+  type QuoteCheckoutPrice,
+  type QuoteCheckoutRefusal,
+  type QuoteCheckoutRequest,
+  type QuoteDateTier,
+  type QuotePageLine,
+  type ServiceOption,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
 import { checkFlexChoice } from '@handy-os/domain';
@@ -816,4 +819,30 @@ export async function recordAnswers(
     if (error instanceof LinesFixedError) throw new ChoiceRefused('lines_fixed');
     throw error;
   }
+}
+
+/**
+ * What the customer is told of the time of the visit they are booking. Only Pick a Day names a part
+ * of the day, so only it promises one; Priority, Let us pick and the others name the day alone and
+ * the time comes with the message that the handyman has set off. The paid arrival window is two hours
+ * the customer picks inside the part they chose, so it is sold only with Pick a Day.
+ * Refused as `window_unavailable` for a window without that, or a window without the extra.
+ */
+export function arrivalTold(
+  choice: Pick<ResolvedChoice, 'tier' | 'places' | 'flexible'>,
+  named: readonly ServiceOption[],
+  requested: ArrivalWindowStart | undefined,
+): ArrivalTold {
+  // The options as named, not `ResolvedChoice.options`: that is empty once they are lines of the version.
+  const bought = named.includes('arrival_window');
+  const picksPart =
+    (choice.tier === null || choice.tier === 'pick_a_day') && !choice.flexible && choice.places.length === 1;
+  if (!bought) {
+    if (requested) throw new ChoiceRefused('window_unavailable');
+    return picksPart ? { kind: 'part' } : { kind: 'day' };
+  }
+  const slot = picksPart ? choice.places[0]!.slot : null;
+  if (!slot || !requested || !arrivalWindowStartsIn(slot).includes(requested))
+    throw new ChoiceRefused('window_unavailable');
+  return { kind: 'window', start: requested };
 }

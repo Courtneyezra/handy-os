@@ -822,6 +822,33 @@ describe('the sticky bar and Change', () => {
     ]);
   });
 
+  // Intent: the captain's "the customer picks the two hours": the extra books only with hours inside her part.
+  it('books the arrival window with the two hours she picked inside her afternoon', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(calDay(/Mon 12 Oct/));
+    await user.click(screen.getByRole('radio', { name: /Afternoon/ }));
+    await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
+    const hours = screen.getByRole('group', { name: 'Pick your two hours' });
+    expect(
+      within(hours)
+        .getAllByRole('radio')
+        .map((radio) => radio.parentElement!.textContent),
+    ).toEqual(['2pm to 4pm', '3pm to 5pm', '4pm to 6pm']);
+    await user.click(within(hours).getByRole('radio', { name: '3pm to 5pm' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({
+      tier: 'pick_a_day',
+      day: '2026-10-12',
+      slot: 'pm',
+      options: ['arrival_window'],
+      arrivalWindow: '15:00',
+    });
+  });
+
   it('offers up to three nearby days and holds whichever the handyman confirms', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();
@@ -861,6 +888,8 @@ describe('the sticky bar and Change', () => {
     await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
     await waitFor(() => expect(calDay(/Mon 19 Oct, £263.20/)).toBeEnabled());
     await user.click(calDay(/Mon 19 Oct/));
+    // The extra is two hours she picks inside her part of the day: Book waits for them.
+    await user.click(screen.getAllByRole('radio', { name: /^\d+(am|pm) to \d+(am|pm)$/ })[0]!);
     await waitFor(() => expect(total()).toBe('£263.20'));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(bookButton());
@@ -905,6 +934,8 @@ describe('the sticky bar and Change', () => {
     await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
     await waitFor(() => expect(calDay(new RegExp(`Mon 19 Oct, ${pounds(totalPence)}`))).toBeEnabled());
     await user.click(calDay(/Mon 19 Oct/));
+    // The extra is two hours she picks inside her part of the day: Book waits for them.
+    await user.click(screen.getAllByRole('radio', { name: /^\d+(am|pm) to \d+(am|pm)$/ })[0]!);
     await waitFor(() => expect(total()).toBe(pounds(totalPence)));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await onSheet(wallet);

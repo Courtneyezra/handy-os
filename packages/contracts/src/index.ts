@@ -25,6 +25,7 @@ export * from './api-desk-home';
 export * from './api-desk-team';
 export * from './api-desk-money';
 export * from './api-desk-records';
+export * from './let-rooms';
 export * from './api-feed';
 export * from './api-landlords';
 export * from './api-home-file';
@@ -66,6 +67,7 @@ export * from './gate-taxonomy';
 
 export { CustomerTimeframe } from './customer-timeframe';
 export * from './tenant-repair';
+export * from './arrival';
 
 export * from './customer-picture';
 
