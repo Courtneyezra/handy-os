@@ -62,6 +62,19 @@ const FOUNDER_OWN = {
   scoreboard: '/founder/scoreboard',
 };
 
+/** The pages that left the desk, which only the founder opens; they wear the founder's frame. */
+const FOUNDER_OTHER = {
+  'cis-return': '/desk/cis-return',
+  'quote-page': '/desk/quote-page',
+  feed: '/desk/feed',
+  config: '/desk/config',
+  evals: '/desk/evals',
+  ladder: '/desk/ladder',
+  review: '/desk/review',
+  metrics: '/desk/metrics',
+  queue: '/desk/queue',
+};
+
 /** One handyman's facts, in the place of his record. */
 const teamDetails: Shot = {
   name: 'team-details',
@@ -411,19 +424,8 @@ export const SURFACES: Record<string, Shot[]> = {
   ],
   'founder-pages': [
     ...as('owner', FOUNDER_OWN),
-    // The pages that left the desk, which only the founder opens.
-    ...as('owner', {
-      'cis-return': '/desk/cis-return',
-      'quote-page': '/desk/quote-page',
-      feed: '/desk/feed',
-      config: '/desk/config',
-      evals: '/desk/evals',
-      ladder: '/desk/ladder',
-      review: '/desk/review',
-      metrics: '/desk/metrics',
-      queue: '/desk/queue',
-    }),
-    ...light(as('owner', FOUNDER_OWN)),
+    ...as('owner', FOUNDER_OTHER),
+    ...light(as('owner', { ...FOUNDER_OWN, ...FOUNDER_OTHER })),
   ],
   gallery: as('operator', { components: '/gallery' }),
 };

@@ -41,9 +41,11 @@ describe("the desk's Feed page", () => {
       at: '/desk/feed',
     });
     expect(await screen.findByRole('heading', { name: 'Feed' })).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Feed' }),
-    ).toHaveAttribute('href', '/desk/feed');
+    const others = screen.getByRole('navigation', { name: 'Other pages' });
+    await userEvent.click(within(others).getByText('More'));
+    const link = within(others).getByRole('link', { name: 'Feed' });
+    expect(link).toHaveAttribute('href', '/desk/feed');
+    expect(link).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByText('Nothing in the Feed yet')).toBeInTheDocument();
   });
 

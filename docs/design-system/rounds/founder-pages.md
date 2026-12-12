@@ -17,6 +17,20 @@ Add one entry per round, newest first:
 - What changed:
 ```
 
+## Round 2 (12 Dec 2026): the nine other screens
+
+- Skill: Impeccable, in its Operate mode, as in round 1.
+- References: free ones only, because the captain chose to go on without Mobbin Pro and Google Stitch. The two live demos of round 1 (Plausible's and Baremetrics') were kept as the reference set; the pages here are forms, ruled lists and a figure grid, which the demos only touch at the figure grid.
+- Library: round 1's frame and parts (`FounderShell`, `founder.css`) and our own components. No new component. The nine pages are drawn by their existing markup under one more class, `fp-tool`, which the bar's page column carries on any address outside the founder's four.
+- Directions, and what was taken from each:
+  - A, change only the frame: every page moves under the founder's bar and the shared parts that round 1 restyled do the rest. Taken as the base; the first photo take showed it was enough for Config, Feed, Evals and Stuck work.
+  - B, redraw each page's markup. Not taken: it changes components that other screens share, and the first take showed only four faults.
+  - C, one rule for the group, set in `fp-tool`: sections set off by a rule, a button as wide as its words, a list of cases as ruled rows, the metrics as one cell for each figure. Taken for the faults A left.
+- Photos and contrast: the nine at 1280 and 390 wide, dark and light, taken by GitHub's photo run (the load queue refused a local run). First take: contrast listed three texts on the light Metrics page (a hot figure's amber on the light ground, its grey note, and a Target line on a grey block) and the pictures showed the Metrics figures laid over a grey ground, the Review rows as centred outlined buttons, and buttons stretched across the Quote page. After the fixes the lists name no text under 4.5:1 at either width, and the pictures show each repaired.
+- Notes that came back: none yet.
+- Critique of this attempt: the Quote page editor and Config are still long stacks of fields and templates; they are legible but not designed. The Review rows are plain text lines with no state mark. The Autonomy page's many small groups repeat the same sentence. Words that were already there stand. The pages have no colour switch of their own.
+- What changed: the CIS return, the quote page editor, the Feed page, Config, Evals, Autonomy, Review, Metrics and Stuck work now open under the founder's bar, in the staff look, dark or light as chosen in the desk's Settings, and the photo command takes all nine in the light colours too. The design document's note on the figure size now says the founder's pages draw theirs on the staff scale.
+
 ## Round 1 (11 Dec 2026)
 
 - Skill: Impeccable, in its Operate mode (a task surface: scanning, consistency and the real usage scene lead). Its detector found nothing in the changed screen files.
