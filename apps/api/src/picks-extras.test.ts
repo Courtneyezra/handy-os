@@ -366,7 +366,7 @@ it('offers the extras she did not take once she has paid, and adds them to what 
   // £25 and £15 more after the job; nothing more is paid now.
   expect(after.booking!.balancePence).toBe(owedBefore + 4_000);
   expect(after.booking!.paidPence).toBe(paidBefore);
-  expect(after.extrasToAdd?.map((o) => o.option)).toEqual([]);
+  expect(after.extrasToAdd ?? []).toEqual([]);
   expect(after.quote!.lines.filter((line) => line.serviceOption).map((line) => line.pricePence)).toEqual([
     2_500, 1_500,
   ]);
