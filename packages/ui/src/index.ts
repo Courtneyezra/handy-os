@@ -2,8 +2,9 @@
  * @handy-os/ui
  *
  * The front end's one source of design tokens and components. Customer pages use the Handy Services
- * surface (navy, amber). The handyman app, Ben's desk and the founder view use the internal surface
- * (slate, amber). Screens are `Screen`, then `TopBar`, then `Body`, then cards, then `TabBar`.
+ * surface (navy, amber). Ben's desk and the founder view use the internal surface (slate, amber). The
+ * handyman app uses the dark surface, in the staff look. Screens are `Screen`, then `TopBar`, then
+ * `Body`, then cards, then `TabBar`.
  */
 export { color, fontFamily, layout, radius, space, tokenSource, typeNames, typeStyle } from './tokens';
 export type { TypeStyle } from './tokens';
