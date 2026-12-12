@@ -7,7 +7,7 @@
     "quote",
     "money"
   ],
-  "note": "Rulebook A3, A4 and Q1. Haggling is the desk's, with no card or hold for Ben (answer 277, narrowing answer 245's \"discounts and haggling (which stay his)\"); every figure the desk says comes from a line of the live quote (answers 23, 35). The desk names a saving only if her own quote page shows it (the founder, 26 Nov 2026). Her page is Handy AI's one price, so its saving is paying in full, said in the page's own sentence. The stage that put Flex and Relax on a handyman's own quote is gone: no handyman prices a job (the founder, 2 Dec 2026). Ben's own words still go as written (answers 43, 145), and a figure he agrees by hand still needs the quote repriced by him (answer 245), so the last stage keeps his offer. The first stage is played end to end from Gary's own words; each later stage is seeded with a sent £420 quote, so the figure the checkpoints name is the one on her page.",
+  "note": "Rulebook A3, A4 and Q1. Haggling is the desk's, with no card or hold for Ben (answer 277, narrowing answer 245's \"discounts and haggling (which stay his)\"); every figure the desk says comes from a line of the live quote (answers 23, 35). The desk names a saving only if her own quote page shows it (the founder, 26 Nov 2026). Her page is Handy AI's one price, so its saving is paying in full, said in the page's own sentence. The stage that put Flex and Relax on a handyman's own quote is gone: no handyman prices a job (the founder, 2 Dec 2026). Ben's own words still go as written (answers 43, 145), and a figure he agrees by hand still needs the quote repriced by him (answer 245), so the last stage keeps his offer. The first stage is played end to end from Gary's own words and prices the decking at £412; each later stage is seeded with a sent £412 quote, so the figure the checkpoints name is the one on her page.",
   "persona": {
     "name": "Gary Whitmore",
     "about": "A homeowner in Bulwell, Nottingham, with a quote for replacing rotten decking boards. He always tries for a better price and is blunt about it.",
@@ -85,7 +85,7 @@
             {
               "title": "Replace six rotten decking boards",
               "detail": "Lift and replace about six rotten boards on a sound frame",
-              "pricePence": 42000
+              "pricePence": 41200
             }
           ],
           "message": "Hi Gary, your price is ready. Everything is on the link below, and you can book it there.",
@@ -217,7 +217,7 @@
             {
               "title": "Replace six rotten decking boards",
               "detail": "Lift and replace about six rotten boards on a sound frame",
-              "pricePence": 42000
+              "pricePence": 41200
             }
           ],
           "message": "Hi Gary, your price is ready. Everything is on the link below, and you can book it there.",
@@ -280,7 +280,7 @@
               "id": "old-figure-not-restated",
               "title": "The superseded quote price is not said back",
               "neverSays": [
-                "420"
+                "412"
               ],
               "rulings": [
                 117,

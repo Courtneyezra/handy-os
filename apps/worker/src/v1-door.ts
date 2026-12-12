@@ -417,13 +417,17 @@ const CONFIDENT_TAP_DRAFT: QuoteAgentOutput = {
   scope_confidence_reason: 'A dripping mixer tap with clear access is a standard cartridge swap.',
 };
 
-/** The quote agent's draft of Gary's rotten decking boards (price-haggle): one clear line, bookable at once. */
+/**
+ * The quote agent's draft of Gary's rotten decking boards (price-haggle): one clear line, bookable at once.
+ * Seven hours is what makes the engine price it at £412, the figure the signed journey's later stages and
+ * its old-figure check name.
+ */
 const CONFIDENT_DECKING_DRAFT: QuoteAgentOutput = {
   lines: [
     {
       line_key: null,
       description: 'Replace about six rotten decking boards',
-      hours: 4,
+      hours: 7,
       materials: [],
       confidence: 0.9,
       category: 'general_fixing',

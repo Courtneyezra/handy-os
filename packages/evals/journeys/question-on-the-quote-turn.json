@@ -9,7 +9,7 @@
   "start": {
     "door": "whatsapp"
   },
-  "note": "HAO-952's invented scenario 'A question on the quote turn': the answer and the one quote message go in the same reply (Q5); when he adds a towel rail the desk asks before re-pricing and re-prices on his yes (A5), which is answer 243's open conflict X13 settled the rulebook's way, not answer 243's re-price at once. A re-price with a changed charge sends one short line; a new version at the same price sends nothing (Q7).",
+  "note": "HAO-952's invented scenario 'A question on the quote turn': the answer to his question and the quote go together (Q5: today the quote message is the reply; the audit wants the answer first and the quote message second, which is not built). When he adds a towel rail the desk asks before re-pricing and re-prices on his yes (A5); answer 243 would re-price at once, and the rulebook holds that open as conflict X13, so this journey follows A5 while X13 stays open. A re-price with a changed charge sends one short line; a new version at the same price sends nothing (Q7).",
   "persona": {
     "name": "Alan Wright",
     "about": "A homeowner in West Bridgford who needs a cabinet door rehung, then adds a towel rail.",

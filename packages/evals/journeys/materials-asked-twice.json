@@ -9,7 +9,7 @@
   "start": {
     "door": "whatsapp"
   },
-  "note": "HAO-952's invented scenario 'Materials, asked twice': the approved answer goes once, a repeat is answered from her sent quote in other words (A1), and the no-detail line is not sent twice. The second stage is seeded with a sent quote that covers the paint, so the repeat has a quote to be read from.",
+  "note": "HAO-952's invented scenario 'Materials, asked twice': the approved answer goes once, a repeat is answered from her sent quote in other words (A1), and the no-detail line is not sent twice. The first stage plays the turns that lead to her price link; the second stage's seed records the state it leaves.",
   "persona": {
     "name": "Gemma Shaw",
     "about": "A homeowner in Arnold with a room to paint.",
@@ -17,9 +17,23 @@
   },
   "stages": [
     {
-      "id": "paint-before-the-quote",
-      "title": "Paint asked about before any quote",
+      "id": "scopes-and-asks-about-paint",
+      "title": "She describes the room, asks about the paint, and her price link arrives on the reply that ends scoping",
       "beats": [
+        {
+          "do": "customer",
+          "goal": "Say you'd like a living room painted, walls and ceiling, at NG5 7AB.",
+          "checkpoints": [
+            {
+              "id": "room-answered",
+              "title": "The enquiry is answered",
+              "replied": true,
+              "rules": [
+                "S1"
+              ]
+            }
+          ]
+        },
         {
           "do": "customer",
           "goal": "Ask whether we bring the paint.",
@@ -31,6 +45,24 @@
               "rules": [
                 "K1",
                 "K5"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say it is one room, about 4 by 3 metres, walls and ceiling, with nothing to fill.",
+          "checkpoints": [
+            {
+              "id": "price-link-ends-scoping",
+              "title": "The reply that ends scoping carries her price link, once",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "rules": [
+                "Q5",
+                "Q10"
               ]
             }
           ]
@@ -48,19 +80,15 @@
           },
           {
             "from": "desk",
-            "text": "Hi Gemma, thanks for getting in touch. Do you want us to bring the paint?"
+            "text": "Hi Gemma, thanks for getting in touch. Roughly how big is the room, and what needs painting?"
           },
           {
             "from": "customer",
-            "text": "Do you bring the paint?"
+            "text": "Do you bring the paint? It's about 4 by 3 metres, walls and ceiling."
           },
           {
             "from": "desk",
-            "text": "Yes, materials are part of the job and are in your quote."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Gemma, that's everything I need. Your price is ready, and everything is on the link below."
+            "text": "Yes, we bring the paint and it is part of your price. Your price is ready, and everything is on the link below."
           }
         ],
         "facts": [
@@ -146,6 +174,9 @@
     "K1",
     "K4",
     "K5",
-    "R5"
+    "Q10",
+    "Q5",
+    "R5",
+    "S1"
   ]
 }
