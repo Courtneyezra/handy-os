@@ -20,9 +20,9 @@ export interface Fixture {
   choice: { token: string };
   dashboard: { jobs: { worktop: string } };
   customerPage: { instant: { token: string }; guide: { token: string } };
+  landlord: { elm: string };
   landlordApproval: { saved: { token: string; jobId: string; propertyId: string } };
   handymen: { diary: string };
-  landlord: { elm: string };
 }
 
 export interface Shot {
