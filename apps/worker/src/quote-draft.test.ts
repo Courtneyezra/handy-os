@@ -196,7 +196,7 @@ describe('the worker drafts a scoped job', () => {
     expect(hidden).toBeNull();
   });
   // The founder's pricing decisions of November 2026, from the intake's lines to the stored version:
-  // a TV mount is at least £120 with its cable work on its line, and six chairs are six chairs' time.
+  // a visit with a TV mount is at least £120, its cable work still on top on its own line, and six chairs are six chairs' time.
   it('stores one TV line with its cables on top and counted chairs at their time each, and tells a redraft the count', async () => {
     await withBusiness(t.db, seeded.first, (scope) =>
       setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', TEST),
