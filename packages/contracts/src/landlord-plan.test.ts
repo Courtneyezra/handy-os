@@ -27,6 +27,8 @@ describe('the landlord agreement', () => {
     expect(homeMonthlyPence(price, fee, 2)).toBe(3500);
     expect(homeMonthlyPence(price, fee, 6)).toBe(5500);
     expect(homeMonthlyPence(price, fee, 0)).toBe(3000);
+    // No let rooms recorded: the home is let to one household.
+    expect(homeMonthlyPence(price, fee, null)).toBe(3000);
   });
 
   it('keeps £30 for a shared house already on the plan, which joined under no room fee (the captain chose keep)', () => {
