@@ -73,9 +73,11 @@ describe('retrying a send through numbered keys', () => {
     expect(await sendInSlots(3, lastFresh)).toBe('retry');
     expect(await sendInSlots(4, lastFresh, { everyTry: true })).toBe('retry');
     expect(
-      await sendInSlots(3, async (slot) => (slot < 2 ? failed(true) : { outcome: 'pending', turnId: TURN }), {
-        everyTry: true,
-      }),
+      await sendInSlots(
+        3,
+        async (slot) => (slot < 2 ? failed(true) : { outcome: 'pending', turnId: TURN, duplicate: true }),
+        { everyTry: true },
+      ),
     ).toBe('retry');
   });
 });
