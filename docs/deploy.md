@@ -195,8 +195,9 @@ restricted to Clerk's own invitations, because Handy's link is the invitation. A
 signs up without a link is still nobody to the API.
 
 Every booking with a day sends the customer a dated confirmation, and a reminder goes at 6pm UK
-the evening before each booked day: the handyman's first name, the day and the arrival window of
-the slot she chose. A booking waiting to be moved, to another day or another handyman, gets no
+the evening before each booked day: the handyman's first name, the day and what she was told of the
+time: the part of the day she picked, the two hours she paid for, or "sometime during the day" when she
+picked none (Priority, Let us pick). A booking waiting to be moved, to another day or another handyman, gets no
 reminder. Both go on WhatsApp as free text inside her window. Once it has shut they use the proposed
 `booking_confirmation_v1` and `booking_reminder_v1` utility templates, each sent only after Meta
 approves that exact copy and it is configured in `comms.approved_templates` as
