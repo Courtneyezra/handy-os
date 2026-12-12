@@ -1542,5 +1542,5 @@ desk". They are enquiries, quotes booked as a share of quotes sent, and money pa
 before, shown to the founder and Ben. The calendar, with each offer on its dates, opens from Settings ("offers can be
 accessed from a settings menu"). The quote page, the Feed page, the CIS return, the scoreboard, the founder's week, Who
 books, the business settings and the builder's tools are not the desk's: they are the founder's, reached from The
-business in Settings, they keep their own look, and Ben no longer opens them. The pages that fold in wear the Today
+business in Settings, they keep their own look, and Ben no longer opens them. SUPERSEDED for "they keep their own look" by the captain, 11 Dec 2026: "Change the ruling to the staff look. The founder's pages match the desk and no longer have a look of their own", the earlier plan pick being "One staff look, from the desk, and one customer look". The founder's pages wear the desk's look, Today's palette and type in both themes; the rest of this answer stands, including that they are reached from The business in Settings and Ben does not open them. The pages that fold in wear the Today
 screen's palette and type in both themes. On a phone (98) a view is one column with a way back to the cards.
