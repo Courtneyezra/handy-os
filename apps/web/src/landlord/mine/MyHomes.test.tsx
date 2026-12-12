@@ -648,8 +648,14 @@ describe('a signed-in landlord’s homes', () => {
 });
 
 const homes = [
-  { propertyId: HOME, address: ADDRESS, onPlan: false, freeMonthUsed: false },
-  { propertyId: EMPTY_HOME, address: '8 Test Close, Beeston, NG9 2AB', onPlan: false, freeMonthUsed: false },
+  { propertyId: HOME, address: ADDRESS, onPlan: false, monthlyPence: 3000, freeMonthUsed: false },
+  {
+    propertyId: EMPTY_HOME,
+    address: '8 Test Close, Beeston, NG9 2AB',
+    onPlan: false,
+    monthlyPence: 3000,
+    freeMonthUsed: false,
+  },
 ];
 const notJoined: MyPlan = {
   open: true,
@@ -731,14 +737,22 @@ describe('a landlord’s plan', () => {
         ...answer('myPlan', {
           ...notJoined,
           foundingHomesLeft: 5,
-          homes: notJoined.homes.map((home) => ({ ...home, freeMonthUsed: true })),
+          // A shared house, priced above a single let.
+          homes: notJoined.homes.map((home, i) => ({
+            ...home,
+            freeMonthUsed: true,
+            monthlyPence: i === 0 ? 3000 : 5500,
+          })),
         }),
       },
     });
     const form = await screen.findByRole('form', { name: 'Join the plan' });
 
     expect(form).not.toHaveTextContent(/homes? ha(s|ve) their first month free/);
-    expect(form).toHaveTextContent('£60 today');
+    const homes = within(within(form).getByRole('group', { name: 'Homes to put on the plan' }));
+    expect(homes.getByRole('checkbox', { name: /8 Test Close/ })).toHaveAccessibleName(/£55 a month/);
+    expect(homes.getByRole('checkbox', { name: /£30 a month/ })).toBeVisible();
+    expect(form).toHaveTextContent('£85 today');
   });
 
   it('says joining is not open while the terms are not approved', async () => {

@@ -83,7 +83,11 @@ function Join({ plan }: { plan: MyPlan }) {
   const [agreed, setAgreed] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const chosen = plan.homes.filter((home) => !left.has(home.propertyId));
-  const free = Math.min(chosen.filter((home) => !home.freeMonthUsed).length, plan.foundingHomesLeft);
+  const freeHomes = chosen.filter((home) => !home.freeMonthUsed).slice(0, plan.foundingHomesLeft);
+  const free = freeHomes.length;
+  const today =
+    chosen.reduce((sum, home) => sum + home.monthlyPence, 0) -
+    freeHomes.reduce((sum, home) => sum + home.monthlyPence, 0);
   if (!plan.open) return <p role="status">Joining is not open yet. We will tell you when you can join.</p>;
   if (!plan.homes.length) return <p role="status">Add a home under Homes, then you can join.</p>;
   return (
@@ -123,8 +127,11 @@ function Join({ plan }: { plan: MyPlan }) {
                   })
                 }
               />
-              <span>
-                <Address address={home.address} />
+              <span className="hs-mine-rowtext">
+                <span>
+                  <Address address={home.address} />
+                </span>
+                <span className="hs-mine-sub">{pounds(home.monthlyPence)} a month</span>
               </span>
             </label>
           ))}
@@ -140,9 +147,7 @@ function Join({ plan }: { plan: MyPlan }) {
             now; {free === 1 ? 'its' : 'their'} first visit is booked once that month is paid.
           </p>
         )}
-        <p className="hs-cday">
-          {pounds((chosen.length - free) * plan.monthlyFeePence)} today, then each month
-        </p>
+        <p className="hs-cday">{pounds(today)} today, then each month</p>
         <Button variant="hy" type="submit" busy={join.isPending}>
           Save my card and pay
         </Button>

@@ -374,6 +374,8 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       planId,
       propertyId,
       addedAt: new Date('2026-10-07T09:00:00Z'),
+      joinedPence: 3000,
+      joinedRoomFeePence: 0,
     });
     await record('landlord_plan_home.added', planHomeId, { planId, propertyId });
     const chargeId = randomUUID();
@@ -385,6 +387,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       periodStart: '2026-10-07',
       pence: 3000,
       homes: [propertyId],
+      homePence: [3000],
       tryOn: '2026-10-07',
     });
     await record('landlord_charge.raised', chargeId, {

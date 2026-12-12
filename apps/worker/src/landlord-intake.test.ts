@@ -26,8 +26,15 @@ import { addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { bookHomeVisit, homeVisitDays, planHomeVisits, setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PRODUCTION_DESK_FLAGS, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+
+// The shipped agreement is unapproved, so joining is shut and the desk offers no plan. The offer this
+// file tests is the one made once the captain has approved the words.
+vi.mock('@handy-os/contracts', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown> & { LANDLORD_AGREEMENT: object }>();
+  return { ...actual, LANDLORD_AGREEMENT: { ...actual.LANDLORD_AGREEMENT, approvedOn: '2026-12-09' } };
+});
 
 /** The offer a landlord off the plan is sent, typed so a change of words is seen here. */
 const PLAN_COVERS_LINE = 'Our landlord plan covers home visits and reminders for your safety papers.';

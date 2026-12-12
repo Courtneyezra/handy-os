@@ -11,8 +11,10 @@ import { z } from 'zod';
 export const LANDLORD_TERMS_NOTICE_DAYS = 30;
 
 export const LANDLORD_PLAN = {
-  /** For each home on the plan, VAT included. */
+  /** What a home joining the plan now pays a month, VAT included. A home keeps the price it joined at. */
   monthlyFeePence: 3000,
+  /** Added for each let room of a home beyond its first, VAT included. */
+  roomFeePence: 500,
   minimumMonths: 12,
   /** Counted in whole days after the day of joining. */
   coolingOffDays: 14,
@@ -23,6 +25,17 @@ export const LANDLORD_PLAN = {
   retryAfterDays: [3, 7],
   reminderEveryMonths: 6,
 } as const;
+
+/** The first agreement version that charges the room fee: a home put on a plan agreed to an earlier version pays none. */
+export const ROOM_FEE_FROM_AGREEMENT_VERSION = 4;
+
+/**
+ * What one home pays a month: the price it joined at, plus the room fee it joined under for each let
+ * room beyond the first. A home on the plan before the room fee existed joined under no fee, so it keeps
+ * its price however many rooms it lets. A home with no rooms recorded counts as one.
+ */
+export const homeMonthlyPence = (joinedPence: number, joinedRoomFeePence: number, letRooms = 1): number =>
+  joinedPence + joinedRoomFeePence * Math.max(0, Math.floor(letRooms) - 1);
 
 /**
  * The founding offer: the first `homes` homes to join the plan have their first month free, each home
@@ -47,21 +60,23 @@ export const LANDLORD_AGREEMENT: {
     readonly points?: readonly string[];
   }[];
 } = {
-  version: 3,
-  // Version 3 replaces "We do not promise night call-outs" with night make-safe visits and adds the rental-database
-  // pack (on top of version 2's founding offer): the captain approved the words on this day.
-  approvedOn: '2026-12-09',
+  version: 4,
+  // Version 4 prices each home by the price it joined at and adds the room fee; joining waits for the captain to approve its words.
+  // Version 3 replaced "We do not promise night call-outs" with night make-safe visits and added the rental-database
+  // pack (on top of version 2's founding offer): the captain approved those words on 9 December 2026.
+  approvedOn: null,
   sections: [
     {
       title: 'The price',
       paragraphs: [
         '£30 a month for each home on your plan, VAT included, by the card you save. You pay the first month today, then the same date each month.',
+        'A home that is let room by room costs £5 a month more for each let room after the first. A home keeps the price it joined at: if the price for new homes goes up later, the homes already on your plan stay at the price they joined at. Homes already on your plan before this version pay no room fee: a shared house on your plan keeps its £30.',
       ],
     },
     {
       title: 'Your first month free',
       paragraphs: [
-        'The first 50 homes to join the plan have their first month free: nothing is taken for them today, and their first £30 is taken a month after you join. A free home’s first visit is booked once its first month is paid. If only some of your homes are among the first 50, you pay today for the others. When 50 homes have joined, the offer is over; nothing else about it changes with the date.',
+        'The first 50 homes to join the plan have their first month free: nothing is taken for them today, and the monthly price for each is taken a month after you join. A free home’s first visit is booked once its first month is paid. If only some of your homes are among the first 50, you pay today for the others. When 50 homes have joined, the offer is over; nothing else about it changes with the date.',
       ],
     },
     {
@@ -94,7 +109,7 @@ export const LANDLORD_AGREEMENT: {
     {
       title: 'Homes and payments',
       paragraphs: [
-        'A home you add to your plan is charged from your next payment date. You can take a home off if you have sold it or stopped letting it, and it is not charged from your next payment date.',
+        'A home you add to your plan is charged from your next payment date, at the price and room fee on your plan when you add it. You can take a home off if you have sold it or stopped letting it, and it is not charged from your next payment date.',
         'If a payment fails, we try again after 3 days and after 7 days, tell you how to change your card, and stop booking without asking you. If it still fails, someone at Handy will contact you.',
       ],
     },
@@ -253,6 +268,8 @@ export const MyPlan = z.object({
       propertyId: id,
       address: z.string(),
       onPlan: z.boolean(),
+      /** What the home pays a month: the price it joined at, or the price it would join at now. */
+      monthlyPence: pence,
       /** The home has had its free month, or holds one: joining does not give it another. */
       freeMonthUsed: z.boolean(),
     }),
