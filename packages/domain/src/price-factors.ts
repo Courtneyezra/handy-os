@@ -440,7 +440,7 @@ export const PRICE_FACTOR_REPLAYABLE_VERSIONS: Readonly<
   category_floor: [1, 2],
 };
 
-const factorVersionKnown = (name: PriceFactorEntryName, version: number) =>
+const factorVersionKnown = (name: keyof typeof PRICE_FACTOR_VERSIONS, version: number) =>
   PRICE_FACTOR_VERSIONS[name] === version ||
   (PRICE_FACTOR_REPLAYABLE_VERSIONS[name]?.includes(version) ?? false);
 
