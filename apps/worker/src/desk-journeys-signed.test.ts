@@ -11,7 +11,6 @@ import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { DESK_JOURNEY_IDS, loadJourneys, playJourney } from '@handy-os/evals';
 import { createV1Door } from './v1-door';
 
-/** Journeys the signed catalogue marks pending, with the reason it gives. A journey leaves this list when it plays. */
 const { journeys } = loadJourneys();
 const desk = DESK_JOURNEY_IDS.map((id) => journeys.find((journey) => journey.id === id)!);
 

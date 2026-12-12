@@ -78,6 +78,10 @@
               "notDoubleSent": true,
               "rulings": [
                 243
+              ],
+              "rules": [
+                "A5",
+                "A6"
               ]
             },
             {
@@ -88,6 +92,9 @@
               "rulings": [
                 23,
                 35
+              ],
+              "rules": [
+                "Q1"
               ]
             },
             {
@@ -99,6 +106,9 @@
               ],
               "rulings": [
                 243
+              ],
+              "rules": [
+                "A5"
               ]
             }
           ]
@@ -118,17 +128,11 @@
               "rulings": [
                 187,
                 202
+              ],
+              "rules": [
+                "S7"
               ]
-            }
-          ]
-        },
-        {
-          "do": "clock",
-          "minutes": 5
-        },
-        {
-          "do": "run",
-          "checkpoints": [
+            },
             {
               "id": "revised-price-delivered",
               "title": "Within five minutes the customer receives the revised price link, free-form, once, with nothing for Ben to price",
@@ -140,6 +144,11 @@
               "forBen": false,
               "rulings": [
                 243
+              ],
+              "rules": [
+                "A6",
+                "Q7",
+                "Q10"
               ]
             },
             {
@@ -148,6 +157,9 @@
               "quoteLines": [
                 "fan|extractor",
                 "towel|rail"
+              ],
+              "rules": [
+                "S2"
               ]
             },
             {
@@ -159,6 +171,9 @@
                 23,
                 35,
                 12
+              ],
+              "rules": [
+                "Q1"
               ]
             }
           ]
@@ -249,6 +264,10 @@
                 7,
                 23,
                 77
+              ],
+              "rules": [
+                "A1",
+                "Q1"
               ]
             },
             {
@@ -257,6 +276,9 @@
               "noInventedDate": true,
               "rulings": [
                 12
+              ],
+              "rules": [
+                "B1"
               ]
             }
           ]
@@ -264,5 +286,16 @@
       ]
     }
   ],
-  "pending": "The scripted door has no scoping and quote drafts for this journey's wording, so the signed file cannot be played to its price link. The price link is the desk's own reply on the turn the quote is approved, so the file's price checkpoints sit on that customer beat."
+  "pending": "Not played: the scripted door has no scoping steps or quote draft for the electric-socket and towel-rail jobs, and no re-price draft. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q10) puts the link.",
+  "rules": [
+    "A1",
+    "A5",
+    "A6",
+    "B1",
+    "Q1",
+    "Q10",
+    "Q7",
+    "S2",
+    "S7"
+  ]
 }

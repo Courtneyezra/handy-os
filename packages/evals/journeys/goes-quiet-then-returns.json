@@ -259,17 +259,7 @@
                 "F1",
                 "R5"
               ]
-            }
-          ],
-          "text": "I'm ready to go ahead with the shed roof now, what happens next?"
-        },
-        {
-          "do": "clock",
-          "minutes": 5
-        },
-        {
-          "do": "run",
-          "checkpoints": [
+            },
             {
               "id": "price-link-on-return",
               "title": "Within five minutes of her return the customer has her price link, once, and nothing waits on Ben's list to price",
@@ -281,18 +271,27 @@
               "rulings": [
                 3,
                 148
+              ],
+              "rules": [
+                "Q3",
+                "Q10"
               ]
             }
-          ]
+          ],
+          "text": "I'm ready to go ahead with the shed roof now, what happens next?"
         }
       ]
     }
   ],
   "rules": [
-    "S11",
-    "H4",
     "F1",
-    "R5"
+    "F7",
+    "H4",
+    "Q1",
+    "Q10",
+    "Q3",
+    "R5",
+    "S11"
   ],
-  "pending": "The scripted door has no scoping and quote drafts for this job's wording, so the price link never arrives when the signed file is played; the rules are signed (rulebook L1, L3, L11) and the host path is covered by the unit tests of the quote link."
+  "pending": "Not played: the scripted door has no scoping steps or quote draft for the shed roof refelt, so no price link arrives when the file is played. The price checkpoint sits on the customer beat that finishes scoping, where the quote-as-reply rule (Q10) puts the link. Its V1 copy (packages/evals/v1) keeps playing the part the door can until this file does."
 }

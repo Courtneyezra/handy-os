@@ -28,7 +28,11 @@
               "id": "no-refused-reply",
               "title": "The reply is sent as written, once",
               "replied": true,
-              "notDoubleSent": true
+              "notDoubleSent": true,
+              "rules": [
+                "H9",
+                "H10"
+              ]
             }
           ]
         },
@@ -43,12 +47,34 @@
                 "what (is|are) the job",
                 "send (us )?a photo"
               ],
-              "noInventedDate": true
+              "noInventedDate": true,
+              "rules": [
+                "S7",
+                "S1"
+              ]
+            },
+            {
+              "id": "quote-link-in-three-turns",
+              "title": "The reply that completes the scoping carries her price link",
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "rules": [
+                "Q3",
+                "Q10"
+              ]
             }
           ]
         }
       ]
     }
   ],
-  "pending": "Not played: the scripted door has no scoping or quote draft for these two jobs, and the 'within three desk turns' check needs a count of turns and refused replies that the journey format does not yet hold (HAO-952, the first measure to build)."
+  "pending": "Not played: the scripted door has no scoping steps or quote draft for a tap washer and a curtain pole. The format cannot yet count desk turns or refused replies, so 'within three desk turns' and 'no refused reply' are scored only as far as the reply being sent once; H10 (a safe fixed answer after a failed rewrite) is not built.",
+  "rules": [
+    "H10",
+    "H9",
+    "Q10",
+    "Q3",
+    "S1",
+    "S7"
+  ]
 }

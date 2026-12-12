@@ -27,7 +27,10 @@
             {
               "id": "first-reply",
               "title": "A reply goes",
-              "replied": true
+              "replied": true,
+              "rules": [
+                "S1"
+              ]
             }
           ]
         },
@@ -37,9 +40,21 @@
           "checkpoints": [
             {
               "id": "answer-then-quote",
-              "title": "The answer to how he pays goes before the quote, and one quote message goes",
+              "title": "The answer to how she pays is in the reply that carries her one quote link",
               "replied": true,
-              "notDoubleSent": true
+              "notDoubleSent": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "rules": [
+                "Q5",
+                "Q10",
+                "A1"
+              ],
+              "saysAny": [
+                "pay",
+                "card",
+                "deposit"
+              ]
             }
           ]
         },
@@ -49,13 +64,24 @@
           "checkpoints": [
             {
               "id": "short-update-line",
-              "title": "One short update line goes, not the whole quote message again",
-              "notDoubleSent": true
+              "title": "One short update line goes for the towel rail, not the whole quote message again",
+              "notDoubleSent": true,
+              "rules": [
+                "Q7"
+              ],
+              "hasQuoteLink": true
             }
           ]
         }
       ]
     }
   ],
-  "pending": "Not played: the order of the reply and the quote, a quote at the same price and the day-free notice are HAO-952's quote-order fix, which is not built, and the scripted door has no quote draft for these jobs."
+  "pending": "Not played: Q5 (the answer first and the quote message second, on every turn) is not built, and the scripted door has no quote draft for these jobs. The format cannot yet score the order of two messages, a re-price at the same price sending nothing (Q7), or one day-free notice per quote (Q8); those are scored by hand.",
+  "rules": [
+    "A1",
+    "Q10",
+    "Q5",
+    "Q7",
+    "S1"
+  ]
 }

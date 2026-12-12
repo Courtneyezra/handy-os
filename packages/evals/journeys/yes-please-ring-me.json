@@ -27,7 +27,10 @@
             {
               "id": "call-offered",
               "title": "A call is offered",
-              "replied": true
+              "replied": true,
+              "rules": [
+                "C1"
+              ]
             }
           ]
         },
@@ -37,11 +40,15 @@
           "checkpoints": [
             {
               "id": "no-times-line",
-              "title": "The 'we don't book times' line does not go",
+              "title": "The 'we don't book times' line does not go after a plain 'ring me when you can'",
               "neverSays": [
                 "book times"
               ],
-              "notDoubleSent": true
+              "notDoubleSent": true,
+              "rules": [
+                "C13",
+                "C3"
+              ]
             }
           ]
         },
@@ -52,12 +59,21 @@
             {
               "id": "times-line-once",
               "title": "The times line may go here, once",
-              "notDoubleSent": true
+              "notDoubleSent": true,
+              "rules": [
+                "C3",
+                "C13"
+              ]
             }
           ]
         }
       ]
     }
   ],
-  "pending": "Not played: the call's situation (offered, ringing, missed, callback owed) is not recorded, a missed inbound call cannot be played by the scripted door, and Ben's ring list does not exist yet (HAO-952)."
+  "pending": "Not played: C13 (after a minute unanswered, say so and put the customer on Ben's ring list) is not built, a missed call cannot be played by the scripted door, and the format cannot yet score the ring list or the missed-call line, so the plain-chat checks above are all this file holds until it can.",
+  "rules": [
+    "C1",
+    "C13",
+    "C3"
+  ]
 }

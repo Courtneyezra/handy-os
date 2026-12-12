@@ -202,7 +202,7 @@ export interface Checkpoint {
   toldToUseApp?: boolean;
   /** The captain's answers the expectation is taken from, by number in docs/rulings.md. For the report; scored by nothing. */
   rulings?: number[];
-  /** The desk rulebook's rules (docs/desk-rulebook.md, such as `E1`) the expectation is taken from. For the report; desk-journeys.test.ts holds every one to a rule the rulebook has. */
+  /** The desk rulebook's rules (docs/desk-rulebook.md, such as `E1`) the expectation is taken from. For the report; desk-rulebook.test.ts holds every one to a rule the rulebook has. */
   rules?: string[];
   /** The handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5). */
   handymanSeesDraft?: boolean;
@@ -771,6 +771,10 @@ export const FRAMEWORK_WORDS =
 
 /** A rule of docs/desk-rulebook.md: a letter and a number. */
 const RULE_ID = /^[A-Z]\d+$/;
+const badRules = (rules: unknown): boolean =>
+  !Array.isArray(rules) ||
+  !rules.length ||
+  rules.some((r: unknown) => typeof r !== 'string' || !RULE_ID.test(r));
 const slug = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(s);
 
 const compilesAsRegex = (source: string): boolean => {
@@ -801,12 +805,7 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
     problems.push(`${where}: kind must be regression or capability`);
   if (k.fixture !== undefined && !(JOURNEY_FIXTURES as readonly string[]).includes(k.fixture))
     problems.push(`${where}: fixture must be one of ${JOURNEY_FIXTURES.join(', ')}`);
-  if (
-    k.rules !== undefined &&
-    (!Array.isArray(k.rules) ||
-      !k.rules.length ||
-      k.rules.some((r: unknown) => typeof r !== 'string' || !RULE_ID.test(r)))
-  )
+  if (k.rules !== undefined && badRules(k.rules))
     problems.push(`${where}: rules must be the desk rulebook's rule ids, such as F1 or E1`);
   if (k.pending !== undefined && (typeof k.pending !== 'string' || !k.pending.trim()))
     problems.push(`${where}: pending must say why the journey is not played`);
@@ -1286,12 +1285,7 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(
               `${cat}: rulings must be the answer numbers the checkpoint is taken from, whole numbers from 1`,
             );
-          if (
-            c.rules !== undefined &&
-            (!Array.isArray(c.rules) ||
-              !c.rules.length ||
-              c.rules.some((r: unknown) => typeof r !== 'string' || !RULE_ID.test(r)))
-          )
+          if (c.rules !== undefined && badRules(c.rules))
             problems.push(`${cat}: rules must be the desk rulebook's rule ids, such as F1 or E1`);
           const scored = Object.keys(c).filter(
             (f) => !['id', 'title', 'judge', 'rulings', 'rules'].includes(f),

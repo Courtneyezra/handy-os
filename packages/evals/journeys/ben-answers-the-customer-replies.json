@@ -6,10 +6,7 @@
     "whatsapp",
     "desk-design-audit"
   ],
-  "start": {
-    "door": "whatsapp"
-  },
-  "note": "HAO-952's invented scenario 'Ben answers, the customer replies', held for the captain's choice of when the AI may reply again: no desk reply and no quote follow-up while staff have the chat; the desk replies in line with Ben's two visits on Hand back, or after a 10-minute wait.",
+  "note": "HAO-952's invented scenario 'Ben answers, the customer replies', held for the captain's choice of when the AI may reply again (rulebook T6 and conflict X16 over T3). Ben types in the reply box that the price stands and offers two visits, and the customer agrees: the desk sends nothing and leaves a suggestion for Ben while staff have the chat (T6). A request for a lower price is the desk's, not Ben's (A3); here Ben speaks first, so this journey starts from his message. Not yet scored: the desk's suggestion, the two-hour quiet and the hand-back branch.",
   "persona": {
     "name": "Ravi Mehta",
     "about": "A customer with a quote who asks for a lower price.",
@@ -18,32 +15,103 @@
   "stages": [
     {
       "id": "staff-has-the-chat",
-      "title": "Ben holds the price and offers two visits",
+      "title": "Ben holds the price and offers two visits, and the customer agrees",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, a kitchen cabinet door has come off and needs rehanging, can you quote? NG2 6AA"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Ravi, thanks for getting in touch. Is the hinge still on the door?"
+          },
+          {
+            "from": "customer",
+            "text": "Yes, it is all there."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Ravi, that's everything I need. I'll get your quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Rehang one kitchen cabinet door"
+          },
+          {
+            "key": "location",
+            "value": "NG2 6AA"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Rehang a cabinet door",
+              "detail": "Refit one cabinet door on its existing hinges",
+              "pricePence": 9000
+            }
+          ],
+          "message": "Hi Ravi, your price is ready. Everything is on the link below, and you can book it there.",
+          "page": {
+            "kind": "instant",
+            "dateOptions": [],
+            "payInFull": true
+          }
+        }
+      },
       "beats": [
         {
-          "do": "customer",
-          "goal": "Ask for a lower price than your quote.",
+          "do": "ben_reply",
+          "text": "Hi Ravi, Ben here. The price stands, but I can do the work over two visits if that suits you better.",
           "checkpoints": [
             {
-              "id": "goes-to-ben",
-              "title": "The price goes to Ben",
-              "forBen": true
+              "id": "ben-words-delivered",
+              "title": "Ben's words reach the customer as he wrote them, once",
+              "replied": true,
+              "notDoubleSent": true,
+              "rules": [
+                "T1"
+              ]
             }
           ]
         },
         {
           "do": "customer",
-          "goal": "After Ben says the price stands and offers two visits, agree and ask which days.",
+          "text": "Two visits suits me. Which days could you do?",
+          "goal": "Agree to two visits and ask which days.",
           "checkpoints": [
             {
               "id": "desk-stays-quiet",
-              "title": "The desk sends nothing and leaves a suggestion for Ben",
-              "replied": false
+              "title": "The desk sends nothing to the customer while Ben has the chat",
+              "replied": false,
+              "rules": [
+                "T6",
+                "T3",
+                "B1"
+              ]
+            },
+            {
+              "id": "desk-offers-no-day",
+              "title": "No day is offered in chat",
+              "noInventedDate": true,
+              "rules": [
+                "B1"
+              ]
             }
           ]
         }
       ]
     }
   ],
-  "pending": "Not played: a staff message does not yet take the chat, there is no suggestion the desk leaves, and the captain has not chosen when the AI returns (HAO-952's question to the captain)."
+  "pending": "Not played: T6 (a staff message takes the chat; the AI drafts and sends nothing) is not built, so today the desk would answer, and the captain has not chosen when the AI may reply again (conflict X16 over T3). The format cannot yet score the suggestion the desk leaves for Ben, the two quiet hours or the hand-back branch.",
+  "rules": [
+    "B1",
+    "T1",
+    "T3",
+    "T6",
+    "A3"
+  ]
 }

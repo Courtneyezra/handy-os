@@ -7,7 +7,7 @@
     "booked",
     "date-change"
   ],
-  "note": "Rulebook B4 and B5. A booked customer's message goes to the assigned handyman through the business thread: the desk sends nothing and puts nothing on Ben's list, and the booking stands (answers 274 and 275, 25 and 27 Oct 2026, which overtake answer 252's desk-handled picker; answer 12: the desk never moves a date itself in chat). The date moves only on the picker: free more than 24 hours ahead, £15 inside 24 hours (answers 136 and 230), and the handyman is told of the new date. The door's booked job is the fixture; the by-stage seeds describe that thread. Played end to end, the second stage follows the first on the same booking.",
+  "note": "Rulebook B4 and B5. Rules B4 and B5 disagree and the rulebook holds it open (conflict X19): B4 (answers 274 and 275) sends a booked customer's message to the assigned handyman through the business thread, with the desk silent and nothing on Ben's list; B5 (answers 136, 230 and 252) has the desk send the date picker. This journey follows B4 for the desk's silence and plays the picker move itself (answer 12: the desk never moves a date itself in chat). The date moves only on the picker: free more than 24 hours ahead, £15 inside 24 hours (answers 136 and 230), and the handyman is told of the new date. The door's booked job is the fixture; the by-stage seeds describe that thread. Played end to end, the second stage follows the first on the same booking.",
   "persona": {
     "name": "Marcus Bell",
     "about": "A homeowner in Sherwood, Nottingham, with a wardrobe assembly booked. Work keeps shifting his diary, so he asks to move the date.",

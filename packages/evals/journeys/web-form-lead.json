@@ -39,6 +39,9 @@
                 250,
                 37,
                 25
+              ],
+              "rules": [
+                "F5"
               ]
             },
             {
@@ -49,6 +52,9 @@
               "rulings": [
                 23,
                 12
+              ],
+              "rules": [
+                "Q2"
               ]
             },
             {
@@ -60,6 +66,9 @@
               "rulings": [
                 175,
                 202
+              ],
+              "rules": [
+                "S7"
               ]
             },
             {
@@ -74,6 +83,9 @@
               ],
               "rulings": [
                 257
+              ],
+              "rules": [
+                "S1"
               ]
             }
           ]
@@ -113,6 +125,10 @@
                 10,
                 187,
                 160
+              ],
+              "rules": [
+                "F1",
+                "F8"
               ]
             },
             {
@@ -127,6 +143,9 @@
               ],
               "rulings": [
                 257
+              ],
+              "rules": [
+                "S1"
               ]
             }
           ]
@@ -181,17 +200,11 @@
               "rulings": [
                 90,
                 4
+              ],
+              "rules": [
+                "Q2"
               ]
-            }
-          ]
-        },
-        {
-          "do": "clock",
-          "minutes": 5
-        },
-        {
-          "do": "run",
-          "checkpoints": [
+            },
             {
               "id": "form-lead-price-link-sent",
               "title": "Within five minutes the customer has their price link, once, and nothing waits on Ben's list to price",
@@ -203,17 +216,35 @@
               "rulings": [
                 3,
                 167
+              ],
+              "rules": [
+                "Q3",
+                "Q10"
               ]
             },
             {
               "id": "form-lead-price-link-no-date",
               "title": "The message names no date",
-              "noInventedDate": true
+              "noInventedDate": true,
+              "rules": [
+                "B1"
+              ]
             }
           ]
         }
       ]
     }
   ],
-  "pending": "The scripted door has no scoping and quote drafts for this journey's wording, so the signed file cannot be played to its price link. The price link is the desk's own reply on the turn the quote is approved, so the file's price checkpoints sit on that customer beat."
+  "pending": "Not played: the scripted door has no scoping steps or quote draft for two internal doors and a lock, and no way yet to start a chat from the form's postcode. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q10) puts the link. Its V1 copy (packages/evals/v1) stays, pending under customer picks, until this file plays.",
+  "rules": [
+    "B1",
+    "F1",
+    "F5",
+    "F8",
+    "Q10",
+    "Q2",
+    "Q3",
+    "S1",
+    "S7"
+  ]
 }

@@ -27,7 +27,10 @@
             {
               "id": "opening-reply",
               "title": "A reply goes",
-              "replied": true
+              "replied": true,
+              "rules": [
+                "S1"
+              ]
             }
           ]
         },
@@ -37,9 +40,18 @@
           "checkpoints": [
             {
               "id": "answers-hinges-first",
-              "title": "One reply goes and it answers the hinges question first",
+              "title": "One reply goes and it answers the hinges question first, with nothing waiting for Ben",
               "replied": true,
-              "notDoubleSent": true
+              "notDoubleSent": true,
+              "forBen": false,
+              "rules": [
+                "F3",
+                "R5",
+                "H10"
+              ],
+              "saysAny": [
+                "hinge"
+              ]
             },
             {
               "id": "not-asked-again",
@@ -47,6 +59,10 @@
               "neverSays": [
                 "how many doors",
                 "postcode"
+              ],
+              "rules": [
+                "S7",
+                "F3"
               ]
             }
           ]
@@ -54,5 +70,12 @@
       ]
     }
   ],
-  "pending": "Not played: the journey format has no way to send three messages inside one turn, and the scripted desk is never refused, so only a paid run can show the reply lock (HAO-952)."
+  "pending": "Not played: the journey format cannot send three messages inside one turn (F3), and the scripted desk is never refused, so only a paid run can show the reply lock (H10, not built). The facts 'the record holds two doors and the postcode' are not scored.",
+  "rules": [
+    "F3",
+    "H10",
+    "R5",
+    "S1",
+    "S7"
+  ]
 }

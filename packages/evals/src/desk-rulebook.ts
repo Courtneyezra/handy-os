@@ -1,6 +1,6 @@
 /**
- * The desk rulebook (docs/desk-rulebook.md): the rules in force by stage of a chat, and the answers
- * The desk journeys cite its rules; this reads them so a citation of a rule it does not hold can fail.
+ * The desk rulebook (docs/desk-rulebook.md): the rules in force by stage of a chat. The journeys
+ * cite its rules; this reads their ids so a citation of a rule it does not hold can fail.
  */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -30,23 +30,13 @@ export const DESK_JOURNEY_IDS = [
   'web-form-lead',
 ] as const;
 
-export interface DeskRule {
-  id: string;
-  /** The status column: signed, new, conflict X1, signed, not built, and so on. */
-  status: string;
+/** The rule ids of the rulebook's numbered sections, before its table of open conflicts and code locations. */
+const RULE_ROW = /^\|\s*([A-Z]\d+)\s*\|/gm;
+
+export function parseDeskRulebook(text: string): string[] {
+  const rules = text.slice(0, text.indexOf('## Open conflicts'));
+  return [...new Set([...rules.matchAll(RULE_ROW)].map((m) => m[1]!))];
 }
 
-export interface DeskRulebook {
-  rules: DeskRule[];
-}
-
-const RULE_ROW = /^\|\s*([A-Z]\d+)\s*\|.*\|\s*([^|]+?)\s*\|\s*$/gm;
-
-export function parseDeskRulebook(text: string): DeskRulebook {
-  return {
-    rules: [...text.matchAll(RULE_ROW)].map((m) => ({ id: m[1]!, status: m[2]! })),
-  };
-}
-
-export const readDeskRulebook = (file: string = DESK_RULEBOOK_FILE): DeskRulebook =>
+export const readDeskRulebook = (file: string = DESK_RULEBOOK_FILE): string[] =>
   parseDeskRulebook(fs.readFileSync(file, 'utf8'));

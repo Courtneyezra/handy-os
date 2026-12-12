@@ -11,6 +11,7 @@ The specification, and the shared evaluation infrastructure. The combined messag
 | `src/journey-schema.ts`                     | The journey format: the types, and `validateJourney`, which refuses a file that proves nothing.                                                                                                                                                                                                                                                                                                                   |
 | `src/player.ts`                             | Scores one beat's report against its checkpoints. Names no journey and calls no model.                                                                                                                                                                                                                                                                                                                            |
 | `src/rulings.ts`                            | The reader of `docs/rulings.md`, the captain's numbered answers the journeys cite.                                                                                                                                                                                                                                                                                                                                |
+| `src/desk-rulebook.ts`                      | The reader of `docs/desk-rulebook.md`'s rule ids, and the ids of the fifteen desk journeys.                                                                                                                                                                                                                                                                                                                       |
 | `src/spend-guard.ts`, `src/guarded-run.ts`  | The spend cap and the one-run lock every live run is held to.                                                                                                                                                                                                                                                                                                                                                     |
 | `src/sandbox-identity.ts`                   | The drama customer every signed journey is played as.                                                                                                                                                                                                                                                                                                                                                             |
 | `fixtures/<suite>/*.json`                   | The agent eval fixtures, one case per file: router, scoping, N+1, quote, gate, adversarial and simulated (EVALS.md section 3).                                                                                                                                                                                                                                                                                    |
@@ -35,7 +36,7 @@ When Langfuse is not configured, it reads
 The conversation and call door lives in the worker. The payment and visit door lives in the API,
 where it drives the existing quote-page routes. Both play the V1 journeys in `pnpm test` on every PR,
 with scripted customer, handyman and operator beats and no model call. A journey marked `pending` is
-listed and not played. The signed journeys have no AI-played customer here. The agent eval
+listed and not played. The signed desk journeys that are not pending are played from the signed files by `apps/worker/src/desk-journeys-signed.test.ts`, with the quote as the desk's own reply; their customer beats carry scripted `text` beside the AI-played `goal`. The agent eval
 runners below invoke externally bound agents; this package contains no model client.
 
 ## Running it
@@ -159,6 +160,7 @@ operator, saw and when, and nothing else:
 | `pressOneToConnect`, `recordingNotice`        | whether Ben was asked for a key before the customer was dialled, and whether anything was said to either of them before they were joined. Both are `false` since 23 Nov 2026: his answering is his acceptance, the customer is dialled at once on a recorded call, and nobody is read a notice. The door refuses the beat outright if his answer did not dial the customer (WP2) |
 | `briefSeeded`, `afterCallWithinSeconds`       | their name, postcode and job from the call are on their case; that brief and the follow-up message both happened within so many seconds of the call ending, on the door's clock (WP2)                                                                                                                                                                                            |
 | `judge`                                       | a rubric for a model-graded column. Kept on the row and scored by nothing: the judge is not built                                                                                                                                                                                                                                                                                |
+| `rules`                                       | the desk rulebook's rules (`docs/desk-rulebook.md`, such as `E1`) the expectation is taken from. A citation the rulebook does not hold fails `src/desk-rulebook.test.ts`                                                                                                                                                                                                         |
 | `rulings`                                     | the answers in `docs/rulings.md` the expectation is taken from, by number. A citation the record does not hold fails the tests                                                                                                                                                                                                                                                   |
 | `handymanPay`                                 | what the handyman sees of his pay: `awaiting_sign_off`, `owed` or `paid`                                                                                                                                                                                                                                                                                                         |
 | `payoutRun`                                   | what Ben sees of the week's run: `reconciled` to the ledger, `unreconciled`, or `none` has gone                                                                                                                                                                                                                                                                                  |
@@ -435,26 +437,13 @@ or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and th
 change is covered by `date-change`: the request reaches the assigned handyman, the desk stays
 silent, nothing goes to Ben, and the booking stands (rulings 274, 275).
 
-The signed messaging journeys `stop-and-opt-out`, `old-stop-new-enquiry`, `emergency-any-hour` and
-`goes-quiet-then-returns` are PARTIAL plays of the signed journeys, played by the worker's door (`apps/worker/src/v1-journeys.test.ts`)
-from V1 files of the same id. Those files script the customer's words where the signed files give
-an AI-played `goal`. They play the selected stages in one thread, because the door cannot place
-a stage's `seed` (a sent quote, an earlier thread). The STOP acknowledgement, subsequent silence, Ben's list and the
-marketing STOP that does not silence a new enquiry are checked as signed. The checkpoints these doors
-cannot play as written:
-
-- `stop-and-opt-out`: the by-stage seeded sent quote is not placed; the stages are played in one thread.
-- `old-stop-new-enquiry`: the V1 file has her price link go straight after scoping, as the signed journey now does; it is
-  pending under customer picks until the worker's door sends the price page that way.
-- `emergency-any-hour` omits `emergency-call-offered-now` and the whole
-  `says-yes-to-the-call` stage, including `yes-to-call-actioned` and
-  `yes-to-call-no-timing-promise`. Those signed checkpoints describe the earlier call offer;
-  current behavior follows the [product emergency policy](../../README.md#notification-and-message-tone).
-  This partial play checks safety advice, no arrival promise, Ben's list, and the `asap`
-  gate being an ordinary enquiry in the same thread; it does not prove the omitted call stage.
-- `goes-quiet-then-returns` `quote-with-ben-on-return`: no notice of kind `ready_to_price` exists, so
-  `benNotified: ready_to_price` cannot be observed. One acknowledgement, no chase at three and ten
-  days on the door's clock, and nothing asked twice on her return are played.
+The fifteen signed desk journeys were re-signed on 12 Dec 2026 against `docs/desk-rulebook.md`: each
+checkpoint cites the rule it scores in `rules`, and a journey that plays does so from the signed file
+(`apps/worker/src/desk-journeys-signed.test.ts`, quote-as-reply on), with its V1 copy retired. A signed
+journey the scripted door cannot yet play says why in `pending`, and keeps a V1 copy only while it is
+pending (`goes-quiet-then-returns`, `web-form-lead`, `quote-to-booking`). Two clashes between signed rules are
+open in the rulebook for the captain (X19 on date changes, X20 on a stop and Ben's list); `date-change` and
+`stop-and-opt-out` follow B4 and O1 meanwhile.
 
 `ben-lifts-a-stop-messages-flow-again` plays a STOP, the silence while it stands, Ben's lift from
 the thread (`liftStop` in `packages/desk`), and the next message answered.

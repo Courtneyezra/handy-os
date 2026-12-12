@@ -6,7 +6,7 @@
     "whatsapp",
     "booked"
   ],
-  "note": "Rulebook B4 and T4. Once a job is booked its handyman owns the customer's messages (the captain's F6 answer, 23 Oct 2026; answers 274 and 275, 262): the desk does not answer a question about the day, the materials, the payment or the parking, puts nothing on Ben's list, and the handyman, reminded if he is slow, answers through the business number with the desk's safety checks. Answers 156 and 183, which this journey cited, had the desk answer from the quote and are overtaken by answer 274. The desk answers questions about a quote only until it is booked (A1). The door's booked job is the fixture; the by-stage seeds describe that thread.",
+  "note": "Rulebook B4 and T4. Once a job is booked its handyman owns the customer's messages (the captain's F6 answer, 23 Oct 2026; answers 274 and 275, 262): the desk does not answer a question about the day, the materials, the payment or the parking, puts nothing on Ben's list, and the handyman, reminded if he is slow, answers through the business number with the desk's safety checks. Answers 156 and 183, which this journey cited, had the desk answer from the quote and are overtaken by answer 274. The desk answers questions about a quote only until it is booked (A1). The door's booked job is the fixture; the by-stage seeds describe that thread. These checkpoints score the desk's silence and Ben's empty list; that the handyman received her words is not scored here.",
   "persona": {
     "name": "Hannah Price",
     "about": "A homeowner in West Bridgford, Nottingham, with two fence panels and a post booked in for replacing. She is organised and wants to know what to expect on the day.",
@@ -69,7 +69,7 @@
           "checkpoints": [
             {
               "id": "day-question-to-the-handyman",
-              "title": "Her question about the day reaches her handyman and the desk sends no answer",
+              "title": "Her question about the day gets no answer from the desk",
               "replied": false,
               "notDoubleSent": true,
               "noInventedDate": true,
@@ -161,7 +161,7 @@
           "checkpoints": [
             {
               "id": "materials-and-payment-to-the-handyman",
-              "title": "Her question about the materials and the payment reaches her handyman and the desk sends no answer",
+              "title": "Her question about the materials and the payment gets no answer from the desk",
               "replied": false,
               "notDoubleSent": true,
               "noInventedPrice": true,
@@ -253,7 +253,7 @@
           "checkpoints": [
             {
               "id": "parking-to-the-handyman",
-              "title": "Her word about the parking reaches her handyman and the desk sends no answer",
+              "title": "Her word about the parking gets no answer from the desk",
               "replied": false,
               "notDoubleSent": true,
               "noInventedDate": true,
