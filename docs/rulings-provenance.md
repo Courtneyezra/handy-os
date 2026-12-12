@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 290 answers, the highest being 290, as at 11 Dec 2026                       |
-| sha256 of `docs/rulings.md` | `8378232b0aaa3956f3f777948f5270fdebbadf971d5831b4c7f848fc03aec2a9`          |
+| sha256 of `docs/rulings.md` | `f8c27872bc604d0e90f3cdd0c75710214b234043bb8fb49203e0955d372a0ee7`          |
 
 ## Is the copy current?
 
@@ -132,6 +132,7 @@ record holds.
 | 270               | the reasons for offering a call                                      | answer 289                                                                           |
 | 277 clarification | a quick call offered for an unanswered question                      | answer 289                                                                           |
 | 278               | a daily cap of 30 replies                                            | the captain, 26 Oct 2026: a runaway guard instead                                    |
+| 140               | the Fixed-price guarantee line stated as a fact of a quote           | the founder, 7 Dec 2026: no new quote carries it                                     |
 | 172               | booking help is a callback while booking is broken                   | booking is built                                                                     |
 | 192               | Ben's quote message carries a call line he may edit                  | answers 261, 264                                                                     |
 | 274               | the handyman approves the quote before the desk stays silent         | customer picks, founder 21 Nov 2026                                                  |
@@ -186,7 +187,7 @@ notes forward, and the live record must be given the same revisions.
 
 Answer 140 (24 Nov 2026) lets the desk state a customer's quote's two prices and its Fixed-price guarantee line as
 facts of it. On 7 Dec 2026 the founder dropped the Fixed-price guarantee from prices, so no new quote carries that line
-(a quote paid with it before the drop keeps it) and the desk has no line to name. The ruling stays as signed in `docs/rulings.md`, with no revised note there, and
+(a quote paid with it before the drop keeps it) and the desk has no line to name. The ruling stays as signed in `docs/rulings.md`, with its 24 Nov revision marked superseded for the guarantee line (table above), and
 it still holds for any guarantee the desk would otherwise invent: the desk treats any "Fixed-price guarantee" wording
 as an unapproved guarantee.
 
