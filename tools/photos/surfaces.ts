@@ -6,6 +6,7 @@ export interface Fixture {
   dashboard: { jobs: { worktop: string } };
   customerPage: { instant: { token: string }; guide: { token: string } };
   landlordApproval: { saved: { token: string } };
+  handymen: { diary: string };
 }
 
 export interface Shot {
@@ -13,40 +14,57 @@ export interface Shot {
   path: (fixture: Fixture) => string;
   /** The fixture login the app is opened as; a customer's link needs none. */
   person?: 'owner' | 'operator' | 'handyman' | 'landlord';
+  /** A desk screen in the desk's light colours; left out, the desk is dark. */
+  light?: true;
 }
 
 const as = (person: Shot['person'], paths: Record<string, string>): Shot[] =>
   Object.entries(paths).map(([name, path]) => ({ name, person, path: () => path }));
+const light = (shots: Shot[]): Shot[] =>
+  shots.map((shot) => ({ ...shot, name: `${shot.name}-light`, light: true }));
+
+/** One handyman's facts, in the place of his record. */
+const teamDetails: Shot = {
+  name: 'team-details',
+  person: 'operator',
+  path: (f) => `/desk/team/${f.handymen.diary}/details`,
+};
 
 /** One entry per design surface, in the order the rebuild takes them, then the component sheet. */
 export const SURFACES: Record<string, Shot[]> = {
-  desk: as('operator', {
-    today: '/desk',
-    pipeline: '/desk/pipeline',
-    team: '/desk/team',
-    'new-quote': '/desk/new-quote',
-    brief: '/desk/brief',
-    activity: '/desk/activity',
-    jobs: '/desk/jobs',
-    handymen: '/desk/handymen',
-    'add-handyman': '/desk/handymen/new',
-    landlords: '/desk/landlords',
-    offers: '/desk/offers',
-    feed: '/desk/feed',
-    quality: '/desk/quality',
-    knowledge: '/desk/knowledge',
-    'quote-page': '/desk/quote-page',
-    payouts: '/desk/payouts',
-    email: '/desk/email',
-    queue: '/desk/queue',
-    erasure: '/desk/erasure',
-    'cis-return': '/desk/cis-return',
-    ladder: '/desk/ladder',
-    review: '/desk/review',
-    metrics: '/desk/metrics',
-    evals: '/desk/evals',
-    config: '/desk/config',
-  }),
+  desk: [
+    ...as('operator', {
+      today: '/desk',
+      pipeline: '/desk/pipeline',
+      team: '/desk/team',
+      'add-handyman': '/desk/team/new',
+      landlords: '/desk/landlords',
+      'new-quote': '/desk/new-quote',
+      brief: '/desk/brief',
+      activity: '/desk/activity',
+      email: '/desk/email',
+      quality: '/desk/quality',
+      payouts: '/desk/payouts',
+      settings: '/desk/settings',
+      offers: '/desk/offers',
+      knowledge: '/desk/knowledge',
+      erasure: '/desk/erasure',
+    }),
+    teamDetails,
+    // His working days, in the place of his record.
+    { name: 'team-days', person: 'operator', path: (f) => `/desk/team/${f.handymen.diary}/days` },
+    // The pages that folded into the desk, in its light colours too.
+    ...light([
+      ...as('operator', {
+        today: '/desk',
+        'add-handyman': '/desk/team/new',
+        payouts: '/desk/payouts',
+        offers: '/desk/offers',
+        knowledge: '/desk/knowledge',
+      }),
+      teamDetails,
+    ]),
+  ],
   'landlord-pages': [
     ...as('landlord', {
       'your-homes': '/my-homes',
@@ -83,6 +101,16 @@ export const SURFACES: Record<string, Shot[]> = {
     'who-books': '/founder/bookings',
     settings: '/founder/settings',
     scoreboard: '/founder/scoreboard',
+    // The pages that left the desk, which only the founder opens.
+    'cis-return': '/desk/cis-return',
+    'quote-page': '/desk/quote-page',
+    feed: '/desk/feed',
+    config: '/desk/config',
+    evals: '/desk/evals',
+    ladder: '/desk/ladder',
+    review: '/desk/review',
+    metrics: '/desk/metrics',
+    queue: '/desk/queue',
   }),
   gallery: as('operator', { components: '/gallery' }),
 };

@@ -1,6 +1,6 @@
 # @handy-os/web
 
-The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week and manages settings,
+The web app. Ben works the whole desk from one screen, Today, the founder reads the week and manages settings,
 the handyman answers offers and works his day, and the customer has the quote page, the
 tracker and the web form:
 
@@ -38,8 +38,8 @@ tracker and the web form:
   time free** card where the job is already booked to him; once asked, it says until when the
   customer may say yes. The quote page puts that ask above the booking, with yes and no
   (`quote/picks/EarlierTime.tsx`).
-- **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` lists the posts and takes any down
-  after asking once. Writing a tip and posting a staged job are parked (the founder, 24 Nov 2026).
+- **The desk's Feed page** (`/desk/feed`, the founder's, under The business in the desk's Settings):
+  `DeskFeed.tsx` lists the posts and takes any down after asking once. Writing a tip and posting a staged job are parked (the founder, 24 Nov 2026).
 - **The handyman's work** (`/work`), for a phone. Two tabs: **Booked** (booked jobs, done work
   being checked before payment, and finished work), where he lands, and **Waiting** (jobs with the
   customer, and quotes with Handy). He neither prices nor approves a quote. Approved current quotes
@@ -169,11 +169,12 @@ tracker and the web form:
   routing and follow-up behavior. Accepted-offer review cards provide a handyman picker,
   Assign, Offer it round again and Done with a note; see the
   [product guide](../../README.md#assign-by-hand--not-drawn) for eligibility and timing. Above the queue, speed to lead: each lead of the last week,
-  how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
-  (`/desk/jobs`), with **Build a quote** for Ben on a job being scoped and **Change quote** on one
-  whose quote has gone, each opening the quote card below. Jobs whose current
-  [customer timeframe](../../docs/customer-timeframe.md) is urgent show a **Priority** chip;
-  it marks urgency, not confirmed Priority capacity or a booked tier. All jobs also badges an open
+  how long it waited for first human contact, flagged once overdue. The live jobs are on the Pipeline
+  (the old `/desk/jobs` address opens it), and a job's card has **Make a quote** for Ben on a job
+  being scoped and **Change quote** on one whose quote has gone, each opening the quote card below.
+  Jobs whose current [customer timeframe](../../docs/customer-timeframe.md) is urgent show a
+  **Priority** chip on the Pipeline; it marks urgency, not confirmed Priority capacity or a booked
+  tier. The Pipeline also badges an open
   job **Keep an eye** with why (big, complex, commercial); the badge notifies nobody. A
   [price still held for a check](../../packages/quoting/README.md#big-or-complex-prices) has
   a card on the queue showing why, the figure and each line's time (an either-or option follows as
@@ -181,7 +182,7 @@ tracker and the web form:
   much): Ben sends it as it stands, or
   changes a line's time or removes a line and reads the new price before sending. An **Extra on site** card shows the
   handyman's words, photos and Handy's estimate, with the time and parts Ben may set and send to the
-  customer (`FoundWorkCard.tsx`). All jobs and the job page
+  customer (`FoundWorkCard.tsx`). The customer's card and the job page
   show staff who hold `customers.see_contact` (owner, admin, operator) the customer's own number
   when one is on file, to ring from their phone or copy; a handyman's screens never carry it. The
   **quote card** (`DeskQuoteCard.tsx`, at `/desk/jobs/:jobId/manual-quote`) is where Ben makes or
@@ -204,42 +205,50 @@ tracker and the web form:
   typing meanwhile, what he has edited is never overwritten, and when Handy cannot answer the card says
   so and keeps what he typed. Each ask is one paid request, made once and again only on **Try again**;
   where no model is connected, neither is offered. See [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility, typed prices
-  and sending. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
-  plus approved payouts waiting to be paid by hand and any past runs with their reconciliation status. No bank is
+  and sending. **Payments** (`/desk/payouts`, opened in the middle of Today) shows the handyman, owed
+  amount, materials and blockers,
+  plus approved payouts waiting to be paid by hand and any past runs with their reconciliation status.
+  While a payment is unfinished, a **Payments due** card stands on the pile behind the customers' cards,
+  with its row in Waiting on you, and a job on it opens the same payment controls. No bank is
   connected, so the screen says payments are made by hand; see
   [the money guide](../../packages/money/README.md#the-rules) for weekly run behavior.
   Each opens the job page's separate **Approve handyman payout** and verified **Record bank transfer** controls;
   see [the money guide](../../packages/money/README.md#the-balance-invoice) for queue eligibility and manual payment rules. Receipts
-  sit on Quality (`/desk/quality`) as well as the queue; their payout approval requirements are in
-  [the money guide](../../packages/money/README.md#the-balance-invoice). Handymen
-  (`/desk/handymen`) lists who can be offered work, their latest HMRC verification and recorded bank
-  payees. It also lets Ben give, change or take back a masked number from the spare-number list;
-  number lifecycle rules belong to the [comms guide](../../packages/comms/README.md#masked-numbers-wp6).
-  **Add a handyman** (`/desk/handymen/new`) takes his name, mobile, optional email, trades (each
+  to check are cards on the pile (the old `/desk/quality` address brings up the first); their payout
+  approval requirements are in
+  [the money guide](../../packages/money/README.md#the-balance-invoice). The handymen are kept on
+  the **Team** view (the old `/desk/handymen` addresses open it at the same handyman). The list holds
+  everyone whose work is on, and those whose work is stopped under **Not working**. A handyman's
+  **Details** hold each fact as a row that opens the form changing it in place (`DeskTeam.tsx`, with
+  the forms of `DeskHandyman.tsx` and `DeskHandymen.tsx`): whether he can take jobs, his sign-in, his
+  trades and area, his masked number, given, changed or taken back from the spare-number list
+  (number lifecycle rules belong to the [comms guide](../../packages/comms/README.md#masked-numbers-wp6)),
+  his photo and introduction, HMRC verification, bank payee, a read-only line on his tax paperwork,
+  and stopping or restarting his work.
+  **Add a handyman** (`/desk/team/new`, on the list) takes his name, mobile, optional email, trades (each
   job category the matcher reads), base postcode, travel radius and, optionally, his own rates, and
-  sends his sign-in invitation now by text or WhatsApp, or not yet. Each handyman's page
-  (`/desk/handymen/:partyId`) changes those details (an email or own rates once held can be changed,
-  not removed), sends a new invitation in place of any he has not used, gives him a masked number
-  or says he needs one, and stops or restarts his work. Stopping asks Ben to confirm: he can no
+  sends his sign-in invitation now by text or WhatsApp, or not yet. His Details
+  (`/desk/team/:partyId/details`) change those details (an email or own rates once held can be changed,
+  not removed), send a new invitation in place of any he has not used, give him a masked number
+  or say he needs one, and stop or restart his work. Stopping asks Ben to confirm: he can no
   longer be offered jobs or sign in, his number reaches the desk, and any live jobs still with him
   are counted for Ben to give to someone else. A restarted handyman needs a new invitation.
-  His page opens with **Can take jobs**: an **Approved** switch and an **Insured until** date, saved
-  together through `deskHandymanVetting` (`handymen.manage`; without it the section is read-only).
+  **Approved** opens an **Approved** switch and an **Insured until** date, saved
+  together through `deskHandymanVetting` (`handymen.manage`; without it the facts are read-only).
   A handyman is shown and alerted to jobs only while he is approved and that date has not passed,
-  and the section says which in words: not approved, no insurance date, insurance expired, insurance
-  running out within 30 days, or shown jobs. Each working handyman on the list carries the same
-  standing as a word ("Not approved", "No insurance date", "Insurance expired", "Can take jobs").
+  and the fact says which in words: not approved, no insurance date, insurance expired, insurance
+  running out within 30 days, or shown jobs; one with no profile yet is shown none.
   Changing his mobile or email withdraws unused invitations; Ben must send a fresh one to the
-  corrected number. Each handyman on the list reads **Profile complete** or **Missing:** his gaps in
-  plain words (photo, intro, confirmed working week, sign-in, masked number, tax paperwork, HMRC verification,
-  bank payee), in red, under a line such as "2 of 3 profiles complete" that counts working handymen
-  only. His page has a **Quote page** section: **Choose photo** or **Replace photo** uploads his
+  corrected number. Each fact still missing says so in its own row (photo, intro, confirmed working
+  week, sign-in, masked number, tax paperwork, HMRC verification, bank payee).
+  **Quote page** holds his picture and words: **Choose photo** or **Replace photo** uploads his
   picture through a signed URL (hashed in the browser, PUT to the store, then confirmed), and
   **Introduction** (up to 400 characters, saved with his details) is shown with a preview of how the
   customer sees him: photo, first name and intro. Existing linked logins stay. His saved base map point is shown in the editor
   and kept when the postcode is unchanged and no replacement point is supplied.
   <a id="working-days-panel"></a>
-  **Working days and days off** opens `/desk/handymen/:partyId/availability`:
+  **Working days**, under Details, opens `/desk/team/:partyId/days` in the place of his record (the
+  old `/desk/handymen/:partyId/availability` address opens the same), with **Back to his details**:
   one calendar of the next four weeks of weekdays. Each tap moves a day on (off, full day, morning,
   afternoon) and saves it by itself as a one-off for that date, in the name of whoever tapped. If a
   change closes a day with held or booked Handy work, the panel names
@@ -265,29 +274,33 @@ tracker and the web form:
   opens that date alone.
   On **My working days** (`/days`), the handyman uses this same panel and vouches in his own name.
   The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity) owns how those hours become customer slots.
-  **Record HMRC verification** records HMRC’s answer after verification outside Handy;
-  legal name and address must already be on the tax profile. **Record bank payee** takes the bank’s
+  **HMRC verification** records HMRC’s answer after verification outside Handy;
+  legal name and address must already be on the tax profile. **Bank payee** takes the bank’s
   payee reference after setting him up in that bank, never a sort code or account number; a new
-  reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), linked
-  from Owed money, shows a selected tax month’s figures and downloads CSV; it files nothing with HMRC.
-  The 8am brief (`/desk/brief`) is that morning's
+  reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), the
+  founder's and linked from Payments for the founder, shows a selected tax month’s figures and
+  downloads CSV; it files nothing with HMRC.
+  The morning brief takes the stage when no card is up, and `/desk/brief` opens it over the cards: it
+  is that morning's
   lines; before 8am it has not opened, and it sends nothing. After its first four lines it says
   when Ben or the owner gets no WhatsApp about a waiting customer because no phone is set up, then that
   no handyman can take work, or whose insurance runs out within 30 days, when either is so, then
   how many customers Ben is to ring about a big quote, then how many quotes sent since the last brief
   are not booked, by how far each customer got. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
-- **Quote page** (`/desk/quote-page`, `showcase.manage`) keeps what the customer's quote page shows of the business: its Google rating and up to six reviews copied from its profile, and a gallery of up to twelve example photos and videos with captions, order and removal. The page hides each while it is empty.
-- **Erasure** (`/desk/erasure`), available with `data.erase`, finds a person by exact phone or email,
+- **Quote page** (`/desk/quote-page`, `showcase.manage`, the founder's, under The business in the desk's Settings) keeps what the customer's quote page shows of the business: its Google rating and up to six reviews copied from its profile, and a gallery of up to twelve example photos and videos with captions, order and removal. The page hides each while it is empty.
+- **Erase a person** (`/desk/erasure`, in the desk's Settings), available with `data.erase`, finds a
+  person by exact phone or email,
   including people without jobs, and shows their job and contact counts. The lookup sends the identifier
-  in a POST body, keeping it out of the URL. The same erasure control is available on All jobs for
-  each customer. It explains what is removed and retained, requires a verification method and an
+  in a POST body, keeping it out of the URL. The same erasure control is on each customer's card
+  (`EraseCustomer.tsx`). It explains what is removed and retained, requires a verification method and an
   irreversible-action acknowledgement, then reports the redacted and kept record counts.
   [The compliance guide](../../packages/compliance/README.md) owns eligibility, verification and retention rules.
 - **The ops console** adds **Review** (`/desk/review`), **Autonomy** (`/desk/ladder`),
   **Metrics** (`/desk/metrics`), **Evals** (`/desk/evals`) and **Config** (`/desk/config`).
-  Desk section links appear above the content and scroll horizontally on phones.
-  Review opens sampled threads so Ben can record decision verdicts, tags and severity. Autonomy
+  They are the founder's alone, listed under The business in the desk's Settings; on a computer a
+  Builder tools row links them to each other.
+  Review opens sampled threads so the founder can record decision verdicts, tags and severity. Autonomy
   shows recorded levels and decision metrics, with promotion and demotion controls for the founder.
   See [the desk guide](../../packages/desk/README.md#the-autonomy-ladder-and-bens-review)
   for sampling and promotion rules, and [the lead agent guide](../../packages/agents/README.md#the-lead-agent-wp3)
@@ -295,7 +308,7 @@ tracker and the web form:
   [The ops route guide](../api/src/ops/README.md) owns metric counting rules and unavailable figures;
   [the eval guide](../../packages/evals/README.md) owns live history and separate label self-checks.
   Config is read-only and identifies unavailable configuration owners.
-  Full exception cards, each row of All jobs and the job page (**The customer**) offer **Take over**
+  Full exception cards and the job page (**The customer**) offer **Take over**
   and **Release** when a thread is available; see
   [thread takeover](../../packages/desk/README.md#thread-takeover) for their effect. A full held or
   escalation card, and the job page, offer **Mark scoped** while the job is an enquiry or being scoped.
@@ -412,7 +425,7 @@ tracker and the web form:
   **Quotes of the ring line or more** counts the week's big quotes once per job: those a ring fell due for,
   by whether Ben rang, and the rest, with how many of each were paid.
 
-**Email** (`/desk/email`, under More, `email.read`) lists the mail kept from the staff addresses newest first with an unread mark and an unread count on the menu; opening one shows its words, attachments and, when a customer sent it, a link to their latest job, and marks it read. It is read only.
+**Email** (`email.read`) is a tab in Today's Activity, which `/desk/email` opens: it lists the mail kept from the staff addresses newest first with an unread mark, and the tab carries the unread count; opening one shows its words, attachments and, when a customer sent it, a link to their latest job in the middle of Today, and marks it read. It is read only.
 
 **Stuck work** (`/desk/queue`) lists exhausted queued work, newest first, with its attempt counts,
 last error and payload identifiers. It offers no retry action. The
@@ -503,7 +516,7 @@ desk's Knowledge base page; the
 
 ## Offers
 
-The desk's Offers page (`/desk/offers`, under More) shows the seasonal offers on a month calendar, each
+**Calendar and offers** (`/desk/offers`, in the desk's Settings) shows the seasonal offers on a month calendar, each
 with its days, and lets the founder or Ben add one, change one or end a live one now. An offer switches on
 and off by its dates; the [Offers routes](../api/src/ops/README.md#the-offers-page) own the rules, and
 `DeskOffers.test.tsx` proves the page.
@@ -565,7 +578,8 @@ behind a header above the card. The top bar switches between three views, **Card
   remembered in that browser, decides nothing, and its row brings it back.
 - **Activity**, the right-hand panel: what waits on him, what moves without him and what happened
   lately, headed by how many cards wait on him. It has four tabs: **Whose turn** (the first),
-  **Stage**, **Handyman** and **Latest**. The first three sort by **Most urgent** (the order of the
+  **Stage**, **Handyman** and **Latest**; whoever may read the mail has a fifth, **Email**, before Latest.
+  The first three sort by **Most urgent** (the order of the
   cards, then the longest wait), **Waiting longest** or **Newest first**; sorting never moves a card.
   Each browser remembers the tab and the sort. A job is listed once on a tab, a customer who has a
   card is shown on the card, a group folds under its header, and a long one shows eight rows until he
@@ -587,8 +601,8 @@ behind a header above the card. The top bar switches between three views, **Card
     setting off, arriving and finishing, newest first. A stop the desk honoured on its own, and a card
     [closed because the desk now handles it](../../docs/comms-recovery.md#cards-the-desk-no-longer-raises),
     are listed there too. Messages in a row from one conversation are one
-    line. The list is capped, and says how far back it goes when it is cut. **Live conversations**
-    (`/desk/activity`, what the desk did on its own) is linked at its foot.
+    line. The list is capped, and says how far back it goes when it is cut. The old
+    `/desk/activity` address opens this tab.
 - **Notes**, under Good to know: a complaint passed to the handyman, a question about work Handy does
   not do, the desk's question for Ben, a late start and a pricing factor pulled back. They put up no
   card, are not counted as waiting on him, hold no invoice and close with **Got it**, so he finds
@@ -627,20 +641,43 @@ job, each with its own [read](../api/README.md#bens-team-tab), made when the tab
 - **Pay**: what is still to come, ready or not for Ben to approve, what is going out, and every
   statement.
 - **Details**: whether he can pick up jobs (approval, insurance, sign-in), his trades and area,
-  working days and bank and tax, each linking to the page that changes it, on a phone his mobile to
+  working days, HMRC verification and bank payee, each a row that opens the form changing it in
+  place (working days open in the place of his record), on a phone his mobile to
   call, and his diary, whose days and evenings can be changed there.
 
 The foot of the screen is left empty for a box where Ben will ask the desk to act; that is not built.
 
-The top bar of Ben's screen holds every other desk page once under **More pages**, with the builder
-tools apart.
-The other desk pages keep one bar of **Today** and a **More** menu holding the same pages. `/desk/needs`
-leads to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
+Today is the desk's one screen ([ruling 290](../../docs/rulings.md)). Its top bar (`shell/DeskShell.tsx`)
+holds four views (**Cards**, **Pipeline**, **Team**, **Landlords**; the Cards tab counts the customers
+waiting while Ben is on another view), **Vitals**, **Settings** (the gear) and **New quote**. The desk
+keeps no other page: `lib/deskPlace.ts` reads where an address stands, so each old address lands where
+its work now is (`/desk/jobs` on the Pipeline, `/desk/brief` on the brief, `/desk/activity` and
+`/desk/email` on those Activity tabs, `/desk/quality` on the first receipt to check, the handymen
+addresses on Team, `/desk/item/:id` on that card in full and `/desk/jobs/:jobId` on the job's card).
+What opens over the cards (Settings, Payments, a mail, a card in full, the brief by its address) is a
+sheet in the middle of Today with **Close** (`DeskSheet.tsx`).
+
+- **Vitals** (`shell/DeskVitals.tsx`, read `deskVitals`, `vitals.view`: the founder and Ben) shows last
+  week's enquiries, quotes booked as a share of the quotes sent, and money paid in, each with an arrow
+  against the week before. A press lists both weeks, with **Open your week** for the founder. A phone,
+  or a narrow window, shows the first number only.
+- **Settings** (`DeskSettings.tsx`) lists what the person may open: **Calendar and offers**,
+  **Knowledge base**, **Erase a person**, the desk's light or dark colours, and under **The business**
+  the pages that are not the desk's. A computer shows the list beside the page; a phone the list, then
+  the page with **All settings**.
+- **The business**: the founder's week, Who books, business settings, the scoreboard, the CIS return,
+  the quote page, the Feed page and the builder's tools keep their own look and are the founder's
+  alone (`founder` in `shell/nav.ts`). Ben is told there is nothing at those addresses.
+- A **Knowledge base** card stands on the pile while a draft waits for a signature Ben may give.
+
+`/desk/needs` leads to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
 notice and the fonts' licence are in [third-party-notices.txt](public/third-party-notices.txt).
 [Screen coverage](src/screens/DeskOverview.test.tsx) exercises each part of Cards, and
 [DeskPipeline.test.tsx](src/screens/DeskPipeline.test.tsx) the pipeline,
-[DeskTeam.test.tsx](src/screens/DeskTeam.test.tsx) the Team tab; a card's own behaviour is
-covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)), and each
+[DeskTeam.test.tsx](src/screens/DeskTeam.test.tsx) the Team tab,
+[lib/deskPlace.test.ts](src/lib/deskPlace.test.ts) where each address lands and
+[DeskVitals.test.tsx](src/shell/DeskVitals.test.tsx) the vitals; a card's own behaviour is
+covered at its full card ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)), and each
 layout by [DeskCards.test.tsx](src/screens/DeskCards.test.tsx), and writing to a customer by
 [DeskWriting.test.tsx](src/screens/DeskWriting.test.tsx).
 
@@ -649,10 +686,10 @@ To look at the desk with a believable morning on it, run the preview API from
 
 ## Ben's landlords
 
-**Landlords** (`/desk/landlords`, under More) lists each landlord with their homes, open repairs, when
+**Landlords** (`/desk/landlords`, a view of the desk beside Pipeline and Team) lists each landlord with their homes, open repairs, when
 Ben last spoke to them and whether to ring them now: first those who have left a tenant's repair price
 unanswered, then those otherwise due. **Add landlord** takes a name, a
-mobile and whether they manage homes for owners. A landlord's page (`/desk/landlords/:landlordId`) adds
+mobile and whether they manage homes for owners. A landlord's record, beside the list (`/desk/landlords/:landlordId`), adds
 homes (one, or a pasted list) and tenants, records a tenant moving out on a second press, shows the
 repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes their private
 link, texted or only shown. It also adds each home's certificates, with the day each runs out, and

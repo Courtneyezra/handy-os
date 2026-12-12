@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-/** Receipts to check. They do not hold the job up, and the rest of the queue stays off this tab. */
+/**
+ * Receipts to check, at their old address `/desk/quality`: the page folded into the cards (ruling
+ * 290), so the address brings the first card that holds a receipt to the front.
+ */
 import type { ExceptionItem } from '@handy-os/contracts';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { job, meAs, minutesAgo, unassigned } from '../test/fixtures';
+import { emptyDeskHome, job, meAs, minutesAgo, unassigned, uuid } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
 
 const receipt: ExceptionItem = {
@@ -11,33 +14,39 @@ const receipt: ExceptionItem = {
   kind: 'receipt_to_check',
   job: job(4, { title: 'Replace the kitchen tap' }),
   customerName: 'Test Customer',
+  customerPartyId: uuid(504),
   since: minutesAgo(30),
   urgency: 10,
   assignee: 'desk',
   material: null,
 };
+const nobody: ExceptionItem = { ...unassigned(6, 90, []), customerPartyId: uuid(506) };
 
-describe('quality', () => {
-  it('lists the receipts, and not the other exceptions', async () => {
-    renderApp({
-      answers: {
-        ...answer('me', meAs('operator')),
-        ...answer('deskExceptions', { items: [unassigned(6, 90, []), receipt] }),
-      },
-      at: '/desk/quality',
-    });
-    expect(await screen.findByRole('heading', { name: 'Quality' })).toBeInTheDocument();
-    expect(screen.getByText('Receipts do not hold the job up.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Replace the kitchen tap' })).toBeInTheDocument();
-    expect(screen.queryByText('Replace a cracked window pane')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mark the receipt checked' })).toBeInTheDocument();
+const at = (items: ExceptionItem[]) =>
+  renderApp({
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('deskExceptions', { items }),
+      ...answer('deskHome', emptyDeskHome()),
+      ...answer('settingProposals', { proposals: [] }),
+    },
+    at: '/desk/quality',
   });
 
-  it('says when there is nothing to check', async () => {
-    renderApp({
-      answers: { ...answer('me', meAs('operator')), ...answer('deskExceptions', { items: [] }) },
-      at: '/desk/quality',
-    });
-    expect(await screen.findByText('Nothing to check.')).toBeInTheDocument();
+describe('quality', () => {
+  it('brings the receipt’s card to the front, past a card that came before it', async () => {
+    at([nobody, receipt]);
+    expect(await screen.findByText('Does the receipt match?')).toBeVisible();
+    const card = screen.getByRole('region', { name: 'Needs you' });
+    expect(card).toHaveTextContent('Replace the kitchen tap');
+    expect(within(card).getByRole('button', { name: 'It matches' })).toBeVisible();
+    expect(within(card).queryByText('Replace a cracked window pane')).toBeNull();
+  });
+
+  it('leaves the first card up when no receipt waits', async () => {
+    at([nobody]);
+    const card = await screen.findByRole('region', { name: 'Needs you' });
+    expect(card).toHaveTextContent('Replace a cracked window pane');
+    expect(screen.queryByText('Does the receipt match?')).toBeNull();
   });
 });

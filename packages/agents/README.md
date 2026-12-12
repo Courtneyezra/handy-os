@@ -746,6 +746,12 @@ below names the test or journey that proves it.
   Work they ask for there opens as its own case (`new_job`).
   A landlord not on the plan who asks about something it covers is offered it once, in a fixed line
   (`PLAN_COVERS_LINE`). None of this reaches a case about a piece of work.
+- **Work at a home they let.** Intake places a landlord's new job at the let home their words pick out,
+  or at their only home where that one is let (`noteLetHomeWork`). The case then carries `letHome`: the
+  lead scopes it as any customer's job and asks for no postcode, no whose-place and no tenant days. Where
+  they say the work is somewhere else, it asks for that postcode. A home only guessed comes off the job as
+  they say it, is not guessed again, and the postcode ask goes ahead of scoping and the video ask; a home
+  they named comes off once the postcode is in.
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
   quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and
@@ -1281,7 +1287,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   at any confidence, counts as `unclear`, because the model sees no picture; the pre-filter still
   stops a known contact's first. Any other message from someone with no open case that is read as no
   customer's gets no reply from the desk, and the worker's
-  [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben.
+  [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben, unless it
+  is read as `supplier_or_spam` at or above the spam floor from a stranger, whose number or address
+  the desk then [tags](../../docs/comms-recovery.md#spam-tags) instead.
   The case reader is shown the last few messages on each open conversation's case, oldest first and
   ending with ours (`OpenCase.recent`, filled by the worker's `recentBeforeReply`), so an answer is
   read as the reply to our question. The scoping belt keys on the sender, not on the reading: a

@@ -10,7 +10,6 @@ import { useState } from 'react';
 import { useApiClient } from '../api/hooks';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 import { timeWords } from './QuoteTape';
 
 const KIND: Record<FeedPostView['kind'], string> = {
@@ -74,7 +73,6 @@ export function DeskFeed() {
   });
   return (
     <>
-      <DeskTabs />
       <PageTitle
         title="Feed"
         about="Jobs post themselves once they have a quote. A handyman sees one when it is booked for him or up for grabs."

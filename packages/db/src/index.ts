@@ -27,7 +27,7 @@ export {
   type DeadLetter,
   type NewQueueJob,
 } from './queue';
-export { contactOfJob, jobContactPartyId, jobInvolves, isTenantsRepair } from './job-contact';
+export { contactOfJob, jobContactPartyId, jobInvolves, isTenantsRepair, tenantWasNoted } from './job-contact';
 export { notLandlordJoin } from './landlord-join';
 export { databaseReady } from './ready';
 export { pendingMigration } from './pending-migration';

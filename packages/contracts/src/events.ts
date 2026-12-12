@@ -130,6 +130,9 @@ import type { Actor } from './actors';
  * holds the personal data; the event says that it changed.
  */
 
+export const SPAM_TAG_STATUSES = ['tagged', 'checked', 'untagged'] as const;
+export type SpamTagStatus = (typeof SPAM_TAG_STATUSES)[number];
+
 /** The tables whose rows are state: every change to one is an event. The database test holds this list to the schema. */
 export const DOMAIN_TABLES = [
   'businesses',
@@ -221,6 +224,7 @@ export const DOMAIN_TABLES = [
   'landlord_plan_homes',
   'landlord_charges',
   'notes',
+  'spam_tags',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -648,6 +652,12 @@ export const EVENT_REGISTRY = {
     subject: 'jobs',
     version: 1,
     payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
+  },
+  /** A landlord's own job at a let home was booked, so its tenant is now the one visited. */
+  'job.tenant_noted': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ tenantPartyId: id, propertyId: id }),
   },
   /**
    * The name on the job's quote and invoice was set, changed or taken off. The name itself stays on
@@ -1646,6 +1656,16 @@ export const EVENT_REGISTRY = {
   /** Completion wakes the desk even when live-confirmed facts have no transcript. */
   'turn.call_completed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
   'turn.call_facts_confirmed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
+  /** Ben unticked its sender's spam tag: the desk reads the turn again, as from a customer. */
+  'turn.spam_released': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
+  'spam_tag.added': {
+    subject: 'spam_tags',
+    version: 1,
+    payload: z.strictObject({ partyId: id, status: z.enum(SPAM_TAG_STATUSES) }),
+  },
+  'spam_tag.checked': { subject: 'spam_tags', version: 1, payload: none },
+  'spam_tag.removed': { subject: 'spam_tags', version: 1, payload: none },
+  'spam_tag.redacted': { subject: 'spam_tags', version: 1, payload: redaction },
   'turn.transcript_recorded': {
     /** A ready transcript wakes the desk after the original ringing turn was recorded. */
     outbox: [DESK_INBOUND_TOPIC],

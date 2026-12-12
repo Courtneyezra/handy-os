@@ -1,27 +1,24 @@
 // @vitest-environment jsdom
 /** Who sees what: the sign-in, the navigation a person's capabilities give them, and the screens behind it. */
-import { BUSINESS_HEADER } from '@handy-os/contracts';
+import { BUSINESS_HEADER, type PipelineCard } from '@handy-os/contracts';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeSignedIn } from './session/fake';
-import { BUSINESS_ID, emptyDeskHome, emptyFounderView, job, meAs, offerCard } from './test/fixtures';
+import {
+  BUSINESS_ID,
+  emptyDeskHome,
+  emptyFounderView,
+  job,
+  meAs,
+  minutesAgo,
+  offerCard,
+} from './test/fixtures';
 import { answer, refusal, renderApp } from './test/harness';
 
 const CUSTOMER = '00000000-0000-4000-8000-000000000800';
 const mainNav = () => screen.getByRole('navigation', { name: 'Main' });
-const deskNav = () => screen.getByRole('navigation', { name: 'Desk' });
 const viewsNav = () => screen.getByRole('navigation', { name: 'Desk views' });
-/** The bar on the desk's other pages: Today, then everything else under More. */
-const deskLabels = () => [
-  ...within(deskNav())
-    .getAllByRole('link')
-    .slice(0, 1)
-    .map((link) => link.textContent),
-  ...within(deskNav())
-    .getAllByText('More')
-    .map((more) => more.textContent),
-];
 const navLabels = () =>
   within(mainNav())
     .getAllByRole('link')
@@ -113,52 +110,50 @@ describe('a handyman', () => {
 describe('Ben', () => {
   const answers = { ...answer('me', meAs('operator', 'Test Operator')), ...EMPTY_QUEUE };
 
-  it('lands on what needs him, with every job one step away and no handyman’s list', async () => {
+  it('lands on what needs him, with every view of the desk in one bar and no menu of pages', async () => {
     const { path } = renderApp({ answers });
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
     expect(path()).toBe('/desk');
-    // The top bar holds Today's three views and its menu: no second row of the menu's links under it.
-    expect(screen.getAllByRole('navigation')).toEqual([viewsNav(), deskNav()]);
+    // Ruling 290: the desk is one screen, so its views are the only navigation there is.
+    expect(screen.getAllByRole('navigation')).toEqual([viewsNav()]);
     expect(
       within(viewsNav())
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Cards', 'Pipeline', 'Team']);
-    expect(within(deskNav()).getByLabelText('More pages')).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'Main, on a phone' })).not.toBeInTheDocument();
+    ).toEqual(['Cards', 'Pipeline', 'Team', 'Landlords']);
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/desk/settings');
   });
 
-  it('opens the list of every job, which says who holds each and offers manual quoting', async () => {
-    const jobs = answer('deskJobs', {
-      jobs: [
-        {
-          ...job(1, { title: 'Hang three internal doors' }),
-          customerName: 'Test Customer',
-          customerPartyId: CUSTOMER,
-          leadName: null,
-        },
-        {
-          ...job(2, { title: 'Re-grout the bathroom tiles', stage: 'quoted' }),
-          customerName: 'Test Customer',
-          customerPartyId: CUSTOMER,
-          leadName: 'Test Handyman',
-        },
-      ],
+  it('opens every job on the Pipeline at the address the list of all jobs had', async () => {
+    const tile: PipelineCard = {
+      key: CUSTOMER,
+      place: 'sent',
+      jobId: job(2).jobId,
+      callerPartyId: null,
+      exceptionId: null,
+      title: 'Re-grout the bathroom tiles',
+      district: 'NG2',
+      holder: null,
+      standing: 'quote_sent',
+      since: minutesAgo(30),
+      bookedDay: null,
+      slot: null,
+      hold: null,
+    };
+    const { path } = renderApp({
+      answers: {
+        ...answers,
+        ...answer('deskHome', emptyDeskHome({ pipeline: [tile] })),
+        ...answer('deskJobs', { jobs: [] }),
+      },
+      at: '/desk/jobs',
     });
-    const { path } = renderApp({ answers: { ...answers, ...jobs } });
-    await userEvent.click(
-      within(await screen.findByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'All jobs' }),
-    );
-    expect(await screen.findByRole('heading', { name: 'All jobs' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Re-grout the bathroom tiles/ })).toBeVisible();
     expect(path()).toBe('/desk/jobs');
-    expect(deskLabels()).toEqual(['Today', 'More']);
-    expect(screen.getByText('2 jobs, newest first.')).toBeInTheDocument();
-    const [first, second] = screen.getAllByRole('listitem');
-    expect(first).toHaveTextContent('Hang three internal doors');
-    expect(first).toHaveTextContent('Nobody yet');
-    expect(second).toHaveTextContent('Quoted');
-    expect(second).toHaveTextContent('Test Handyman');
-    expect(screen.queryByRole('button', { name: /assign|approve|edit/i })).not.toBeInTheDocument();
+    expect(within(viewsNav()).getByRole('link', { name: 'Pipeline' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   });
 
   it('finds no screen at the handyman’s address', async () => {
@@ -167,8 +162,23 @@ describe('Ben', () => {
     expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
   });
 
-  it('finds no founder view, and does not ask for it', async () => {
-    const { calls } = renderApp({ answers, at: '/founder' });
+  // Ruling 290: the pages the desk did not take in are the founder's, whatever their routes allow Ben.
+  it.each([
+    '/founder',
+    '/founder/bookings',
+    '/founder/settings',
+    '/founder/scoreboard',
+    '/desk/cis-return',
+    '/desk/quote-page',
+    '/desk/feed',
+    '/desk/config',
+    '/desk/evals',
+    '/desk/ladder',
+    '/desk/review',
+    '/desk/metrics',
+    '/desk/queue',
+  ])('finds no screen at %s, a page outside the desk, and does not ask for it', async (at) => {
+    const { calls } = renderApp({ answers, at });
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
     expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
   });
@@ -185,9 +195,9 @@ describe('the founder', () => {
       'The week',
       'Who books',
       'Desk',
-      'Owed money',
-      'Erasure',
-      'All jobs',
+      'CIS return',
+      'Quote page',
+      'Feed',
       'Settings',
       'Scoreboard',
     ]);
@@ -198,7 +208,7 @@ describe('office staff', () => {
   it('keeps the desk and the settings, and is not offered the founder’s week', async () => {
     renderApp({ answers: { ...answer('me', meAs('admin', 'Test Admin')), ...EMPTY_QUEUE } });
     await screen.findByRole('heading', { name: 'Today' });
-    expect(screen.getAllByRole('navigation')).toEqual([viewsNav(), deskNav()]);
+    expect(screen.getAllByRole('navigation')).toEqual([viewsNav()]);
     expect(screen.queryByRole('link', { name: 'The week' })).not.toBeInTheDocument();
   });
 });

@@ -30,6 +30,7 @@ import {
   type FounderSettingEditId,
   type FounderSettingPreview,
 } from '@handy-os/contracts';
+import { lowestSpamTagFloorOf, setSpamTagFloor, spamTagFloorOf } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   closeProposal,
@@ -100,7 +101,7 @@ interface Editable<K extends FounderSettingEditId> {
   current(scope: BusinessScope): Promise<FounderSettingEdit<K>>;
   dependencies?(scope: BusinessScope): Promise<unknown>;
   /** Guardrails beyond the shape: what the value cannot be, given what it is now. */
-  check(edit: FounderSettingEdit<K>, current: FounderSettingEdit<K>): string[];
+  check(edit: FounderSettingEdit<K>, current: FounderSettingEdit<K>, dependencies?: unknown): string[];
   changes(before: FounderSettingEdit<K>, after: FounderSettingEdit<K>): Change[];
   effects?(scope: BusinessScope, edit: FounderSettingEdit<K>): Promise<{ quotes: Quote[]; notes: string[] }>;
   /** `cosignedBy` is the person who co-signed it, where the setting needs a co-sign. */
@@ -650,6 +651,26 @@ const refundLimit: Editable<'refund_limit'> = {
   },
 };
 
+const spamFloor: Editable<'spam_floor'> = {
+  async current(scope) {
+    return { percent: Math.round((await spamTagFloorOf(scope)) * 100) };
+  },
+  async dependencies(scope) {
+    return { lowest: Math.round((await lowestSpamTagFloorOf(scope)) * 100) };
+  },
+  check(edit, _current, dependencies) {
+    const { lowest } = dependencies as { lowest: number };
+    return edit.percent < lowest
+      ? [`Under ${lowest}% the desk is too unsure to tag anyone: the message comes to Ben instead.`]
+      : [];
+  },
+  changes: (before, after) =>
+    changed('The desk tags spam when it is this sure', `${before.percent}%`, `${after.percent}%`),
+  async apply(scope, edit, by) {
+    await setSpamTagFloor(scope, edit.percent / 100, by);
+  },
+};
+
 /** The worked job the deposit and pay share are shown on: £200 of labour and £40 of materials. */
 const WORKED_JOB = [pricedLine('carpentry', 'labour', 20_000), pricedLine('carpentry', 'materials', 4_000)];
 const percentOf = (bps: number) => Math.round(bps) / 100;
@@ -911,6 +932,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,
+  spam_floor: spamFloor,
   deposit,
   pay_share: payShare,
   service_area: serviceArea,
@@ -952,11 +974,12 @@ export async function previewSettingEdit<K extends FounderSettingEditId>(
   const editable = EDITABLE[id] as Editable<K>;
   const edit = parsed(id, raw);
   const current = await editable.current(scope);
-  const refused = editable.check(edit, current);
+  const dependencies = await editable.dependencies?.(scope);
+  const refused = editable.check(edit, current, dependencies);
   if (refused.length) throw new SettingEditRefused(refused);
   const effects = editable.effects ? await editable.effects(scope, edit) : { quotes: [], notes: [] };
   return {
-    previewKey: keyOf(id, edit, current, await editable.dependencies?.(scope)),
+    previewKey: keyOf(id, edit, current, dependencies),
     changes: editable.changes(current, edit),
     ...effects,
   };
@@ -980,10 +1003,10 @@ export async function saveSettingEdit<K extends FounderSettingEditId>(
   const edit = parsed(id, input.edit);
   await lockSetting(scope, id);
   const current = await editable.current(scope);
-  const refused = editable.check(edit, current);
+  const dependencies = await editable.dependencies?.(scope);
+  const refused = editable.check(edit, current, dependencies);
   if (refused.length) throw new SettingEditRefused(refused);
-  if (input.previewKey !== keyOf(id, edit, current, await editable.dependencies?.(scope)))
-    throw new StalePreviewError();
+  if (input.previewKey !== keyOf(id, edit, current, dependencies)) throw new StalePreviewError();
   const reason = input.reason?.trim() || null;
   const signer = cosignerOf(id);
   if (!signer) {

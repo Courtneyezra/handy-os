@@ -300,6 +300,8 @@ import {
 } from '@handy-os/quoting';
 import {
   landlordOwnJobOf,
+  accessTenantOf,
+  noteAccessTenant,
   payerNameOfJob,
   repairLandlordStands,
   type AddressLookup,
@@ -1063,7 +1065,8 @@ async function showcaseImageKey(
 
 /**
  * The landlord's page: a tenant's repair whose landlord still stands, or the landlord's or manager's
- * own job at a home they keep, where they pick the day. Empty on any other job.
+ * own job at a home they keep, where they pick the day or, at a let home, may leave it to their
+ * tenant. Empty on any other job.
  */
 async function repairHomeOnPage(
   scope: BusinessScope,
@@ -1071,8 +1074,9 @@ async function repairHomeOnPage(
 ): Promise<Pick<QuotePageView, 'repairHome' | 'landlord'>> {
   const { jobId } = standing;
   if (!(await repairLandlordStands(scope, jobId))) return {};
-  const tenants = await landlordQuoteOf(scope, jobId);
-  const own = tenants ? null : await landlordOwnJobOf(scope, jobId);
+  // Their own job first: it carries their tenant once booked, and is still not the tenant's repair.
+  const own = await landlordOwnJobOf(scope, jobId);
+  const tenants = own ? null : await landlordQuoteOf(scope, jobId);
   const home = tenants?.home ?? own?.home;
   if (home === undefined) return {};
   const card = await approvableCardOf(scope, jobId);
@@ -1109,8 +1113,18 @@ async function repairHomeOnPage(
       tenantDays: tenants?.days ?? [],
       bookedUnderLimit: booked !== undefined,
       ...(own ? { ownJob: true as const } : {}),
+      ...(own && (await tenantToLeaveItTo(scope, jobId)) ? { tenantAtHome: true as const } : {}),
     },
   };
+}
+
+/** Whether someone rents the home of a landlord's own job and can be left to pick its day. */
+async function tenantToLeaveItTo(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ customerPartyId: schema.jobs.customerPartyId, propertyId: schema.jobs.propertyId })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  return !!job && (await accessTenantOf(scope, job)) !== null;
 }
 
 /** Whether the job's price link is the landlord's page, which is in no experiment: its readings join no arm. */
@@ -2789,8 +2803,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * A landlord approves the tenant's repair, or their own job on the day they picked, at this price,
-   * charged to the card on their plan. Nothing is charged on a lapsed price or a day that has gone;
+   * A landlord approves the tenant's repair, or their own job on the day they picked or, at a let
+   * home, left to their tenant, at this price, charged to the card on their plan. Nothing is charged on a lapsed price or a day that has gone;
    * pressing it again after it booked answers the booked page.
    */
   async function approveSavedCardRoute(token: string, request: Request): Promise<Response> {
@@ -2809,6 +2823,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         versionId: standing.version.id,
         isLandlord: landlord.landlord !== undefined,
         ownJob: landlord.landlord?.ownJob === true,
+        tenantAtHome: landlord.landlord?.tenantAtHome === true,
         hasCard: landlord.landlord?.savedCard != null,
         lapsed: lock.state === 'lapsed',
         paid: Boolean(await loadPaidCheckout(scope, standing.jobId)),
@@ -2818,9 +2833,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
     if (!found) return json(404, NOT_FOUND, cors);
     if (!found.isLandlord) return json(409, { error: 'not_bookable' }, cors);
-    // A day is the landlord's to pick only on their own job, and only a tenant can be left to pick one.
+    // A day is the landlord's to pick only on their own job, and only a tenant there can be left to
+    // pick one, in place of a day of theirs.
     const { day, slot, tenantPicks } = read.data;
-    if (found.ownJob ? tenantPicks : day !== undefined || slot !== undefined)
+    const dayGiven = day !== undefined || slot !== undefined;
+    if (found.ownJob ? tenantPicks && (!found.tenantAtHome || dayGiven) : dayGiven)
       return json(422, { error: 'invalid' }, cors);
     // The charge is for the price the landlord saw: a re-price since means they look again first.
     if (found.versionId !== read.data.versionId) return json(409, { error: 'quote_changed' }, cors);
@@ -2830,7 +2847,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (found.paying) return json(409, { error: 'payment_in_progress' }, cors);
     if (found.lapsed) return json(409, { error: 'price_expired' }, cors);
     if (!found.hasCard) return json(409, { error: 'no_saved_card' }, cors);
-    if (found.ownJob && !(day && slot)) return json(409, { error: 'pick_a_day' }, cors);
+    if (found.ownJob && !tenantPicks && !(day && slot)) return json(409, { error: 'pick_a_day' }, cors);
     const outcome = await approveWithSavedCard(
       { db: deps.db, context: { businessId }, provider: payments },
       {
@@ -3069,7 +3086,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!settled.recorded) return 'already_settled';
         // A landlord's saved card that answered late: they are told as they would have been at once.
         // With the day gone nothing is booked to tell them of, and Ben has it.
-        if (place?.dated) await noteBookedWithinLimit(scope, settled.checkoutId, now);
+        if (place?.dated) {
+          await noteBookedWithinLimit(scope, settled.checkoutId, now);
+          await noteAccessTenant(scope, { jobId: settled.jobId, by: PROVIDER_ACTOR, at: now });
+        }
         await noteNightVisitPaid(scope, settled.checkoutId, now);
         return place && !place.dated ? 'paid_without_date' : 'booked';
       }

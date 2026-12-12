@@ -3,7 +3,7 @@
  * reassures and is approved here, rather than sold. It carries the earlier quote page's style, with
  * no Handy AI card and no looking-for-quotes card. The tenant is never sent this page, so nothing on
  * it is hidden from the person who pays. On their own job no tenant gives days, so the landlord picks
- * the day Approve books.
+ * the day Approve books, or, where someone rents the home, leaves it to their tenant.
  */
 import type { DiarySlot, QuotePageView } from '@handy-os/contracts';
 import { Button, Card } from '@handy-os/ui';
@@ -49,6 +49,39 @@ function daysWords(days: Landlord['tenantDays']): string {
     .join(' or ');
 }
 
+function WhoPicks({
+  options,
+  tenantPicks,
+  disabled,
+  onPick,
+}: {
+  options: ReadonlyArray<readonly [picks: boolean, name: string, note: string]>;
+  tenantPicks: boolean;
+  disabled: (picks: boolean) => boolean;
+  onPick: (picks: boolean) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label="Who picks the day" className="grid grid-cols-2 gap-2">
+      {options.map(([picks, name, note]) => (
+        <button
+          key={name}
+          type="button"
+          role="radio"
+          aria-checked={tenantPicks === picks}
+          disabled={disabled(picks)}
+          onClick={() => onPick(picks)}
+          className={`rounded-xl border-2 px-3 py-3 text-left ${
+            tenantPicks === picks ? 'border-amber-500 bg-amber-50' : 'border-slate-200 bg-white'
+          } disabled:opacity-50`}
+        >
+          <span className="block font-bold text-slate-900">{name}</span>
+          <span className="block text-sm text-slate-600">{note}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function LandlordApproval({
   view,
   landlord,
@@ -74,12 +107,15 @@ export function LandlordApproval({
 }) {
   const quote = view.quote!;
   const own = landlord.ownJob === true;
+  // Only the card on their plan books a day left to the tenant: the pay sheet always takes their own.
+  const letOwn = own && landlord.tenantAtHome === true && landlord.savedCard !== null;
   const queries = useQueryClient();
   const [notNow, setNotNow] = useState(false);
   const [other, setOther] = useState(false);
   const [allDays, setAllDays] = useState(false);
   // With no days given, the tenant picks; with some, the landlord may still leave it to them.
-  const [tenantPicks, setTenantPicks] = useState(!own && landlord.tenantDays.length === 0);
+  const [choseTenant, setTenantPicks] = useState(own || landlord.tenantDays.length === 0);
+  const tenantPicks = own ? letOwn && choseTenant : choseTenant;
   const [place, setPlace] = useState<Place | null>(null);
   const places = days.flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot })));
   // A day that has gone since it was picked is picked no longer: the days are read again now and then.
@@ -88,8 +124,8 @@ export function LandlordApproval({
     mutationFn: () =>
       client.approveSavedCard!({
         versionId: quote.versionId!,
-        ...(own && picked ? { day: picked.day, slot: picked.slot } : {}),
-        ...(!own && tenantPicks ? { tenantPicks: true } : {}),
+        ...(own && !tenantPicks && picked ? { day: picked.day, slot: picked.slot } : {}),
+        ...(tenantPicks ? { tenantPicks: true } : {}),
       }),
     onSuccess: onChanged,
     onError: (error) => {
@@ -130,9 +166,11 @@ export function LandlordApproval({
           </p>
           <h1 className="text-2xl font-bold text-slate-900">{view.jobTitle}</h1>
           <p className="text-slate-600">
-            {own
-              ? 'Pick a day and approve it: we book the handyman.'
-              : 'Your tenant reported this. Nothing for them to do or pay: you approve it, we arrange access.'}
+            {letOwn
+              ? 'Approve it and we book the handyman. Your tenant can pick the day: they see no price.'
+              : own
+                ? 'Pick a day and approve it: we book the handyman.'
+                : 'Your tenant reported this. Nothing for them to do or pay: you approve it, we arrange access.'}
           </p>
         </header>
 
@@ -159,7 +197,13 @@ export function LandlordApproval({
             </p>
             {own ? (
               <p className="text-slate-700">
-                {who} on {picked ? bookingLabel([picked.day], picked.slot) : 'the day you pick'}.
+                {who} on{' '}
+                {tenantPicks
+                  ? 'a weekday your tenant picks'
+                  : picked
+                    ? bookingLabel([picked.day], picked.slot)
+                    : 'the day you pick'}
+                .
               </p>
             ) : (
               <p className="text-slate-700">
@@ -194,7 +238,18 @@ export function LandlordApproval({
           </div>
         ) : (
           <div className="space-y-3">
-            {canApprove && own && (
+            {canApprove && letOwn && (
+              <WhoPicks
+                options={[
+                  [true, 'My tenant picks', 'They get a link, no price'],
+                  [false, 'I pick the day', 'From the days we have free'],
+                ]}
+                tenantPicks={tenantPicks}
+                disabled={() => approve.isPending}
+                onPick={setTenantPicks}
+              />
+            )}
+            {canApprove && own && !tenantPicks && (
               <fieldset className="space-y-2">
                 <legend className="font-bold text-slate-900">Pick a day</legend>
                 {places.length ? (
@@ -232,34 +287,20 @@ export function LandlordApproval({
               </fieldset>
             )}
             {canApprove && !own && (
-              <div role="radiogroup" aria-label="Who picks the day" className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    [false, 'The days they gave', 'We book the first one'],
-                    [true, 'My tenant picks', 'They get a link, no price'],
-                  ] as const
-                ).map(([picks, name, note]) => (
-                  <button
-                    key={name}
-                    type="button"
-                    role="radio"
-                    aria-checked={tenantPicks === picks}
-                    disabled={approve.isPending || (!picks && landlord.tenantDays.length === 0)}
-                    onClick={() => setTenantPicks(picks)}
-                    className={`rounded-xl border-2 px-3 py-3 text-left ${
-                      tenantPicks === picks ? 'border-amber-500 bg-amber-50' : 'border-slate-200 bg-white'
-                    } disabled:opacity-50`}
-                  >
-                    <span className="block font-bold text-slate-900">{name}</span>
-                    <span className="block text-sm text-slate-600">{note}</span>
-                  </button>
-                ))}
-              </div>
+              <WhoPicks
+                options={[
+                  [false, 'The days they gave', 'We book the first one'],
+                  [true, 'My tenant picks', 'They get a link, no price'],
+                ]}
+                tenantPicks={tenantPicks}
+                disabled={(picks) => approve.isPending || (!picks && landlord.tenantDays.length === 0)}
+                onPick={setTenantPicks}
+              />
             )}
             {canApprove && (
               <Button
                 variant="hy"
-                disabled={approve.isPending || lapsed || (own && !picked)}
+                disabled={approve.isPending || lapsed || (own && !tenantPicks && !picked)}
                 onClick={() => approve.mutate()}
               >
                 {approve.isPending

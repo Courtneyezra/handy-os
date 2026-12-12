@@ -1544,8 +1544,11 @@ export const DeskCustomerView = z.object({
   name: z.string(),
   /** How they can be reached, the best first. */
   contact: z.array(z.object({ kind: z.string(), value: z.string() })),
-  /** Present while their messages are ignored as spam: which of their addresses, and since when. */
-  ignored: z.object({ addresses: z.array(z.string()).min(1), since: at }).optional(),
+  /**
+   * Their spam tick, once they have been tagged or listed: whether their messages are ignored now,
+   * which of their addresses, and since when it has stood so.
+   */
+  spam: z.object({ ticked: z.boolean(), addresses: z.array(z.string()).min(1), since: at }).optional(),
   jobs: z.array(
     z.object({
       jobId: id,
@@ -2127,6 +2130,7 @@ export const FOUNDER_SETTING_EDITS = {
       .min(1),
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
+  spam_floor: z.strictObject({ percent: z.number().int().min(0).max(100) }),
   deposit: z.strictObject({
     labourPercent: z.number().int().min(0).max(50),
     payInFullPercent: z.number().int().min(0).max(10),
@@ -2501,9 +2505,12 @@ export const QuotePageView = z.object({
       bookedUnderLimit: z.boolean(),
       /**
        * The landlord's or manager's own job, at a home they keep, with no tenant to give days: they
-       * pick the day from those Handy's price can start, and Approve books it. Absent on a tenant's repair.
+       * pick the day from those Handy's price can start, or leave it to their tenant where
+       * `tenantAtHome`, and Approve books it. Absent on a tenant's repair.
        */
       ownJob: z.literal(true).optional(),
+      /** On their own job, someone rents the home now and can be left to pick the day. */
+      tenantAtHome: z.literal(true).optional(),
     })
     .optional(),
   /** Null only when the page is `unavailable`. */
@@ -3230,11 +3237,12 @@ export const QUOTE_PAGE_ROUTES = {
   price: '/public/v1/quotes/:token/price',
   /**
    * POST a `QuoteApproveRequest`: a landlord approves a tenant's repair, or their own job on the day
-   * they picked, at the price shown, charged to the card on their plan. Answers the view; refused with
+   * they picked or left to their tenant (`tenantPicks`), at the price shown, charged to the card on their plan. Answers the view; refused with
    * `quote_changed` (the price shown is no longer the one that stands), `price_expired`,
    * `no_saved_card`, `not_bookable`, `payment_in_progress` (a payment is already being taken),
    * `pick_a_day` (their own job, with no day picked), `slot_unavailable` (the day picked has gone) or
-   * `card_declined` (402). A day on a tenant's repair, or `tenantPicks` on their own job, is 422.
+   * `card_declined` (402). A day on a tenant's repair is 422, and so is `tenantPicks` on their own job
+   * where nobody rents the home or beside a day.
    */
   approveSavedCard: '/public/v1/quotes/:token/approve',
   /** POST: the customer asks to message the business. Its WhatsApp goes to them through the gate. Answers `QuoteMessageUsSent`. */
@@ -4276,6 +4284,28 @@ const ExtraDeclinedResponse = z.object({
   lineKey: z.string(),
 });
 
+/** One number or email address tagged as spam. */
+export const DeskSpamTag = z.object({
+  id,
+  partyId: id,
+  name: z.string(),
+  address: z.string(),
+  channel: z.enum(CHANNELS),
+  /** `tagged` waits for Ben's look. */
+  status: z.enum(['tagged', 'checked']),
+  /** How sure the desk was, in per cent; null where a person tagged it. */
+  sure: z.number().int().min(0).max(100).nullable(),
+  taggedAt: at,
+  /** The first words of the message, or of the voicemail. */
+  words: z.string().max(160),
+  /** The tagging call went to voicemail or was heard: the words are what they said. */
+  call: z.boolean(),
+  /** How often they have written or rung since. */
+  again: z.number().int().min(0),
+  lastAt: at,
+});
+export type DeskSpamTag = z.infer<typeof DeskSpamTag>;
+
 /**
  * The routes. A route is a GET unless it says POST. `placeCall` places a bridged call. The handyman's
  * message leaves through the one outbound gate. Ben's routing of a held message sends nothing. The
@@ -4369,7 +4399,29 @@ export const API_ROUTES = {
     body: z.strictObject({}),
     response: ExceptionActionResult,
   },
-  /** The undo of `closeAsSpam`: their messages are read again. */
+  /** Every tag in force, for the "Spam to check" card and "All tags". */
+  deskSpamTags: {
+    path: '/v1/desk/spam',
+    anyOf: ['approvals.decide'],
+    response: z.object({ tags: z.array(DeskSpamTag) }),
+  },
+  /** "Looks right": on the tags named, or on every one still waiting when none is. */
+  confirmSpam: {
+    path: '/v1/desk/spam/confirm',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({ ids: z.array(id).min(1).max(200).optional() }),
+    response: z.object({ outcome: z.literal('done') }),
+  },
+  /** The tick put back on someone Ben unticked. */
+  tagSender: {
+    path: '/v1/desk/customers/:partyId/tag-spam',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: z.object({ outcome: z.literal('done') }),
+  },
+  /** The untick, the undo of `closeAsSpam` too: their latest message is answered. */
   stopIgnoringSender: {
     path: '/v1/desk/customers/:partyId/stop-ignoring',
     method: 'POST',

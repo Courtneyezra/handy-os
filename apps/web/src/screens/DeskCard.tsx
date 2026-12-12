@@ -8,6 +8,7 @@
  */
 import {
   exceptionTitle,
+  routeOpenTo,
   type DeskCustomerView,
   type DeskMessageOutcome,
   type ExceptionItem,
@@ -30,6 +31,7 @@ import { jobFaceOf } from './deskJobFace';
 import { Decision, Facts, Panel, StageTrack, usePhoneWidth } from './deskPanels';
 import { NudgeButton } from './DeskRails';
 import { chipOf, spansSeveral, stackTitle, type CardChip, type Stack } from './deskStacks';
+import { EraseCustomer } from './EraseCustomer';
 import { DeskJobMoney } from './JobMoney';
 import { IgnoredSender } from './IgnoredSender';
 import { ForBen } from './JobSheet';
@@ -975,6 +977,8 @@ function CustomerCard({
   );
   const name = customer?.name ?? 'Customer';
   const notCustomer = customer?.notCustomer;
+  const me = useRoute('me');
+  const canErase = routeOpenTo('erasePerson', me.data?.capabilities ?? []);
   return (
     <Shell
       label={notCustomer ? 'Not a customer' : 'Customer'}
@@ -1019,8 +1023,8 @@ function CustomerCard({
       ) : (
         <>
           <IgnoredSender customer={customer} now={now} />
-          {/* A listed sender's message stopped unread is what the ignored line already says. */}
-          {notCustomer && !(customer.ignored && notCustomer === 'stopped') && (
+          {/* A message stopped or read as spam is what the spam tick already says. */}
+          {notCustomer && !(customer.spam?.ticked && notCustomer !== 'other') && (
             <p className="dk-quiet">{`${NOT_CUSTOMER[notCustomer]} No reply was sent and no job was opened.`}</p>
           )}
           <div className="dk-tabs" role="tablist" aria-label="This customer">
@@ -1113,6 +1117,11 @@ function CustomerCard({
               />
             )}
           </div>
+          {canErase && (
+            <div className="dk-erase">
+              <EraseCustomer key={customer.partyId} partyId={customer.partyId} name={name} />
+            </div>
+          )}
         </>
       )}
       {/* Last, so the writing box sits directly under the chat. */}

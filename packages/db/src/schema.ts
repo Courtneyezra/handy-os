@@ -63,6 +63,7 @@ import {
   GAS_CARD_STATUSES,
   type GasWorkKind,
   DOMAIN_TABLES,
+  SPAM_TAG_STATUSES,
   ERASURE_VERIFICATIONS,
   FEED_POST_KINDS,
   FEED_POST_STATUSES,
@@ -4364,6 +4365,41 @@ export const cisStatements = pgTable(
 );
 
 // ---------------------------------------------------------------- Ben's exceptions
+
+/**
+ * A number or email address tagged as spam, by the desk or by Ben. While a row is `tagged` or
+ * `checked` nothing of theirs is answered. An `untagged` row stays, so the desk never tags that
+ * address again over Ben's word.
+ */
+export const spamTags = pgTable(
+  'spam_tags',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    /** Canonical, as `supplierAddress` writes it: E.164 or a lower-case email. */
+    address: text('address').notNull(),
+    /** The message or call that was read as spam. */
+    turnId: uuid('turn_id'),
+    taggedBy: text('tagged_by').notNull(),
+    /** The router's confidence in per cent; null where Ben tagged it. */
+    confidence: integer('confidence'),
+    status: text('status', { enum: SPAM_TAG_STATUSES }).notNull(),
+    taggedAt: at('tagged_at').notNull(),
+    /** Who last checked or unticked it, and when. */
+    checkedBy: text('checked_by'),
+    checkedAt: at('checked_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('spam_tags_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within('spam_tags_turn_fk', [t.businessId, t.turnId], [turns.businessId, turns.id]),
+    unique('spam_tags_address_key').on(t.businessId, t.address),
+    oneOf('spam_tags_status_check', t.status, SPAM_TAG_STATUSES),
+    check('spam_tags_confidence_check', sql`${t.confidence} between 0 and 100`),
+  ],
+);
 
 /**
  * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,

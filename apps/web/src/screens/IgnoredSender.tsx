@@ -1,33 +1,22 @@
-/** On the customer card of a sender Ben called spam: since when, and the way back. */
+/** On the customer card of a sender tagged as spam: the tick, since when, and what it means. */
 import type { DeskCustomerView } from '@handy-os/contracts';
-import { usePost } from '../api/hooks';
 import { timeLabel } from '../lib/format';
+import { SpamTick } from './SpamTick';
 
 export function IgnoredSender({ customer, now }: { customer: DeskCustomerView; now: Date }) {
-  const undo = usePost('stopIgnoringSender', { partyId: customer.partyId }, [
-    'deskCustomer',
-    'deskJobCustomer',
-  ]);
-  if (!customer.ignored) return null;
+  const { spam } = customer;
+  if (!spam) return null;
+  const since = timeLabel(spam.since, now);
   return (
     <div className="dk-ignored">
-      <p>
-        <b>{`Ignored as spam since ${timeLabel(customer.ignored.since, now)}`}</b>
-        <span>What they send is kept, but nobody answers it and you get no card.</span>
-      </p>
-      <button
-        type="button"
-        className="hs-btn hs-btn-ghost"
-        disabled={undo.isPending}
-        onClick={() => undo.mutate({})}
-      >
-        Undo
-      </button>
-      {undo.isError && (
-        <p role="alert" className="hs-alert">
-          That did not go through. Try again.
-        </p>
-      )}
+      <SpamTick partyId={customer.partyId} ticked={spam.ticked} label="Spam">
+        <b>{spam.ticked ? `Spam since ${since}` : `Not spam, unticked ${since}`}</b>
+        <span>
+          {spam.ticked
+            ? 'No reply and no card, and calls go to voicemail. Untick and the desk answers their latest message.'
+            : 'The desk answers them. Tick to stop that again.'}
+        </span>
+      </SpamTick>
     </div>
   );
 }

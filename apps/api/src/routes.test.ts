@@ -353,6 +353,8 @@ describe('GET /v1/me', () => {
       'customers.see_contact',
       'feed.manage',
       'offers.manage',
+      // Ruling 290: the desk's vitals are the founder's and Ben's.
+      'vitals.view',
     ]);
     expect(handyman.capabilities).not.toContain('customers.see_contact');
   });
@@ -2930,7 +2932,14 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(21);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(22);
+    // The captain's floor for tagging spam, 10 Dec 2026: 70%.
+    expect(setting(before, 'spam_floor')).toMatchObject({
+      source: 'default',
+      edit: { percent: 70 },
+      summary:
+        'A stranger the desk is 70% sure is selling to you is tagged: no reply, and calls go to voicemail',
+    });
     expect(setting(before, 'deposit')).toMatchObject({
       source: 'default',
       signer: 'ben',
@@ -3162,6 +3171,10 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect((await post('price_card', { edit: card, previewKey: previewed.previewKey })).status).toBe(409);
 
     // The refund limit is the business's: the founder's week and Ben's queue read it.
+    // A spam floor under the router's 70% would tag nobody (the floor asked for on 10 Dec 2026).
+    expect((await post('spam_floor', { percent: 69 }, 'owner', true)).status).toBe(400);
+    expect((await post('spam_floor', { percent: 70 }, 'owner', true)).status).toBe(200);
+
     const limit = API_ROUTES.founderSettingPreview.response.parse(
       await (await post('refund_limit', { pence: 40_000 }, 'owner', true)).json(),
     );

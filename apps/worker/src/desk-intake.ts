@@ -96,6 +96,7 @@ import {
   NOT_A_CUSTOMER_ROLES,
   noteTenantHome,
   noteLandlordHomes,
+  noteLetHomeWork,
   provesLandlord,
   appendTurn,
   approverFor,
@@ -140,6 +141,8 @@ import {
   type TurnMedia,
   type TurnWait,
   formReachOf,
+  releasedBurst,
+  tagReadAsSpam,
 } from '@handy-os/desk';
 import {
   loadQuoteForJob,
@@ -175,12 +178,14 @@ import {
   caseRouterInput,
   routerContact,
   classifyBurst,
+  asReleased,
   recordedRouting,
   routerQuestionsOf,
   type RoutedBurst,
   openCasesOf,
   prefilterTurn,
   type CaseRouterDeps,
+  readAsSpam,
 } from './case-routing';
 import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
@@ -243,6 +248,8 @@ export type IntakeSkip =
   | 'no_party'
   /** Staff, a handyman or a supplier wrote in: no conversation is opened and nothing is sent. */
   | 'not_a_customer'
+  /** The router read a stranger as selling to us: tagged as spam, nothing sent (./case-routing.ts). */
+  | 'spam_tagged'
   /** A call is on the record so the desk knows they rang; answering it is the call bridge's. */
   | 'call'
   /** The desk has already handled this turn: in a burst with another, or on an earlier pass. */
@@ -580,6 +587,12 @@ async function readInboundTurn(
       return { go: false as const, outcome: { outcome: 'waiting' as const, until: now() } };
     const out = await prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
     if (out.go) {
+      // Before the tenancy: a home they let that they name is where the job is, whatever they rent.
+      const letHome = await noteLetHomeWork(scope, out.held, {
+        turnId: out.turnIds.at(-1)!,
+        by: DESK_INTAKE,
+        now: now(),
+      });
       const tenant = await noteTenantHome(scope, out.held, { by: DESK_INTAKE, now: now() });
       // Before the record is read, so the reply is written from what their yes changed.
       const marked = await markLandlordPdfs(scope, out.held.file, out.turnIds);
@@ -596,7 +609,7 @@ async function readInboundTurn(
           return landlordSummary(scope, out.held.partyId, {}, now(), asked.join('\n'));
         },
       });
-      if (tenant || landlord || marked || changed)
+      if (letHome || tenant || landlord || marked || changed)
         out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
     }
     return out;
@@ -925,6 +938,8 @@ async function prepare(
   row = current;
   const role = await roleOf(scope, from.partyId);
   if (NOT_A_CUSTOMER_ROLES.has(role)) return skipped('not_a_customer');
+  // Ben unticked their spam tag: what they sent while tagged is read now, as from a customer.
+  const released = await releasedBurst(scope, row.id);
 
   if (!row.jobId && (await heldForJob(scope, row.id))) {
     const pending = (await unresolvedJobHolds(scope, row.conversationId, row.channel)).find((hold) =>
@@ -1059,9 +1074,17 @@ async function prepare(
     (!!router || live.length !== 1 || repeatJobIdOf(row) !== null) &&
     (row.channel === 'whatsapp' || row.channel === 'sms');
   const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
-  const candidates = (unread.some((t) => t.id === row.id) ? unread : [...unread, row]).filter(
-    (t) => !done(standing?.file.turns.find((x) => x.id === t.id)),
-  );
+  const waiting = unread.some((t) => t.id === row.id) ? unread : [...unread, row];
+  const heldAsSpam = (released ?? []).filter((id) => !waiting.some((t) => t.id === id));
+  const candidates = [
+    ...waiting,
+    ...(heldAsSpam.length
+      ? await scope.tx
+          .select()
+          .from(turns)
+          .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, heldAsSpam)))
+      : []),
+  ].filter((t) => !done(standing?.file.turns.find((x) => x.id === t.id)));
   const burst: TurnRow[] = [];
   for (const turn of candidates) {
     if (
@@ -1131,6 +1154,17 @@ async function prepare(
       now,
     );
     classified.push(...burst.map((t) => t.id));
+    // The burst may end on a message sent since the untick, which the untick still stands over.
+    if (released) classification = asReleased(classification);
+    else if (
+      readAsSpam(classification) &&
+      (await tagReadAsSpam(scope, {
+        turnId: burst.at(-1)!.id,
+        confidence: classification.confidence ?? 0,
+        at: now,
+      }))
+    )
+      return skipped('spam_tagged');
     if (classification.prefiltered || classification.attachment === 'none')
       return skipped('router_unattached');
     // A greeting with nothing in it opens no job and no case: it gets the greeting line, and the

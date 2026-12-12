@@ -24,7 +24,7 @@
  * off is read through the one resolver (`capacityOverDays`). What leaves here about a customer is a
  * job's title and its postcode district: no name, no number, no door.
  */
-import { readHandymanThread } from '@handy-os/comms';
+import { readHandymanThread, liveSpamTags } from '@handy-os/comms';
 import {
   CALL_CARDS_ACTOR,
   FLOW_STAGES,
@@ -433,6 +433,7 @@ interface Happening {
   /** Set on a customer's message or call. */
   customerPartyId: string | null;
   handymanPartyId: string | null;
+  sure?: number;
 }
 
 /** One source of the latest list. `from` is its oldest row's place when its limit cut it short. */
@@ -821,6 +822,45 @@ async function customersWriting(
   };
 }
 
+/** What the desk tagged as spam, and what was unticked. */
+async function spamSteps(scope: BusinessScope, now: Date): Promise<Source> {
+  const { spamTags } = schema;
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      seq: events.seq,
+      at: events.occurredAt,
+      type: events.type,
+      actor: events.actor,
+      partyId: spamTags.partyId,
+      sure: spamTags.confidence,
+    })
+    .from(events)
+    .innerJoin(spamTags, and(eq(spamTags.businessId, events.businessId), eq(spamTags.id, events.subjectId)))
+    .where(and(inWindow(scope, now), inArray(events.type, ['spam_tag.added', 'spam_tag.removed'])))
+    .orderBy(desc(events.seq))
+    .limit(HOME_DONE_LIMIT);
+  return {
+    from: cutAt(rows, HOME_DONE_LIMIT),
+    happenings: rows
+      // A person's own tag is theirs to know about; the desk's is what this list tells them.
+      .filter((row) => row.type === 'spam_tag.removed' || row.actor.startsWith('agent:'))
+      .map((row): Happening => {
+        const tagged = row.type === 'spam_tag.added';
+        return {
+          id: row.id,
+          seq: row.seq,
+          at: row.at,
+          kind: tagged ? 'spam_tagged' : 'spam_unticked',
+          jobId: null,
+          customerPartyId: row.partyId,
+          handymanPartyId: null,
+          ...(tagged && row.sure !== null ? { sure: row.sure } : {}),
+        };
+      }),
+  };
+}
+
 /**
  * What happened in the last week, newest first, and how far back the answer goes when the limit cut
  * it short. A source that was cut says nothing about what is older than its oldest row, so nothing
@@ -836,6 +876,7 @@ async function latestOf(
     await closedBySystem(scope, now),
     await jobSteps(scope, now),
     await stopsHonoured(scope, now),
+    await spamSteps(scope, now),
     await customersWriting(scope, now, [...names.keys()]),
   ];
   const cuts = sources.flatMap((source) => (source.from === null ? [] : [source.from]));
@@ -864,6 +905,18 @@ async function latestOf(
   );
   const customerOf = (one: Happening) =>
     one.customerPartyId ?? (one.jobId ? (jobCustomers.get(one.jobId) ?? null) : null);
+  // What a tagged sender writes is kept and left alone: the list says so, not that they await a reply.
+  const taggedSince = new Map(
+    (await liveSpamTags(scope)).map((tag) => [tag.partyId, tag.taggedAt.getTime()]),
+  );
+  const kindOf = (one: Happening): HomeDoneKind => {
+    const since = one.customerPartyId ? taggedSince.get(one.customerPartyId) : undefined;
+    return (one.kind === 'customer_wrote' || one.kind === 'customer_called') &&
+      since !== undefined &&
+      one.at.getTime() > since
+      ? 'spam_ignored'
+      : one.kind;
+  };
   const customerIds = [...new Set(shown.flatMap((one) => customerOf(one) ?? []))];
   const customerNames = customerIds.length
     ? new Map(
@@ -882,7 +935,8 @@ async function latestOf(
       return {
         id: one.id,
         at: one.at.toISOString(),
-        kind: one.kind,
+        kind: kindOf(one),
+        ...(one.sure !== undefined ? { sure: one.sure } : {}),
         jobId: one.jobId,
         ...(customer ? { customerPartyId: customer } : {}),
         ...(customer && customerNames.get(customer) ? { customerName: customerNames.get(customer)! } : {}),

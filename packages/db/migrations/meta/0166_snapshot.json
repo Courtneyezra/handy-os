@@ -1,6 +1,6 @@
 {
-  "id": "29f567b0-fbbb-4679-a387-83f1dd907324",
-  "prevId": "6fba59c1-00c9-4939-a2dd-b9539646c66d",
+  "id": "0911ad73-bb67-44f5-928e-9a2579322064",
+  "prevId": "daab3b70-2454-4c56-99be-90092c3034d0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4854,7 +4854,7 @@
       "checkConstraints": {
         "events_subject_table_check": {
           "name": "events_subject_table_check",
-          "value": "\"events\".\"subject_table\" in ('businesses', 'parties', 'party_identifiers', 'memberships', 'role_assignments', 'login_identities', 'properties', 'objectives', 'jobs', 'tasks', 'task_dependencies', 'offers', 'assignments', 'contractor_profiles', 'contractor_rate_cards', 'availability_patterns', 'availability_exceptions', 'on_call_nights', 'night_visits', 'blocked_dates', 'settings', 'travel_times', 'consents', 'documents', 'conversations', 'turns', 'case_files', 'exceptions', 'sender_identities', 'calls', 'bridge_calls', 'ledger_entries', 'ledger_postings', 'invoices', 'payments', 'payouts', 'payout_runs', 'payout_recipients', 'cis_verifications', 'cis_statements', 'contractor_tax_profiles', 'self_billing_agreements', 'contractor_agreements', 'skus', 'quotes', 'quote_versions', 'quote_lines', 'quote_line_materials', 'quote_links', 'quote_price_locks', 'bookings', 'checkouts', 'job_completions', 'extra_work', 'estimate_adjustments', 'erasure_requests', 'decision_rationales', 'state_config', 'masked_sessions', 'material_imports', 'knowledge_base_entries', 'knowledge_base_versions', 'setting_versions', 'setting_proposals', 'feed_posts', 'feed_guesses', 'feed_reactions', 'feed_passes', 'feed_comments', 'job_offers', 'job_claims', 'picks_alerts', 'gap_offers', 'inbound_receipts', 'email_log', 'landlords', 'landlord_notes', 'tenancies', 'home_papers', 'gas_cards', 'home_issues', 'home_places', 'home_items', 'home_visits', 'home_visit_checks', 'landlord_plans', 'landlord_plan_homes', 'landlord_charges', 'notes')"
+          "value": "\"events\".\"subject_table\" in ('businesses', 'parties', 'party_identifiers', 'memberships', 'role_assignments', 'login_identities', 'properties', 'objectives', 'jobs', 'tasks', 'task_dependencies', 'offers', 'assignments', 'contractor_profiles', 'contractor_rate_cards', 'availability_patterns', 'availability_exceptions', 'on_call_nights', 'night_visits', 'blocked_dates', 'settings', 'travel_times', 'consents', 'documents', 'conversations', 'turns', 'case_files', 'exceptions', 'sender_identities', 'calls', 'bridge_calls', 'ledger_entries', 'ledger_postings', 'invoices', 'payments', 'payouts', 'payout_runs', 'payout_recipients', 'cis_verifications', 'cis_statements', 'contractor_tax_profiles', 'self_billing_agreements', 'contractor_agreements', 'skus', 'quotes', 'quote_versions', 'quote_lines', 'quote_line_materials', 'quote_links', 'quote_price_locks', 'bookings', 'checkouts', 'job_completions', 'extra_work', 'estimate_adjustments', 'erasure_requests', 'decision_rationales', 'state_config', 'masked_sessions', 'material_imports', 'knowledge_base_entries', 'knowledge_base_versions', 'setting_versions', 'setting_proposals', 'feed_posts', 'feed_guesses', 'feed_reactions', 'feed_comments', 'job_offers', 'job_claims', 'picks_alerts', 'gap_offers', 'inbound_receipts', 'email_log', 'landlords', 'landlord_notes', 'tenancies', 'home_papers', 'gas_cards', 'home_issues', 'home_places', 'home_items', 'home_visits', 'home_visit_checks', 'landlord_plans', 'landlord_plan_homes', 'landlord_charges', 'notes', 'spam_tags')"
         },
         "events_channel_check": {
           "name": "events_channel_check",
@@ -5721,131 +5721,6 @@
         "feed_guesses_minutes_check": {
           "name": "feed_guesses_minutes_check",
           "value": "\"feed_guesses\".\"minutes\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.feed_passes": {
-      "name": "feed_passes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "post_id": {
-          "name": "post_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "party_id": {
-          "name": "party_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "passed": {
-          "name": "passed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "changed_at": {
-          "name": "changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "feed_passes_business_id_businesses_id_fk": {
-          "name": "feed_passes_business_id_businesses_id_fk",
-          "tableFrom": "feed_passes",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "tableTo": "businesses",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "feed_passes_post_fk": {
-          "name": "feed_passes_post_fk",
-          "tableFrom": "feed_passes",
-          "columnsFrom": [
-            "business_id",
-            "post_id"
-          ],
-          "tableTo": "feed_posts",
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "feed_passes_party_fk": {
-          "name": "feed_passes_party_fk",
-          "tableFrom": "feed_passes",
-          "columnsFrom": [
-            "business_id",
-            "party_id"
-          ],
-          "tableTo": "parties",
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "feed_passes_business_id_id_pk": {
-          "name": "feed_passes_business_id_id_pk",
-          "columns": [
-            "business_id",
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {
-        "feed_passes_one_key": {
-          "name": "feed_passes_one_key",
-          "columns": [
-            "business_id",
-            "post_id",
-            "party_id"
-          ],
-          "nullsNotDistinct": false
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "feed_passes_reason_check": {
-          "name": "feed_passes_reason_check",
-          "value": "\"feed_passes\".\"reason\" in ('too_far', 'too_small', 'not_my_trade', 'no_time')"
         }
       },
       "isRLSEnabled": false
@@ -17227,6 +17102,163 @@
         "skus_premium_check": {
           "name": "skus_premium_check",
           "value": "\"skus\".\"off_peak_weekend_premium_pence\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.spam_tags": {
+      "name": "spam_tags",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "party_id": {
+          "name": "party_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "address": {
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tagged_by": {
+          "name": "tagged_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confidence": {
+          "name": "confidence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tagged_at": {
+          "name": "tagged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_by": {
+          "name": "checked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "spam_tags_business_id_businesses_id_fk": {
+          "name": "spam_tags_business_id_businesses_id_fk",
+          "tableFrom": "spam_tags",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "tableTo": "businesses",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "spam_tags_party_fk": {
+          "name": "spam_tags_party_fk",
+          "tableFrom": "spam_tags",
+          "columnsFrom": [
+            "business_id",
+            "party_id"
+          ],
+          "tableTo": "parties",
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "spam_tags_turn_fk": {
+          "name": "spam_tags_turn_fk",
+          "tableFrom": "spam_tags",
+          "columnsFrom": [
+            "business_id",
+            "turn_id"
+          ],
+          "tableTo": "turns",
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "spam_tags_business_id_id_pk": {
+          "name": "spam_tags_business_id_id_pk",
+          "columns": [
+            "business_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "spam_tags_address_key": {
+          "name": "spam_tags_address_key",
+          "columns": [
+            "business_id",
+            "address"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "spam_tags_status_check": {
+          "name": "spam_tags_status_check",
+          "value": "\"spam_tags\".\"status\" in ('tagged', 'checked', 'untagged')"
+        },
+        "spam_tags_confidence_check": {
+          "name": "spam_tags_confidence_check",
+          "value": "\"spam_tags\".\"confidence\" between 0 and 100"
         }
       },
       "isRLSEnabled": false

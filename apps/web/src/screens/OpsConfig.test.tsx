@@ -9,7 +9,7 @@ it('shows the approved templates read only, and who owns each config not on main
   renderApp({
     at: '/desk/config',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsConfig', {
         sections: [
           {
@@ -70,7 +70,7 @@ it('renders the effective discount tiers without editing controls', async () => 
   renderApp({
     at: '/desk/config',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsConfig', {
         sections: [
           {

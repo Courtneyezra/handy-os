@@ -72,7 +72,7 @@ const man = (n: number, name: string, customers: DeskHomeView['team'][number]['c
 
 const read = (tab: ActivityTab, sort: ActivitySort, items: ExceptionItem[], home?: DeskHomeView) => {
   const { cards, notes } = pileAndNotes(items);
-  return activityGroups(tab, sort, { home, queue: { items }, cards, notes, settings: null }, NOW);
+  return activityGroups(tab, sort, { home, queue: { items }, cards, notes, settings: null, spam: null }, NOW);
 };
 const titled = (groups: ReturnType<typeof read>) =>
   Object.fromEntries(groups.map((group) => [group.title, group.rows.map((row) => row.title)]));
@@ -151,7 +151,7 @@ describe('whose turn', () => {
     const groups = activityGroups(
       'turn',
       'urgent',
-      { home: undefined, queue, cards, notes, settings: null },
+      { home: undefined, queue, cards, notes, settings: null, spam: null },
       NOW,
     );
     expect(titled(groups)).toEqual({ 'Waiting on you': ['Test Note Customer', 'Opening invoices'] });
@@ -173,6 +173,29 @@ describe('sorting', () => {
       ['Fit a new kitchen worktop', '40 min'],
       ['Repair the garden fence', '1h'],
       ['Opening invoices', ''],
+    ]);
+  });
+
+  // The pile holds its cards that are no customer's behind the customers' (ruling 290), and most
+  // urgent is the pile's own order: listed ahead of them, they read as the first thing to do.
+  it('lists the payments due and the drafts to sign behind the customers’ cards when most urgent', () => {
+    const { cards, notes } = pileAndNotes(items);
+    const standing = [
+      { key: 'payments', title: 'Payments due', about: '1 not finished' },
+      { key: 'knowledge', title: 'Knowledge base', about: '2 drafts to sign' },
+    ];
+    const groups = activityGroups(
+      'turn',
+      'urgent',
+      { home: undefined, queue: { items }, cards, notes, settings: null, spam: null, standing },
+      NOW,
+    );
+    expect(groups[0]!.rows.map((row) => row.title)).toEqual([
+      'Fit a new kitchen worktop',
+      'Repair the garden fence',
+      'Payments due',
+      'Knowledge base',
+      'Opening invoices',
     ]);
   });
 
@@ -283,6 +306,7 @@ describe('latest', () => {
         cards: [],
         notes: [],
         settings: null,
+        spam: null,
       },
       new Date(now),
     );

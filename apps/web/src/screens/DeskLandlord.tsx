@@ -15,7 +15,6 @@ import {
 import { Button, Chip } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
 import { HomeFileEditor } from '../landlord/HomeFileEditor';
 import { HomeAccess, HomeFileRead, homeFileEmpty } from '../landlord/HomeFileRead';
@@ -27,7 +26,6 @@ import { dateWords } from '../visits/words';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { DeskHomeVisits } from './DeskHomeVisits';
-import { DeskTabs } from './DeskTabs';
 import { phoneWords } from './DeskHandymen';
 import { dayOf, lastSpokeWords, ringWords } from './landlordWords';
 
@@ -477,10 +475,9 @@ export function DeskLandlord({ landlordId, canManage }: { landlordId: string; ca
   const view = read.data;
 
   return (
-    <div className="hs-stack hs-span">
-      <DeskTabs />
-      <Link href="/desk/landlords">All landlords</Link>
+    <section aria-label={view.name} className="hs-stack dll-record">
       <PageTitle
+        level={2}
         title={view.name}
         about={[
           view.kind === 'manager' ? 'Manager' : 'Landlord',
@@ -534,6 +531,6 @@ export function DeskLandlord({ landlordId, canManage }: { landlordId: string; ca
       {canManage && <SignInInvite view={view} />}
       {canManage && <FormLink view={view} />}
       <Notes view={view} canManage={canManage} />
-    </div>
+    </section>
   );
 }

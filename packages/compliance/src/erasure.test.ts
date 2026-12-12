@@ -33,6 +33,7 @@ const PERSONAL_TABLES = [
   'decision_rationales',
   'inbound_receipts',
   'email_log',
+  'spam_tags',
 ];
 
 class Files implements FileEraser {

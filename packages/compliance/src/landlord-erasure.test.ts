@@ -21,17 +21,20 @@ import {
   issueLandlordLink,
   landlordOfLink,
   liveTenanciesOf,
+  noteAccessTenant,
   noteLandlord,
   notesAbout,
   NoteSubjectNotFoundError,
   partyForTypedPhone,
+  setPayerName,
 } from '@handy-os/identity';
 import { createFakePaymentProvider, runLandlordPlanClock } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
-import { recordTenantDays } from '@handy-os/quoting';
+import { draftAgentQuote, recordTenantDays } from '@handy-os/quoting';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eraseParty } from './erasure';
+import { ERASED_NAME, ERASED_WORDS } from './redact';
 
 const writing = { by: systemActor('test'), createdFrom: 'staff' as const };
 const now = new Date('2026-10-20T10:00:00Z');
@@ -116,6 +119,96 @@ async function aFinishedRepair(landlordPartyId: string, tenantPartyId: string) {
   });
 }
 
+/** What the landlord wrote and was quoted for their own job at the let home. */
+const LANDLORD_WORDS = {
+  title: 'Retile the bathroom wall Peregrine8 had refitted last spring',
+  summary: 'Peregrine8 wants the grey tiles from the last refit, ordered by him',
+  explanation: 'Peregrine8, this covers retiling the bathroom wall above the bath.',
+  payer: 'Ashcombe Lettings Ltd',
+};
+
+/**
+ * A landlord's own job at the home they let, quoted to them with a payer named, finished, and with
+ * their tenant noted on it for the visit, who gave the days they are in.
+ */
+async function aLandlordsOwnJob(home: Awaited<ReturnType<typeof aLetHome>>) {
+  const jobId = randomUUID();
+  await withBusiness(t.db, business, async (scope) => {
+    const objectiveId = randomUUID();
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: LANDLORD_WORDS.title,
+      requestedByPartyId: home.partyId,
+      propertyId: home.propertyId,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: writing.by,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `test:objective:${objectiveId}`,
+    });
+    await scope.tx.insert(schema.jobs).values({
+      id: jobId,
+      businessId: scope.businessId,
+      objectiveId,
+      propertyId: home.propertyId,
+      customerPartyId: home.partyId,
+      scope: { summary: LANDLORD_WORDS.summary },
+      stage: 'closed',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: writing.by,
+      subjectId: jobId,
+      payload: { objectiveId, stage: 'closed' },
+      idempotencyKey: `test:job:${jobId}`,
+      jobId,
+    });
+  });
+  const draft = await draftAgentQuote(t.db, business, {
+    jobId,
+    pricedForPartyId: business.parties.contractor,
+    lines: [
+      {
+        lineKey: 'tiles',
+        description: 'Retile the bathroom wall',
+        category: 'tiling',
+        minutes: 300,
+        materials: [],
+        confidence: 0.8,
+        assumptions: [],
+      },
+    ],
+    openQuestions: [],
+    explanation: LANDLORD_WORDS.explanation,
+    headline: { contextualHeadline: 'A bathroom wall', jobTopLine: 'A bathroom wall' },
+    flexDays: {},
+    attemptKey: `test:${jobId}`,
+  });
+  await withBusiness(t.db, business, async (scope) => {
+    await setPayerName(scope, { jobId, name: LANDLORD_WORDS.payer, createdFrom: 'staff', by: writing.by });
+    expect(await noteAccessTenant(scope, { jobId, by: writing.by })).toBe(true);
+    await recordTenantDays(scope, { jobId, days: [{ day: '2026-10-23', slot: 'pm' }], by: writing.by });
+  });
+  return { jobId, versionId: draft.versionId };
+}
+
+/** The landlord's words and the tenant's days as the job's records hold them now. */
+const ownJobRecords = async (jobId: string, versionId: string) =>
+  (
+    await t.admin<Record<string, unknown>>(
+      `select o.title, j.scope->>'summary' as summary, j.tenant_days, v.explanation, payer.display_name as payer
+         from jobs j
+         join objectives o on o.business_id = j.business_id and o.id = j.objective_id
+         join parties payer on payer.business_id = j.business_id and payer.id = j.payer_party_id
+         join quote_versions v on v.business_id = j.business_id and v.id = $2
+        where j.id = $1`,
+      [jobId, versionId],
+    )
+  )[0];
+
 const erase = (partyId: string) =>
   eraseParty(
     t.db,
@@ -159,6 +252,38 @@ describe('erasing from a let home', () => {
     );
     expect(job!.tenant_days).toBeNull();
     expect(job!.title).not.toContain('back door');
+  });
+
+  // The README's rule: erasing a tenant takes words only off the repairs they reported. A landlord's
+  // own job at a home they let gains its tenant at booking (`job.tenant_noted`) and stays theirs.
+  it('leaves the landlord’s words on their own job when the tenant noted for its visit is erased, and takes the tenant’s days', async () => {
+    const home = await aLetHome(8);
+    const { jobId, versionId } = await aLandlordsOwnJob(home);
+
+    expect(await erase(home.tenantPartyId)).toMatchObject({ outcome: 'erased' });
+
+    expect(await ownJobRecords(jobId, versionId)).toEqual({
+      title: LANDLORD_WORDS.title,
+      summary: LANDLORD_WORDS.summary,
+      tenant_days: null,
+      explanation: LANDLORD_WORDS.explanation,
+      payer: LANDLORD_WORDS.payer,
+    });
+    const [tenant] = await rows<{ display_name: string }>(
+      'select display_name from parties where id = $1',
+      home.tenantPartyId,
+    );
+    expect(tenant!.display_name).toBe(ERASED_NAME);
+
+    // The job is still the landlord's: erasing them takes their words off it.
+    expect(await erase(home.partyId)).toMatchObject({ outcome: 'erased' });
+    expect(await ownJobRecords(jobId, versionId)).toEqual({
+      title: ERASED_WORDS,
+      summary: ERASED_WORDS,
+      tenant_days: null,
+      explanation: ERASED_WORDS,
+      payer: ERASED_NAME,
+    });
   });
 
   it('ends an erased landlord’s plan, drops the saved card and takes nothing more', async () => {

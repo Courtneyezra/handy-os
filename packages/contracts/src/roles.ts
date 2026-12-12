@@ -100,6 +100,8 @@ export const CAPABILITIES = [
   'feed.manage',
   /** Add, change and end the seasonal offers the website, the quote and the desk run on: the founder's and Ben's alone. */
   'offers.manage',
+  /** See last week's main numbers on the desk, against the week before: the founder's and Ben's alone. */
+  'vitals.view',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -124,7 +126,7 @@ const STAFF: readonly Capability[] = [
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
-  owner: ['business.manage', 'knowledge.approve_reserved', 'offers.manage', ...STAFF],
+  owner: ['business.manage', 'knowledge.approve_reserved', 'offers.manage', 'vitals.view', ...STAFF],
   admin: STAFF,
   operator: [
     'email.read',
@@ -144,6 +146,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'showcase.manage',
     'feed.manage',
     'offers.manage',
+    'vitals.view',
   ],
   contractor: [
     'diary.manage_own',
