@@ -101,3 +101,24 @@ test('Ben works the whole desk from Today: its four views, Settings on the stage
   await page.goto('/desk/metrics');
   await expect(page.getByText('There is nothing at this address')).toBeVisible();
 });
+
+// The home record (hub plan, piece 4): a landlord's home opens in the middle of Today with the rails
+// folded away, and Close returns to the cards.
+test('Ben opens a home from the Landlords view onto the stage and closes back to the cards', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('iphone-person', 'operator'));
+  await page.goto('/desk/landlords');
+  await page.getByRole('link', { name: /Priya Shah/ }).click();
+  const elm = page.getByRole('listitem').filter({ hasText: '14 Elm Road' });
+  await elm.getByRole('link', { name: 'Open the home record' }).click();
+  await expect(page).toHaveURL(/\/desk\/homes\/[0-9a-f-]+$/);
+  const home = page.getByRole('region', { name: 'Home', exact: true });
+  await expect(home.getByRole('heading', { name: /14 Elm Road/ })).toBeVisible();
+  await expect(home.getByRole('link', { name: 'Priya Shah' })).toBeVisible();
+  await expect(home.getByText('Maya Example')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Activity', exact: true })).toBeHidden();
+  await home.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page).toHaveURL('/desk');
+  await expect(home).toHaveCount(0);
+});

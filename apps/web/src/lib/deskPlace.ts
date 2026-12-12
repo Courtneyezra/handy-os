@@ -15,6 +15,7 @@ export type DeskSheet =
   | { kind: 'job'; jobId: string }
   | { kind: 'payments' }
   | { kind: 'visit'; visitId: string }
+  | { kind: 'home'; propertyId: string }
   /** `page` is null where the address names none: the first the person may open. */
   | { kind: 'settings'; page: DeskSettingsPage | null };
 
@@ -65,6 +66,8 @@ export function deskPlace(location: string): DeskPlace | null {
   if (found) return cards({ kind: 'job', jobId: id(found) });
   found = /^\/desk\/visits\/([^/]+)$/.exec(location);
   if (found) return cards({ kind: 'visit', visitId: id(found) });
+  found = /^\/desk\/homes\/([^/]+)$/.exec(location);
+  if (found) return cards({ kind: 'home', propertyId: id(found) });
   found = /^\/desk\/landlords\/([^/]+)$/.exec(location);
   if (found) return { view: 'landlords', landlordId: id(found) };
   found = /^\/desk\/team\/([^/]+)$/.exec(location);
@@ -80,3 +83,6 @@ export function deskPlace(location: string): DeskPlace | null {
 /** A handyman's own address in the Team view. */
 export const teamPath = (partyId: string, part: 'record' | 'details' | 'days' = 'record') =>
   `/desk/team/${encodeURIComponent(partyId)}${part === 'record' ? '' : `/${part}`}`;
+
+/** A home's own address: its record in the middle of Today. */
+export const homePath = (propertyId: string) => `/desk/homes/${encodeURIComponent(propertyId)}`;

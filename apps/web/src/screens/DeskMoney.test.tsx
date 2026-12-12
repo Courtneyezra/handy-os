@@ -87,6 +87,7 @@ const customer = (over: Partial<DeskCustomerView> = {}): DeskCustomerView => ({
       stage: 'scheduled',
       createdAt: '2026-10-04T08:00:00.000Z',
       address: '3 Example Road, NG3 1AA',
+      propertyId: null,
       bookedDay: '2026-11-10',
       handyman: 'Ravi Example',
       acceptedPence: 42000,
