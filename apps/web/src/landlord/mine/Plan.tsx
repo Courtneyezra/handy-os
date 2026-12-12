@@ -128,7 +128,9 @@ function Join({ plan }: { plan: MyPlan }) {
                 }
               />
               <span className="hs-mine-rowtext">
-                <Address address={home.address} />
+                <span>
+                  <Address address={home.address} />
+                </span>
                 <span className="hs-mine-sub">{pounds(home.monthlyPence)} a month</span>
               </span>
             </label>
