@@ -582,6 +582,7 @@ describe('the rental database pack', () => {
     await ok(
       call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
         bedrooms: 3,
+        letRooms: null,
         dwellingType: 'Terraced house',
         noGas: false,
       }),
@@ -603,6 +604,7 @@ describe('the rental database pack', () => {
     await ok(
       call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
         bedrooms: 3,
+        letRooms: null,
         dwellingType: 'Terraced house',
         noGas: true,
       }),
@@ -611,6 +613,7 @@ describe('the rental database pack', () => {
     await ok(
       call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
         bedrooms: 3,
+        letRooms: null,
         dwellingType: 'Terraced house',
         noGas: false,
       }),
@@ -643,6 +646,7 @@ describe('the rental database pack', () => {
     expect((await myPage()).homes.find((home) => home.propertyId === notOnPlan)!.rental).toBeNull();
     const refused = await call('priya', 'POST', path('myHomeSetFacts', { propertyId: notOnPlan }), {
       bedrooms: 2,
+      letRooms: null,
       dwellingType: null,
       noGas: false,
     });
@@ -651,12 +655,29 @@ describe('the rental database pack', () => {
     expect((await call('priya', 'GET', path('myHomeRecord', { propertyId: notOnPlan }))).status).toBe(404);
   });
 
+  it('keeps the rooms a landlord says are let on their own, and refuses a single let room', async () => {
+    const facts = (letRooms: number | null) => ({
+      bedrooms: 5,
+      letRooms,
+      dwellingType: null,
+      noGas: false,
+    });
+    await ok(call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), facts(5)));
+    expect((await myPage()).homes.find((home) => home.propertyId === priya.ash)!.letRooms).toBe(5);
+    expect(
+      (await call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), facts(1))).status,
+    ).toBe(400);
+    await ok(call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), facts(null)));
+    expect((await myPage()).homes.find((home) => home.propertyId === priya.ash)!.letRooms).toBeNull();
+  });
+
   it("is closed to another landlord's home", async () => {
     expect(await fileOwn(robin.home, { kind: 'electrical', dueOn: '2030-06-01' })).toBe(404);
     expect(
       (
         await call('priya', 'POST', path('myHomeSetFacts', { propertyId: robin.home }), {
           bedrooms: 2,
+          letRooms: null,
           dwellingType: null,
           noGas: false,
         })
@@ -675,14 +696,15 @@ describe('the rental database pack', () => {
       (
         await call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
           bedrooms: 99,
+          letRooms: null,
           dwellingType: null,
           noGas: false,
         })
       ).status,
     ).toBe(400);
     for (const facts of [
-      { bedrooms: -1, dwellingType: null, noGas: false },
-      { bedrooms: 2, dwellingType: 'Castle', noGas: false },
+      { bedrooms: -1, letRooms: null, dwellingType: null, noGas: false },
+      { bedrooms: 2, letRooms: null, dwellingType: 'Castle', noGas: false },
     ])
       expect(
         (await call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), facts)).status,

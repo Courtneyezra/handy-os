@@ -189,6 +189,8 @@ const homeOf = async (landlordId: string) =>
 const textsTo = (phone: string) =>
   providers.messaging.sent.filter((message) => message.to === phone).map((message) => message.body);
 
+const homeRecordOf = async (propertyId: string) =>
+  ok<ApiResponse<'deskHomeRecord'>>(call('ben', 'GET', path('deskHomeRecord', { propertyId })));
 const notices = () => sendHomeVisitNotices(t.db, seeded.first, { providers, now: () => clock });
 
 const visit = (visitId: string) =>
@@ -315,6 +317,47 @@ describe('a home’s visits', () => {
       'Carbon monoxide alarm',
       'Signs of damp',
     ]);
+  });
+
+  it('lists a line for each let room Ben says there are, and tells him how many the handyman found (HAO-1043 part 2)', async () => {
+    clock = NOW;
+    const home = await aLetHome('95');
+    const { visitId } = (await homeOf(home.landlordId)).visits.open!;
+    const [{ property_id: propertyId }] = await t.admin<{ property_id: string }>(
+      'select property_id from home_visits where id = $1',
+      [visitId],
+    );
+    await ok(call('ben', 'POST', path('deskHomeLetRooms', { propertyId: propertyId! }), { letRooms: 3 }));
+    expect(
+      (await call('ben', 'POST', path('deskHomeLetRooms', { propertyId: propertyId! }), { letRooms: 1 }))
+        .status,
+    ).toBe(400);
+    await ok(call('ben', 'POST', path('deskBookVisit', { visitId }), { day: '2026-10-30', slot: 'pm' }));
+    await notices();
+    clock = new Date('2026-10-30T13:00:00Z');
+    await ok(post('handymanVisitStart', { visitId }));
+    const started = await visit(visitId);
+    expect(started.checks.map((check) => check.name).slice(0, 6)).toEqual([
+      'Kitchen',
+      'Bathroom',
+      'Living room',
+      'Let room 1',
+      'Let room 2',
+      'Let room 3',
+    ]);
+    // He finds only two rooms let on their own.
+    for (const check of started.checks) {
+      const gone = check.name === 'Let room 3';
+      await ok(
+        save(visitId, check.checkId, {
+          state: gone ? 'not_here' : 'good',
+          note: 'Seen',
+          photoId: check.kind === 'room' && !gone ? await photo(visitId) : null,
+        }),
+      );
+    }
+    await ok(post('handymanVisitFinish', { visitId }));
+    expect(await homeRecordOf(propertyId!)).toMatchObject({ letRooms: 3, letRoomsSeen: 2 });
   });
 
   it('keeps a booked visit’s half day: the diary cannot be shut over it, and handing it back frees it', async () => {

@@ -28,9 +28,11 @@ import {
   HOME_VISIT_PAY_PENCE,
   HOME_VISIT_ROOMS,
   HOME_VISIT_SAFETY_CHECKS,
+  isLetRoomLine,
   mayBeNotHere,
   nextHomeVisitDue,
   noticeInTime,
+  roomsForLetRooms,
   visitLineGaps,
 } from '@handy-os/domain';
 import { addressLine, homesOf, landlordById } from '@handy-os/identity';
@@ -142,6 +144,14 @@ async function addCheck(
 
 /** The rooms the visit before found in the home, or the usual ones for its first. */
 async function roomsOf(scope: BusinessScope, visit: HomeVisitRow): Promise<readonly string[]> {
+  const [home] = await scope.tx
+    .select({ letRooms: properties.letRooms })
+    .from(properties)
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, visit.propertyId)));
+  return roomsForLetRooms(await roomsOfLastVisit(scope, visit), home?.letRooms ?? null);
+}
+
+async function roomsOfLastVisit(scope: BusinessScope, visit: HomeVisitRow): Promise<readonly string[]> {
   const [before] = await scope.tx
     .select({ id: homeVisits.id })
     .from(homeVisits)
@@ -291,7 +301,16 @@ export async function finishHomeVisit(
   const by = partyActor(input.partyId);
   await scope.tx
     .update(homeVisits)
-    .set({ status: 'done', finishedAt: now, finishedBy: input.partyId, payPence: HOME_VISIT_PAY_PENCE })
+    .set({
+      status: 'done',
+      finishedAt: now,
+      finishedBy: input.partyId,
+      payPence: HOME_VISIT_PAY_PENCE,
+      // A let-room line left as "not here" is a room the handyman did not find let on its own.
+      letRoomsSeen: checks.some((check) => isLetRoomLine(check.name))
+        ? checks.filter((check) => isLetRoomLine(check.name) && check.state !== 'not_here').length
+        : null,
+    })
     .where(and(eq(homeVisits.businessId, scope.businessId), eq(homeVisits.id, visit.id)));
   await appendEvent(scope, {
     type: 'home_visit.finished',

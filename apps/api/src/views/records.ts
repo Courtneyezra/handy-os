@@ -190,6 +190,18 @@ export async function deskHomeRecord(
     .from(tenancies)
     .where(and(eq(tenancies.businessId, scope.businessId), eq(tenancies.propertyId, propertyId)))
     .orderBy(asc(tenancies.startedAt), asc(tenancies.id));
+  const [lastSeen] = await scope.tx
+    .select({ letRoomsSeen: schema.homeVisits.letRoomsSeen })
+    .from(schema.homeVisits)
+    .where(
+      and(
+        eq(schema.homeVisits.businessId, scope.businessId),
+        eq(schema.homeVisits.propertyId, propertyId),
+        eq(schema.homeVisits.status, 'done'),
+      ),
+    )
+    .orderBy(desc(schema.homeVisits.finishedAt))
+    .limit(1);
   const names = await namesOf(scope, landlord ? [landlord.partyId] : []);
   const papers = landlord ? await papersOfLandlord(scope, landlord.id) : [];
   const visits: DeskHomeVisits = landlord
@@ -201,6 +213,8 @@ export async function deskHomeRecord(
   return {
     propertyId,
     address: addressLine(home.address, home.postcode),
+    letRooms: home.letRooms,
+    letRoomsSeen: lastSeen?.letRoomsSeen ?? null,
     accessNotes: home.accessNotes,
     parkingNotes: home.parkingNotes,
     landlord: landlord

@@ -11,7 +11,7 @@
  */
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { HOME_VISIT_MINUTES } from '@handy-os/domain';
+import { homeVisitMinutes } from '@handy-os/domain';
 import { can, loadPrincipal } from '@handy-os/identity';
 import { and, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or } from 'drizzle-orm';
 import { availabilityVouchDays, betweenJobsMinutes } from './availability-settings';
@@ -236,8 +236,16 @@ async function homeVisitsIn(
       contractorPartyId: homeVisits.contractorPartyId,
       day: homeVisits.day,
       slot: homeVisits.slot,
+      letRooms: schema.properties.letRooms,
     })
     .from(homeVisits)
+    .innerJoin(
+      schema.properties,
+      and(
+        eq(schema.properties.businessId, homeVisits.businessId),
+        eq(schema.properties.id, homeVisits.propertyId),
+      ),
+    )
     .where(
       and(
         eq(homeVisits.businessId, scope.businessId),
@@ -251,7 +259,7 @@ async function homeVisitsIn(
     day: row.day!,
     days: [row.day!],
     slot: row.slot!,
-    minutes: HOME_VISIT_MINUTES,
+    minutes: homeVisitMinutes(row.letRooms),
   }));
 }
 

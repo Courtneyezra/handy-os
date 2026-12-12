@@ -138,6 +138,8 @@ const record: DeskCustomerRecordView = {
 const home: DeskHomeRecordView = {
   propertyId: HOME,
   address: '4 Example Road',
+  letRooms: null,
+  letRoomsSeen: null,
   accessNotes: 'Key safe by the door',
   parkingNotes: null,
   landlord: { partyId: LANDLORD, name: 'Lena Landlord', landlordId: uuid(651) },
@@ -330,7 +332,11 @@ it('saves a home’s getting-in words in place', async () => {
   await userEvent.clear(getting);
   await userEvent.type(getting, 'Side gate');
   await userEvent.type(within(opened).getByRole('textbox', { name: 'Parking' }), 'Drive');
-  await userEvent.click(within(opened).getByRole('button', { name: 'Save' }));
+  await userEvent.click(
+    within(within(opened).getByRole('form', { name: 'Getting in and parking' })).getByRole('button', {
+      name: 'Save',
+    }),
+  );
   await waitFor(() =>
     expect(calls.find((call) => call.method === 'POST')).toMatchObject({
       path: `/v1/desk/homes/${HOME}/access`,

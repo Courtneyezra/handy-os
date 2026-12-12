@@ -439,6 +439,8 @@ export const properties = pgTable(
     propertyType: text('property_type'),
     /** What the landlord said, for the rental database; null until they have. */
     bedrooms: integer('bedrooms'),
+    /** How many rooms are let on their own, from 2; null is a home let to one household. */
+    letRooms: integer('let_rooms'),
     /** The landlord said the home has no gas supply, so there is no gas safety record to keep. */
     noGas: boolean('no_gas').notNull().default(false),
     ownerPartyId: uuid('owner_party_id'),
@@ -621,6 +623,8 @@ export const homeVisits = pgTable(
     finishedBy: uuid('finished_by'),
     /** What finishing it earns the handyman, before any deduction, as it stood when he finished. */
     payPence: integer('pay_pence'),
+    /** The let rooms the handyman found at this visit; null when the home has none or it was not finished. */
+    letRoomsSeen: integer('let_rooms_seen'),
     /** The sha256 of the live link to its report, hex. Never the token itself. */
     reportTokenHash: text('report_token_hash'),
     reportExpiresAt: at('report_expires_at'),

@@ -37,6 +37,32 @@ export const HOME_VISIT_ROOMS = [
   'Outside',
 ] as const;
 
+/** The diary time a visit holds for each let room beyond the first; an estimate to check against recorded times. */
+export const HOME_VISIT_MINUTES_PER_EXTRA_ROOM = 10;
+
+/** A visit's diary time: longer for a house let room by room (null: let to one household). */
+export function homeVisitMinutes(letRooms: number | null): number {
+  return HOME_VISIT_MINUTES + HOME_VISIT_MINUTES_PER_EXTRA_ROOM * Math.max(0, (letRooms ?? 1) - 1);
+}
+
+/** The name of a let room's checklist line. */
+export const letRoomLine = (position: number): string => `Let room ${position}`;
+export const isLetRoomLine = (name: string): boolean => /^Let room \d+$/.test(name);
+
+/**
+ * A visit's room lines for a home let room by room: the rooms given with the bedroom and any earlier
+ * let-room lines replaced by one line for each let room, where the bedroom stood. Let to one
+ * household (null), the rooms stand as given.
+ */
+export function roomsForLetRooms(rooms: readonly string[], letRooms: number | null): readonly string[] {
+  if (letRooms === null) return rooms;
+  const lines = Array.from({ length: letRooms }, (_, index) => letRoomLine(index + 1));
+  const at = rooms.findIndex((room) => room === 'Bedroom' || isLetRoomLine(room));
+  const rest = rooms.filter((room) => room !== 'Bedroom' && !isLetRoomLine(room));
+  const place = at === -1 ? rest.length : at;
+  return [...rest.slice(0, place), ...lines, ...rest.slice(place)];
+}
+
 /** The checks every visit makes beside its rooms, in the order they are walked. */
 export const HOME_VISIT_SAFETY_CHECKS = [
   { kind: 'smoke_alarm', name: 'Smoke alarms' },
