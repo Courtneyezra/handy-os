@@ -72,5 +72,7 @@ export {
   Sheet,
   WorkCard,
 } from './handyman';
+export { CustomerPage } from './customer';
+export type { CustomerPageProps } from './customer';
 export { OfferAccepted } from './handyman';
 export { WorkGroup } from './handyman';

@@ -1,5 +1,13 @@
 /** How the signed-in landlord's page says what the record holds. Only what is recorded is claimed. */
-import type { HomePaperKind, MyCost, MyHome, MyPaper, MyRepair } from '@handy-os/contracts';
+import {
+  HOME_PLACE_KINDS,
+  type HomeFileView,
+  type HomePaperKind,
+  type MyCost,
+  type MyHome,
+  type MyPaper,
+  type MyRepair,
+} from '@handy-os/contracts';
 import { dateWords, SLOT_WORDS, visitDayWords } from '../../visits/words';
 import { money } from './money';
 
@@ -33,6 +41,14 @@ const PAPER_SHORT: Readonly<Record<HomePaperKind, string>> = {
 
 export const firstName = (name: string): string => name.split(' ')[0]!;
 
+/** What a home's file holds, said on its fold, so a landlord knows what is missing before opening it. */
+export function fileWords(file: HomeFileView): string {
+  const listed = file.inventory.length;
+  if (file.places.length === 0 && listed === 0) return 'Nothing on file yet';
+  const places = `${file.places.length} of ${HOME_PLACE_KINDS.length} places on file`;
+  return listed === 0 ? places : `${places}, ${listed} ${listed === 1 ? 'item' : 'items'} listed`;
+}
+
 const ukDayOfInstant = (iso: string): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(iso));
 export const instantDate = (iso: string): string => dateWords(ukDayOfInstant(iso));
@@ -51,9 +67,7 @@ export function papersLine(papers: readonly MyPaper[]): { words: string; due: bo
 export const openWords = (home: MyHome): string =>
   home.openRepairs
     ? `${home.openRepairs} ${home.openRepairs === 1 ? 'repair' : 'repairs'} open`
-    : home.tenants.length
-      ? 'Nothing open'
-      : 'Empty';
+    : 'Nothing open';
 
 export const tenantDaysWords = (days: NonNullable<MyRepair['price']>['days']): string =>
   days

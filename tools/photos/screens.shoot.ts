@@ -80,10 +80,29 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
     });
     page.on('requestfinished', (request) => pending.delete(request));
     page.on('requestfailed', (request) => pending.delete(request));
+    for (const [address, json] of Object.entries(shot.answers ?? {}))
+      await page.route(`**${address}`, (route) => route.fulfill({ json }));
+    for (const [address, path] of Object.entries(shot.pictures ?? {}))
+      await page.route(`**${address}`, (route) => route.fulfill({ path }));
+    for (const [address, change] of Object.entries(shot.changes ?? {}))
+      await page.route(`**${address}`, async (route) => {
+        const response = await route.fetch();
+        // A page may ask before it is signed in; that refusal is passed on as it is.
+        if (!response.ok()) return route.fulfill({ response });
+        await route.fulfill({ response, json: change(await response.json(), fixture) });
+      });
     await page.goto(shot.path(fixture));
     await settle(page, pending);
     for (const words of BROKEN)
       if (await page.getByText(words).count()) throw new Error(`${shot.name}: the screen says "${words}"`);
+    for (const name of shot.press ?? [])
+      await page.getByRole('button', { name, exact: true }).first().click();
+    for (const words of shot.open ?? []) await page.locator('summary', { hasText: words }).first().click();
+    if (shot.tall) {
+      const { width, height } = page.viewportSize()!;
+      const whole = (await page.evaluate('document.documentElement.scrollHeight')) as number;
+      if (whole > height) await page.setViewportSize({ width, height: whole });
+    }
     if (errors.length) throw new Error(`${shot.name}: ${errors.join('; ')}`);
     await page.screenshot({
       path: `${folder}/${shot.name}-${info.project.name}.png`,
