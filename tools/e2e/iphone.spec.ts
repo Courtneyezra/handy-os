@@ -991,6 +991,36 @@ test('Ben takes a thread on the job and releases it, and marks a held case scope
   await shot(page, info, 'ben-marked-scoped');
 });
 
+// The record screens (hub plan, piece 4) on a phone: a landlord's home opens one column wide with
+// Back to cards, and a tenant's customer card has Notes that say who reads them. It writes nothing.
+test('Ben reads a customer’s notes and a home’s record on his phone and goes back to the cards', async ({
+  page,
+}) => {
+  await person(page, 'operator');
+  const openElm = async () => {
+    await page.goto('/desk/landlords');
+    await page.getByRole('link', { name: /Priya Shah/ }).tap();
+    const elm = page.getByRole('listitem').filter({ hasText: '14 Elm Road' });
+    await elm.getByRole('link', { name: 'Open the home record' }).tap();
+    return page.getByRole('region', { name: 'Home', exact: true });
+  };
+  const home = await openElm();
+  await expect(home.getByRole('heading', { name: /14 Elm Road/ })).toBeVisible();
+  expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  );
+  await home.getByRole('button', { name: 'Back to cards' }).tap();
+  await expect(page).toHaveURL('/desk');
+  await expect(home).toHaveCount(0);
+
+  await openElm();
+  await home.getByRole('button', { name: /Maya Example/ }).tap();
+  const customer = page.getByRole('region', { name: 'Customer', exact: true });
+  await customer.getByRole('tab', { name: /^Notes/ }).tap();
+  await expect(customer.getByText(/handyman on this customer’s jobs reads these notes/)).toBeVisible();
+  await expect(customer.getByRole('textbox', { name: 'Note' })).toBeVisible();
+});
+
 test('Ben records HMRC verification and a bank payee; the owner exports the CIS return and erases a customer; the handyman reads his weekly pay', async ({
   page,
 }, info) => {
