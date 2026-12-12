@@ -10,9 +10,9 @@ import { randomUUID } from 'node:crypto';
 import {
   LANDLORD_AGREEMENT,
   LANDLORD_PLAN,
-  ROOM_FEE_FROM_AGREEMENT_VERSION,
   exceptionKey,
   homeMonthlyPence,
+  joiningRoomFeePence,
   systemActor,
   type Actor,
   type CardDeclineReason,
@@ -145,7 +145,9 @@ export async function homesForMonth(
   const none = { homes: [], homePence: [], pence: 0 };
   const landlord = await landlordById(scope, plan.landlordId);
   if (!landlord) return none;
-  const held = new Set((await homesOf(scope, landlord.partyId)).map((home) => home.propertyId));
+  const held = new Map(
+    (await homesOf(scope, landlord.partyId)).map((home) => [home.propertyId, home.letRooms]),
+  );
   const rows = await scope.tx
     .select()
     .from(landlordPlanHomes)
@@ -154,11 +156,15 @@ export async function homesForMonth(
   const on = rows.filter(
     (row) => ukDate(row.addedAt) <= periodStart && (!row.removedAt || ukDate(row.removedAt) > periodStart),
   );
-  // Homes record no let rooms yet, so each counts as one.
+  // The let rooms are those on the home's record when the month is worked out, and no history of them is
+  // kept: a count changed later moves only the months raised after it, and a raised month keeps its prices.
   const priced = new Map<string, number>();
   for (const row of on)
     if (held.has(row.propertyId) && !priced.has(row.propertyId))
-      priced.set(row.propertyId, homeMonthlyPence(row.joinedPence, row.joinedRoomFeePence));
+      priced.set(
+        row.propertyId,
+        homeMonthlyPence(row.joinedPence, row.joinedRoomFeePence, held.get(row.propertyId) ?? null),
+      );
   const homePence = [...priced.values()];
   return { homes: [...priced.keys()], homePence, pence: homePence.reduce((sum, pence) => sum + pence, 0) };
 }
@@ -233,7 +239,7 @@ async function putHomeOn(
     freeMonth,
     joinedPence: LANDLORD_PLAN.monthlyFeePence,
     // A landlord still on an earlier version agreed to a price with no room fee.
-    joinedRoomFeePence: agreementVersion >= ROOM_FEE_FROM_AGREEMENT_VERSION ? LANDLORD_PLAN.roomFeePence : 0,
+    joinedRoomFeePence: joiningRoomFeePence(agreementVersion),
   });
   await appendEvent(scope, {
     type: 'landlord_plan_home.added',

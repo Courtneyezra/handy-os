@@ -149,6 +149,7 @@ export async function homesOf(scope: BusinessScope, landlordPartyId: string) {
       address: properties.address,
       postcode: properties.postcode,
       ownerPartyId: properties.ownerPartyId,
+      letRooms: properties.letRooms,
     })
     .from(properties)
     .where(and(eq(properties.businessId, scope.businessId), homeOf(landlordPartyId)))

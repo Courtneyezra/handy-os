@@ -31,6 +31,7 @@ import {
   type FakePaymentProvider,
 } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
+import { correctLetRooms } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app';
@@ -67,7 +68,7 @@ const appWith = (
       clerkWebhookSigningSecret: null,
       provider: createStubAuthProvider(
         Object.fromEntries(
-          ['priya', 'handyman', 'asha', 'ravi', 'mira', 'noor', 'lena'].map((login) => [
+          ['priya', 'handyman', 'asha', 'ravi', 'mira', 'noor', 'lena', 'kit', 'jo', 'sam'].map((login) => [
             login,
             { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date('2027-12-31T00:00:00Z') },
           ]),
@@ -379,6 +380,75 @@ describe('the founding offer on the plan view', () => {
     vi.setSystemTime(new Date(NOW.getTime() + 4 * 86_400_000));
     expect(await view()).toMatchObject({ status: 'none', foundingHomesLeft: 49 });
     vi.setSystemTime(NOW);
+  });
+});
+
+describe('a home’s let rooms on the plan view (agreement version 4: £5 a month more for each let room after the first)', () => {
+  const view = (as: string) => ok<ApiResponse<'myPlan'>>(request('myPlan', undefined, { as }));
+
+  it('prices a home on the plan with the let rooms its landlord states, in its line and the next payment', async () => {
+    const { landlordId, propertyId } = await landlordWithHome(
+      'kit',
+      '+447700900984',
+      '34 Test Road, Beeston, NG9 2AB',
+    );
+    await joinedPlan(t.db, business, { landlordId, propertyIds: [propertyId], at: NOW, provider: payments });
+    const stated = await app.request(`${API}/v1/landlord/homes/${propertyId}/facts`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer kit',
+        [BUSINESS_HEADER]: business.businessId,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ bedrooms: 4, letRooms: 4, dwellingType: null, noGas: false }),
+    });
+    expect(stated.status).toBe(200);
+
+    // £30 + 3 × £5.
+    expect(await view('kit')).toMatchObject({
+      homes: [{ propertyId, onPlan: true, letRooms: 4, monthlyPence: 4500 }],
+      nextCharge: { on: '2027-01-04', pence: 4500 },
+    });
+  });
+
+  it('prices a home not on a plan at what it would join at: with the room fee now, without it on a version 3 plan', async () => {
+    const joining = await landlordWithHome('jo', '+447700900985', '35 Test Road, Beeston, NG9 2AB');
+    const onVersion3 = await landlordWithHome('sam', '+447700900986', '36 Test Road, Beeston, NG9 2AB');
+    await joinedPlan(t.db, business, {
+      landlordId: onVersion3.landlordId,
+      propertyIds: [onVersion3.propertyId],
+      at: NOW,
+      provider: payments,
+      agreementVersion: 3,
+    });
+    const shared = await scoped(async (scope) => {
+      const home = await addHome(scope, {
+        by: BY,
+        createdFrom: 'staff',
+        landlordId: onVersion3.landlordId,
+        address: '37 Test Road, Beeston, NG9 2AB',
+        tenants: [],
+      });
+      return home.propertyId;
+    });
+    // Ben records the rooms, as he does from a home's record.
+    await scoped((scope) =>
+      correctLetRooms(scope, { propertyId: joining.propertyId, letRooms: 3, by: BY }, NOW),
+    );
+    await scoped((scope) => correctLetRooms(scope, { propertyId: shared, letRooms: 6, by: BY }, NOW));
+
+    expect((await view('jo')).homes).toEqual([
+      expect.objectContaining({
+        propertyId: joining.propertyId,
+        onPlan: false,
+        letRooms: 3,
+        monthlyPence: 4000,
+      }),
+    ]);
+    expect((await view('sam')).homes).toEqual([
+      expect.objectContaining({ propertyId: onVersion3.propertyId, onPlan: true, monthlyPence: 3000 }),
+      expect.objectContaining({ propertyId: shared, onPlan: false, letRooms: 6, monthlyPence: 3000 }),
+    ]);
   });
 });
 

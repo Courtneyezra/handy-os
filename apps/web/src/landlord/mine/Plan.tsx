@@ -23,6 +23,9 @@ const saidOf = (error: unknown): string =>
 
 const homesWords = (count: number) => `${count} ${count === 1 ? 'home' : 'homes'}`;
 
+const priceWords = (home: MyPlan['homes'][number]) =>
+  `${pounds(home.monthlyPence)} a month${home.letRooms ? ` for ${home.letRooms} let rooms` : ''}`;
+
 /** The way to the payment provider's page, where the card is saved and anything owed is paid. */
 function useCardPage() {
   const card = usePost('myPlanCard', {}, []);
@@ -131,7 +134,7 @@ function Join({ plan }: { plan: MyPlan }) {
                 <span>
                   <Address address={home.address} />
                 </span>
-                <span className="hs-mine-sub">{pounds(home.monthlyPence)} a month</span>
+                <span className="hs-mine-sub">{priceWords(home)}</span>
               </span>
             </label>
           ))}
@@ -242,7 +245,9 @@ function PlanHomes({ plan }: { plan: MyPlan }) {
               <span>
                 <Address address={home.address} />
               </span>
-              <span className="hs-mine-sub">{home.onPlan ? 'On the plan' : 'Not on the plan'}</span>
+              <span className="hs-mine-sub">
+                {home.onPlan ? `On the plan, ${priceWords(home)}` : 'Not on the plan'}
+              </span>
             </span>
             <Button
               variant="line"
