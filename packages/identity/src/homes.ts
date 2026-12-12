@@ -241,8 +241,11 @@ export async function recordTenantAtJobHome(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   if (!job?.propertyId) throw new LandlordNotFoundError();
   if (await accessTenantOf(scope, job)) return false;
+  if (!input.name || !input.phone) throw new LandlordRefusedError('phone_invalid');
   const { added } = await addTenant(scope, {
     ...input,
+    name: input.name,
+    phone: input.phone,
     landlordId: job.landlordId,
     propertyId: job.propertyId,
   });

@@ -695,7 +695,10 @@ describe("a landlord's own job on its price link", () => {
           paymentOption: 'deposit_then_balance',
           ...extras,
         });
-        if (started.status === 200 || (await started.clone().json()).error !== 'slot_unavailable')
+        if (
+          started.status === 200 ||
+          ((await started.clone().json()) as { error?: string }).error !== 'slot_unavailable'
+        )
           break places;
       }
     return { started, day };
