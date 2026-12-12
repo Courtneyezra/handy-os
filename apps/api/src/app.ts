@@ -90,6 +90,7 @@ import {
   loadInvoicePdf,
 } from '@handy-os/money';
 import {
+  correctLetRooms,
   assertRoutingConfigured,
   isMemoryObjectStore,
   objectStoreFromEnv,
@@ -1499,6 +1500,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskCustomerNote'
       | 'deskHomeNote'
       | 'deskHomeAccess'
+      | 'deskHomeLetRooms'
       | 'tagSender'
       | 'confirmSpam',
   >(
@@ -1555,6 +1557,19 @@ export function createApp(options: AppOptions): Hono<Env> {
         ),
       };
     });
+  servePost('deskHomeLetRooms', async ({ principal, params, body, now }) => {
+    const propertyId = named(params.propertyId);
+    const { letRooms } = API_ROUTES.deskHomeLetRooms.body.parse(body);
+    try {
+      await withBusiness(auth.db, principal, (scope) =>
+        correctLetRooms(scope, { propertyId, letRooms, by: partyActor(principal.partyId) }, now),
+      );
+    } catch (error) {
+      if (error instanceof LandlordNotFoundError) throw new DeskActionError(404, 'not_found');
+      throw error;
+    }
+    return { letRooms };
+  });
   servePost('deskHomeAccess', async ({ principal, params, body }) => {
     const propertyId = named(params.propertyId);
     const words = API_ROUTES.deskHomeAccess.body.parse(body);

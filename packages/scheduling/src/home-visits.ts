@@ -15,7 +15,7 @@ import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/d
 import {
   HOME_VISIT_DAYS_OFFERED,
   HOME_VISIT_FIRST_DAYS_AHEAD,
-  HOME_VISIT_MINUTES,
+  homeVisitMinutes,
   HOME_VISIT_PLAN_AHEAD_DAYS,
 } from '@handy-os/domain';
 import { and, asc, desc, eq, isNull, lte, sql, type SQLWrapper } from 'drizzle-orm';
@@ -191,6 +191,15 @@ function bookingWindow(now: Date): { first: string; last: string } {
   return { first, last: addDays(first, HOME_VISIT_DAYS_OFFERED - 1) };
 }
 
+/** The diary time a visit to this home holds: longer where rooms are let on their own. */
+async function visitMinutes(scope: BusinessScope, propertyId: string): Promise<number> {
+  const [home] = await scope.tx
+    .select({ letRooms: properties.letRooms })
+    .from(properties)
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, propertyId)));
+  return homeVisitMinutes(home?.letRooms ?? null);
+}
+
 /** Each weekday half the visit could be booked, with who would make it. */
 export async function homeVisitDays(
   scope: BusinessScope,
@@ -200,6 +209,7 @@ export async function homeVisitDays(
   if (visit.status === 'done' || visit.startedAt) return [];
   const { first } = bookingWindow(now);
   const offered = new Map<string, HomeVisitDay>();
+  const minutes = await visitMinutes(scope, visit.propertyId);
   for (const contractorPartyId of await visitors(scope, visit.propertyId, now)) {
     const capacities = await capacityOverDays(
       scope,
@@ -208,7 +218,7 @@ export async function homeVisitDays(
     );
     for (const capacity of capacities) {
       for (const slot of ['am', 'pm'] as const)
-        if (capacity.freeMinutes[slot] >= HOME_VISIT_MINUTES && !offered.has(`${capacity.day}:${slot}`))
+        if (capacity.freeMinutes[slot] >= minutes && !offered.has(`${capacity.day}:${slot}`))
           offered.set(`${capacity.day}:${slot}`, { day: capacity.day, slot, contractorPartyId });
     }
   }
@@ -246,6 +256,7 @@ export async function bookHomeVisit(
   if (visit.status === 'booked' && visit.day === input.day && visit.slot === input.slot) return;
   const { first, last } = bookingWindow(now);
   if (input.day < first || input.day > last) throw new HomeVisitRefused('day_taken');
+  const minutes = await visitMinutes(scope, visit.propertyId);
   let contractorPartyId: string | null = null;
   for (const candidate of await visitors(scope, visit.propertyId, now)) {
     await lockDiary(scope, candidate);
@@ -254,7 +265,7 @@ export async function bookHomeVisit(
       { contractorPartyId: candidate, from: input.day, days: 1, ignoreHomeVisitId: visit.id },
       now,
     );
-    if (capacity!.freeMinutes[input.slot] >= HOME_VISIT_MINUTES) {
+    if (capacity!.freeMinutes[input.slot] >= minutes) {
       contractorPartyId = candidate;
       break;
     }

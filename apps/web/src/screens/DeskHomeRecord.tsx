@@ -3,7 +3,12 @@
  * there with where its quote and invoice stand, the photos from them, the office's getting-in and
  * parking words (changed in place) and notes, then the home file, visits and papers.
  */
-import { routeOpenTo, type DeskHomeRecordView } from '@handy-os/contracts';
+import {
+  HOME_LET_ROOMS_MAX,
+  HOME_LET_ROOMS_MIN,
+  routeOpenTo,
+  type DeskHomeRecordView,
+} from '@handy-os/contracts';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
@@ -57,6 +62,52 @@ function Access({ home }: { home: DeskHomeRecordView }) {
         />
       </label>
       <button type="submit" className="hs-btn hs-btn-dark" disabled={save.isPending}>
+        Save
+      </button>
+      {said && <p role="status">{said}</p>}
+    </form>
+  );
+}
+
+function LetRooms({ home }: { home: DeskHomeRecordView }) {
+  const save = usePost('deskHomeLetRooms', { propertyId: home.propertyId }, ['deskHomeRecord']);
+  const [rooms, setRooms] = useState(home.letRooms === null ? '' : String(home.letRooms));
+  const [said, setSaid] = useState<string | null>(null);
+  const number = rooms === '' ? null : Number(rooms);
+  const valid =
+    number === null ||
+    (Number.isInteger(number) && number >= HOME_LET_ROOMS_MIN && number <= HOME_LET_ROOMS_MAX);
+  return (
+    <form
+      className="dr-add"
+      noValidate
+      aria-label="Rooms let on their own"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (save.isPending || !valid) return;
+        setSaid(null);
+        void save
+          .mutateAsync({ letRooms: number })
+          .then(() => setSaid('Saved.'))
+          .catch(() => setSaid('That was not saved. Try again.'));
+      }}
+    >
+      <label>
+        Rooms let on their own
+        <input
+          type="number"
+          min={HOME_LET_ROOMS_MIN}
+          max={HOME_LET_ROOMS_MAX}
+          value={rooms}
+          onChange={(event) => setRooms(event.target.value)}
+        />
+      </label>
+      <small>
+        {home.letRoomsSeen === null
+          ? 'Blank means one household. The handyman checks it at each visit.'
+          : `The handyman found ${home.letRoomsSeen} at the last visit.`}
+      </small>
+      <button type="submit" className="hs-btn hs-btn-dark" disabled={save.isPending || !valid}>
         Save
       </button>
       {said && <p role="status">{said}</p>}
@@ -158,6 +209,12 @@ export function HomeRecord({
           </p>
         )}
       </section>
+      {home.landlord && routeOpenTo('deskHomeLetRooms', caps) && (
+        <section className="dr-section" aria-label="Let rooms">
+          <h3>Let rooms</h3>
+          <LetRooms key={`${home.propertyId}:${home.letRooms}`} home={home} />
+        </section>
+      )}
       <section className="dr-section" aria-label="Notes on this home">
         <h3>Notes on this home</h3>
         <Notes
