@@ -197,7 +197,7 @@ describe('the worker drafts a scoped job', () => {
   });
   // The founder's pricing decisions of November 2026, from the intake's lines to the stored version:
   // a TV mount is at least £120 with its cable work on its line, and six chairs are six chairs' time.
-  it('stores one TV line at its minimum and counted chairs at their time each, and tells a redraft the count', async () => {
+  it('stores one TV line with its cables on top and counted chairs at their time each, and tells a redraft the count', async () => {
     await withBusiness(t.db, seeded.first, (scope) =>
       setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', TEST),
     );
@@ -250,13 +250,14 @@ describe('the worker drafts a scoped job', () => {
     const view = await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, drafted.versionId),
     );
-    // The mount's hour is held at the £120 TV minimum and the cables' half hour is £33.50 on top,
-    // the job's rounding to whole pounds landing on that line; 132 minutes at £60 is £132.
+    // The visit's labour is above its highest minimum (TV's £120), so nothing is raised: the mount's
+    // hour at £67 is £67 and the cables' half hour is £33.50 on top; 132 minutes at £60 is £132. The
+    // job's rounding to whole pounds, 50p up, lands on the chairs.
     expect(view?.lines.map((l) => [l.description, l.minutes, l.unitCount, l.linePence])).toEqual([
-      ['Wall mount a 55in TV; hide the TV cables', 90, null, 15_400],
-      ['Assemble dining chairs', 132, 6, 13_200],
+      ['Wall mount a 55in TV; hide the TV cables', 90, null, 10_050],
+      ['Assemble dining chairs', 132, 6, 13_250],
     ]);
-    expect(view?.totalPence).toBe(28_600);
+    expect(view?.totalPence).toBe(23_300);
     // What the intake asked the handyman to check on the folded line stays with the TV line.
     expect(view?.lines[0]).toMatchObject({
       checkThis: true,

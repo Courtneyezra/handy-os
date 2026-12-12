@@ -39,6 +39,7 @@ import {
   seedFixtureCustomer,
   seedFixtureHandyman,
   seedQuoteFixture,
+  useEachTaskMinimum,
   type QuoteFixture,
 } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -61,6 +62,7 @@ let routes: (request: Request) => Promise<Response>;
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
+  await useEachTaskMinimum(t.db, business);
   routes = createQuotePageRoutes({
     db: t.db,
     payments,

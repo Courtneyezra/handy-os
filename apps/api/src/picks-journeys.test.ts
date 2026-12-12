@@ -127,7 +127,7 @@ import { founderView } from './views/founder';
 import { founderBookings } from './views/founder-bookings';
 import { createApp } from './app';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
-import { seedQuoteFixture } from './quote-fixtures';
+import { seedQuoteFixture, useEachTaskMinimum } from './quote-fixtures';
 
 const API = 'https://api.handy.example.invalid';
 const WEB = 'https://app.handy.example.invalid';
@@ -181,6 +181,7 @@ beforeAll(async () => {
   vi.setSystemTime(NOW);
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
+  await useEachTaskMinimum(t.db, business);
   reset = await snapshotTestDatabase(t);
 }, 300_000);
 beforeEach(async () => {
