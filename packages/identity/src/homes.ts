@@ -16,17 +16,17 @@ import {
 } from '@handy-os/contracts';
 import { parsePostcode, parseTypedAddress } from '@handy-os/domain';
 import { appendEvent, contactOfJob, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { parsePhone } from './addresses';
 import { businessOfInvitationToken, hashLinkToken, newInvitationToken } from './logins';
-import { createParty, findPartyByAddress, partyForTypedPhone } from './parties';
+import { createParty, findPartyByAddress, partyForTypedPhone, phonesOfParties } from './parties';
 import { lockProperties, serviceDedupeKey } from './property-key';
 import type { Principal } from './permissions';
 import { assignRole, loadPrincipal, revokeRole } from './roles';
 
 const { landlords, landlordNotes, tenancies, properties, parties, jobs, objectives, quotes, quoteVersions } =
   schema;
-const { conversations, turns } = schema;
+const { conversations, turns, events } = schema;
 
 /** How long a landlord's private link opens for. */
 export const LANDLORD_LINK_DAYS = 30;
@@ -153,6 +153,115 @@ export async function homesOf(scope: BusinessScope, landlordPartyId: string) {
     .from(properties)
     .where(and(eq(properties.businessId, scope.businessId), homeOf(landlordPartyId)))
     .orderBy(asc(properties.createdAt), asc(properties.id));
+}
+
+/**
+ * The landlord's homes that are let now: someone other than them lives there on a tenancy of theirs.
+ * A home they live in themselves is not one, whatever else is on it.
+ */
+export async function letHomesOf(scope: BusinessScope, landlordPartyId: string) {
+  const homes = await homesOf(scope, landlordPartyId);
+  if (!homes.length) return [];
+  const lived = await scope.tx
+    .select({ propertyId: tenancies.propertyId, tenantPartyId: tenancies.tenantPartyId })
+    .from(tenancies)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, tenancies.businessId), eq(landlords.id, tenancies.landlordId)),
+    )
+    .where(
+      and(
+        eq(tenancies.businessId, scope.businessId),
+        eq(landlords.partyId, landlordPartyId),
+        isNull(tenancies.endedAt),
+      ),
+    );
+  return homes.filter((home) => {
+    const there = lived.filter((tenancy) => tenancy.propertyId === home.propertyId);
+    return there.length > 0 && there.every((tenancy) => tenancy.tenantPartyId !== landlordPartyId);
+  });
+}
+
+/**
+ * The tenant a landlord's own job at a let home can be left to: of those living there now on their
+ * tenancy, the first to move in who has a phone to be sent the day on. Null when there is none.
+ */
+export async function accessTenantOf(
+  scope: BusinessScope,
+  job: { customerPartyId: string; propertyId: string | null },
+): Promise<string | null> {
+  if (!job.propertyId) return null;
+  if (!(await letHomesOf(scope, job.customerPartyId)).some((home) => home.propertyId === job.propertyId))
+    return null;
+  const lived = await scope.tx
+    .select({ tenantPartyId: tenancies.tenantPartyId })
+    .from(tenancies)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, tenancies.businessId), eq(landlords.id, tenancies.landlordId)),
+    )
+    .where(
+      and(
+        eq(tenancies.businessId, scope.businessId),
+        eq(tenancies.propertyId, job.propertyId),
+        eq(landlords.partyId, job.customerPartyId),
+        isNull(tenancies.endedAt),
+      ),
+    )
+    .orderBy(asc(tenancies.startedAt), asc(tenancies.id));
+  const phones = await phonesOfParties(
+    scope,
+    lived.map((tenancy) => tenancy.tenantPartyId),
+  );
+  return lived.find((tenancy) => phones.has(tenancy.tenantPartyId))?.tenantPartyId ?? null;
+}
+
+/**
+ * Note the tenant on a landlord's own job at a let home once it is booked: from here the day and the
+ * arrival are told to the tenant, while the landlord stays the one who pays. False for a job that is
+ * not at a home they let, or has a tenant already.
+ */
+export async function noteAccessTenant(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor; at?: Date },
+): Promise<boolean> {
+  const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  // Not FOR UPDATE, which refuses the share lock an event naming the job takes.
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
+  if (!job || job.closedAt || job.tenantPartyId || !job.propertyId) return false;
+  const tenantPartyId = await accessTenantOf(scope, job);
+  if (!tenantPartyId) return false;
+  await scope.tx.update(jobs).set({ tenantPartyId }).where(mine);
+  await appendEvent(scope, {
+    type: 'job.tenant_noted',
+    actor: input.by,
+    subjectId: job.id,
+    payload: { tenantPartyId, propertyId: job.propertyId },
+    idempotencyKey: `job.tenant_noted:${job.id}:${tenantPartyId}`,
+    jobId: job.id,
+    ...(input.at ? { occurredAt: input.at } : {}),
+  });
+  return true;
+}
+
+/**
+ * The landlord record the desk may speak from, or null. A public form makes a landlord record for
+ * any number typed into it, so a record alone proves nothing: it counts once they confirmed the
+ * number on WhatsApp, where Ben or one of us added them, or once a home is on it (only they, from
+ * their own link, or one of us can put one there).
+ */
+export async function knownLandlordOf(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<{ landlordId: string } | null> {
+  const [row] = await scope.tx
+    .select({ id: landlords.id, addedBy: landlords.addedBy, confirmed: landlords.browserHash })
+    .from(landlords)
+    .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.partyId, partyId)));
+  if (!row) return null;
+  const known =
+    row.addedBy.startsWith('party:') || !!row.confirmed || !!(await homesOf(scope, partyId)).length;
+  return known ? { landlordId: row.id } : null;
 }
 
 /** A home's address on one line, as it is shown. */
@@ -435,9 +544,9 @@ export async function repairLandlordStands(scope: BusinessScope, jobId: string):
 
 /**
  * The home of a landlord's or property manager's own job: no tenant reported it, its customer is
- * kept as a landlord or manager, and it is at a home they keep. Null for any other job, including
- * theirs at a home not on their record. Their price link is the landlord's page, where they pick
- * the day: no tenant gives one.
+ * kept as a landlord or manager, and it is at a home they keep. It stays theirs once their tenant is
+ * noted on it for the visit. Null for any other job, including theirs at a home not on their record. Their price link is the landlord's page, where they pick
+ * the day or, at a let home, leave it to their tenant: no tenant gives days for it.
  */
 export async function landlordOwnJobOf(
   scope: BusinessScope,
@@ -458,7 +567,21 @@ export async function landlordOwnJobOf(
       and(
         eq(jobs.businessId, scope.businessId),
         eq(jobs.id, jobId),
-        isNull(jobs.tenantPartyId),
+        or(
+          isNull(jobs.tenantPartyId),
+          exists(
+            scope.tx
+              .select({ id: events.id })
+              .from(events)
+              .where(
+                and(
+                  eq(events.businessId, jobs.businessId),
+                  eq(events.subjectId, jobs.id),
+                  eq(events.type, 'job.tenant_noted'),
+                ),
+              ),
+          ),
+        ),
         or(
           eq(properties.managingPartyId, jobs.customerPartyId),
           and(isNull(properties.managingPartyId), eq(properties.ownerPartyId, jobs.customerPartyId)),

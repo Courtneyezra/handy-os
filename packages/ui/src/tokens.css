@@ -126,7 +126,13 @@
   text-transform: uppercase;
 }
 
-/* Ben's Today screen (ruling 288): dark unless he picks light. */
+/* The staff look (ruling 288): Ben's desk and the handyman app. The dark values are the page's own,
+   because a staff piece (a media strip, a skeleton, the agreed work) is also drawn on screens whose
+   round has not come. They are declared again on the handyman's dark surface and on his calendar,
+   which stay dark where Ben has picked the light desk. */
+:root,
+.hs-dark,
+.hs-cal-wrap,
 .hs-bens-desk {
   --desk-bg-0: #05070d;
   --desk-bg-1: #0a0e18;

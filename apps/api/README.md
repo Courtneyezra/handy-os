@@ -214,6 +214,23 @@ booking moves. Days off are read through the one resolver. What leaves about a c
 title and its postcode district; the contract's objects are strict so that cannot change by accident.
 Proved by `src/desk-home.test.ts`.
 
+## A customer's quotes and money
+
+`GET /v1/desk/customers/:partyId` (and a job's own, `…/jobs/:jobId/customer`) holds every quote version
+that reached them and every invoice with its payments, what is owed and paid, any standing opt-out and
+their first contact; the job sheet's `desk` holds the job's versions. A tenant is given no price. A
+quote moved over from the old app is marked as such (`src/views/customer-records.ts`).
+`GET /v1/desk/jobs/:jobId/quote-preview` answers the quote page as the customer sees it and writes
+nothing; it carries the link's own addresses, so a screen showing it must not offer to book.
+`GET /v1/desk/invoices/:invoiceId/pdf` opens an invoice's PDF for the desk. The desk's Customer card draws these (Quotes and Invoices tabs, the money line, the Jobs tab's detail) and its Job card draws a job's versions (`apps/web/src/screens/DeskMoney.tsx`). Proved by `src/views/customer-records.test.ts`.
+
+## The desk's vitals
+
+`GET /v1/desk/vitals` (`src/views/vitals.ts`, `vitals.view`: the founder and Ben) answers the last
+closed week against the week before: enquiries and the quotes booked of those sent, which are the
+founder's week counts so the two screens never disagree, and the money paid in, summed from the ledger
+(`paidInPence` in `@handy-os/money`). Nothing is stored for it. Proved by `src/views/vitals.test.ts`.
+
 ## Ben's Team tab
 
 The seven reads under `GET /v1/desk/team` (`src/views/team.ts`), all for `approvals.decide`: the list

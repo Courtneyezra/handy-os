@@ -1,0 +1,845 @@
+/* The landlord's and tenant's pages in the customer look (DESIGN.md): /my-homes, its first-home
+   slides, the tenant's pick-a-day link and a home visit's report. One dark bar over one centred
+   column; the landlord's tabs sit in the bar from 600px and at the foot of a phone. */
+
+/* The frame every one of these pages shares. */
+.hs-cpage {
+  --cbar: 56px;
+  min-height: 100dvh;
+}
+.hs-cbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--slate-900);
+  color: var(--white);
+}
+.hs-cbar-in,
+.hs-cpage > main {
+  width: 100%;
+  max-width: calc(var(--column-max) + 2 * var(--space-screen));
+  margin: 0 auto;
+}
+.hs-cbar-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-gap);
+  height: var(--cbar);
+  padding: 0 var(--space-screen);
+}
+.hs-cbar .hs-logo {
+  font-size: 16px;
+}
+.hs-cpage :where(h1, h2, h3, p, figure) {
+  margin: 0;
+}
+.hs-cpage :where(h1) {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--navy);
+}
+.hs-cpage :where(h2) {
+  font-size: 15px;
+  line-height: 1.3;
+  color: var(--navy);
+}
+.hs-cpage :where(h3) {
+  font-size: 13px;
+}
+/* A card's own title is smaller than the page's, whichever heading level it takes. */
+.hs-cpage .hs-card :where(h1, h2) {
+  font-size: 18px;
+  line-height: 1.25;
+  color: var(--slate-900);
+}
+.hs-cpage .hs-card {
+  padding: 16px;
+}
+.hs-cpage .hs-btn {
+  min-height: 48px;
+}
+.hs-cpage :where(a) {
+  text-underline-offset: 3px;
+}
+/* A line height, not a flex box: a summary keeps its disclosure marker. */
+.hs-cpage summary {
+  line-height: var(--touch-target);
+  color: var(--navy);
+  font-weight: 600;
+  cursor: pointer;
+}
+.hs-cpage a.hs-notice-link {
+  align-self: flex-start;
+  min-height: var(--touch-target);
+  line-height: var(--touch-target);
+  padding: 0;
+}
+/* What a page says once, small, under everything else. */
+.hs-cpage .hs-mut {
+  color: var(--slate-600);
+}
+/* A page with no title above its body starts a little lower under the bar. */
+.hs-cpage > main > .hs-body:first-child {
+  padding-top: 20px;
+}
+/* The home file's fields look as every other field on these pages does. */
+.hs-cpage .hs-input {
+  display: block;
+  width: 100%;
+  min-height: var(--touch-target);
+  font: inherit;
+  color: var(--slate-900);
+}
+.hs-cpage .hs-input:not([type='file']) {
+  border: 1px solid var(--slate-500);
+  border-radius: var(--radius-pill);
+  padding: 8px 14px;
+  background: var(--white);
+}
+.hs-cpage .hs-input:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+.hs-cpage .hs-input::file-selector-button {
+  min-height: 36px;
+  margin-right: 10px;
+  border: 1px solid var(--slate-500);
+  border-radius: var(--radius-pill);
+  padding: 6px 14px;
+  background: var(--white);
+  font: inherit;
+  font-weight: 600;
+  color: var(--navy);
+  cursor: pointer;
+}
+/* The file's rows set their widths in the markup, for the desk's wide panel. In this column a place
+   takes the whole line, so its note and Save share the next and the note's example is read whole. */
+.hs-cpage li.hs-row > label:first-child {
+  flex-basis: 100% !important;
+}
+.hs-cpage h3.hs-tiny {
+  font-size: 13px;
+}
+/* A time to choose is named in a weight that reads as a choice. */
+.hs-cpage .hs-slot {
+  min-height: var(--touch-target);
+  padding: 10px 12px;
+  font-weight: 600;
+}
+/* The one action of a long page stays in reach at the foot of the screen. */
+.hs-cfoot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-tight);
+  margin: 0 calc(-1 * var(--space-screen));
+  padding: var(--space-gap) var(--space-screen) calc(var(--space-gap) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--slate-200);
+  background: var(--page-customer);
+}
+
+/* Sections of a page stand further apart than the parts of one. */
+.hs-mine-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* The landlord's tabs: at the foot of a phone. */
+.hs-mine-app {
+  --mine-tabs: 60px;
+}
+.hs-mine-tabs {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 10;
+  display: flex;
+  border-top: 1px solid var(--slate-200);
+  background: var(--white);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.hs-mine-tab {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: var(--mine-tabs);
+  color: var(--slate-600);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.hs-mine-tab[aria-current='page'] {
+  color: var(--navy);
+  font-weight: 700;
+}
+.hs-mine-tab[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset: 0 25% auto;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--quote-green-deep);
+}
+.hs-mine-count {
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 10px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--slate-900);
+  color: var(--white);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.hs-mine-app > main {
+  padding-bottom: calc(var(--mine-tabs) + env(safe-area-inset-bottom));
+}
+.hs-mine-title {
+  padding: 20px var(--space-screen) 0;
+}
+.hs-mine-backlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--touch-target);
+  margin: 8px var(--space-screen) 0;
+  color: var(--navy);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.hs-mine-backlink + .hs-body {
+  padding-top: 4px;
+}
+
+.hs-mine-account {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.hs-mine-avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--slate-700);
+  color: var(--white);
+  font-size: 13px;
+  font-weight: 700;
+}
+.hs-mine-tab:focus-visible,
+.hs-mine-backlink:focus-visible,
+.hs-mine-filter:focus-visible,
+.hs-mine-fold:focus-visible,
+.hs-mine-menu-row:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+.hs-mine-account:focus-visible {
+  outline: 3px solid var(--quote-green-light);
+  outline-offset: 2px;
+}
+
+/* The account menu: a sheet from the foot of a phone, the one layer above the page. */
+.hs-mine-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgb(15 23 42 / 45%);
+}
+.hs-mine-menu {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--white);
+  color: var(--slate-900);
+  animation: hs-mine-rise 180ms ease-out both;
+}
+@keyframes hs-mine-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+.hs-mine-menu-who {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 8px;
+}
+.hs-mine-menu-row,
+.hs-mine-menu a.hs-notice-link {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  min-height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--slate-200);
+  background: none;
+  color: var(--navy);
+  font: inherit;
+  font-size: 15px;
+  line-height: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+@media (min-width: 600px) {
+  .hs-mine-tabs {
+    position: static;
+    align-self: stretch;
+    flex: 1;
+    gap: 4px;
+    border: 0;
+    background: none;
+    padding: 0;
+  }
+  .hs-mine-tab {
+    flex: none;
+    flex-direction: row;
+    gap: 6px;
+    min-height: 0;
+    padding: 0 12px;
+    color: var(--slate-300);
+    font-size: 14px;
+  }
+  /* The bar names each tab in a word; the drawings are for a thumb on a phone. */
+  .hs-mine-tab .hs-outline {
+    display: none;
+  }
+  .hs-mine-tab[aria-current='page'] {
+    color: var(--white);
+  }
+  .hs-mine-tab[aria-current='page']::before {
+    inset: auto 12px 0;
+    border-radius: 3px 3px 0 0;
+    background: var(--quote-green);
+  }
+  .hs-mine-tab:focus-visible {
+    outline-color: var(--quote-green-light);
+    outline-offset: -4px;
+  }
+  .hs-mine-count {
+    position: static;
+    background: var(--white);
+    color: var(--slate-900);
+  }
+  .hs-mine-app > main {
+    padding-bottom: 40px;
+  }
+  .hs-mine-title {
+    padding-top: 28px;
+  }
+  .hs-mine-scrim {
+    background: transparent;
+  }
+  .hs-mine-menu {
+    inset: calc(var(--cbar) + 8px) max(var(--space-screen), calc((100vw - var(--column-max)) / 2)) auto auto;
+    width: 264px;
+    border: 1px solid var(--slate-200);
+    border-radius: 16px;
+    box-shadow: 0 8px 30px rgb(15 23 42 / 18%);
+    padding-bottom: 16px;
+  }
+}
+
+/* The whole card opens the repair or the home; what else can be pressed in it stands above that. */
+.hs-mine-pressable {
+  position: relative;
+}
+.hs-mine-open {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+.hs-mine-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-card);
+}
+.hs-mine-open:focus-visible {
+  outline: none;
+}
+.hs-mine-open:focus-visible::after {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+.hs-mine-tel,
+.hs-mine-action {
+  position: relative;
+  z-index: 1;
+}
+/* A link in running text is a 44px target whose padding does not push its line or its neighbours apart. */
+.hs-mine-tel,
+.hs-mine-file {
+  display: inline-block;
+  align-self: flex-start;
+  margin-block: -13px;
+  padding-block: 13px;
+  color: var(--navy);
+}
+.hs-mine-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hs-mine-sub {
+  font-size: 13px;
+  color: var(--slate-600);
+}
+.hs-mine-issue {
+  display: flex;
+  flex-direction: column;
+}
+.hs-mine-big {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--navy);
+}
+.hs-cday {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--navy);
+}
+.hs-mine-due {
+  color: var(--bad);
+  font-weight: 700;
+}
+
+/* A repair's four steps: the ones reached are green, and the one it stands on is said to a reader. */
+.hs-mine-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.hs-mine-bar li {
+  border-top: 4px solid var(--slate-200);
+  padding-top: 4px;
+  font-size: 11px;
+  color: var(--slate-600);
+}
+.hs-mine-bar li.hs-mine-reached {
+  border-color: var(--quote-green-deep);
+  color: var(--navy);
+  font-weight: 600;
+}
+
+.hs-mine-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.hs-mine-head > :first-child {
+  flex: 1 1 60%;
+  min-width: 0;
+}
+.hs-mine-postcode {
+  white-space: nowrap;
+}
+.hs-mine-checks li {
+  border-top: 1px solid var(--slate-200);
+  padding: 8px 0;
+}
+
+.hs-mine-message {
+  max-width: 85%;
+  padding: 10px 12px;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-inset);
+  background: var(--white);
+  overflow-wrap: anywhere;
+}
+.hs-mine-tenant {
+  align-self: flex-start;
+}
+.hs-mine-handy {
+  align-self: flex-end;
+  border-color: var(--slate-100);
+  background: var(--slate-100);
+}
+
+.hs-mine-points {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.hs-mine-terms ul {
+  margin: 4px 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.hs-mine-terms p {
+  margin: 4px 0;
+}
+.hs-mine-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.hs-mine-choices legend {
+  padding: 0;
+  font-weight: 700;
+  color: var(--navy);
+}
+.hs-mine-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--touch-target);
+}
+.hs-mine-choice input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  accent-color: var(--quote-green-deep);
+}
+
+/* Rows of one card, parted by a hairline. */
+.hs-mine-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: var(--touch-target);
+  border-top: 1px solid var(--slate-200);
+  padding: 10px 0;
+}
+.hs-mine-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.hs-mine-row:last-child {
+  padding-bottom: 0;
+}
+.hs-mine-row > span:first-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* A chip keeps its words whole: beside a long line on a phone, the line wraps. */
+.hs-cpage .hs-chip {
+  flex: none;
+}
+/* A row's button drops under its words when a phone has no room for both. */
+.hs-mine-wraps {
+  flex-wrap: wrap;
+}
+.hs-mine-row > .hs-mine-issue {
+  flex: 1 1 200px;
+}
+.hs-cpage .hs-mine-row .hs-btn {
+  flex: none;
+  min-height: var(--touch-target);
+}
+.hs-mine-ask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hs-mine-ask .hs-mine-big {
+  flex: none;
+}
+.hs-mine-ask .hs-btn {
+  flex: 1;
+  max-width: 260px;
+}
+.hs-mine-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The lists that open a page: a chip, a line and an arrow. */
+.hs-cpage .hs-mine-rowcard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.hs-mine-rowtext {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.hs-mine-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hs-mine-rowcard .hs-outline {
+  flex: none;
+  color: var(--slate-500);
+}
+.hs-mine-rowcard > b {
+  flex: none;
+  font-size: 15px;
+  color: var(--navy);
+}
+.hs-mine-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 16px;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-card);
+  background: var(--white);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hs-mine-fold > span:first-child {
+  display: flex;
+  flex-direction: column;
+}
+.hs-mine-fold .hs-outline {
+  flex: none;
+  color: var(--navy);
+}
+
+/* Open and Done: the one chosen is green, as a chosen day is. */
+.hs-mine-filters {
+  display: flex;
+  gap: 8px;
+}
+.hs-mine-filter {
+  min-height: var(--touch-target);
+  padding: 0 18px;
+  border: 1px solid var(--slate-500);
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  color: var(--navy);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hs-mine-filter[aria-pressed='true'] {
+  border-color: var(--quote-green);
+  background: var(--quote-green);
+  color: var(--slate-900);
+}
+
+.hs-mine-when {
+  flex: none;
+  width: 76px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy);
+}
+.hs-mine-rowlink {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+a.hs-mine-rowlink:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+/* A wish's choices, Next visit first: one under another on a phone, side by side from 600px. */
+.hs-mine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (min-width: 600px) {
+  .hs-cpage .hs-mine-actions > .hs-btn {
+    flex: 1 1 0;
+    width: auto;
+  }
+}
+.hs-mine-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-inset);
+}
+
+/* A visit's report, and a repair's photos. */
+.hs-report-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hs-report-photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.hs-report-photos :is(img, video) {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-inset);
+  background: var(--slate-100);
+}
+
+/* The landlord's first slides. Motion is a short slide-in and a house that builds itself; a landlord
+   who prefers less motion gets none of it. */
+.hs-ob {
+  --ob-dur: var(--dur-med, 320ms);
+}
+/* A slide's heading is the same size whichever level the slide gives it. */
+.hs-ob :where(h1, h2) {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--navy);
+}
+.hs-ob-dots {
+  display: flex;
+  gap: 8px;
+}
+.hs-ob-dot {
+  height: 6px;
+  flex: 1;
+  border-radius: 3px;
+  background: var(--slate-200);
+  transition: background var(--ob-dur) ease;
+}
+.hs-ob-dot-on {
+  background: var(--quote-green-deep);
+}
+.hs-ob-slide {
+  animation: hs-ob-in var(--ob-dur) ease both;
+}
+.hs-ob-from-back {
+  --ob-from: -28px;
+}
+.hs-ob-from-forward {
+  --ob-from: 28px;
+}
+@keyframes hs-ob-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--ob-from, 28px));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hs-ob-house {
+  width: 132px;
+  height: auto;
+  align-self: center;
+}
+.hs-ob-wall {
+  fill: var(--slate-200);
+}
+.hs-ob-roof {
+  fill: var(--slate-900);
+  animation: hs-ob-roof calc(var(--ob-dur) * 1.6) cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+.hs-ob-window {
+  fill: var(--quote-yellow);
+  animation: hs-ob-light calc(var(--ob-dur) * 2) ease both;
+  animation-delay: calc(var(--ob-dur) * 1.2);
+}
+.hs-ob-window-b {
+  animation-delay: calc(var(--ob-dur) * 1.6);
+}
+.hs-ob-door {
+  fill: var(--quote-green-deep);
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: hs-ob-door calc(var(--ob-dur) * 2) ease both;
+  animation-delay: calc(var(--ob-dur) * 0.8);
+}
+.hs-ob-person {
+  fill: var(--slate-900);
+  animation: hs-ob-pop var(--ob-dur) cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+@keyframes hs-ob-roof {
+  from {
+    opacity: 0;
+    transform: translateY(-22px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hs-ob-light {
+  from {
+    fill: var(--slate-300);
+  }
+  to {
+    fill: var(--quote-yellow);
+  }
+}
+@keyframes hs-ob-door {
+  from {
+    transform: scaleX(0.2);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes hs-ob-pop {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-mine-menu,
+  .hs-ob-slide,
+  .hs-ob-roof,
+  .hs-ob-window,
+  .hs-ob-door,
+  .hs-ob-person {
+    animation: none;
+  }
+  .hs-ob-dot {
+    transition: none;
+  }
+}

@@ -21,6 +21,7 @@ import {
   placeAssignedCall,
   readyCall,
   placeBenCall,
+  placeBenJobCall,
   readHandymanThread,
   routeHeldTurn,
   sendHandymanMessage,
@@ -30,6 +31,7 @@ import {
   type PlaceCallRefusal,
   type Providers,
   type VoiceProvider,
+  checkSpamTags,
 } from '@handy-os/comms';
 import {
   API_ROUTES,
@@ -60,11 +62,12 @@ import {
   type RefundReason,
   type StagingAllowlist,
   reportFailure,
+  DESK_INVOICE_PDF_PATH,
 } from '@handy-os/contracts';
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
 import { databaseReady, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
-import { type EnquiryLocation, startDeskQuote, stopIgnoringSender } from '@handy-os/desk';
+import { type EnquiryLocation, startDeskQuote, stopIgnoringSender, tagSenderAgain } from '@handy-os/desk';
 import {
   LandlordNotFoundError,
   LandlordRefusedError,
@@ -73,6 +76,9 @@ import {
   claimInvitation,
   PermissionDeniedError,
   type Principal,
+  addNote,
+  NoteSubjectNotFoundError,
+  setAccessNotes,
 } from '@handy-os/identity';
 import {
   requestOpeningBalances,
@@ -80,6 +86,8 @@ import {
   NotFoundError as MoneyNotFoundError,
   MoneyRuleError,
   type PaymentProvider,
+  invoicePdfTokenOfJob,
+  loadInvoicePdf,
 } from '@handy-os/money';
 import {
   assertRoutingConfigured,
@@ -195,6 +203,7 @@ import {
   type LandlordDeps,
 } from './landlords';
 import { deskLandlord, deskLandlords } from './views/landlords';
+import { deskCallRecording, deskCustomerRecord, deskHomeRecord } from './views/records';
 import {
   commandFailure,
   postComplete,
@@ -225,10 +234,12 @@ import {
   signOffFromDesk,
 } from './job-money';
 import { deskBrief } from './views/brief';
+import { deskSpamTags } from './views/spam-tags';
 import { deskCustomer, deskJobCustomer } from './views/customer';
 import { deadLetters } from './views/dead-letters';
 import { emailLogList, emailLogOne, markEmailRead } from './views/email-log';
 import { founderView } from './views/founder';
+import { deskVitals } from './views/vitals';
 import { founderBookings } from './views/founder-bookings';
 import {
   founderSetting,
@@ -276,7 +287,7 @@ import { handymanWork } from './views/handyman';
 import { me } from './views/me';
 import { quoteForHandyman } from './views/quotes';
 import { jobSheet } from './views/sheet';
-import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
+import { createQuotePageRoutes, previewQuotePage, type QuotePageDeps } from './quote-page';
 import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
 import { mountFeed } from './feed';
 import { mountOpsConsole } from './ops';
@@ -689,6 +700,26 @@ export function createApp(options: AppOptions): Hono<Env> {
     payments: payments ?? quotePage?.payments ?? null,
     ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
   });
+  serve('deskHomeRecord', ({ scope, params, now, requestUrl }) =>
+    isUuid(params.propertyId)
+      ? deskHomeRecord(scope, params.propertyId, now, { store: photos, requestUrl })
+      : Promise.resolve(null),
+  );
+  serve('deskCustomerRecord', ({ scope, principal, params, requestUrl }) =>
+    isUuid(params.partyId)
+      ? deskCustomerRecord(
+          scope,
+          params.partyId,
+          { email: can(principal, 'email.read') },
+          { store: photos, requestUrl },
+        )
+      : Promise.resolve(null),
+  );
+  serve('deskCallRecording', ({ scope, params, requestUrl }) =>
+    isUuid(params.callId)
+      ? deskCallRecording(scope, params.callId, { store: photos, requestUrl })
+      : Promise.resolve(null),
+  );
   serve('deskLandlords', ({ scope, now }) => deskLandlords(scope, now));
   serve('deskLandlord', ({ scope, params, now, requestUrl }) =>
     isUuid(params.landlordId)
@@ -1266,15 +1297,50 @@ export function createApp(options: AppOptions): Hono<Env> {
   const readServices = servicesReader(options.serviceReaders, () => auth.now?.() ?? new Date());
   serve('deskServices', () => readServices());
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
+  serve('deskSpamTags', ({ scope }) => deskSpamTags(scope));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );
-  serve('deskCustomer', ({ scope, params }) =>
-    isUuid(params.partyId) ? deskCustomer(scope, params.partyId) : Promise.resolve(null),
+  serve('deskCustomer', ({ scope, params, now }) =>
+    isUuid(params.partyId) ? deskCustomer(scope, params.partyId, now) : Promise.resolve(null),
   );
-  serve('deskJobCustomer', ({ scope, params }) =>
-    isUuid(params.jobId) ? deskJobCustomer(scope, params.jobId) : Promise.resolve(null),
+  serve('deskJobCustomer', ({ scope, params, now }) =>
+    isUuid(params.jobId) ? deskJobCustomer(scope, params.jobId, now) : Promise.resolve(null),
   );
+  const pageDeps = quotePage && { ...(photos ? { photos } : {}), ...quotePage, db: auth.db };
+  serve('deskQuotePreview', async ({ scope, params, now }) =>
+    pageDeps && isUuid(params.jobId) ? previewQuotePage(scope, params.jobId!, pageDeps, now) : null,
+  );
+  if (quotePage) {
+    // The desk reads an invoice's PDF as itself; the customer's link stays theirs.
+    app.get(DESK_INVOICE_PDF_PATH, async (c) => {
+      const principal = c.get('principal');
+      if (!can(principal, 'desk.view_all')) return refuse(403, 'forbidden');
+      const invoiceId = c.req.param('invoiceId')!;
+      const pdf = isUuid(invoiceId)
+        ? await withBusiness(auth.db, principal, async (scope) => {
+            const [invoice] = await scope.tx
+              .select({ jobId: schema.invoices.jobId, status: schema.invoices.status })
+              .from(schema.invoices)
+              .where(
+                and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.id, invoiceId)),
+              );
+            const token =
+              invoice && invoice.status !== 'void' ? await invoicePdfTokenOfJob(scope, invoice.jobId) : null;
+            return token ? loadInvoicePdf(scope, quotePage.documents, token) : null;
+          })
+        : null;
+      if (!pdf) return refuse(404, 'not_found');
+      return new Response(Buffer.from(pdf), {
+        status: 200,
+        headers: {
+          'content-type': 'application/pdf',
+          'content-disposition': 'inline; filename="invoice.pdf"',
+          'cache-control': 'private, no-store',
+        },
+      });
+    });
+  }
   serve('deskTeamList', ({ scope, now }) => deskTeamList(scope, now));
   serve('deskTeamRecord', ({ scope, params, now }) => deskTeamRecord(scope, params.partyId ?? '', now));
   serve('deskTeamNow', ({ scope, params, now }) =>
@@ -1318,6 +1384,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   serve('founderView', ({ scope, now }) => founderView(scope, now));
+  serve('deskVitals', ({ scope, now }) => deskVitals(scope, now));
   serve('founderBookings', ({ scope, now }) => founderBookings(scope, now));
   serve('measuringAgent', ({ scope }) => measuringAgentView(scope));
   app.post(API_ROUTES.measuringAgentEdit.path, async (c) => {
@@ -1428,7 +1495,12 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskNudgeHandyman'
       | 'deskEmailRead'
       | 'closeAsSpam'
-      | 'stopIgnoringSender',
+      | 'stopIgnoringSender'
+      | 'deskCustomerNote'
+      | 'deskHomeNote'
+      | 'deskHomeAccess'
+      | 'tagSender'
+      | 'confirmSpam',
   >(
     key: K,
     act: (ask: {
@@ -1456,6 +1528,41 @@ export function createApp(options: AppOptions): Hono<Env> {
       }
     });
   };
+
+  // The office's own notes on a customer or a home, and the words for getting in and parking.
+  const writeDown = async <T>(principal: Principal, write: (scope: BusinessScope) => Promise<T>) => {
+    try {
+      return await withBusiness(auth.db, principal, write);
+    } catch (error) {
+      if (error instanceof NoteSubjectNotFoundError) throw new DeskActionError(404, 'not_found');
+      throw error;
+    }
+  };
+  const named = (value: string | undefined) => {
+    if (!isUuid(value)) throw new DeskActionError(404, 'not_found');
+    return value;
+  };
+  for (const [key, subject] of [
+    ['deskCustomerNote', (params: Record<string, string>) => ({ partyId: named(params.partyId) })],
+    ['deskHomeNote', (params: Record<string, string>) => ({ propertyId: named(params.propertyId) })],
+  ] as const)
+    servePost(key, async ({ principal, params, body }) => {
+      const about = subject(params);
+      const { text } = API_ROUTES[key].body.parse(body);
+      return {
+        noteId: await writeDown(principal, (scope) =>
+          addNote(scope, { about, text, by: partyActor(principal.partyId) }),
+        ),
+      };
+    });
+  servePost('deskHomeAccess', async ({ principal, params, body }) => {
+    const propertyId = named(params.propertyId);
+    const words = API_ROUTES.deskHomeAccess.body.parse(body);
+    await writeDown(principal, (scope) =>
+      setAccessNotes(scope, { propertyId, ...words, by: partyActor(principal.partyId) }),
+    );
+    return { accessNotes: words.accessNotes || null, parkingNotes: words.parkingNotes || null };
+  });
 
   servePost('deskErasurePerson', ({ principal, body }) =>
     withBusiness(auth.db, principal, (scope) =>
@@ -1620,6 +1727,21 @@ export function createApp(options: AppOptions): Hono<Env> {
       return { outcome: 'done' as const };
     });
   });
+  servePost('tagSender', ({ principal, params, now }) => {
+    const partyId = params.partyId ?? '';
+    if (!isUuid(partyId)) throw new DeskActionError(404, 'not_found');
+    return withBusiness(auth.db, principal, async (scope) => {
+      await tagSenderAgain(scope, { partyId, by: partyActor(principal.partyId), at: now });
+      return { outcome: 'done' as const };
+    });
+  });
+  servePost('confirmSpam', ({ principal, body, now }) => {
+    const { ids } = body as { ids?: string[] };
+    return withBusiness(auth.db, principal, async (scope) => {
+      await checkSpamTags(scope, { ...(ids ? { ids } : {}), by: partyActor(principal.partyId), at: now });
+      return { outcome: 'done' as const };
+    });
+  });
   const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {
     const route: ApiRoute = API_ROUTES[key];
     app.post(route.path, async (c) => {
@@ -1711,6 +1833,13 @@ export function createApp(options: AppOptions): Hono<Env> {
     return c.json(ringResolve.response.parse({ status: 'closed' }));
   });
 
+  const benCallDeps = (placing: NonNullable<typeof calls>) => ({
+    voice: placing.voice,
+    publicBaseUrl: placing.publicBaseUrl,
+    ...(placing.dialAllowed ? { dialAllowed: placing.dialAllowed } : {}),
+    ...(auth.now ? { now: auth.now } : {}),
+  });
+
   const leadCall = API_ROUTES.deskLeadCall;
   app.post(leadCall.path, async (c) => {
     const principal = c.get('principal');
@@ -1725,15 +1854,29 @@ export function createApp(options: AppOptions): Hono<Env> {
       principal,
       // Ben clicked Call himself: he is ready, so the office is rung at once.
       { conversationId, runId: key ?? crypto.randomUUID(), immediate: true },
-      {
-        voice: calls.voice,
-        publicBaseUrl: calls.publicBaseUrl,
-        ...(calls.dialAllowed ? { dialAllowed: calls.dialAllowed } : {}),
-        ...(auth.now ? { now: auth.now } : {}),
-      },
+      benCallDeps(calls),
     );
     if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
     return c.json(leadCall.response.parse({ bridgeId: result.bridgeId, status: result.status }));
+  });
+
+  const jobCall = API_ROUTES.deskJobCall;
+  app.post(jobCall.path, async (c) => {
+    const principal = c.get('principal');
+    if (!jobCall.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    if (!calls) return refuse(503, 'not_configured');
+    const { jobId } = c.req.param();
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    const key = c.req.header('idempotency-key');
+    if (key !== undefined && !RUN_ID.test(key)) return refuse(400, 'invalid_idempotency_key');
+    const result = await placeBenJobCall(
+      auth.db,
+      principal,
+      { jobId, runId: key ?? crypto.randomUUID() },
+      benCallDeps(calls),
+    );
+    if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
+    return c.json(jobCall.response.parse({ bridgeId: result.bridgeId, status: result.status }));
   });
 
   const ready = API_ROUTES.deskReadyCall;

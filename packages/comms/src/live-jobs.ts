@@ -123,6 +123,8 @@ export async function openFileOfUnendedJob(
   const files = await openCaseFilesOf(scope, partyId, true);
   let first: StoredCaseFile | null = null;
   for (const stored of files) {
+    // A landlord's account conversation is no piece of work: nothing new lands on it by default.
+    if (stored.file.landlordAccount) continue;
     if (!stored.jobId || (await unendedJob(scope, stored.jobId))) {
       first ??= stored;
       continue;

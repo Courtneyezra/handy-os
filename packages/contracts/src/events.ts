@@ -129,6 +129,9 @@ import type { Actor } from './actors';
  * holds the personal data; the event says that it changed.
  */
 
+export const SPAM_TAG_STATUSES = ['tagged', 'checked', 'untagged'] as const;
+export type SpamTagStatus = (typeof SPAM_TAG_STATUSES)[number];
+
 /** The tables whose rows are state: every change to one is an event. The database test holds this list to the schema. */
 export const DOMAIN_TABLES = [
   'businesses',
@@ -218,6 +221,8 @@ export const DOMAIN_TABLES = [
   'landlord_plans',
   'landlord_plan_homes',
   'landlord_charges',
+  'notes',
+  'spam_tags',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -395,6 +400,10 @@ export const EVENT_REGISTRY = {
   'landlord.number_confirmed': { subject: 'landlords', version: 1, payload: none },
   /** The join message was answered, so its code confirms nothing more. */
   'landlord.confirmation_closed': { subject: 'landlords', version: 1, payload: none },
+  /** The office's note on a customer or a home: the words are on the row. */
+  'note.added': { subject: 'notes', version: 1, payload: none },
+  /** The getting-in or parking words of a home were written by the office: the words are on the row. */
+  'property.access_noted': { subject: 'properties', version: 1, payload: none },
   /** Ben's note on a landlord, and whether it records that he spoke to them. */
   'landlord.noted': {
     subject: 'landlord_notes',
@@ -641,6 +650,12 @@ export const EVENT_REGISTRY = {
     subject: 'jobs',
     version: 1,
     payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
+  },
+  /** A landlord's own job at a let home was booked, so its tenant is now the one visited. */
+  'job.tenant_noted': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ tenantPartyId: id, propertyId: id }),
   },
   /**
    * The name on the job's quote and invoice was set, changed or taken off. The name itself stays on
@@ -1629,6 +1644,16 @@ export const EVENT_REGISTRY = {
   /** Completion wakes the desk even when live-confirmed facts have no transcript. */
   'turn.call_completed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
   'turn.call_facts_confirmed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
+  /** Ben unticked its sender's spam tag: the desk reads the turn again, as from a customer. */
+  'turn.spam_released': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
+  'spam_tag.added': {
+    subject: 'spam_tags',
+    version: 1,
+    payload: z.strictObject({ partyId: id, status: z.enum(SPAM_TAG_STATUSES) }),
+  },
+  'spam_tag.checked': { subject: 'spam_tags', version: 1, payload: none },
+  'spam_tag.removed': { subject: 'spam_tags', version: 1, payload: none },
+  'spam_tag.redacted': { subject: 'spam_tags', version: 1, payload: redaction },
   'turn.transcript_recorded': {
     /** A ready transcript wakes the desk after the original ringing turn was recorded. */
     outbox: [DESK_INBOUND_TOPIC],
@@ -2625,6 +2650,7 @@ export const EVENT_REGISTRY = {
   'home_place.redacted': { subject: 'home_places', version: 1, payload: redaction },
   'home_item.redacted': { subject: 'home_items', version: 1, payload: redaction },
   'landlord_note.redacted': { subject: 'landlord_notes', version: 1, payload: redaction },
+  'note.redacted': { subject: 'notes', version: 1, payload: redaction },
   /** The handyman's words about a room or check were removed under erasure. */
   'home_visit_check.redacted': { subject: 'home_visit_checks', version: 1, payload: redaction },
   /** A tenant's words on a home's issue or wish were removed under erasure. */

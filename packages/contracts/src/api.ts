@@ -69,6 +69,8 @@ import { FEED_ROUTES } from './api-feed';
 import { HandymanVisitCard, HOME_VISIT_ROUTES } from './api-home-visits';
 import { NIGHT_VISIT_ROUTES } from './api-night-visits';
 import { LANDLORD_ROUTES } from './api-landlords';
+import { DeskInvoiceRow, DeskQuoteRow } from './api-desk-money';
+import { DESK_RECORD_ROUTES } from './api-desk-records';
 import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
 import { LANDLORD_PLAN_ROUTES } from './landlord-plan';
@@ -105,6 +107,7 @@ import {
   RUNNING_LATE_MINUTES,
   BRIDGE_STATUSES,
   CHANNELS,
+  CONSENT_SCOPES,
   CONVERSATION_CONTROLS,
   DIARY_SLOTS,
   DOCUMENT_DURABILITIES,
@@ -537,6 +540,8 @@ export const AssignedJobCard = JobCard.extend({
   customerName: z.string(),
   assignedAt: at,
   pay: JobPayView.optional(),
+  /** When the customer last agreed the work; absent with no agreement on record. */
+  agreedOn: at.optional(),
   /** First day of the confirmed booking, used to order Work cards. */
   bookingDay: z.iso.date().optional(),
   /** Actual booked days; gaps are not booked. Use membership for today's work. */
@@ -674,6 +679,37 @@ export const JobSheetExtraWork = z.object({
 });
 export type JobSheetExtraWork = z.infer<typeof JobSheetExtraWork>;
 
+/** One line of the work as the customer agreed it. No price. */
+export const HandymanAgreedLine = z.object({
+  lineKey: z.string(),
+  description: z.string(),
+  minutes,
+  included: z.array(z.string()),
+  notIncluded: z.array(z.string()),
+  /** Who brings the materials, in a sentence. Null when the quote names none for the line. */
+  supply: z.string().nullable(),
+  checkOnArrival: z.array(z.string()),
+  /** Set when an agreement after the first added or changed the line. `was` is its earlier title. */
+  changed: z.object({ on: at, added: z.boolean(), was: z.string().optional() }).optional(),
+});
+export type HandymanAgreedLine = z.infer<typeof HandymanAgreedLine>;
+
+/**
+ * The work the customer agreed: what they paid for, with the extra work they accepted and the options
+ * they added since. Before they pay, the quote they were given. Never a draft, a held change or any
+ * price.
+ */
+export const HandymanAgreedWork = z.object({
+  /** When they last agreed it. Null while waiting, and on a booked job with no agreement on record. */
+  agreedOn: at.nullable(),
+  waitingForCustomer: z.boolean(),
+  versionNo: z.number().int().min(1),
+  lines: z.array(HandymanAgreedLine),
+  /** Agreed lines a later agreement took off. */
+  removed: z.array(z.object({ description: z.string(), on: at })),
+});
+export type HandymanAgreedWork = z.infer<typeof HandymanAgreedWork>;
+
 /**
  * The quote and the money on a job as the desk's opened job states them. `quote` is the version
  * standing on the job's scope, drafted or sent; `leftPence` is null until there is an invoice.
@@ -688,11 +724,17 @@ export const JobDeskFacts = z.object({
       /** When the customer first opened it: later opens are not recorded. */
       openedAt: at.nullable(),
       followUps: z.number().int().nonnegative(),
+      /** Priced in the old app and never sent from here. */
+      fromOldApp: z.boolean(),
     })
     .nullable(),
+  /** Every version of the job's quote that reached the customer, newest first: what they agreed stays here. */
+  versions: z.array(DeskQuoteRow),
   paidPence: z.number().int(),
   refundedPence: z.number().int().nonnegative(),
   leftPence: z.number().int().nullable(),
+  /** Where the job is, so its address opens the home record; null while the job has no home on file. */
+  home: z.object({ propertyId: id, address: z.string() }).nullable().optional(),
 });
 export type JobDeskFacts = z.infer<typeof JobDeskFacts>;
 
@@ -754,6 +796,8 @@ export const JobSheet = z.object({
   progress: z.object({ step: z.enum(PROGRESS_STEPS), day: z.iso.date() }).optional(),
   /** Extra work nobody has answered. Shown to the handyman on the job with `progress`. */
   extraWork: JobSheetExtraWork.optional(),
+  /** For the job's lead alone, once there is a quote the customer has agreed or been given. */
+  agreed: HandymanAgreedWork.optional(),
   /** Where things are in the home and what is in it. With `visit`: the desk, and the handyman once the job is his. */
   homeFile: HomeFileView.optional(),
   /** The later visits accepted extra work was given. Shown with `progress`; absent when there is none. */
@@ -780,6 +824,8 @@ export const JobSheet = z.object({
        * (`customers.see_contact`), and only when one is on file. Never on a handyman's.
        */
       customerPhone: z.string().optional(),
+      /** The office's notes on the customer, the tenant and the home, oldest first. The handyman's sheet only. */
+      notes: z.array(z.object({ about: z.enum(['customer', 'home']), text: z.string(), at })).optional(),
     })
     .nullable(),
   lead: z.object({ partyId: id, name: z.string(), assignedAt: at }).nullable(),
@@ -1492,14 +1538,44 @@ export const DESK_MESSAGE_OUTCOMES = [
 ] as const;
 export type DeskMessageOutcome = (typeof DESK_MESSAGE_OUTCOMES)[number];
 
+/** The staff route to an invoice's PDF. A file, so apart from `API_ROUTES`; asks `desk.view_all`. */
+export const DESK_INVOICE_PDF_PATH = '/v1/desk/invoices/:invoiceId/pdf';
+
 export const DeskCustomerView = z.object({
   partyId: id,
   name: z.string(),
   /** How they can be reached, the best first. */
   contact: z.array(z.object({ kind: z.string(), value: z.string() })),
-  /** Present while their messages are ignored as spam: which of their addresses, and since when. */
-  ignored: z.object({ addresses: z.array(z.string()).min(1), since: at }).optional(),
-  jobs: z.array(z.object({ jobId: id, title: z.string(), stage: z.enum(JOB_STAGES), createdAt: at })),
+  /**
+   * Their spam tick, once they have been tagged or listed: whether their messages are ignored now,
+   * which of their addresses, and since when it has stood so.
+   */
+  spam: z.object({ ticked: z.boolean(), addresses: z.array(z.string()).min(1), since: at }).optional(),
+  jobs: z.array(
+    z.object({
+      jobId: id,
+      title: z.string(),
+      stage: z.enum(JOB_STAGES),
+      createdAt: at,
+      address: z.string().nullable(),
+      /** The home record the address opens; null where the job has no home on file. */
+      propertyId: id.nullable(),
+      bookedDay: z.iso.date().nullable(),
+      handyman: z.string().nullable(),
+      /** What they paid for the job comes to. Null until they have, and on a job someone else pays for. */
+      acceptedPence: z.number().int().nullable(),
+    }),
+  ),
+  /** What they owe across their open invoices, and what they have paid in all. */
+  money: z.object({ owedPence: z.number().int(), paidPence: z.number().int() }),
+  /** Set while they have asked us to stop contacting them. */
+  stopContact: z.object({ since: at, scopes: z.array(z.enum(CONSENT_SCOPES)).min(1) }).nullable(),
+  /** How their first message or call reached us, and when. */
+  firstContact: z.object({ channel: z.enum(CHANNELS), at }).nullable(),
+  /** Every quote they have had, newest first. A job someone else pays for shows none. */
+  quotes: z.array(DeskQuoteRow),
+  /** Every invoice made out to them, newest first. */
+  invoices: z.array(DeskInvoiceRow),
   /**
    * Set while the desk's reading is that they are no customer: no job, nothing sent to them, and
    * their last settled message was read as spam or a sales pitch, stopped before it was read, or
@@ -1517,6 +1593,10 @@ export const DeskCustomerView = z.object({
       outcome: z.enum(DESK_MESSAGE_OUTCOMES).nullable(),
       /** The job it happened on, when it was about one. */
       jobId: id.nullable(),
+      /** The sum and invoice a payment or invoice line is about, and the price a sent quote line carried. */
+      amountPence: z.number().int().optional(),
+      invoiceNumber: z.number().int().optional(),
+      versionNo: z.number().int().optional(),
     }),
   ),
   /** How many events there are to show, the ones past `timeline` included. */
@@ -2054,6 +2134,7 @@ export const FOUNDER_SETTING_EDITS = {
       .min(1),
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
+  spam_floor: z.strictObject({ percent: z.number().int().min(0).max(100) }),
   deposit: z.strictObject({
     labourPercent: z.number().int().min(0).max(50),
     payInFullPercent: z.number().int().min(0).max(10),
@@ -2428,9 +2509,12 @@ export const QuotePageView = z.object({
       bookedUnderLimit: z.boolean(),
       /**
        * The landlord's or manager's own job, at a home they keep, with no tenant to give days: they
-       * pick the day from those Handy's price can start, and Approve books it. Absent on a tenant's repair.
+       * pick the day from those Handy's price can start, or leave it to their tenant where
+       * `tenantAtHome`, and Approve books it. Absent on a tenant's repair.
        */
       ownJob: z.literal(true).optional(),
+      /** On their own job, someone rents the home now and can be left to pick the day. */
+      tenantAtHome: z.literal(true).optional(),
     })
     .optional(),
   /** Null only when the page is `unavailable`. */
@@ -3157,11 +3241,12 @@ export const QUOTE_PAGE_ROUTES = {
   price: '/public/v1/quotes/:token/price',
   /**
    * POST a `QuoteApproveRequest`: a landlord approves a tenant's repair, or their own job on the day
-   * they picked, at the price shown, charged to the card on their plan. Answers the view; refused with
+   * they picked or left to their tenant (`tenantPicks`), at the price shown, charged to the card on their plan. Answers the view; refused with
    * `quote_changed` (the price shown is no longer the one that stands), `price_expired`,
    * `no_saved_card`, `not_bookable`, `payment_in_progress` (a payment is already being taken),
    * `pick_a_day` (their own job, with no day picked), `slot_unavailable` (the day picked has gone) or
-   * `card_declined` (402). A day on a tenant's repair, or `tenantPicks` on their own job, is 422.
+   * `card_declined` (402). A day on a tenant's repair is 422, and so is `tenantPicks` on their own job
+   * where nobody rents the home or beside a day.
    */
   approveSavedCard: '/public/v1/quotes/:token/approve',
   /** POST: the customer asks to message the business. Its WhatsApp goes to them through the gate. Answers `QuoteMessageUsSent`. */
@@ -4203,6 +4288,28 @@ const ExtraDeclinedResponse = z.object({
   lineKey: z.string(),
 });
 
+/** One number or email address tagged as spam. */
+export const DeskSpamTag = z.object({
+  id,
+  partyId: id,
+  name: z.string(),
+  address: z.string(),
+  channel: z.enum(CHANNELS),
+  /** `tagged` waits for Ben's look. */
+  status: z.enum(['tagged', 'checked']),
+  /** How sure the desk was, in per cent; null where a person tagged it. */
+  sure: z.number().int().min(0).max(100).nullable(),
+  taggedAt: at,
+  /** The first words of the message, or of the voicemail. */
+  words: z.string().max(160),
+  /** The tagging call went to voicemail or was heard: the words are what they said. */
+  call: z.boolean(),
+  /** How often they have written or rung since. */
+  again: z.number().int().min(0),
+  lastAt: at,
+});
+export type DeskSpamTag = z.infer<typeof DeskSpamTag>;
+
 /**
  * The routes. A route is a GET unless it says POST. `placeCall` places a bridged call. The handyman's
  * message leaves through the one outbound gate. Ben's routing of a held message sends nothing. The
@@ -4210,6 +4317,7 @@ const ExtraDeclinedResponse = z.object({
  * answer to extra work.
  */
 export const API_ROUTES = {
+  ...DESK_RECORD_ROUTES,
   ...LANDLORD_ROUTES,
   ...LANDLORD_PAGE_ROUTES,
   ...LANDLORD_PLAN_ROUTES,
@@ -4295,7 +4403,29 @@ export const API_ROUTES = {
     body: z.strictObject({}),
     response: ExceptionActionResult,
   },
-  /** The undo of `closeAsSpam`: their messages are read again. */
+  /** Every tag in force, for the "Spam to check" card and "All tags". */
+  deskSpamTags: {
+    path: '/v1/desk/spam',
+    anyOf: ['approvals.decide'],
+    response: z.object({ tags: z.array(DeskSpamTag) }),
+  },
+  /** "Looks right": on the tags named, or on every one still waiting when none is. */
+  confirmSpam: {
+    path: '/v1/desk/spam/confirm',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({ ids: z.array(id).min(1).max(200).optional() }),
+    response: z.object({ outcome: z.literal('done') }),
+  },
+  /** The tick put back on someone Ben unticked. */
+  tagSender: {
+    path: '/v1/desk/customers/:partyId/tag-spam',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: z.object({ outcome: z.literal('done') }),
+  },
+  /** The untick, the undo of `closeAsSpam` too: their latest message is answered. */
   stopIgnoringSender: {
     path: '/v1/desk/customers/:partyId/stop-ignoring',
     method: 'POST',
@@ -4509,6 +4639,15 @@ export const API_ROUTES = {
     anyOf: ['desk.view_all'],
     response: DeskCustomerView,
   },
+  /**
+   * The customer's quote page for one job as it stands, for the desk to look at. It records no open,
+   * starts no price lock and writes nothing.
+   */
+  deskQuotePreview: {
+    path: '/v1/desk/jobs/:jobId/quote-preview',
+    anyOf: ['desk.view_all'],
+    response: QuotePageView,
+  },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
   /** Bookings by customer group and way to book, and the page tests. The owner. */
@@ -4597,6 +4736,16 @@ export const API_ROUTES = {
   },
   deskLeadCall: {
     path: '/v1/desk/conversations/:conversationId/calls',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    response: PlaceCallView,
+  },
+  /**
+   * Ben's call to a job's customer, the office rung first and the call kept on the job. Not
+   * `placeCall`, which rings the job's handyman.
+   */
+  deskJobCall: {
+    path: '/v1/desk/jobs/:jobId/calls',
     method: 'POST',
     anyOf: ['desk.reply'],
     response: PlaceCallView,

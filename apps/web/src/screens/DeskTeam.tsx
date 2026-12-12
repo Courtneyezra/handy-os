@@ -1,14 +1,17 @@
 /**
- * The Team tab of Ben's screen: the handymen and the paid jobs nobody has picked up on the left, and
- * the chosen handyman's record on the right, its history in six tabs. A phone shows the list, then
- * the record.
+ * The Team view of Ben's screen: the handymen, those not working and the paid jobs nobody has picked
+ * up on the left, and the chosen handyman's record on the right, its history in six tabs. A phone
+ * shows the list, then the record.
  *
  * Each history tab reads its own route (`DESK_TEAM_ROUTES`) when it is opened, a page at a time.
- * Details is the handyman's record and diary as the forms keep them; changing anything there opens
- * the form that already changes it.
+ * Details is the handyman's record and diary; Change on a fact opens the form that changes it under
+ * the fact, one at a time. His working days and adding a handyman open in the record's place. A
+ * handyman who is not working has Details alone: the history reads answer only for the working.
  */
 import {
   routeOpenTo,
+  type ApiRouteKey,
+  type Capability,
   type DeskHandyman,
   type DeskHomeView,
   type DeskTeamRecordView,
@@ -30,11 +33,29 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useApiClient, useRoute } from '../api/hooks';
+import { teamPath, type DeskPlace } from '../lib/deskPlace';
 import { minutesLabel, plural, spanLabel } from '../lib/format';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { Failed, Loading } from '../ui/states';
-import { DiaryRow } from './DeskAvailability';
+import { DeskAvailability, DiaryRow } from './DeskAvailability';
 import { exceptionLabel } from './DeskExceptions';
+import { DeskGasCard } from './DeskGasCard';
+import {
+  ActiveForm,
+  AddedNote,
+  CanTakeJobs,
+  DeskHandymanNew,
+  HisDetailsForm,
+  InvitationForm,
+} from './DeskHandyman';
+import {
+  CIS_STATUS_WORDS,
+  CisVerificationForm,
+  MaskedNumberForm,
+  PayoutRecipientForm,
+  PROVIDER_WORDS,
+  phoneWords,
+} from './DeskHandymen';
 import { usePhoneWidth } from './deskPanels';
 import { Dot } from './DeskRails';
 import { gapWords, jobsStanding, loginWords, tradesWords, ukDay, type JobsStanding } from './handymanWords';
@@ -145,15 +166,25 @@ function handymanLine(handyman: TeamHandyman, now: Date): { tone: Tone; about: s
   return { tone: out ? 'ok' : 'ring', about: DOING_WORDS[handyman.doing] };
 }
 
+/** Why someone the desk keeps is not on the working list: the list holds everyone whose work is on. */
+const RESTING = 'Work stopped';
+
 function TeamList({
   view,
+  resting,
   chosen,
+  adding,
+  canAdd,
   now,
   onHandyman,
   onJob,
 }: {
   view: DeskTeamView;
+  /** Whoever the desk keeps that the working list leaves out: those whose work is stopped. */
+  resting: readonly DeskHandyman[];
   chosen: string | null;
+  adding: boolean;
+  canAdd: boolean;
   now: Date;
   onHandyman: (partyId: string) => void;
   onJob: (jobId: string) => void;
@@ -195,7 +226,37 @@ function TeamList({
             );
           })}
         </ul>
+        {canAdd && (
+          <Link href="/desk/team/new" className="hb-btn dtm-add" aria-current={adding ? 'page' : undefined}>
+            Add a handyman
+          </Link>
+        )}
       </section>
+      {resting.length > 0 && (
+        <section aria-label="Not working" className="hb-panel">
+          <header className="hb-panel-head">
+            <h2 className="hb-label">Not working</h2>
+            <span className="hb-panel-about">{resting.length}</span>
+          </header>
+          <ul className="hb-list">
+            {resting.map((person) => (
+              <li key={person.partyId}>
+                <button
+                  type="button"
+                  className="dtm-man"
+                  aria-current={chosen === person.partyId ? 'true' : undefined}
+                  onClick={() => onHandyman(person.partyId)}
+                >
+                  <Dot tone="ring" />
+                  <span className="dtm-title">{person.name}</span>
+                  <span className="hb-mono" />
+                  <span className="dtm-about">{RESTING}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section aria-label="Nobody has picked up" className="hb-panel">
         <header className="hb-panel-head">
           <h2 className="hb-label">Nobody has picked up</h2>
@@ -611,11 +672,20 @@ function PayTab({ partyId, today }: { partyId: string; today: string }) {
 
 // ---------------------------------------------------------------- details
 
-/** A fact on record, and the form that changes it. */
-function Fact({ tone, title, about, value, href }: LineProps & { value?: string; href: string }) {
+/** A fact on record. Change opens the form that changes it under the fact. */
+function Fact({
+  tone,
+  title,
+  about,
+  value,
+  open,
+  onToggle,
+  children,
+}: LineProps & { value?: string; open: boolean; onToggle: () => void; children?: ReactNode }) {
+  if (!children) return <Line tone={tone} title={title} about={about} end={value} />;
   return (
     <li>
-      <Link href={href} className="dtm-line">
+      <button type="button" className="dtm-line" aria-expanded={open} onClick={onToggle}>
         <LineBody
           tone={tone}
           title={title}
@@ -623,11 +693,12 @@ function Fact({ tone, title, about, value, href }: LineProps & { value?: string;
           end={
             <>
               {value && <span>{value}</span>}
-              <span className="dtm-change">Change</span>
+              <span className="dtm-change">{open ? 'Close' : 'Change'}</span>
             </>
           }
         />
-      </Link>
+      </button>
+      {open && <div className="dtm-form">{children}</div>}
     </li>
   );
 }
@@ -647,68 +718,89 @@ function workingDaysWords(diary: HandymanAvailabilityView): string {
   return diary.state === 'published' ? words : `${words}, not offered to customers until confirmed`;
 }
 
-function bankWords(person: DeskHandyman): string {
-  return joined(
-    person.taxProfileOnFile ? 'Tax paperwork on file' : 'No tax paperwork',
-    person.cis ? 'verified with HMRC' : 'not verified with HMRC',
-    person.payoutRecipients.length ? 'bank payee on record' : 'no bank payee',
-  );
-}
-
 function DetailsTab({
-  partyId,
+  person,
+  spare,
   first,
   now,
   home,
-  canEdit,
+  capabilities,
 }: {
-  partyId: string;
+  person: DeskHandyman;
+  spare: readonly string[];
   first: string;
   now: Date;
   home: DeskHomeView | undefined;
-  canEdit: boolean;
+  capabilities: readonly Capability[];
 }) {
-  const people = useRoute('deskHandymen');
+  const may = (route: ApiRouteKey) => routeOpenTo(route, capabilities);
+  const canEdit = may('setHandymanAvailability');
+  const { partyId } = person;
   const diary = useRoute('handymanAvailability', { partyId }, { enabled: canEdit });
   const phone = usePhoneWidth();
-  const person = people.data?.people.find((each) => each.partyId === partyId);
-  if (!person)
-    return people.isPending ? (
-      <Loading label="Loading the details" />
-    ) : (
-      <Failed what="the details" onRetry={() => void people.refetch()} />
-    );
+  const [open, setOpen] = useState<string | null>(null);
+  const fact = (key: string) => ({
+    open: open === key,
+    onToggle: () => setOpen((held) => (held === key ? null : key)),
+  });
   const today = ukDay(now);
   const standing = jobsStanding(person, now);
-  const form = `/desk/handymen/${partyId}`;
+  const onboarded = person.stage === 'onboarded';
   const week = home?.team.find((one) => one.partyId === partyId)?.week ?? [];
+  const vetting = <CanTakeJobs person={person} canChange={may('deskHandymanVetting')} />;
   return (
     <>
+      <AddedNote person={person} />
       <Group title="Can pick up jobs">
         {[
           <Fact
             key="approval"
             tone={standing.approved ? 'ok' : 'warn'}
             title="Approved"
-            about={standing.approved ? 'Shown jobs while insured' : 'Not approved yet'}
+            about={
+              !onboarded
+                ? 'No profile yet, so shown no jobs'
+                : standing.approved
+                  ? 'Shown jobs while insured'
+                  : 'Not approved yet'
+            }
             value={person.approvedAt ? shortDay(ukDay(new Date(person.approvedAt)), today) : undefined}
-            href={form}
-          />,
+            {...fact('approval')}
+          >
+            {vetting}
+          </Fact>,
           <Fact
             key="insurance"
             tone={standing.insurance === 'current' ? 'ok' : 'warn'}
             title="Insurance"
             about={insuranceWords(standing)}
             value={person.insuredUntil ? shortDay(person.insuredUntil, today) : undefined}
-            href={form}
-          />,
+            {...fact('insurance')}
+          >
+            {vetting}
+          </Fact>,
           <Fact
             key="sign-in"
             tone={person.login.state === 'signed_in' ? 'ok' : 'warn'}
             title="Sign-in"
             about={loginWords(person.login)}
-            href={form}
-          />,
+            {...fact('sign-in')}
+          >
+            {may('deskInviteHandyman') && <InvitationForm person={person} />}
+          </Fact>,
+          ...(onboarded && may('deskGasCard')
+            ? [
+                <Fact
+                  key="gas"
+                  tone="ring"
+                  title="Gas Safe card"
+                  about="The card he sent, and what the register says"
+                  {...fact('gas')}
+                >
+                  <DeskGasCard partyId={partyId} />
+                </Fact>,
+              ]
+            : []),
         ]}
       </Group>
       <Group title={`About ${first}`}>
@@ -723,21 +815,84 @@ function DetailsTab({
               person.radiusMiles !== null && `travels ${plural(person.radiusMiles, 'mile')}`,
               person.profileGaps.length > 0 && `profile still needs: ${gapWords(person.profileGaps)}`,
             )}
-            href={form}
-          />,
+            {...fact('trades')}
+          >
+            {may('deskEditHandyman') && <HisDetailsForm person={person} />}
+          </Fact>,
+          <li key="days">
+            <Link href={teamPath(partyId, 'days')} className="dtm-line">
+              <LineBody
+                tone="ring"
+                title="Working days"
+                about={diary.data ? workingDaysWords(diary.data) : undefined}
+                end={<span className="dtm-change">Change</span>}
+              />
+            </Link>
+          </li>,
           <Fact
-            key="days"
-            tone="ring"
-            title="Working days"
-            about={diary.data ? workingDaysWords(diary.data) : undefined}
-            href={`${form}/availability`}
-          />,
+            key="number"
+            tone={person.maskedNumber ? 'ok' : onboarded && person.active ? 'warn' : 'ring'}
+            title="Number customers see"
+            about={
+              person.maskedNumber
+                ? phoneWords(person.maskedNumber)
+                : onboarded && person.active
+                  ? 'He needs a masked number: his jobs are not masked until he has one'
+                  : 'None'
+            }
+            {...fact('number')}
+          >
+            {may('deskHandymanMaskedNumber') && onboarded && (person.active || person.maskedNumber) && (
+              <MaskedNumberForm person={person} spare={spare} />
+            )}
+          </Fact>,
+          <Fact
+            key="hmrc"
+            tone={person.cis ? 'ok' : 'warn'}
+            title="HMRC verification"
+            about={
+              person.cis
+                ? CIS_STATUS_WORDS[person.cis.cisStatus]
+                : 'Not yet verified with HMRC: he cannot be paid until he is'
+            }
+            value={person.cis ? shortDay(person.cis.verifiedOn, today) : undefined}
+            {...fact('hmrc')}
+          >
+            {may('deskCisVerification') &&
+              (person.taxProfileOnFile ? (
+                <CisVerificationForm person={person} />
+              ) : (
+                <p className="hb-empty">
+                  His tax paperwork (legal name and address) must be on file before a verification.
+                </p>
+              ))}
+          </Fact>,
           <Fact
             key="bank"
-            tone="ring"
-            title="Bank and tax"
-            about={bankWords(person)}
-            href="/desk/handymen"
+            tone={person.payoutRecipients.length ? 'ok' : 'ring'}
+            title="Bank payee"
+            about={
+              person.payoutRecipients.length
+                ? person.payoutRecipients
+                    .map(
+                      (recipient) =>
+                        `${PROVIDER_WORDS[recipient.provider]} since ${shortDay(recipient.since.slice(0, 10), today)}`,
+                    )
+                    .join(', ')
+                : 'None: not needed while payments are made by hand'
+            }
+            {...fact('bank')}
+          >
+            {may('deskPayoutRecipient') && <PayoutRecipientForm person={person} />}
+          </Fact>,
+          <Line
+            key="paperwork"
+            tone={person.identityOnFile && person.taxProfileOnFile ? 'ok' : 'ring'}
+            title="Paperwork"
+            about={joined(
+              person.identityOnFile ? 'Identity on file' : 'No identity on file',
+              person.taxProfileOnFile ? 'tax paperwork on file' : 'no tax paperwork',
+            )}
           />,
           ...(phone && person.mobile
             ? [
@@ -755,6 +910,19 @@ function DetailsTab({
             : []),
         ]}
       </Group>
+      <Group title={`${first}'s work`}>
+        {[
+          <Fact
+            key="work"
+            tone={person.active ? 'ok' : 'warn'}
+            title={person.active ? 'Working' : 'Stopped'}
+            about={person.active ? 'Can be offered jobs and sign in' : 'Cannot be offered jobs or sign in'}
+            {...fact('work')}
+          >
+            {may('deskHandymanActive') && <ActiveForm person={person} />}
+          </Fact>,
+        ]}
+      </Group>
       <section aria-label="Diary" className="dtm-group dtm-diary">
         <h3 className="hb-label">Diary</h3>
         {canEdit ? (
@@ -768,6 +936,27 @@ function DetailsTab({
       </section>
     </>
   );
+}
+
+interface DetailsProps {
+  partyId: string;
+  now: Date;
+  home: DeskHomeView | undefined;
+  capabilities: readonly Capability[];
+}
+
+/** Details read the handymen as the forms do, so a saved form shows at once. */
+function Details({ partyId, first, ...rest }: DetailsProps & { first: string }) {
+  const people = useRoute('deskHandymen');
+  if (!people.data)
+    return people.isError ? (
+      <Failed what="the details" onRetry={() => void people.refetch()} />
+    ) : (
+      <Loading label="Loading the details" />
+    );
+  const person = people.data.people.find((each) => each.partyId === partyId);
+  if (!person) return <p className="hb-empty">There is no such handyman.</p>;
+  return <DetailsTab person={person} spare={people.data.spareMaskedNumbers} first={first} {...rest} />;
 }
 
 // ---------------------------------------------------------------- the record
@@ -804,14 +993,15 @@ function Numbers({ numbers }: { numbers: DeskTeamRecordView['numbers'] }) {
 
 function Record({
   partyId,
+  start,
   now,
   home,
-  canEdit,
+  capabilities,
   onJob,
   onCard,
-}: Opens & { partyId: string; now: Date; home: DeskHomeView | undefined; canEdit: boolean }) {
+}: Opens & DetailsProps & { start: Tab }) {
   const view = useRoute('deskTeamRecord', { partyId }, { refetchInterval: LIVE_REFRESH_MS });
-  const [tab, setTab] = useState<Tab>('now');
+  const [tab, setTab] = useState<Tab>(start);
   if (!view.data)
     return view.isError ? (
       <Failed what="this handyman" onRetry={() => void view.refetch()} />
@@ -848,17 +1038,39 @@ function Record({
         {tab === 'feedback' && <FeedbackTab partyId={partyId} first={first} today={today} />}
         {tab === 'pay' && <PayTab partyId={partyId} today={today} />}
         {tab === 'details' && (
-          <DetailsTab partyId={partyId} first={first} now={now} home={home} canEdit={canEdit} />
+          <Details partyId={partyId} first={first} now={now} home={home} capabilities={capabilities} />
         )}
       </div>
     </section>
   );
 }
 
-// ---------------------------------------------------------------- the tab
+/** Someone who is not working: his details, and the way to start or restart him. */
+function RestingRecord({ person, ...rest }: DetailsProps & { person: DeskHandyman }) {
+  const first = firstName(person.name);
+  return (
+    <section aria-label={person.name} className="dtm-record">
+      <header className="dtm-head">
+        <span className="dtm-face" aria-hidden="true">
+          {initials(person.name)}
+        </span>
+        <div>
+          <h2>{person.name}</h2>
+          <p>{joined(RESTING, tradesWords(person.skills))}</p>
+        </div>
+      </header>
+      <Details first={first} {...rest} />
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- the view
+
+type TeamPart = Extract<DeskPlace, { view: 'team' }>['part'];
 
 export function DeskTeam({
   partyId,
+  part = 'record',
   home,
   now,
   capabilities,
@@ -869,46 +1081,81 @@ export function DeskTeam({
 }: Opens & {
   /** The handyman in the address; null on the list's own. */
   partyId: string | null;
+  /** What the address asks for in the record's place. */
+  part?: TeamPart;
   home: DeskHomeView | undefined;
   now: Date;
-  capabilities: Parameters<typeof routeOpenTo>[1];
+  capabilities: readonly Capability[];
   onHandyman: (partyId: string) => void;
   onList: () => void;
 }) {
   const team = useRoute('deskTeamList', undefined, { refetchInterval: LIVE_REFRESH_MS });
+  const people = useRoute('deskHandymen');
   const narrow = useMediaQuery('(max-width: 899.98px)');
-  const chosen = partyId ?? (narrow ? null : (team.data?.handymen[0]?.partyId ?? null));
+  const adding = part === 'new';
+  const chosen = adding ? null : (partyId ?? (narrow ? null : (team.data?.handymen[0]?.partyId ?? null)));
+  const working = new Set(team.data?.handymen.map((handyman) => handyman.partyId));
+  const resting = (people.data?.people ?? []).filter((person) => !working.has(person.partyId));
   const list = team.data ? (
-    <TeamList view={team.data} chosen={chosen} now={now} onHandyman={onHandyman} onJob={onJob} />
+    <TeamList
+      view={team.data}
+      resting={resting}
+      chosen={chosen}
+      adding={adding}
+      canAdd={routeOpenTo('deskAddHandyman', capabilities)}
+      now={now}
+      onHandyman={onHandyman}
+      onJob={onJob}
+    />
   ) : team.isError ? (
     <Failed what="the team" onRetry={() => void team.refetch()} />
   ) : (
     <Loading label="Loading the team" />
   );
-  const record = chosen && (
+  const details = { now, home, capabilities };
+  const person = resting.find((each) => each.partyId === chosen);
+  const main = adding ? (
+    routeOpenTo('deskAddHandyman', capabilities) ? (
+      <DeskHandymanNew />
+    ) : (
+      <p className="hb-empty">Only someone who manages the handymen can add one.</p>
+    )
+  ) : !chosen || !team.data ? null : part === 'days' ? (
+    <section aria-label="Working days" className="dtm-days">
+      <Link href={teamPath(chosen, 'details')} className="hb-btn dtm-back">
+        Back to his details
+      </Link>
+      <DeskAvailability partyId={chosen} />
+    </section>
+  ) : working.has(chosen) ? (
     <Record
-      key={chosen}
+      key={`${chosen}:${part}`}
       partyId={chosen}
-      now={now}
-      home={home}
-      canEdit={routeOpenTo('setHandymanAvailability', capabilities)}
+      start={part === 'details' ? 'details' : 'now'}
       onJob={onJob}
       onCard={onCard}
+      {...details}
     />
+  ) : person ? (
+    <RestingRecord key={chosen} partyId={chosen} person={person} {...details} />
+  ) : people.isPending ? (
+    <Loading label="Loading this handyman" />
+  ) : (
+    <p className="hb-empty">There is no such handyman.</p>
   );
   if (!narrow)
     return (
       <div className="dtm">
         <div className="hb-rail dtm-list">{list}</div>
-        <div className="dtm-main">{record}</div>
+        <div className="dtm-main">{main}</div>
       </div>
     );
-  return partyId ? (
+  return partyId || adding ? (
     <div className="dtm-phone">
       <button type="button" className="hb-btn dtm-back" onClick={onList}>
         All handymen
       </button>
-      {record}
+      {main}
     </div>
   ) : (
     <div className="dtm-phone">{list}</div>

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
  * Intent: the spam choice the captain picked for Ben's card on 10 Dec 2026, "it closes the card and
- * ignores the number, with an undo". What Ben presses on each screen and what the page then asks of
- * the API; what the API does with it is tools/v1/spam-sender.test.ts.
+ * ignores the number, with an undo", and his answer of the same day on tagging, a tick he can untick
+ * on the customer's card (HAO-937 piece 2). What Ben presses on each screen and what the page then
+ * asks of the API; what the API does with it is tools/v1/spam-sender.test.ts.
  */
 import type { ExceptionItem, PipelineCard } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -63,7 +64,7 @@ it('offers the spam choice beside closing the card, and presses it with no note'
   );
 });
 
-it('says on the customer card since when their messages are ignored, with Undo', async () => {
+it('shows a tagged sender ticked on their card, and unticking asks for them to be answered', async () => {
   const tile: PipelineCard = {
     key: 'call:one',
     place: 'calls',
@@ -91,7 +92,12 @@ it('says on the customer card since when their messages are ignored, with Undo',
           partyId,
           name: 'Test Sender',
           contact: [{ kind: 'whatsapp', value: '+447700900801' }],
-          ignored: { addresses: ['+447700900801'], since: '2026-10-02T09:15:00Z' },
+          spam: { ticked: true, addresses: ['+447700900801'], since: '2026-10-02T09:15:00Z' },
+          money: { owedPence: 0, paidPence: 0 },
+          stopContact: null,
+          firstContact: null,
+          quotes: [],
+          invoices: [],
           notCustomer: 'spam',
           jobs: [],
           timeline: [],
@@ -104,8 +110,10 @@ it('says on the customer card since when their messages are ignored, with Undo',
   });
   await userEvent.click(await screen.findByRole('button', { name: /Test Sender/ }));
   const card = await screen.findByRole('region', { name: 'Not a customer' });
-  expect(await within(card).findByText('Ignored as spam since Fri 2 Oct, 10:15')).toBeVisible();
-  await userEvent.click(within(card).getByRole('button', { name: 'Undo' }));
+  expect(await within(card).findByText('Spam since Fri 2 Oct, 10:15')).toBeVisible();
+  const tick = within(card).getByRole('checkbox', { name: 'Spam' });
+  expect(tick).toBeChecked();
+  await userEvent.click(tick);
   await waitFor(() =>
     expect(calls).toContainEqual(
       expect.objectContaining({

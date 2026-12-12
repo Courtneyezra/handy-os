@@ -4,7 +4,7 @@
  */
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import type { ApiResponse } from '@handy-os/contracts';
+import { landlordPageOf, type ApiResponse } from '@handy-os/contracts';
 import { Button, Card } from '@handy-os/ui';
 import { useLocation } from 'wouter';
 import { trackPage } from '../analytics/analytics';
@@ -49,7 +49,7 @@ function Session({ token, held, api, client }: LandlordAppProps & { client: Land
   useEffect(() => {
     // The token leaves the address bar and the history as soon as the cookie holds it.
     if (token && opened.isSuccess && location.startsWith('/landlord/'))
-      navigate('/my-homes', { replace: true });
+      navigate(landlordPageOf(window.location.search), { replace: true });
   }, [token, opened.isSuccess, location, navigate]);
   useEffect(() => {
     if (location.startsWith('/my-homes')) trackPage(location);

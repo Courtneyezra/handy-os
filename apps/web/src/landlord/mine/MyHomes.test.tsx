@@ -6,7 +6,7 @@
  * and leaving. Who may read what is the API's, proved there.
  * Everyone here is invented, on Ofcom's drama numbers.
  */
-import type { MyHome, MyLandlordView, MyPlan, MyRepair } from '@handy-os/contracts';
+import type { MyHome, MyLandlordView, MyPlan, MyRepair, MyVisit } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -157,6 +157,13 @@ const view: MyLandlordView = {
 
 const base = { ...answer('me', meAs('landlord')), ...answer('myLandlord', view) };
 
+/** The home file is shut until opened: this opens it as a landlord does and gives back what is inside. */
+async function openHomeFile() {
+  const section = await screen.findByRole('region', { name: 'Home file' });
+  await userEvent.click(within(section).getByText(/on file/));
+  return within(section).getByLabelText('Home file', { selector: 'div' });
+}
+
 describe('a signed-in landlord’s repairs', () => {
   it('lists each repair as a row with its state, and the price on the one needing a yes', async () => {
     renderApp({ answers: base, at: '/my-homes/repairs' });
@@ -266,6 +273,25 @@ describe('the landlord’s first page', () => {
     expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', `/my-homes/repairs/${TAP}`);
   });
 
+  // DESIGN.md, the customer look: a screen has one yellow button.
+  it('gives the yellow button to the first thing that needs a yes and a plain one to the next', async () => {
+    const fan: MyRepair = {
+      ...priced,
+      jobId: id(968),
+      title: 'Bathroom fan is loud',
+      price: { totalPence: 9600, days: [], lapsed: false },
+    };
+    renderApp({
+      answers: { ...base, ...answer('myLandlord', { ...view, repairs: [priced, fan] }) },
+      at: '/my-homes',
+    });
+    const needs = await screen.findByRole('region', { name: 'What needs you' });
+    expect(within(needs).getByRole('link', { name: 'Approve £144' })).toHaveClass('hs-btn-hy');
+    const next = within(needs).getByRole('link', { name: 'Approve £96' });
+    expect(next).toHaveClass('hs-btn-line');
+    expect(next).not.toHaveClass('hs-btn-hy');
+  });
+
   it('says so when nothing needs the landlord', async () => {
     renderApp({
       answers: { ...base, ...answer('myLandlord', { ...view, repairs: [booked] }) },
@@ -302,6 +328,38 @@ describe('a signed-in landlord’s homes', () => {
     expect(screen.getByRole('region', { name: 'Costs and plan' })).toHaveTextContent(
       'Paid for repairs this year: £43',
     );
+  });
+
+  // The bug fixed: a home's page asked for its first visit's day in two forms, and said so twice in one.
+  it('asks for the day of a home’s first visit once on its page, under what needs the landlord there', async () => {
+    const first: MyVisit = {
+      propertyId: HOME,
+      address: ADDRESS,
+      open: {
+        visitId: id(971),
+        status: 'planned',
+        first: true,
+        dueOn: '2026-12-31',
+        day: null,
+        slot: null,
+        started: false,
+        options: [
+          { day: '2026-12-15', slot: 'am' },
+          { day: '2026-12-16', slot: 'pm' },
+        ],
+      },
+      last: null,
+    };
+    renderApp({
+      answers: { ...base, ...answer('myLandlord', { ...view, visits: [first] }) },
+      at: `/my-homes/homes/${HOME}`,
+    });
+    const needs = await screen.findByRole('region', { name: 'Needs you here' });
+    expect(within(needs).getByRole('heading', { name: 'Pick a day for the first visit' })).toBeVisible();
+    expect(within(needs).getByRole('button', { name: 'Book the visit' })).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Book the visit' })).toHaveLength(1);
+    expect(screen.queryByText('Pick a day for the first home visit.')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Home visits here' })).toHaveTextContent('No visits yet.');
   });
 
   it('gives a plan home its rental database answers to copy, and says what is still missing', async () => {
@@ -471,10 +529,20 @@ describe('a signed-in landlord’s homes', () => {
     ]);
   });
 
+  // The owner's note on round 1 of these pages: fold the home file away on a home's page until it is opened.
+  it('keeps the home file shut on a home’s page until the landlord opens it, and says what it holds', async () => {
+    renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
+    const section = await screen.findByRole('region', { name: 'Home file' });
+    const stopcock = within(section).getByDisplayValue('Under the kitchen sink');
+    expect(stopcock).not.toBeVisible();
+    await userEvent.click(within(section).getByText('1 of 9 places on file, 1 item listed'));
+    expect(stopcock).toBeVisible();
+  });
+
   it("shows the home file and saves where a thing is from the home's page", async () => {
     const answers = { ...base, ...answer('myHomeSetPlace', { ok: true }) };
     const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     expect(within(file).getByDisplayValue('Under the kitchen sink')).toBeInTheDocument();
     expect(within(file).getByText('Boiler, Worcester Greenstar 30i, 2019')).toBeInTheDocument();
     await userEvent.type(within(file).getByLabelText('Fuse box'), 'Hall cupboard');
@@ -496,7 +564,7 @@ describe('a signed-in landlord’s homes', () => {
       ...answer('myHomeRemoveItem', { ok: true }),
     };
     const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     await userEvent.type(within(file).getByLabelText('Item'), 'Oven');
     await userEvent.type(within(file).getByLabelText('Make'), 'Bosch');
     await userEvent.type(within(file).getByLabelText('Year'), '2021');
@@ -520,7 +588,7 @@ describe('a signed-in landlord’s homes', () => {
       answers: { ...base, ...answer('myHomeSetPlace', { ok: true }) },
       at: `/my-homes/homes/${HOME}`,
     });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     expect(within(file).getByDisplayValue('Turn clockwise')).toBeInTheDocument();
     const where = within(file).getByDisplayValue('Under the kitchen sink');
     await userEvent.clear(where);
@@ -548,7 +616,7 @@ describe('a signed-in landlord’s homes', () => {
       [`POST /v1/landlord/homes/${HOME}/items`]: refusal(500, 'unavailable'),
     };
     renderApp({ answers: failing, at: `/my-homes/homes/${HOME}` });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     await userEvent.type(within(file).getByLabelText('Item'), 'Oven');
     await userEvent.click(within(file).getByRole('button', { name: 'Add to inventory' }));
     expect(await within(file).findByRole('alert')).toHaveTextContent('That was not saved');

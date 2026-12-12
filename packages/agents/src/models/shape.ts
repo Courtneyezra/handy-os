@@ -231,13 +231,19 @@ export const SEARCH_PRICE_SYSTEM =
 export interface DescribeCall {
   /** The stored-media key, resolved by the description route handed to the model layer. */
   path: string;
+  /** A paper is a page to read, so a PDF one (`mimeType`) is an `image` here. */
   kind: 'image' | 'video';
   mimeType: string;
+  /** The file itself, when it is not kept in the store: `path` is then only its name. */
+  object?: { bytes: Uint8Array; contentType: string };
   mediaId: string;
   /** What the customer wrote with it, so the description is read in context. */
   customerContext: string | null;
-  /** A handyman's video of work found on site: what he says is wanted as well as what it shows. */
-  purpose?: 'found_work';
+  /**
+   * `found_work`: a handyman's video of work found on site, where what he says is wanted as well as
+   * what it shows. `paper`: a landlord's certificate, read for its kind, dates and number.
+   */
+  purpose?: 'found_work' | 'paper';
 }
 
 export type DescribeResult =

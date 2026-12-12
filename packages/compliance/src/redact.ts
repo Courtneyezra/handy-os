@@ -14,7 +14,7 @@ import type { Actor, EventType, RedactionReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { HOME_VISIT_ROOMS } from '@handy-os/domain';
 import { redactQuoteVersionWords } from '@handy-os/quoting';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, notLike } from 'drizzle-orm';
 
 const {
   parties,
@@ -35,8 +35,10 @@ const {
   homeItems,
   homePlaces,
   landlordNotes,
+  notes,
   homeIssues,
   homeVisitChecks,
+  spamTags,
 } = schema;
 
 /** The name an erased person is shown under. */
@@ -67,12 +69,14 @@ async function record(
     | 'document.erased'
     | 'bridge.redacted'
     | 'exception.redacted'
+    | 'spam_tag.redacted'
     | 'agent.rationale_redacted'
     | 'feed_post.redacted'
     | 'inbound_receipt.redacted'
     | 'email_log.redacted'
     | 'tenancy.redacted'
     | 'landlord_note.redacted'
+    | 'note.redacted'
     | 'home_place.redacted'
     | 'home_item.redacted'
     | 'home_visit_check.redacted'
@@ -134,6 +138,27 @@ export async function eraseIdentifier(
     .returning({ id: partyIdentifiers.id });
   if (!row) return false;
   await record(scope, 'party.identifier_erased', row.id, how);
+  return true;
+}
+
+/**
+ * The address on a spam tag goes, and the tag stops: there is no longer anyone to stop answering or
+ * to put on Ben's card.
+ */
+export async function redactSpamTag(scope: BusinessScope, tagId: string, how: Redaction): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(spamTags)
+    .set({ address: `erased:${tagId}`, status: 'untagged' })
+    .where(
+      and(
+        eq(spamTags.businessId, scope.businessId),
+        eq(spamTags.id, tagId),
+        notLike(spamTags.address, 'erased:%'),
+      ),
+    )
+    .returning({ id: spamTags.id });
+  if (!row) return false;
+  await record(scope, 'spam_tag.redacted', row.id, how);
   return true;
 }
 
@@ -210,6 +235,18 @@ export async function redactLandlordNote(
     .returning({ id: landlordNotes.id });
   if (!row) return false;
   await record(scope, 'landlord_note.redacted', row.id, how);
+  return true;
+}
+
+/** The office's words about an erased customer, or about their home, go. */
+export async function redactNote(scope: BusinessScope, noteId: string, how: Redaction): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(notes)
+    .set({ body: ERASED_WORDS, redactedAt: how.now })
+    .where(and(eq(notes.businessId, scope.businessId), eq(notes.id, noteId), isNull(notes.redactedAt)))
+    .returning({ id: notes.id });
+  if (!row) return false;
+  await record(scope, 'note.redacted', row.id, how);
   return true;
 }
 
@@ -377,6 +414,27 @@ export async function redactJob(scope: BusinessScope, jobId: string, how: Redact
       customerTimeframe: job.timeframe ? { ...job.timeframe, label: ERASED_WORDS } : null,
     })
     .where(mine);
+  await record(scope, 'job.redacted', jobId, how, true);
+  return true;
+}
+
+/**
+ * The days a tenant said they are in go from a landlord's own job they were only noted on for the
+ * visit; its scope and timing are the landlord's words and stay.
+ */
+export async function redactTenantDays(
+  scope: BusinessScope,
+  jobId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId));
+  const [job] = await scope.tx
+    .select({ tenantDays: schema.jobs.tenantDays })
+    .from(schema.jobs)
+    .where(mine)
+    .for('update');
+  if (!job?.tenantDays) return false;
+  await scope.tx.update(schema.jobs).set({ tenantDays: null }).where(mine);
   await record(scope, 'job.redacted', jobId, how, true);
   return true;
 }

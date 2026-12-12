@@ -9,8 +9,8 @@ record is kept outside this repository and grows as new answers are given.
 | Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
-| States of itself            | 289 answers, the highest being 289, as at 7 Dec 2026                        |
-| sha256 of `docs/rulings.md` | `302e6af49628b0a746e2d6f3a2a1143477cf3cce8300b45a015779efb1a53847`          |
+| States of itself            | 290 answers, the highest being 290, as at 11 Dec 2026                       |
+| sha256 of `docs/rulings.md` | `8378232b0aaa3956f3f777948f5270fdebbadf971d5831b4c7f848fc03aec2a9`          |
 
 ## Is the copy current?
 
@@ -47,6 +47,12 @@ Answer 289 (7 Dec 2026) was added in this repository first, from the captain's c
 Answer 288 (30 Nov 2026) was added in this repository first, from the captain's choices on the preview of the redrawn
 Today screen; answer 95 carries an in-place mark of what 288 changes, and the live record must be given both.
 
+Answer 290 (11 Dec 2026) was added in this repository first, from the captain's words on the plan for the desk as one
+hub and the plan's answers as saved; answer 288 carries an in-place mark of what 290 changes, and the live record must
+be given both. Answer 290 carries an in-place mark of the captain's choice of 11 Dec 2026 that the founder's pages take
+the desk's look, from the earlier plan pick "One staff look, from the desk, and one customer look"; the live record must
+be given that mark too.
+
 ## Classification pass
 
 The record was written as working notes and named real people and real jobs in eight places. Nothing
@@ -59,11 +65,11 @@ renumbered.
 | 15   | a production thread id and a customer's first name              | customer identifier | `[thread id removed] ([customer name removed])` |
 | 361  | a mobile phone number                                           | phone number        | `[phone number removed]`                        |
 | 380  | a customer's first name, twice (a case study and its task name) | customer identifier | `[customer name removed]`, `[removed]`          |
-| 766  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
-| 958  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 1007 | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 1049 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
-| 1050 | a customer's postcode                                           | address             | `[postcode removed]`                            |
+| 770  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
+| 962  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1011 | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1053 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
+| 1054 | a customer's postcode                                           | address             | `[postcode removed]`                            |
 
 Left in, on purpose: the first names of the people who run the business and the names of products and
 suppliers. They are not customers, and the answers do not read without them.
@@ -130,6 +136,8 @@ record holds.
 | 192               | Ben's quote message carries a call line he may edit                  | answers 261, 264                                                                     |
 | 274               | the handyman approves the quote before the desk stays silent         | customer picks, founder 21 Nov 2026                                                  |
 | 276               | the name is first told with the quote the handyman approved          | customer picks, founder 21 Nov 2026                                                  |
+| 288               | the other desk pages keep their look                                 | answer 290: the pages that fold into Today wear that screen's look                   |
+| 290               | the founder's pages keep their own look                              | the captain, 11 Dec 2026: one staff look, from the desk, and one customer look       |
 
 ## Dated revisions
 
@@ -174,6 +182,7 @@ notes forward, and the live record must be given the same revisions.
 | 26     | 5 Dec 2026  | the landlord's signed-in page: repairs, homes, visits, costs and certificates, with the tenant's repair messages         |
 | 26     | 6 Dec 2026  | the landlord plan: £30 a home a month by saved card, 12 months, visits with the paid fee, and booking within a limit     |
 | 150    | 6 Dec 2026  | a manager kept as a landlord joins and pays as one; one monthly bill is not built                                        |
+| 150    | 10 Dec 2026 | the desk knows a landlord writing from their own number and answers from their record; let-home work is a repair         |
 
 Answer 140 (24 Nov 2026) lets the desk state a customer's quote's two prices and its Fixed-price guarantee line as
 facts of it. On 7 Dec 2026 the founder dropped the Fixed-price guarantee from prices, so no new quote carries that line

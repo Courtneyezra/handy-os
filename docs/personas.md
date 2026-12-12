@@ -175,6 +175,19 @@ and again the next morning, then leads Ben's list to ring. In an emergency the t
 steps and the landlord is told at once. One reported only through the web form stays the tenant's own
 job, which Ben checks before a price goes.
 
+**Built: the desk knows a landlord.** A landlord or property manager who writes by WhatsApp, text or email from a
+number or address known to be theirs is answered from their own record: their homes, tenants, visits, open repairs,
+papers and plan, read afresh on every message. A question about those opens no new job. A landlord not on the plan who asks
+about visits or safety papers is answered, then told once that the plan covers them. The desk can send a fresh private link
+to the page asked for. A web form proves nobody, so it is shown
+none of this.
+
+Work they ask for at a home they let is that home's repair. Where they name the home, or it is the only home on their
+record and nothing they wrote points elsewhere, the job is placed there and they are asked for no postcode, not whose
+place it is and no tenant days. The price is theirs, and the tenant is not told of it. Work at a home they live in, or
+at a home they do not name where they keep more than one, is an ordinary enquiry. A phone call and a web form place
+nothing.
+
 **Built: the landlord's page.** A landlord's private link, or the sign-in Ben invites them to, opens
 **Your homes**, with **Home**, **Repairs**, **Homes** and **Plan**. The link lasts 30 days, until a newer one
 replaces it, and holds that landlord's rights on that browser. A landlord with no session can have a fresh
@@ -198,13 +211,15 @@ emergency) is booked on one of the tenant's days, the deposit is taken from the 
 landlord is told. An emergency within the emergency limit takes the first free handyman, without
 waiting for the tenant's days. A landlord's or manager's own job at a home they keep opens the same
 landlord's page from its price link, with no Let us pick or Priority: no tenant gives days, so they pick a
-day a handyman can start, and approving takes the deposit from the saved card and books it. Joining is open only under terms whose wording the captain has approved (version 2, which names the free first month, is waiting for that).
+day a handyman can start, and approving takes the deposit from the saved card and books it. At a home they let,
+they can leave the day to the tenant instead, which is the choice the page opens on: we name a weekday, send the tenant
+a link with no price, and the tenant may move it. The tenant is put on the job once it is booked, whoever chose the day, and is told the day and the arrival, and a new day when someone else moves it; the landlord stays the one who pays. Joining is open only under terms whose wording the captain has approved (version 2, which names the free first month, is waiting for that).
 A new landlord comes in from the offer page at `/landlords` (the old `/property-managers` serves the same page): a short form makes them a landlord, or finds the one with that number, and asks them to send a typed code on WhatsApp from it (or to have their link texted instead); the page then carries on into their own page, which opens with slides to add a home and its tenants. "Call me first" sends nothing and leaves Ben a note. Visits are
 given only for homes on a paid plan; Ben can still book one himself.
 
 **Not built.** One monthly bill for a manager in place of a saved card. A
-tenant cannot move a booked repair to another day themselves. A landlord's or letting agent's own
-enquiries are otherwise treated as any customer's.
+tenant cannot move a booked repair to another day themselves, other than a day the landlord left to them. A
+landlord's or letting agent's own enquiries about anywhere but a home they let are treated as any customer's.
 
 **V1 must never**
 

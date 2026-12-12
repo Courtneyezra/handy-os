@@ -1,12 +1,179 @@
-/* Ported from the approved preview CSS: WorkVariants, OfferVariants, QuoteVariants, TodayVariants.
-   All selectors are scoped to the handyman surface; the desk and customer keep their own design. */
+/* The handyman app, in the staff look (DESIGN.md): the desk's grounds, ink, ice cyan and ember, Space
+   Grotesk at 500, and JetBrains Mono for times and amounts. All selectors are scoped to the handyman
+   surface, its sheets and the calendar it shares with the desk; the customer keeps their own design.
+   It is always dark: he has no light switch. */
+
+/* The shared components on the dark surface (the app and its sheets) take the desk's vocabulary, so
+   a button or a chip is the same thing on both. */
+.hs-int.hs-dark {
+  font-family: var(--desk-font-sans);
+  line-height: 1.5;
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+}
+.hs-dark :where(button, input, select, textarea) {
+  font-family: inherit;
+}
+.hs-dark :where(h1, h2, h3, b, strong, dd, th) {
+  font-weight: 500;
+}
+.hs-dark ::selection {
+  background: var(--desk-accent-dim);
+  color: var(--desk-fg-1);
+}
+.hs-dark .hs-btn {
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
+  background: transparent;
+  color: var(--desk-fg-1);
+  font: 500 15px/1.4 var(--desk-font-sans);
+}
+.hs-dark .hs-btn-sm {
+  font-size: 13px;
+}
+/* The one step he would take: filled in the accent. */
+.hs-dark :is(.hs-btn-amber, .hs-btn-dark) {
+  border-color: transparent;
+  background: var(--desk-accent);
+  color: var(--desk-on-accent);
+}
+.hs-dark :is(.hs-btn-amber, .hs-btn-dark):active:enabled {
+  background: var(--desk-accent-strong);
+}
+.hs-dark .hs-btn-slate {
+  border-color: transparent;
+  background: var(--desk-bg-3);
+}
+.hs-dark .hs-btn-red {
+  border-color: var(--desk-danger);
+  background: transparent;
+  color: var(--desk-danger);
+}
+.hs-dark :is(.hs-field, select, textarea) {
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-1);
+  color: var(--desk-fg-1);
+}
+.hs-dark ::placeholder {
+  color: var(--desk-fg-3);
+}
+.hs-dark :is(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--desk-accent);
+}
+.hs-dark .hs-field:focus-visible {
+  outline-color: var(--desk-accent);
+}
+.hs-dark .hs-alert {
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-danger-dim);
+  color: var(--desk-danger);
+}
+.hs-dark .hs-chip {
+  border-radius: var(--desk-radius-sm);
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.hs-dark .hs-chip-a {
+  background: var(--desk-warn-dim);
+  color: var(--desk-warn);
+}
+.hs-dark .hs-chip-g {
+  background: var(--desk-accent-dim);
+  color: var(--desk-accent-text);
+}
+.hs-dark .hs-chip-r {
+  background: var(--desk-danger-dim);
+  color: var(--desk-danger);
+}
+.hs-dark :is(.hs-chip-s, .hs-chip-d) {
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-2);
+}
+.hs-dark .hs-card-decision {
+  border: 1px solid var(--desk-warn);
+}
+/* A chip is as wide as its words, also where a column would stretch it. */
+.hs-dark .hs-stack > .hs-chip {
+  align-self: flex-start;
+}
+.hs-dark :is(.hs-big, .hs-title, .hs-tap) {
+  font-weight: 500;
+}
+.hs-dark .hs-ey {
+  font-weight: 500;
+}
+.hs-dark .hs-linkbtn {
+  font: 500 14px/1.4 var(--desk-font-sans);
+}
+.hs-dark :where(a) {
+  color: var(--desk-accent-text);
+}
+/* Times and amounts are set in the mono, as on the desk. */
+.hs-dark :is(time, .hs-num, .hs-tl .t) {
+  font-family: var(--desk-font-mono);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* A booked time is the calm colour. */
+.hs-dark .hs-tl .t {
+  color: var(--desk-accent-text);
+}
+.hs-dark .hs-tl .leg {
+  border-left-color: var(--desk-line-2);
+  color: var(--desk-fg-2);
+}
+.hs-dark :is(.hs-media-t, .hs-ph) {
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-2);
+  font-weight: 400;
+}
+.hs-dark .hs-thumbs img {
+  border-radius: var(--desk-radius-md);
+}
+.hs-dark .hs-av {
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-2);
+  font-weight: 500;
+}
+.hs-dark .hs-msg small {
+  font-family: var(--desk-font-mono);
+  color: var(--desk-fg-2);
+  opacity: 1;
+}
+/* A message that was stopped: the danger colour and a dashed edge, with the word that says so. */
+.hs-dark .hs-msg-held {
+  border: 1px dashed var(--desk-danger);
+  background: transparent;
+  color: var(--desk-fg-1);
+}
+.hs-dark .hs-msg-held small {
+  color: var(--desk-danger);
+  font-weight: 400;
+}
+
 .hs-handyman {
-  background: var(--slate-900);
-  color: var(--white);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
   font-size: 14px;
 }
+/* A folded part is a row with a line above it and a mark that says it opens. */
 .hs-handyman .hs-disc summary {
-  color: var(--white);
+  justify-content: space-between;
+  border-top: 1px solid var(--desk-line-1);
+  color: var(--desk-fg-1);
+  font-weight: 500;
+}
+.hs-handyman .hs-disc summary::after {
+  content: '+';
+  font: 400 16px/1 var(--desk-font-mono);
+  color: var(--desk-fg-2);
+}
+.hs-handyman .hs-disc[open] summary::after {
+  content: '\2212';
 }
 .hs-handyman > .hs-body {
   padding: 4px 14px 16px;
@@ -15,23 +182,54 @@
 }
 .hs-handyman .hs-big {
   font-size: 22px;
-  font-weight: 800;
+  font-weight: 500;
+}
+/* A heading inside a card names the card: the page's own heading stays the largest thing. */
+.hs-handyman .hs-card h2.hs-big {
+  font-size: 15px;
+  line-height: 1.4;
 }
 .hs-handyman .hs-ey {
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  color: var(--slate-400);
+  flex: none;
+  font-size: 11px;
+  letter-spacing: 0.09em;
+  color: var(--desk-fg-3);
 }
 .hs-handyman .hs-tiny {
   font-size: 12px;
 }
 .hs-handyman .hs-card {
-  border-radius: var(--radius-inset);
+  border-radius: var(--desk-radius-lg);
   border-color: transparent;
   padding: 12px;
 }
 .hs-handyman .hs-btn {
   min-height: 44px;
+}
+/* Directions, Call and Message share one line as equal buttons. How the call is placed is said
+   above them, and what became of it below. */
+.hs-handyman .hs-visit-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hs-handyman .hs-visit-actions > .hs-stack {
+  display: contents;
+}
+.hs-handyman .hs-visit-actions > .hs-stack > p {
+  flex: 0 0 100%;
+  order: 1;
+}
+.hs-handyman .hs-visit-actions > .hs-stack > .hs-mut {
+  order: -1;
+}
+.hs-handyman .hs-visit-actions :is(a, .hs-btn) {
+  flex: 1 1 0;
+  width: auto;
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
+  color: var(--desk-fg-1);
+  font: 500 15px/1.4 var(--desk-font-sans);
+  text-decoration: none;
 }
 .hs-handyman .hs-visit-actions > a,
 .hs-handyman .hs-confirmation {
@@ -49,19 +247,14 @@
 .hs-handyman .hs-btn-lg {
   min-height: 64px;
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .hs-handyman .hs-btn-ghost {
   border-width: 1px;
-  border-color: var(--slate-600);
-}
-.hs-handyman .hs-field {
-  background: var(--slate-800);
-  color: var(--white);
-  border-color: var(--slate-600);
+  border-color: var(--desk-edge);
 }
 .hs-handyman :is(a, button, input, textarea, select, summary):focus-visible {
-  outline: 3px solid var(--amber-400);
+  outline: 2px solid var(--desk-accent-text);
   outline-offset: 2px;
 }
 .hs-handyman-top {
@@ -71,8 +264,9 @@
   padding: 8px 12px 4px;
 }
 .hs-handyman-top b {
-  font-size: 17px;
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--desk-fg-2);
 }
 .hs-outline {
   width: 24px;
@@ -91,14 +285,14 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--slate-600);
-  border-radius: 50%;
-  background: var(--slate-900);
-  color: var(--white);
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
+  background: transparent;
+  color: var(--desk-fg-1);
   cursor: pointer;
 }
 .hs-round:focus-visible {
-  outline: 3px solid var(--amber-400);
+  outline: 2px solid var(--desk-accent-text);
   outline-offset: 2px;
 }
 .hs-round:disabled {
@@ -109,8 +303,8 @@
   display: flex;
   justify-content: space-around;
   padding: 6px 8px calc(10px + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--slate-800);
-  background: var(--slate-900);
+  border-top: 1px solid var(--desk-line-1);
+  background: var(--desk-bg-0);
   position: fixed;
   bottom: 0;
   left: 0;
@@ -126,36 +320,40 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  border-radius: 14px;
-  color: var(--slate-400);
+  border-radius: var(--desk-radius-md);
+  color: var(--desk-fg-2);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 500;
   text-decoration: none;
 }
+/* The tab he is on is named by its ground and its ink, as the desk's views are. */
 .hs-handyman-tab[aria-current='page'] {
-  color: var(--amber-400);
+  color: var(--desk-fg-1);
 }
+.hs-handyman-tab[aria-current='page'] .hs-handyman-tab-icon {
+  background: var(--desk-bg-3);
+}
+/* A job in a list is a row on the ground, told from the next by a line: only what leads a tab is a
+   card. */
 .hs-work-card {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 76px;
-  padding: 10px 12px;
-  border-radius: var(--radius-inset);
-  background: var(--slate-800);
-  color: var(--white);
-  border: 1px solid transparent;
+  padding: 10px 0;
+  border-top: 1px solid var(--desk-line-1);
+  color: var(--desk-fg-1);
 }
-.hs-work-offer {
-  border-color: var(--amber-400);
+.hs-work-group > ul {
+  gap: 0;
 }
 .hs-work-thumb {
   flex: none;
   width: 60px;
   height: 60px;
-  border-radius: 12px;
+  border-radius: var(--desk-radius-md);
   object-fit: cover;
-  background: var(--slate-700);
+  background: var(--desk-bg-3);
 }
 .hs-work-date {
   flex: none;
@@ -166,30 +364,30 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  border: 1px solid var(--slate-700);
-  border-radius: 12px;
-  background: var(--slate-900);
+  border: 1px solid var(--desk-line-2);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-2);
   line-height: 1.1;
 }
 .hs-work-date b {
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
   font-size: 11px;
   text-transform: uppercase;
 }
 .hs-work-date span {
+  font-family: var(--desk-font-mono);
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 400;
 }
 .hs-work-date.today {
-  border-color: var(--amber-400);
+  border-color: var(--desk-accent);
 }
 .hs-work-date.today b {
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
 }
 .hs-work-status.good {
-  color: var(--good-bg);
+  color: var(--desk-fg-2);
   font-size: 12px;
-  font-weight: 700;
 }
 .hs-work-link {
   color: inherit;
@@ -204,7 +402,7 @@
 }
 .hs-work-title {
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -217,37 +415,37 @@
 }
 .hs-work-pay small {
   font-size: 12px;
-  font-weight: 700;
-  color: var(--amber-400);
+  font-weight: 500;
+  color: var(--desk-accent-text);
 }
 .hs-work-pay b {
   font-size: 22px;
-  font-weight: 800;
-  color: var(--amber-400);
+  font-weight: 500;
+  color: var(--desk-accent-text);
   line-height: 1;
 }
 .hs-work-pay span {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .hs-handyman-chip {
   display: inline-flex;
   align-items: center;
   min-height: 30px;
   padding: 3px 8px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--desk-radius-sm);
   font-size: 12.5px;
-  font-weight: 700;
-  color: var(--slate-200);
-  border: 1px solid var(--slate-600);
+  font-weight: 500;
+  color: var(--desk-fg-1);
+  border: 1px solid var(--desk-edge);
 }
 .hs-handyman-chip-amber {
-  color: var(--amber-400);
-  border-color: var(--amber-400);
+  color: var(--desk-warn);
+  border-color: var(--desk-warn);
 }
 .hs-handyman-chip-green {
   background: rgba(220, 252, 231, 0.12);
-  color: var(--good-bg);
+  color: var(--desk-accent-text);
   border-color: rgba(220, 252, 231, 0.35);
 }
 .hs-handyman-sheet {
@@ -258,8 +456,8 @@
   margin: 0 auto;
   padding: 16px 18px calc(20px + env(safe-area-inset-bottom));
   border: 0;
-  border-top: 1px solid var(--slate-600);
-  border-radius: 20px 20px 0 0;
+  border-top: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-lg) var(--desk-radius-lg) 0 0;
   overflow-y: auto;
 }
 .hs-handyman-sheet::backdrop {
@@ -270,8 +468,8 @@
   font-size: 17px;
 }
 .hs-handyman-sheet .hs-field {
-  background: var(--slate-900);
-  color: var(--white);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
 }
 .hs-handyman-sheet > * + * {
   margin-top: 10px;
@@ -285,32 +483,32 @@
   flex: 1;
   height: 4px;
   border-radius: 2px;
-  background: var(--slate-700);
+  background: var(--desk-bg-3);
 }
 .hs-handyman-progress .done {
-  background: var(--good-bg);
+  background: var(--desk-accent);
 }
 .hs-handyman-progress .now {
-  background: var(--amber-400);
+  background: var(--desk-accent);
 }
 .hs-handyman .hs-pay {
   margin: 0;
 }
 .hs-handyman .hs-pay-lab {
   font-size: 22px;
-  font-weight: 700;
-  color: var(--amber-400);
+  font-weight: 500;
+  color: var(--desk-accent-text);
 }
 .hs-handyman .hs-pay-amt {
   font-size: 56px;
-  font-weight: 800;
+  font-weight: 500;
   line-height: 1;
   letter-spacing: -1px;
 }
 .hs-work-words {
   margin: 2px 0 0;
   font-size: 24px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .hs-clock-compact {
   flex-direction: column;
@@ -323,10 +521,10 @@
   height: 72px;
 }
 .hs-clock-compact .arc {
-  stroke: var(--amber-400);
+  stroke: var(--desk-warn);
 }
 .hs-clock-compact text {
-  fill: var(--white);
+  fill: var(--desk-fg-1);
 }
 .hs-clock-compact > div {
   display: none;
@@ -334,7 +532,7 @@
 .hs-clock-compact::after {
   content: 'to decide';
   font-size: 12px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-clock-compact.hs-clock-small svg {
   width: 48px;
@@ -345,7 +543,7 @@
 }
 .hs-clock-paused {
   font-size: 12px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-handyman .hs-line {
   border: 0;
@@ -374,10 +572,10 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--slate-600);
+  background: var(--desk-idle);
 }
 .hs-page-dots [aria-current='step'] i {
-  background: var(--amber-400);
+  background: var(--desk-accent);
 }
 .hs-quote-line {
   min-height: 55dvh;
@@ -395,15 +593,15 @@
   text-overflow: ellipsis;
 }
 .hs-quote-notes {
-  border-top: 1px solid var(--slate-700);
+  border-top: 1px solid var(--desk-line-1);
   padding-top: 10px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
   font-size: 14px;
 }
 .hs-quote-notes h3 {
   margin: 0 0 6px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -414,6 +612,22 @@
 .hs-quote-notes li + li {
   margin-top: 4px;
 }
+.hs-agreed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-agreed p {
+  margin: 0;
+}
+.hs-agreed > li + li {
+  padding-top: 12px;
+  border-top: 1px solid var(--desk-line-1);
+}
+.hs-agreed-changed {
+  padding-left: 10px;
+  border-left: 3px solid var(--desk-warn);
+}
 .hs-material-row {
   width: 100%;
   min-height: 44px;
@@ -422,9 +636,9 @@
   justify-content: space-between;
   gap: 10px;
   border: 0;
-  border-top: 1px solid var(--slate-800);
+  border-top: 1px solid var(--desk-line-1);
   background: none;
-  color: var(--slate-200);
+  color: var(--desk-fg-1);
   text-align: left;
   font: inherit;
   cursor: pointer;
@@ -435,7 +649,7 @@
 .hs-material-row small {
   display: block;
   margin-top: 4px;
-  color: var(--slate-600);
+  color: var(--desk-fg-3);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -443,13 +657,13 @@
   width: 32px;
   height: 32px;
   padding: 6px;
-  border: 1px solid var(--slate-600);
+  border: 1px solid var(--desk-edge);
   border-radius: 50%;
 }
 .hs-quote-paper {
-  background: var(--white);
-  color: var(--slate-900);
-  border-radius: var(--radius-inset);
+  background: var(--desk-fg-1);
+  color: var(--desk-on-accent);
+  border-radius: var(--desk-radius-lg);
   padding: 18px;
   display: flex;
   flex-direction: column;
@@ -466,39 +680,40 @@
 .hs-handyman .hs-stp-b {
   width: 52px;
   height: 52px;
-  border-radius: 50%;
-  background: var(--slate-800);
-  color: var(--white);
-  border: 1px solid var(--slate-600);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-2);
+  color: var(--desk-fg-1);
+  border: 1px solid var(--desk-edge);
 }
 .hs-handyman .hs-stp-v {
   min-width: 150px;
   font-size: 22px;
 }
 .hs-handyman .hs-mat-on li {
-  background: var(--slate-700);
-  border-radius: var(--radius-pill);
+  background: var(--desk-bg-3);
+  border-radius: var(--desk-radius-sm);
   padding: 0 8px;
 }
 .hs-handyman .hs-msg {
   max-width: 88%;
   padding: 10px 12px;
+  border: 0;
   font-size: 14px;
-  border-radius: 14px;
+  border-radius: 12px;
 }
 .hs-handyman .hs-msg-them {
-  background: var(--slate-700);
-  color: var(--white);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
   align-self: flex-start;
 }
 .hs-handyman .hs-msg-ai {
-  background: var(--slate-800);
-  color: var(--slate-200);
+  background: var(--desk-bg-2);
+  color: var(--desk-fg-1);
   align-self: flex-start;
 }
 .hs-handyman .hs-msg-me {
-  background: var(--amber-400);
-  color: var(--slate-900);
+  background: var(--desk-accent-dim);
+  color: var(--desk-fg-1);
   align-self: flex-end;
 }
 .hs-thread-presets {
@@ -513,20 +728,20 @@
   align-self: center;
   max-width: 90%;
   padding: 6px 12px;
-  border: 1px solid var(--slate-700);
-  border-radius: 999px;
-  background: var(--slate-800);
-  color: var(--slate-300);
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-sm);
+  background: var(--desk-bg-2);
+  color: var(--desk-fg-2);
   font-size: 0.82rem;
   text-align: center;
 }
 .hs-thread-event-success {
-  border-color: var(--good-bg);
-  color: var(--good);
+  border-color: var(--desk-accent);
+  color: var(--desk-accent-text);
 }
 .hs-thread-event-warning {
-  border-color: var(--amber-400);
-  color: var(--amber-400);
+  border-color: var(--desk-warn);
+  color: var(--desk-warn);
 }
 .hs-day-photos {
   display: grid;
@@ -536,10 +751,10 @@
 .hs-day-photo {
   min-height: 92px;
   padding: 8px;
-  border-radius: 12px;
-  border: 1px dashed var(--slate-500);
-  background: var(--slate-900);
-  color: var(--slate-300);
+  border-radius: var(--desk-radius-md);
+  border: 1px dashed var(--desk-edge);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-2);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -548,7 +763,7 @@
   width: 100%;
   height: 92px;
   object-fit: cover;
-  border-radius: 12px;
+  border-radius: var(--desk-radius-md);
 }
 .hs-day-photo input {
   max-width: 100%;
@@ -607,21 +822,21 @@
   padding: 0 14px;
   border-radius: var(--radius-pill);
   border: 0;
-  background: var(--slate-900);
-  color: var(--white);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
   font: inherit;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 500;
   cursor: pointer;
 }
 .hs-media-count {
   position: absolute;
   right: 12px;
   top: 12px;
-  background: var(--slate-900);
-  color: var(--white);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
   pointer-events: none;
@@ -640,7 +855,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--white);
+  background: var(--desk-fg-1);
   opacity: 0.45;
 }
 .hs-media-dots .on {
@@ -666,8 +881,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  background: var(--navy);
-  color: var(--white);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
   margin: -18px -18px 0;
   padding: 14px 18px;
 }
@@ -676,29 +891,29 @@
   letter-spacing: 0.1em;
 }
 .hs-quote-paper .hs-pay-card {
-  border-top: 2px solid var(--navy);
+  border-top: 2px solid var(--desk-bg-0);
   padding-top: 14px;
-  color: var(--slate-900);
+  color: var(--desk-on-accent);
 }
 .hs-quote-paper .hs-pay-lab {
-  color: var(--slate-600);
+  color: var(--desk-fg-3);
   font-size: 14px;
 }
 .hs-quote-paper .hs-pay-amt {
-  color: var(--slate-900);
+  color: var(--desk-on-accent);
   font-size: 34px;
 }
 .hs-quote-paper .hs-work-words {
   font-size: 18px;
 }
 .hs-quote-paper .hs-note {
-  color: var(--slate-600);
+  color: var(--desk-fg-3);
 }
 .hs-quote-paper .hs-quote-notes {
-  color: var(--slate-600);
+  color: var(--desk-fg-3);
 }
 .hs.hs-handyman .hs-body .hs-ey {
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-quote-time {
   margin-top: auto;
@@ -715,14 +930,14 @@
   content: 'About';
   display: block;
   font-size: 12px;
-  font-weight: 700;
-  color: var(--slate-400);
+  font-weight: 500;
+  color: var(--desk-fg-2);
 }
 .hs-quote-time .hs-stp-v .hs-tiny {
   display: none;
 }
 .hs-handyman .hs-flag {
-  color: var(--amber-400);
+  color: var(--desk-warn);
 }
 .hs-handyman > .hs-handyman-top {
   max-width: 480px;
@@ -740,8 +955,8 @@
   gap: 10px;
   padding: 24px;
   text-align: center;
-  background: var(--amber-400);
-  color: var(--slate-900);
+  background: var(--desk-accent);
+  color: var(--desk-on-accent);
   animation: hs-offer-fill 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 .hs-offer-accepted .hs-outline {
@@ -751,11 +966,11 @@
 }
 .hs-offer-accepted b {
   font-size: 34px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .hs-offer-accepted span {
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
 }
 @keyframes hs-offer-fill {
   from {
@@ -782,36 +997,39 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--slate-400);
+  color: var(--desk-fg-3);
 }
 .hs-work-group > h2 span {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 999px;
-  background: var(--slate-700);
-  color: var(--white);
+  border-radius: var(--desk-radius-sm);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-2);
+  font-family: var(--desk-font-mono);
   font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 .hs-work-group.hot > h2 {
-  color: var(--amber-400);
+  color: var(--desk-warn);
 }
 .hs-work-group.hot > h2 span {
-  background: var(--amber-400);
-  color: var(--slate-900);
+  background: var(--desk-warn);
+  color: var(--desk-on-accent);
 }
 .hs-work-main > .hs-row {
   flex-wrap: wrap;
   gap: 4px 8px;
   font-size: 12px;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-handyman .hs-pay-lab {
   text-transform: none;
@@ -824,22 +1042,26 @@
 .hs-handyman-tab-icon {
   position: relative;
   display: flex;
+  padding: 3px 14px;
+  border-radius: var(--desk-radius-md);
 }
 .hs-handyman-tab-badge {
   position: absolute;
-  top: -5px;
-  right: -12px;
+  top: -3px;
+  right: 0;
   min-width: 18px;
   padding: 1px 5px;
-  border-radius: 999px;
-  background: var(--amber-400);
-  color: var(--slate-900);
+  border-radius: var(--desk-radius-sm);
+  background: var(--desk-warn);
+  color: var(--desk-on-accent);
+  font-family: var(--desk-font-mono);
   font-size: 10px;
+  text-align: center;
 }
 .hs-inbox-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
   list-style: none;
   padding: 0;
   margin: 0;
@@ -849,17 +1071,14 @@
   align-items: center;
   gap: 12px;
   min-height: 72px;
-  padding: 8px 10px;
-  border-radius: var(--radius-inset);
-  color: var(--white);
+  padding: 10px 0;
+  border-top: 1px solid var(--desk-line-1);
+  color: var(--desk-fg-1);
   text-decoration: none;
 }
 .hs-inbox-row:focus-visible {
-  outline: 3px solid var(--amber-400);
+  outline: 3px solid var(--desk-accent);
   outline-offset: 2px;
-}
-.hs-inbox-row.needs-reply {
-  background: var(--slate-800);
 }
 .hs-inbox-picture {
   flex: none;
@@ -870,7 +1089,7 @@
 .hs-inbox-picture .hs-av {
   width: 52px;
   height: 52px;
-  border-radius: 14px;
+  border-radius: var(--desk-radius-md);
   object-fit: cover;
 }
 .hs-inbox-main {
@@ -894,36 +1113,36 @@
 }
 .hs-inbox-top b {
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .hs-inbox-top time {
   margin-left: auto;
   flex: none;
   font-size: 12px;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-inbox-job {
   font-size: 12px;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-inbox-last {
   font-size: 14px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-inbox-row.needs-reply time {
-  color: var(--amber-400);
-  font-weight: 700;
+  color: var(--desk-warn);
+  font-weight: 500;
 }
 .hs-inbox-row.needs-reply .hs-inbox-last {
-  color: var(--white);
-  font-weight: 600;
+  color: var(--desk-fg-1);
+  font-weight: 500;
 }
 .hs-inbox-dot {
   flex: none;
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--amber-400);
+  background: var(--desk-warn);
 }
 
 /* Pinned OfferVariants C, 2efe8633: the offer occupies the phone, above the real flow. */
@@ -941,7 +1160,7 @@
   grid-template-rows: 37dvh auto auto minmax(0, 1fr) auto;
   height: 100dvh;
   overflow: hidden;
-  background: var(--slate-900);
+  background: var(--desk-bg-0);
 }
 @media (max-height: 700px) {
   .hs-offer {
@@ -959,8 +1178,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: var(--slate-900);
-  color: var(--white);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
   font-size: 32px;
   text-decoration: none;
 }
@@ -972,7 +1191,7 @@
   display: flex;
   align-items: center;
   border-radius: 999px;
-  background: var(--slate-900);
+  background: var(--desk-bg-0);
 }
 .hs-offer-timer .hs-clock {
   padding: 4px;
@@ -981,7 +1200,7 @@
   position: relative;
   min-height: 0;
   overflow: hidden;
-  background: var(--slate-800);
+  background: var(--desk-bg-2);
 }
 .hs-offer-media .hs-offer-hero,
 .hs-offer-media .hs-media-hero {
@@ -1003,9 +1222,9 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .hs-offer-nomedia .hs-outline {
   width: 40px;
@@ -1017,13 +1236,13 @@
  */
 .hs-skel,
 .hs-offer .hs-media-whole li {
-  background: linear-gradient(100deg, var(--slate-800) 35%, var(--slate-700) 50%, var(--slate-800) 65%) 0 0 /
+  background: linear-gradient(100deg, var(--desk-bg-2) 35%, var(--desk-bg-3) 50%, var(--desk-bg-2) 65%) 0 0 /
     300% 100%;
   animation: hs-skel-sweep 1.4s linear infinite;
 }
 .hs-skel {
   display: block;
-  border-radius: 12px;
+  border-radius: var(--desk-radius-md);
 }
 .hs-skel-fill {
   height: 100%;
@@ -1031,7 +1250,12 @@
 }
 /* A panel that is itself slate-800 needs its blocks a shade lighter to show. */
 .hs-diary .hs-skel {
-  background-image: linear-gradient(100deg, var(--slate-700) 35%, var(--slate-600) 50%, var(--slate-700) 65%);
+  background-image: linear-gradient(
+    100deg,
+    var(--desk-line-1) 35%,
+    var(--desk-edge) 50%,
+    var(--desk-line-1) 65%
+  );
 }
 /* A screen's skeleton: its blocks in a column, as the screen stacks its own content. */
 .hs-skeleton {
@@ -1086,7 +1310,7 @@
 .hs-offer .hs-pay-amt {
   display: block;
   font-size: 56px;
-  font-weight: 800;
+  font-weight: 500;
   line-height: 1;
   letter-spacing: -1px;
 }
@@ -1104,15 +1328,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 17px;
-  font-weight: 700;
-  color: var(--slate-200);
+  font-weight: 500;
+  color: var(--desk-fg-1);
 }
 .hs-offer-titlerow .hs-linkbtn {
   flex: none;
   min-width: 56px;
   min-height: 44px;
   font-size: 14px;
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
 }
 .hs-offer-tiles {
   display: grid;
@@ -1129,15 +1353,15 @@
   gap: 2px;
   min-width: 0;
   padding: 8px 6px;
-  border: 1px solid var(--slate-700);
-  border-radius: 14px;
-  background: var(--slate-800);
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-lg);
+  background: var(--desk-bg-2);
   text-align: center;
 }
 .hs-offer-tile .hs-outline {
   width: 20px;
   height: 20px;
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
 }
 .hs-offer-tile b {
   max-width: 100%;
@@ -1145,8 +1369,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 15px;
-  font-weight: 700;
-  color: var(--white);
+  font-weight: 500;
+  color: var(--desk-fg-1);
 }
 .hs-offer-tile small {
   max-width: 100%;
@@ -1154,10 +1378,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-offer-tile-over small {
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
 }
 .hs-offer-jobzone {
   min-height: 0;
@@ -1176,7 +1400,7 @@
   justify-content: space-between;
   gap: 2px 12px;
   min-height: 44px;
-  border-top: 1px solid var(--slate-700);
+  border-top: 1px solid var(--desk-line-1);
 }
 .hs-offer-lines li:first-child {
   border-top: 0;
@@ -1188,20 +1412,20 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .hs-offer-lines em {
   flex: none;
   font-style: normal;
   font-size: 13px;
-  font-weight: 600;
-  color: var(--slate-300);
+  font-weight: 500;
+  color: var(--desk-fg-2);
 }
 .hs-offer-lines small {
   flex-basis: 100%;
   padding-bottom: 8px;
   font-size: 13px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-offer-morebtn {
   width: 100%;
@@ -1211,15 +1435,15 @@
   background: none;
   font: inherit;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 500;
   text-align: left;
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
 }
 .hs-offer-foot {
   position: relative;
   z-index: 1;
   padding: 8px 18px max(16px, env(safe-area-inset-bottom));
-  background: var(--slate-900);
+  background: var(--desk-bg-0);
 }
 /* Asking why is a sheet over the offer: solid, so the zones under it never show through. */
 .hs-offer-foot:has(.hs-offer-decline) {
@@ -1229,8 +1453,8 @@
   left: 0;
   z-index: 4;
   padding-top: 18px;
-  border-top: 1px solid var(--slate-700);
-  border-radius: 20px 20px 0 0;
+  border-top: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-lg) var(--desk-radius-lg) 0 0;
   box-shadow: 0 -12px 24px rgba(2, 6, 23, 0.6);
 }
 .hs-offer-sheet-back {
@@ -1247,10 +1471,10 @@
   max-height: 80dvh;
   overflow-y: auto;
   padding: 8px 18px max(16px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--slate-700);
-  border-radius: 20px 20px 0 0;
-  background: var(--slate-900);
-  color: var(--white);
+  border-top: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-lg) var(--desk-radius-lg) 0 0;
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
 }
 .hs-offer-sheet header {
   display: flex;
@@ -1260,20 +1484,20 @@
 .hs-offer-sheet h2 {
   margin: 0;
   font-size: 18px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .hs-offer-sheet h3 {
   margin: 16px 0 6px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
 }
 .hs-offer-sheet p {
   margin: 0;
   font-size: 14px;
-  color: var(--slate-200);
+  color: var(--desk-fg-1);
 }
 .hs-offer-sheet .hs-offer-lines span {
   white-space: normal;
@@ -1289,10 +1513,10 @@
   padding: 6px 0;
 }
 .hs-offer-days b {
-  color: var(--amber-400);
+  color: var(--desk-accent-text);
 }
 .hs-offer-days span {
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-offer-costs li {
   display: flex;
@@ -1304,13 +1528,13 @@
 /* Asking why is a sheet over the offer: solid, so the card under it never shows through. */
 .hs-offer-decline > p {
   margin: 0 0 10px;
-  font-weight: 700;
+  font-weight: 500;
 }
 .hs-offer-decline > p span {
   display: block;
   font-size: 13px;
   font-weight: 500;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-offer-reasons {
   display: grid;
@@ -1320,13 +1544,13 @@
 }
 .hs-offer-reason {
   min-height: 48px;
-  border: 1px solid var(--slate-600);
-  border-radius: 14px;
-  background: var(--slate-800);
-  color: var(--white);
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-lg);
+  background: var(--desk-bg-2);
+  color: var(--desk-fg-1);
   font: inherit;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .hs-offer-reason:disabled {
   opacity: 0.6;
@@ -1433,8 +1657,8 @@
   justify-content: center;
   padding: 24px;
   text-align: center;
-  background: var(--amber-400);
-  color: var(--slate-900);
+  background: var(--desk-accent);
+  color: var(--desk-on-accent);
   clip-path: var(--hs-from);
   transition: clip-path var(--hs-grow) cubic-bezier(0.2, 0.7, 0.2, 1);
 }
@@ -1457,7 +1681,7 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--slate-900);
+  background: var(--desk-bg-0);
   animation: hs-offer-dot 0.9s ease-in-out infinite;
 }
 .hs-offer-working i:nth-child(2) {
@@ -1492,11 +1716,11 @@
 }
 .hs-offer-yours b {
   font-size: 34px;
-  font-weight: 800;
+  font-weight: 500;
 }
 .hs-offer-yours span {
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .hs-offer-cover[data-phase='confirmed'] .hs-offer-yours {
   opacity: 1;
@@ -1561,8 +1785,8 @@
   gap: 12px;
   height: 72px;
   padding: 0 16px;
-  background: var(--amber-400);
-  color: var(--slate-900);
+  background: var(--desk-accent);
+  color: var(--desk-on-accent);
   outline: none;
   animation: hs-offer-rise 0.2s ease-out both;
 }
@@ -1574,7 +1798,7 @@
   width: 48px;
   height: 48px;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--desk-radius-md);
   background: rgba(2, 6, 23, 0.12);
 }
 .hs-offer-pinned-thumb img {
@@ -1591,14 +1815,14 @@
   min-width: 0;
   overflow: hidden;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .hs-offer-pinned-pay {
   flex: none;
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 500;
 }
 @media (prefers-reduced-motion: reduce) {
   .hs-offer-working i {
@@ -1627,7 +1851,7 @@
   min-width: 0;
   margin: 0;
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1638,23 +1862,23 @@
   max-width: 88%;
   padding: 10px 12px;
   font-size: 14px;
-  border-radius: 14px;
+  border-radius: 12px;
 }
 .hs-chat .hs-msg-them {
   align-self: flex-start;
   border: 0;
-  background: var(--slate-700);
-  color: var(--white);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
 }
 .hs-chat .hs-msg-ai {
   align-self: flex-start;
-  background: var(--slate-800);
-  color: var(--slate-200);
+  background: var(--desk-bg-2);
+  color: var(--desk-fg-1);
 }
 .hs-chat .hs-msg-me {
   align-self: flex-end;
-  background: var(--amber-400);
-  color: var(--slate-900);
+  background: var(--desk-accent-dim);
+  color: var(--desk-fg-1);
 }
 .hs-chat-list {
   flex: 1;
@@ -1669,7 +1893,7 @@
   margin: 0;
   font-size: 12px;
   text-align: center;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-chat-foot {
   position: sticky;
@@ -1678,7 +1902,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 8px 0 2px;
-  background: var(--slate-900);
+  background: var(--desk-bg-0);
 }
 .hs-chat-quick {
   display: flex;
@@ -1690,13 +1914,13 @@
   flex: none;
   min-height: 40px;
   padding: 0 14px;
-  border: 1px solid var(--slate-600);
-  border-radius: 999px;
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
   background: none;
-  color: var(--white);
+  color: var(--desk-fg-1);
   font: inherit;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 .hs-chat-quick button:disabled {
@@ -1713,25 +1937,25 @@
   min-height: 48px;
   max-height: 120px;
   padding: 13px 16px;
-  border: 1px solid var(--slate-600);
-  border-radius: 24px;
-  background: var(--slate-800);
-  color: var(--white);
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-1);
+  color: var(--desk-fg-1);
   font: inherit;
   font-size: 15px;
   resize: none;
   field-sizing: content;
 }
 .hs-chat-compose textarea::placeholder {
-  color: var(--slate-400);
+  color: var(--desk-fg-3);
 }
 .hs-chat-send {
   flex: none;
   width: 48px;
   height: 48px;
   border: 0;
-  background: var(--amber-400);
-  color: var(--slate-900);
+  background: var(--desk-accent);
+  color: var(--desk-on-accent);
 }
 .hs-chat-send:disabled {
   opacity: 0.45;
@@ -1741,10 +1965,7 @@
 .hs-work-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  padding: 4px;
-  border-radius: 16px;
-  background: var(--slate-800);
+  gap: 2px;
 }
 .hs-work-tabs button {
   min-height: 44px;
@@ -1753,39 +1974,37 @@
   justify-content: center;
   gap: 6px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--desk-radius-md);
   background: none;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
   font: inherit;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
   cursor: pointer;
 }
 .hs-work-tabs button span {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 999px;
-  background: var(--slate-700);
-  color: var(--white);
+  border-radius: var(--desk-radius-sm);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-2);
+  font-family: var(--desk-font-mono);
   font-size: 11px;
+  font-weight: 400;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 .hs-work-tabs button[aria-selected='true'] {
-  background: var(--amber-400);
-  color: var(--slate-900);
-}
-.hs-work-tabs button[aria-selected='true'] span {
-  background: var(--slate-900);
-  color: var(--white);
+  background: var(--desk-bg-2);
+  color: var(--desk-fg-1);
 }
 /* No photo: the job icon sits in the same square. */
 .hs-work-icon {
   display: grid;
   place-items: center;
-  color: var(--amber-400);
+  color: var(--desk-fg-2);
 }
 .hs-work-icon-svg {
   width: 28px;
@@ -1798,7 +2017,7 @@
   margin-left: -10px;
   border: 0;
   background: none;
-  color: var(--white);
+  color: var(--desk-fg-1);
   display: grid;
   place-items: center;
 }
@@ -1816,22 +2035,21 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 12px 14px;
-  border-radius: var(--radius-inset);
-  background: var(--slate-800);
-  color: var(--white);
+  padding: 12px 0;
+  border-top: 1px solid var(--desk-line-1);
+  color: var(--desk-fg-1);
   text-decoration: none;
 }
 .hs-me-row > .hs-outline:first-child {
   flex: none;
   width: 28px;
   height: 28px;
-  color: var(--amber-400);
+  color: var(--desk-fg-2);
 }
 .hs-me-row b {
   flex: 1;
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 /* His week at the top of Work: what it is worth to him, and which days are booked. */
@@ -1841,10 +2059,11 @@
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
-  border: 1px solid rgb(251 191 36 / 0.35);
-  border-radius: 18px;
-  background: linear-gradient(160deg, var(--navy), var(--slate-900));
-  color: var(--white);
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-lg);
+  background: var(--desk-bg-2);
+  box-shadow: var(--desk-shadow);
+  color: var(--desk-fg-1);
   text-decoration: none;
 }
 .hs-week-money {
@@ -1854,19 +2073,20 @@
 }
 .hs-week-money small {
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-weight: 500;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--amber-400);
+  color: var(--desk-fg-3);
 }
 .hs-week-money b {
-  font-size: 30px;
-  font-weight: 800;
-  line-height: 1.1;
+  font-family: var(--desk-font-mono);
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1.2;
 }
 .hs-week-money span {
   font-size: 11px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-week-days {
   flex: none;
@@ -1882,8 +2102,8 @@
   align-items: center;
   gap: 4px;
   font-size: 10px;
-  font-weight: 700;
-  color: var(--slate-400);
+  font-weight: 500;
+  color: var(--desk-fg-2);
 }
 /* Each day is the calendar's card in small: the morning on top, the afternoon below. */
 .hs-week-days i {
@@ -1891,23 +2111,23 @@
   --bottom: transparent;
   width: 22px;
   height: 26px;
-  border-radius: 7px;
-  border: 2px solid var(--slate-600);
+  border-radius: var(--desk-radius-sm);
+  border: 1px solid var(--desk-edge);
   background: linear-gradient(to bottom, var(--top) 50%, var(--bottom) 50%);
 }
 .hs-week-days .t-booked i {
-  --top: var(--amber-400);
-  border-color: var(--amber-400);
+  --top: var(--desk-accent);
+  border-color: var(--desk-accent);
 }
 .hs-week-days .b-booked i {
-  --bottom: var(--amber-400);
-  border-color: var(--amber-400);
+  --bottom: var(--desk-accent);
+  border-color: var(--desk-accent);
 }
 .hs-week-days .today {
-  color: var(--white);
+  color: var(--desk-fg-1);
 }
 .hs-week-days .today i {
-  outline: 2px solid var(--white);
+  outline: 2px solid var(--desk-fg-1);
   outline-offset: 2px;
 }
 
@@ -1926,16 +2146,15 @@
   justify-content: space-between;
   gap: 10px;
   min-height: 56px;
-  padding: 6px 8px 6px 14px;
-  border-radius: 14px;
-  background: var(--slate-800);
+  padding: 6px 0;
+  border-top: 1px solid var(--desk-line-1);
 }
 .hs-daylist span {
   display: flex;
   flex-direction: column;
 }
 .hs-daylist small {
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
   font-size: 12px;
 }
 /* His diary as one calendar of weekdays: five across, each day a card that fills from the bottom. */
@@ -1951,47 +2170,48 @@
 .hs-cal-head li {
   text-align: center;
   font-size: 12px;
-  font-weight: 700;
-  color: var(--slate-400);
+  font-weight: 500;
+  color: var(--desk-fg-2);
 }
 .hs-cal button,
 .hs-cal a {
-  --top: var(--slate-800);
-  --bottom: var(--slate-800);
+  --top: var(--desk-bg-2);
+  --bottom: var(--desk-bg-2);
   width: 100%;
   min-height: 76px;
   display: grid;
   place-items: center;
-  border: 2px solid var(--slate-700);
-  border-radius: 16px;
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
   /* The morning is the top half, the afternoon the bottom. */
   background: linear-gradient(to bottom, var(--top) 50%, var(--bottom) 50%);
-  color: var(--white);
+  color: var(--desk-fg-1);
   font: inherit;
   text-decoration: none;
   cursor: pointer;
 }
+/* A half he is open for is the quiet fill; a booked one is the accent, as booked time is everywhere. */
 .hs-cal .t-free {
-  --top: var(--good);
+  --top: var(--desk-idle);
 }
 .hs-cal .b-free {
-  --bottom: var(--good);
+  --bottom: var(--desk-idle);
 }
 .hs-cal .t-booked {
-  --top: var(--amber-400);
+  --top: var(--desk-accent);
 }
 .hs-cal .b-booked {
-  --bottom: var(--amber-400);
+  --bottom: var(--desk-accent);
 }
 .hs-cal :is(.t-booked, .b-booked) {
-  border-color: var(--amber-400);
+  border-color: var(--desk-accent);
 }
 .hs-cal button:disabled {
   opacity: 0.35;
   cursor: default;
 }
 .hs-cal .today {
-  border-color: var(--white);
+  border-color: var(--desk-fg-1);
 }
 /* The date sits on its own dark disc, so it reads on any half. */
 .hs-cal b {
@@ -2000,9 +2220,10 @@
   display: grid;
   place-items: center;
   border-radius: 999px;
-  background: var(--slate-900);
-  font-size: 16px;
-  font-weight: 800;
+  background: var(--desk-bg-0);
+  font-family: var(--desk-font-mono);
+  font-size: 15px;
+  font-weight: 400;
 }
 .hs-cal-key {
   display: flex;
@@ -2011,7 +2232,7 @@
   gap: 6px 16px;
   margin: 0;
   font-size: 12px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-cal-key span {
   display: inline-flex;
@@ -2022,16 +2243,16 @@
   width: 14px;
   height: 14px;
   border-radius: 4px;
-  background: var(--slate-800);
-  border: 1px solid var(--slate-600);
+  background: var(--desk-bg-2);
+  border: 1px solid var(--desk-edge);
 }
 .hs-cal-key .free i {
-  background: var(--good);
-  border-color: var(--good);
+  background: var(--desk-idle);
+  border-color: var(--desk-idle);
 }
 .hs-cal-key .booked i {
-  background: var(--amber-400);
-  border-color: var(--amber-400);
+  background: var(--desk-accent);
+  border-color: var(--desk-accent);
 }
 /* A day with its evening on says the hours on the card, under its date. */
 .hs-cal :is(button, a):has(.hs-cal-eve) {
@@ -2040,18 +2261,19 @@
 }
 .hs-cal-eve {
   padding: 1px 5px;
-  border-radius: 999px;
-  background: var(--slate-900);
-  border: 1px solid var(--slate-300);
+  border-radius: var(--desk-radius-sm);
+  background: var(--desk-bg-0);
+  border: 1px solid var(--desk-edge);
+  font-family: var(--desk-font-mono);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 400;
   white-space: nowrap;
 }
 /* On his own screen the days are a little shorter, so the evenings and the way out fit under them. */
 .hs-days-self .hs-cal :is(button, a) {
   min-height: 68px;
 }
-/* The usual weekdays' evenings: seven switches under the calendar, green when on. */
+/* The usual weekdays' evenings: seven switches under the calendar, filled when on. */
 .hs-evenings {
   display: flex;
   flex-direction: column;
@@ -2070,19 +2292,19 @@
 .hs-evening-days button {
   min-height: 44px;
   padding: 0;
-  border: 2px solid var(--slate-700);
-  border-radius: 12px;
-  background: var(--slate-800);
-  color: var(--slate-300);
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
+  background: transparent;
+  color: var(--desk-fg-2);
   font: inherit;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   cursor: pointer;
 }
 .hs-evening-days button[aria-pressed='true'] {
-  border-color: var(--good);
-  background: var(--good);
-  color: var(--white);
+  border-color: var(--desk-idle);
+  background: var(--desk-idle);
+  color: var(--desk-fg-1);
 }
 .hs-evening-days button:disabled {
   cursor: default;
@@ -2112,10 +2334,10 @@
   max-width: 520px;
   margin: 0 auto;
   padding: 16px;
-  border-radius: 18px;
-  border: 1px solid var(--amber-400);
+  border-radius: var(--desk-radius-lg);
+  border: 1px solid var(--desk-warn);
   box-shadow:
-    0 0 0 100vmax rgb(2 6 23 / 0.6),
+    0 0 0 100vmax rgb(5 7 13 / 0.7),
     0 16px 40px rgb(0 0 0 / 0.5);
 }
 .hs-clash-sheet .hs-row {
@@ -2126,7 +2348,6 @@
 .hs-clash-sheet .hs-btn {
   width: 100%;
   min-height: 48px;
-  border-radius: 14px;
 }
 /* The way out of his working days, under the calendar. */
 .hs-cal-exit {
@@ -2136,10 +2357,10 @@
   width: 52px;
   height: 52px;
   margin-top: 8px;
-  border-radius: 999px;
-  background: var(--slate-800);
-  border: 1px solid var(--slate-600);
-  color: var(--white);
+  border-radius: var(--desk-radius-md);
+  background: transparent;
+  border: 1px solid var(--desk-edge);
+  color: var(--desk-fg-1);
 }
 .hs-cal-exit svg {
   width: 22px;
@@ -2160,7 +2381,7 @@
   max-width: 260px;
   max-height: 320px;
   object-fit: cover;
-  border-radius: 10px;
+  border-radius: var(--desk-radius-md);
   margin-bottom: 4px;
 }
 .hs-chat .hs-msg-media:only-child {
@@ -2173,10 +2394,10 @@
   width: 100%;
   max-width: 320px;
   padding: 10px 12px;
-  border: 1px solid var(--slate-700);
-  border-radius: 14px;
-  background: var(--slate-900);
-  color: var(--slate-200);
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-lg);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
   font-size: 13px;
 }
 .hs-chat .hs-call-note header {
@@ -2184,7 +2405,7 @@
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
   font-size: 12px;
 }
 .hs-chat .hs-call-note header svg {
@@ -2195,19 +2416,20 @@
   margin: 4px 0 0;
 }
 .hs-chat .hs-call-note b {
-  color: var(--amber-400);
-  font-weight: 600;
+  color: var(--desk-fg-2);
+  font-weight: 500;
   margin-right: 4px;
 }
-/* The office took her call for him: amber edge, so he sees it needs his follow-up. */
+/* The office took her call for him: ember edge, so he sees it needs his follow-up. */
 .hs-chat .hs-call-note-office {
-  border-color: var(--amber-400);
+  border-color: var(--desk-warn);
 }
 .hs-chat .hs-call-note-office header {
-  color: var(--amber-400);
+  color: var(--desk-warn);
 }
 
-/* Today's day bar: 8am to 6pm, full width. Work amber, drives striped, free grey, now a white line. */
+/* Today's day bar: 8am to 6pm, full width. Work in the accent, drives striped, free time the track,
+   now a light line. */
 .hs-daybar {
   display: flex;
   flex-direction: column;
@@ -2216,8 +2438,8 @@
 .hs-daybar-track {
   position: relative;
   height: 28px;
-  border-radius: 8px;
-  background: var(--slate-500);
+  border-radius: var(--desk-radius-sm);
+  background: var(--desk-bg-3);
   overflow: hidden;
 }
 .hs-daybar-track i {
@@ -2226,25 +2448,26 @@
   bottom: 0;
 }
 .hs-daybar-job {
-  background: var(--amber-400);
+  background: var(--desk-accent);
   box-shadow:
-    inset 2px 0 0 var(--slate-900),
-    inset -2px 0 0 var(--slate-900);
+    inset 2px 0 0 var(--desk-bg-0),
+    inset -2px 0 0 var(--desk-bg-0);
 }
 .hs-daybar-drive {
-  background: repeating-linear-gradient(135deg, var(--slate-700) 0 4px, var(--slate-800) 4px 8px);
+  background: repeating-linear-gradient(135deg, var(--desk-idle) 0 4px, var(--desk-bg-3) 4px 8px);
 }
 .hs-daybar-track .hs-daybar-now {
   width: 2px;
   margin-left: -1px;
-  background: var(--white);
-  box-shadow: 0 0 0 1px var(--slate-900);
+  background: var(--desk-fg-1);
+  box-shadow: 0 0 0 1px var(--desk-bg-0);
 }
 .hs-daybar-hours {
   position: relative;
   height: 14px;
+  font-family: var(--desk-font-mono);
   font-size: 10px;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-daybar-hours span {
   position: absolute;
@@ -2258,7 +2481,7 @@
 }
 .hs-daybar-sum {
   font-size: 12px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 
 /* The free extra his quotes carry, on Me: Handy's list as a radio group, saved on the tap. */
@@ -2268,9 +2491,11 @@
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-  border-radius: 16px;
-  background: var(--slate-800);
-  color: var(--white);
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-lg);
+  background: var(--desk-bg-2);
+  box-shadow: var(--desk-shadow);
+  color: var(--desk-fg-1);
   text-decoration: none;
 }
 .hs-wallet-head {
@@ -2284,7 +2509,7 @@
 .hs-wallet-head small {
   margin-right: auto;
   font-size: 12px;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-wallet-head > svg {
   width: 22px;
@@ -2293,8 +2518,8 @@
 .hs-wallet-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  border-radius: 12px;
-  background: var(--slate-900);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-0);
 }
 .hs-wallet-row > span {
   display: flex;
@@ -2303,27 +2528,28 @@
   padding: 10px 12px;
 }
 .hs-wallet-row > span + span {
-  border-left: 1px solid var(--slate-700);
+  border-left: 1px solid var(--desk-line-1);
 }
 .hs-wallet-row small {
   font-size: 11px;
   line-height: 16px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-weight: 500;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--slate-300);
+  color: var(--desk-fg-3);
 }
 .hs-wallet-row b {
-  font-size: 19px;
+  font-family: var(--desk-font-mono);
+  font-size: 17px;
   line-height: 26px;
-  font-weight: 800;
+  font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
-.hs-wallet-row .has b {
-  color: var(--amber-400);
+.hs-wallet-row :not(.has) b {
+  color: var(--desk-fg-2);
 }
 /* The icon at the head of a card on Me. */
 .hs-extra-icon {
@@ -2332,7 +2558,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  color: var(--amber-400);
+  color: var(--desk-fg-2);
 }
 .hs-extra-icon svg {
   width: 26px;
@@ -2341,8 +2567,9 @@
 
 /* My diary on Me: this week and next, each day a cell with a small 8am to 6pm bar. */
 .hs-diary {
-  background: var(--slate-800);
-  border-radius: 16px;
+  border: 1px solid var(--desk-line-1);
+  background: var(--desk-bg-2);
+  border-radius: var(--desk-radius-lg);
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -2362,7 +2589,7 @@
   width: 44px;
   height: 44px;
   margin: -10px -10px -10px -6px;
-  color: var(--white);
+  color: var(--desk-fg-1);
 }
 .hs-diary-more svg {
   width: 22px;
@@ -2373,7 +2600,7 @@
 }
 .hs-diary > header small {
   font-size: 12px;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-diary-grid {
   display: grid;
@@ -2383,20 +2610,21 @@
 .hs-diary-dn {
   text-align: center;
   font-size: 11px;
-  font-weight: 700;
-  color: var(--slate-400);
+  font-weight: 500;
+  color: var(--desk-fg-2);
 }
 .hs-diary-grid button {
   position: relative;
   min-height: 58px;
   padding: 6px 0 0;
-  border-radius: 10px;
-  border: 1.5px solid var(--slate-600);
+  border-radius: var(--desk-radius-md);
+  border: 1px solid var(--desk-edge);
   background: none;
-  color: var(--white);
+  color: var(--desk-fg-1);
   font: inherit;
+  font-family: var(--desk-font-mono);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 400;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2404,18 +2632,18 @@
 }
 .hs-diary-grid button.off {
   border-style: dashed;
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-diary-grid button.past {
   opacity: 0.45;
   cursor: default;
 }
 .hs-diary-grid button.today {
-  border-color: var(--amber-400);
-  color: var(--amber-400);
+  border-color: var(--desk-accent);
+  color: var(--desk-accent-text);
 }
 .hs-diary-grid button[aria-pressed='true'] {
-  box-shadow: 0 0 0 2px var(--white);
+  box-shadow: 0 0 0 2px var(--desk-fg-1);
 }
 .hs-diary-bar {
   position: absolute;
@@ -2424,7 +2652,7 @@
   bottom: 6px;
   height: 16px;
   border-radius: 4px;
-  background: var(--slate-900);
+  background: var(--desk-bg-0);
   overflow: hidden;
 }
 .hs-diary-bar i {
@@ -2433,12 +2661,12 @@
   bottom: 0;
 }
 .hs-diary-bar .free {
-  background: var(--slate-500);
+  background: var(--desk-idle);
 }
 /* The evening is paler than the daytime and parted from it, so which days have it on reads at a glance. */
 .hs-diary-bar .evening {
-  background: var(--slate-200);
-  box-shadow: inset 1px 0 0 var(--slate-900);
+  background: var(--desk-fg-1);
+  box-shadow: inset 1px 0 0 var(--desk-bg-0);
 }
 /* What a tap on a day changes: its daytime, or its evening. */
 .hs-diary-mode {
@@ -2446,8 +2674,8 @@
   grid-template-columns: 1fr 1fr;
   gap: 4px;
   padding: 4px;
-  border-radius: 14px;
-  background: var(--slate-900);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-0);
 }
 .hs-diary-mode button {
   display: flex;
@@ -2456,53 +2684,53 @@
   gap: 6px;
   min-height: 44px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--desk-radius-md);
   background: none;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
   font: inherit;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 500;
   cursor: pointer;
 }
 .hs-diary-mode button[aria-pressed='true'] {
-  background: var(--slate-700);
-  color: var(--white);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
 }
 .hs-diary-mode i {
   width: 10px;
   height: 10px;
   border-radius: 3px;
-  background: var(--slate-200);
+  background: var(--desk-fg-1);
 }
 .hs-diary-hint {
   margin: 0;
   text-align: center;
   font-size: 12px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-diary-bar .job {
-  background: var(--amber-400);
+  background: var(--desk-accent);
   box-shadow:
-    inset 1px 0 0 var(--slate-800),
-    inset -1px 0 0 var(--slate-800);
+    inset 1px 0 0 var(--desk-bg-2),
+    inset -1px 0 0 var(--desk-bg-2);
 }
 /* Held for a paid job nobody has claimed: outlined, so it never reads as work that is his. */
 .hs-diary-bar .to-claim {
   box-sizing: border-box;
-  border: 2px solid var(--amber-400);
-  background: var(--slate-800);
+  border: 1px solid var(--desk-warn);
+  background: var(--desk-bg-2);
 }
 .hs-diary-day small {
   display: block;
   font-size: inherit;
-  color: var(--amber-100);
+  color: var(--desk-warn);
 }
 .hs-diary-day {
   display: flex;
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
 }
 .hs-diary-day > div {
   display: flex;
@@ -2512,17 +2740,16 @@
   width: 92px;
   flex: none;
   white-space: nowrap;
-  font-weight: 700;
-  color: var(--amber-100);
+  color: var(--desk-accent-text);
 }
 .hs-diary-day span b {
-  color: var(--white);
-  font-weight: 600;
+  color: var(--desk-fg-1);
+  font-weight: 500;
 }
 .hs-diary-warn {
   margin: 0;
   font-size: 13px;
-  color: var(--amber-100);
+  color: var(--desk-warn);
 }
 /* Me: the title with sign out beside it. */
 .hs-me-head {
@@ -2536,10 +2763,10 @@
   padding: 0 4px;
   border: 0;
   background: none;
-  color: var(--slate-300);
+  color: var(--desk-fg-2);
   font: inherit;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;

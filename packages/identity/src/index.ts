@@ -117,6 +117,9 @@ export {
   endTenancy,
   handRepairToLandlord,
   landlordOwnJobOf,
+  accessTenantOf,
+  letHomesOf,
+  noteAccessTenant,
   repairLandlordStands,
   homesOf,
   issueLandlordLink,
@@ -126,6 +129,7 @@ export {
   LANDLORD_LINK_DAYS,
   landlordById,
   landlordForPhone,
+  knownLandlordOf,
   LandlordNotFoundError,
   landlordOfLink,
   LandlordRefusedError,
@@ -144,4 +148,12 @@ export {
   refuseTeamNumber,
   startLandlordConfirmation,
 } from './landlord-confirm';
+export {
+  addNote,
+  notesAbout,
+  NoteSubjectNotFoundError,
+  setAccessNotes,
+  type Note,
+  type NoteSubject,
+} from './notes';
 export { canonicalHash, lockProperties, serviceDedupeKey } from './property-key';

@@ -9,7 +9,7 @@ import {
   type DiarySlot,
   type TenantPickChoice,
 } from '@handy-os/contracts';
-import { Body, Button, Card, Screen, TopBar } from '@handy-os/ui';
+import { Button, Card, CustomerPage } from '@handy-os/ui';
 import {
   QueryClient,
   QueryClientProvider,
@@ -51,13 +51,10 @@ const untilWords = (at: string): string =>
 
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <Screen surface="customer" layout="column" style={{ minHeight: '100dvh' }}>
-      <TopBar surface="customer" logo title="Pick your day" />
-      <Body>
-        {children}
-        <PrivacyLink />
-      </Body>
-    </Screen>
+    <CustomerPage>
+      {children}
+      <PrivacyLink />
+    </CustomerPage>
   );
 }
 
@@ -122,7 +119,7 @@ function Pick({ token, api }: TenantPickAppProps) {
   }
   const page = view.data;
   const standing = page.booked && (
-    <p>
+    <p className="hs-cday">
       {dayWords(page.booked.day)}, {SLOT_WORDS[page.booked.slot].toLowerCase()}
     </p>
   );
@@ -159,17 +156,18 @@ function Pick({ token, api }: TenantPickAppProps) {
             <li key={date.day}>
               <Card className="hs-stack">
                 <h2>{dayWords(date.day)}</h2>
-                <div role="group" aria-label={dayWords(date.day)} className="hs-stack">
+                <div role="group" aria-label={dayWords(date.day)} className="hs-slots">
                   {date.slots.map((slot) => (
-                    <Button
+                    <button
                       key={slot}
-                      variant={chosen?.day === date.day && chosen.slot === slot ? 'hy' : 'line'}
+                      type="button"
+                      className="hs-slot"
                       aria-pressed={chosen?.day === date.day && chosen.slot === slot}
                       disabled={pick.isPending}
                       onClick={() => setChosen({ day: date.day, slot })}
                     >
                       {SLOT_WORDS[slot]}
-                    </Button>
+                    </button>
                   ))}
                 </div>
               </Card>
@@ -177,12 +175,14 @@ function Pick({ token, api }: TenantPickAppProps) {
           ))}
         </ul>
       )}
-      {chosen && (
-        <Button variant="hy" busy={pick.isPending} onClick={() => pick.mutate(chosen)}>
-          {`Book ${dayWords(chosen.day)}, ${SLOT_WORDS[chosen.slot].toLowerCase()}`}
-        </Button>
-      )}
       {pick.isError && <p role="alert">That day could not be booked. Please choose another.</p>}
+      {chosen && (
+        <div className="hs-cfoot">
+          <Button variant="hy" busy={pick.isPending} onClick={() => pick.mutate(chosen)}>
+            {`Book ${dayWords(chosen.day)}, ${SLOT_WORDS[chosen.slot].toLowerCase()}`}
+          </Button>
+        </div>
+      )}
     </Frame>
   );
 }

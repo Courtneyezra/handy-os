@@ -143,7 +143,7 @@ export const recordedQuoteChoices: QuoteChoices = {
     }
   },
   // A landlord's page has no date tiers: a tenant's repair is booked on a day the tenant gave, and
-  // the landlord's own job on the day they pick, at the price.
+  // the landlord's own job on the day they pick or leave to their tenant, at the price.
   tiersOf: async (scope, version) =>
     ((await isTenantsRepair(scope, version.jobId)) || (await landlordOwnJobOf(scope, version.jobId))
       ? []

@@ -17,7 +17,7 @@ import { RepairRow } from './Repairs';
 import { RentalPanel } from './Rental';
 import { Visit } from './Visits';
 import { money } from './money';
-import { costsCsv, openWords, PAPER_WORDS, papersLine } from './words';
+import { costsCsv, fileWords, openWords, PAPER_WORDS, papersLine } from './words';
 
 const NOT_SAVED = 'That was not saved. Check your connection and try again.';
 
@@ -36,7 +36,7 @@ export const homePath = (propertyId: string) => `/my-homes/homes/${propertyId}`;
 function HomeRow({ home, added }: { home: MyHome; added: boolean }) {
   const papers = papersLine(home.papers);
   return (
-    <Card className="hs-mine-card hs-mine-pressable hs-mine-rowcard">
+    <Card className="hs-mine-pressable hs-mine-rowcard">
       <span className="hs-mine-rowtext">
         <h2>
           <Link className="hs-mine-open" href={homePath(home.propertyId)}>
@@ -48,8 +48,8 @@ function HomeRow({ home, added }: { home: MyHome; added: boolean }) {
           {openWords(home)}
         </span>
         {(added || papers.due) && (
-          <span>
-            {added && <Chip tone="a">New</Chip>}
+          <span className="hs-mine-chips">
+            {added && <Chip tone="g">New</Chip>}
             {papers.due && <Chip tone="a">{papers.words}</Chip>}
           </span>
         )}
@@ -70,160 +70,165 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
   const here = view.repairs.filter((repair) => repair.propertyId === propertyId);
   const todo = needsYou({ ...view, repairs: here, visits: visit ? [visit] : [] });
   const rest = here.filter((repair) => !todo.repairs.includes(repair));
+  // A visit still without a day is asked for once, under Needs you here.
+  const asked = todo.visits.length > 0;
   return (
-    <div className="hs-mine-cols">
-      <div className="hs-stack">
-        <Card className="hs-stack hs-mine-card">
-          <h1>
-            <Address address={home.address} />
-          </h1>
-          {home.ownerName && <p className="hs-mine-sub">Owner: {home.ownerName}</p>}
-          {home.tenants.length === 0 && <p className="hs-mine-sub">Empty</p>}
-          {home.tenants.map((tenant, index) => (
-            <p key={index} className="hs-mine-sub">
-              {tenant.name}
-              {tenant.mobile && (
-                <>
-                  {', '}
-                  <a className="hs-mine-tel" href={`tel:${tenant.mobile}`}>
-                    {phoneWords(tenant.mobile)}
-                  </a>
-                </>
-              )}
-            </p>
+    <div className="hs-mine-sections">
+      <Card className="hs-stack">
+        <h1>
+          <Address address={home.address} />
+        </h1>
+        {home.ownerName && <p className="hs-mine-sub">Owner: {home.ownerName}</p>}
+        {home.tenants.length === 0 && <p className="hs-mine-sub">Empty</p>}
+        {home.tenants.map((tenant, index) => (
+          <p key={index} className="hs-mine-sub">
+            {tenant.name}
+            {tenant.mobile && (
+              <>
+                {', '}
+                <a className="hs-mine-tel" href={`tel:${tenant.mobile}`}>
+                  {phoneWords(tenant.mobile)}
+                </a>
+              </>
+            )}
+          </p>
+        ))}
+      </Card>
+      {(todo.repairs.length > 0 || todo.visits.length > 0) && (
+        <section aria-label="Needs you here" className="hs-stack">
+          <h2>Needs you here</h2>
+          {todo.repairs.map((repair, index) => (
+            <TodoRepair key={repair.jobId} repair={repair} main={index === 0} />
           ))}
-        </Card>
-        {(todo.repairs.length > 0 || todo.visits.length > 0) && (
-          <section aria-label="Needs you here" className="hs-stack">
-            <h2 className="hs-mine-heading">Needs you here</h2>
-            {todo.repairs.map((repair) => (
-              <TodoRepair key={repair.jobId} repair={repair} />
+          {todo.visits.map((each) => (
+            <TodoVisit key={each.propertyId} visit={each} book={book} />
+          ))}
+        </section>
+      )}
+      <HomeIssues view={view} propertyId={propertyId} />
+      <section aria-label="Repairs here" className="hs-stack">
+        <h2>Repairs</h2>
+        {rest.length ? (
+          <ul className="hs-stack">
+            {rest.map((repair) => (
+              <li key={repair.jobId}>
+                <RepairRow repair={repair} />
+              </li>
             ))}
-            {todo.visits.map((each) => (
-              <TodoVisit key={each.propertyId} visit={each} book={book} />
-            ))}
-          </section>
+          </ul>
+        ) : (
+          <p className="hs-mine-sub">No other repairs here.</p>
         )}
-        <HomeIssues view={view} propertyId={propertyId} />
-        <section aria-label="Repairs here" className="hs-stack">
-          <h2 className="hs-mine-heading">Repairs</h2>
-          {rest.length ? (
-            <ul className="hs-stack">
-              {rest.map((repair) => (
-                <li key={repair.jobId}>
-                  <RepairRow repair={repair} />
+      </section>
+      <section aria-label="Home visits here" className="hs-stack">
+        <h2>Home visits</h2>
+        {!visit ? (
+          <p className="hs-mine-sub">Visits are part of the landlord plan. Add this home under Plan.</p>
+        ) : asked && !visit.last ? (
+          <p className="hs-mine-sub">No visits yet.</p>
+        ) : (
+          <Visit visit={asked ? { ...visit, open: null } : visit} book={book} />
+        )}
+      </section>
+      <section aria-label="Papers" className="hs-stack">
+        <h2>Papers</h2>
+        {home.papers.length ? (
+          <Card>
+            <ul>
+              {home.papers.map((paper) => (
+                <li key={paper.paperId} className="hs-mine-row">
+                  <span>
+                    {paper.url ? (
+                      <a className="hs-mine-file" href={paper.url} target="_blank" rel="noreferrer">
+                        {PAPER_WORDS[paper.kind]}, runs out {dateWords(paper.dueOn)}
+                      </a>
+                    ) : (
+                      <span className="hs-mine-file">
+                        {PAPER_WORDS[paper.kind]}, runs out {dateWords(paper.dueOn)}
+                      </span>
+                    )}
+                  </span>
+                  <Chip tone={paper.due ? 'a' : 'g'}>{paper.due ? 'Due soon' : 'In date'}</Chip>
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="hs-mine-sub">No other repairs here.</p>
-          )}
-        </section>
-      </div>
-      <div className="hs-stack">
-        <section aria-label="Home visits here" className="hs-stack">
-          <h2 className="hs-mine-heading">Home visits</h2>
-          {visit ? (
-            <Visit visit={visit} book={book} />
-          ) : (
-            <p className="hs-mine-sub">Visits are part of the landlord plan. Add this home under Plan.</p>
-          )}
-        </section>
-        <section aria-label="Papers" className="hs-stack">
-          <h2 className="hs-mine-heading">Papers</h2>
-          {home.papers.length ? (
-            <Card className="hs-mine-card">
-              <ul>
-                {home.papers.map((paper) => (
-                  <li key={paper.paperId} className="hs-mine-row">
-                    <span>
-                      {paper.url ? (
-                        <a className="hs-mine-file" href={paper.url} target="_blank" rel="noreferrer">
-                          {PAPER_WORDS[paper.kind]}, runs out {dateWords(paper.dueOn)}
-                        </a>
-                      ) : (
-                        <span className="hs-mine-file">
-                          {PAPER_WORDS[paper.kind]}, runs out {dateWords(paper.dueOn)}
-                        </span>
-                      )}
-                    </span>
-                    <Chip tone={paper.due ? 'a' : 'g'}>{paper.due ? 'Due soon' : 'In date'}</Chip>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ) : (
-            <p className="hs-mine-sub">No papers kept yet.</p>
-          )}
-        </section>
-        <section aria-label="Rental database" className="hs-stack">
-          <h2 className="hs-mine-heading">Rental database</h2>
-          <RentalPanel home={home} />
-        </section>
-        <section aria-label="Home file" className="hs-stack">
-          <h2 className="hs-mine-heading">Home file</h2>
-          <p className="hs-mine-sub">
-            Where things are, so a handyman, a tenant or Handy can find them quickly.
-          </p>
-          <Card className="hs-mine-card">
-            <HomeAccess file={home.file} />
-            <HomeFileEditor
-              file={home.file}
-              params={{ propertyId }}
-              routes={{
-                place: 'myHomeSetPlace',
-                add: 'myHomeAddItem',
-                remove: 'myHomeRemoveItem',
-                photo: 'myHomePrepareItemPhoto',
-              }}
-              changes={['myLandlord']}
-            />
           </Card>
-        </section>
-        {home.nightVisits.length > 0 && (
-          <section aria-label="Night visits" className="hs-stack">
-            <h2 className="hs-mine-heading">Night visits</h2>
-            {home.nightVisits.map((night) => (
-              <Card key={night.visitId} className="hs-stack hs-mine-card">
-                <p>
-                  <b>{night.handyman ?? 'A handyman'}</b>{' '}
-                  {night.state === 'safe'
-                    ? 'made this home safe after an emergency was reported.'
-                    : 'is dealing with an emergency reported at this home.'}{' '}
-                  Charged {money(night.pricePence)}.
-                </p>
-                <ul aria-label="Times" className="hs-stack">
-                  <li>Reported {timeWords(night.reportedAt)}</li>
-                  {night.acceptedAt && <li>Accepted {timeWords(night.acceptedAt)}</li>}
-                  {night.arrivalAt && <li>Expected to arrive {timeWords(night.arrivalAt)}</li>}
-                  {night.reachedAt && <li>Arrived {timeWords(night.reachedAt)}</li>}
-                  {night.safeAt && <li>Made safe {timeWords(night.safeAt)}</li>}
-                </ul>
-                {night.photos.map(
-                  (photo) =>
-                    photo.url && (
-                      <img
-                        key={photo.photoId}
-                        src={photo.url}
-                        alt={`${photo.kind === 'before' ? 'Before' : 'After'} the visit`}
-                        className="hs-mine-photo"
-                      />
-                    ),
-                )}
-              </Card>
-            ))}
-          </section>
+        ) : (
+          <p className="hs-mine-sub">No papers kept yet.</p>
         )}
-        <section aria-label="Costs and plan" className="hs-stack">
-          <h2 className="hs-mine-heading">Costs and plan</h2>
-          <Card className="hs-stack hs-mine-card">
-            <p>Paid for repairs this year: {money(home.yearPence)}</p>
-            <Link className="hs-mine-rowlink" href="/my-homes/plan">
-              {visit ? 'On the plan. See the plan' : 'Not on the plan. See the plan'}
-            </Link>
-          </Card>
+      </section>
+      <section aria-label="Rental database" className="hs-stack">
+        <h2>Rental database</h2>
+        <RentalPanel home={home} />
+      </section>
+      <section aria-label="Home file" className="hs-stack">
+        <h2>Home file</h2>
+        <p className="hs-mine-sub">
+          Where things are, so a handyman, a tenant or Handy can find them quickly.
+        </p>
+        <Card>
+          <details>
+            <summary>{fileWords(home.file)}</summary>
+            <div className="hs-stack">
+              <HomeAccess file={home.file} />
+              <HomeFileEditor
+                file={home.file}
+                params={{ propertyId }}
+                routes={{
+                  place: 'myHomeSetPlace',
+                  add: 'myHomeAddItem',
+                  remove: 'myHomeRemoveItem',
+                  photo: 'myHomePrepareItemPhoto',
+                }}
+                changes={['myLandlord']}
+              />
+            </div>
+          </details>
+        </Card>
+      </section>
+      {home.nightVisits.length > 0 && (
+        <section aria-label="Night visits" className="hs-stack">
+          <h2>Night visits</h2>
+          {home.nightVisits.map((night) => (
+            <Card key={night.visitId} className="hs-stack">
+              <p>
+                <b>{night.handyman ?? 'A handyman'}</b>{' '}
+                {night.state === 'safe'
+                  ? 'made this home safe after an emergency was reported.'
+                  : 'is dealing with an emergency reported at this home.'}{' '}
+                Charged {money(night.pricePence)}.
+              </p>
+              <ul aria-label="Times" className="hs-stack">
+                <li>Reported {timeWords(night.reportedAt)}</li>
+                {night.acceptedAt && <li>Accepted {timeWords(night.acceptedAt)}</li>}
+                {night.arrivalAt && <li>Expected to arrive {timeWords(night.arrivalAt)}</li>}
+                {night.reachedAt && <li>Arrived {timeWords(night.reachedAt)}</li>}
+                {night.safeAt && <li>Made safe {timeWords(night.safeAt)}</li>}
+              </ul>
+              {night.photos.map(
+                (photo) =>
+                  photo.url && (
+                    <img
+                      key={photo.photoId}
+                      src={photo.url}
+                      alt={`${photo.kind === 'before' ? 'Before' : 'After'} the visit`}
+                      className="hs-mine-photo"
+                    />
+                  ),
+              )}
+            </Card>
+          ))}
         </section>
-      </div>
+      )}
+      <section aria-label="Costs and plan" className="hs-stack">
+        <h2>Costs and plan</h2>
+        <Card className="hs-stack">
+          <p>Paid for repairs this year: {money(home.yearPence)}</p>
+          <Link className="hs-mine-file" href="/my-homes/plan">
+            {visit ? 'On the plan. See the plan' : 'Not on the plan. See the plan'}
+          </Link>
+        </Card>
+      </section>
     </div>
   );
 }
@@ -265,7 +270,7 @@ export function Homes({
       )}
       {said && <p role="status">{said}</p>}
       {adding ? (
-        <Card className="hs-stack hs-mine-card">
+        <Card className="hs-stack">
           <h2>Add a home</h2>
           <AddHomeForm
             manager={view.manager}
@@ -299,7 +304,7 @@ export function Homes({
         </Button>
       )}
       {adding && (
-        <Card className="hs-stack hs-mine-card">
+        <Card className="hs-stack">
           <h2>Or paste a list</h2>
           <PasteHomesForm
             manager={view.manager}

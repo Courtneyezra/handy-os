@@ -19,20 +19,9 @@ import { createApiClient } from './api/client';
 import { useDeskLive } from './api/live';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
 import { DeskFeed } from './screens/DeskFeed';
-import { DeskErasure } from './screens/DeskErasure';
-import { DeskBrief } from './screens/DeskBrief';
 import { DeskCisReturn } from './screens/DeskCisReturn';
-import { DeskException } from './screens/DeskException';
-import { DeskAvailability, HandymanDays } from './screens/DeskAvailability';
-import { DeskHandymen } from './screens/DeskHandymen';
-import { DeskLandlord } from './screens/DeskLandlord';
-import { DeskLandlords } from './screens/DeskLandlords';
+import { HandymanDays } from './screens/DeskAvailability';
 import { DeskQuotePage } from './screens/DeskQuotePage';
-import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
-import { DeskKnowledge } from './screens/DeskKnowledge';
-import { DeskOffers } from './screens/DeskOffers';
-import { DeskQuality } from './screens/DeskQuality';
-import { DeskActivity } from './screens/DeskActivity';
 import { DeskOverview } from './screens/DeskOverview';
 import { FounderScoreboard } from './screens/FounderScoreboard';
 import { FounderSettings } from './screens/FounderSettings';
@@ -45,10 +34,6 @@ import { OpsMetrics } from './screens/OpsMetrics';
 import { OpsReview } from './screens/OpsReview';
 import { Gallery } from './screens/Gallery';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
-import { DeskEmail } from './screens/DeskEmail';
-import { DeskPayouts } from './screens/DeskPayouts';
-import { DeskVisitPay } from './screens/DeskVisitPay';
-import { DeskJobs } from './screens/DeskJobs';
 import { HandymanFeed } from './screens/HandymanFeed';
 import { HandymanMessages } from './screens/HandymanMessages';
 import { HandymanStatements } from './screens/HandymanStatements';
@@ -61,7 +46,8 @@ import { SuggestedDay } from './screens/SuggestedDay';
 import { JobPage } from './screens/JobPage';
 import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
-import { navFor } from './shell/nav';
+import { deskPlace } from './lib/deskPlace';
+import { navFor, pageOpenTo } from './shell/nav';
 import { Button } from '@handy-os/ui';
 import { Empty, Notice, Splash } from './ui/states';
 
@@ -241,9 +227,22 @@ function DeskLive({ baseUrl, businessId }: { baseUrl: string; businessId: string
   return null;
 }
 
-/** A screen, for whoever may ask the route it reads. For anyone else the address is not a screen. */
-function Gate({ me, route, children }: { me: MeView; route: ApiRouteKey; children: ReactNode }) {
-  return routeOpenTo(route, me.capabilities) ? children : <NotHere />;
+/**
+ * A screen, for whoever may ask the route it reads. For anyone else the address is not a screen.
+ * A page that left the desk is the founder's alone (`founder`), whoever else may ask its route.
+ */
+function Gate({
+  me,
+  route,
+  founder,
+  children,
+}: {
+  me: MeView;
+  route: ApiRouteKey;
+  founder?: true;
+  children: ReactNode;
+}) {
+  return pageOpenTo({ route, founder }, me.capabilities) ? children : <NotHere />;
 }
 
 function NotHere() {
@@ -266,6 +265,7 @@ function ScreenRoutes({
   home: ReturnType<typeof navFor>[number] | undefined;
   onSignOut: () => void;
 }) {
+  const [location] = useLocation();
   return (
     <Switch>
       <Route path="/">
@@ -367,7 +367,7 @@ function ScreenRoutes({
         </Gate>
       </Route>
       <Route path="/founder/scoreboard">
-        <Gate me={me} route="founderEvals">
+        <Gate me={me} route="founderEvals" founder>
           <FounderScoreboard />
         </Gate>
       </Route>
@@ -376,162 +376,66 @@ function ScreenRoutes({
           <FounderView />
         </Gate>
       </Route>
-      <Route path="/desk/brief">
-        <Gate me={me} route="deskBrief">
-          <DeskBrief />
-        </Gate>
-      </Route>
       <Route path="/desk/needs">
         <Redirect to="/desk" replace />
       </Route>
-      <Route path="/desk/quality">
-        <Gate me={me} route="deskExceptions">
-          <DeskQuality />
-        </Gate>
-      </Route>
-      <Route path="/desk/handymen/:partyId/availability">
-        {({ partyId }) => (
-          <Gate me={me} route="deskHandymen">
-            <DeskAvailability partyId={partyId} />
-          </Gate>
-        )}
-      </Route>
-      <Route path="/desk/handymen/new">
-        <Gate me={me} route="deskAddHandyman">
-          <DeskHandymanNew />
-        </Gate>
-      </Route>
-      <Route path="/desk/handymen/:partyId">
-        {({ partyId }) => (
-          <Gate me={me} route="deskHandymen">
-            <DeskHandymanPage
-              partyId={partyId}
-              canVet={routeOpenTo('deskHandymanVetting', me.capabilities)}
-            />
-          </Gate>
-        )}
-      </Route>
-      <Route path="/desk/handymen">
-        <Gate me={me} route="deskHandymen">
-          <DeskHandymen />
-        </Gate>
-      </Route>
-      <Route path="/desk/landlords/:landlordId">
-        {({ landlordId }) => (
-          <Gate me={me} route="deskLandlord">
-            <DeskLandlord landlordId={landlordId} canManage={routeOpenTo('deskAddHome', me.capabilities)} />
-          </Gate>
-        )}
-      </Route>
-      <Route path="/desk/landlords">
-        <Gate me={me} route="deskLandlords">
-          <DeskLandlords canManage={routeOpenTo('deskAddLandlord', me.capabilities)} />
-        </Gate>
-      </Route>
       <Route path="/desk/quote-page">
-        <Gate me={me} route="deskQuoteShowcase">
+        <Gate me={me} route="deskQuoteShowcase" founder>
           <DeskQuotePage />
         </Gate>
       </Route>
       <Route path="/desk/feed">
-        <Gate me={me} route="deskFeedPost">
+        <Gate me={me} route="deskFeedPost" founder>
           <DeskFeed />
         </Gate>
       </Route>
-      <Route path="/desk/offers">
-        <Gate me={me} route="deskOffers">
-          <DeskOffers />
-        </Gate>
-      </Route>
-      <Route path="/desk/knowledge">
-        <Gate me={me} route="deskKnowledge">
-          <DeskKnowledge />
-        </Gate>
-      </Route>
-      <Route path="/desk/item/:exceptionId">
-        {({ exceptionId }) => (
-          <Gate me={me} route="deskExceptions">
-            <DeskException exceptionId={decodeURIComponent(exceptionId)} />
-          </Gate>
-        )}
-      </Route>
-      <Route path="/desk/visits/:visitId">
-        {({ visitId }) => (
-          <Gate me={me} route="deskVisitMoney">
-            <DeskVisitPay visitId={visitId} />
-          </Gate>
-        )}
-      </Route>
-      <Route path="/desk/payouts">
-        <Gate me={me} route="deskPayouts">
-          <DeskPayouts />
-        </Gate>
-      </Route>
-      <Route path="/desk/erasure">
-        <Gate me={me} route="deskErasurePerson">
-          <DeskErasure />
-        </Gate>
-      </Route>
       <Route path="/desk/cis-return">
-        <Gate me={me} route="deskCisReturn">
+        <Gate me={me} route="deskCisReturn" founder>
           <DeskCisReturn />
         </Gate>
       </Route>
-      <Route path="/desk/email">
-        <Gate me={me} route="deskEmail">
-          <DeskEmail />
-        </Gate>
-      </Route>
       <Route path="/desk/queue">
-        <Gate me={me} route="deskDeadLetters">
+        <Gate me={me} route="deskDeadLetters" founder>
           <DeskDeadLetters />
         </Gate>
       </Route>
-      <Route path="/desk/jobs">
-        <Gate me={me} route="deskJobs">
-          <DeskJobs
-            canBuildQuote={routeOpenTo('deskManualQuote', me.capabilities)}
-            canTakeThread={routeOpenTo('deskTakeThread', me.capabilities)}
-            canErase={routeOpenTo('erasePerson', me.capabilities)}
-          />
-        </Gate>
-      </Route>
       <Route path="/desk/ladder">
-        <Gate me={me} route="opsLadder">
+        <Gate me={me} route="opsLadder" founder>
           <OpsLadder />
         </Gate>
       </Route>
       <Route path="/desk/review">
-        <Gate me={me} route="opsReview">
+        <Gate me={me} route="opsReview" founder>
           <OpsReview />
         </Gate>
       </Route>
       <Route path="/desk/metrics">
-        <Gate me={me} route="opsMetrics">
+        <Gate me={me} route="opsMetrics" founder>
           <OpsMetrics />
         </Gate>
       </Route>
       <Route path="/desk/evals">
-        <Gate me={me} route="opsEvals">
+        <Gate me={me} route="opsEvals" founder>
           <OpsEvals />
         </Gate>
       </Route>
       <Route path="/desk/config">
-        <Gate me={me} route="opsConfig">
+        <Gate me={me} route="opsConfig" founder>
           <OpsConfig />
         </Gate>
       </Route>
-      {/* The old Today and Needs you pages are the one overview now. */}
-      <Route path="/desk/activity">
-        <Gate me={me} route="deskHome">
-          <DeskActivity />
-        </Gate>
-      </Route>
-      {/* One element for all these addresses: React then keeps the desk, and the card open on it. */}
-      <Route path={/^\/desk(\/pipeline|\/team(\/[^/]+)?|\/new-quote|\/jobs\/[^/]+\/manual-quote)?$/}>
-        <Gate me={me} route="deskHome">
-          <DeskOverview />
-        </Gate>
+      {/*
+        Every other desk address is a place on the one screen (ruling 290). One element for them all:
+        React then keeps the desk, and the card open on it, as the address changes.
+      */}
+      <Route path={/^\/desk(\/.*)?$/}>
+        {deskPlace(location) ? (
+          <Gate me={me} route="deskHome">
+            <DeskOverview />
+          </Gate>
+        ) : (
+          <NotHere />
+        )}
       </Route>
       <Route path="/gallery">
         <Gate me={me} route="deskExceptions">

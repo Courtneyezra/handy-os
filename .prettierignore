@@ -12,6 +12,7 @@ docs/design/v1-screens.html
 docs/design-system/
 
 playwright-report/
+/photos/
 test-results/
 # Preserve the supplied handover formatting.
 docs/handover/
@@ -19,5 +20,8 @@ docs/handover/
 # Generated evaluation runs and their reference copies.
 eval-results/
 
-# The vision skill, installed by npx skills add (copied unchanged).
-.claude/skills/vision/
+# Skills installed by npx skills add (copied unchanged; see skills-lock.json).
+.claude/skills/
+
+# Written by `pnpm design:md`.
+DESIGN.md

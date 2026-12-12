@@ -1,9 +1,10 @@
 # @handy-os/ui
 
 The front end's tokens and React components. This package implements the design team's reference at
-`docs/design-system/` for the customer, desk and founder surfaces. The approved handyman previews
-supersede that reference for the handyman surface; their provenance is in
-[the re-skin handoff](../../docs/handoff/handyman-reskin.md).
+`docs/design-system/` for the customer, desk and founder surfaces. The handyman surface does not
+follow that reference: it wears the staff look of the root `DESIGN.md`, and its round log is
+[`docs/design-system/rounds/handyman-app.md`](../../docs/design-system/rounds/handyman-app.md).
+Where its screens' structure came from is in [the re-skin handoff](../../docs/handoff/handyman-reskin.md).
 
 The customer's quote page keeps the old app's green and yellow, which the reference does not have:
 `tokens.json` and `tokens.css` here add them as `quote-green` (with its light, pale and deep steps),
@@ -12,15 +13,32 @@ The customer's quote page keeps the old app's green and yellow, which the refere
 
 `docs/design-system/` is that package copied unchanged (its README, tokens, `index.html`, and each
 component's README and preview, plus the compiled bundle kept only as reference). The components here
-are written out as source. The compiled `bundle.js` is not a dependency of the app.
+are written out as source. Its `rounds/` folder is not part of that package: it holds the screen
+rebuild's round logs. The compiled `bundle.js` is not a dependency of the app.
 
 Two surfaces, one voice. `Screen surface="customer"` is the Handy Services brand: navy, amber, Poppins.
 `Screen surface="internal"` is Ben's desk and the founder view: slate and amber. Ben's Today screen
-alone sits inside `.hs-bens-desk`, whose `--desk-*` tokens (`tokens.json`, `desk`) are its own dark and
-light colours, Space Grotesk and JetBrains Mono ([ruling 288](../../docs/rulings.md)). The handyman
-uses `Screen surface="dark"` with `hs-handyman`, dark slate pages, amber accents and Poppins 800
-headings. Its shared primitives are `HandymanTabs`, `WorkCard`, `WorkGroup`, `RoundButton`,
+and the founder's own four pages sit inside `.hs-bens-desk`, whose `--desk-*` tokens (`tokens.json`,
+`desk`) are the staff look: its dark and light colours, Space Grotesk and JetBrains Mono
+([ruling 288](../../docs/rulings.md)). The handyman uses `Screen surface="dark"` with `hs-handyman`,
+and wears the same look, always dark: the desk's grounds and ink, ice cyan for the one main button, a
+booked time and the focus ring, ember for what needs him, and the mono for times and amounts
+(`handyman.css`). The dark values of the tokens are the page's own, so a staff piece drawn on a screen
+that has not been rebuilt still has its colours.
+Its shared primitives are `HandymanTabs`, `WorkCard`, `WorkGroup`, `RoundButton`,
 `HandymanChip`, `Sheet`, `ProgressBar`, `OutlineIcon` and `OfferAccepted`, exported from this package.
+
+## The rebuild's two looks
+
+`src/looks.ts` names which tokens the staff look and the customer look use. `pnpm design:md` writes the
+root `DESIGN.md` from it, in Stitch's open format, and `/gallery` shows both. A screen keeps the styles
+above until its surface is rebuilt.
+
+A rebuilt customer surface sets `hs-look-customer` on its frame, which turns the shared components to
+the customer look: a dark navy bar, a yellow main button, green for what is chosen, control edges at
+3:1 and no amber. `CustomerPage` is that frame: one dark bar with the wordmark and whatever `bar`
+holds, over one centred column that starts with `lead` (a way back, the page's title). The landlord's
+and tenant's pages are built on it, and their parts are in `src/landlord.css`.
 
 ## What a screen is
 

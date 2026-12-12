@@ -1,17 +1,19 @@
-/** The email log: mail kept from the staff addresses, newest first. Read only; opening one marks it read. */
-import { useEffect, useState } from 'react';
+/**
+ * The email log on the desk (ruling 290): mail kept from the staff addresses, newest first, as a
+ * tab of Activity; a mail opens on the stage. Read only; opening one marks it read.
+ */
+import type { ApiResponse } from '@handy-os/contracts';
+import { useEffect } from 'react';
 import { Link } from 'wouter';
-import { Chip } from '@handy-os/ui';
-import { LIVE_REFRESH_MS, usePost, useRoute } from '../api/hooks';
-import { useNow } from '../lib/clock';
+import { usePost, useRoute } from '../api/hooks';
 import { timeLabel } from '../lib/format';
-import { Muted, PageTitle } from '../ui/chrome';
-import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
+import { Failed, Loading } from '../ui/states';
+import { Dot, type Read } from './DeskRails';
 
 const changes = ['deskEmail'] as const;
 
-function Opened({ emailId, onClose }: { emailId: string; onClose: () => void }) {
+/** One mail in full, on the stage. */
+export function OpenedEmail({ emailId }: { emailId: string }) {
   const mail = useRoute('deskEmailOne', { emailId });
   const markRead = usePost('deskEmailRead', { emailId }, changes);
   const unread = mail.data?.unread ?? false;
@@ -23,19 +25,25 @@ function Opened({ emailId, onClose }: { emailId: string; onClose: () => void }) 
   if (mail.isError) return <Failed what="this email" onRetry={() => void mail.refetch()} />;
   const email = mail.data;
   return (
-    <article className="hs-card hs-stack" aria-label="Email">
-      <button type="button" className="hs-btn" onClick={onClose}>
-        Back to the list
-      </button>
-      <h2 className="hs-big">{email.subject ?? '(no subject)'}</h2>
-      <p>
-        From {email.fromName ? `${email.fromName} ` : ''}
-        {email.from ? `<${email.from}>` : '(removed)'}
-      </p>
-      <Muted>To {email.to.join(', ') || '(removed)'}</Muted>
-      {email.cc.length > 0 && <Muted>Cc {email.cc.join(', ')}</Muted>}
+    <article className="de-mail" aria-label="Email">
+      <h2>{email.subject ?? '(no subject)'}</h2>
+      <dl className="de-who">
+        <dt>From</dt>
+        <dd>
+          {email.fromName ? `${email.fromName} ` : ''}
+          {email.from ? `<${email.from}>` : '(removed)'}
+        </dd>
+        <dt>To</dt>
+        <dd>{email.to.join(', ') || '(removed)'}</dd>
+        {email.cc.length > 0 && (
+          <>
+            <dt>Cc</dt>
+            <dd>{email.cc.join(', ')}</dd>
+          </>
+        )}
+      </dl>
       {email.unverified && (
-        <Chip tone="a">Unverified: it failed both SPF and DKIM, so it may not be from who it says</Chip>
+        <p className="de-warn">Unverified: it failed both SPF and DKIM, so it may not be from who it says</p>
       )}
       {email.customer && (
         <p>
@@ -49,11 +57,9 @@ function Opened({ emailId, onClose }: { emailId: string; onClose: () => void }) 
           )}
         </p>
       )}
-      <pre className="hs-pre" style={{ whiteSpace: 'pre-wrap' }}>
-        {email.text ?? '(no words)'}
-      </pre>
+      <pre className="de-words">{email.text ?? '(no words)'}</pre>
       {email.attachments.length > 0 && (
-        <ul aria-label="Attachments">
+        <ul aria-label="Attachments" className="de-files">
           {email.attachments.map((file, index) => (
             <li key={`${file.filename}-${index}`}>
               {file.url ? (
@@ -63,9 +69,9 @@ function Opened({ emailId, onClose }: { emailId: string; onClose: () => void }) 
               ) : (
                 <span>{file.filename ?? 'Attachment'} (not kept)</span>
               )}{' '}
-              <Muted>
+              <span className="hb-row-about">
                 {file.contentType}, {Math.max(1, Math.round(file.size / 1024))} KB
-              </Muted>
+              </span>
             </li>
           ))}
         </ul>
@@ -74,44 +80,58 @@ function Opened({ emailId, onClose }: { emailId: string; onClose: () => void }) 
   );
 }
 
-export function DeskEmail() {
-  const list = useRoute('deskEmail', undefined, { refetchInterval: LIVE_REFRESH_MS });
-  const now = useNow();
-  const [open, setOpen] = useState<string | null>(null);
-  if (list.isPending) return <Loading label="Loading email" />;
-  if (list.isError) return <Failed what="email" onRetry={() => void list.refetch()} />;
+/** The log as Activity's Email tab lists it. */
+export function EmailRows({
+  list,
+  open,
+  now,
+  onOpen,
+}: {
+  list: Read<ApiResponse<'deskEmail'>>;
+  /** The mail on the stage. */
+  open: string | null;
+  now: Date;
+  onOpen: (emailId: string) => void;
+}) {
+  if (!list.data)
+    return list.isError ? (
+      <Failed what="email" onRetry={() => void list.refetch()} />
+    ) : (
+      <Loading label="Loading email" />
+    );
   const { emails, unread } = list.data;
+  if (!emails.length) return <p className="hb-empty">No email yet.</p>;
   return (
-    <div className="hs-stack hs-span">
-      <DeskTabs />
-      <PageTitle
-        title="Email"
-        about="Mail sent to the staff addresses, newest first. Nothing is forwarded or answered from here."
-      />
-      {open ? (
-        <Opened emailId={open} onClose={() => setOpen(null)} />
-      ) : emails.length ? (
-        <>
-          <Muted>{unread} unread</Muted>
-          <ul aria-label="Email" className="hs-stack">
-            {emails.map((email) => (
-              <li key={email.id} className="hs-card">
-                <button type="button" className="hs-btn" onClick={() => setOpen(email.id)}>
-                  {email.subject ?? '(no subject)'}
-                </button>
-                {email.unread && <Chip tone="a">Unread</Chip>}
-                {email.unverified && <Chip tone="a">Unverified</Chip>}
-                <Muted>
-                  {email.fromName ?? email.from ?? 'Removed'} · {timeLabel(email.receivedAt, now)}
-                  {email.attachmentCount > 0 ? ` · ${email.attachmentCount} attached` : ''}
-                </Muted>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <Empty title="No email yet" />
-      )}
-    </div>
+    <>
+      <p className="hb-group-head hb-label">{unread} unread</p>
+      <ul aria-label="Email" className="hb-list">
+        {emails.map((email) => (
+          <li key={email.id}>
+            <button
+              type="button"
+              className="hb-row"
+              aria-current={open === email.id ? 'true' : undefined}
+              onClick={() => onOpen(email.id)}
+            >
+              <Dot tone={email.unread ? 'warn' : undefined} />
+              <span className="hb-row-main">
+                <span className="hb-row-title">{email.subject ?? '(no subject)'}</span>
+                <span className="hb-row-about">
+                  {[
+                    email.unread ? 'Unread' : null,
+                    email.unverified ? 'Unverified' : null,
+                    email.fromName ?? email.from ?? 'Removed',
+                    email.attachmentCount > 0 ? `${email.attachmentCount} attached` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </span>
+              <span className="hb-mono">{timeLabel(email.receivedAt, now)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

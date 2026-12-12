@@ -9,9 +9,16 @@ import { addressLine, liveTenanciesOf, repairsAtHomes, type LiveTenancy } from '
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { customerVisibleFacts, recordFact, type CaseFile, type Party, type TenantHome } from './case-file';
 import { hasQuotedOrInvoicedJob } from './database-store';
+import { lastEventOn } from './enquiry-projection';
 import type { ChannelKind, Role } from './identity';
 
-const HOUSEHOLD_ROLES: ReadonlySet<Role> = new Set<Role>(['tenant', 'known_customer', 'new_person']);
+const HOUSEHOLD_ROLES: ReadonlySet<Role> = new Set<Role>([
+  'tenant',
+  'known_customer',
+  'new_person',
+  // A landlord can rent a home of their own too (./landlord-home.ts runs after this one).
+  'landlord',
+]);
 const PROVING_CHANNELS: ReadonlySet<ChannelKind> = new Set<ChannelKind>(['whatsapp', 'sms', 'email']);
 const PAST_REPAIRS_MAX = 8;
 /** A furnished let's inventory can run to hundreds of lines; the desk is told the first of them. */
@@ -114,25 +121,31 @@ async function homeOf(
   };
 }
 
-/** The job is about the tenant's home until the conversation says otherwise. */
-async function placeAtHome(
+/**
+ * The job is about this home until the conversation says otherwise: the home the person rents, or the
+ * one they let (./let-home-work.ts).
+ */
+export async function placeAtHome(
   scope: BusinessScope,
-  input: { jobId: string; tenantPartyId: string; propertyId: string; by: Actor },
+  input: { jobId: string; partyId: string; propertyId: string; by: Actor; from?: 'let_home' },
 ): Promise<void> {
+  const from = input.from ?? 'tenant_home';
   const { jobs, objectives } = schema;
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
   // Not FOR UPDATE: that also refuses the share lock an event naming the job takes on it, and
   // a send settling on the job would close a deadlock.
   const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
-  if (!job || job.propertyId || job.customerPartyId !== input.tenantPartyId) return;
+  if (!job || job.propertyId || job.customerPartyId !== input.partyId) return;
   if (!['enquiry', 'scoping', 'chat_scoping'].includes(job.stage)) return;
+  // A job taken off a home can be put back on it, which is a new change and needs its own key.
+  const after = await lastEventOn(scope, 'jobs', job.id);
   await scope.tx.update(jobs).set({ propertyId: input.propertyId }).where(mine);
   await appendEvent(scope, {
     type: 'job.enquiry_projected',
     actor: input.by,
     subjectId: job.id,
     payload: { scopeVersion: job.scopeVersion },
-    idempotencyKey: `job.enquiry_projected:${job.id}:tenant_home:${input.propertyId}`,
+    idempotencyKey: `job.enquiry_projected:${job.id}:${from}:${input.propertyId}:${after}`,
     jobId: job.id,
   });
   const [objective] = await scope.tx
@@ -152,7 +165,47 @@ async function placeAtHome(
       actor: input.by,
       subjectId: objective.id,
       payload: {},
-      idempotencyKey: `objective.enquiry_projected:${objective.id}:tenant_home:${input.propertyId}`,
+      idempotencyKey: `objective.enquiry_projected:${objective.id}:${from}:${input.propertyId}:${after}`,
+      jobId: job.id,
+    });
+}
+
+/** Take a job that has no price yet off a home it turned out not to be at. */
+export async function leaveHome(
+  scope: BusinessScope,
+  input: { jobId: string; propertyId: string; by: Actor },
+): Promise<void> {
+  const { jobs, objectives } = schema;
+  const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
+  if (!job || job.propertyId !== input.propertyId) return;
+  await scope.tx.update(jobs).set({ propertyId: null }).where(mine);
+  await appendEvent(scope, {
+    type: 'job.enquiry_projected',
+    actor: input.by,
+    subjectId: job.id,
+    payload: { scopeVersion: job.scopeVersion },
+    idempotencyKey: `job.enquiry_projected:${job.id}:left:${input.propertyId}`,
+    jobId: job.id,
+  });
+  const [objective] = await scope.tx
+    .update(objectives)
+    .set({ propertyId: null })
+    .where(
+      and(
+        eq(objectives.businessId, scope.businessId),
+        eq(objectives.id, job.objectiveId),
+        eq(objectives.propertyId, input.propertyId),
+      ),
+    )
+    .returning({ id: objectives.id });
+  if (objective)
+    await appendEvent(scope, {
+      type: 'objective.enquiry_projected',
+      actor: input.by,
+      subjectId: objective.id,
+      payload: {},
+      idempotencyKey: `objective.enquiry_projected:${objective.id}:left:${input.propertyId}`,
       jobId: job.id,
     });
 }
@@ -197,8 +250,7 @@ export async function noteTenantHome(
       );
       located = recorded.ok;
     }
-    if (jobId)
-      await placeAtHome(scope, { jobId, tenantPartyId: partyId, propertyId: only.propertyId, by: input.by });
+    if (jobId) await placeAtHome(scope, { jobId, partyId, propertyId: only.propertyId, by: input.by });
   }
   return located || before !== JSON.stringify([party.role, file.homes ?? null]);
 }

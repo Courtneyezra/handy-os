@@ -1,9 +1,10 @@
 /**
  * Ben's unfinished payments remain here until a verified bank transfer is recorded. No bank is
  * connected in this release (packages/money/README.md), so the weekly run sends no money and the
- * words here promise none: Ben pays by hand and records it on the job.
+ * words here promise none: Ben pays by hand and records it on the job. On the desk they are the
+ * Payments due card, on the pile while any payment is unfinished, and a sheet with the weekly runs.
  */
-import type { DeskVisitMoneyView } from '@handy-os/contracts';
+import type { ApiResponse, DeskVisitMoneyView } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Chip } from '@handy-os/ui';
 import type { ReactNode } from 'react';
@@ -11,10 +12,11 @@ import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { CardLink, Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
-import { dayOf } from './landlordWords';
+import { DeskVisitPay } from './DeskVisitPay';
 import { jobHref } from './HandymanWork';
-import { BLOCKER_WORDS } from './JobMoney';
+import { dayOf } from './landlordWords';
+import { BLOCKER_WORDS, DeskJobMoney } from './JobMoney';
+import { pageOpenTo } from '../shell/nav';
 
 const RUN_WORDS: Record<string, string> = {
   running: 'Running',
@@ -57,6 +59,60 @@ export function PayoutRuns() {
   );
 }
 
+const stateOf = (money: DeskVisitMoneyView): string =>
+  money.blockers.length
+    ? 'Waiting'
+    : money.payoutId
+      ? 'Approved: pay by bank transfer, then record it'
+      : 'Ready for payout approval';
+
+/** How many payments are unfinished. */
+export const paymentsDue = (view: ApiResponse<'deskPayouts'>): number =>
+  view.jobs.length + view.visits.length;
+
+/** The Payments due card: each unfinished payment, with its approval and its bank transfer under it. */
+export function PaymentsDue({ view }: { view: ApiResponse<'deskPayouts'> }) {
+  const row = (title: string, about: string, money: DeskVisitMoneyView, action: ReactNode) => (
+    <details className="dd-row">
+      <summary>
+        <span className="hb-row-main">
+          <span className="hb-row-title">{title}</span>
+          <span className="hb-row-about">
+            {about} · {stateOf(money)}
+          </span>
+        </span>
+        <span className="hb-mono">{formatPence(money.owedPence)}</span>
+      </summary>
+      {action}
+    </details>
+  );
+  return (
+    <section aria-label="Payments due" className="hs-stack">
+      <h2>Payments due</h2>
+      <ul className="dd-list">
+        {view.jobs.map(({ jobId, title, handymanName, money }) => (
+          <li key={jobId}>
+            {row(title, handymanName ?? 'No lead handyman', money, <DeskJobMoney jobId={jobId} />)}
+          </li>
+        ))}
+        {view.visits.map(({ visitId, address, visitedOn, handymanName, money }) => (
+          <li key={visitId}>
+            {row(
+              address,
+              `${handymanName} · home visit on ${dayOf(visitedOn)}`,
+              money,
+              <DeskVisitPay visitId={visitId} bare />,
+            )}
+          </li>
+        ))}
+      </ul>
+      <Link href="/desk/payouts" className="dk-link">
+        All payments and the weekly runs
+      </Link>
+    </section>
+  );
+}
+
 function OwedCard({
   href,
   title,
@@ -74,13 +130,7 @@ function OwedCard({
     <CardLink href={href}>
       <h2 className="hs-big">{title}</h2>
       <p>{about}</p>
-      <Chip tone={money.blockers.length ? 'a' : undefined}>
-        {money.blockers.length
-          ? 'Waiting'
-          : money.payoutId
-            ? 'Approved: pay by bank transfer, then record it'
-            : 'Ready for payout approval'}
-      </Chip>
+      <Chip tone={money.blockers.length ? 'a' : undefined}>{stateOf(money)}</Chip>
       {children}
       {!money.payoutId && (
         <Muted>Approved pay before tax; the exact transfer amount is fixed at payout approval.</Muted>
@@ -94,22 +144,24 @@ function OwedCard({
 
 export function DeskPayouts() {
   const list = useRoute('deskPayouts', {}, { refetchInterval: LIVE_REFRESH_MS });
+  const me = useRoute('me');
   if (list.isPending) return <Loading label="Loading owed money" />;
   if (list.isError) return <Failed what="owed money" onRetry={() => void list.refetch()} />;
   const { jobs, visits } = list.data;
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
-      <PageTitle title="Owed money" about="Finished work waiting to be paid, oldest first." />
+      <PageTitle level={2} title="Owed money" about="Finished work waiting to be paid, oldest first." />
       <Muted>
         Payments are made by hand. Open a job or home visit to approve its payout, pay the handyman from the
         business bank account, then choose Record bank transfer there to mark it as paid. Recording a transfer
         sends no money.
       </Muted>
       <PayoutRuns />
-      <Link className="hs-tap" href="/desk/cis-return">
-        Monthly CIS return
-      </Link>
+      {pageOpenTo({ route: 'deskCisReturn', founder: true }, me.data?.capabilities ?? []) && (
+        <Link className="hs-tap" href="/desk/cis-return">
+          Monthly CIS return
+        </Link>
+      )}
       {jobs.length > 0 && (
         <ul className="hs-stack">
           {jobs.map(({ jobId, title, handymanName, money }) => (

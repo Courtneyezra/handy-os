@@ -19,6 +19,10 @@
  *
  *   goes   the days a tenant said they were in, on the repairs they reported, which are theirs as
  *          much as their landlord's: everything below applies to those jobs too.
+ *   goes   the days a tenant said they were in, on a landlord's own job they were only noted on for
+ *          the visit (`job.tenant_noted`). The rest of that job is the landlord's and stays: its
+ *          title and scope, its quotes' words, its completions, its Feed post, Ben's notes on its
+ *          cards and the payer named on its quote.
  *   goes   the job's title and the words of its scope (summary, and each line's title, detail,
  *          assumptions and exclusions): the customer's description of their home and the work,
  *          taken down before anything was sold. The lines keep their ids and categories.
@@ -31,6 +35,8 @@
  *   goes   a home visit's notes, added room names and photos, for the landlord and for whoever rented
  *          the home when it was made; the landlord's booked visits leave the diary and their report
  *          links stop.
+ *   goes   the office's notes on them, and on a home whose address goes. A home another party is
+ *          linked to keeps its notes, as it keeps its address.
  *   goes   an erased landlord's saved card, with their plan: it ends at once, nothing more is taken
  *          and a month still owed is dropped. What they paid stays with the ledger.
  *   stays  a quote's lines as they were sold (description, time, price, the customer's answer) and
@@ -45,7 +51,9 @@
  *
  * What is refused. A party who is a handyman or a member of staff (their records carry tax and pay
  * obligations: by hand, with the adviser), and a customer with work in hand (accepted, booked, in
- * progress or awaiting sign-off), including an open payable checkout. Eligibility is rechecked
+ * progress or awaiting sign-off), including an open payable checkout. A tenant waits the same way
+ * for a repair they reported and for a landlord's job they are noted on: the visit is arranged with
+ * them, and an erased contact could not be told of it. Eligibility is rechecked
  * under locks before any file deletion and before redaction; checkout admission shares the locks
  * and refuses an unfinished erasure or an erased party. Erasure does not cancel a checkout.
  *
@@ -60,6 +68,7 @@ import {
 import {
   appendEvent,
   schema,
+  tenantWasNoted,
   withBusiness,
   type BusinessContext,
   type BusinessScope,
@@ -73,6 +82,7 @@ import {
   redactHomeIssue,
   redactHomeVisitCheck,
   redactLandlordNote,
+  redactNote,
   redactTenancy,
   eraseIdentifier,
   erasePartyName,
@@ -81,6 +91,7 @@ import {
   redactCaseFile,
   redactDecisionRationale,
   redactExceptionNote,
+  redactSpamTag,
   redactFeedPost,
   redactJob,
   redactJobCompletion,
@@ -89,6 +100,7 @@ import {
   redactHomePlace,
   redactProperty,
   redactQuoteWords,
+  redactTenantDays,
   redactTurn,
   redactInboundReceipt,
   redactEmailLog,
@@ -114,6 +126,7 @@ const {
   objectives,
   parties,
   partyIdentifiers,
+  spamTags,
   inboundReceipts,
   emailLog,
   properties,
@@ -125,6 +138,7 @@ const {
   homeItems,
   homePlaces,
   landlordNotes,
+  notes,
   tenancies,
   homeVisits,
   homeIssues,
@@ -272,9 +286,34 @@ async function openRequest(
   return { requestId, partyIds };
 }
 
-/** The jobs they pay for, and the repairs they reported as a tenant, whose words are theirs too. */
+/** The jobs they pay for, and those they are the tenant on: work in hand on any of them holds an erasure. */
 const jobsOf = (partyIds: string[]) =>
   or(inArray(schema.jobs.customerPartyId, partyIds), inArray(schema.jobs.tenantPartyId, partyIds));
+
+/**
+ * Of the jobs they pay for or are the tenant on, those whose words are theirs (`theirs`: what they
+ * pay for and the repairs they reported), and the landlord's own jobs they were only noted on for the
+ * visit (`noted`), where nothing but the days they gave is theirs.
+ */
+async function jobsByOwner(scope: BusinessScope, partyIds: string[]) {
+  const rows = await scope.tx
+    .select({
+      id: jobs.id,
+      propertyId: jobs.propertyId,
+      objectiveId: jobs.objectiveId,
+      customerPartyId: jobs.customerPartyId,
+      payerPartyId: jobs.payerPartyId,
+    })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), jobsOf(partyIds)));
+  const theirs: typeof rows = [];
+  const noted: string[] = [];
+  for (const job of rows) {
+    if (!partyIds.includes(job.customerPartyId) && (await tenantWasNoted(scope, job.id))) noted.push(job.id);
+    else theirs.push(job);
+  }
+  return { theirs, noted };
+}
 
 async function eligibility(
   scope: BusinessScope,
@@ -510,12 +549,10 @@ async function completeRequest(
       .from(conversations)
       .where(and(eq(conversations.businessId, businessId), inArray(conversations.partyId, partyIds))),
   );
-  const jobRows = await tx
-    .select({ id: jobs.id, propertyId: jobs.propertyId, objectiveId: jobs.objectiveId })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, businessId), jobsOf(partyIds)));
+  const { theirs: jobRows, noted: notedJobs } = await jobsByOwner(scope, partyIds);
   const theirJobs = ids(jobRows);
   await count('jobs', theirJobs, (id) => redactJob(scope, id, how));
+  await count('jobs', notedJobs, (id) => redactTenantDays(scope, id, how));
 
   // The titles of what they asked for: the objectives they requested, and those of their jobs.
   const asked = await tx
@@ -706,6 +743,21 @@ async function completeRequest(
     ids(linkedProperties).filter((id) => !keptPropertyIds.has(id)),
     (id) => redactProperty(scope, id, how),
   );
+  // Notes on the person go; notes on a home go with its address, so a shared home keeps them.
+  const droppedPropertyIds = ids(linkedProperties).filter((id) => !keptPropertyIds.has(id));
+  const writtenDown = await tx
+    .select({ id: notes.id })
+    .from(notes)
+    .where(
+      and(
+        eq(notes.businessId, businessId),
+        or(
+          inArray(notes.partyId, partyIds),
+          droppedPropertyIds.length ? inArray(notes.propertyId, droppedPropertyIds) : undefined,
+        ),
+      ),
+    );
+  await count('notes', ids(writtenDown), (id) => redactNote(scope, id, how));
 
   const cardsOf = or(
     theirConversations.length ? inArray(exceptions.conversationId, theirConversations) : undefined,
@@ -750,7 +802,7 @@ async function completeRequest(
     ids(theirTenancies.filter((tenancy) => partyIds.includes(tenancy.tenantPartyId))),
     (id) => redactTenancy(scope, id, how),
   );
-  const notes = theirLandlords.length
+  const landlordWords = theirLandlords.length
     ? await tx
         .select({ id: landlordNotes.id })
         .from(landlordNotes)
@@ -758,7 +810,7 @@ async function completeRequest(
           and(eq(landlordNotes.businessId, businessId), inArray(landlordNotes.landlordId, theirLandlords)),
         )
     : [];
-  await count('landlord_notes', ids(notes), (id) => redactLandlordNote(scope, id, how));
+  await count('landlord_notes', ids(landlordWords), (id) => redactLandlordNote(scope, id, how));
 
   // What an erased landlord typed about their homes goes: where things are, and what is in them.
   const filedPlaces = theirLandlords.length
@@ -807,14 +859,14 @@ async function completeRequest(
   await count('home_issues', ids(reported), (id) => redactHomeIssue(scope, id, how));
 
   // A payer they named on a quote is a name they gave, held on a party of its own.
-  const payers = await tx
-    .select({ id: jobs.payerPartyId })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, businessId), jobsOf(partyIds), isNotNull(jobs.payerPartyId)));
+  const payers = jobRows.flatMap((job) => (job.payerPartyId ? [job.payerPartyId] : []));
   await count('party_identifiers', identifierIds, (id) => eraseIdentifier(scope, id, how));
-  await count('parties', [...partyIds, ...payers.map((row) => row.id!)], (id) =>
-    erasePartyName(scope, id, how),
-  );
+  const tags = await tx
+    .select({ id: spamTags.id })
+    .from(spamTags)
+    .where(and(eq(spamTags.businessId, businessId), inArray(spamTags.partyId, partyIds)));
+  await count('spam_tags', ids(tags), (id) => redactSpamTag(scope, id, how));
+  await count('parties', [...partyIds, ...payers], (id) => erasePartyName(scope, id, how));
 
   const kept: Record<string, number> = {
     properties: sharedProperties.length,

@@ -4,7 +4,7 @@
  * type, size and sha256, PUT the bytes there, then add the paper. A paper is a `certificate`
  * document, a kept record.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   HOME_PAPER_MAX_BYTES,
   RENTAL_UPDATE_REMINDER_DAY,
@@ -153,6 +153,38 @@ export async function preparePaper(
     ? await requirePlanHome(scope, input.landlordId, input.propertyId)
     : await requireHome(scope, input.landlordId, input.propertyId);
   return prepareHomeUpload(scope, PAPER, landlord, input, store);
+}
+
+/**
+ * Put bytes the desk already holds, a photo or PDF from a chat, where `addPaper` reads a paper
+ * from: the same record and key as the page's signed upload makes.
+ */
+export async function storePaperBytes(
+  scope: BusinessScope,
+  input: { landlordId: string; propertyId: string; by: Actor; bytes: Uint8Array; contentType: string },
+  store: ObjectStore,
+): Promise<string> {
+  const landlord = await requirePlanHome(scope, input.landlordId, input.propertyId);
+  const sha256 = createHash('sha256').update(input.bytes).digest('hex');
+  const { documentId } = await prepareHomeUpload(
+    scope,
+    PAPER,
+    landlord,
+    {
+      propertyId: input.propertyId,
+      contentType: input.contentType,
+      byteLength: input.bytes.byteLength,
+      sha256,
+      by: input.by,
+    },
+    store,
+  );
+  const [document] = await scope.tx
+    .select({ storageKey: documents.storageKey })
+    .from(documents)
+    .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)));
+  await store.put(document!.storageKey, input.bytes, input.contentType);
+  return documentId;
 }
 
 /** The bytes are in the store: check they are the file that was named, and file the paper. */

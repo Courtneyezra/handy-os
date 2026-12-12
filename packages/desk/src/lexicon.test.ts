@@ -29,6 +29,7 @@ import {
   refundMatch,
   regulatedDenied,
   regulatedMatch,
+  withoutGasRecordAsk,
   sentenceThanks,
   stressMatch,
   textAsks,
@@ -856,4 +857,46 @@ describe('a sentence of ours turning gas work down', () => {
     "The boiler's fine, so it's just the valve then.",
     "We can't do the radiator today.",
   ])('does not: %s', (sentence) => expect(turnsDownGasWork(sentence)).toBe(false));
+});
+
+// Intent: part 1 of the approved landlord-chat plan answers a landlord's questions about the papers on
+// their homes; gas work stays out of scope (answers 169, 254).
+describe('a question about a gas record already held', () => {
+  it.each([
+    'When does my gas safety record run out? Can I see it?',
+    'Is the gas certificate for the flat still in date?',
+    'Can you send me a copy of the CP12',
+  ])('asks for no gas work: %s', (words) => {
+    expect(regulatedMatch(withoutGasRecordAsk(words))).toBeNull();
+  });
+
+  it.each([
+    'Can you book a gas safety certificate for my house?',
+    'I need a new gas certificate, mine is due',
+    'When can someone come and do the gas safety check?',
+    'The gas certificate is due and the boiler is leaking',
+  ])('still asks for gas work: %s', (words) => {
+    expect(regulatedMatch(withoutGasRecordAsk(words))).not.toBeNull();
+  });
+});
+
+// Intent: part 2 of the approved landlord-chat plan keeps where a thing is, what an item is, and files
+// a paper a landlord sends; gas work stays out of scope (answers 169, 254).
+describe('a landlord telling us about their home', () => {
+  it.each([
+    'The boiler is a Worcester 30i from 2019',
+    'The gas meter is in the hall cupboard.',
+    "Here's the new gas safety certificate",
+  ])('asks for no gas work: %s', (words) => {
+    expect(regulatedMatch(withoutGasRecordAsk(words))).toBeNull();
+  });
+
+  it.each([
+    'The boiler is in the loft and it is leaking',
+    'The boiler is a Worcester and it needs a service',
+    'The gas meter is in the hall and I can smell gas',
+    "Here's the gas certificate, can you renew it?",
+  ])('still asks for gas work: %s', (words) => {
+    expect(regulatedMatch(withoutGasRecordAsk(words))).not.toBeNull();
+  });
 });

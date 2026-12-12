@@ -195,3 +195,36 @@ it('closes ended cases before attaching a call with no known job to the sole rem
     expect((await loadCaseFile(scope, older.file.id))!.file.stage).toBe('done');
   });
 });
+
+// Intent: part 1 of the approved landlord-chat plan keeps a landlord's questions about their record in
+// one conversation that is no piece of work, so a call is never taken to be about it.
+it('puts a call with no known job on the landlord’s one job, past their account conversation', async () => {
+  const { older, newer } = await cases();
+  await withBusiness(t.db, business, async (scope) => {
+    older.file.landlordAccount = true;
+    await saveCaseFile(scope, older, { by: actor, now: now() });
+    const id = randomUUID();
+    const [bridge] = await scope.tx
+      .insert(schema.bridgeCalls)
+      .values({
+        id,
+        businessId: scope.businessId,
+        customerPartyId: older.partyId,
+        conversationId: older.conversationId,
+        direction: 'outbound',
+        status: 'completed',
+        whisper: '',
+        occurredAt: now(),
+        updatedAt: now(),
+      })
+      .returning();
+    await appendEvent(scope, {
+      type: 'bridge.opened',
+      actor,
+      subjectId: id,
+      payload: { direction: 'outbound', status: 'completed' },
+      idempotencyKey: randomUUID(),
+    });
+    expect((await callFile(scope, bridge!))!.file.id).toBe(newer.file.id);
+  });
+});

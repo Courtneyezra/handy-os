@@ -12,7 +12,7 @@ import {
   type FounderBookings as FounderBookingsView,
   type QuoteWay,
 } from '@handy-os/contracts';
-import { Button, KeyValue } from '@handy-os/ui';
+import { Button, Kpi } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { useRoute } from '../api/hooks';
 import { percentLabel } from '../lib/format';
@@ -86,9 +86,10 @@ function Share({
     high: number | null;
   }[];
 }) {
+  if (rows.length === 0) return <Muted>Nothing to show yet.</Muted>;
   return (
     <div style={{ overflowX: 'auto' }}>
-      <table className="hs-tiny" aria-label={caption}>
+      <table className="fp-share" aria-label={caption}>
         <thead>
           <tr>
             <th scope="col">{head}</th>
@@ -116,8 +117,8 @@ function Share({
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="hs-stack">
-      <h3 className="hs-ey">{title}</h3>
+    <section className="fp-sec">
+      <h2>{title}</h2>
       {children}
     </section>
   );
@@ -135,22 +136,24 @@ function Tests({ tests }: { tests: FounderBookingsView['tests'] }) {
         A running test splits links by a stable hash of the link, evenly until the measuring agent below moves
         the split, and a link keeps its variant. No price changes under a test.
       </Muted>
-      {tests.map((test) => (
-        <div key={test.test} className="hs-stack">
-          <p>
-            <strong>{QUOTE_PAGE_TEST_WORDS[test.test]}</strong>: {test.running ? 'running' : 'off'}
-          </p>
-          {test.variants.length ? (
-            <Share
-              caption={`Booked share by ${QUOTE_PAGE_TEST_WORDS[test.test]}`}
-              head="Variant"
-              rows={test.variants.map((v) => ({ ...v, name: word(v.variant) }))}
-            />
-          ) : (
-            <Muted>No link has been opened under this test yet.</Muted>
-          )}
-        </div>
-      ))}
+      <div className="fp-tables">
+        {tests.map((test) => (
+          <div key={test.test} className="hs-stack">
+            <p>
+              <strong>{QUOTE_PAGE_TEST_WORDS[test.test]}</strong>: {test.running ? 'running' : 'off'}
+            </p>
+            {test.variants.length ? (
+              <Share
+                caption={`Booked share by ${QUOTE_PAGE_TEST_WORDS[test.test]}`}
+                head="Variant"
+                rows={test.variants.map((v) => ({ ...v, name: word(v.variant) }))}
+              />
+            ) : (
+              <Muted>No link has been opened under this test yet.</Muted>
+            )}
+          </div>
+        ))}
+      </div>
       {editing ? (
         <FounderSettingEditor
           id="quote_page_tests"
@@ -178,19 +181,21 @@ export function FounderBookings() {
   const empty = data.funnel.opened === 0;
 
   return (
-    <div className="hs-stack hs-span">
-      <p className="hs-ey">
-        Last {BOOKINGS_WINDOW_DAYS} days, to {data.to}
-      </p>
-      <PageTitle title="Who books" />
-      <KeyValue
-        rows={[
-          ['Quote links sent', String(data.funnel.sent)],
-          ['Opened', String(data.funnel.opened)],
-          ['Book tapped', String(data.funnel.bookTapped)],
-          ['Booked', String(data.funnel.booked)],
-        ]}
-      />
+    <div className="fp-page">
+      <div className="fp-head">
+        <div>
+          <PageTitle title="Who books" />
+          <p className="fp-when">
+            Last {BOOKINGS_WINDOW_DAYS} days, to {data.to}
+          </p>
+        </div>
+      </div>
+      <div className="hs-kpis">
+        <Kpi label="Quote links sent" value={String(data.funnel.sent)} />
+        <Kpi label="Opened" value={String(data.funnel.opened)} />
+        <Kpi label="Book tapped" value={String(data.funnel.bookTapped)} />
+        <Kpi label="Booked" value={String(data.funnel.booked)} />
+      </div>
       {empty ? (
         <Empty title="No quote link has been opened yet">
           Shares appear here once customers open their quotes.
@@ -201,27 +206,29 @@ export function FounderBookings() {
             Share is booked over opened. The range is where the true share most likely lies: a small group is
             a guess.
           </Muted>
-          {data.dimensions.map((dimension) => (
-            <Section key={dimension.dimension} title={DIMENSION_LABEL[dimension.dimension]}>
+          <div className="fp-tables">
+            {data.dimensions.map((dimension) => (
+              <Section key={dimension.dimension} title={DIMENSION_LABEL[dimension.dimension]}>
+                <Share
+                  caption={`Booked share by ${DIMENSION_LABEL[dimension.dimension].toLowerCase()}`}
+                  head={DIMENSION_LABEL[dimension.dimension]}
+                  rows={dimension.groups.map((g) => ({
+                    ...g,
+                    name: dimension.dimension === 'channel' ? channelNames(g.group) : word(g.group),
+                  }))}
+                />
+              </Section>
+            ))}
+            <Section title="Way to book">
+              <Muted>Share is paid over checkouts opened with that way, not over links opened.</Muted>
               <Share
-                caption={`Booked share by ${DIMENSION_LABEL[dimension.dimension].toLowerCase()}`}
-                head={DIMENSION_LABEL[dimension.dimension]}
-                rows={dimension.groups.map((g) => ({
-                  ...g,
-                  name: dimension.dimension === 'channel' ? channelNames(g.group) : word(g.group),
-                }))}
+                caption="Booked share by way to book"
+                head="Way to book"
+                opened="Checkouts opened"
+                rows={data.ways.map((w) => ({ ...w, name: WAY_LABEL[w.way] }))}
               />
             </Section>
-          ))}
-          <Section title="Way to book">
-            <Muted>Share is paid over checkouts opened with that way, not over links opened.</Muted>
-            <Share
-              caption="Booked share by way to book"
-              head="Way to book"
-              opened="Checkouts opened"
-              rows={data.ways.map((w) => ({ ...w, name: WAY_LABEL[w.way] }))}
-            />
-          </Section>
+          </div>
         </>
       )}
       <Tests tests={data.tests} />

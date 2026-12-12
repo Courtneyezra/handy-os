@@ -60,17 +60,20 @@ model; no model is called.
 Its second test starts quotes with no job to hand: someone new, first at a postcode outside the service
 area and then inside it, and an invented past customer whose one job is finished.
 
-`iphone.spec.ts` covers takeover/release ("Ben takes a thread from All jobs and the job, and marks
+`iphone.spec.ts` covers takeover/release ("Ben takes a thread on the job and releases it, and marks
 a held case scoped"). The payout browser check asserts the seeded real service run's visible sent
 amount and ledger reconciliation; it does not execute a payout through the UI.
 The enquiry's existing privacy-link check remains alongside the new submission journey.
-On the desk's top bar it checks that, with Cards, Pipeline and Team, the Handy mark stays 20 pixels
+On the desk's top bar it checks that, with Cards, Pipeline, Team and Landlords, the vitals and
+Settings, the Handy mark stays 20 pixels
 square, Ben's name shows whole and the current view's highlight stays inside the bar.
+`desk-computer.spec.ts` works the hub at 1280 by 800: the four views, Settings in the middle of Today
+with Close, the vitals' two weeks, and the old addresses landing where their work now is.
 
 `feed.spec.ts` opens the handymen's Feed as the preview handyman over invented posts
 (`feed-fixtures.ts`: journey media, drawn tiles and the drawn test-pattern video only). None of those
-posts is booked for him or up for grabs, so it shows that he is up to date; then Ben takes a post down
-from `/desk/feed`.
+posts is booked for him or up for grabs, so it shows that he is up to date; then the founder takes a post down
+from `/desk/feed`, reached from the desk's Settings.
 
 Its second test plays customer picks on that Feed through the real code, with no route stand-ins, as a
 handyman of its own (`picks-fixtures.ts`: Ravi, approved by Ben, insured, plumbing and shelving, a free

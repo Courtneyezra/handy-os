@@ -1343,18 +1343,18 @@ export async function acceptExtraWork(
       idempotencyKey: `extra.work_accepted:${open.id}`,
       jobId: input.jobId,
     });
-    if (later)
-      await nudgeHandyman(
-        scope,
-        {
-          jobId: input.jobId,
-          contractorPartyId: booking.contractorPartyId,
-          kind: 'extra_visit_booked',
-          subjectId: open.id,
-          key: `extra_visit:${open.id}`,
-        },
-        now,
-      );
+    // One message for one agreed change: the later visit's notice already says the work changed.
+    await nudgeHandyman(
+      scope,
+      {
+        jobId: input.jobId,
+        contractorPartyId: later ? booking.contractorPartyId : lead.partyId,
+        kind: later ? 'extra_visit_booked' : 'work_changed',
+        subjectId: open.id,
+        key: `${later ? 'extra_visit' : 'work_changed'}:${open.id}`,
+      },
+      now,
+    );
     await extendInvoice(scope, {
       jobId: input.jobId,
       lines: offered.lines

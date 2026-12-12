@@ -18,6 +18,7 @@ import {
   type FounderSettingView,
   type SettingProposalView,
 } from '@handy-os/contracts';
+import { spamTagFloorOf } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -285,6 +286,9 @@ async function statements(
       ],
     },
     refund_limit: { summary: `Ben decides refunds up to ${pounds(await readRefundLimit(scope))} on a job` },
+    spam_floor: {
+      summary: `A stranger the desk is ${Math.round((await spamTagFloorOf(scope)) * 100)}% sure is selling to you is tagged: no reply, and calls go to voicemail`,
+    },
     autonomy: {
       summary: autonomy ? `${autonomy} action levels moved from launch` : 'Every action at its launch level',
       source: autonomy ? 'set' : 'default',

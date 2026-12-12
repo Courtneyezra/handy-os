@@ -269,8 +269,8 @@ is not drawn here.
 
 ## 3. Screen inventory
 
-Customer pages use the Handy Services brand. The handyman app, Ben's desk and the founder view use
-slate and amber (section 4), except Ben's Today screen. Phone-sized first. Ben's list and the founder view widen on a laptop
+Customer pages use the Handy Services brand. Ben's desk and the founder view use slate and amber
+(section 4), except Ben's Today screen and the handyman app, which wear the staff look. Phone-sized first. Ben's list and the founder view widen on a laptop
 without becoming a different set of information.
 
 The five states below are the ones every screen has to design. Where a screen has a further state that
@@ -821,7 +821,7 @@ does not sit in Needs me.
 - **Chosen variant.** One ranked list. A grouped layout was the variant not chosen.
 
 Ben also edits the [knowledge base](packages/desk/README.md#the-knowledge-base) from the desk’s
-Knowledge base tab (`/desk/knowledge`).
+Settings (`/desk/knowledge`).
 
 #### S11 — One exception
 
@@ -970,8 +970,9 @@ web form:
 
 The wordmark on those screens is Handy Services, with "Services" in amber, as on the prototype.
 
-Internal screens (handyman, Ben, founder) follow ruling 95: slate and amber. Ben's Today screen follows
-ruling 288 instead, with Infinitary's palette and type, dark by default.
+Internal screens (Ben, founder) follow ruling 95: slate and amber. Ben's Today screen follows
+ruling 288 instead, with Infinitary's palette and type, dark by default, and the handyman app wears the
+same look, always dark.
 
 | Token     | Value                     | Use                                                                                                    |
 | --------- | ------------------------- | ------------------------------------------------------------------------------------------------------ |

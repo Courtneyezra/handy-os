@@ -1,13 +1,56 @@
 {
-  "version": 2,
   "skills": {
+    "design-taste-frontend": {
+      "commit": "e04409a461022e1b9d0e898eac6b9224e2b9dc4e",
+      "computedHash": "44f5bbbf437a1d5d08f2540a3db55c2e930395cbdc029276819e942dc158217b",
+      "installMode": "copy",
+      "ref": "e04409a461022e1b9d0e898eac6b9224e2b9dc4e",
+      "skillPath": "skills/taste-skill/SKILL.md",
+      "source": "Leonxlnx/taste-skill",
+      "sourceType": "github"
+    },
+    "impeccable": {
+      "commit": "bc91dceb9443dfa14e8c2f4b1e50cfeb30a8d382",
+      "computedHash": "180833d1412d29feda256a851b0311b89ee3d20741f0f379b8c7e1553eea26b8",
+      "installMode": "copy",
+      "ref": "main",
+      "skillPath": ".claude/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
+    "no-ai-slop": {
+      "commit": "000650b156983f5159695b441477f4e63b25dc85",
+      "computedHash": "325408c3843e4a9d148a439fa665a0722d1248e23da8ef84646c9647ff4b3f88",
+      "installMode": "copy",
+      "skillPath": "skills/no-ai-slop/SKILL.md",
+      "source": "petergyang/no-ai-slop",
+      "sourceType": "github"
+    },
+    "redesign-existing-projects": {
+      "commit": "e04409a461022e1b9d0e898eac6b9224e2b9dc4e",
+      "computedHash": "800d9db70a997cce93e9eb68118d118c70ccdc98aab0df24953600c31c01c824",
+      "installMode": "copy",
+      "ref": "e04409a461022e1b9d0e898eac6b9224e2b9dc4e",
+      "skillPath": "skills/redesign-skill/SKILL.md",
+      "source": "Leonxlnx/taste-skill",
+      "sourceType": "github"
+    },
+    "transitions-dev": {
+      "commit": "f76168ee34e4a12b9d88a099c22bfe15aec5c18c",
+      "computedHash": "3da9b87265d94b37fca852a836973be40e474dcf9b3063684dbc0282aed6080e",
+      "installMode": "copy",
+      "skillPath": "skills/transitions-dev/SKILL.md",
+      "source": "Jakubantalik/transitions.dev",
+      "sourceType": "github"
+    },
     "vision": {
-      "source": "kunchenguid/vision",
       "commit": "acf4d656188e55ce9633774e4d0c848e9ae49a02",
-      "sourceType": "github",
-      "skillPath": "skills/vision/SKILL.md",
       "computedHash": "c6107c75746afa7188b53e1dba08ee03a5ca5625a294eef943af0213919f502c",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/vision/SKILL.md",
+      "source": "kunchenguid/vision",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

@@ -26,12 +26,20 @@ import {
 import {
   GATE_TAXONOMY,
   KNOWLEDGE_BASE_SEED,
+  LANDLORD_LINK_PAGE_PARAM,
   QUOTE_GUARANTEE_MONTHS,
+  landlordPagePath,
   outOfAreaWords,
   systemActor,
   type LeadState,
 } from '@handy-os/contracts';
-import { deskEmailFor, refusedMobile, type Providers } from '@handy-os/comms';
+import {
+  deskEmailFor,
+  landlordFormUrl,
+  refusedMobile,
+  sendLandlordLink,
+  type Providers,
+} from '@handy-os/comms';
 import {
   schema,
   withBusiness,
@@ -69,6 +77,7 @@ import {
   JobStageRefusedError,
   transitionJobStage,
   noteBookableDates,
+  noteLetHomeWork,
 } from '@handy-os/desk';
 import {
   instantPageFlexible,
@@ -118,7 +127,7 @@ import {
   weekdayOf,
   priorityWithheldOn,
 } from '@handy-os/scheduling';
-import { confirmPartyName } from '@handy-os/identity';
+import { confirmPartyName, issueLandlordLink, knownLandlordOf } from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
@@ -128,6 +137,7 @@ import {
 } from './dbos/lead-nudges';
 import type { Desk } from '@handy-os/agents';
 import { syncControl } from './desk-intake';
+import { landlordChangePorts, type LandlordChatDeps } from './landlord-chat';
 import { deskInputGuard } from './desk-currentness';
 
 /**
@@ -154,6 +164,15 @@ function syncOnce(db: Database, context: BusinessContext): Promise<void> {
   return done;
 }
 
+/** Who a case is with: a landlord reads their own job's price, a tenant noted on it for the visit does not. */
+async function partyOfCase(scope: BusinessScope, caseId: string): Promise<string | undefined> {
+  const [owner] = await scope.tx
+    .select({ partyId: schema.caseFiles.partyId })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, caseId)));
+  return owner?.partyId;
+}
+
 /** The case's quote, read back as the agent may say it: lines, total and deposit; figures are read, never written. */
 async function readQuote(
   db: Database,
@@ -162,14 +181,17 @@ async function readQuote(
   now: Date,
   /** The reader is the landlord who pays for this repair. */
   asItsLandlord = false,
+  caseId = '',
 ): Promise<QuoteSummary | null> {
   return withBusiness(db, context, async (scope) => {
     const [quote] = await scope.tx
       .select({ jobId: schema.quotes.jobId })
       .from(schema.quotes)
       .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.id, quoteId)));
+    if (!quote) return null;
     // A tenant's repair is the landlord's to read: nothing of it, figure or link, reaches another chat.
-    if (!quote || (!asItsLandlord && (await isTenantsRepair(scope, quote.jobId)))) return null;
+    if (!asItsLandlord && (await isTenantsRepair(scope, quote.jobId, await partyOfCase(scope, caseId))))
+      return null;
     const job = await loadQuoteForJob(scope, quote.jobId);
     const sent = job ? await lastSentQuote(scope, job.quoteId) : null;
     if (!sent) return null;
@@ -492,8 +514,42 @@ export function leadAgentFor(
    * quote goes by its queued send and the turn's reply goes as written.
    */
   quoteDelivery?: { providers: Providers; publicSiteOrigin?: string; compose?: QuoteMessageComposer },
+  /** The gate a landlord's private link leaves by. Absent, none is sent. */
+  links?: { providers: Providers; publicSiteOrigin?: string },
+  /** How a landlord's papers are fetched and read. */
+  papers: LandlordChatDeps = {},
 ): LeadDeskDeps {
   return {
+    ...(links
+      ? {
+          async sendHomesLink(_file, { partyId, tab, propertyId }) {
+            const url = await withBusiness(db, context, async (scope) => {
+              await assertCurrent?.(scope);
+              const landlord = await knownLandlordOf(scope, partyId);
+              if (!landlord) return null;
+              const link = await issueLandlordLink(scope, {
+                landlordId: landlord.landlordId,
+                by: systemActor('lead'),
+                now: now(),
+              });
+              const page = await landlordFormUrl(scope, link.token, links.publicSiteOrigin);
+              const to = new URLSearchParams({
+                [LANDLORD_LINK_PAGE_PARAM]: landlordPagePath(tab, propertyId),
+              });
+              return page && `${page}?${to}`;
+            });
+            if (!url) throw new Error('no address to build their link from');
+            const sent = await sendLandlordLink(
+              db,
+              context,
+              { partyId, url },
+              { providers: links.providers, now, whatsappInWindow: true },
+            );
+            if (sent.outcome !== 'sent')
+              throw new Error(sent.outcome === 'refused' ? sent.reason : sent.outcome);
+          },
+        }
+      : {}),
     ...(nudges
       ? {
           nudges: {
@@ -719,7 +775,7 @@ export function leadAgentFor(
             )
           : null;
         const checking = !!quote && !sent && (await jobAwaitsReview(scope, jobId));
-        const tenantsRepair = await isTenantsRepair(scope, jobId);
+        const tenantsRepair = await isTenantsRepair(scope, jobId, owner.partyId);
         return {
           ...leadCase,
           state,
@@ -742,6 +798,7 @@ export function leadAgentFor(
     },
     ports(file, c): LeadPorts {
       return {
+        landlordChanges: landlordChangePorts(db, context, file.id, now, papers),
         serviceArea: (postcode) => withBusiness(db, context, (scope) => isInServiceArea(scope, postcode)),
         outOfAreaLine: (postcode) =>
           withBusiness(db, context, async (scope) => {
@@ -770,13 +827,16 @@ export function leadAgentFor(
         quoteWait: async ({ versionId, covered }) =>
           c.jobId
             ? withBusiness(db, context, async (scope) =>
-                (await isTenantsRepair(scope, c.jobId!))
+                (await isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id)))
                   ? null
                   : quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
               )
             : null,
         tenantsRepair: async () =>
-          !!c.jobId && withBusiness(db, context, (scope) => isTenantsRepair(scope, c.jobId!)),
+          !!c.jobId &&
+          withBusiness(db, context, async (scope) =>
+            isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id)),
+          ),
         // The approved quote that has not gone, sent now as the turn's reply through the one
         // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
         ...(quoteDelivery
@@ -787,7 +847,7 @@ export function leadAgentFor(
                 const standing = await withBusiness(db, context, async (scope) => {
                   await assertCurrent?.(scope);
                   // The landlord's price is never this chat's reply: its queued send carries it.
-                  if (await isTenantsRepair(scope, jobId)) return null;
+                  if (await isTenantsRepair(scope, jobId, await partyOfCase(scope, file.id))) return null;
                   const version = await unsentApprovedVersion(scope, jobId);
                   if (!version) return null;
                   const [owner] = await scope.tx
@@ -898,7 +958,7 @@ export function leadAgentFor(
           }),
         readProductLink: readLink,
         readQuote: (ref) =>
-          readQuote(db, context, ref, now(), !!c.landlordRepairs?.some((r) => r.quoteRef === ref)),
+          readQuote(db, context, ref, now(), !!c.landlordRepairs?.some((r) => r.quoteRef === ref), file.id),
         handymen: () =>
           withBusiness(db, context, async (scope) => {
             const [customer] = await scope.tx
@@ -985,6 +1045,11 @@ export function leadAgentFor(
         const { jobId } = await openEnquiryJob(scope, { customerPartyId: party.personId, by });
         opened.value.contactJobId = jobId;
         opened.value.job.type = note;
+        await noteLetHomeWork(
+          scope,
+          { file: opened.value, partyId: party.personId, jobId },
+          { turnId: turn.id, by, now: now() },
+        );
         await createCaseFile(scope, {
           file: opened.value,
           conversationId: source.conversationId,

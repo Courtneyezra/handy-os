@@ -14,7 +14,12 @@
  * Each step is the worker's to switch on (`IntakeDeps`), as the production worker does; with none
  * handed in the desk reads every turn as before.
  */
-import { knownSupplierAddresses, KNOWN_SUPPLIERS_SETTING, systemSmsReason } from '@handy-os/comms';
+import {
+  knownSupplierAddresses,
+  KNOWN_SUPPLIERS_SETTING,
+  systemSmsReason,
+  isSpamAddress,
+} from '@handy-os/comms';
 import {
   DEFAULT_ROUTER_LOW_CONFIDENCE,
   ROUTER_LOW_CONFIDENCE_SETTING,
@@ -31,7 +36,13 @@ import {
   type OpenCase,
 } from '@handy-os/agents';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { recordAgentDecision, type CaseFile, type Role, type StoredCaseFile } from '@handy-os/desk';
+import {
+  recordAgentDecision,
+  type CaseFile,
+  type Role,
+  type StoredCaseFile,
+  releasedBurst,
+} from '@handy-os/desk';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
 const { partyIdentifiers, settings, turns } = schema;
@@ -61,7 +72,7 @@ export async function lowConfidenceFloor(scope: BusinessScope): Promise<number> 
 
 /**
  * Why the pre-filter stops this inbound turn before anything reads it, or null when it goes on: a
- * number or address on the known-suppliers list, or a system SMS (`@handy-os/comms` `prefilter`).
+ * number or address on the known-suppliers list or tagged as spam, or a system SMS (`@handy-os/comms`).
  */
 export async function prefilterTurn(scope: BusinessScope, turnId: string): Promise<PrefilterReason | null> {
   const [row] = await scope.tx
@@ -83,6 +94,7 @@ export async function prefilterTurn(scope: BusinessScope, turnId: string): Promi
   if (!row || row.direction !== 'inbound' || row.channel === 'call') return null;
   if (knownSupplierAddresses(await settingOf(scope, KNOWN_SUPPLIERS_SETTING)).has(row.address))
     return 'known_supplier';
+  if (await isSpamAddress(scope, row.address)) return 'spam_tagged';
   if (row.channel === 'sms' && systemSmsReason(row.body)) return 'system_message';
   return null;
 }
@@ -119,7 +131,8 @@ export function openCasesBefore(standing: StoredCaseFile | null): OpenCase[] {
     const recent = recentBeforeReply(file.turns);
     cases.push({
       ref: `case:${standing.jobId ?? file.id}`,
-      label: file.job.type ?? 'enquiry',
+      label: file.landlordAccount ? 'questions about their own homes' : (file.job.type ?? 'enquiry'),
+      ...(file.landlordAccount ? { account: true as const } : {}),
       stage: file.stage,
       lastActivityAt: last ? new Date(last.at) : null,
       ...(recent.length ? { recent } : {}),
@@ -183,12 +196,19 @@ export async function openCasesOf(
   return openCases;
 }
 
+/** Who the router is told is writing: `landlord` only where the message itself proves it. */
+export const routerContact = (role: Role, landlord: boolean): CaseRouterInput['contact'] => ({
+  known: role !== 'new_person',
+  kind: landlord ? 'landlord' : 'customer',
+});
+
 /** What the router reads from the burst the desk is about to take. */
 export function caseRouterInput(
   turn: CaseFile['turns'][number],
   role: Role,
   openCases: readonly OpenCase[],
   at: Date,
+  landlord = false,
 ): CaseRouterInput {
   return {
     channel:
@@ -200,7 +220,7 @@ export function caseRouterInput(
         : 'whatsapp',
     text: turn.body,
     mediaCount: turn.media.length,
-    contact: { known: role !== 'new_person', kind: 'customer' },
+    contact: routerContact(role, landlord),
     openCases,
     at,
   };
@@ -267,9 +287,27 @@ export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations
   urgency?: CaseRoute['urgency'];
   /** What the router read the burst as (`new_enquiry`, `booked_job`, ...), when it recorded one. */
   intent?: string;
+  /** How sure it was, 0 to 1, when it recorded that. */
+  confidence?: number;
 };
 
+/** A reading the desk may tag the sender on: selling to us, with nothing in it Ben has to see. */
+export const readAsSpam = (routed: RoutedBurst): boolean =>
+  routed.intent === 'supplier_or_spam' && !routed.prefiltered && !routed.danger && !routed.escalations.length;
+
+/** Ben's untick stands over the router's reading: what it read as no customer is a new enquiry. */
+export const asReleased = (routed: RoutedBurst): RoutedBurst =>
+  routed.prefiltered || (routed.intent !== 'supplier_or_spam' && routed.attachment !== 'none')
+    ? routed
+    : { ...routed, intent: 'new_enquiry', attachment: 'new', caseId: null };
+
 export async function recordedRouting(scope: BusinessScope, turnId: string): Promise<RoutedBurst | null> {
+  const routed = await routingOnRecord(scope, turnId);
+  return routed && (await releasedBurst(scope, turnId)) ? asReleased(routed) : routed;
+}
+
+/** The router's own reading, which the record keeps whatever Ben decided about the sender since. */
+async function routingOnRecord(scope: BusinessScope, turnId: string): Promise<RoutedBurst | null> {
   const [prior] = await scope.tx
     .select({
       payload: schema.events.payload,
@@ -305,6 +343,7 @@ export async function recordedRouting(scope: BusinessScope, turnId: string): Pro
       caseId,
       attachment: args.attachment as CaseRoute['attachment'],
       ...(typeof args.intent === 'string' ? { intent: args.intent } : {}),
+      ...(typeof args.confidence === 'number' ? { confidence: args.confidence } : {}),
       ask: args.ask === true,
       greeting: args.greeting === true,
       prefiltered: args.prefiltered === true,
@@ -348,5 +387,6 @@ export async function classifyBurst(
   if (prior) return prior;
   const route = await routeCase(input, router.client, { lowConfidence: await lowConfidenceFloor(scope) });
   await recordRouting(scope, { turnId, route, at });
-  return { ...route, prefiltered: !!route.prefiltered };
+  const routed = { ...route, prefiltered: !!route.prefiltered };
+  return (await releasedBurst(scope, turnId)) ? asReleased(routed) : routed;
 }

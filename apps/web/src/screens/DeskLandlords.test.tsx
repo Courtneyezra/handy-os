@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Ben's Landlords pages. The intent is change 1 of the approved landlord plan (homes): rows show a
+ * Ben's Landlords view. The intent is change 1 of the approved landlord plan (homes): rows show a
  * landlord's homes, open repairs and when Ben last spoke to them, with those to ring marked; Ben adds
  * a landlord, and a tenant who moves out is recorded. Everyone here is invented, on Ofcom's drama
  * numbers.
@@ -59,13 +59,34 @@ const base = {
 };
 
 describe('the landlords', () => {
-  it('shows each one’s homes, open repairs, last call and whether to ring them now', async () => {
-    renderApp({ answers: base, at: '/desk/landlords' });
-    const list = await screen.findByRole('list', { name: 'Landlords' });
-    const entry = within(list).getByRole('link', { name: /Robin Example/ });
+  // The desk hub's approved plan: Landlords is a view of Today, with those due a call first.
+  it('lists those due a call first, each with their homes, open repairs and last call', async () => {
+    const settled = {
+      ...row,
+      landlordId: '00000000-0000-4000-8000-000000000941',
+      name: 'Alex Example',
+      openRepairs: 0,
+      lastSpokeAt: '2026-10-05T09:00:00.000Z',
+      ring: { ...row.ring, dueAt: '2026-11-02T09:00:00.000Z', due: false },
+    };
+    renderApp({
+      answers: { ...base, ...answer('deskLandlords', { landlords: [settled, row] }) },
+      at: '/desk/landlords',
+    });
+    const due = await screen.findByRole('list', { name: 'Due a call' });
+    const entry = within(due).getByRole('link', { name: /Robin Example/ });
     expect(entry).toHaveTextContent('Ring now: just joined');
     expect(entry).toHaveTextContent('1 home · 2 open repairs · not spoken to yet');
     expect(entry).toHaveAttribute('href', `/desk/landlords/${LANDLORD}`);
+    const rest = screen.getByRole('list', { name: 'Everyone else' });
+    expect(within(rest).getByRole('link', { name: /Alex Example/ })).toHaveTextContent(
+      '1 home · 0 open repairs',
+    );
+    expect(within(due).queryByRole('link', { name: /Alex Example/ })).toBeNull();
+    expect(due.compareDocumentPosition(rest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Desk views' })).getByRole('link', { name: 'Landlords' }),
+    ).toHaveAttribute('aria-current', 'page');
   });
 
   it('adds a landlord from the button and opens their page', async () => {
@@ -105,6 +126,12 @@ describe('the landlords', () => {
     expect(posted()).toEqual([]);
     await userEvent.click(within(tenants).getByRole('button', { name: 'Yes, Sam Example has moved out' }));
     await waitFor(() => expect(posted()).toEqual([`/v1/desk/tenancies/${TENANCY}/move-out`]));
+  });
+
+  it('opens a home’s record from the landlord’s home', async () => {
+    const { path } = renderApp({ at: `/desk/landlords/${LANDLORD}`, answers: base });
+    await userEvent.click(await screen.findByRole('link', { name: 'Open the home record' }));
+    await waitFor(() => expect(path()).toBe(`/desk/homes/${HOME}`));
   });
 
   // Piece 4 of the approved landlord offer plan: the home's access notes show in its file, which Ben edits.

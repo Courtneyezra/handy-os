@@ -11,7 +11,11 @@ export function DeskErasure() {
   const person = lookup.data?.person;
   return (
     <div className="hs-stack hs-span">
-      <PageTitle title="Erasure" about="Find a person by their exact phone number or email address." />
+      <PageTitle
+        level={2}
+        title="Erasure"
+        about="Find a person by their exact phone number or email address."
+      />
       <form
         className="hs-stack"
         onSubmit={(event) => {

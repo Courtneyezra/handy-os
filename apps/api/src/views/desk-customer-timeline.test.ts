@@ -57,7 +57,8 @@ const settle = (turnId: string, reason: IntakeReason, outcome: 'skipped' | 'hand
     }),
   );
 
-const card = (partyId: string) => withBusiness(t.db, business, (scope) => deskCustomer(scope, partyId));
+const card = (partyId: string) =>
+  withBusiness(t.db, business, (scope) => deskCustomer(scope, partyId, new Date()));
 const lines = (view: Awaited<ReturnType<typeof card>>) =>
   view!.timeline.map(({ type, outcome, by }) => [type, outcome, by]);
 

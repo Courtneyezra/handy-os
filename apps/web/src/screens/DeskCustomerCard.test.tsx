@@ -32,6 +32,11 @@ const sales: DeskCustomerView = {
   name: 'Example Accounts',
   contact: [{ kind: 'phone_e164', value: '+447700900931' }],
   jobs: [],
+  money: { owedPence: 0, paidPence: 0 },
+  stopContact: null,
+  firstContact: null,
+  quotes: [],
+  invoices: [],
   notCustomer: 'spam',
   total: 412,
   timeline: [
@@ -119,14 +124,14 @@ it('says they are not a customer, what became of each message, and what is left 
   expect(within(card).getByText('No job was opened: not a customer.')).toBeVisible();
 });
 
-it('leaves an ignored sender’s stopped message to the ignored line', async () => {
+it('leaves a tagged sender’s stopped message to the spam tick', async () => {
   open({
     ...sales,
     notCustomer: 'stopped',
-    ignored: { addresses: ['+447700900931'], since: '2026-10-02T09:15:00Z' },
+    spam: { ticked: true, addresses: ['+447700900931'], since: '2026-10-02T09:15:00Z' },
   });
   await userEvent.click(await screen.findByRole('button', { name: /New caller/ }));
   const card = await screen.findByRole('region', { name: 'Not a customer' });
-  expect(await within(card).findByText('Ignored as spam since Fri 2 Oct, 10:15')).toBeVisible();
+  expect(await within(card).findByText('Spam since Fri 2 Oct, 10:15')).toBeVisible();
   expect(within(card).queryByText(/No reply was sent and no job was opened/)).toBeNull();
 });

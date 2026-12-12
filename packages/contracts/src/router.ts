@@ -17,11 +17,12 @@ export const PREFILTER_REASONS = [
   'system_message',
   'bounce',
   'form_bot',
+  'spam_tagged',
 ] as const;
 export type PrefilterReason = (typeof PREFILTER_REASONS)[number];
 
 /** Who a sender is on the business's record, as the pre-filter reads it. */
-export const CONTACT_KINDS = ['customer', 'handyman', 'supplier', 'staff', 'unknown'] as const;
+export const CONTACT_KINDS = ['customer', 'landlord', 'handyman', 'supplier', 'staff', 'unknown'] as const;
 export type ContactKind = (typeof CONTACT_KINDS)[number];
 
 /**
@@ -70,3 +71,7 @@ export const INBOUND_HOLDING_COPY =
 export function inboundHoldingBody(whatsappNumber: string): string {
   return INBOUND_HOLDING_COPY.replace('{{whatsapp}}', whatsappNumber);
 }
+
+/** The setting for how sure the router must be before the desk tags a stranger as spam, 0 to 1. */
+export const SPAM_TAG_FLOOR_SETTING = 'router.spam_tag_floor';
+export const DEFAULT_SPAM_TAG_FLOOR = 0.7;

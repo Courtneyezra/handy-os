@@ -32,6 +32,9 @@ WhatsApp's own cap on a file sent to a business, for photos and videos alike; th
 closed at once when the provider declares a larger file. Email attachments have the same limit.
 JPEG, PNG, GIF and WebP photos and MP4, QuickTime and WebM videos must match their content
 type and file signature. SVG and other unsupported formats are not copied.
+A PDF is not copied when it arrives: the turn keeps the provider's pointer. When a landlord files it as a
+safety paper in the chat, it is downloaded then, checked for its type and signature the same way, and stored.
+The media model reads a landlord's paper (PDF or photo) for its kind and dates, under the data terms below.
 The worker writes a business-scoped object, verifies its type and SHA-256 by reading it back, then
 records `document.stored`. The turn's existing document ids and `document.job_attributed` events
 bind the files to the enquiry or accepted job. The desk and authorized handyman receive fresh read

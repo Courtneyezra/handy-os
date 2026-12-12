@@ -353,6 +353,8 @@ describe('GET /v1/me', () => {
       'customers.see_contact',
       'feed.manage',
       'offers.manage',
+      // Ruling 290: the desk's vitals are the founder's and Ben's.
+      'vitals.view',
     ]);
     expect(handyman.capabilities).not.toContain('customers.see_contact');
   });
@@ -1769,6 +1771,47 @@ describe('POST /v1/jobs/:jobId/calls', () => {
     await release(result.bridgeId);
   });
 
+  // The production error sweep's err-000630cb: the desk's Call on a card about a job went through the
+  // handyman's call, refused while he held no Handy number. The desk's call about a job is Ben's own.
+  it('lets only the desk ring a job’s customer through Ben, needing no Handy number of the handyman’s', async () => {
+    await isolatedRouteFixtures(async () => {
+      await setTestSetting(t.db, seeded.first, 'call.ben_e164', '+441632960811', NOW);
+      await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900995'], NOW);
+      const request = (person: Person, jobId = seeded.first.jobId) =>
+        createApp({ auth, calls: { voice, publicBaseUrl: ORIGIN } }).request(
+          `${ORIGIN}${API_ROUTES.deskJobCall.path.replace(':jobId', jobId)}`,
+          {
+            method: 'POST',
+            headers: { authorization: `Bearer ${person}`, [BUSINESS_HEADER]: seeded.first.businessId },
+          },
+        );
+      expect((await request('handyman')).status).toBe(403);
+      expect((await request('operator', seeded.second.jobId)).status).toBe(404);
+      const before = voice.placed.length;
+      const response = await request('operator');
+      expect(response.status).toBe(200);
+      const { bridgeId } = API_ROUTES.deskJobCall.response.parse(await response.json());
+      // Ben's phone first, from the business's own line, and nobody else's.
+      expect(voice.placed.slice(before)).toEqual([
+        expect.objectContaining({ to: '+441632960811', from: '+447700900995' }),
+      ]);
+      const [bridge] = await t.admin<{
+        job_id: string;
+        customer_party_id: string;
+        contractor_party_id: string | null;
+      }>(
+        'select job_id, customer_party_id, contractor_party_id from bridge_calls where business_id = $1 and id = $2',
+        [seeded.first.businessId, bridgeId],
+      );
+      expect(bridge).toEqual({
+        job_id: seeded.first.jobId,
+        customer_party_id: seeded.first.parties.customer,
+        contractor_party_id: null,
+      });
+      await release(bridgeId);
+    });
+  });
+
   it('lets only the desk say Ready for a call waiting on it, which claims the one ring for the queue', async () => {
     const [conversation] = await t.admin<{ id: string }>(
       'select id from conversations where business_id=$1 limit 1',
@@ -2225,7 +2268,11 @@ async function freshJob(business: SeededBusiness = seeded.first) {
   });
 }
 
-async function freshDraft(business: SeededBusiness = seeded.first, draft = draftQuoteFromIntake) {
+async function freshDraft(
+  business: SeededBusiness = seeded.first,
+  draft = draftQuoteFromIntake,
+  tapTitle = 'Fix the dripping kitchen tap',
+) {
   const jobId = await freshJob(business);
   const drafted = await draft(
     t.db,
@@ -2235,7 +2282,7 @@ async function freshDraft(business: SeededBusiness = seeded.first, draft = draft
       intakeLines: [
         {
           lineId: 'line_1',
-          title: 'Fix the dripping kitchen tap',
+          title: tapTitle,
           category: 'plumbing_minor',
           assumptions: ['isolation valve works'],
         },
@@ -2268,6 +2315,20 @@ const standingDraft = () => freshDraft(seeded.first, draftUnsent);
 const PRICE_LEAK = /totalPence|depositPence|labourPence|materialsPence|unitCost|vatPence|£/;
 
 describe('the handyman’s quote', () => {
+  // HAO-965: the sheet shows each agreed line, never the customer's price. A line's title can carry one.
+  it('takes a sum out of a line’s title before his sheet shows the line as agreed work', async () => {
+    const { jobId } = await freshDraft(
+      seeded.first,
+      draftQuoteFromIntake,
+      'Replace the £1,040 mixer tap (£25)',
+    );
+    const { agreed } = await read('jobSheet', { as: 'handyman', jobId });
+    expect(agreed!.lines.map((line) => line.description)).toEqual([
+      'Replace the mixer tap',
+      'Put up three shelves',
+    ]);
+  });
+
   it('shows the seeded draft as his pay and his steps, and no customer price', async () => {
     const quote = await read('handymanQuote', { as: 'handyman', jobId: seeded.first.jobId });
     expect(quote).toMatchObject({
@@ -2912,7 +2973,14 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(21);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(22);
+    // The captain's floor for tagging spam, 10 Dec 2026: 70%.
+    expect(setting(before, 'spam_floor')).toMatchObject({
+      source: 'default',
+      edit: { percent: 70 },
+      summary:
+        'A stranger the desk is 70% sure is selling to you is tagged: no reply, and calls go to voicemail',
+    });
     expect(setting(before, 'deposit')).toMatchObject({
       source: 'default',
       signer: 'ben',
@@ -3144,6 +3212,10 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect((await post('price_card', { edit: card, previewKey: previewed.previewKey })).status).toBe(409);
 
     // The refund limit is the business's: the founder's week and Ben's queue read it.
+    // A spam floor under the router's 70% would tag nobody (the floor asked for on 10 Dec 2026).
+    expect((await post('spam_floor', { percent: 69 }, 'owner', true)).status).toBe(400);
+    expect((await post('spam_floor', { percent: 70 }, 'owner', true)).status).toBe(200);
+
     const limit = API_ROUTES.founderSettingPreview.response.parse(
       await (await post('refund_limit', { pence: 40_000 }, 'owner', true)).json(),
     );

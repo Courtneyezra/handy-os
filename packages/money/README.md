@@ -228,6 +228,10 @@ dropped once the plan has ended and owes nothing. Proved by `src/landlord-plan.t
   right by a further entry.
 - The lint refuses an insert into either table anywhere but `ledger.ts` and the seed.
 - Every posting carries its business and, where the money is for a job, the job.
+- `paidInPence` reads what customers paid in over a span of days: the debits to the payment provider's
+  clearing account and the bank on a customer's payment, a receipt that paid for nothing and a
+  landlord's monthly fee. Refunds are not taken off. The desk's vitals show it
+  (`packages/money/src/ledger.test.ts`).
 
 ## Awaiting the adviser
 
@@ -389,7 +393,8 @@ invoice collection and its stricter opt-out rules are owned by
   labour share rather than applying a later pricing setting. Revisions with answered lines retain
   that share through handyman and operator approval, including held extra work; proved by
   `packages/quoting/src/price-writer.test.ts`. Checked day receipts are reimbursed at cost.
-  Ben's **Owed money** queue (`/desk/payouts`) lists jobs at `verifying`, `done` or `closed` whose
+  Ben's **Payments** list (`/desk/payouts`, opened on the desk's Today screen, where a **Payments due**
+  card stands while one is unfinished) lists jobs at `verifying`, `done` or `closed` whose
   lead handyman's payout is absent or not yet paid, including jobs waiting on blockers. It orders
   jobs by creation time, oldest first, with job id breaking ties, and has no newest-jobs cap. Each card
   shows the handyman, owed amount, materials and what is missing, and opens the job's payment controls.

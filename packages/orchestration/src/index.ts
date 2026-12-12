@@ -404,7 +404,18 @@ export {
   setHomePlace,
   type PhotoSigner,
 } from './home-file';
+export { bookOwnHomeVisit, ownBookableVisit } from './visit-booking';
 export {
+  answersLandlordAsk,
+  draftLandlordChange,
+  isPlainYes,
+  landlordVisitDays,
+  makeLandlordYes,
+  type ChatFiles,
+} from './landlord-changes';
+export {
+  addNextVisitWish,
+  checkNextVisitWish,
   dismissWish,
   HomeIssueRefused,
   homeIssuesOf,
@@ -458,3 +469,15 @@ export {
   type PlacementRefusal,
   type VisitPlacement,
 } from './operator-placement';
+export {
+  heldBy,
+  jobsOf,
+  landlordOfParty,
+  repairOf,
+  repairsOf,
+  invoiceOf,
+  type JobRow,
+  type Held,
+} from './landlord-record';
+export { myPlan, type MyPlanDeps } from './landlord-plan-view';
+export { LANDLORD_HOMES_IN_FULL, landlordSummary } from './landlord-summary';

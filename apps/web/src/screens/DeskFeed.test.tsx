@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Ben's Feed page: what is posted, nothing to post by hand, and taking a post down. */
+/** The desk's Feed page, the founder's: what is posted, nothing to post by hand, and taking a post down. */
 import type { FeedPostView } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -34,21 +34,25 @@ const LIST = '/v1/feed?limit=20';
 const posted = (calls: Call[], path: string) =>
   calls.filter((call) => call.method === 'POST' && call.path === path);
 
-describe("Ben's Feed page", () => {
-  it('is in the desk’s More menu', async () => {
+describe("the desk's Feed page", () => {
+  it('is on the founder’s menu', async () => {
     renderApp({
-      answers: { ...answer('me', meAs('operator')), [LIST]: { posts: [], next: null } },
+      answers: { ...answer('me', meAs('owner')), [LIST]: { posts: [], next: null } },
       at: '/desk/feed',
     });
     expect(await screen.findByRole('heading', { name: 'Feed' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Feed' })).toHaveAttribute('href', '/desk/feed');
+    const others = screen.getByRole('navigation', { name: 'Other pages' });
+    await userEvent.click(within(others).getByText('More'));
+    const link = within(others).getByRole('link', { name: 'Feed' });
+    expect(link).toHaveAttribute('href', '/desk/feed');
+    expect(link).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByText('Nothing in the Feed yet')).toBeInTheDocument();
   });
 
   // The approved plan: the desk keeps the list and take-down, and the tip and staged-job forms go.
   it('offers no form to post a tip or a staged job', async () => {
     renderApp({
-      answers: { ...answer('me', meAs('operator')), [LIST]: { posts: [], next: null } },
+      answers: { ...answer('me', meAs('owner')), [LIST]: { posts: [], next: null } },
       at: '/desk/feed',
     });
     await screen.findByText('Nothing in the Feed yet');
@@ -59,7 +63,7 @@ describe("Ben's Feed page", () => {
   it('takes a post down after asking once', async () => {
     const { calls } = renderApp({
       answers: {
-        ...answer('me', meAs('operator')),
+        ...answer('me', meAs('owner')),
         [LIST]: { posts: [tip(1)], next: null },
         ...answer('deskFeedTakeDown', tip(1, { status: 'taken_down' }), { postId: uuid(1) }),
       },

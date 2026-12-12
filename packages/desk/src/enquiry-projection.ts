@@ -44,7 +44,7 @@ function sameDoor(a: Record<string, string>, b: Record<string, string>): boolean
  * state, as when a retried desk turn projects again what a failed attempt projected before the
  * quote moved the row on.
  */
-async function lastEventOn(
+export async function lastEventOn(
   scope: BusinessScope,
   subjectTable: 'jobs' | 'objectives' | 'properties',
   subjectId: string,

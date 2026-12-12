@@ -1,120 +1,48 @@
 /**
- * The frame of Ben's Today screen (ruling 288): its own colours, dark unless he asks for light, and
- * one top bar holding its three views, Cards, Pipeline and Team, and every other desk page. The other
- * desk pages keep `DeskTabs`.
+ * The frame of the desk's one screen (rulings 288 and 290): its own colours, dark unless he asks for
+ * light, and one top bar holding its four views, last week's vitals, Settings and New quote.
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, OutlineIcon, Screen } from '@handy-os/ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
+import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import handyMark from '../assets/handy-mark.png';
+import { deskPlace } from '../lib/deskPlace';
 import { NEW_QUOTE_PATH } from '../lib/deskQuote';
+import { pileAndNotes } from '../screens/deskStacks';
+import { DeskThemeContext, useDeskThemeState } from './deskTheme';
+import { DeskVitals } from './DeskVitals';
 import { ServicesChip } from './ServicesChip';
-import { deskPages } from '../screens/DeskTabs';
 import '../screens/desk-today.css';
-
-type Theme = 'dark' | 'light';
-const THEME_KEY = 'hs-desk-theme';
-
-function useDeskTheme(): [Theme, () => void] {
-  const [theme, setTheme] = useState<Theme>(() => {
-    try {
-      return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
-  const swap = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    try {
-      localStorage.setItem(THEME_KEY, next);
-    } catch {
-      // Storage is refused in some private modes: the choice then lasts for this visit.
-    }
-  };
-  return [theme, swap];
-}
-
-function MorePages({ me, theme, onTheme }: { me: MeView; theme: Theme; onTheme: () => void }) {
-  const [location] = useLocation();
-  const menu = useRef<HTMLDetailsElement>(null);
-  const shut = () => {
-    if (menu.current) menu.current.open = false;
-  };
-  // A page opened from the menu closes it.
-  useEffect(shut, [location]);
-  useEffect(() => {
-    const outside = (event: PointerEvent) => {
-      if (!menu.current?.contains(event.target as Node)) shut();
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, []);
-  const { more, builder } = deskPages(me.capabilities);
-  const link = (item: { href: string; label: string }) => (
-    <Link key={item.href} href={item.href} aria-current={location === item.href ? 'page' : undefined}>
-      {item.label}
-    </Link>
-  );
-  return (
-    <nav aria-label="Desk">
-      <details
-        ref={menu}
-        className="hb-more"
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape' || !menu.current?.open) return;
-          // The screen behind also listens for Escape: this one only shuts the menu.
-          event.preventDefault();
-          shut();
-          menu.current.querySelector('summary')?.focus();
-        }}
-      >
-        <summary aria-label="More pages" title="More pages">
-          <OutlineIcon>
-            <rect x="4" y="4" width="6" height="6" rx="1" />
-            <rect x="14" y="4" width="6" height="6" rx="1" />
-            <rect x="4" y="14" width="6" height="6" rx="1" />
-            <rect x="14" y="14" width="6" height="6" rx="1" />
-          </OutlineIcon>
-        </summary>
-        <div className="hb-menu" role="group" aria-label="More">
-          {more.map(link)}
-          {builder.length > 0 && (
-            <div role="group" aria-label="Builder tools">
-              <span className="hb-label">Builder tools</span>
-              {builder.map(link)}
-            </div>
-          )}
-          <button type="button" onClick={onTheme}>
-            {theme === 'dark' ? 'Light colours' : 'Dark colours'}
-          </button>
-        </div>
-      </details>
-    </nav>
-  );
-}
+import '../screens/desk-hub.css';
 
 const VIEWS = [
-  { href: '/desk', label: 'Cards' },
-  { href: '/desk/pipeline', label: 'Pipeline' },
-  { href: '/desk/team', label: 'Team' },
-];
+  { view: 'cards', href: '/desk', label: 'Cards', route: 'deskHome' },
+  { view: 'pipeline', href: '/desk/pipeline', label: 'Pipeline', route: 'deskHome' },
+  { view: 'team', href: '/desk/team', label: 'Team', route: 'deskHome' },
+  { view: 'landlords', href: '/desk/landlords', label: 'Landlords', route: 'deskLandlords' },
+] as const;
 
-function DeskViews() {
+function DeskViews({ me }: { me: MeView }) {
   const [location] = useLocation();
+  const here = deskPlace(location)?.view;
+  const queue = useRoute('deskExceptions', undefined, { refetchInterval: LIVE_REFRESH_MS });
+  // While he is on another view, the Cards tab says how many customers wait on him.
+  const waiting = here !== 'cards' && queue.data ? pileAndNotes(queue.data.items).cards.length : 0;
   return (
     <nav aria-label="Desk views" className="hb-tabs">
-      {VIEWS.map((view) => {
-        // A handyman's own address is part of the Team view.
-        const here =
-          location === view.href || (view.href !== '/desk' && location.startsWith(`${view.href}/`));
-        return (
-          <Link key={view.href} href={view.href} aria-current={here ? 'page' : undefined}>
-            {view.label}
-          </Link>
-        );
-      })}
+      {VIEWS.filter((view) => routeOpenTo(view.route, me.capabilities)).map((view) => (
+        <Link key={view.href} href={view.href} aria-current={here === view.view ? 'page' : undefined}>
+          {view.label}
+          {view.view === 'cards' && waiting > 0 && ' '}
+          {view.view === 'cards' && waiting > 0 && (
+            <span className="hb-tab-count">
+              {waiting} <span className="hs-sr">waiting on you</span>
+            </span>
+          )}
+        </Link>
+      ))}
     </nav>
   );
 }
@@ -128,30 +56,47 @@ export function DeskShell({
   onSignOut: () => void;
   children: ReactNode;
 }) {
-  const [theme, swap] = useDeskTheme();
+  const [theme, swap] = useDeskThemeState();
+  const [location] = useLocation();
+  const place = deskPlace(location);
+  const inSettings = place?.view === 'cards' && place.sheet?.kind === 'settings';
   return (
-    <div className="hs-bens-desk" data-theme={theme}>
-      <Screen surface="internal" layout="wide" className="hb-screen">
-        <header className="hb-top">
-          <span className="hb-brand">
-            <img src={handyMark} alt="" />
-            <b>Handy</b>
-          </span>
-          <DeskViews />
-          {routeOpenTo('deskManualQuote', me.capabilities) && (
-            <Link className="hb-new-quote" href={NEW_QUOTE_PATH}>
-              New quote
+    <DeskThemeContext.Provider value={{ theme, swap }}>
+      <div className="hs-bens-desk" data-theme={theme}>
+        <Screen surface="internal" layout="wide" className="hb-screen">
+          <header className="hb-top">
+            <span className="hb-brand">
+              <img src={handyMark} alt="" />
+              <b>Handy</b>
+            </span>
+            <DeskViews me={me} />
+            <DeskVitals me={me} />
+            <ServicesChip me={me} />
+            <Link
+              className="hb-gear"
+              href="/desk/settings"
+              aria-label="Settings"
+              title="Settings"
+              aria-current={inSettings ? 'page' : undefined}
+            >
+              <OutlineIcon>
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+              </OutlineIcon>
             </Link>
-          )}
-          <ServicesChip me={me} />
-          <MorePages me={me} theme={theme} onTheme={swap} />
-          <span className="hb-who">{me.displayName}</span>
-          <button type="button" className="hb-out" onClick={onSignOut}>
-            Sign out
-          </button>
-        </header>
-        <Body>{children}</Body>
-      </Screen>
-    </div>
+            {routeOpenTo('deskManualQuote', me.capabilities) && (
+              <Link className="hb-new-quote" href={NEW_QUOTE_PATH}>
+                New quote
+              </Link>
+            )}
+            <span className="hb-who">{me.displayName}</span>
+            <button type="button" className="hb-out" onClick={onSignOut}>
+              Sign out
+            </button>
+          </header>
+          <Body>{children}</Body>
+        </Screen>
+      </div>
+    </DeskThemeContext.Provider>
   );
 }

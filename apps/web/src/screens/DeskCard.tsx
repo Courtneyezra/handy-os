@@ -8,6 +8,9 @@
  */
 import {
   exceptionTitle,
+  type Channel,
+  routeOpenTo,
+  type DeskCustomerRecordView,
   type DeskCustomerView,
   type DeskMessageOutcome,
   type ExceptionItem,
@@ -19,17 +22,28 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
 import { quotePath } from '../lib/deskQuote';
-import { plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
+import { plural, poundsLabel, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
 import { useRing } from './CallButton';
 import { CardWriter, ChatWriter, type Asked, type WriteAsk } from './ChatWriter';
 import { CompletionRefund, unhappyCheckOf } from './CompletionCheck';
 import { ConversationThread } from './ConversationThread';
 import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
+import { HomeRecord } from './DeskHomeRecord';
+import {
+  CallExtras,
+  callWords,
+  Notes,
+  Photos as RecordPhotos,
+  readersOf,
+  type RecordCall,
+} from './DeskRecord';
 import { aboutHandyman, faceLabel, hasNoCustomer } from './deskFaces';
 import { jobFaceOf } from './deskJobFace';
 import { Decision, Facts, Panel, StageTrack, usePhoneWidth } from './deskPanels';
 import { NudgeButton } from './DeskRails';
 import { chipOf, spansSeveral, stackTitle, type CardChip, type Stack } from './deskStacks';
+import { EraseCustomer } from './EraseCustomer';
+import { InvoicesTab, jobDetail, MoneyLine, QuotesTab } from './DeskMoney';
 import { DeskJobMoney } from './JobMoney';
 import { IgnoredSender } from './IgnoredSender';
 import { ForBen } from './JobSheet';
@@ -43,6 +57,10 @@ export type DeskCardTarget =
   | { kind: 'job'; jobId: string }
   | { kind: 'customer'; jobId?: string; partyId?: string; conversationId?: string }
   | { kind: 'invoices' }
+  /** A home's record, opened from a customer, a job or the Landlords view. */
+  | { kind: 'home'; propertyId: string }
+  /** A team email, opened on the stage as the Email tab opens one. */
+  | { kind: 'email'; emailId: string }
   | { kind: 'note'; key: string; title: string };
 
 /**
@@ -496,6 +514,15 @@ function JobCard({
           <>
             <StageTrack stage={data.job.stage} priced={face.point === 'pricing'} />
             <Decision>{face.decision}</Decision>
+            {data.desk?.home && (
+              <button
+                type="button"
+                className="dk-link dr-address"
+                onClick={() => onOpen({ kind: 'home', propertyId: data.desk!.home!.propertyId })}
+              >
+                {data.desk.home.address}
+              </button>
+            )}
             <Facts facts={face.facts} />
             {face.panels}
             {face.point === 'finished' && <DeskJobMoney jobId={jobId} />}
@@ -797,6 +824,9 @@ interface Row {
   about: string;
   tag?: string;
   tone?: 'good' | 'bad' | 'wait';
+  /** Where the job is, when its home has a record to open. */
+  propertyId?: string | null;
+  address?: string | null;
 }
 
 /** A short list of jobs inside a tab: each opens its job card. */
@@ -821,6 +851,15 @@ function Rows({
             </span>
             {row.tag && <span className={`dk-tag dk-${row.tone ?? 'wait'}`}>{row.tag}</span>}
           </button>
+          {row.propertyId && row.address && (
+            <button
+              type="button"
+              className="dk-link dr-address"
+              onClick={() => onOpen({ kind: 'home', propertyId: row.propertyId! })}
+            >
+              {row.address}
+            </button>
+          )}
         </li>
       ))}
     </ul>
@@ -836,6 +875,7 @@ const MOMENTS: Record<string, string> = {
   'assignment.released': 'The handyman came off the job',
   'quote.version_approved': 'Quote approved',
   'quote.link_created': 'Quote sent to the customer',
+  'quote.opened': 'Opened the quote',
   'checkout.paid': 'Customer paid',
   'payment.received': 'Payment received',
   'booking.confirmed': 'Job booked',
@@ -889,6 +929,35 @@ function momentOf(event: TimelineEvent): string | undefined {
     return 'No longer needed Ben';
   return MOMENTS[event.type];
 }
+/** The quote, invoice and sum a moment is about, said after its words. */
+function detailOf(event: TimelineEvent): string | undefined {
+  const parts = [
+    event.versionNo ? `version ${event.versionNo}` : null,
+    event.amountPence != null ? poundsLabel(event.amountPence) : null,
+    event.invoiceNumber ? `invoice ${event.invoiceNumber}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : undefined;
+}
+/** The record keeps no event for a customer opening a quote; each version's `openedAt` is its moment. */
+function withOpenings(customer: DeskCustomerView | undefined): TimelineEvent[] {
+  if (!customer) return [];
+  const opened = customer.quotes.flatMap((row) =>
+    row.openedAt
+      ? [
+          {
+            id: `opened:${row.versionId}`,
+            type: 'quote.opened',
+            at: row.openedAt,
+            by: 'them' as const,
+            outcome: null,
+            jobId: row.jobId,
+            versionNo: row.versionNo,
+          },
+        ]
+      : [],
+  );
+  return [...customer.timeline, ...opened].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
 const BY: Record<TimelineEvent['by'], string> = {
   them: 'by them',
   staff: 'by staff',
@@ -937,6 +1006,59 @@ function CustomerLink({
   );
 }
 
+const FIRST_BY: Record<Channel, string> = {
+  whatsapp: 'WhatsApp',
+  sms: 'text',
+  email: 'email',
+  form: 'the website form',
+  call: 'a call',
+};
+
+/** How a home stands to this customer: where they had a job, rent or let. */
+function homeWords(home: DeskCustomerRecordView['homes'][number]): string {
+  const landlord = home.tenancies[0]?.landlord.name;
+  const parts = home.as.map((how) =>
+    how === 'job'
+      ? 'A job here'
+      : how === 'tenant'
+        ? `Tenant${landlord ? ` of ${landlord}` : ''}`
+        : 'They let it',
+  );
+  return parts.join(' · ');
+}
+
+function HomeCard({
+  propertyId,
+  now,
+  focus,
+  onOpen,
+  onClose,
+}: {
+  propertyId: string;
+  now: Date;
+  focus: FocusAsked;
+  onOpen: (target: DeskCardTarget) => void;
+  onClose: () => void;
+}) {
+  const found = useRoute('deskHomeRecord', { propertyId });
+  const onPhone = usePhoneWidth();
+  return (
+    <Shell label="Home" title={found.data?.address ?? 'Home'} focus={focus} onClose={onClose}>
+      {found.data ? (
+        <HomeRecord home={found.data} now={now} phone={onPhone} onOpen={onOpen} onClose={onClose} />
+      ) : (
+        <p className="dk-quiet">{found.isError ? 'This home could not be loaded.' : 'Loading the home'}</p>
+      )}
+    </Shell>
+  );
+}
+
+type TimelineLine = { at: string; key: string } & (
+  | { event: DeskCustomerView['timeline'][number] }
+  | { call: RecordCall }
+  | { mail: DeskCustomerRecordView['emails'][number] }
+);
+
 function CustomerCard({
   target,
   now,
@@ -958,7 +1080,9 @@ function CustomerCard({
   );
   const found = target.jobId ? byJob : byParty;
   const customer = found.data;
-  const [tab, setTab] = useState<'timeline' | 'jobs'>('timeline');
+  const [tab, setTab] = useState<'timeline' | 'jobs' | 'quotes' | 'invoices' | 'homes' | 'photos' | 'notes'>(
+    'timeline',
+  );
   const [everything, setEverything] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
   const onPhone = usePhoneWidth();
@@ -969,12 +1093,55 @@ function CustomerCard({
   const conversationId = (target.jobId ? undefined : target.conversationId) ?? thread.data?.conversationId;
   const phone = customer?.contact.find((one) => one.value.startsWith('+'));
   const email = customer?.contact.find((one) => one.value.includes('@'));
+  // The header shows the first number and email; the rest are listed beside how they first reached us.
+  const more = (customer?.contact ?? [])
+    .map((one) => one.value)
+    .filter((value) => value !== phone?.value && value !== email?.value);
   const titles = new Map((customer?.jobs ?? []).map((job) => [job.jobId, job.title]));
-  const events = (customer?.timeline ?? []).filter(
+  const events = withOpenings(customer).filter(
     (event) => (everything || momentOf(event)) && (!only || event.jobId === only),
   );
   const name = customer?.name ?? 'Customer';
   const notCustomer = customer?.notCustomer;
+  const me = useRoute('me');
+  const canErase = routeOpenTo('erasePerson', me.data?.capabilities ?? []);
+  const canNote = routeOpenTo('deskCustomerNote', me.data?.capabilities ?? []);
+  const recorded = useRoute(
+    'deskCustomerRecord',
+    { partyId: customer?.partyId ?? '' },
+    { enabled: !!customer },
+  );
+  const record = recorded.data;
+  const calls = record?.calls ?? [];
+  const mails = record?.emails ?? [];
+  // A call has its own line on the timeline (it carries no call id), so its recording rides that line:
+  // the nearest unused call of the same direction within a quarter of an hour.
+  const callLine = new Map<string, RecordCall>();
+  const unlined = new Set(calls.map((call) => call.callId));
+  for (const event of customer?.timeline ?? []) {
+    if (event.outcome !== 'called' && event.outcome !== 'we_called') continue;
+    const direction = event.outcome === 'called' ? 'inbound' : 'outbound';
+    const away = (call: RecordCall) => Math.abs(Date.parse(call.at) - Date.parse(event.at));
+    const near = calls
+      .filter((call) => unlined.has(call.callId) && call.direction === direction && away(call) <= 15 * 60_000)
+      .sort((a, b) => away(a) - away(b))[0];
+    if (near) {
+      callLine.set(event.id, near);
+      unlined.delete(near.callId);
+    }
+  }
+  // A call with no line of its own, and the team's emails, stand among the events by their time.
+  const lines: TimelineLine[] = [
+    ...events.map((event) => ({ at: event.at, key: event.id, event })),
+    ...(only
+      ? []
+      : [
+          ...calls
+            .filter((call) => unlined.has(call.callId))
+            .map((call) => ({ at: call.at, key: call.callId, call })),
+          ...mails.map((mail) => ({ at: mail.receivedAt, key: mail.emailId, mail })),
+        ]),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return (
     <Shell
       label={notCustomer ? 'Not a customer' : 'Customer'}
@@ -1018,10 +1185,18 @@ function CustomerCard({
         </p>
       ) : (
         <>
+          <MoneyLine customer={customer} />
           <IgnoredSender customer={customer} now={now} />
-          {/* A listed sender's message stopped unread is what the ignored line already says. */}
-          {notCustomer && !(customer.ignored && notCustomer === 'stopped') && (
+          {/* A message stopped or read as spam is what the spam tick already says. */}
+          {notCustomer && !(customer.spam?.ticked && notCustomer !== 'other') && (
             <p className="dk-quiet">{`${NOT_CUSTOMER[notCustomer]} No reply was sent and no job was opened.`}</p>
+          )}
+          {(more.length > 0 || customer.firstContact) && (
+            <p className="dr-contacts">
+              {more.length > 0 && `Also ${more.join(' · ')}. `}
+              {customer.firstContact &&
+                `First reached us by ${FIRST_BY[customer.firstContact.channel]}, ${timeLabel(customer.firstContact.at, now)}.`}
+            </p>
           )}
           <div className="dk-tabs" role="tablist" aria-label="This customer">
             <button
@@ -1034,6 +1209,36 @@ function CustomerCard({
             </button>
             <button type="button" role="tab" aria-selected={tab === 'jobs'} onClick={() => setTab('jobs')}>
               Jobs<span>{customer.jobs.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'quotes'}
+              onClick={() => setTab('quotes')}
+            >
+              Quotes<span>{customer.quotes.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'invoices'}
+              onClick={() => setTab('invoices')}
+            >
+              Invoices<span>{customer.invoices.length}</span>
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'homes'} onClick={() => setTab('homes')}>
+              Homes{record && <span>{record.homes.length}</span>}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'photos'}
+              onClick={() => setTab('photos')}
+            >
+              Photos{record && <span>{record.photos.length}</span>}
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'notes'} onClick={() => setTab('notes')}>
+              Notes{record && <span>{record.notes.length}</span>}
             </button>
           </div>
           {tab === 'timeline' && (
@@ -1067,19 +1272,56 @@ function CustomerCard({
               <p className="dk-quiet">{`Newest ${customer.timeline.length} of ${customer.total}.`}</p>
             )}
             {tab === 'timeline' &&
-              (events.length ? (
+              (lines.length ? (
                 <ol className="dk-timeline">
-                  {events.map((event) => {
+                  {lines.map((line) => {
+                    if ('mail' in line)
+                      return (
+                        <li key={line.key}>
+                          <time dateTime={line.at}>{momentLabel(line.at, now)}</time>
+                          <span>
+                            <button
+                              type="button"
+                              className="dk-link"
+                              onClick={() => onOpen({ kind: 'email', emailId: line.mail.emailId })}
+                            >
+                              {line.mail.subject ?? 'Email'}
+                            </button>
+                            <small>
+                              {[
+                                line.mail.from ?? 'Unknown sender',
+                                line.mail.unverified ? 'Unverified' : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </small>
+                          </span>
+                        </li>
+                      );
+                    if ('call' in line)
+                      return (
+                        <li key={line.key}>
+                          <time dateTime={line.at}>{momentLabel(line.at, now)}</time>
+                          <span>
+                            <b>{callWords(line.call)}</b>
+                            <CallExtras call={line.call} />
+                          </span>
+                        </li>
+                      );
+                    const event = line.event;
                     const moment = momentOf(event);
                     const job = event.jobId ? titles.get(event.jobId) : undefined;
+                    const detail = detailOf(event);
                     const by = !event.outcome || MESSAGES[event.outcome].by ? BY[event.by] : undefined;
+                    const call = callLine.get(event.id);
                     return (
                       <li key={event.id} className={moment ? undefined : 'dk-minor'}>
                         <time dateTime={event.at}>{momentLabel(event.at, now)}</time>
                         <span>
                           <b>{moment ?? MINOR[event.type] ?? wordsOf(event.type)}</b>
-                          {(job || by) && (
+                          {(job || by || detail || call) && (
                             <small>
+                              {detail ? `${detail} ` : null}
                               {job ? (
                                 <button
                                   type="button"
@@ -1090,8 +1332,10 @@ function CustomerCard({
                                 </button>
                               ) : null}
                               {by ? ` ${by}` : null}
+                              {call ? ` ${callWords(call)}` : null}
                             </small>
                           )}
+                          {call && <CallExtras call={call} />}
                         </span>
                       </li>
                     );
@@ -1100,6 +1344,62 @@ function CustomerCard({
               ) : (
                 <p className="dk-quiet">Nothing recorded yet.</p>
               ))}
+            {tab === 'homes' &&
+              (record ? (
+                record.homes.length ? (
+                  <ul className="dv-list" aria-label="Homes">
+                    {record.homes.map((home) => (
+                      <li key={home.propertyId} className="dv-card">
+                        <button
+                          type="button"
+                          className="dv-row"
+                          onClick={() => onOpen({ kind: 'home', propertyId: home.propertyId })}
+                        >
+                          <span className="dv-row-main">
+                            <b>{home.address}</b>
+                            <small>{homeWords(home)}</small>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="dk-quiet">No homes on file.</p>
+                )
+              ) : (
+                <p className="dk-quiet">
+                  {recorded.isError ? 'Their homes could not be loaded.' : 'Loading'}
+                </p>
+              ))}
+            {tab === 'photos' &&
+              (record ? (
+                <RecordPhotos photos={record.photos} empty="No photos or videos yet." />
+              ) : (
+                <p className="dk-quiet">
+                  {recorded.isError ? 'Their photos could not be loaded.' : 'Loading'}
+                </p>
+              ))}
+            {tab === 'notes' &&
+              (record ? (
+                <Notes
+                  notes={record.notes}
+                  now={now}
+                  readers={readersOf(customer.jobs, 'this customer’s')}
+                  add={
+                    canNote
+                      ? {
+                          route: 'deskCustomerNote',
+                          params: { partyId: customer.partyId },
+                          changes: 'deskCustomerRecord',
+                        }
+                      : undefined
+                  }
+                />
+              ) : (
+                <p className="dk-quiet">
+                  {recorded.isError ? 'Their notes could not be loaded.' : 'Loading'}
+                </p>
+              ))}
             {tab === 'jobs' && (
               <Rows
                 empty={notCustomer ? 'No job was opened: not a customer.' : 'No jobs yet: an enquiry only.'}
@@ -1107,12 +1407,26 @@ function CustomerCard({
                   key: job.jobId,
                   jobId: job.jobId,
                   title: job.title,
-                  about: `${STAGE_LABELS[job.stage]} · opened ${timeLabel(job.createdAt, now)}`,
+                  about: [
+                    `${STAGE_LABELS[job.stage]} · opened ${timeLabel(job.createdAt, now)}`,
+                    jobDetail({ ...job, address: job.propertyId && job.address ? null : job.address }),
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                  propertyId: job.propertyId,
+                  address: job.address,
                 }))}
                 onOpen={onOpen}
               />
             )}
+            {tab === 'quotes' && <QuotesTab customer={customer} />}
+            {tab === 'invoices' && <InvoicesTab customer={customer} />}
           </div>
+          {canErase && (
+            <div className="dk-erase">
+              <EraseCustomer key={customer.partyId} partyId={customer.partyId} name={name} />
+            </div>
+          )}
         </>
       )}
       {/* Last, so the writing box sits directly under the chat. */}
@@ -1135,7 +1449,7 @@ export function DeskCard({
   onClose,
 }: {
   /** A note's card is the stack's own, drawn by the screen. */
-  target: Exclude<DeskCardTarget, { kind: 'note' }>;
+  target: Exclude<DeskCardTarget, { kind: 'note' | 'email' }>;
   now: Date;
   canDecide: boolean;
   focus: FocusAsked;
@@ -1147,6 +1461,8 @@ export function DeskCard({
     return <JobCard key={target.jobId} jobId={target.jobId} canDecide={canDecide} now={now} {...shared} />;
   if (target.kind === 'customer')
     return <CustomerCard key={target.jobId ?? target.partyId} target={target} now={now} {...shared} />;
+  if (target.kind === 'home')
+    return <HomeCard key={target.propertyId} propertyId={target.propertyId} now={now} {...shared} />;
   return (
     <Shell label="Money" focus={focus} onClose={onClose}>
       <OpeningInvoices />

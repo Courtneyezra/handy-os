@@ -260,6 +260,15 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       notedBy: SEED,
     });
     await record('landlord.noted', noteId, { landlordId, spoke: true });
+    const officeNoteId = randomUUID();
+    await tx.insert(s.notes).values({
+      id: officeNoteId,
+      businessId,
+      partyId: parties.landlordOrg,
+      body: 'Prefers a text before a visit.',
+      notedBy: SEED,
+    });
+    await record('note.added', officeNoteId, {}, { partyId: parties.landlordOrg });
     const tenancyId = randomUUID();
     await tx.insert(s.tenancies).values({
       id: tenancyId,
@@ -384,6 +393,18 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       pence: 3000,
       homes: 1,
     });
+    const spamTagId = randomUUID();
+    await tx.insert(s.spamTags).values({
+      id: spamTagId,
+      businessId,
+      partyId: parties.customer,
+      address: `seller-${businessId}@example.invalid`,
+      taggedBy: 'agent:spam_tag',
+      confidence: 97,
+      status: 'untagged',
+      taggedAt: new Date('2026-10-07T09:00:00Z'),
+    });
+    await record('spam_tag.added', spamTagId, { partyId: parties.customer, status: 'untagged' });
 
     const objectiveId = randomUUID();
     await tx.insert(s.objectives).values({

@@ -731,6 +731,27 @@ below names the test or journey that proves it.
   lead-loop tests beside
   [`tenant-intake.test.ts`](../../apps/worker/src/tenant-intake.test.ts).
 
+- **A landlord asking about their own homes.** On WhatsApp, text or a known email address, a confirmed landlord
+  (`noteLandlordHomes`, `@handy-os/desk`) has one standing case in the `landlord` state, with no job. Their record
+  (homes, tenants, visits, repairs, papers and plan) is read fresh on every message and set out in the brief; the
+  send checks allow the days, figures, bookings and handyman names it holds and no others. `send_homes_link` sends
+  a fresh private link to their own number after the reply. Asking after or sending a gas record, and saying where
+  a boiler or gas meter is or what make it is, is no gas work.
+  Four small changes are made in the chat: a visit day, a thing to check at the next visit, where a thing is or what
+  an item is, and filing a safety paper sent as a PDF or photo (plan homes only). The `ask_*` tools change nothing:
+  code writes one line saying the change back, the reply must carry it, and `makeLandlordYes`
+  (`@handy-os/orchestration`) makes the change only when their next message is a plain yes, through the same writers
+  as their page. Joining or leaving the plan, the card, the limits, adding a home or tenant and the rental-register
+  answers stay on their page. Proved by [`landlord-changes.test.ts`](../../apps/worker/src/landlord-changes.test.ts).
+  Work they ask for there opens as its own case (`new_job`).
+  A landlord not on the plan who asks about something it covers is offered it once, in a fixed line
+  (`PLAN_COVERS_LINE`). None of this reaches a case about a piece of work.
+- **Work at a home they let.** Intake places a landlord's new job at the let home their words pick out,
+  or at their only home where that one is let (`noteLetHomeWork`). The case then carries `letHome`: the
+  lead scopes it as any customer's job and asks for no postcode, no whose-place and no tenant days. Where
+  they say the work is somewhere else, it asks for that postcode. A home only guessed comes off the job as
+  they say it, is not guessed again, and the postcode ask goes ahead of scoping and the video ask; a home
+  they named comes off once the postcode is in.
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
   quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and
@@ -746,7 +767,8 @@ below names the test or journey that proves it.
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
   category selection follows the [taxonomy](../contracts/src/gate-taxonomy.json).
-  `flag_human` refuses `new_job` before `post_job`. The
+  `flag_human` refuses `new_job` before `post_job`, except in the `landlord` state, whose conversation
+  is no job. The
   [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets) owns per-job requirements,
   evidence ownership and question budgets, including lists whose jobs share a category. The case
   lists each job's fields and what scoping still needs. The job list is what the customer has
@@ -1265,7 +1287,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   at any confidence, counts as `unclear`, because the model sees no picture; the pre-filter still
   stops a known contact's first. Any other message from someone with no open case that is read as no
   customer's gets no reply from the desk, and the worker's
-  [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben.
+  [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben, unless it
+  is read as `supplier_or_spam` at or above the spam floor from a stranger, whose number or address
+  the desk then [tags](../../docs/comms-recovery.md#spam-tags) instead.
   The case reader is shown the last few messages on each open conversation's case, oldest first and
   ending with ours (`OpenCase.recent`, filled by the worker's `recentBeforeReply`), so an answer is
   read as the reply to our question. The scoping belt keys on the sender, not on the reading: a

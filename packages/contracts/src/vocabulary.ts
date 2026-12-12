@@ -425,6 +425,8 @@ export const INTAKE_REASONS = [
   'call',
   'already_handled',
   'prefiltered',
+  /** The desk read it as someone selling and tagged the sender. */
+  'spam_tagged',
   'router_unattached',
   'masked_relay',
   /** A handyman's Yes to the weekly question about his working days. */

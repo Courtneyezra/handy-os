@@ -63,6 +63,7 @@ import {
   GAS_CARD_STATUSES,
   type GasWorkKind,
   DOMAIN_TABLES,
+  SPAM_TAG_STATUSES,
   ERASURE_VERIFICATIONS,
   FEED_POST_KINDS,
   FEED_POST_STATUSES,
@@ -523,6 +524,35 @@ export const landlordNotes = pgTable(
     primaryKey({ columns: [t.businessId, t.id] }),
     within('landlord_notes_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
     isActor('landlord_notes_noted_by_check', t.notedBy),
+  ],
+);
+
+/**
+ * The office's note on a customer or on a home. A handyman reads it only while a job is booked for
+ * them: a person's note on that person's jobs at any address, a home's on any customer's job there.
+ * A landlord's note (`landlord_notes`) is never one: it is the office's own.
+ */
+export const notes = pgTable(
+  'notes',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** Exactly one of the two is set: who or what the note is about. */
+    partyId: uuid('party_id'),
+    propertyId: uuid('property_id'),
+    body: text('body').notNull(),
+    notedBy: text('noted_by').notNull(),
+    notedAt: at('noted_at').notNull().defaultNow(),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('notes_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within('notes_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    check('notes_subject_check', sql`(${t.partyId} is null) <> (${t.propertyId} is null)`),
+    isActor('notes_noted_by_check', t.notedBy),
+    index('notes_party_idx').on(t.businessId, t.partyId),
+    index('notes_property_idx').on(t.businessId, t.propertyId),
   ],
 );
 
@@ -4309,6 +4339,41 @@ export const cisStatements = pgTable(
 );
 
 // ---------------------------------------------------------------- Ben's exceptions
+
+/**
+ * A number or email address tagged as spam, by the desk or by Ben. While a row is `tagged` or
+ * `checked` nothing of theirs is answered. An `untagged` row stays, so the desk never tags that
+ * address again over Ben's word.
+ */
+export const spamTags = pgTable(
+  'spam_tags',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    /** Canonical, as `supplierAddress` writes it: E.164 or a lower-case email. */
+    address: text('address').notNull(),
+    /** The message or call that was read as spam. */
+    turnId: uuid('turn_id'),
+    taggedBy: text('tagged_by').notNull(),
+    /** The router's confidence in per cent; null where Ben tagged it. */
+    confidence: integer('confidence'),
+    status: text('status', { enum: SPAM_TAG_STATUSES }).notNull(),
+    taggedAt: at('tagged_at').notNull(),
+    /** Who last checked or unticked it, and when. */
+    checkedBy: text('checked_by'),
+    checkedAt: at('checked_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('spam_tags_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within('spam_tags_turn_fk', [t.businessId, t.turnId], [turns.businessId, turns.id]),
+    unique('spam_tags_address_key').on(t.businessId, t.address),
+    oneOf('spam_tags_status_check', t.status, SPAM_TAG_STATUSES),
+    check('spam_tags_confidence_check', sql`${t.confidence} between 0 and 100`),
+  ],
+);
 
 /**
  * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,

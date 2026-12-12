@@ -17,7 +17,14 @@ export const needsYou = (view: MyLandlordView) => ({
   visits: view.visits.filter((visit) => visit.open && !visit.open.day),
 });
 
-export function TodoRepair({ repair }: { repair: MyRepair }) {
+export function TodoRepair({
+  repair,
+  main = false,
+}: {
+  repair: MyRepair;
+  /** A screen has one yellow button: the first thing that needs the landlord carries it. */
+  main?: boolean;
+}) {
   const { price, tenant } = repair;
   const line =
     price && price.days.length
@@ -29,7 +36,7 @@ export function TodoRepair({ repair }: { repair: MyRepair }) {
       ? "Get today's price"
       : `Approve ${money(price?.totalPence ?? 0)}`;
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <p>
         <Chip tone="a">Needs your yes</Chip>
       </p>
@@ -46,7 +53,10 @@ export function TodoRepair({ repair }: { repair: MyRepair }) {
           {price && !repair.toConfirm && !price.lapsed && (
             <b className="hs-mine-big">{money(price.totalPence)}</b>
           )}
-          <a className="hs-btn hs-btn-hy hs-mine-action" href={repair.quotePath}>
+          <a
+            className={`hs-btn ${main ? 'hs-btn-hy' : 'hs-btn-line'} hs-mine-action`}
+            href={repair.quotePath}
+          >
             {words}
           </a>
         </div>
@@ -63,14 +73,11 @@ export function TodoVisit({
   book: ReturnType<typeof usePost<'myBookVisit'>>;
 }) {
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <p>
         <Chip tone="s">Home visit</Chip>
       </p>
       <h2>{visit.open?.first ? 'Pick a day for the first visit' : 'Pick a day for the next visit'}</h2>
-      <p className="hs-mine-sub">
-        <Address address={visit.address} />
-      </p>
       <BookVisit visit={visit} book={book} dueSaid />
     </Card>
   );
@@ -120,18 +127,18 @@ export function Home({ view }: { view: MyLandlordView }) {
   const count = todo.repairs.length + todo.visits.length;
   const coming = comingUp(view);
   return (
-    <div className="hs-mine-cols">
+    <div className="hs-mine-sections">
       <section aria-label="What needs you" className="hs-stack">
-        <h2 className="hs-mine-heading">
+        <h2>
           {count
             ? `${count} ${count === 1 ? 'thing needs' : 'things need'} you`
             : 'Nothing needs you right now'}
         </h2>
         {count > 0 && (
           <ul className="hs-stack">
-            {todo.repairs.map((repair) => (
+            {todo.repairs.map((repair, index) => (
               <li key={repair.jobId}>
-                <TodoRepair repair={repair} />
+                <TodoRepair repair={repair} main={index === 0} />
               </li>
             ))}
             {todo.visits.map((visit) => (
@@ -142,31 +149,29 @@ export function Home({ view }: { view: MyLandlordView }) {
           </ul>
         )}
       </section>
-      <div className="hs-stack">
-        <SortedPanel view={view} />
-        <section aria-label="Coming up" className="hs-stack">
-          <h2 className="hs-mine-heading">Coming up</h2>
-          {coming.length ? (
-            <Card className="hs-mine-card">
-              <ul>
-                {coming.map((row) => (
-                  <li key={row.key} className="hs-mine-row">
-                    <span className="hs-mine-when">{row.when}</span>
-                    <Link className="hs-mine-rowlink" href={row.href}>
-                      <b>{row.words}</b>
-                      <span className="hs-mine-sub">
-                        <Address address={row.address} />
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ) : (
-            <p className="hs-mine-sub">Nothing is booked yet.</p>
-          )}
-        </section>
-      </div>
+      <section aria-label="Coming up" className="hs-stack">
+        <h2>Coming up</h2>
+        {coming.length ? (
+          <Card>
+            <ul>
+              {coming.map((row) => (
+                <li key={row.key} className="hs-mine-row">
+                  <span className="hs-mine-when">{row.when}</span>
+                  <Link className="hs-mine-rowlink" href={row.href}>
+                    <b>{row.words}</b>
+                    <span className="hs-mine-sub">
+                      <Address address={row.address} />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ) : (
+          <p className="hs-mine-sub">Nothing is booked yet.</p>
+        )}
+      </section>
+      <SortedPanel view={view} />
     </div>
   );
 }

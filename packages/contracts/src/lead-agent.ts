@@ -13,7 +13,8 @@ import type { AgentTool, AutonomyLevel } from './agent-tools';
 /**
  * The states a case is in as the lead agent reads it. `chat_scoping` is the AI scoping in chat, after
  * Ben's call or in its place out of hours; `not_serviceable` is a case closed as work the business
- * does not do, which the agent proposes and Ben approves (PRD.md section 8).
+ * does not do, which the agent proposes and Ben approves (PRD.md section 8). `landlord` is a
+ * landlord asking about their own record: no piece of work, so it never moves to another state.
  */
 export const LEAD_STATES = [
   'chat_scoping',
@@ -22,6 +23,7 @@ export const LEAD_STATES = [
   'booked',
   'post_job',
   'not_serviceable',
+  'landlord',
 ] as const;
 export type LeadState = (typeof LEAD_STATES)[number];
 
@@ -40,6 +42,14 @@ export const LEAD_TOOLS = [
   'flag_human',
   'escalate',
   'record_home_issue',
+  'send_homes_link',
+  'visit_days',
+  'ask_visit_day',
+  'ask_next_visit',
+  'ask_home_place',
+  'ask_home_item',
+  'read_paper',
+  'ask_file_paper',
 ] as const satisfies readonly AgentTool[];
 export type LeadTool = (typeof LEAD_TOOLS)[number];
 
@@ -62,6 +72,14 @@ export const LEAD_AUTONOMY_AT_LAUNCH: Readonly<Record<LeadTool, AutonomyLevel>> 
   flag_human: 'auto',
   escalate: 'auto',
   record_home_issue: 'auto',
+  send_homes_link: 'auto',
+  visit_days: 'auto',
+  ask_visit_day: 'auto',
+  ask_next_visit: 'auto',
+  ask_home_place: 'auto',
+  ask_home_item: 'auto',
+  read_paper: 'auto',
+  ask_file_paper: 'auto',
 };
 
 /**
@@ -76,6 +94,7 @@ export const LEAD_TRANSITION_AUTONOMY: Readonly<Record<LeadState, AutonomyLevel>
   booked: 'never',
   post_job: 'never',
   not_serviceable: 'auto',
+  landlord: 'never',
 };
 
 /** One nudge of a state's schedule: so long after the agent's last message with no reply. */

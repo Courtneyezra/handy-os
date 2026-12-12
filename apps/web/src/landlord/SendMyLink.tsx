@@ -2,7 +2,7 @@
  * Your homes with no session: why it is shut, and the way back in, a fresh private link to the number
  * on record. The words after sending are the same for any number, so they say nothing about whose it is.
  */
-import { Body, Button, Card, Screen, TopBar } from '@handy-os/ui';
+import { Button, Card, CustomerPage } from '@handy-os/ui';
 import { useMutation } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
@@ -10,13 +10,10 @@ import { LandlordLinkFailure, type LandlordLinkClient } from './api';
 
 export function LandlordFrame({ children }: { children: ReactNode }) {
   return (
-    <Screen surface="customer" layout="column" style={{ minHeight: '100dvh' }}>
-      <TopBar surface="customer" logo title="Your homes" />
-      <Body className="hs-landlord">
-        {children}
-        <PrivacyLink />
-      </Body>
-    </Screen>
+    <CustomerPage>
+      {children}
+      <PrivacyLink />
+    </CustomerPage>
   );
 }
 
@@ -69,7 +66,7 @@ export function SendMyLink({
               onChange={(event) => setMobile(event.target.value)}
             />
             {send.isError && <p role="alert">{wordsFor(send.error)}</p>}
-            <Button type="submit" variant="navy" disabled={send.isPending}>
+            <Button type="submit" variant="hy" disabled={send.isPending}>
               Send me my private link
             </Button>
           </form>
