@@ -1,0 +1,687 @@
+/*
+ * The founder's pages in the staff look (`PRODUCT.md`, who sees what): their bar, the page column, and the shared
+ * components as they are drawn here. Everything sits inside .hs-bens-desk and uses the desk's tokens;
+ * loaded after desk-today.css, whose frame and shared parts it builds on.
+ */
+
+/* ---------------------------------------------------------------- the frame */
+
+/* These pages are read down their length: the frame grows with them, where the desk holds still. */
+@media (min-width: 900px) {
+  .hs-bens-desk.fp-frame,
+  .hs-bens-desk.fp-frame .hb-screen {
+    height: auto;
+    min-height: 100dvh;
+  }
+  .hs-bens-desk .hb-top.fp-top {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--desk-bg-0);
+    box-shadow: 0 1px 0 var(--desk-line-1);
+  }
+}
+
+/* ---------------------------------------------------------------- the bar */
+
+.hs-bens-desk .fp-desk {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 32px;
+  margin-inline-start: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-md);
+  color: var(--desk-fg-1);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.hs-bens-desk .fp-desk:hover {
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .fp-more {
+  position: relative;
+}
+.hs-bens-desk .fp-more > summary {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--desk-radius-md);
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+  list-style: none;
+  cursor: pointer;
+}
+.hs-bens-desk .fp-more > summary::-webkit-details-marker {
+  display: none;
+}
+.hs-bens-desk .fp-more > summary:hover,
+.hs-bens-desk .fp-more[open] > summary {
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
+}
+
+/* ---------------------------------------------------------------- the page */
+
+.hs-bens-desk .fp {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 20px 24px 56px;
+}
+.hs-bens-desk .fp-page {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.hs-bens-desk .fp :is(h1, h2, h3, p) {
+  margin: 0;
+}
+.hs-bens-desk .fp h1 {
+  color: var(--desk-fg-1);
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.hs-bens-desk .fp h2 {
+  color: var(--desk-fg-1);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.hs-bens-desk .fp h3 {
+  color: var(--desk-fg-2);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.hs-bens-desk .fp .hs-tiny {
+  font-size: 12.5px;
+}
+.hs-bens-desk .fp a:not([class]) {
+  text-decoration: none;
+}
+.hs-bens-desk .fp a:not([class]):hover {
+  text-decoration: underline;
+}
+.hs-bens-desk .fp ::selection {
+  background: var(--desk-accent-dim);
+}
+.hs-bens-desk .fp :is([role='status'], [role='alert']):not(.hs-alert, .hs-card) {
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .fp code {
+  font-family: var(--desk-font-mono);
+  font-size: 12.5px;
+}
+
+.hs-bens-desk .fp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+.hs-bens-desk .fp-head .hs-stack {
+  gap: 6px;
+}
+.hs-bens-desk .fp-head header p {
+  max-width: 72ch;
+  text-wrap: pretty;
+}
+.hs-bens-desk .fp-when {
+  margin-block-start: 4px;
+  color: var(--desk-fg-2);
+  font-family: var(--desk-font-mono);
+  font-size: 12.5px;
+}
+
+/* The period switch: two choices side by side, the chosen one on a raised ground. */
+.hs-bens-desk .fp .hs-tabbar {
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+  background: transparent;
+}
+.hs-bens-desk .fp .hs-tabbar > .hs-in {
+  display: flex;
+  gap: 2px;
+  width: auto;
+}
+.hs-bens-desk .fp .hs-tab {
+  flex: none;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  box-shadow: none;
+  color: var(--desk-fg-2);
+  font: 500 12.5px/1 var(--desk-font-sans);
+}
+.hs-bens-desk .fp .hs-tab[aria-current='page'] {
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
+}
+
+/* What happened on the left; what stands outside the figures on the right. */
+.hs-bens-desk .fp-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 40px;
+  align-items: start;
+}
+.hs-bens-desk :is(.fp-main, .fp-side) {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-width: 0;
+}
+.hs-bens-desk .fp-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.hs-bens-desk .fp-pair,
+.hs-bens-desk .fp-channels,
+.hs-bens-desk .fp-tables {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px 40px;
+  align-items: start;
+}
+.hs-bens-desk .fp-pair > div {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-width: 0;
+}
+/* The one card that stands: what is the founder's own to decide. */
+.hs-bens-desk .fp-stand {
+  padding: 16px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-2);
+  box-shadow: var(--desk-shadow);
+}
+
+/* ---------------------------------------------------------------- figures */
+
+/* One band, its figures told apart by a line: the band's own ground shows through the 1px gaps. */
+.hs-bens-desk .fp-figs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hs-bens-desk .fp-figs > .hs-kpis {
+  margin-block-end: 8px;
+}
+.hs-bens-desk .fp .hs-kpis {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, auto);
+  grid-template-columns: none;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-line-1) padding-box;
+}
+/* Each figure shares the band's rows, so a name that takes two lines moves every value down with it. */
+.hs-bens-desk .fp .hs-kpi {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 4px;
+  align-content: start;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .fp .hs-kpi > :first-child {
+  color: var(--desk-fg-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.hs-bens-desk .fp .hs-kpi .v {
+  margin: 0;
+  font: 400 20px/1.3 var(--desk-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-bens-desk .fp .hs-fun {
+  gap: 8px;
+}
+.hs-bens-desk .fp .hs-fun .r {
+  grid-template-columns: 112px minmax(0, 1fr) 48px;
+  gap: 12px;
+  font-size: 13.5px;
+}
+.hs-bens-desk .fp .hs-fun .bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--desk-accent);
+}
+.hs-bens-desk .fp :is(.hs-fun b, .hs-kv > b, .hs-row.hs-sp > b, .fp-num, .fp-share td) {
+  font-family: var(--desk-font-mono);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* The step that lost the most is the one to look at. */
+.hs-bens-desk .fp-drop {
+  color: var(--desk-warn);
+  font-size: 12.5px;
+}
+
+/* A label and its value on one ruled line; a long value wraps before it takes the label's room. */
+.hs-bens-desk .fp .hs-kv {
+  grid-template-columns: minmax(30%, 1fr) minmax(0, auto);
+  gap: 0;
+  font-size: 13.5px;
+}
+.hs-bens-desk .fp .hs-kv > * {
+  padding: 8px 0;
+  border-top: 1px solid var(--desk-line-1);
+}
+.hs-bens-desk .fp .hs-kv > b {
+  padding-inline-start: 16px;
+  overflow-wrap: anywhere;
+}
+.hs-bens-desk .fp-rated {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--desk-line-1);
+}
+.hs-bens-desk .fp .hs-meter {
+  height: 4px;
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .fp .hs-meter i {
+  background: var(--desk-accent);
+}
+
+/* The jobs behind a figure, and a setting's parts: shown on request, in place. */
+.hs-bens-desk .fp-show {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.hs-bens-desk .fp-show > .hs-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--desk-accent-text);
+  font-size: 12.5px;
+  text-align: start;
+}
+.hs-bens-desk .fp-show > .hs-btn:hover:enabled {
+  background: none;
+  text-decoration: underline;
+}
+.hs-bens-desk .fp-show > .hs-btn::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 8px;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: translateY(-2px) rotate(45deg);
+}
+.hs-bens-desk .fp-show > .hs-btn[aria-expanded='true']::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+.hs-bens-desk .fp-show > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 2px 24px;
+  width: 100%;
+  padding: 8px 14px;
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-2);
+}
+.hs-bens-desk .fp-show > ul a {
+  display: block;
+  padding: 4px 0;
+}
+
+.hs-bens-desk .fp-lines li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--desk-line-1);
+}
+.hs-bens-desk .fp-lines li > span {
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+  text-align: end;
+}
+.hs-bens-desk .fp-lines li > .fp-num {
+  color: var(--desk-fg-1);
+}
+
+/* ---------------------------------------------------------------- tables */
+
+.hs-bens-desk .fp table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.hs-bens-desk .fp thead th {
+  padding: 6px 16px 6px 0;
+  color: var(--desk-fg-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-align: start;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.hs-bens-desk .fp tbody :is(th, td) {
+  padding: 8px 16px 8px 0;
+  border-top: 1px solid var(--desk-line-1);
+  font-weight: 400;
+  text-align: start;
+  vertical-align: top;
+}
+.hs-bens-desk .fp :is(thead th, tbody th, tbody td):last-child {
+  padding-inline-end: 0;
+}
+.hs-bens-desk .fp :is(.fp-share :is(td, thead th:not(:first-child)), th.fp-num, td.fp-num) {
+  text-align: end;
+  white-space: nowrap;
+}
+.hs-bens-desk .fp td .hs-mut {
+  font-size: 12.5px;
+}
+
+/* ---------------------------------------------------------------- settings and the scoreboard */
+
+/* A group's name stands beside its rows. */
+.hs-bens-desk .fp-group {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 16px 40px;
+  align-items: start;
+  padding-block-start: 20px;
+  border-top: 1px solid var(--desk-line-2);
+}
+.hs-bens-desk :is(.fp-group-head, .fp-group-body) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.hs-bens-desk .fp-group-body {
+  gap: 20px;
+}
+.hs-bens-desk .fp-group-body > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.hs-bens-desk .fp-rows > li {
+  padding: 12px 0;
+  border-top: 1px solid var(--desk-line-1);
+}
+.hs-bens-desk .fp-rows > li:first-child {
+  padding-block-start: 0;
+  border-top: 0;
+}
+.hs-bens-desk .fp-setting-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 16px;
+  align-items: start;
+}
+.hs-bens-desk .fp-setting-head > .fp-show {
+  grid-column: 1 / -1;
+}
+.hs-bens-desk .fp-setting-head b {
+  font-weight: 500;
+}
+.hs-bens-desk .fp-setting-state {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.hs-bens-desk .fp-open {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-block-start: 8px;
+  padding: 14px 16px 16px;
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-2);
+}
+.hs-bens-desk .fp-open > .hs-kv:first-child {
+  margin-block-start: -8px;
+}
+.hs-bens-desk .fp-open > .hs-kv > :is(:first-child, :nth-child(2)) {
+  border-top: 0;
+}
+/* A change waiting for its co-sign is a part of the open setting, not a box inside its box. */
+.hs-bens-desk .fp-open .hs-card {
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--desk-line-1);
+  border-radius: 0;
+}
+
+/* ---------------------------------------------------------------- forms */
+
+.hs-bens-desk .fp label.hs-stack {
+  gap: 4px;
+}
+.hs-bens-desk .fp label.hs-stack > .hs-tiny {
+  color: var(--desk-fg-2);
+}
+.hs-bens-desk .fp label.hs-row {
+  gap: 8px;
+}
+.hs-bens-desk .fp .hs-field {
+  max-width: 440px;
+  padding-block: 6px;
+}
+.hs-bens-desk .fp textarea.hs-field {
+  min-height: 72px;
+  padding: 8px 10px;
+}
+/* The browser's own bevel around a group of fields is near white on the dark ground. */
+.hs-bens-desk .fp fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+}
+.hs-bens-desk .fp legend {
+  padding: 0 6px;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+}
+.hs-bens-desk .fp .hs-row {
+  flex-wrap: wrap;
+}
+.hs-bens-desk .fp summary {
+  color: var(--desk-accent-text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.hs-bens-desk .fp details > ul {
+  margin-block-start: 8px;
+}
+.hs-bens-desk .fp-agent li {
+  padding: 4px 0;
+}
+/* The mode and each test are a part of their own, ruled off from the one above. */
+.hs-bens-desk .fp-agent > .hs-stack {
+  gap: 8px;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--desk-line-1);
+}
+.hs-bens-desk .fp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* What changes the tables stands off from them, so it is not read as the last table's own. */
+.hs-bens-desk .fp-sec > .fp-tables + * {
+  padding-block-start: 16px;
+  border-top: 1px solid var(--desk-line-1);
+}
+
+/* On a wide page a button is as wide as its words; a phone gives it the row. */
+@media (min-width: 900px) {
+  .hs-bens-desk .fp :is(.fp-open, .fp-sec) :is(.hs-stack, section, form) > .hs-btn {
+    align-self: flex-start;
+    width: auto;
+    min-width: 200px;
+  }
+}
+
+/* ---------------------------------------------------------------- one column at a time (ruling 98) */
+
+@media (max-width: 899.98px) {
+  /* Two rows: the way to the desk, the other pages and Sign out, then the founder's own pages. */
+  .hs-bens-desk .hb-top.fp-top::after {
+    content: none;
+  }
+  .hs-bens-desk .hb-top.fp-top > * {
+    order: 0;
+  }
+  .hs-bens-desk .hb-top.fp-top > .hb-brand {
+    margin-inline-end: auto;
+  }
+  .hs-bens-desk .hb-top.fp-top > .hb-tabs {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .hs-bens-desk .fp-top > .hb-tabs a {
+    flex: 1;
+  }
+  .hs-bens-desk .fp-top .hb-who {
+    flex: 0 1 auto;
+  }
+  .hs-bens-desk .fp-desk,
+  .hs-bens-desk .fp-more > summary,
+  .hs-bens-desk .fp-show > .hs-btn {
+    min-height: 44px;
+  }
+  .hs-bens-desk .fp-desk {
+    margin-inline-start: 0;
+  }
+  /* Under the bar's first row and across the screen: hung from the bar, so it leaves with it. */
+  .hs-bens-desk .hb-top.fp-top {
+    position: relative;
+  }
+  .hs-bens-desk .fp-more {
+    position: static;
+  }
+  .hs-bens-desk .fp-more .hb-menu {
+    position: absolute;
+    top: 52px;
+    right: 8px;
+    left: 8px;
+    width: auto;
+  }
+
+  .hs-bens-desk .fp {
+    padding: 12px 16px 40px;
+  }
+  .hs-bens-desk .fp-page {
+    gap: 24px;
+  }
+  .hs-bens-desk .fp h1 {
+    font-size: 22px;
+  }
+  .hs-bens-desk .fp .hs-tab {
+    min-height: 40px;
+    padding: 0 16px;
+  }
+  .hs-bens-desk .fp-cols,
+  .hs-bens-desk .fp-pair,
+  .hs-bens-desk .fp-channels,
+  .hs-bens-desk .fp-tables,
+  .hs-bens-desk .fp-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hs-bens-desk .fp-cols {
+    gap: 32px;
+  }
+  .hs-bens-desk .fp .hs-kpis {
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* An odd figure out takes the whole last row, so the band has no empty cell. */
+  .hs-bens-desk .fp .hs-kpi:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .hs-bens-desk .fp .hs-fun .r {
+    grid-template-columns: 96px minmax(0, 1fr) 40px;
+  }
+  .hs-bens-desk .fp-show > ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hs-bens-desk .fp-show > ul a,
+  .hs-bens-desk .fp-lines li > a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+  }
+  .hs-bens-desk .fp-lines li {
+    align-items: center;
+    padding: 0;
+  }
+  .hs-bens-desk .fp-setting-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hs-bens-desk .fp-setting-state {
+    justify-content: flex-start;
+  }
+  .hs-bens-desk .fp .hs-field {
+    max-width: none;
+  }
+  /* Five and six columns in a phone's width: closer cells, and a long column name on two lines. */
+  .hs-bens-desk .fp thead th {
+    padding-inline-end: 8px;
+    letter-spacing: 0.05em;
+    white-space: normal;
+    vertical-align: bottom;
+  }
+  .hs-bens-desk .fp tbody :is(th, td) {
+    padding-inline-end: 8px;
+  }
+  .hs-bens-desk .fp :is(thead th, tbody th, tbody td):last-child {
+    padding-inline-end: 0;
+  }
+  .hs-bens-desk .fp :is(.fp-share thead th:not(:first-child), thead th.fp-num:not(:first-child)) {
+    white-space: normal;
+  }
+  .hs-bens-desk .fp :is(.fp-share td, td.fp-num) {
+    font-size: 12px;
+  }
+  .hs-bens-desk .fp :is(td, th).fp-num + :is(td, th):not(.fp-num) {
+    padding-inline-start: 8px;
+  }
+}
