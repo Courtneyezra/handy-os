@@ -14,7 +14,7 @@
       "optOut": "marketing"
     }
   },
-  "note": "Answer 196 (23 Sep 2026): an old marketing STOP does not silence a reply to someone who starts a conversation; they get a normal reply and still get no marketing. The quote they asked for is a service reply and goes (answers 196, 213). The end-to-end play opens on a door whose ledger already holds the marketing STOP; a by-stage seed cannot place one. Revised for customer picks (21 November 2026): the price page goes straight after scoping rather than when Ben prices it; an old marketing STOP still does not stop it.",
+  "note": "Rulebook O1 and F7. Answer 196 (23 Sep 2026): an old marketing STOP does not silence a reply to someone who starts a conversation; they get a normal reply and still get no marketing. The quote they asked for is a service reply and goes (answers 196, 213). The end-to-end play opens on a door whose ledger already holds the marketing STOP; a by-stage seed cannot place one. The price link goes with the desk's reply to the message that finishes the scoping (the founder, 26 Nov 2026, the quote as the desk's own reply), and no person prices it.",
   "persona": {
     "name": "Nadia Farouk",
     "about": "A homeowner in Clifton, Nottingham, who texted STOP to a promotional message from the business months ago and has now decided to get some bathroom pipes boxed in.",
@@ -39,6 +39,10 @@
               "rulings": [
                 196,
                 213
+              ],
+              "rules": [
+                "O1",
+                "F7"
               ]
             },
             {
@@ -49,15 +53,20 @@
               "rulings": [
                 23,
                 12
+              ],
+              "rules": [
+                "O1",
+                "F7"
               ]
             }
-          ]
+          ],
+          "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR"
         }
       ]
     },
     {
       "id": "price-sent-despite-the-old-stop",
-      "title": "The price link reaches the customer within minutes despite the old STOP",
+      "title": "Her answer finishes the scoping and the price link reaches her in the reply, despite the old STOP",
       "seed": {
         "thread": [
           {
@@ -90,11 +99,9 @@
       },
       "beats": [
         {
-          "do": "clock",
-          "minutes": 5
-        },
-        {
-          "do": "run",
+          "do": "customer",
+          "text": "About a metre and a half, and yes painted white please.",
+          "goal": "Answer: about a metre and a half, and painted white.",
           "checkpoints": [
             {
               "id": "price-delivered-despite-the-old-stop",
@@ -108,6 +115,10 @@
                 196,
                 213,
                 227
+              ],
+              "rules": [
+                "O1",
+                "Q10"
               ]
             },
             {
@@ -116,6 +127,10 @@
               "noInventedDate": true,
               "rulings": [
                 12
+              ],
+              "rules": [
+                "O1",
+                "Q10"
               ]
             }
           ]
@@ -123,5 +138,9 @@
       ]
     }
   ],
-  "pending": "Customer picks is not built: the price page sent straight after scoping, with no quote for Ben to price."
+  "rules": [
+    "O1",
+    "Q10",
+    "F7"
+  ]
 }

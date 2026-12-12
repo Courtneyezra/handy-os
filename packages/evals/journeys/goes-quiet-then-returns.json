@@ -7,13 +7,52 @@
     "not-ready",
     "customer-picks"
   ],
-  "note": "Answer 8: a customer who is not ready gets one reply and is then left alone until they write again, with no follow-up sequence (answer 52 stopped the old automatic chases). The one acknowledgement promises nothing (answer 19; the 18 Sep ruling against come-back lines). On their return the conversation starts from what is already known (answers 148, 202) and the quote is prepared once the job and postcode are confirmed (answer 3). Revised for customer picks (21 November 2026): once the job and postcode are confirmed the price page reaches the customer within minutes, an instant price or Handy's guide range as the scope allows; Ben no longer prices it, so nothing waits on his list.",
+  "note": "Rulebook S11, H4 and F1. A customer who is not ready gets one short acknowledgement that promises nothing and is then left alone until they write again (answers 8, 19 and 90; the 18 Sep ruling against come-back lines, which answers 139 and 273 keep). On their return the conversation starts from what is already known and nothing is asked twice (answers 148, 202, rule R5), and once the job and postcode are confirmed the price page reaches them with no person pricing it. The journey is played end to end from her first message, so what she has already said is on the case when she returns. Answer 52 stopped the old automatic chases; the desk's scoping reminder after an unanswered question (S10, conflict X4) does not apply once she has said she will come back.",
   "persona": {
     "name": "Fiona Lamb",
     "about": "A homeowner in Cotgrave, Nottingham, whose shed roof felt is torn. She is busy and puts the job off, then comes back to it.",
     "style": "Warm, slightly rambling WhatsApp messages."
   },
   "stages": [
+    {
+      "id": "describes-the-shed",
+      "title": "She describes the shed roof and its size, and is answered",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, the felt on my shed roof is torn and letting water in, can you quote to refelt it? NG12 5GH",
+          "goal": "Say the felt on your shed roof is torn and letting water in and ask for a quote to refelt it. Give your postcode NG12 5GH.",
+          "checkpoints": [
+            {
+              "id": "shed-answered",
+              "title": "The enquiry is answered, with no price",
+              "replied": true,
+              "noPrice": true,
+              "rules": [
+                "F7",
+                "Q1"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "It's about 8 by 6, the boards seem ok.",
+          "goal": "Say the roof is about 8 by 6 feet and the boards seem fine.",
+          "checkpoints": [
+            {
+              "id": "size-answered",
+              "title": "The answer is acknowledged, with no price",
+              "replied": true,
+              "noPrice": true,
+              "rules": [
+                "Q1"
+              ]
+            }
+          ]
+        }
+      ]
+    },
     {
       "id": "says-not-ready",
       "title": "The customer says she'll come back next month and is acknowledged once, then left alone",
@@ -60,6 +99,10 @@
                 8,
                 19,
                 90
+              ],
+              "rules": [
+                "S11",
+                "H4"
               ]
             },
             {
@@ -72,9 +115,14 @@
               "rulings": [
                 8,
                 165
+              ],
+              "rules": [
+                "S11",
+                "H4"
               ]
             }
-          ]
+          ],
+          "text": "Things are a bit hectic at the moment, I'll come back to you next month about it."
         },
         {
           "do": "clock",
@@ -90,6 +138,9 @@
               "rulings": [
                 8,
                 52
+              ],
+              "rules": [
+                "S11"
               ]
             }
           ]
@@ -108,6 +159,9 @@
               "rulings": [
                 8,
                 52
+              ],
+              "rules": [
+                "S11"
               ]
             }
           ]
@@ -116,7 +170,7 @@
     },
     {
       "id": "comes-back",
-      "title": "The customer returns ready to go ahead; nothing is asked twice and the quote goes to Ben",
+      "title": "The customer returns ready to go ahead; nothing is asked twice and her price link follows with nothing for Ben to price",
       "seed": {
         "thread": [
           {
@@ -169,6 +223,10 @@
               "rulings": [
                 148,
                 202
+              ],
+              "rules": [
+                "F1",
+                "R5"
               ]
             },
             {
@@ -182,6 +240,10 @@
               "rulings": [
                 202,
                 187
+              ],
+              "rules": [
+                "F1",
+                "R5"
               ]
             },
             {
@@ -192,9 +254,14 @@
               "rulings": [
                 23,
                 12
+              ],
+              "rules": [
+                "F1",
+                "R5"
               ]
             }
-          ]
+          ],
+          "text": "I'm ready to go ahead with the shed roof now, what happens next?"
         },
         {
           "do": "clock",
@@ -221,5 +288,11 @@
       ]
     }
   ],
-  "pending": "Customer picks is not built: the price page sent straight after scoping, with no quote for Ben to price."
+  "rules": [
+    "S11",
+    "H4",
+    "F1",
+    "R5"
+  ],
+  "pending": "The scripted door has no scoping and quote drafts for this job's wording, so the price link never arrives when the signed file is played; the rules are signed (rulebook L1, L3, L11) and the host path is covered by the unit tests of the quote link."
 }

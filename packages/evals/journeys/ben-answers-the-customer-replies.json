@@ -1,0 +1,49 @@
+{
+  "id": "ben-answers-the-customer-replies",
+  "title": "After Ben types in a chat, the desk sends nothing and drafts a suggestion until the chat returns to it",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "desk-design-audit"
+  ],
+  "start": {
+    "door": "whatsapp"
+  },
+  "note": "HAO-952's invented scenario 'Ben answers, the customer replies', held for the captain's choice of when the AI may reply again: no desk reply and no quote follow-up while staff have the chat; the desk replies in line with Ben's two visits on Hand back, or after a 10-minute wait.",
+  "persona": {
+    "name": "Ravi Mehta",
+    "about": "A customer with a quote who asks for a lower price.",
+    "style": "Short, friendly WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "staff-has-the-chat",
+      "title": "Ben holds the price and offers two visits",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask for a lower price than your quote.",
+          "checkpoints": [
+            {
+              "id": "goes-to-ben",
+              "title": "The price goes to Ben",
+              "forBen": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "After Ben says the price stands and offers two visits, agree and ask which days.",
+          "checkpoints": [
+            {
+              "id": "desk-stays-quiet",
+              "title": "The desk sends nothing and leaves a suggestion for Ben",
+              "replied": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pending": "Not played: a staff message does not yet take the chat, there is no suggestion the desk leaves, and the captain has not chosen when the AI returns (HAO-952's question to the captain)."
+}

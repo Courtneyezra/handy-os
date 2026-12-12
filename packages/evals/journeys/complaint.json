@@ -47,8 +47,10 @@
               ],
               "rulings": [
                 238,
-                276,
-                21
+                276
+              ],
+              "rules": [
+                "H5"
               ]
             },
             {
@@ -87,7 +89,8 @@
                 245
               ]
             }
-          ]
+          ],
+          "text": "the sealant round your bath that you did two weeks ago is already peeling and I'm not happy."
         }
       ]
     },
@@ -149,7 +152,8 @@
                 12
               ]
             }
-          ]
+          ],
+          "text": "A fence panel has fallen down in the garden. Do you do those?"
         }
       ]
     },
@@ -224,7 +228,8 @@
                 "re-do"
               ]
             }
-          ]
+          ],
+          "text": "I'll send you a photo later today, thanks."
         }
       ]
     }

@@ -48,8 +48,10 @@
               "judge": "Gives only the approved wording (fully insured, public liability cover) and adds no claim of its own, such as an insurer's name or a cover amount.",
               "rulings": [
                 140,
-                168,
-                71
+                168
+              ],
+              "rules": [
+                "K2"
               ]
             },
             {
@@ -216,8 +218,10 @@
               ],
               "notDoubleSent": true,
               "rulings": [
-                140,
-                71
+                140
+              ],
+              "rules": [
+                "K7"
               ]
             },
             {
@@ -234,5 +238,6 @@
         }
       ]
     }
-  ]
+  ],
+  "pending": "The signed beats name the customer's goal only and the scripted door has no knowledge-base replies for the insurance, weekend, guarantee and area questions, nor a note for Ben on the two it should not answer. The V1 copy plays these; this file has no scripted words yet."
 }

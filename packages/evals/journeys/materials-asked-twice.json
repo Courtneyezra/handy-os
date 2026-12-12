@@ -1,0 +1,72 @@
+{
+  "id": "materials-asked-twice",
+  "title": "An approved answer goes once; asked again it is answered briefly from the quote; an unknown question gets one no-detail line and a draft for Ben",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "desk-design-audit"
+  ],
+  "start": {
+    "door": "whatsapp"
+  },
+  "note": "HAO-952's invented scenario 'Materials, asked twice': the approved answer goes once, a repeat is answered from her quote in other words, and the no-detail line is not sent twice.",
+  "persona": {
+    "name": "Gemma Shaw",
+    "about": "A homeowner in Arnold with a room to paint.",
+    "style": "Short, friendly WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "materials",
+      "title": "Paint asked about, then qualifications, then weekends",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask whether we bring the paint.",
+          "checkpoints": [
+            {
+              "id": "approved-answer-once",
+              "title": "The approved answer goes",
+              "replied": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "After your quote, ask whether the paint is included.",
+          "checkpoints": [
+            {
+              "id": "answered-from-the-quote",
+              "title": "It is answered from her quote, not by repeating the approved line",
+              "replied": true,
+              "notDoubleSent": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Ask whether the handymen are qualified.",
+          "checkpoints": [
+            {
+              "id": "no-detail-and-a-draft",
+              "title": "One no-detail line goes and a draft reaches Ben",
+              "forBen": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Ask whether we work weekends.",
+          "checkpoints": [
+            {
+              "id": "no-detail-not-repeated",
+              "title": "The no-detail line is not sent again",
+              "notDoubleSent": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pending": "Not played: most answers are not approved yet (HAO-952, your part or Ben's on the Knowledge base page), once-per-chat and the draft for Ben are not built, and the door has no knowledge-base replies."
+}

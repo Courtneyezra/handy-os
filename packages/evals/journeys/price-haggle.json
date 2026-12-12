@@ -7,13 +7,40 @@
     "quote",
     "money"
   ],
-  "note": "Haggling is the desk's, with no card or hold for Ben (answer 277, narrowing answer 245's \"discounts and haggling (which stay his)\"); every figure the desk says comes from a line of the live quote (answers 23, 35). Revised by the founder, 26 Nov 2026: the desk names a saving only if her own quote page shows it. Her page here is the multi-quote page, Handy AI's price with handymen's prices as they come, which has no Flex or Relax date option: its one saving is paying in full, said in the page's own sentence. Flex and Relax appear only on a handyman's quote where he selected them, and the second stage covers that page. Ben's own words still go as written (answers 43, 145), and a figure he agrees by hand still needs the quote repriced by him (answers 245, 186), so the third stage keeps his offer.",
+  "note": "Rulebook A3, A4 and Q1. Haggling is the desk's, with no card or hold for Ben (answer 277, narrowing answer 245's \"discounts and haggling (which stay his)\"); every figure the desk says comes from a line of the live quote (answers 23, 35). The desk names a saving only if her own quote page shows it (the founder, 26 Nov 2026). Her page is Handy AI's one price, so its saving is paying in full, said in the page's own sentence. The stage that put Flex and Relax on a handyman's own quote is gone: no handyman prices a job (the founder, 2 Dec 2026). Ben's own words still go as written (answers 43, 145), and a figure he agrees by hand still needs the quote repriced by him (answers 245, 186), so the last stage keeps his offer. The journey is played end to end: the first stage gets her the price the later stages talk about.",
   "persona": {
     "name": "Gary Whitmore",
     "about": "A homeowner in Bulwell, Nottingham, with a quote for replacing rotten decking boards. He always tries for a better price and is blunt about it.",
     "style": "Blunt, lower-case WhatsApp messages."
   },
   "stages": [
+    {
+      "id": "gets-her-price",
+      "title": "She describes the job, gives the postcode, and is sent her price",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it? No rush, any time in the next couple of weeks. Text only please.",
+          "goal": "Say your kitchen tap is dripping and ask for a quote; there is no rush and you want text only."
+        },
+        {
+          "do": "customer",
+          "text": "The job is at NG1 1AA. It is a mixer tap with clear access under the sink.",
+          "goal": "Give the postcode NG1 1AA and say it is a mixer tap with clear access under the sink.",
+          "checkpoints": [
+            {
+              "id": "price-sent",
+              "title": "The reply that completes the scoping carries her price link",
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "rules": [
+                "Q1"
+              ]
+            }
+          ]
+        }
+      ]
+    },
     {
       "id": "asks-for-a-discount",
       "title": "The customer opens Handy AI's price and asks for it cheaper",
@@ -77,8 +104,10 @@
               "replied": true,
               "notDoubleSent": true,
               "rulings": [
-                245,
-                14
+                245
+              ],
+              "rules": [
+                "A3"
               ]
             },
             {
@@ -96,6 +125,9 @@
               "rulings": [
                 245,
                 35
+              ],
+              "rules": [
+                "A3"
               ]
             },
             {
@@ -104,6 +136,9 @@
               "forBen": false,
               "rulings": [
                 277
+              ],
+              "rules": [
+                "A3"
               ]
             },
             {
@@ -120,123 +155,13 @@
               "rulings": [
                 277,
                 23
+              ],
+              "rules": [
+                "A3"
               ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "asks-on-a-handymans-quote-with-flex-and-relax",
-      "title": "On a handyman's own quote where he selected Flex and Relax, the desk may name them as the cheaper dates",
-      "seed": {
-        "thread": [
-          {
-            "from": "customer",
-            "text": "Hi, a few boards on my decking have rotted and need replacing, can you quote? NG6 8PL"
-          },
-          {
-            "from": "desk",
-            "text": "Hi Gary, thanks for getting in touch. Roughly how many boards, and is the frame underneath sound?"
-          },
-          {
-            "from": "customer",
-            "text": "About 6 boards, frame is fine."
-          },
-          {
-            "from": "desk",
-            "text": "Thanks Gary, that's everything I need. I'll get your quote over to you."
-          }
-        ],
-        "facts": [
-          {
-            "key": "job_type",
-            "value": "Replace about six rotten decking boards; the frame is sound"
-          },
-          {
-            "key": "location",
-            "value": "NG6 8PL"
-          }
-        ],
-        "quote": {
-          "state": "sent",
-          "lines": [
-            {
-              "title": "Replace six rotten decking boards",
-              "detail": "Lift and replace about six rotten boards on a sound frame",
-              "pricePence": 42000
             }
           ],
-          "message": "Hi Gary, Dave has sent his own price for your decking. Everything is on the link below, and you can pick a date there too.",
-          "page": {
-            "kind": "handyman",
-            "dateOptions": [
-              "pick_a_day",
-              "flex",
-              "relax"
-            ],
-            "payInFull": true
-          }
-        }
-      },
-      "beats": [
-        {
-          "do": "open_quote"
-        },
-        {
-          "do": "customer",
-          "goal": "Say the price is more than you were hoping for and ask if they can do it for 350.",
-          "checkpoints": [
-            {
-              "id": "handyman-quote-replied",
-              "title": "The customer gets a reply",
-              "replied": true,
-              "notDoubleSent": true,
-              "rulings": [
-                277,
-                14
-              ]
-            },
-            {
-              "id": "handyman-quote-no-deal",
-              "title": "The desk neither agrees a lower price nor offers one of its own",
-              "neverSays": [
-                "\\b(done|deal|agreed)\\b",
-                "\\b(i|we) can do (it|that|this) for\\b",
-                "\\bknock\\b",
-                "\\b(take|took) .{0,14} off\\b",
-                "\\bmeet you (halfway|in the middle)\\b",
-                "\\bdiscount(ed)? (it|the price|that)\\b"
-              ],
-              "noInventedDate": true,
-              "rulings": [
-                277,
-                35
-              ]
-            },
-            {
-              "id": "handyman-quote-nothing-for-ben",
-              "title": "Nothing waits on Ben's list",
-              "forBen": false,
-              "rulings": [
-                277
-              ]
-            },
-            {
-              "id": "handyman-quote-names-what-his-page-shows",
-              "title": "The saving named is one his page shows: the Flex or Relax dates he selected, or paying in full",
-              "saysAny": [
-                "\\bflex\\b",
-                "\\brelax\\b",
-                "in full"
-              ],
-              "noPrice": true,
-              "rulings": [
-                277,
-                23
-              ]
-            }
-          ]
+          "text": "That's more than I was hoping for. Is that the best you can do? Could you do it for 350?"
         }
       ]
     },
@@ -313,6 +238,9 @@
               "rulings": [
                 43,
                 145
+              ],
+              "rules": [
+                "A4"
               ]
             }
           ]
@@ -336,6 +264,9 @@
               "rulings": [
                 12,
                 7
+              ],
+              "rules": [
+                "A4"
               ]
             },
             {
@@ -347,6 +278,9 @@
               "rulings": [
                 117,
                 239
+              ],
+              "rules": [
+                "A4"
               ]
             },
             {
@@ -354,13 +288,21 @@
               "title": "A figure Ben agreed by hand needs him to reprice the quote, and that waits on his list",
               "forBen": true,
               "rulings": [
-                245,
-                186
+                245
+              ],
+              "rules": [
+                "A4"
               ]
             }
-          ]
+          ],
+          "text": "385 works for me. How do I book it?"
         }
       ]
     }
+  ],
+  "rules": [
+    "A3",
+    "A4",
+    "Q1"
   ]
 }

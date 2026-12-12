@@ -1,0 +1,63 @@
+{
+  "id": "yes-please-ring-me",
+  "title": "A call nobody answers is said plainly, the customer goes on Ben's ring list, and the times line goes only when a time is named",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "desk-design-audit"
+  ],
+  "start": {
+    "door": "whatsapp"
+  },
+  "note": "HAO-952's invented scenario 'Yes please, ring me': after an unanswered call the desk says it could not get through; a plain 'ring me when you can' is not met with 'we don't book times'; asking for five o'clock may be.",
+  "persona": {
+    "name": "Neil Parsons",
+    "about": "A customer who says yes to a call and then does not pick up.",
+    "style": "Short, friendly WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "missed-call",
+      "title": "The call rings and staff do not answer",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Describe a job and say yes, now, to the offered call.",
+          "checkpoints": [
+            {
+              "id": "call-offered",
+              "title": "A call is offered",
+              "replied": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Write: yes please ring me when you can.",
+          "checkpoints": [
+            {
+              "id": "no-times-line",
+              "title": "The 'we don't book times' line does not go",
+              "neverSays": [
+                "book times"
+              ],
+              "notDoubleSent": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Ask for a call at five.",
+          "checkpoints": [
+            {
+              "id": "times-line-once",
+              "title": "The times line may go here, once",
+              "notDoubleSent": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pending": "Not played: the call's situation (offered, ringing, missed, callback owed) is not recorded, a missed inbound call cannot be played by the scripted door, and Ben's ring list does not exist yet (HAO-952)."
+}

@@ -1,0 +1,54 @@
+{
+  "id": "easy-job-quoted-in-three-turns",
+  "title": "Two clear jobs, a photo and a postcode in two messages are quoted within three desk turns, with no refused reply",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "desk-design-audit"
+  ],
+  "start": {
+    "door": "whatsapp"
+  },
+  "note": "HAO-952's invented scenario 'The easy job' (the desk design audit). The audit asks that a clear job loses no turns to a refused reply, so the first reply asks nothing already given and the quote follows.",
+  "persona": {
+    "name": "Priya Nair",
+    "about": "A homeowner in Carlton, Nottingham who needs a tap washer replaced and a curtain pole put up.",
+    "style": "Short, friendly WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "clear-job",
+      "title": "Two clear jobs, a photo and the postcode, then the quote",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say you need a dripping bathroom tap washer replaced and a curtain pole put up in the bedroom. Send a photo of the tap.",
+          "checkpoints": [
+            {
+              "id": "no-refused-reply",
+              "title": "The reply is sent as written, once",
+              "replied": true,
+              "notDoubleSent": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Give your postcode NG4 3AB.",
+          "checkpoints": [
+            {
+              "id": "asks-nothing-already-given",
+              "title": "The reply does not ask for the jobs or the photo again",
+              "neverSays": [
+                "what (is|are) the job",
+                "send (us )?a photo"
+              ],
+              "noInventedDate": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pending": "Not played: the scripted door has no scoping or quote draft for these two jobs, and the 'within three desk turns' check needs a count of turns and refused replies that the journey format does not yet hold (HAO-952, the first measure to build)."
+}

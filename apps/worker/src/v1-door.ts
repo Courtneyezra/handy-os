@@ -545,6 +545,9 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       .find((r) => r?.lines);
     // A haggle (ruling 277; the founder, 26 Nov 2026): the price holds, and the only saving named is
     // the one her own page shows, in its own sentence.
+    // She takes the price Ben agreed by hand: the desk points at her link and flags him to reprice it.
+    if (quote && /385 works/i.test(text))
+      return { tools: [leadSend(`You can pick a date on your quote link: ${quote.link}`)] };
     if (quote && HAGGLE.test(text))
       return {
         tools: [
@@ -684,6 +687,16 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     };
   // A haggle is the desk's (ruling 277): it reads her own page for what it shows, and nothing goes to Ben.
   if (HAGGLE.test(text)) return { tools: [{ name: 'read_quote', input: { quote_ref: null } }] };
+  if (/385 works/i.test(text))
+    return {
+      tools: [
+        {
+          name: 'flag_human',
+          input: { reason: 'customer_request', note: 'Agreed £385 with Ben by hand: he reprices the quote' },
+        },
+        { name: 'read_quote', input: { quote_ref: null } },
+      ],
+    };
   // A complaint about work done (the founder, 26 Nov 2026): warm, and with the handyman who did the
   // job when the case says he has it; no time, refund, redo or price.
   if (/not happy|peeling|sealant/i.test(text)) {
@@ -919,7 +932,11 @@ export function createV1Door(
   db: Database,
   business: SeededBusiness,
   admin: TestDatabase['admin'],
-  options: { receive?: typeof receiveMessage } = {},
+  options: {
+    receive?: typeof receiveMessage;
+    /** The quote goes as the desk's own reply on the turn it is approved, as in production (founder, 26 Nov 2026). */
+    quoteAsReply?: boolean;
+  } = {},
 ): JourneyDoor {
   const recordInbound = options.receive ?? receiveMessage;
   const providers: FakeProviders = createFakeProviders();
@@ -1224,8 +1241,8 @@ export function createV1Door(
     ),
     // As the production worker runs it: each burst is put on a case first, SMS and email included (the founder's decision of 18 Nov 2026).
     ...PRODUCTION_DESK_FLAGS,
-    // The signed journeys send the link at a beat of their own (`DeskWorkerDeps.quoteAsReply`).
-    quoteAsReply: false,
+    // The V1 copies send the link at a beat of their own; the signed journeys are played with it on (`DeskWorkerDeps.quoteAsReply`).
+    quoteAsReply: options.quoteAsReply ?? false,
   };
   const worker: Worker = createWorker({
     db,
@@ -2328,7 +2345,7 @@ export function createV1Door(
             now,
             desk: { client },
             leadAgent: true,
-            quoteAsReply: false,
+            quoteAsReply: options.quoteAsReply ?? false,
           });
           await recordCallRecording(db, business, {
             providerCallId: callSid,
@@ -2343,7 +2360,7 @@ export function createV1Door(
             now,
             desk: { client },
             leadAgent: true,
-            quoteAsReply: false,
+            quoteAsReply: options.quoteAsReply ?? false,
           });
           if (pass.turns.some((turn) => turn.outcome.outcome === 'failed'))
             throw new Error('call handoff failed');
@@ -2419,6 +2436,9 @@ export function createV1Door(
         }
         return;
       }
+      case 'open_quote':
+        // The customer opening her page is no turn for the desk; the signed journeys name it for the reader.
+        return;
       default:
         throw new Error(`the door does not play ${beat.do}`);
     }
