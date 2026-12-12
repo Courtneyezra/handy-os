@@ -435,7 +435,7 @@ export function withAlternatives(basis: PriceFactorBasis, taken: readonly string
  * under 1 keeps its price only if its basis replays under 1.
  */
 export const PRICE_FACTOR_REPLAYABLE_VERSIONS: Readonly<
-  Partial<Record<PriceFactorEntryName, readonly number[]>>
+  Partial<Record<keyof typeof PRICE_FACTOR_VERSIONS, readonly number[]>>
 > = {
   category_floor: [1, 2],
 };
