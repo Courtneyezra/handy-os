@@ -19,8 +19,10 @@ import {
   LANDLORD_AGREEMENT,
   LANDLORD_PLAN_WORDS,
   LANDLORD_TERMS_NOTICE_DAYS,
+  queueMaxAttempts,
   systemActor,
   type LandlordPlanNotice,
+  type QueueJobType,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { addressesOfParty } from '@handy-os/identity';
@@ -80,27 +82,30 @@ export async function toLandlord(
   };
 }
 
-const PLAN_SLOTS = 5;
-
+/** A message `job` sends, with a key for each try that job is given. */
 export async function sendToLandlord(
   db: Database,
   context: BusinessContext,
   message: Awaited<ReturnType<typeof toLandlord>> & { jobId?: string },
   key: string,
+  job: QueueJobType,
   deps: GateDeps,
 ): Promise<'sent' | 'not_due'> {
-  const outcome = await sendInSlots(PLAN_SLOTS, (slot) =>
-    sendMessage(
-      db,
-      context,
-      {
-        ...message,
-        sender: 'system.notification',
-        approver: systemActor('notification'),
-        idempotencyKey: slotKey(key, slot),
-      },
-      deps,
-    ),
+  const outcome = await sendInSlots(
+    queueMaxAttempts(job),
+    (slot) =>
+      sendMessage(
+        db,
+        context,
+        {
+          ...message,
+          sender: 'system.notification',
+          approver: systemActor('notification'),
+          idempotencyKey: slotKey(key, slot),
+        },
+        deps,
+      ),
+    { everyTry: true },
   );
   if (outcome === 'retry' || outcome === 'exhausted')
     throw new Error(`the landlord has not been told of their plan (${outcome})`);
@@ -174,7 +179,14 @@ export async function sendLandlordPlanNotice(
     );
   });
   if (!message) return 'not_due';
-  return sendToLandlord(db, context, message, `landlord_plan.${input.notice}:${input.key}`, deps);
+  return sendToLandlord(
+    db,
+    context,
+    message,
+    `landlord_plan.${input.notice}:${input.key}`,
+    'landlord_plan.notice',
+    deps,
+  );
 }
 
 /** Tell a landlord straight away that a repair was booked within their limit. */
@@ -215,10 +227,18 @@ export async function sendLandlordBookedNotice(
     return { ...message, jobId: input.jobId };
   });
   if (!message) return 'not_due';
-  return sendToLandlord(db, context, message, `landlord_plan.booked:${input.jobId}`, deps);
+  return sendToLandlord(
+    db,
+    context,
+    message,
+    `landlord_plan.booked:${input.jobId}`,
+    'landlord_plan.booked_notice',
+    deps,
+  );
 }
 
-const FINISHED_SLOTS = 5;
+/** How many keyed tries the word that the work is finished can take: one for each try of its job. */
+const FINISHED_SLOTS = queueMaxAttempts('landlord.finished_notice');
 
 export async function sendLandlordFinishedNotice(
   db: Database,
@@ -258,19 +278,22 @@ export async function sendLandlordFinishedNotice(
     return message;
   });
   if (!due) return 'not_due';
-  const outcome = await sendInSlots(FINISHED_SLOTS, (slot) =>
-    sendMessage(
-      db,
-      context,
-      {
-        ...due,
-        jobId,
-        sender: 'system.notification',
-        approver: systemActor('notification'),
-        idempotencyKey: slotKey(`landlord.finished:${jobId}`, slot),
-      },
-      deps,
-    ),
+  const outcome = await sendInSlots(
+    FINISHED_SLOTS,
+    (slot) =>
+      sendMessage(
+        db,
+        context,
+        {
+          ...due,
+          jobId,
+          sender: 'system.notification',
+          approver: systemActor('notification'),
+          idempotencyKey: slotKey(`landlord.finished:${jobId}`, slot),
+        },
+        deps,
+      ),
+    { everyTry: true },
   );
   if (outcome === 'retry' || outcome === 'exhausted')
     throw new Error(`the landlord has not been told the work is finished (${outcome})`);

@@ -7,9 +7,10 @@
  * still need the full address. Invented people, an embedded Postgres, the fake providers.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createFakeProviders } from '@handy-os/comms/testing';
+import { createFakeProviders, triedThroughSuspension } from '@handy-os/comms/testing';
 import {
   QUOTE_PAGE_ROUTES,
+  queueMaxAttempts,
   quoteLinkPath,
   QuoteCheckoutStarted,
   QuotePageView,
@@ -255,6 +256,53 @@ describe('the one message two hours after paying', () => {
     expect(
       (await clocks(jobId)).filter((row) => row.type === 'booking.address_ask').map((row) => row.runAt),
     ).toEqual(['2026-10-06T12:00:00.000Z', '2026-10-07T07:00:00.000Z']);
+  });
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  describe('while Twilio refuses every send until the last try', () => {
+    const tries = queueMaxAttempts('booking.address_ask');
+    /** Each try of one job from `first`, spaced as the queue's backoff spaces them: 30 seconds, doubling. */
+    const triesFrom = (first: string) =>
+      Array.from({ length: tries }, (_, n) => new Date(Date.parse(first) + 30_000 * (2 ** n - 1)));
+    /** The job's try at each of `times` in turn. */
+    const askAt = (jobId: string, times: Date[]) => async (suspended: typeof providers) => {
+      const at = times.shift()!;
+      return runAddressAsk(t.db, seeded.first, await clock(jobId, 'booking.address_ask'), {
+        gate: { providers: suspended, now: () => at },
+        webBaseUrl: WEB,
+        now: at,
+      });
+    };
+
+    it('goes on the last try of its job', async () => {
+      const { token, jobId } = await postcodeOnlyQuote();
+      await pay(token);
+      const asked = await triedThroughSuspension(tries, askAt(jobId, triesFrom('2026-10-06T12:00:00Z')));
+      expect(asked.outcomes).toEqual([...Array<string>(tries - 1).fill('retry'), 'sent']);
+      expect(asked.sent).toEqual([
+        expect.objectContaining({ body: expect.stringContaining(`${WEB}${quoteLinkPath(token)}`) }),
+      ]);
+    });
+
+    // The job's eighth try, from 7pm in the UK, comes after 8pm and hands the message to a job the
+    // next morning, which goes on from the keys the evening used.
+    it('goes on the last try of the next morning’s job after the evening’s tries ran past contact hours', async () => {
+      const { token, jobId } = await postcodeOnlyQuote();
+      await pay(token);
+      const times = [...triesFrom('2026-10-06T18:00:00Z'), ...triesFrom('2026-10-07T07:00:00Z')];
+      expect(times[tries - 1]).toEqual(new Date('2026-10-06T19:03:30Z'));
+      const asked = await triedThroughSuspension(2 * tries, askAt(jobId, times));
+      expect(asked.outcomes).toEqual([
+        ...Array<string>(tries - 1).fill('retry'),
+        'deferred',
+        ...Array<string>(tries - 1).fill('retry'),
+        'sent',
+      ]);
+      expect(asked.sent).toEqual([
+        expect.objectContaining({ body: expect.stringContaining(`${WEB}${quoteLinkPath(token)}`) }),
+      ]);
+    });
   });
 
   it('sends nothing once the address is saved', async () => {

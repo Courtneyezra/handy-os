@@ -13,6 +13,7 @@ import { nudgeHandyman, sendInSlots, slotKey, type GateDeps, type SendResult } f
 import {
   greetingFirstName,
   partyActor,
+  queueMaxAttempts,
   systemActor,
   type QueueJobPayload,
   type RunningLateMinutes,
@@ -54,8 +55,10 @@ const RUNNING_LATE = systemActor('running_late');
 
 const { parties, tenancies } = schema;
 
-/** How many keyed tries one customer's notice can take; more than its queue job is given. */
-const SLOTS = 4;
+/** How many keyed tries one customer's notice can take: one for each try of its job. */
+const SLOTS = queueMaxAttempts('booking.late_notice');
+/** How many keyed tries one tenant's notice of a late home visit can take: one for each try of its job. */
+const HOME_VISIT_LATE_SLOTS = queueMaxAttempts('home_visit.late_notice');
 
 export async function reportRunningLate(
   db: Database,
@@ -212,13 +215,17 @@ export async function sendLateNotice(
   const { visit, words, key } = prepared;
   const gate = { ...deps.gate, now: () => now };
   let last: SendResult | null = null;
-  const outcome = await sendInSlots(SLOTS, async (slot) => {
-    const send = words
-      ? await sendVisitWords(db, context, visit, words.body, slotKey(key, slot), gate)
-      : await sendRunningLateNotice(db, context, visit, work, slotKey(key, slot), gate);
-    last = send;
-    return send;
-  });
+  const outcome = await sendInSlots(
+    SLOTS,
+    async (slot) => {
+      const send = words
+        ? await sendVisitWords(db, context, visit, words.body, slotKey(key, slot), gate)
+        : await sendRunningLateNotice(db, context, visit, work, slotKey(key, slot), gate);
+      last = send;
+      return send;
+    },
+    { everyTry: true },
+  );
   const refusal = last as SendResult | null;
   if (outcome === 'refused' && refusal?.outcome === 'refused' && refusal.reason !== 'opted_out')
     await withBusiness(db, context, (scope) =>
@@ -306,22 +313,26 @@ export async function sendHomeVisitLateNotice(
   for (const tenancy of prepared.living) {
     const key = `home_visit.late_notice:${work.visitId}:${work.day}:${work.round}:${tenancy.tenancyId}`;
     let last: SendResult | null = null;
-    const outcome = await sendInSlots(SLOTS, async (slot) => {
-      last = await sendHomeVisitLate(
-        db,
-        context,
-        {
-          ...work,
-          slot: prepared.slot,
-          handymanName: prepared.handymanName,
-          toPartyId: tenancy.partyId,
-          givenName: tenancy.givenName,
-          key: slotKey(key, slot),
-        },
-        gate,
-      );
-      return last;
-    });
+    const outcome = await sendInSlots(
+      HOME_VISIT_LATE_SLOTS,
+      async (slot) => {
+        last = await sendHomeVisitLate(
+          db,
+          context,
+          {
+            ...work,
+            slot: prepared.slot,
+            handymanName: prepared.handymanName,
+            toPartyId: tenancy.partyId,
+            givenName: tenancy.givenName,
+            key: slotKey(key, slot),
+          },
+          gate,
+        );
+        return last;
+      },
+      { everyTry: true },
+    );
     const refusal = last as SendResult | null;
     if (outcome === 'refused' && refusal?.outcome === 'refused' && refusal.reason !== 'opted_out')
       await withBusiness(db, context, (scope) =>

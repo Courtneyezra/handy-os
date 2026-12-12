@@ -6,8 +6,8 @@
  * The real notices over an embedded Postgres and fake message providers; everyone here is invented,
  * on Ofcom's drama numbers.
  */
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { createFakeProviders, triedThroughSuspension, type FakeProviders } from '@handy-os/comms/testing';
+import { queueMaxAttempts, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -128,6 +128,34 @@ describe('a paper that runs out within 60 days', () => {
     expect(await send(gas, 'expiring', TODAY)).toBe('sent');
     expect(told(home.phone)).toEqual([
       `Hi Robin, the gas safety record for ${home.address} runs out on 1 February 2027. Once you have the new one, add it on your page: ${ORIGIN}/my-homes/homes/${home.propertyId}`,
+    ]);
+  });
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('tells the landlord on the last try of its job while Twilio refuses every send before it', async () => {
+    const home = await aLandlord(true);
+    const gas = await file(home, { kind: 'gas_safety', issuedOn: '2026-02-03', dueOn: '2027-02-02' }, TODAY);
+    const tries = queueMaxAttempts('home_paper.notice');
+    const told = await triedThroughSuspension(tries, (suspended) =>
+      sendHomePaperNotice(
+        t.db,
+        business,
+        { paperId: gas, notice: 'expiring' },
+        { providers: suspended, now: () => TODAY, publicSiteOrigin: ORIGIN },
+      ),
+    );
+    expect(told.outcomes).toEqual([
+      ...Array<{ threw: string }>(tries - 1).fill({
+        threw: 'the landlord has not been told of their plan (retry)',
+      }),
+      'sent',
+    ]);
+    expect(told.sent).toEqual([
+      expect.objectContaining({
+        to: home.phone,
+        body: `Hi Robin, the gas safety record for ${home.address} runs out on 2 February 2027. Once you have the new one, add it on your page: ${ORIGIN}/my-homes/homes/${home.propertyId}`,
+      }),
     ]);
   });
 

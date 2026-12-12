@@ -25,6 +25,7 @@ import {
   createFakeProviders,
   createFakePushProvider,
   setTestSetting,
+  triedThroughSuspension,
   type FakeProviders,
 } from '@handy-os/comms/testing';
 import {
@@ -34,6 +35,7 @@ import {
   QUOTE_READY_TEMPLATE,
   QUOTE_WAIT_NO_HANDYMAN_LINE,
   partyActor,
+  queueMaxAttempts,
   systemActor,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
@@ -89,6 +91,7 @@ import {
   reachNightVisit,
   readUnsentQuote,
   readUnsentQuotes,
+  sendNightVisitNotices,
   vetHandyman,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
@@ -1036,6 +1039,44 @@ describe("a tenant's emergency", () => {
     expect(sentTo(repair.landlordPhone)).toHaveLength(1);
     expect(sentTo(repair.landlordPhone)[0]).toContain('emergency');
   }, 120_000);
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('tells the landlord on the last try of its job while Twilio refuses every send to them before it', async () => {
+    goTo(Date.parse('2027-02-22T10:00:00Z'));
+    const repair = await aReportedRepair();
+    const tries = queueMaxAttempts('landlord.emergency_notice');
+    // One send to the landlord a try: the job ending done on its last try shows the count held.
+    let toLandlord = 0;
+    const suspended =
+      <M extends { to: string }>(send: (message: M) => Promise<{ id: string }>) =>
+      async (message: M) => {
+        if (message.to.endsWith(repair.landlordPhone) && ++toLandlord < tries)
+          throw new ProviderSendError('Account not active', 20005, 401);
+        return send(message);
+      };
+    const sms = providers.messaging.sendSms.bind(providers.messaging);
+    const whatsapp = providers.messaging.sendWhatsApp.bind(providers.messaging);
+    const spies = [
+      vi.spyOn(providers.messaging, 'sendSms').mockImplementation(suspended(sms)),
+      vi.spyOn(providers.messaging, 'sendWhatsApp').mockImplementation(suspended(whatsapp)),
+    ];
+
+    await writesIn(repair.tenantPhone, 'Water is pouring through my kitchen ceiling');
+    await runUntil(new Date(Date.now() + 60_000));
+    // The queue's backoff, 30 seconds doubling, spaces its eight tries over a little more than an hour.
+    await runUntil(new Date(Date.now() + 2 * HOUR));
+    for (const spy of spies) spy.mockRestore();
+
+    expect(sentTo(repair.landlordPhone)).toEqual([expect.stringContaining('emergency')]);
+    expect(
+      await t.admin(
+        `select status, attempts from queue.jobs
+          where business_id = $1 and type = 'landlord.emergency_notice' order by created_at desc limit 1`,
+        [business.businessId],
+      ),
+    ).toEqual([{ status: 'done', attempts: tries }]);
+  }, 120_000);
 });
 
 describe("a landlord's message about which home it is", () => {
@@ -1892,6 +1933,44 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
         nightVisitForHandyman(scope, { visitJobId: visit.visit_job_id, partyId: onCall[0]! }, now()),
       ),
     ).rejects.toMatchObject({ refusal: 'not_found' });
+  }, 180_000);
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('tells the tenant and the landlord on the last try of its job while Twilio refuses every send before it', async () => {
+    goTo(Date.parse('2027-08-18T21:30:00Z'));
+    await mark('2027-08-18');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    await acceptNightVisit(
+      plan(),
+      {
+        visitJobId: visit.visit_job_id,
+        partyId: visit.offered_to!,
+        arrivalAt: new Date(Date.now() + 30 * MIN),
+      },
+      now(),
+    );
+    const [job] = await t.admin<{ payload: { visitId: string; phase: 'accepted' } }>(
+      'select payload from queue.jobs where business_id = $1 and dedupe_key = $2',
+      [business.businessId, `night_visit.told:${visit.id}:accepted`],
+    );
+
+    const tries = queueMaxAttempts('night_visit.told');
+    const told = await triedThroughSuspension(tries, (suspended) =>
+      sendNightVisitNotices(t.db, business, job!.payload, { providers: suspended, now }),
+    );
+    expect(told.outcomes).toEqual([
+      ...Array<{ threw: string }>(tries - 1).fill({
+        threw: 'the tenant has not been told of the night visit (retry)',
+      }),
+      'sent',
+    ]);
+    expect(told.sent).toEqual([
+      expect.objectContaining({ to: expect.stringContaining(repair.tenantPhone) }),
+      expect.objectContaining({ to: expect.stringContaining(repair.landlordPhone) }),
+    ]);
   }, 180_000);
 
   it('sends a handyman for a ceiling coming down, and none for an injury alone', async () => {

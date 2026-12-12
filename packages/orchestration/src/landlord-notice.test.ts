@@ -6,8 +6,8 @@
  * embedded Postgres and the fake card and message providers; everyone here is invented, on Ofcom's
  * drama numbers.
  */
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { createFakeProviders, triedThroughSuspension, type FakeProviders } from '@handy-os/comms/testing';
+import { queueMaxAttempts, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -95,6 +95,34 @@ describe('a landlord’s reminder', () => {
     expect(await notice(plan.planId, 'reminder', on('2027-04-07'))).toBe('sent');
     expect(told(plan.phone)).toEqual([
       `Hi Robin, a reminder that you pay £30 a month for each home on your Handy Services landlord plan. You can see your payments or leave here: ${ORIGIN}/my-homes/plan`,
+    ]);
+  });
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('goes on the last try of its job while Twilio refuses every send before it', async () => {
+    const plan = await aPlan();
+    const at = on('2027-04-07');
+    const tries = queueMaxAttempts('landlord_plan.notice');
+    const reminded = await triedThroughSuspension(tries, (suspended) =>
+      sendLandlordPlanNotice(
+        t.db,
+        business,
+        { planId: plan.planId, notice: 'reminder', key: `${plan.planId}:2027-04` },
+        { providers: suspended, now: () => at, publicSiteOrigin: ORIGIN },
+      ),
+    );
+    expect(reminded.outcomes).toEqual([
+      ...Array<{ threw: string }>(tries - 1).fill({
+        threw: 'the landlord has not been told of their plan (retry)',
+      }),
+      'sent',
+    ]);
+    expect(reminded.sent).toEqual([
+      expect.objectContaining({
+        to: plan.phone,
+        body: `Hi Robin, a reminder that you pay £30 a month for each home on your Handy Services landlord plan. You can see your payments or leave here: ${ORIGIN}/my-homes/plan`,
+      }),
     ]);
   });
 

@@ -154,3 +154,48 @@ export const createFakeProviders = (
   messaging: createFakeMessagingProvider(idPrefix, onSent),
   email: createFakeEmailProvider(idPrefix),
 });
+
+/**
+ * `providers` while Twilio has suspended the account, as it does at a zero balance: it refuses every
+ * WhatsApp and text with 20005 for as long as `suspended()` says. Email goes by another provider.
+ */
+export function withTwilioSuspended(providers: FakeProviders, suspended: () => boolean): FakeProviders {
+  const refused =
+    <M>(send: (message: M) => Promise<{ id: string }>) =>
+    async (message: M) => {
+      if (suspended()) throw new ProviderSendError('Account not active', 20005, 401);
+      return send(message);
+    };
+  return {
+    ...providers,
+    messaging: {
+      ...providers.messaging,
+      sendWhatsApp: refused(providers.messaging.sendWhatsApp),
+      sendSms: refused(providers.messaging.sendSms),
+    },
+  };
+}
+
+/**
+ * A queued send's every try, `tries` of them one after another as its job makes them, with Twilio
+ * refusing every WhatsApp and text (a suspended account, 20005) until the last. Answers what each try
+ * returned, or the message it threw, and every WhatsApp and text that went.
+ */
+export async function triedThroughSuspension<T>(
+  tries: number,
+  send: (providers: FakeProviders) => Promise<T>,
+): Promise<{ outcomes: Array<T | { threw: string }>; sent: FakeMessagingProvider['sent'] }> {
+  let tried = 0;
+  const providers = createFakeProviders(crypto.randomUUID());
+  const suspended = withTwilioSuspended(providers, () => tried < tries);
+  const outcomes: Array<T | { threw: string }> = [];
+  while (tried < tries) {
+    tried++;
+    outcomes.push(
+      await send(suspended).catch((error: unknown) => ({
+        threw: error instanceof Error ? error.message : String(error),
+      })),
+    );
+  }
+  return { outcomes, sent: providers.messaging.sent };
+}

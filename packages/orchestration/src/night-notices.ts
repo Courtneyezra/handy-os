@@ -18,6 +18,7 @@ import {
   NIGHT_VISIT_SAFE_LANDLORD_WORDS,
   NIGHT_VISIT_SAFE_TENANT_WORDS,
   NIGHT_VISIT_TENANT_WORDS,
+  queueMaxAttempts,
   systemActor,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
@@ -26,7 +27,8 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 const { jobs, nightVisits, parties, properties } = schema;
 
-const SLOTS = 5;
+/** How many keyed tries each message can take: one for each try of its job. */
+const SLOTS = queueMaxAttempts('night_visit.told');
 const NOTIFIER = systemActor('notification');
 
 const CLOCK = new Intl.DateTimeFormat('en-GB', {
@@ -127,19 +129,22 @@ export async function sendNightVisitNotices(
     ['tenant', ready.tenant],
     ['landlord', ready.landlord],
   ] as const) {
-    const outcome = await sendInSlots(SLOTS, (slot) =>
-      sendMessage(
-        db,
-        context,
-        {
-          ...message,
-          sender: 'system.notification',
-          approver: NOTIFIER,
-          jobId: ready.jobId,
-          idempotencyKey: slotKey(`night_visit.told:${input.visitId}:${input.phase}:${who}`, slot),
-        },
-        deps,
-      ),
+    const outcome = await sendInSlots(
+      SLOTS,
+      (slot) =>
+        sendMessage(
+          db,
+          context,
+          {
+            ...message,
+            sender: 'system.notification',
+            approver: NOTIFIER,
+            jobId: ready.jobId,
+            idempotencyKey: slotKey(`night_visit.told:${input.visitId}:${input.phase}:${who}`, slot),
+          },
+          deps,
+        ),
+      { everyTry: true },
     );
     if (outcome === 'retry' || outcome === 'exhausted')
       throw new Error(`the ${who} has not been told of the night visit (${outcome})`);

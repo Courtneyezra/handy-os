@@ -63,4 +63,21 @@ describe('retrying a send through numbered keys', () => {
   it('says so when every slot has been tried and failed', async () => {
     expect(await sendInSlots(3, async () => failed(true))).toBe('exhausted');
   });
+
+  // Intent (the queued sends had fewer keys than their jobs have tries; the availability notice's fix
+  // kept its dead job saying exhausted): with a key for every try, a failure on the last key is the
+  // end, while a first try made at once with its retries queued still says to try again.
+  it('ends on a failure of the last key only where the keys are every try the send is given', async () => {
+    const lastFresh = async (slot: number) => (slot < 2 ? failed(true) : failed());
+    expect(await sendInSlots(3, lastFresh, { everyTry: true })).toBe('exhausted');
+    expect(await sendInSlots(3, lastFresh)).toBe('retry');
+    expect(await sendInSlots(4, lastFresh, { everyTry: true })).toBe('retry');
+    expect(
+      await sendInSlots(
+        3,
+        async (slot) => (slot < 2 ? failed(true) : { outcome: 'pending', turnId: TURN, duplicate: true }),
+        { everyTry: true },
+      ),
+    ).toBe('retry');
+  });
 });
