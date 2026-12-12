@@ -1,0 +1,1 @@
+ALTER TABLE "landlord_plans" ADD COLUMN "visits" boolean DEFAULT true NOT NULL;
