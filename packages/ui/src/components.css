@@ -99,8 +99,8 @@
   background: var(--slate-50);
 }
 .hs-int.hs-dark {
-  background: var(--slate-900);
-  color: var(--white);
+  background: var(--desk-bg-0);
+  color: var(--desk-fg-1);
 }
 .hs-body {
   padding: var(--space-screen);
@@ -123,7 +123,7 @@
   color: var(--slate-500);
 }
 .hs-dark .hs-mut {
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-tiny {
   font-size: 11px;
@@ -142,9 +142,11 @@
 .hs-cust .hs-top .hs-ey {
   color: var(--amber);
 }
-.hs-int .hs-top .hs-ey,
-.hs-dark .hs-ey {
+.hs-int .hs-top .hs-ey {
   color: var(--amber-400);
+}
+.hs-dark .hs-ey {
+  color: var(--desk-fg-3);
 }
 
 /* Button */
@@ -194,8 +196,8 @@
 }
 .hs-dark .hs-btn-ghost {
   background: transparent;
-  color: var(--white);
-  border-color: var(--slate-500);
+  color: var(--desk-fg-1);
+  border-color: var(--desk-edge);
 }
 .hs-btn-line {
   border: 2px solid var(--navy);
@@ -214,9 +216,11 @@
   outline: 3px solid var(--navy);
   outline-offset: 2px;
 }
-.hs-dark .hs-btn:focus-visible,
 .hs-top .hs-btn:focus-visible {
   outline-color: var(--amber-400);
+}
+.hs-dark .hs-btn:focus-visible {
+  outline-color: var(--desk-accent);
 }
 .hs-btn[disabled],
 .hs-btn[aria-busy='true'] {
@@ -263,9 +267,9 @@
   padding: 14px;
 }
 .hs-dark .hs-card {
-  background: var(--slate-800);
-  border-color: var(--slate-700);
-  color: var(--white);
+  background: var(--desk-bg-2);
+  border-color: var(--desk-line-1);
+  color: var(--desk-fg-1);
 }
 .hs-card-total {
   background: var(--slate-900);
@@ -781,9 +785,15 @@
   background: var(--slate-200);
   overflow: hidden;
 }
-.hs-top .hs-meter,
-.hs-dark .hs-meter {
+.hs-top .hs-meter {
   background: var(--slate-700);
+}
+.hs-dark .hs-meter {
+  background: var(--desk-bg-3);
+}
+.hs-dark .hs-meter i {
+  background: var(--desk-accent);
+  color: var(--desk-accent);
 }
 .hs-meter i {
   display: block;
@@ -970,9 +980,11 @@
   color: var(--slate-500);
   margin: 0;
 }
-.hs-dark .hs-note,
 .hs-pay-card .hs-note {
   color: var(--slate-400);
+}
+.hs-dark .hs-note {
+  color: var(--desk-fg-2);
 }
 .hs-title {
   font-size: 20px;
@@ -1008,14 +1020,14 @@
   font-size: 14px;
 }
 .hs-dark .hs-fact {
-  border-top-color: var(--slate-700);
+  border-top-color: var(--desk-line-1);
 }
 .hs-fact dt {
   flex: none;
   color: var(--slate-500);
 }
 .hs-dark .hs-fact dt {
-  color: var(--slate-400);
+  color: var(--desk-fg-2);
 }
 .hs-fact dd {
   margin: 0;
@@ -1054,7 +1066,7 @@
   cursor: pointer;
 }
 .hs-dark .hs-linkbtn {
-  color: var(--slate-300);
+  color: var(--desk-accent-text);
 }
 .hs-linkbtn:focus-visible,
 .hs-disc summary:focus-visible,
@@ -1063,10 +1075,12 @@
   outline: 3px solid var(--navy);
   outline-offset: 2px;
 }
-.hs-dark .hs-linkbtn:focus-visible,
-.hs-dark .hs-media-t:focus-visible,
 .hs-lightbox-x:focus-visible {
   outline-color: var(--amber-400);
+}
+.hs-dark .hs-linkbtn:focus-visible,
+.hs-dark .hs-media-t:focus-visible {
+  outline-color: var(--desk-accent);
 }
 .hs-linkbtn[disabled] {
   opacity: 0.55;
@@ -1087,8 +1101,8 @@
   border-top: 1px solid var(--slate-200);
 }
 .hs-dark .hs-actions {
-  background: var(--slate-900);
-  border-top-color: var(--slate-700);
+  background: var(--desk-bg-0);
+  border-top-color: var(--desk-line-1);
 }
 .hs-actions p {
   margin: 0;
@@ -1291,7 +1305,7 @@
   outline-offset: 2px;
 }
 .hs-dark .hs-tap:focus-visible {
-  outline-color: var(--amber-400);
+  outline-color: var(--desk-accent);
 }
 
 /* Small print's link to a notice (the privacy notice). The element is named so the rule holds inside

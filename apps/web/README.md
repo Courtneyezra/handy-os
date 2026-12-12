@@ -105,9 +105,9 @@ tracker and the web form:
 - **The handyman's working days** (`/days`), opened from the My working days row on Me: he
   keeps his own diary using the same [working-days panel](#working-days-panel) as Ben.
 - **Me** (`/me`): sign out beside the title, then **My diary**, this week and next, Monday first. Each
-  day shows its date and a bar of 8am to 6pm: Handy work amber at its real times (the
+  day shows its date and a bar of 8am to 6pm: Handy work ice cyan at its real times (the
   `handymanAvailability` view's `bookings`), free time grey, time he does not work dark; a day off has
-  no bar and a dashed edge, today is outlined amber and gone days are faded. A tap on a day still to
+  no bar and a dashed edge, today is outlined ice cyan and gone days are faded. A tap on a day still to
   come moves it on (all day, morning, afternoon, off, split at 12:00) and is saved a moment later as a
   one-off for that date through the same route; his standing week is unchanged. A usual day whose
   confirmation has lapsed shows as off, and the diary says why and how to open it. On a day with
@@ -121,7 +121,7 @@ tracker and the web form:
   the bars run to 9pm with the evening paler at the end; a daytime tap to off takes the evening too.
   My pay sits under the diary.
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
-  not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
+  not today in UK time; a day bar from 8am to 6pm (each stop ice cyan at its real start and length, its
   drive striped before it, free time grey, a white line for now, and the longest stretch still free);
   his jobs and booked home visits in visit order, the drive between them, each one's pay, and his pay against the aim in words, with stops labelled Held while the customer pays and Booked once confirmed.
   It expands the job under way from returned job-sheet progress, including
@@ -798,11 +798,12 @@ them.
 
 Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md) owns which
 surfaces follow `docs/design-system/` and which use the approved handyman previews.
-Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
-and the founder view use slate and amber, except Today (`/desk`), which has its own colours and type
+Customer pages use the Handy Services surface (navy, amber, Poppins). Ben's desk and the founder view
+use slate and amber, except Today (`/desk`), which has its own colours and type
 ([ruling 288](../../docs/rulings.md)), and the founder's week, Who books, Settings and Scoreboard
 (`/founder`, `/founder/*`), which wear the same staff look
-([their round](../../docs/design-system/rounds/founder-pages.md)). The handyman uses the dark shell with Work, Today and Messages
+([their round](../../docs/design-system/rounds/founder-pages.md)); the handyman app wears it too, always dark
+([its rounds](../../docs/design-system/rounds/handyman-app.md)). The handyman uses the dark shell with Work, Today and Messages
 bottom tabs and a top bar of the Handy mark and word with his days on the right; sign out is on Me.
 A handyman's face is his photo, which Ben sets on the desk's handyman page, or his initials until
 there is one. Every job video starts muted with a speaker at its bottom right (top right on the quote
