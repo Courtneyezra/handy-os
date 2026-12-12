@@ -1409,7 +1409,7 @@ function CustomerCard({
                   title: job.title,
                   about: [
                     `${STAGE_LABELS[job.stage]} · opened ${timeLabel(job.createdAt, now)}`,
-                    jobDetail(job),
+                    jobDetail({ ...job, address: job.propertyId && job.address ? null : job.address }),
                   ]
                     .filter(Boolean)
                     .join(' · '),

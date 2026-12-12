@@ -526,6 +526,9 @@ it('opens the home from a job’s address on the customer’s Jobs tab', async (
   renderApp({ at: '/desk/pipeline', answers: base() });
   const card = await openCustomer();
   await userEvent.click(within(card).getByRole('tab', { name: /Jobs/ }));
-  await userEvent.click((await within(card).findAllByRole('button', { name: '4 Example Road' }))[0]!);
+  const address = (await within(card).findAllByRole('button', { name: '4 Example Road' }))[0]!;
+  // The batch's job detail line starts with the address; the row must name it once, as the button.
+  expect(address.closest('li')!.textContent!.split('4 Example Road')).toHaveLength(2);
+  await userEvent.click(address);
   expect(await screen.findByRole('region', { name: 'Home' })).toBeVisible();
 });
