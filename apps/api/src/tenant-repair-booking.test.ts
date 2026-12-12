@@ -1449,7 +1449,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
     // refusing sends for longer than its first few tries left the later ones nothing to send with).
     it('sends the tenant the link on the last try of its job while Twilio refuses every send before it', async () => {
       vi.setSystemTime(NOW);
-      const repair = await planned(57);
+      const repair = await planned(67);
       const opened = await openedView(repair.token);
       const pressed = await post(
         'approveSavedCard',
