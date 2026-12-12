@@ -21,6 +21,7 @@ import {
   placeAssignedCall,
   readyCall,
   placeBenCall,
+  placeBenJobCall,
   readHandymanThread,
   routeHeldTurn,
   sendHandymanMessage,
@@ -1832,6 +1833,13 @@ export function createApp(options: AppOptions): Hono<Env> {
     return c.json(ringResolve.response.parse({ status: 'closed' }));
   });
 
+  const benCallDeps = (placing: NonNullable<typeof calls>) => ({
+    voice: placing.voice,
+    publicBaseUrl: placing.publicBaseUrl,
+    ...(placing.dialAllowed ? { dialAllowed: placing.dialAllowed } : {}),
+    ...(auth.now ? { now: auth.now } : {}),
+  });
+
   const leadCall = API_ROUTES.deskLeadCall;
   app.post(leadCall.path, async (c) => {
     const principal = c.get('principal');
@@ -1846,15 +1854,29 @@ export function createApp(options: AppOptions): Hono<Env> {
       principal,
       // Ben clicked Call himself: he is ready, so the office is rung at once.
       { conversationId, runId: key ?? crypto.randomUUID(), immediate: true },
-      {
-        voice: calls.voice,
-        publicBaseUrl: calls.publicBaseUrl,
-        ...(calls.dialAllowed ? { dialAllowed: calls.dialAllowed } : {}),
-        ...(auth.now ? { now: auth.now } : {}),
-      },
+      benCallDeps(calls),
     );
     if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
     return c.json(leadCall.response.parse({ bridgeId: result.bridgeId, status: result.status }));
+  });
+
+  const jobCall = API_ROUTES.deskJobCall;
+  app.post(jobCall.path, async (c) => {
+    const principal = c.get('principal');
+    if (!jobCall.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    if (!calls) return refuse(503, 'not_configured');
+    const { jobId } = c.req.param();
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    const key = c.req.header('idempotency-key');
+    if (key !== undefined && !RUN_ID.test(key)) return refuse(400, 'invalid_idempotency_key');
+    const result = await placeBenJobCall(
+      auth.db,
+      principal,
+      { jobId, runId: key ?? crypto.randomUUID() },
+      benCallDeps(calls),
+    );
+    if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
+    return c.json(jobCall.response.parse({ bridgeId: result.bridgeId, status: result.status }));
   });
 
   const ready = API_ROUTES.deskReadyCall;

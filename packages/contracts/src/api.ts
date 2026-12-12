@@ -4736,6 +4736,16 @@ export const API_ROUTES = {
     anyOf: ['desk.reply'],
     response: PlaceCallView,
   },
+  /**
+   * Ben's call to a job's customer, the office rung first and the call kept on the job. Not
+   * `placeCall`, which rings the job's handyman.
+   */
+  deskJobCall: {
+    path: '/v1/desk/jobs/:jobId/calls',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    response: PlaceCallView,
+  },
   /** Ready for a call we placed that waits for it: the office's phone is rung (`call.ring`). */
   deskReadyCall: {
     path: '/v1/desk/calls/:bridgeId/ready',

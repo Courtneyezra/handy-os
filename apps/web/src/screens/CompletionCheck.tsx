@@ -19,7 +19,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost } from '../api/hooks';
 import { pastDayWords, poundsToPence, wordsOf } from '../lib/format';
-import { CallButton, useRing } from './CallButton';
+import { useRing } from './CallButton';
 import { Lines, Panel, Said, usePhoneWidth, type Fact } from './deskPanels';
 import { RefundReasonPicker } from './PayoutReversal';
 
@@ -338,15 +338,11 @@ export function CompletionCheckActions({
                 Ask {customer} to confirm
               </Button>
             )}
-            {item.job &&
-              phone &&
-              (slim ? (
-                <Button variant="ghost" block={false} disabled={ring.busy} onClick={ring.ring}>
-                  Call {contact}
-                </Button>
-              ) : (
-                <CallButton jobId={item.job.jobId} label={`Call ${contact}`} hint={false} />
-              ))}
+            {item.job && phone && (
+              <Button variant="ghost" block={false} disabled={ring.busy} onClick={ring.ring}>
+                Call {contact}
+              </Button>
+            )}
           </>
         )}
         {face === 'held' && card?.otherCard && (
@@ -372,7 +368,7 @@ export function CompletionCheckActions({
           </>
         )}
       </div>
-      {slim && ring.line && <p role={ring.failed ? 'alert' : 'status'}>{ring.line}</p>}
+      {ring.line && <p role={ring.failed ? 'alert' : 'status'}>{ring.line}</p>}
       {face === 'unhappy' && (!slim || older) && (
         <details>
           <summary>{slim ? 'Refund money already paid' : 'More'}</summary>

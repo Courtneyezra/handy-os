@@ -6,13 +6,15 @@ import { usePost } from '../api/hooks';
 
 /**
  * The desk card's own ring, by the job it is about, or by the conversation where there is no job yet
- * or the card is a new lead's. Answered with one line.
+ * or the card is a new lead's. Either way it is Ben's call: his phone rings first, then the customer.
+ * Answered with one line.
  */
 export function useRing(
   { jobId, conversationId }: { jobId?: string | undefined; conversationId?: string | undefined },
   name: string,
 ) {
-  const byJob = usePost('placeCall', { jobId: jobId ?? '' }, []);
+  // Not `placeCall`: that is the handyman's button, which rings him and needs his Handy number.
+  const byJob = usePost('deskJobCall', { jobId: jobId ?? '' }, ['deskCalls']);
   const byConversation = usePost('deskLeadCall', { conversationId: conversationId ?? '' }, ['deskCalls']);
   const call = jobId ? byJob : byConversation;
   return {
