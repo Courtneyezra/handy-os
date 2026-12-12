@@ -89,17 +89,14 @@ export async function runAddressAsk(
   if (!message) return 'not_needed';
   const { gate } = deps;
   if (!gate) throw new Error("the address message's transport is not configured");
-  return sendInSlots(
-    SEND_SLOTS,
-    (slot) =>
-      sendJobAsk(
-        db,
-        context,
-        { ...message, idempotencyKey: slotKey(`booking.address_ask:${work.checkoutId}`, slot) },
-        undefined,
-        gate,
-      ),
-    { everyTry: true },
+  return sendInSlots(SEND_SLOTS, (slot) =>
+    sendJobAsk(
+      db,
+      context,
+      { ...message, idempotencyKey: slotKey(`booking.address_ask:${work.checkoutId}`, slot) },
+      undefined,
+      gate,
+    ),
   );
 }
 

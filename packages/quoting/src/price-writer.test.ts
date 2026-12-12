@@ -2049,12 +2049,7 @@ describe('sending the approved quote', () => {
           return (await sendQuoteLinkAgain(t.db, seeded.first, { ...input, providers, now })).outcome;
         return retryApprovedQuoteLink(t.db, seeded.first, { ...input, again: true, providers, now });
       });
-      expect(linked.outcomes).toEqual([
-        ...Array<string>(tries).fill('retry'),
-        'exhausted',
-        ...Array<string>(tries).fill('retry'),
-        'sent',
-      ]);
+      expect(linked.outcomes).toEqual([...Array<string>(2 * tries + 1).fill('retry'), 'sent']);
       expect(linked.sent).toEqual([expect.objectContaining({ body: expect.stringMatching(LINK) })]);
     });
   });

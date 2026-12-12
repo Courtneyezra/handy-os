@@ -501,9 +501,7 @@ export async function deliverQuoteNow(
     // The database is away: the send below cannot be recorded either, and says so.
   }
   const delivered: Attempted = { sent: null, refusal: null };
-  const outcome = await deliverQuoteLink(db, context, input, { slots: 1, everyTry: false }, delivered).catch(
-    () => 'retry' as const,
-  );
+  const outcome = await deliverQuoteLink(db, context, input, 1, delivered).catch(() => 'retry' as const);
   // The link has gone whatever happens here: the queued retry above puts them on the clock again.
   if (outcome === 'sent') await queueFollowUpsFromLink(db, context, input).catch(() => null);
   return {
@@ -568,8 +566,7 @@ export async function retryApprovedQuoteLink(
   context: BusinessContext,
   input: DeliverQuoteInput,
 ): Promise<QuoteLinkOutcome> {
-  const slots = input.again ? QUOTE_LINK_PRESSED_SLOTS : QUOTE_LINK_SLOTS;
-  return retryQuoteLink(db, context, input, { slots, everyTry: true });
+  return retryQuoteLink(db, context, input);
 }
 
 /**
@@ -583,13 +580,7 @@ export async function sendQuoteLinkAgain(
 ): Promise<{ outcome: QuoteLinkOutcome; refusal: SendRefusal | null }> {
   const now = input.now ?? new Date();
   const delivered: Attempted = { sent: null, refusal: null };
-  const outcome = await retryQuoteLink(
-    db,
-    context,
-    { ...input, again: true },
-    { slots: QUOTE_LINK_PRESSED_SLOTS, everyTry: false },
-    delivered,
-  );
+  const outcome = await retryQuoteLink(db, context, { ...input, again: true }, delivered);
   if (outcome === 'retry')
     await withBusiness(db, context, (scope) =>
       enqueueJob(
@@ -610,10 +601,10 @@ async function retryQuoteLink(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,
-  keys: LinkKeys,
   delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
-  const outcome = await deliverQuoteLink(db, context, input, keys, delivered);
+  const slots = input.again ? QUOTE_LINK_PRESSED_SLOTS : QUOTE_LINK_SLOTS;
+  const outcome = await deliverQuoteLink(db, context, input, slots, delivered);
   if (outcome === 'sent') await queueFollowUpsFromLink(db, context, input);
   if (outcome === 'unread') await queueAfterReading(db, context, input);
   return outcome;
@@ -685,15 +676,6 @@ async function queueFollowUpsFromLink(
 
 export type QuoteLinkOutcome = 'sent' | 'not_sendable' | 'unread' | 'refused' | 'retry' | 'exhausted';
 
-/**
- * The keys one call may try: `slots` of them, which hold every key the link is given where
- * `everyTry` (`sendInSlots`), as on its queued retry.
- */
-interface LinkKeys {
-  slots: number;
-  everyTry: boolean;
-}
-
 /** What a try leaves behind: the message that went, or the reason the gate last refused one. */
 interface Attempted {
   sent: DeliveredQuote | null;
@@ -704,10 +686,10 @@ async function deliverQuoteLink(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,
-  keys: LinkKeys,
+  slots: number,
   delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
-  const outcome = await tryQuoteLink(db, context, input, keys, delivered);
+  const outcome = await tryQuoteLink(db, context, input, slots, delivered);
   // The price has gone: Ben's card for a customer still waiting for it (`quote_wait`) has nothing
   // left to say, nor have the unsent-message cards of the tries that failed before this one went.
   // Never raised, there is nothing to close; like the delivery, a failure undoes nothing.
@@ -813,7 +795,7 @@ async function tryQuoteLink(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,
-  { slots, everyTry }: LinkKeys,
+  slots: number,
   delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
   if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return 'sent';
@@ -1140,7 +1122,7 @@ async function tryQuoteLink(
     return result;
   };
   try {
-    return await sendInSlots(slots, attempt, { pastRefusals: input.again, everyTry });
+    return await sendInSlots(slots, attempt, { pastRefusals: input.again });
   } catch (error) {
     if (error instanceof QuoteInputPendingError) return 'unread';
     // The version stopped standing while it was being sent: there is nothing left to send.

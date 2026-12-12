@@ -420,15 +420,6 @@ async function whatsappElseText(
  */
 export const BOOKING_CONFIRMATION_SLOTS = 1 + queueMaxAttempts('booking.confirm_notice');
 
-/**
- * The keys one call may try: `slots` of them, which hold every key the confirmation is given where
- * `everyTry` (`sendInSlots`), as on its queued send.
- */
-interface ConfirmationKeys {
-  slots: number;
-  everyTry: boolean;
-}
-
 /** How long after the booking a caller that sends the confirmation itself has its queued retry fall due. */
 export const BOOKING_CONFIRMATION_RETRY_DELAY_MS = 2 * 60_000;
 
@@ -444,14 +435,9 @@ export async function sendBookingConfirmation(
   deps: GateDeps,
 ): Promise<SendResult | null> {
   let last: SendResult | null = null;
-  const outcome = await confirmBooked(
-    db,
-    context,
-    bookingId,
-    deps,
-    { slots: 1, everyTry: false },
-    { seen: (result) => (last = result) },
-  );
+  const outcome = await confirmBooked(db, context, bookingId, deps, 1, {
+    seen: (result) => (last = result),
+  });
   return outcome === 'not_sendable' ? null : last;
 }
 
@@ -467,14 +453,7 @@ export async function retryBookingConfirmation(
   deps: GateDeps,
   moveId?: string,
 ): Promise<'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted'> {
-  return confirmBooked(
-    db,
-    context,
-    bookingId,
-    deps,
-    { slots: BOOKING_CONFIRMATION_SLOTS, everyTry: true },
-    { moveId },
-  );
+  return confirmBooked(db, context, bookingId, deps, BOOKING_CONFIRMATION_SLOTS, { moveId });
 }
 
 async function confirmBooked(
@@ -482,30 +461,26 @@ async function confirmBooked(
   context: BusinessContext,
   bookingId: string,
   deps: GateDeps,
-  keys: ConfirmationKeys,
+  slots: number,
   { seen, moveId }: { seen?: (result: SendResult) => void; moveId?: string | undefined },
 ): Promise<'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted'> {
   const visit = await withBusiness(db, context, (scope) => bookedVisit(scope, bookingId));
   if (!visit) return 'not_sendable';
-  const theirs = await sendInSlots(
-    keys.slots,
-    async (slot) => {
-      const result = await sendVisitNotice(
-        db,
-        context,
-        visit,
-        BOOKING_CONFIRMATION_TEMPLATE,
-        slotKey(`booking.confirmed.notice:${bookingId}${moveId ? `:${moveId}` : ''}`, slot),
-        deps,
-      );
-      seen?.(result);
-      return result;
-    },
-    { everyTry: keys.everyTry },
-  );
+  const theirs = await sendInSlots(slots, async (slot) => {
+    const result = await sendVisitNotice(
+      db,
+      context,
+      visit,
+      BOOKING_CONFIRMATION_TEMPLATE,
+      slotKey(`booking.confirmed.notice:${bookingId}${moveId ? `:${moveId}` : ''}`, slot),
+      deps,
+    );
+    seen?.(result);
+    return result;
+  });
   if (!visit.tenantsRepair || moveId) return theirs;
   // The landlord paid, so hears the day whatever became of the tenant's message.
-  const landlords = await tellLandlordOfVisit(db, context, visit, visit.tenantsRepair, keys, deps);
+  const landlords = await tellLandlordOfVisit(db, context, visit, visit.tenantsRepair, slots, deps);
   // `retry` first: a message still to be tried keeps the confirmation queued.
   for (const unsent of ['retry', 'exhausted'] as const)
     if (theirs === unsent || landlords === unsent) return unsent;
@@ -518,7 +493,7 @@ async function tellLandlordOfVisit(
   context: BusinessContext,
   visit: Visit,
   { landlordPartyId }: NonNullable<Visit['tenantsRepair']>,
-  keys: ConfirmationKeys,
+  slots: number,
   deps: GateDeps,
 ) {
   const preparedThrough = await withBusiness(db, context, (scope) =>
@@ -527,17 +502,14 @@ async function tellLandlordOfVisit(
   const words = [ukDateWords(visit.day), visitArrivalWords(visit)];
   const body = LANDLORD_VISIT_WORDS.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => words[Number(slot) - 1]!);
   const message = aboutJob({ preparedThrough, toPartyId: landlordPartyId, jobId: visit.jobId, body });
-  return sendInSlots(
-    keys.slots,
-    (slot) =>
-      whatsappElseText(
-        db,
-        context,
-        message,
-        undefined,
-        slotKey(`booking.confirmed.landlord:${visit.jobId}`, slot),
-        deps,
-      ),
-    { everyTry: keys.everyTry },
+  return sendInSlots(slots, (slot) =>
+    whatsappElseText(
+      db,
+      context,
+      message,
+      undefined,
+      slotKey(`booking.confirmed.landlord:${visit.jobId}`, slot),
+      deps,
+    ),
   );
 }

@@ -5,6 +5,10 @@
  * Intent: customers hear these from this system now that the old app is to stop sending them. Every
  * booking with a day is confirmed with its date and reminded the day before, on WhatsApp inside the
  * 24-hour window, by the approved template outside it, and by SMS until that template is configured.
+ *
+ * Also how a queued send to a customer ends when Twilio refuses through every try of its job: the
+ * confirmation, and the two whose jobs often begin with no try made at once, the quote link Handy's
+ * price queues and the ask for a full address after paying.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -17,7 +21,14 @@ import {
   type JobStage,
   type QueueJobType,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
+import {
+  appendEvent,
+  enqueueJob,
+  schema,
+  withBusiness,
+  writeSetting,
+  type BusinessScope,
+} from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -27,6 +38,7 @@ import {
 import { addIdentifier, createParty } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
+import { createQuoteLink, loadQuoteForJob, sendHandyPrice } from '@handy-os/quoting';
 import {
   confirmBooking,
   confirmDateChange,
@@ -48,6 +60,7 @@ const TEST = systemActor('booking-messages-test');
 /** Monday 12 October 2026, 11:00 in the UK (summer time). */
 const BOOKED_AT = new Date('2026-10-12T10:00:00Z');
 const SID = `HX${'4'.repeat(32)}`;
+const ORIGIN = 'https://quotes.example.invalid';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -166,7 +179,13 @@ async function throughSuspension(
   await before?.(providers);
   const worker = createWorker({
     db: t.db,
-    handlers: queueHandlers({ db: t.db, payments: createFakePaymentProvider(), providers }),
+    handlers: queueHandlers({
+      db: t.db,
+      payments: createFakePaymentProvider(),
+      providers,
+      comms: { providers, now: () => now },
+      webBaseUrl: ORIGIN,
+    }),
     clock: () => now,
   });
   const job = async () =>
@@ -386,6 +405,71 @@ describe('the booking confirmation', () => {
       ),
     );
     expect(await sentByWorker()).toEqual([]);
+  });
+});
+
+// Intent (docs/error-sweep.md: the same error keeps one tag, and a fix never makes an error quieter):
+// a job begun with no try made at once never reaches its send's last key, so a suspension that
+// outlasts every try must still kill it saying every key is spent, as one whose last try used its
+// last key does, and send nothing.
+describe('a queued send begun with no try made at once, while Twilio refuses through every try', () => {
+  it('ends the confirmation a claim queues saying every key is spent', async () => {
+    const f = await fixture();
+    const bookingId = await f.book('2026-10-30', 'am');
+    expect(
+      await throughSuspension('booking.confirm_notice', `booking.confirm_notice:${bookingId}`, 'never'),
+    ).toEqual({
+      status: 'dead',
+      attempts: queueMaxAttempts('booking.confirm_notice'),
+      lastError: 'Error: the booking confirmation has not gone (exhausted)',
+      sent: [],
+    });
+  });
+
+  it('ends the quote link Handy’s price queues saying every key is spent', async () => {
+    const f = await fixture();
+    const versionId = await inside(async (scope) => {
+      const { current } = (await loadQuoteForJob(scope, f.jobId))!;
+      if (!(await sendHandyPrice(scope, current!.id, now))) throw new Error('fixture needs Handy’s price');
+      return current!.id;
+    });
+    expect(await throughSuspension('quote.send_link', `quote.send_link:${versionId}`, 'never')).toEqual({
+      status: 'dead',
+      attempts: queueMaxAttempts('quote.send_link'),
+      lastError: 'Error: the quote link has not gone (exhausted)',
+      sent: [],
+    });
+  });
+
+  // Every try falls inside contact hours, so no job the next morning carries it on.
+  it('ends the ask for a full address after paying saying every key is spent', async () => {
+    const f = await fixture();
+    // She wrote on WhatsApp before paying, so the ask goes there: by text it would need approved words.
+    await f.writes();
+    const checkoutId = randomUUID();
+    await inside(async (scope) => {
+      const { quoteId } = (await loadQuoteForJob(scope, f.jobId))!;
+      await createQuoteLink(scope, { quoteId, by: TEST });
+      // As a payment for a job with only a postcode queues it.
+      await enqueueJob(
+        scope,
+        {
+          type: 'booking.address_ask',
+          payload: { jobId: f.jobId, checkoutId },
+          dedupeKey: `booking.address_ask:${checkoutId}`,
+          runAt: now,
+        },
+        now,
+      );
+    });
+    expect(
+      await throughSuspension('booking.address_ask', `booking.address_ask:${checkoutId}`, 'never'),
+    ).toEqual({
+      status: 'dead',
+      attempts: queueMaxAttempts('booking.address_ask'),
+      lastError: 'Error: the message about the address has not gone (exhausted)',
+      sent: [],
+    });
   });
 });
 
