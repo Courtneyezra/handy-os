@@ -342,6 +342,7 @@ import {
   chargeFor,
   chargeOptions,
   ChoiceRefused,
+  arrivalTold,
   chargeChoice,
   chargedDue,
   checkoutPriceOf,
@@ -741,7 +742,8 @@ async function bookedExtras(
   if (!version || booking?.status !== 'confirmed') return null;
   if ((ENDED_JOB_STAGES as readonly string[]).includes(standing.stage)) return null;
   if (ukDay(now) >= booking.firstDay) return null;
-  const offered = await serviceOptionsLeft(scope, version);
+  // The window is two hours inside the part of the day picked while booking: it cannot be added after.
+  const offered = (await serviceOptionsLeft(scope, version)).filter((o) => o.option !== 'arrival_window');
   if (!offered.length) return null;
   return { version, offered, workPence: optionWorkPence(version, chargedLines) };
 }
@@ -1952,6 +1954,7 @@ async function startCheckout(
   const priority = choice.tier === 'priority';
   if (priority && request.startWithinCancellationPeriod !== true)
     throw new CheckoutRefused('early_start_required');
+  const arrival = arrivalTold(choice, request.options ?? [], request.arrivalWindow);
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
@@ -1969,6 +1972,7 @@ async function startCheckout(
       samePlace &&
       inProgress.quoteVersionId === version.id &&
       inProgress.paymentOption === request.paymentOption &&
+      JSON.stringify(inProgress.arrival ?? null) === JSON.stringify(arrival) &&
       (inProgress.welcomeGift?.skuId ?? null) === (gift?.skuId ?? null) &&
       sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
@@ -2074,6 +2078,7 @@ async function startCheckout(
         by,
         terms: checkedEconomics.terms,
         welcomeGift: gift,
+        arrival,
       },
       now,
     );
@@ -3612,6 +3617,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ? await bookedExtras(scope, standing, paid.lines as PricedLine[], booking, now)
           : null;
         if (!open || !booking) throw new ExtrasRefused('not_booked');
+        // Its two hours are picked while booking, inside the part of the day she chose.
+        if (parsed.data.options.includes('arrival_window')) throw new ExtrasRefused('option_unavailable');
         const by = partyActor(standing.customerPartyId);
         let priced;
         try {

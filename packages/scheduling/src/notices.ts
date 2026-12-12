@@ -21,6 +21,7 @@ import {
   type SendResult,
 } from '@handy-os/comms';
 import {
+  ARRIVAL_WINDOW_HOURS,
   BOOKING_CONFIRMATION_TEMPLATE,
   LANDLORD_VISIT_WORDS,
   TENANT_BOOKED_WORDS,
@@ -29,6 +30,7 @@ import {
   systemActor,
   VISIT_RUNNING_LATE_TEMPLATE,
   type Actor,
+  type ArrivalTold,
   type BOOKING_REMINDER_TEMPLATE,
   type SendRefusal,
 } from '@handy-os/contracts';
@@ -40,12 +42,12 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { extraVisitsOfJob } from './extra-visits';
 import { SLOT_TIMES, type SlotType } from './slot-times';
 import { ukDateWords } from './uk-time';
 
-const { bookings, jobs, parties } = schema;
+const { bookings, checkouts, jobs, parties } = schema;
 
 /** The channel a job notice uses. Named so a later template can replace this one rule. */
 export const JOB_NOTICE_CHANNEL = 'sms' as const;
@@ -133,6 +135,23 @@ export function arrivalWords(slot: SlotType, lateMinutes = 0): string {
     : `between ${start} and ${clockWords(later(SLOT_TIMES[slot].end, lateMinutes))}`;
 }
 
+/**
+ * When a visit tells the customer to expect him: the part of the day she picked, the two hours she
+ * paid for, or no hour at all when she picked none (Priority, Let us pick), which is the day alone.
+ * `lateMinutes` moves an hour that was told; a day with no hour told has none to move.
+ */
+/** The two hours a customer paid for, as a handyman reads them: "10am to 12pm". */
+export const arrivalWindowWords = (start: string): string =>
+  `${clockWords(start)} to ${clockWords(later(start, ARRIVAL_WINDOW_HOURS * 60))}`;
+
+export function visitArrivalWords(visit: Pick<Visit, 'slot' | 'arrival'>, lateMinutes = 0): string {
+  const { arrival } = visit;
+  if (arrival.kind === 'day') return lateMinutes ? 'later today' : 'sometime during the day';
+  if (arrival.kind === 'part') return arrivalWords(visit.slot, lateMinutes);
+  const start = later(arrival.start, lateMinutes);
+  return `between ${clockWords(start)} and ${clockWords(later(start, ARRIVAL_WINDOW_HOURS * 60))}`;
+}
+
 /** "30 minutes", "1 hour", "1 hour 30 minutes". */
 export function lateWords(minutes: number): string {
   const hours = Math.floor(minutes / 60);
@@ -160,6 +179,8 @@ export interface Visit {
   handymanName: string;
   day: string;
   slot: SlotType;
+  /** What she was told of the time: see `visitArrivalWords`. */
+  arrival: ArrivalTold;
   /** The day is a later visit for extra work, not one of the booking's own. */
   extraWork?: true;
   /**
@@ -187,6 +208,7 @@ export async function bookedVisit(
       contractorPartyId: bookings.contractorPartyId,
       status: bookings.status,
       moveKind: bookings.moveKind,
+      earlyStartRequest: bookings.earlyStartRequest,
     })
     .from(bookings)
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, bookingId)));
@@ -221,9 +243,33 @@ export async function bookedVisit(
     handymanName: (!handyman.erasedAt && greetingFirstName(handyman.name)) || 'our handyman',
     day: day ?? booking.firstDay,
     slot: extra?.slot ?? booking.slot,
+    arrival: extra ? { kind: 'part' } : await arrivalTold(scope, booking),
     ...(extra ? { extraWork: true as const } : {}),
     ...(customer.tenantPartyId ? { tenantsRepair: { landlordPartyId: customer.jobCustomerPartyId } } : {}),
   };
+}
+
+/**
+ * What the customer was told of the time, as the checkout she paid kept it. A checkout from before
+ * that was kept says nothing, and a Priority booking was never told a time: the day only.
+ */
+async function arrivalTold(
+  scope: BusinessScope,
+  booking: { jobId: string; earlyStartRequest: unknown },
+): Promise<ArrivalTold> {
+  const [paid] = await scope.tx
+    .select({ arrival: checkouts.arrival })
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.jobId, booking.jobId),
+        eq(checkouts.status, 'paid'),
+      ),
+    )
+    .orderBy(desc(checkouts.paidAt))
+    .limit(1);
+  return paid?.arrival ?? (booking.earlyStartRequest ? { kind: 'day' } : { kind: 'part' });
 }
 
 /** Why WhatsApp turned a dated message away that a text may still carry. */
@@ -247,7 +293,7 @@ export async function sendVisitNotice(
       '1': visit.customerFirstName,
       '2': visit.handymanName,
       '3': ukDateWords(visit.day),
-      '4': arrivalWords(visit.slot),
+      '4': visitArrivalWords(visit),
     },
     idempotencyKey,
     deps,
@@ -263,7 +309,7 @@ export function tenantBookedWords(visit: Visit): string {
     visit.customerFirstName || 'there',
     visit.handymanName,
     ukDateWords(visit.day),
-    arrivalWords(visit.slot),
+    visitArrivalWords(visit),
   ];
   return TENANT_BOOKED_WORDS.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => slots[Number(slot) - 1]!);
 }
@@ -286,7 +332,7 @@ export async function sendRunningLateNotice(
       '1': visit.customerFirstName,
       '2': visit.handymanName,
       '3': lateWords(late.lateMinutes),
-      '4': arrivalWords(visit.slot, late.shiftMinutes),
+      '4': visitArrivalWords(visit, late.shiftMinutes),
     },
     idempotencyKey,
     deps,
@@ -449,7 +495,7 @@ async function tellLandlordOfVisit(
   const preparedThrough = await withBusiness(db, context, (scope) =>
     customerInputSequence(scope, landlordPartyId),
   );
-  const words = [ukDateWords(visit.day), arrivalWords(visit.slot)];
+  const words = [ukDateWords(visit.day), visitArrivalWords(visit)];
   const body = LANDLORD_VISIT_WORDS.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => words[Number(slot) - 1]!);
   const message = aboutJob({ preparedThrough, toPartyId: landlordPartyId, jobId: visit.jobId, body });
   return sendInSlots(slots, (slot) =>

@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { pounds } from '../format';
 import type { QuoteClient } from '../api';
 import { optionPriceWords } from '../ServiceOptions';
+import { ArrivalWindowPicker } from './Ways';
 import { SharedWindowNote, useWidening, type Widening } from '../WindowNote';
 import {
   DayCalendar,
@@ -270,6 +271,7 @@ function Panel({
                   >
                     {on ? 'Added' : '+ Add'}
                   </button>
+                  {on && offer.option === 'arrival_window' && <ArrivalWindowPicker state={state} />}
                 </li>
               );
             })}

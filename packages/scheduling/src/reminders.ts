@@ -18,7 +18,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { and, eq, isNull, notInArray, sql } from 'drizzle-orm';
-import { arrivalWords, bookedVisit, sendJobNotice, sendVisitNotice } from './notices';
+import { bookedVisit, sendJobNotice, sendVisitNotice, visitArrivalWords } from './notices';
 import { addDays, ukDateWords, ukDay, ukInstant } from './uk-time';
 
 const { bookings, extraWork, jobs } = schema;
@@ -151,7 +151,7 @@ export async function sendBookingReminder(
           toPartyId: visit.customerPartyId,
           preparedThrough: visit.preparedThrough,
           jobId: visit.jobId,
-          body: `${visit.handymanName} will be back tomorrow, ${ukDateWords(visit.day)}, ${arrivalWords(visit.slot)}, to do the extra work you accepted.`,
+          body: `${visit.handymanName} will be back tomorrow, ${ukDateWords(visit.day)}, ${visitArrivalWords(visit)}, to do the extra work you accepted.`,
           idempotencyKey: key,
         },
         deps,

@@ -3,7 +3,13 @@
  * before Book. None of it holds a choice or works out a price: each
  * amount is the API's and each tap is reported to the page.
  */
-import type { QuoteSheetSettings, ServiceOption, ServiceOptionOffer } from '@handy-os/contracts';
+import {
+  ARRIVAL_WINDOW_HOURS,
+  arrivalWindowStartsIn,
+  type QuoteSheetSettings,
+  type ServiceOption,
+  type ServiceOptionOffer,
+} from '@handy-os/contracts';
 import { Check, Zap } from 'lucide-react';
 import { pounds } from '../format';
 import { optionPriceWords } from '../ServiceOptions';
@@ -75,6 +81,41 @@ export function extrasOnCard(
   return offered.filter((offer, i) => i < 1 || adding.includes(offer.option));
 }
 
+const hourWords = (hour: number) => `${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'}`;
+/** "10am to 12pm": a window as a customer reads it. */
+export const windowLabel = (start: string) =>
+  `${hourWords(Number(start.slice(0, 2)))} to ${hourWords(Number(start.slice(0, 2)) + ARRIVAL_WINDOW_HOURS)}`;
+
+/**
+ * The two hours the customer wants him to arrive in, once they add the arrival window. Offered inside
+ * the part of the day they picked, so it needs Pick a day; with another way there is no such part.
+ */
+export function ArrivalWindowPicker({ state }: { state: ExpressChoice }) {
+  const { choice } = state;
+  if (choice.kind !== 'day')
+    return (
+      <p className="ex-window-note" role="status">
+        Choose Pick a day with a morning, afternoon or all day, then pick your two hours.
+      </p>
+    );
+  return (
+    <fieldset className="ex-window">
+      <legend>Pick your two hours</legend>
+      {arrivalWindowStartsIn(choice.slot).map((start) => (
+        <label key={start}>
+          <input
+            type="radio"
+            name="arrival-window"
+            checked={state.arrivalWindow === start}
+            onChange={() => state.setArrivalWindow(start)}
+          />
+          {windowLabel(start)}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /** The extras on offer, each with its price and a button to add it: the card's list and the sheet's. */
 export function ExtrasList({
   extras,
@@ -115,6 +156,7 @@ export function ExtrasList({
                 '+ Add'
               )}
             </button>
+            {on && offer.option === 'arrival_window' && <ArrivalWindowPicker state={state} />}
           </li>
         );
       })}

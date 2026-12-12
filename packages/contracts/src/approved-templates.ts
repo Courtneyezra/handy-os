@@ -578,7 +578,8 @@ export const PROPOSED_TEMPLATES: Readonly<
   },
   /**
    * The customer is booked: {{1}} her first name, {{2}} the handyman's first name, {{3}} the first
-   * booked day, {{4}} the arrival window of the slot she chose. Inside her window, and by text, the
+   * booked day, {{4}} what she was told of the time: the part of the day she picked, the two hours she
+   * paid for, or "sometime during the day" when she picked none. Inside her window, and by text, the
    * same words go. Meta has approved it as utility (read in the business's Twilio account,
    * 1 Dec 2026).
    */
