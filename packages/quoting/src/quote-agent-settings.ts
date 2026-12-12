@@ -314,8 +314,8 @@ export const DEFAULT_SERVICE_OPTIONS: ServiceOptionsConfig = {
     enabled: true,
     label: 'Guaranteed 2-hour arrival window',
     summary: 'We arrive within a two-hour window we agree with you for the day.',
-    fixedPence: 3_000,
-    percentBps: 600,
+    fixedPence: 1_500,
+    percentBps: 0,
     minutes: 0,
   },
   key_collection: {
