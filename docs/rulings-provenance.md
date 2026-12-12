@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 290 answers, the highest being 290, as at 11 Dec 2026                       |
-| sha256 of `docs/rulings.md` | `740271a589848d6c8540f9367c0464e6bf7801654538ddd99d8072573c4130cf`          |
+| sha256 of `docs/rulings.md` | `53b0d12e0c073f56f3499fdfc1114a278ba669f9ae1eb776497e38c704a650bc`          |
 
 ## Is the copy current?
 
@@ -182,6 +182,7 @@ notes forward, and the live record must be given the same revisions.
 | 261    | 4 Dec 2026  | Ben may type a price on his own hand-made quote where it still makes a profit, kept on jobs a later change leaves alone  |
 | 26     | 5 Dec 2026  | the landlord's signed-in page: repairs, homes, visits, costs and certificates, with the tenant's repair messages         |
 | 26     | 6 Dec 2026  | the landlord plan: £30 a home a month by saved card, 12 months, visits with the paid fee, and booking within a limit     |
+| 26     | 12 Dec 2026 | the landlord plan stays priced per home: £5 more for each let room after the first, a home keeps its joined price        |
 | 150    | 6 Dec 2026  | a manager kept as a landlord joins and pays as one; one monthly bill is not built                                        |
 | 150    | 10 Dec 2026 | the desk knows a landlord writing from their own number and answers from their record; let-home work is a repair         |
 
