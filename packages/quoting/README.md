@@ -422,6 +422,12 @@ draftAgentQuote           the agent's lines -> Handy's price card and the price 
     rest of its time and the extras are charged on top at its rate. An edit of the quote keeps the
     recorded minutes while the line keeps its category, up to the line's new time. Proved by
     `src/agent-quote.test.ts`.
+  - The category floor is version 2: one minimum for the whole visit, the highest of its tasks'
+    category minimums, held against all their labour and any shortfall shared over the tasks.
+    Version 1 (each task at its own minimum) is kept so a stored basis replays; a stored
+    `quoting.price_factors` row that names `category_floor` version 1 keeps pricing new quotes at 1
+    until the founder saves it at 2. The quote agent is shown past quotes' descriptions and
+    materials but never their times.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
     time block (4 hours on site 5% off labour, 8 hours 10%) and whole pounds are on; the legacy
     hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, the
