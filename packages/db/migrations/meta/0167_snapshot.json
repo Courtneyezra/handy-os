@@ -1,5 +1,5 @@
 {
-  "id": "90dfff79-5acc-4835-bb74-0bd0abba2ea0",
+  "id": "75800b0e-0f78-4b0f-9d80-91fef19d2676",
   "prevId": "0911ad73-bb67-44f5-928e-9a2579322064",
   "version": "7",
   "dialect": "postgresql",
@@ -10016,6 +10016,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "home_pence": {
+          "name": "home_pence",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -10362,8 +10369,13 @@
           "name": "joined_pence",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": 3000
+          "notNull": true
+        },
+        "joined_room_fee_pence": {
+          "name": "joined_room_fee_pence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -10455,7 +10467,7 @@
       "checkConstraints": {
         "landlord_plan_homes_joined_check": {
           "name": "landlord_plan_homes_joined_check",
-          "value": "\"landlord_plan_homes\".\"joined_pence\" > 0"
+          "value": "\"landlord_plan_homes\".\"joined_pence\" > 0 and \"landlord_plan_homes\".\"joined_room_fee_pence\" >= 0"
         }
       },
       "isRLSEnabled": false

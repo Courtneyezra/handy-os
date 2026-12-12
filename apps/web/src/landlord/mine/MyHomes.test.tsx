@@ -645,8 +645,14 @@ describe('a signed-in landlord’s homes', () => {
 });
 
 const homes = [
-  { propertyId: HOME, address: ADDRESS, onPlan: false, freeMonthUsed: false },
-  { propertyId: EMPTY_HOME, address: '8 Test Close, Beeston, NG9 2AB', onPlan: false, freeMonthUsed: false },
+  { propertyId: HOME, address: ADDRESS, onPlan: false, monthlyPence: 3000, freeMonthUsed: false },
+  {
+    propertyId: EMPTY_HOME,
+    address: '8 Test Close, Beeston, NG9 2AB',
+    onPlan: false,
+    monthlyPence: 3000,
+    freeMonthUsed: false,
+  },
 ];
 const notJoined: MyPlan = {
   open: true,

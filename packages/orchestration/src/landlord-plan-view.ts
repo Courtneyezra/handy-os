@@ -3,12 +3,18 @@
  * and the two limits. Their Plan tab and the desk both read it here, so a figure said in a chat is
  * the figure on their page.
  */
-import { LANDLORD_AGREEMENT, FOUNDING_OFFER, LANDLORD_PLAN, MyPlan } from '@handy-os/contracts';
+import {
+  LANDLORD_AGREEMENT,
+  FOUNDING_OFFER,
+  LANDLORD_PLAN,
+  MyPlan,
+  homeMonthlyPence,
+} from '@handy-os/contracts';
 import { type BusinessScope } from '@handy-os/db';
 import { leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/domain';
 import { addressLine, homesOf, LandlordNotFoundError } from '@handy-os/identity';
 import {
-  chargeablePence,
+  homesForMonth,
   foundingHomesGiven,
   isLeftFoundingTry,
   monthsToRaise,
@@ -44,6 +50,9 @@ export async function myPlan(
   const onPlan = new Set(running ? await planHomeIds(scope, running.id) : []);
   const charges = plan ? await planCharges(scope, plan.id) : [];
   const today = ukDay(now);
+  // What a home already on the plan pays; a home not on it would pay today's price.
+  const onToday = running ? await homesForMonth(scope, running, today) : null;
+  const priceOn = new Map(onToday?.homes.map((propertyId, i) => [propertyId, onToday.homePence[i]!]));
   const given = await foundingHomesGiven(scope, now);
 
   const toRaise = plan && plan.status !== 'joining' ? await monthsToRaise(scope, plan, now) : [];
@@ -55,7 +64,7 @@ export async function myPlan(
     // owed; one already raised, passed over for having no homes, or behind an owed month is not.
     const comingNow = !owedCharge(charges) && toRaise.some((month) => month.periodNumber === current);
     const on = planPeriodStart(plan.joinedOn!, comingNow ? current : current + 1);
-    const pence = await chargeablePence(scope, plan);
+    const { pence } = await homesForMonth(scope, plan, on);
     if (pence && (!plan.endsOn || on < plan.endsOn)) nextCharge = { on, pence };
     if (!plan.endsOn) {
       const would = leavingOn(plan.joinedOn!, today, LANDLORD_PLAN);
@@ -99,6 +108,9 @@ export async function myPlan(
     emergencyLimitPence: plan?.emergencyLimitPence ?? LANDLORD_PLAN.emergencyLimitPence,
     homes: (await homesOf(scope, landlordPartyId)).map((home) => ({
       propertyId: home.propertyId,
+      monthlyPence:
+        priceOn.get(home.propertyId) ??
+        homeMonthlyPence(LANDLORD_PLAN.monthlyFeePence, LANDLORD_PLAN.roomFeePence),
       address: addressLine(home.address, home.postcode),
       onPlan: onPlan.has(home.propertyId),
       freeMonthUsed: given.has(home.propertyId),

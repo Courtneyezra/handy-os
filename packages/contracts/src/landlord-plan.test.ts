@@ -21,12 +21,16 @@ describe('the landlord agreement', () => {
     expect(text).toContain(`£${LANDLORD_PLAN.roomFeePence / 100} a month more for each let room`);
   });
 
-  it('prices a home at its joined price plus £5 for each let room after the first (HAO-1043)', () => {
-    expect(homeMonthlyPence(3000, 1)).toBe(3000);
-    expect(homeMonthlyPence(3000, 2)).toBe(3500);
-    expect(homeMonthlyPence(3000, 6)).toBe(5500);
-    expect(homeMonthlyPence(3000, 0)).toBe(3000);
-    expect(homeMonthlyPence(2000)).toBe(2000);
+  it('prices a home at its joined price plus the fee it joined under for each let room after the first (HAO-1043)', () => {
+    const { monthlyFeePence: price, roomFeePence: fee } = LANDLORD_PLAN;
+    expect(homeMonthlyPence(price, fee, 1)).toBe(3000);
+    expect(homeMonthlyPence(price, fee, 2)).toBe(3500);
+    expect(homeMonthlyPence(price, fee, 6)).toBe(5500);
+    expect(homeMonthlyPence(price, fee, 0)).toBe(3000);
+  });
+
+  it('keeps £30 for a shared house already on the plan, which joined under no room fee (the captain chose keep)', () => {
+    expect(homeMonthlyPence(3000, 0, 6)).toBe(3000);
   });
 
   it('says a free home’s first visit waits for its first paid month (the captain chose to tell landlords)', () => {

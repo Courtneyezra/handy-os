@@ -3458,12 +3458,14 @@ export const landlordPlanHomes = pgTable(
     removedAt: at('removed_at'),
     /** The founding offer made this home's first month free: its plan's first charge leaves it out, and the home never gets that month free again. */
     freeMonth: boolean('free_month').notNull().default(false),
-    /** The monthly price this home joined at, before any room fee. It is the plan's price when the home was put on, and what every later month charges for it. Homes put on before this column existed keep £30. */
-    joinedPence: integer('joined_pence').notNull().default(3000),
+    /** The monthly price this home joined at, before any room fee: what every later month charges for it. Homes put on before this column existed joined at £30. */
+    joinedPence: integer('joined_pence').notNull(),
+    /** The fee for each let room after the first that this home joined under. Homes put on before the room fee existed pay none, so a shared house already on the plan keeps £30. */
+    joinedRoomFeePence: integer('joined_room_fee_pence').notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
-    check('landlord_plan_homes_joined_check', sql`${t.joinedPence} > 0`),
+    check('landlord_plan_homes_joined_check', sql`${t.joinedPence} > 0 and ${t.joinedRoomFeePence} >= 0`),
     within(
       'landlord_plan_homes_plan_fk',
       [t.businessId, t.planId],
@@ -3495,6 +3497,11 @@ export const landlordCharges = pgTable(
     periodStart: date('period_start').notNull(),
     pence: pence('pence'),
     homes: uuid('homes').array().notNull(),
+    /** What each of `homes` was charged, in the same order, so a month can be explained later. Months raised before this column have none. */
+    homePence: integer('home_pence')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
     status: text('status', { enum: LANDLORD_CHARGE_STATUSES }).notNull().default('due'),
     /** Tries of the saved card that were declined. */
     declines: integer('declines').notNull().default(0),

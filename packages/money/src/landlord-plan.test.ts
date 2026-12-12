@@ -8,7 +8,7 @@
  * embedded Postgres and the fake card provider; every person and address is invented, on Ofcom's
  * drama numbers.
  */
-import { FOUNDING_OFFER, LANDLORD_AGREEMENT, systemActor } from '@handy-os/contracts';
+import { FOUNDING_OFFER, LANDLORD_AGREEMENT, LANDLORD_PLAN, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -658,14 +658,17 @@ describe('reminders', () => {
 
 describe('each home pays the price it joined at (HAO-1043 part 1)', () => {
   const homeRows = (planId: string) =>
-    t.admin<{ joined_pence: number }>(
-      'select joined_pence from landlord_plan_homes where business_id = $1 and plan_id = $2 order by added_at, id',
+    t.admin<{ joined_pence: number; joined_room_fee_pence: number }>(
+      'select joined_pence, joined_room_fee_pence from landlord_plan_homes where business_id = $1 and plan_id = $2 order by added_at, id',
       [business.businessId, planId],
     );
 
-  it('records the current price on each home that joins, and each month charges the sum of the recorded prices', async () => {
+  it('records the price and room fee on each home that joins, and each month charges the sum of the recorded prices, keeping each home’s price on the charge', async () => {
     const plan = await aPlan(2);
-    expect((await homeRows(plan.planId)).map((row) => row.joined_pence)).toEqual([3000, 3000]);
+    expect(await homeRows(plan.planId)).toEqual([
+      { joined_pence: LANDLORD_PLAN.monthlyFeePence, joined_room_fee_pence: LANDLORD_PLAN.roomFeePence },
+      { joined_pence: LANDLORD_PLAN.monthlyFeePence, joined_room_fee_pence: LANDLORD_PLAN.roomFeePence },
+    ]);
     // One home joined earlier, at a price the plan no longer asks of new homes.
     await scoped(async (scope) => {
       const [row] = await scope.tx
@@ -681,7 +684,7 @@ describe('each home pays the price it joined at (HAO-1043 part 1)', () => {
         .limit(1);
       await scope.tx
         .update(schema.landlordPlanHomes)
-        .set({ joinedPence: 2000 })
+        .set({ joinedPence: 2000, joinedRoomFeePence: 0 })
         .where(
           and(
             eq(schema.landlordPlanHomes.businessId, scope.businessId),
@@ -702,22 +705,45 @@ describe('each home pays the price it joined at (HAO-1043 part 1)', () => {
       ['2026-10-07', 6000, 'paid'],
       ['2026-11-07', 5000, 'paid'],
     ]);
+    expect((await charges(plan.planId)).map((charge) => charge.homePence)).toEqual([
+      [3000, 3000],
+      [2000, 3000],
+    ]);
   });
 });
 
-describe('the notice of version 4, which the agreement promises 30 days ahead', () => {
+describe('the notice of a new agreement version, which the agreement promises 30 days ahead', () => {
   const termsNotices = (planId: string) =>
     t.admin<{ id: string }>(
       "select id from queue.jobs where business_id = $1 and type = 'landlord_plan.notice' and payload->>'notice' = 'terms_change' and payload->>'planId' = $2",
       [business.businessId, planId],
     );
+  const runClock = async (
+    plan: Plan,
+    day: string,
+    agreement: { version: number; approvedOn: string | null },
+  ) => {
+    now = on(day);
+    await runLandlordPlanClock(plan.money, now, agreement);
+  };
 
-  it('goes to nobody while the captain has not approved version 4’s words', async () => {
-    expect(LANDLORD_AGREEMENT.approvedOn).toBeNull();
-    const old = await aPlan(1, 1, 2);
-    await clock(old, '2026-11-07');
-    await clock(old, '2026-11-08');
-    expect(await termsNotices(old.planId)).toHaveLength(0);
+  it('goes once to a landlord on an earlier version and to nobody on the current one', async () => {
+    const earlier = await aPlan(1, 1, 2);
+    const current = await aPlan(1);
+    const approved = { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-12-09' };
+    for (const plan of [earlier, current]) {
+      await runClock(plan, '2026-11-07', approved);
+      await runClock(plan, '2026-11-08', approved);
+    }
+    expect(await termsNotices(earlier.planId)).toHaveLength(1);
+    expect(await termsNotices(current.planId)).toHaveLength(0);
+  });
+
+  it('goes to nobody while the captain has not approved the new version’s words', async () => {
+    const earlier = await aPlan(1, 1, 2);
+    const unapproved = { version: LANDLORD_AGREEMENT.version, approvedOn: null };
+    await runClock(earlier, '2026-11-07', unapproved);
+    expect(await termsNotices(earlier.planId)).toHaveLength(0);
   });
 });
 

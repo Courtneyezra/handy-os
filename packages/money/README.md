@@ -201,7 +201,7 @@ so it needs the business's CIS employer reference as any scheme payment does. Pr
 `@handy-os/contracts`), by a card saved on the provider's own page. Joining is closed until the
 agreement's wording is approved (`LANDLORD_AGREEMENT.approvedOn`; version 4 awaits it). Each home keeps the
 price it joined at, recorded in `landlord_plan_homes.joined_pence` (homes put on before it keep £30), and a
-month charges the sum of those prices through `homeMonthlyPence`, which adds `roomFeePence` for each let room after
+month charges the sum of those prices through `homeMonthlyPence`, which adds the room fee the home joined under (`joined_room_fee_pence`; none for homes already on the plan) for each let room after
 the first (rooms recorded on a home come with the let-rooms work; until then every home counts as one room). The first month is one charge for
 the homes outside the founding offer: the first 50 homes to join (`FOUNDING_OFFER`) have it free, each home
 counted once and never given it twice, held in `landlord_plan_homes.free_month`. A try at joining that is
