@@ -1,6 +1,6 @@
 # Desk rulebook
 
-The desk's rules by stage of a chat, in one place. It is **signed in part**: on 12 Dec 2026 the captain signed the rules from F1 to C12 that had no open disagreement, and the rest stay `new` or `conflict` until the captain signs them.
+The desk's rules by stage of a chat, in one place. It is **signed in part**: on 12 Dec 2026 the captain signed the rules from F1 to C12 that had no open disagreement and no design-audit source (Q5, an audit proposal, was held). Every other rule keeps its status: `signed` where it rests on a record answer or a standing direction, otherwise `new` or `conflict`, until the captain signs it.
 
 [`rulings.md`](rulings.md) stays the record of how each answer was reached, including the ones later
 decisions overtook. This page holds the rules in force, and rules wanted or proposed and marked so in their status, each with its sources. Where this page and the
