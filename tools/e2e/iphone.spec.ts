@@ -402,18 +402,18 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await expect(decline).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/1 job saved for another visit/)).toBeVisible();
   await shot(page, info, 'wp7-02-line-declined');
-  // She adds the photo report on the price card, above Book, at the one price for everyone, then
+  // She adds the first extra, tenant liaison, on the price card, above Book, at the one price for everyone, then
   // offers a second nearby day in the sheet.
   const extras = page.getByRole('list', { name: 'Add to this visit' });
-  await expect(extras).toContainText('Photo report +£15');
-  const add = extras.getByRole('button', { name: 'Add Photo report' });
+  await expect(extras).toContainText('Tenant liaison and access +£25');
+  const add = extras.getByRole('button', { name: 'Add Tenant liaison and access' });
   await expect(add).toHaveAttribute('aria-pressed', 'false');
   await add.tap();
-  await expect(extras.getByRole('button', { name: 'Remove Photo report' })).toHaveAttribute(
+  await expect(extras.getByRole('button', { name: 'Remove Tenant liaison and access' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await shot(page, info, 'wp7-02b-photo-report-added');
+  await shot(page, info, 'wp7-02b-extra-added');
   // The nearest nearby day is already hers, at the Flex price. Change opens the sheet.
   const bar = bookBar(page);
   await bar.getByRole('button', { name: 'Change' }).tap();
