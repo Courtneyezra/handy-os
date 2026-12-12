@@ -479,7 +479,7 @@ depending on the job and where you are." Parts: "We supply, they can request". I
 liability current and everyone DBS checked. The business-claim guard: "Widen it".
 Revised 24 Nov 2026 (founder): the desk may state the facts of a customer's own quote, its two prices and its
 Fixed-price guarantee line among them, to the penny and as lines on that quote. What the line gives the customer is
-still said only from an approved entry, and a guarantee in the desk's own words is still refused. SUPERSEDED for the Fixed-price guarantee line by the founder, 7 Dec 2026: no new quote carries it, so the desk states no guarantee line; a quote paid with it keeps it.
+still said only from an approved entry, and a guarantee in the desk's own words is still refused. SUPERSEDED for the Fixed-price guarantee line and the second price (the total with that line) by the founder, 7 Dec 2026: no new quote carries either, so the desk states no guarantee line and no second price; a quote paid with the line keeps it.
 **141. The delay rule.** Approved, at four working hours of our delay, with manual renewals recording who
 and why. Her line: "Sorry that took a bit longer than it should have, so we've held the price we
 originally quoted you." The 316 existing quotes: "Leave them as they are". The price lock fix goes first.
