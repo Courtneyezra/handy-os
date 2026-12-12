@@ -35,6 +35,8 @@ video reading and the quote agent, with one fixed question the first time and th
 line, priced through the real price writer. Extra work is recorded from a stand-in camera and recorder
 (`camera.ts`), since the WebKit runner has neither. Nothing else consumes the queue. No state or price is fabricated to make these steps pass.
 
+The host serves the landlord plan's current agreement as approved, so `landlord-offer.spec.ts` joins the plan as a landlord would once its words are approved, even while a new version waits for that approval and joining is shut in the shipped app.
+
 `ops-console.spec.ts` covers the remaining ops-console launch checks through the real UI and API:
 metrics and its weekly trend, an eligible autonomy promotion retained on reload, a weekly payout
 run reconciled to its ledger, an enquiry corrected and submitted, a handyman inbox reply and its

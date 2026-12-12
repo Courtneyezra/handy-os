@@ -25,7 +25,7 @@ import {
 } from '@handy-os/api/testing';
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { LANDLORD_AGREEMENT, systemActor } from '@handy-os/contracts';
 import { appendEvent, EVENT_CHANNEL, parseNotice, queueSchema, schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, listenOn, seedTestBusinesses } from '@handy-os/db/testing';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -511,6 +511,9 @@ const app = createApp({
   photos,
   quoteAgent: { client: deskQuoteModel(), vroom: null },
   privacyNotice: { businessId: business.businessId },
+  // The shipped agreement can wait for the captain to approve its words, which shuts joining; the
+  // landlord journey takes the plan as it opens once they do.
+  landlordAgreement: { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-10-01' },
   businessId: business.businessId,
   quotePage: {
     payments,
