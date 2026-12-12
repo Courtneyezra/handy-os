@@ -210,9 +210,10 @@ await withBusiness(database.db, business, async (scope) => {
     });
 });
 // `newcomer` is a login nobody has linked: the handyman Ben adds signs in with it from his invitation.
+// `planLandlord` is linked below, once the landlord with a plan and priced repairs is seeded.
 const provider = createStubAuthProvider(
   Object.fromEntries(
-    [...Object.keys(people), 'newcomer'].map((person) => [
+    [...Object.keys(people), 'newcomer', 'planLandlord'].map((person) => [
       person,
       { provider: 'clerk', subject: `iphone_${person}`, expiresAt: new Date('2026-10-08T10:00:00Z') },
     ]),
@@ -221,6 +222,14 @@ const provider = createStubAuthProvider(
 const fake = createFakePaymentProvider({ now });
 // A landlord's two tenants' repairs and a job of their own, priced and sent: the landlord's price-link journey.
 const landlordApproval = await seedLandlordApprovalFixtures(database.db, business, now, fake);
+await withBusiness(database.db, business, (scope) =>
+  linkLogin(scope, {
+    partyId: landlordApproval.partyId,
+    provider: 'clerk',
+    subject: 'iphone_planLandlord',
+    by: systemActor('iphone-fixture'),
+  }),
+);
 /** Where each payment returns to once paid, and where its back link goes: the quote page that started it. */
 const returns = new Map<string, string>();
 const cancels = new Map<string, string>();
@@ -591,7 +600,11 @@ const server = serve({
         feed,
         picks,
         landlordApproval: {
-          saved: { token: landlordApproval.tokens.saved },
+          saved: {
+            token: landlordApproval.tokens.saved,
+            jobId: landlordApproval.jobs.saved,
+            propertyId: landlordApproval.homes.saved,
+          },
           payOnly: { token: landlordApproval.tokens.payOnly },
           ownJob: { token: landlordApproval.tokens.ownJob },
         },

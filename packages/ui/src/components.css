@@ -1,4 +1,5 @@
 @import './handyman.css';
+@import './landlord.css';
 /* Ported from the design system's component CSS (the phone screens; the review-board chrome is left out).
    Values are the prototype's own. Poppins is loaded by the app (fontsource), not from a network font.
    Focus rings are an intentional addition: every control has a visible focus.
@@ -1483,4 +1484,60 @@ a.hs-notice-link:focus-visible {
   .hs-l-wide > .hs-top .hs-big {
     font-size: 15px;
   }
+}
+
+/* The customer look (DESIGN.md): green and yellow on dark navy, as the quote page has them. A rebuilt
+   customer surface sets .hs-look-customer on its frame; the ones not yet rebuilt keep navy and amber.
+   These come last so that they win over the rules above at the same weight. */
+.hs-look-customer {
+  background: var(--page-customer);
+  color: var(--slate-900);
+}
+.hs-look-customer .hs-top,
+.hs-look-customer .hs-price {
+  background: var(--slate-900);
+}
+.hs-look-customer .hs-top .hs-ey,
+.hs-look-customer .hs-price .hs-ey,
+.hs-look-customer .hs-logo i {
+  color: var(--quote-green-light);
+}
+.hs-look-customer .hs-price .hs-amt {
+  color: var(--white);
+}
+.hs-look-customer .hs-btn-hy {
+  background: var(--quote-yellow);
+  color: var(--navy);
+}
+.hs-look-customer .hs-slot[aria-pressed='true'],
+.hs-look-customer .hs-slot[aria-checked='true'] {
+  border-color: var(--quote-green);
+  background: var(--quote-green);
+  color: var(--slate-900);
+}
+.hs-look-customer .hs-slot[aria-pressed='true'] .hs-tiny,
+.hs-look-customer .hs-slot[aria-checked='true'] .hs-tiny {
+  color: var(--slate-900);
+}
+/* The edge of a control is 3:1 or more on white: the older pale edges are 1.5:1. */
+.hs-look-customer .hs-field,
+.hs-look-customer .hs-slot,
+.hs-look-customer .hs-btn-ghost {
+  border-color: var(--slate-500);
+}
+.hs-look-customer .hs-btn-ghost {
+  color: var(--navy);
+}
+/* The look has no amber: a chip that asks for something is dark. */
+.hs-look-customer .hs-chip-a {
+  background: var(--slate-900);
+  color: var(--white);
+}
+/* A shared part's default button is amber in the staff look; here it is the plain dark one. */
+.hs-look-customer .hs-btn-amber {
+  background: var(--navy);
+  color: var(--white);
+}
+.hs-look-customer .hs-top .hs-btn:focus-visible {
+  outline-color: var(--quote-green-light);
 }

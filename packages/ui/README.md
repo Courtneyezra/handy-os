@@ -34,6 +34,12 @@ Its shared primitives are `HandymanTabs`, `WorkCard`, `WorkGroup`, `RoundButton`
 root `DESIGN.md` from it, in Stitch's open format, and `/gallery` shows both. A screen keeps the styles
 above until its surface is rebuilt.
 
+A rebuilt customer surface sets `hs-look-customer` on its frame, which turns the shared components to
+the customer look: a dark navy bar, a yellow main button, green for what is chosen, control edges at
+3:1 and no amber. `CustomerPage` is that frame: one dark bar with the wordmark and whatever `bar`
+holds, over one centred column that starts with `lead` (a way back, the page's title). The landlord's
+and tenant's pages are built on it, and their parts are in `src/landlord.css`.
+
 ## What a screen is
 
 A reference screen is `Screen`, then `TopBar`, then `Body`, then cards. The handyman shell uses

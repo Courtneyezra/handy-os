@@ -715,12 +715,16 @@ closes it on this device. Your homes with no session, and a link that has run ou
 private link** (`SendMyLink.tsx`).
 
 **Your homes** (`/my-homes`, `src/landlord/mine/`), for a private link's session or a signed-in landlord,
-wears the customer look outside the shell. **Repairs** puts those needing their yes first; approving opens the quote page,
+wears the customer look outside the shell: `CustomerPage` from `@handy-os/ui`, one dark bar over one
+centred column, with the four tabs in the bar from 600px and at the foot of a phone. Its styles are the
+design system's (`packages/ui/src/landlord.css`); the pages keep no stylesheet of their own. A screen
+has one yellow button, so the first thing that needs the landlord carries it and the next ones a plain
+one. **Repairs** puts those needing their yes first; approving opens the quote page,
 and a repair's own address shows the tenant's messages, the photos and the invoice. **Homes** lists
 each home's tenant, open repairs, certificates and what was paid for repairs this year, adds a home or a pasted list and
 downloads the costs as a CSV. Moving a tenant out is Ben's. **Visits** shows the last finished visit's checks and picks or moves the next one.
 **Ask Handy** opens WhatsApp, and is not offered with no WhatsApp number configured. A home's page
-carries the **Rental database** panel on a plan home (answers to copy, bedrooms, dwelling type and "no gas" set by the landlord, papers they file themselves, a button to mark an entry updated, and the home record as a PDF) and the same **Home file**, with the home's own access and parking notes above it; the job sheet
+carries the **Rental database** panel on a plan home (answers to copy, bedrooms, dwelling type and "no gas" set by the landlord, papers they file themselves, a button to mark an entry updated, and the home record as a PDF) and the same **Home file**, with the home's own access and parking notes above it, shut until the landlord opens it behind a line that says what it holds; the job sheet
 shows it to a handyman once the job is booked for him, and the desk tells a tenant from their own
 home's file where things are. Who reads what is
 decided by the API (`apps/api/src/views/landlord-page.ts`), proved by `apps/api/src/landlord-page.test.ts`.
@@ -735,7 +739,9 @@ money** also lists until it is paid. The handyman's visits sit in **Work**, each
 room at a time and, on its day, **Running late** tells whoever is still to come. Ben's calendars mark a
 visit's half day, and every calendar keeps the mark once the visit is finished. This week's pay on **Work** and **Me** counts a visit in the week of its day: booked
 before it is finished, then owed or paid. The report (`/visit-report/:token`, `src/visits/`) wears the customer
-look and needs no sign-in. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
+look and needs no sign-in, as does the tenant's pick-a-day link (`/pick-a-day/:token`, `src/tenant/`),
+which never shows a price: a time is pressed and the one button that books it stays at the foot of the
+screen. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
 
 ## Ben's call facts
 

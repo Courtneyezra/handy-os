@@ -3,7 +3,7 @@
  * address is the credential.
  */
 import { VISIT_REPORT_API_PATH, VisitReportView } from '@handy-os/contracts';
-import { Body, Button, Card, Chip, Screen, TopBar } from '@handy-os/ui';
+import { Button, Card, Chip, CustomerPage } from '@handy-os/ui';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
@@ -46,13 +46,10 @@ function Row({ line }: { line: Line }) {
 
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <Screen surface="customer" layout="column" style={{ minHeight: '100dvh' }}>
-      <TopBar surface="customer" logo title="Home visit" />
-      <Body className="hs-report">
-        {children}
-        <PrivacyLink />
-      </Body>
-    </Screen>
+    <CustomerPage>
+      {children}
+      <PrivacyLink />
+    </CustomerPage>
   );
 }
 
@@ -96,7 +93,7 @@ function VisitReport({ token, api }: VisitReportAppProps) {
     <Frame>
       <header className="hs-stack">
         <p>
-          <Chip tone="a">Visited {dateWords(view.visitedOn)}</Chip>
+          <Chip tone="s">Visited {dateWords(view.visitedOn)}</Chip>
         </p>
         <h1 className="hs-balance">{view.address}</h1>
         <p>

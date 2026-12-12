@@ -44,9 +44,8 @@ function Answer({ row }: { row: NonNullable<MyHome['rental']>[number] }) {
     <li className="hs-mine-row">
       <span>
         <span className="hs-tiny">{row.question}</span>
-        <br />
         {row.answer !== null ? <b>{row.answer}</b> : <span className="hs-mine-sub">{row.missing}</span>}
-        {row.source && row.answer !== null && <span className="hs-tiny"> · {row.source}</span>}
+        {row.source && row.answer !== null && <span className="hs-tiny">{row.source}</span>}
       </span>
       {row.answer !== null && (
         <Button
@@ -118,11 +117,11 @@ function Facts({ home }: { home: MyHome }) {
           ))}
         </select>
       </label>
-      <label>
-        <input type="checkbox" checked={noGas} onChange={(event) => setNoGas(event.target.checked)} /> This
-        home has no gas supply
+      <label className="hs-mine-choice">
+        <input type="checkbox" checked={noGas} onChange={(event) => setNoGas(event.target.checked)} />
+        <span>This home has no gas supply</span>
       </label>
-      <Button variant="dark" type="submit" busy={save.isPending} disabled={!valid}>
+      <Button variant="navy" type="submit" busy={save.isPending} disabled={!valid}>
         Save
       </Button>
       {said && <p role="status">{said}</p>}
@@ -251,7 +250,7 @@ function FilePaper({ home }: { home: MyHome }) {
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           />
         </label>
-        <Button variant="dark" type="submit" busy={busy}>
+        <Button variant="navy" type="submit" busy={busy}>
           Keep this paper
         </Button>
         {said && <p role="status">{said}</p>}
@@ -308,15 +307,15 @@ export function RentalPanel({ home }: { home: MyHome }) {
   const [said, setSaid] = useState<string | null>(null);
   if (!home.rental)
     return (
-      <Card className="hs-stack hs-mine-card">
+      <Card className="hs-stack">
         <p>The rental database pack, with your answers ready to copy, is part of the landlord plan.</p>
-        <Link className="hs-mine-rowlink" href="/my-homes/plan">
+        <Link className="hs-mine-file" href="/my-homes/plan">
           See the plan
         </Link>
       </Card>
     );
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <p className="hs-mine-sub">
         You register each home on the rental database yourself. These are the answers Handy can give from your
         record. Copy each one into the service.
