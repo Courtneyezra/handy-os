@@ -43,9 +43,11 @@ describe('the desk quote page', () => {
     const rows = within(screen.getByRole('list', { name: 'Examples' })).getAllByRole('listitem');
     expect(rows.map((row) => within(row).getByLabelText(/^Caption/))).toHaveLength(3);
     expect(within(rows[0]!).getByLabelText('Caption 1')).toHaveValue('A retiled wall');
-    expect(
-      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Quote page' }),
-    ).toHaveAttribute('href', '/desk/quote-page');
+    const others = screen.getByRole('navigation', { name: 'Other pages' });
+    await userEvent.click(within(others).getByText('More'));
+    const link = within(others).getByRole('link', { name: 'Quote page' });
+    expect(link).toHaveAttribute('href', '/desk/quote-page');
+    expect(link).toHaveAttribute('aria-current', 'page');
   });
 
   it('says which items show as reels: a video marked as our own work, and it changes as it is ticked', async () => {

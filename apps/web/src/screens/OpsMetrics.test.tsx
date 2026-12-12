@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { OPS_METRIC_KEYS, type OpsMetric } from '@handy-os/contracts';
 import { expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
@@ -89,8 +90,12 @@ it('shows each metric of the closed week in its own unit, and the weeks before',
   expect(within(list).getByRole('listitem', { name: 'Messages per case' })).toHaveTextContent('1.5');
   const trend = screen.getByRole('region', { name: 'Week by week' });
   expect(trend).toHaveTextContent('28 Sept: 5 min · 5 Oct: 20 min');
+  const others = screen.getByRole('navigation', { name: 'Other pages' });
+  await userEvent.click(within(others).getByText('More'));
   expect(
-    within(screen.getByRole('navigation', { name: 'Builder tools' })).getByRole('link', { name: 'Metrics' }),
+    within(within(others).getByRole('group', { name: 'Builder tools' })).getByRole('link', {
+      name: 'Metrics',
+    }),
   ).toHaveAttribute('aria-current', 'page');
 });
 
