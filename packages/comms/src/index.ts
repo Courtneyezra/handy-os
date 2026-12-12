@@ -28,6 +28,7 @@ export {
   raiseCardForMissedCall,
   benMissedMessage,
   placeBenCall,
+  placeBenJobCall,
   ringWaitingCall,
   waitingForReady,
   beginOfficeDial,

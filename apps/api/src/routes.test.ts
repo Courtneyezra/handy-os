@@ -1771,6 +1771,47 @@ describe('POST /v1/jobs/:jobId/calls', () => {
     await release(result.bridgeId);
   });
 
+  // The production error sweep's err-000630cb: the desk's Call on a card about a job went through the
+  // handyman's call, refused while he held no Handy number. The desk's call about a job is Ben's own.
+  it('lets only the desk ring a job’s customer through Ben, needing no Handy number of the handyman’s', async () => {
+    await isolatedRouteFixtures(async () => {
+      await setTestSetting(t.db, seeded.first, 'call.ben_e164', '+441632960811', NOW);
+      await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900995'], NOW);
+      const request = (person: Person, jobId = seeded.first.jobId) =>
+        createApp({ auth, calls: { voice, publicBaseUrl: ORIGIN } }).request(
+          `${ORIGIN}${API_ROUTES.deskJobCall.path.replace(':jobId', jobId)}`,
+          {
+            method: 'POST',
+            headers: { authorization: `Bearer ${person}`, [BUSINESS_HEADER]: seeded.first.businessId },
+          },
+        );
+      expect((await request('handyman')).status).toBe(403);
+      expect((await request('operator', seeded.second.jobId)).status).toBe(404);
+      const before = voice.placed.length;
+      const response = await request('operator');
+      expect(response.status).toBe(200);
+      const { bridgeId } = API_ROUTES.deskJobCall.response.parse(await response.json());
+      // Ben's phone first, from the business's own line, and nobody else's.
+      expect(voice.placed.slice(before)).toEqual([
+        expect.objectContaining({ to: '+441632960811', from: '+447700900995' }),
+      ]);
+      const [bridge] = await t.admin<{
+        job_id: string;
+        customer_party_id: string;
+        contractor_party_id: string | null;
+      }>(
+        'select job_id, customer_party_id, contractor_party_id from bridge_calls where business_id = $1 and id = $2',
+        [seeded.first.businessId, bridgeId],
+      );
+      expect(bridge).toEqual({
+        job_id: seeded.first.jobId,
+        customer_party_id: seeded.first.parties.customer,
+        contractor_party_id: null,
+      });
+      await release(bridgeId);
+    });
+  });
+
   it('lets only the desk say Ready for a call waiting on it, which claims the one ring for the queue', async () => {
     const [conversation] = await t.admin<{ id: string }>(
       'select id from conversations where business_id=$1 limit 1',
