@@ -6,6 +6,8 @@ The desk's rules by stage of a chat, in one place. It is **signed in part**: on 
 decisions overtook. This page holds the rules in force, and rules wanted or proposed and marked so in their status, each with its sources. Where this page and the
 record differ for a signed rule, the difference is a defect in one of them: fix it, do not pick.
 
+**Keeping it current.** A new decision about what the desk does enters this page in the same pull request that builds it, with its source. Code, tests and journeys cite a rule here or an answer still in force, never an answer marked overtaken below; `pnpm evals:list` fails on one.
+
 **Status.** `signed`: rests on an answer in the record or a standing direction, or the captain signed it on 12 Dec 2026. `new`: built or decided
 outside the record, or proposed, and awaiting the captain's signature here. `conflict`: two sources
 disagree, or the desk departs from one; see [Open conflicts](#open-conflicts). `not built`: the rule is
