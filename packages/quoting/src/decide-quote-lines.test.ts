@@ -220,6 +220,22 @@ describe('the lines kept, priced as if they were the whole quote', () => {
     expect(sum(kept)).toBe(sum(alone.lines));
     // The floor's move is the line's labour, which his pay and the date tiers read.
     expect(kept.map((l) => l.labourPence)).toEqual([10_200]);
+    // The event says what moved: the labour as well as the adjustment.
+    const repriced = await withBusiness(t.db, business, (scope) =>
+      scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.businessId, scope.businessId),
+            eq(schema.events.jobId, before.jobId),
+            eq(schema.events.type, 'quote.line_kept_repriced'),
+          ),
+        ),
+    );
+    expect(repriced.map((e) => e.payload)).toMatchObject([
+      { fromLabourPence: before.lines.find((l) => l.lineKey === 'tap')!.labourPence, toLabourPence: 10_200 },
+    ]);
   });
 
   it('keeps the 5% when the jobs kept are still over four hours', async () => {

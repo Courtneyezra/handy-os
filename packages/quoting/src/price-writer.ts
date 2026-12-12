@@ -5897,6 +5897,8 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
           quoteVersionId: version.id,
           fromAdjustmentPence: was.adjustmentPence,
           toAdjustmentPence: repriced.adjustmentPence,
+          fromLabourPence: was.labourPence,
+          toLabourPence: repriced.labourPence,
           keptLines: priced.size,
         },
         idempotencyKey: `quote.line_kept_repriced:${row.id}`,

@@ -484,7 +484,8 @@ draftAgentQuote           the agent's lines -> Handy's price card and the price 
   the whole quote (`keptLinesPriced`, the founder's call of 22 Nov 2026): the version's price factor
   basis is replayed on them alone, so the time block (5% at 4 hours on site, 10% at 8) applies only
   while the jobs kept still qualify. The charge reads it, and `decideQuoteLines` writes each kept
-  line's moved adjustment with a `quote.line_kept_repriced` event. Nothing crossed, no basis, stored
+  line's moved adjustment, and its labour where the visit minimum is shared differently over the
+  lines kept, with a `quote.line_kept_repriced` event recording both. Nothing crossed, no basis, stored
   lines the basis does not price penny for penny, an own price, an emergency rate or an active
   commercial policy leave the stored prices as they are. What the lines kept cost at a tier is
   `keptTierPrice`: the tier's discount or premium on its recorded basis (see date tiers below), or its
