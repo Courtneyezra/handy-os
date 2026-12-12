@@ -991,6 +991,37 @@ test('Ben takes a thread on the job and releases it, and marks a held case scope
   await shot(page, info, 'ben-marked-scoped');
 });
 
+// The record screens (hub plan, piece 4) on a phone: a customer's Notes say who reads them, and a
+// landlord's home opens one column wide with Back to cards.
+// It runs before the test below, which erases the customer it opens from the Pipeline.
+test('Ben reads a customer’s notes and a home’s record on his phone and goes back to the cards', async ({
+  page,
+}) => {
+  await person(page, 'operator');
+  await page.goto('/desk/pipeline');
+  await page.locator('.dpl-board .dpl-tile').filter({ hasText: 'Bleed the radiators' }).tap();
+  const job = page.getByRole('region', { name: 'Job', exact: true });
+  await job.getByRole('button', { name: 'More', exact: true }).tap();
+  await job.getByRole('button', { name: 'The customer’s history' }).tap();
+  const customer = page.getByRole('region', { name: 'Customer', exact: true });
+  await customer.getByRole('tab', { name: /^Notes/ }).tap();
+  await expect(customer.getByText(/handyman on this customer’s jobs reads these notes/)).toBeVisible();
+  await expect(customer.getByRole('textbox', { name: 'Note' })).toBeVisible();
+
+  await page.goto('/desk/landlords');
+  await page.getByRole('link', { name: /Priya Shah/ }).tap();
+  const elm = page.getByRole('listitem').filter({ hasText: '14 Elm Road' });
+  await elm.getByRole('link', { name: 'Open the home record' }).tap();
+  const home = page.getByRole('region', { name: 'Home', exact: true });
+  await expect(home.getByRole('heading', { name: /14 Elm Road/ })).toBeVisible();
+  expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  );
+  await home.getByRole('button', { name: 'Back to cards' }).tap();
+  await expect(page).toHaveURL('/desk');
+  await expect(home).toHaveCount(0);
+});
+
 test('Ben records HMRC verification and a bank payee; the owner exports the CIS return and erases a customer; the handyman reads his weekly pay', async ({
   page,
 }, info) => {
@@ -1086,34 +1117,4 @@ test('Ben records HMRC verification and a bank payee; the owner exports the CIS 
     'Statement 1 · Paid',
   );
   await shot(page, info, 'handyman-weekly-pay');
-});
-
-// The record screens (hub plan, piece 4) on a phone: a customer's Notes say who reads them, and a
-// landlord's home opens one column wide with Back to cards.
-test('Ben reads a customer’s notes and a home’s record on his phone and goes back to the cards', async ({
-  page,
-}) => {
-  await person(page, 'operator');
-  await page.goto('/desk/pipeline');
-  await page.locator('.dpl-board .dpl-tile').filter({ hasText: 'Bleed the radiators' }).tap();
-  const job = page.getByRole('region', { name: 'Job', exact: true });
-  await job.getByRole('button', { name: 'More', exact: true }).tap();
-  await job.getByRole('button', { name: 'The customer’s history' }).tap();
-  const customer = page.getByRole('region', { name: 'Customer', exact: true });
-  await customer.getByRole('tab', { name: /^Notes/ }).tap();
-  await expect(customer.getByText(/handyman on this customer’s jobs reads these notes/)).toBeVisible();
-  await expect(customer.getByRole('textbox', { name: 'Note' })).toBeVisible();
-
-  await page.goto('/desk/landlords');
-  await page.getByRole('link', { name: /Priya Shah/ }).tap();
-  const elm = page.getByRole('listitem').filter({ hasText: '14 Elm Road' });
-  await elm.getByRole('link', { name: 'Open the home record' }).tap();
-  const home = page.getByRole('region', { name: 'Home', exact: true });
-  await expect(home.getByRole('heading', { name: /14 Elm Road/ })).toBeVisible();
-  expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
-    page.viewportSize()!.width,
-  );
-  await home.getByRole('button', { name: 'Back to cards' }).tap();
-  await expect(page).toHaveURL('/desk');
-  await expect(home).toHaveCount(0);
 });
