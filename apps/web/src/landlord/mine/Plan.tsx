@@ -15,6 +15,7 @@ import { Address } from './Address';
 
 const REFUSED: Readonly<Record<string, string>> = {
   joining_closed: 'Joining is not open yet.',
+  managers_only: 'The plan without visits is for property managers.',
   agreement_changed: 'The terms have changed since you opened this page. Reload it and read them again.',
   cards_unavailable: 'Cards cannot be saved just now. Try again later.',
 };
@@ -81,13 +82,16 @@ function Join({ plan }: { plan: MyPlan }) {
   const join = usePost('myPlanJoin', {}, ['myPlan']);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [agreed, setAgreed] = useState(false);
+  const [noVisits, setNoVisits] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const chosen = plan.homes.filter((home) => !left.has(home.propertyId));
+  const cheaper = plan.monthlyFeePence - (plan.noVisitsFeePence ?? plan.monthlyFeePence);
+  const priceOf = (home: { monthlyPence: number }) => home.monthlyPence - (noVisits ? cheaper : 0);
   const freeHomes = chosen.filter((home) => !home.freeMonthUsed).slice(0, plan.foundingHomesLeft);
   const free = freeHomes.length;
   const today =
-    chosen.reduce((sum, home) => sum + home.monthlyPence, 0) -
-    freeHomes.reduce((sum, home) => sum + home.monthlyPence, 0);
+    chosen.reduce((sum, home) => sum + priceOf(home), 0) -
+    freeHomes.reduce((sum, home) => sum + priceOf(home), 0);
   if (!plan.open) return <p role="status">Joining is not open yet. We will tell you when you can join.</p>;
   if (!plan.homes.length) return <p role="status">Add a home under Homes, then you can join.</p>;
   return (
@@ -103,7 +107,11 @@ function Join({ plan }: { plan: MyPlan }) {
           if (!agreed) return setSaid('Tick the box to agree to the terms.');
           setSaid(null);
           join.mutate(
-            { agreementVersion: plan.agreementVersion, propertyIds: chosen.map((home) => home.propertyId) },
+            {
+              agreementVersion: plan.agreementVersion,
+              propertyIds: chosen.map((home) => home.propertyId),
+              ...(noVisits ? { visits: false } : {}),
+            },
             {
               onSuccess: ({ url }) => window.location.assign(url),
               onError: (error) => setSaid(saidOf(error)),
@@ -131,11 +139,27 @@ function Join({ plan }: { plan: MyPlan }) {
                 <span>
                   <Address address={home.address} />
                 </span>
-                <span className="hs-mine-sub">{pounds(home.monthlyPence)} a month</span>
+                <span className="hs-mine-sub">{pounds(priceOf(home))} a month</span>
               </span>
             </label>
           ))}
         </fieldset>
+        {plan.noVisitsFeePence !== null && (
+          <fieldset className="hs-mine-choices">
+            <legend>For property managers</legend>
+            <label className="hs-mine-choice">
+              <input type="radio" name="visits" checked={!noVisits} onChange={() => setNoVisits(false)} />
+              <span>The plan with two planned visits a year, {pounds(plan.monthlyFeePence)} a home</span>
+            </label>
+            <label className="hs-mine-choice">
+              <input type="radio" name="visits" checked={noVisits} onChange={() => setNoVisits(true)} />
+              <span>
+                The manager plan without visits, {pounds(plan.noVisitsFeePence)} a home. No visits are booked
+                for its homes.
+              </span>
+            </label>
+          </fieldset>
+        )}
         <Agreement />
         <label className="hs-mine-choice">
           <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />

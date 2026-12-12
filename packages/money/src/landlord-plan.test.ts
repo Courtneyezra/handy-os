@@ -58,7 +58,7 @@ afterEach(() => t?.close());
 
 const scoped = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, work);
 
-async function aLandlord(homeCount: number) {
+async function aLandlord(homeCount: number, kind: 'landlord' | 'manager' = 'landlord') {
   const phone = `+447700900${serial++}`;
   return scoped(async (scope) => {
     const writing = { by: BY, createdFrom: 'staff' as const };
@@ -66,7 +66,7 @@ async function aLandlord(homeCount: number) {
       ...writing,
       name: 'Robin Example',
       phone,
-      kind: 'landlord',
+      kind,
     });
     const homes: string[] = [];
     for (let number = 0; number < homeCount; number += 1)
@@ -730,6 +730,57 @@ describe('a home added to a plan agreed under version 3 (HAO-1043 part 1)', () =
     );
     expect(fees).toHaveLength(2);
     expect(fees.map((row) => row.joined_room_fee_pence)).toEqual([0, 0]);
+  });
+});
+
+describe('the manager plan without visits (HAO-1043 part 4)', () => {
+  const join = (landlordId: string, propertyIds: string[]) =>
+    scoped((scope) =>
+      startPlan(scope, {
+        landlordId,
+        agreementVersion: APPROVED.version,
+        propertyIds,
+        by: BY,
+        now: JOINED,
+        agreement: APPROVED,
+        visits: false,
+      }),
+    );
+
+  it('charges a manager the home price less £10 for each home, including a home added later', async () => {
+    const manager = await aLandlord(2, 'manager');
+    const provider = createFakePaymentProvider({ now: () => now });
+    const { planId } = await joinedPlan(t.db, business, {
+      landlordId: manager.landlordId,
+      propertyIds: [manager.homes[0]!],
+      at: JOINED,
+      provider,
+      visits: false,
+    });
+    await scoped((scope) =>
+      setPlanHome(scope, {
+        planId,
+        propertyId: manager.homes[1]!,
+        onPlan: true,
+        by: BY,
+        now: on('2026-10-10'),
+      }),
+    );
+    const rows = await t.admin<{ joined_pence: number }>(
+      'select joined_pence from landlord_plan_homes where business_id = $1 and plan_id = $2',
+      [business.businessId, planId],
+    );
+    expect(rows.map((row) => row.joined_pence)).toEqual([2000, 2000]);
+    expect((await planRow(planId)).visits).toBe(false);
+    expect(await months(planId)).toEqual([['2026-10-07', 2000, 'paid']]);
+  });
+
+  it('is refused to a landlord who is not a property manager, and nothing is kept', async () => {
+    const landlord = await aLandlord(1);
+    await expect(join(landlord.landlordId, landlord.homes)).rejects.toMatchObject({ why: 'managers_only' });
+    expect(
+      await t.admin('select id from landlord_plans where landlord_id = $1', [landlord.landlordId]),
+    ).toEqual([]);
   });
 });
 

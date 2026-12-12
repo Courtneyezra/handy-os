@@ -15,6 +15,8 @@ export const LANDLORD_PLAN = {
   monthlyFeePence: 3000,
   /** Added for each let room of a home beyond its first, VAT included. */
   roomFeePence: 500,
+  /** What a home's two planned visits cost Handy a month: a manager plan without visits is this much cheaper. */
+  visitsPence: 1000,
   minimumMonths: 12,
   /** Counted in whole days after the day of joining. */
   coolingOffDays: 14,
@@ -25,6 +27,10 @@ export const LANDLORD_PLAN = {
   retryAfterDays: [3, 7],
   reminderEveryMonths: 6,
 } as const;
+
+/** The monthly price a home joins at: the home price, less what the visits cost where the plan has none. */
+export const joinPricePence = (visits: boolean): number =>
+  LANDLORD_PLAN.monthlyFeePence - (visits ? 0 : LANDLORD_PLAN.visitsPence);
 
 /** The first agreement version that charges the room fee: a home put on a plan agreed to an earlier version pays none. */
 export const ROOM_FEE_FROM_AGREEMENT_VERSION = 4;
@@ -71,6 +77,12 @@ export const LANDLORD_AGREEMENT: {
       paragraphs: [
         '£30 a month for each home on your plan, VAT included, by the card you save. You pay the first month today, then the same date each month.',
         'A home that is let room by room costs £5 a month more for each let room after the first. A home keeps the price it joined at: if the price for new homes goes up later, the homes already on your plan stay at the price they joined at. Homes already on your plan before this version pay no room fee: a shared house on your plan keeps its £30.',
+      ],
+    },
+    {
+      title: 'If you manage homes for other owners',
+      paragraphs: [
+        'If you look after homes for their owners, you may instead choose the manager plan when you join. It is the same plan with the same repairs, and £10 a month less for each home: £20 a month, VAT included. It has no planned visits, and we book none for its homes. The room fee and everything else here is the same, and a home keeps the price it joined at. You choose between the two plans when you join.',
       ],
     },
     {
@@ -217,6 +229,7 @@ export const NIGHT_VISIT_SAFE_LANDLORD_WORDS =
  *   no_homes             no home to join with
  *   no_plan              nothing to change
  *   unknown_home         not one of this landlord's homes
+ *   managers_only        the plan without visits is for property managers
  *   cards_unavailable    cards cannot be saved just now
  */
 export const LANDLORD_PLAN_REFUSALS = [
@@ -226,6 +239,7 @@ export const LANDLORD_PLAN_REFUSALS = [
   'no_homes',
   'no_plan',
   'unknown_home',
+  'managers_only',
   'cards_unavailable',
 ] as const;
 export type LandlordPlanRefusal = (typeof LANDLORD_PLAN_REFUSALS)[number];
@@ -239,6 +253,10 @@ export const MyPlan = z.object({
   /** Whether a landlord without a plan may join. */
   open: z.boolean(),
   monthlyFeePence: pence,
+  /** What a home costs a month on the plan without visits, offered only to a property manager; null for anyone else. */
+  noVisitsFeePence: pence.nullable(),
+  /** Whether the running plan includes the two planned visits; true when there is none. */
+  visits: z.boolean(),
   /** Founding homes still to be given their first month free: a joining landlord's homes that have not had it are free up to this. */
   foundingHomesLeft: z.number().int().nonnegative(),
   agreementVersion: z.number().int(),
@@ -290,6 +308,8 @@ export type MyPlan = z.infer<typeof MyPlan>;
 export const JoinPlanRequest = z.strictObject({
   agreementVersion: z.number().int().positive(),
   propertyIds: z.array(id).min(1),
+  /** False takes the manager plan without visits; only a property manager may. Left out, the plan has visits. */
+  visits: z.boolean().optional(),
 });
 export type JoinPlanRequest = z.infer<typeof JoinPlanRequest>;
 

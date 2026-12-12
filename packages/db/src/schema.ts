@@ -3427,6 +3427,8 @@ export const landlordPlans = pgTable(
     cardPageExpiresAt: at('card_page_expires_at'),
     spendingLimitPence: integer('spending_limit_pence').notNull(),
     emergencyLimitPence: integer('emergency_limit_pence').notNull(),
+    /** False for a property manager's plan without visits: its homes join at less and get none booked. */
+    visits: boolean('visits').notNull().default(true),
     /** The first day the plan no longer covers: set when the landlord asks to leave. */
     endsOn: date('ends_on'),
     endReason: text('end_reason', { enum: LANDLORD_PLAN_END_REASONS }),

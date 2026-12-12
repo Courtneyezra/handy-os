@@ -202,7 +202,7 @@ so it needs the business's CIS employer reference as any scheme payment does. Pr
 agreement's wording is approved (`LANDLORD_AGREEMENT.approvedOn`; version 4 awaits it). Each home keeps the
 price it joined at, recorded in `landlord_plan_homes.joined_pence` (homes put on before it keep £30), and a
 month charges the sum of those prices through `homeMonthlyPence`, which adds the room fee the home joined under (`joined_room_fee_pence`; none for homes already on the plan) for each let room after
-the first (rooms recorded on a home come with the let-rooms work; until then every home counts as one room). The first month is one charge for
+the first (rooms recorded on a home come with the let-rooms work; until then every home counts as one room). A property manager may instead take the plan without visits (`landlord_plans.visits` false, `joinPricePence`): its homes join at £10 less (`LANDLORD_PLAN.visitsPence`) and `planHomeVisits` plans none for them; anyone else asking for it is refused `managers_only`. The first month is one charge for
 the homes outside the founding offer: the first 50 homes to join (`FOUNDING_OFFER`) have it free, each home
 counted once and never given it twice, held in `landlord_plan_homes.free_month`. A try at joining that is
 closed, or left for three days with no card page open, gives its homes back, and a left one can no longer take a card. When every

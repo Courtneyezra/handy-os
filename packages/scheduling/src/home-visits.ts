@@ -91,10 +91,10 @@ export async function planHomeVisit(
 
 /**
  * Whether the landlord's plan pays for visits to this home: it is on their active plan and a month of
- * it has been paid. A visit already booked goes ahead whatever this says.
+ * it has been paid, and the plan includes visits (a manager's plan without them books none). A visit already booked goes ahead whatever this says.
  */
 const paidFor = (businessId: SQLWrapper | string, landlordId: SQLWrapper, propertyId: SQLWrapper) =>
-  sql`exists (select 1 from landlord_plan_homes h join landlord_plans lp on lp.business_id = h.business_id and lp.id = h.plan_id join landlord_charges c on c.business_id = lp.business_id and c.plan_id = lp.id where h.business_id = ${businessId} and h.property_id = ${propertyId} and h.removed_at is null and lp.landlord_id = ${landlordId} and lp.status = 'active' and c.status = 'paid' and h.property_id = any(c.homes))`;
+  sql`exists (select 1 from landlord_plan_homes h join landlord_plans lp on lp.business_id = h.business_id and lp.id = h.plan_id join landlord_charges c on c.business_id = lp.business_id and c.plan_id = lp.id where h.business_id = ${businessId} and h.property_id = ${propertyId} and h.removed_at is null and lp.landlord_id = ${landlordId} and lp.status = 'active' and lp.visits and c.status = 'paid' and h.property_id = any(c.homes))`;
 
 export async function homeVisitPaidFor(
   scope: BusinessScope,
