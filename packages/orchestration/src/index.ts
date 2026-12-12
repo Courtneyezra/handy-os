@@ -343,6 +343,7 @@ export {
   instantPagePriority,
   instantPageStart,
   instantPageToday,
+  instantPageWhen,
   picksDiary,
   picksToday,
   jobOfPost,

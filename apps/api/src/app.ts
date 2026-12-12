@@ -116,7 +116,7 @@ import {
   fillQuoteJobsForOperator,
   type DeskQuoteDraftDeps,
   reviseJobPost,
-  instantPageStart,
+  instantPageWhen,
   type ObjectStore,
 } from '@handy-os/orchestration';
 import {
@@ -1195,7 +1195,7 @@ export function createApp(options: AppOptions): Hono<Env> {
                   providers: delivery.providers,
                   now: delivery.now?.() ?? now,
                   ...(delivery.compose ? { compose: delivery.compose } : {}),
-                  pageStart: instantPageStart,
+                  pageStart: instantPageWhen,
                 },
               }
             : {}),

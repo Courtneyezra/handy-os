@@ -12,8 +12,9 @@
  *
  * - the link exactly as given, once, on its own line: "👉 See your quote: <link>";
  * - a fixed price, no visit needed, and when it can start as her quote page says it: she can book it
- *   now, from its earliest start; with no day online, that there are no dates online yet and she can
- *   message us (only when the version carries an instant price);
+ *   now, from its earliest start; with no day to pick but Priority, or today at its price, on sale,
+ *   that she can book that there at the Priority price; with nothing to book online, that there are
+ *   no dates online yet and she can message us (only when the version carries an instant price);
  * - the one question for their first name the desk's answer asked, kept as a line of its own (`nameAskIn`);
  * - the business's approved words that the desk's answer on the turn says, as written, figures and all
  *   (`approvedSentencesIn`): the rules on what the message may say read only the rest;
@@ -37,7 +38,9 @@ import { sentencesOf, withoutDashPunctuation } from '@handy-os/desk';
 import {
   instantWhenWords,
   pageDayWords,
+  PRIORITY_ONLY_ONLINE,
   quoteFallbackWords,
+  TODAY_ONLY_ONLINE,
   type QuoteMessageComposer,
   type QuoteMessageFacts,
 } from '@handy-os/quoting';
@@ -189,7 +192,9 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
     problems.push('no price, deposit or money of any kind: the prices are on the quote');
   // When the instant price's page says the job can start: that day as the page writes it, or no day.
   const start = facts.instant ? facts.start : undefined;
-  const firstDay = start ? pageDayWords(start.day) : null;
+  const firstDay = start?.day ? pageDayWords(start.day) : null;
+  // A page with no day to pick that still books Priority, or today at its price.
+  const sooner = start && start.day === null ? start.sooner : null;
   const dated = firstDay ? prose.split(firstDay).join(' ') : prose;
   if (/\d/.test(dated)) problems.push('no figures or numbers: the prices are on the quote');
   if (RE_TIMING.test(dated))
@@ -207,6 +212,14 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
         problems.push('say there are no dates online yet, and they can message us and we will find them one');
       if (RE_BOOK_NOW.test(prose)) problems.push('there are no dates online: never say it can be booked now');
     } else if (!/\bbook\b/i.test(prose)) problems.push('say the fixed price can be booked now');
+    if (sooner === 'priority' && !/\bpriority\b/i.test(prose))
+      problems.push('say it can be booked on their quote with Priority, at the Priority price shown there');
+    if (sooner === 'today' && !(/\btoday\b/i.test(prose) && /\bpriority\b/i.test(prose)))
+      problems.push('say it can be booked on their quote for today, at the Priority price shown there');
+    if (sooner && /\bno dates\b/i.test(prose))
+      problems.push(
+        `its quote page books ${sooner === 'priority' ? 'Priority' : 'today'}: never say there are no dates`,
+      );
     if (firstDay && !prose.includes(firstDay))
       problems.push(`say its earliest start, the day exactly as "${firstDay}"`);
     if (RE_WEEK.test(prose))
@@ -215,7 +228,9 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
           ? `its quote page promises no week: its earliest start is ${firstDay}`
           : start === null
             ? 'its quote page promises no week: there are no dates online yet'
-            : 'promise no week or time for the work',
+            : sooner
+              ? `its quote page promises no week: it books ${sooner === 'priority' ? 'Priority' : 'today'}`
+              : 'promise no week or time for the work',
       );
   } else if (/\binstant\b|\b7 days\b/i.test(prose))
     problems.push('this quote has no instant price: say nothing of one or of 7 days');
@@ -241,7 +256,7 @@ You are given "chat", the recent messages in this conversation (customer or hand
 
 Facts the message must carry, in whatever order and words read best:
 - The quote for their job is ready (when "updated" is true: their quote has been updated, on the same link). You may put the job in *bold*.
-- Only when "instant" is true: it is a *fixed price*, no visit needed, and when it can be done exactly as "when" gives it. When "when" is "earliest start <day>": they can book it now, with that earliest start, the day copied exactly as given, and never "7 days", "a week" or any other span the work is done within. When it is "no dates online yet": there are no dates to book online just now, so they can message us and we will find them one; never that they can book it now, "7 days" or a day. When "when" is null, say no time for it. Do not call the price "instant".
+- Only when "instant" is true: it is a *fixed price*, no visit needed, and when it can be done exactly as "when" gives it. When "when" is "earliest start <day>": they can book it now, with that earliest start, the day copied exactly as given, and never "7 days", "a week" or any other span the work is done within. When it is "${PRIORITY_ONLY_ONLINE}": there is no day to pick on their quote just now, but they can book it there now with *Priority*, at the Priority price shown on the quote; never "no dates", a day, or how soon Priority is done ("48 hours", "7 days", a week). When it is "${TODAY_ONLY_ONLINE}": there is no other day to pick just now, but they can book it there for today, at the Priority price shown on the quote, while that time is free; never "no dates", another day, or the part of the day. When it is "no dates online yet": there are no dates to book online just now, so they can message us and we will find them one; never that they can book it now, "7 days" or a day. When "when" is null, say no time for it. Do not call the price "instant".
 - The link on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character, once.
 - Only when "spoke" is true (they have already spoken to us on the phone): on its own line, "${QUOTE_SPOKE_LINE}" word for word, and nothing else about the call.
 - Only when "callLine" is given: that line, word for word, after the link.

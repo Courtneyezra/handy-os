@@ -61,7 +61,7 @@ import {
   JobAlreadyAssignedError,
   JobCommandError,
   JobNotOpenError,
-  instantPageStart,
+  instantPageWhen,
   noteUndeliverable,
   putBackOnFeed,
   raiseIfNothingToBook,
@@ -436,7 +436,7 @@ export async function resolveDeskException(
             versionId: decided.versionId,
             jobId: decided.jobId,
             ...(delivery.compose ? { compose: delivery.compose } : {}),
-            pageStart: instantPageStart,
+            pageStart: instantPageWhen,
           });
       }
     } catch (error) {
@@ -613,7 +613,7 @@ async function decideUnsentQuote(
     versionId: approved.versionId,
     jobId: approved.jobId,
     ...(delivery.compose ? { compose: delivery.compose } : {}),
-    pageStart: instantPageStart,
+    pageStart: instantPageWhen,
   };
   // A used key answers from the record, refusals included, so a later press makes a fresh try: what
   // refused the last one (an opt-out, a person holding the conversation) may have gone since.

@@ -60,7 +60,7 @@ import {
   bookUnpickedFlexible,
   choosePicksAlerts,
   closeInstantCheckout,
-  instantPageStart,
+  instantPageWhen,
   lapseGap,
   lapseOffer,
   sendGapAsk,
@@ -378,7 +378,7 @@ export function queueHandlers({
           now,
           ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
           ...(quoteMessage ? { compose: quoteMessage } : {}),
-          pageStart: instantPageStart,
+          pageStart: instantPageWhen,
         },
       );
       if (outcome === 'retry' || outcome === 'exhausted')
