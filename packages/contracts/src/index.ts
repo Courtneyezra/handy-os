@@ -25,6 +25,7 @@ export * from './api-desk-home';
 export * from './api-desk-team';
 export * from './api-desk-money';
 export * from './api-desk-records';
+export * from './let-rooms';
 export * from './api-feed';
 export * from './api-landlords';
 export * from './api-home-file';

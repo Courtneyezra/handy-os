@@ -65,6 +65,7 @@ const view: MyLandlordView = {
       address: ADDRESS,
       ownerName: null,
       bedrooms: 3,
+      letRooms: null,
       dwellingType: null,
       noGas: false,
       rental: [
@@ -130,6 +131,7 @@ const view: MyLandlordView = {
       address: '8 Test Close, Beeston, NG9 2AB',
       ownerName: null,
       bedrooms: null,
+      letRooms: null,
       dwellingType: null,
       noGas: false,
       rental: null,
@@ -395,7 +397,7 @@ describe('a signed-in landlord’s homes', () => {
       expect(calls.filter((call) => call.method === 'POST')).toEqual([
         expect.objectContaining({
           path: `/v1/landlord/homes/${HOME}/facts`,
-          body: { bedrooms: 4, dwellingType: 'Terraced house', noGas: true },
+          body: { bedrooms: 4, letRooms: null, dwellingType: 'Terraced house', noGas: true },
         }),
       ]),
     );
@@ -493,6 +495,7 @@ describe('a signed-in landlord’s homes', () => {
       address: '3 Test Street, Beeston, NG9 2AB',
       ownerName: null,
       bedrooms: null,
+      letRooms: null,
       dwellingType: null,
       noGas: false,
       rental: null,

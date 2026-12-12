@@ -306,19 +306,30 @@ export async function setHomeFacts(
 ): Promise<void> {
   await requirePlanHome(scope, input.landlordId, input.propertyId);
   const [held] = await scope.tx
-    .select({ bedrooms: properties.bedrooms, noGas: properties.noGas, dwellingType: properties.propertyType })
+    .select({
+      bedrooms: properties.bedrooms,
+      letRooms: properties.letRooms,
+      noGas: properties.noGas,
+      dwellingType: properties.propertyType,
+    })
     .from(properties)
     .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
   if (
     held &&
     held.bedrooms === input.bedrooms &&
+    held.letRooms === input.letRooms &&
     held.noGas === input.noGas &&
     held.dwellingType === input.dwellingType
   )
     return;
   await scope.tx
     .update(properties)
-    .set({ bedrooms: input.bedrooms, noGas: input.noGas, propertyType: input.dwellingType })
+    .set({
+      bedrooms: input.bedrooms,
+      letRooms: input.letRooms,
+      noGas: input.noGas,
+      propertyType: input.dwellingType,
+    })
     .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
   await appendEvent(scope, {
     type: 'home_facts.set',
@@ -326,6 +337,35 @@ export async function setHomeFacts(
     subjectId: input.propertyId,
     payload: { propertyId: input.propertyId },
     // Each change is its own event; a repeat of the held values returns before this point.
+    idempotencyKey: `home_facts.set:${input.propertyId}:${randomUUID()}`,
+    occurredAt: now,
+  });
+}
+
+/**
+ * Ben's correction of how many rooms a home lets on their own (null: one household), written as the
+ * landlord's own word is. The same count again changes nothing and records nothing.
+ */
+export async function correctLetRooms(
+  scope: BusinessScope,
+  input: { propertyId: string; letRooms: number | null; by: Actor },
+  now: Date,
+): Promise<void> {
+  const [held] = await scope.tx
+    .select({ letRooms: properties.letRooms })
+    .from(properties)
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
+  if (!held) throw new LandlordNotFoundError();
+  if (held.letRooms === input.letRooms) return;
+  await scope.tx
+    .update(properties)
+    .set({ letRooms: input.letRooms })
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
+  await appendEvent(scope, {
+    type: 'home_facts.set',
+    actor: input.by,
+    subjectId: input.propertyId,
+    payload: { propertyId: input.propertyId },
     idempotencyKey: `home_facts.set:${input.propertyId}:${randomUUID()}`,
     occurredAt: now,
   });

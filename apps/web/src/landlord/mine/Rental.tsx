@@ -6,6 +6,8 @@
 import {
   DWELLING_TYPES,
   HOME_BEDROOMS_MAX,
+  HOME_LET_ROOMS_MAX,
+  HOME_LET_ROOMS_MIN,
   HOME_PAPER_KINDS,
   HOME_PAPER_MAX_BYTES,
   HOME_PAPER_TYPES,
@@ -70,11 +72,16 @@ function Answer({ row }: { row: NonNullable<MyHome['rental']>[number] }) {
 function Facts({ home }: { home: MyHome }) {
   const save = usePost('myHomeSetFacts', { propertyId: home.propertyId }, ['myLandlord']);
   const [bedrooms, setBedrooms] = useState(home.bedrooms === null ? '' : String(home.bedrooms));
+  const [letRooms, setLetRooms] = useState(home.letRooms === null ? '' : String(home.letRooms));
   const [dwellingType, setDwellingType] = useState(home.dwellingType ?? '');
   const [noGas, setNoGas] = useState(home.noGas);
   const [said, setSaid] = useState<string | null>(null);
   const number = bedrooms === '' ? null : Number(bedrooms);
-  const valid = number === null || (Number.isInteger(number) && number >= 0 && number <= HOME_BEDROOMS_MAX);
+  const rooms = letRooms === '' ? null : Number(letRooms);
+  const valid =
+    (number === null || (Number.isInteger(number) && number >= 0 && number <= HOME_BEDROOMS_MAX)) &&
+    (rooms === null ||
+      (Number.isInteger(rooms) && rooms >= HOME_LET_ROOMS_MIN && rooms <= HOME_LET_ROOMS_MAX));
   return (
     <form
       className="hs-stack"
@@ -83,7 +90,12 @@ function Facts({ home }: { home: MyHome }) {
         event.preventDefault();
         setSaid(null);
         save
-          .mutateAsync({ bedrooms: number, dwellingType: dwellingType === '' ? null : dwellingType, noGas })
+          .mutateAsync({
+            bedrooms: number,
+            letRooms: rooms,
+            dwellingType: dwellingType === '' ? null : dwellingType,
+            noGas,
+          })
           .then(
             () => setSaid('Saved.'),
             () => setSaid(NOT_SAVED),
@@ -101,6 +113,21 @@ function Facts({ home }: { home: MyHome }) {
           value={bedrooms}
           onChange={(event) => setBedrooms(event.target.value)}
         />
+      </label>
+      <label className="hs-stack">
+        Rooms let on their own
+        <input
+          className="hs-field"
+          type="number"
+          inputMode="numeric"
+          min={HOME_LET_ROOMS_MIN}
+          max={HOME_LET_ROOMS_MAX}
+          value={letRooms}
+          onChange={(event) => setLetRooms(event.target.value)}
+        />
+        <small>
+          Leave blank if the home is let to one household. The handyman checks this at each visit.
+        </small>
       </label>
       <label className="hs-stack">
         Dwelling type
