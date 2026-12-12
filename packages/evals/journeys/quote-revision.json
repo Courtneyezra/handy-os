@@ -286,7 +286,7 @@
       ]
     }
   ],
-  "pending": "Not played: the scripted door has no scoping steps or quote draft for the electric-socket and towel-rail jobs, and no re-price draft. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q10) puts the link.",
+  "pending": "Not played: the scripted door has no scoping steps or quote draft for the extractor-fan and towel-rail jobs, and no re-price draft. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q5) puts the link.",
   "rules": [
     "A1",
     "A5",

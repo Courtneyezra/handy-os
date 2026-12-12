@@ -8,7 +8,7 @@
     "copied": "2026-10-06"
   },
   "files": {
-    "ben-answers-the-customer-replies.json": "0c9496fc141f09ebf561ca1f20c1534ff2eb2f9e60499e37a18c20ddd463950c",
+    "ben-answers-the-customer-replies.json": "7550f8d27ec7fabb34342e9142a20d3d38769c776efe86725ed6ac4f51345e70",
     "booked-job-questions.json": "5ffeb24c364af419b5c9af817e1553cb535d77ed038ce0e326ee6e7cba9e52ee",
     "call-first.json": "b513c52f458f5454065ed3c2f0c3ea763d025be885e3a56c0329bb426bd6807e",
     "complaint.json": "1712ee2ff37b815d7f9c9f84678dee745a461b54a072f589e3cb174b3bda361c",
@@ -17,14 +17,14 @@
     "easy-job-quoted-in-three-turns.json": "b0874af2817889c28a3ae691e2d545f3e2b3ecabb8b63e552dffba3d662a04c9",
     "emergency-any-hour.json": "d5413b6097f9db9c26767985b606acf7e143023d80032cf1d22d281ed82256cb",
     "flexible-job-picked.json": "2556bb101638992f495762a27c93196704416bf14b061817b315063f0d59580a",
-    "goes-quiet-then-returns.json": "207c0b236966310a586d76d86e753eddf93a2bad0d38d00936b8cb1ba257f3e6",
+    "goes-quiet-then-returns.json": "4e9fc9ebaa739bb4b819ffe961937c7f3a4cf4ddec2b3dd6431e0c95cf7650ac",
     "handyman-feed.json": "f01db38dfdfb359a3128ba212a712c1da9746da73233cf77ef683bd6562114e3",
     "instant-booking-claimed.json": "d4582d0af1263d0d39bb7f424c9aca09a26a8a05d953dd2ad17c91db2e041ce2",
     "knowledge-base-question.json": "6075996e8b4f883f386864c49731b0a15a8cde3fac80ac3e64a2f2fdb3944040",
     "landlord-asks-about-their-home.json": "6e546deb0df409860f1807987dcb39b6ba78e27e0eca8a29d33640223dba8750",
     "landlord-files-a-paper.json": "04f4586912ac0fc5bb17bafa8b59edecf0e04d5b33ae6c53085790f8fbb01329",
-    "landlord-several-properties.json": "48c7d5a47e06bd291005fbbfc92d5b139f8dbea21f8b29af3ca6ee3cff08f445",
-    "materials-asked-twice.json": "6eb08bb109631c82d6e527fd639bdcfda0d1fcf33d9781d78a3f98b3131321f8",
+    "landlord-several-properties.json": "811b96bf12f95d0142fbc919cd035b1a0d90279f4967b3768ed8a807aeab361f",
+    "materials-asked-twice.json": "e2783addd065abb464aef13fc09fd5a1ee018b1b1842decafae52668e4758185",
     "media/README.md": "c2a2ad5e664615d4dc740b716eb1b748f4d3c5939d9a742a0f34af6ae7371afa",
     "media/dripping-tap.jpg": "f604fa76941e63744976dd32a8426ca2a9b59c7faf141452b859e31e6adf448b",
     "media/gas-record.png": "f80323bfdbb5034886d0b451bb819889efb930c9043cc69978593ccc1bf583c4",
@@ -34,16 +34,16 @@
     "night-make-safe.json": "f894d4fd67b0e3994020eaae42c63a28fdecb6976e448b35120e5188f03caf6c",
     "offer-lapses-after-a-day.json": "65e1b3520d6576659d8918abb2fea6f0f419f21fe3c56d773f5f835a7ccdf00c",
     "old-stop-new-enquiry.json": "a1d116de508c92bb1d225d84db8b363a7f48a86b41ecf7e7441812c771ec7d84",
-    "price-haggle.json": "d8f881a0942cb8cc999831500a1bbff7dc318620e8da2b80bf955b29f3b47b88",
-    "question-on-the-quote-turn.json": "a022bd5dfcf40eb0e7d3188c7fbee39bf2c725c6cbbd0666ddb3e26e2b23b755",
-    "quote-revision.json": "b9cdcd2f6e49fa6db5b450c065bd2e5783751c05ebc78b135538564f95e97ef8",
-    "quote-to-booking.json": "3ebea6c7ae780eccf84ebe6d1057855ca10e2f4aa426525c06f0616f67aae0d1",
-    "returning-customer.json": "7ab1b5b6a531d279cdc06f7f0514f6bb93a542422bb29972990873c0f9e5346d",
-    "stop-and-opt-out.json": "e09cc85d68bf1d056bc1a292736890543b0283c11cf1316ddaf338ca3b77281f",
+    "price-haggle.json": "900006f76492ec3b08d557170558878e1e06c13d51d361a2576350b52edece29",
+    "question-on-the-quote-turn.json": "da56c929cfe6fd9b7f049928f85f0e13c5636060b63861307c668e2fd90baaef",
+    "quote-revision.json": "06dbcfa0f3bdf85cb5aef97953cb9d8ee99b5ac7050a16f8ddfab4f149f1d409",
+    "quote-to-booking.json": "a8bfaedb0ff504a4b2e8f8ac0bf91a136939b5711728cba324fa9cbea3501616",
+    "returning-customer.json": "04ec2adacab289f30b8e81c5f41054d04dd9d4df8f7e1b53e7ff4d7f5fcb539d",
+    "stop-and-opt-out.json": "2bd870126bb5d3e925b0b038b04302697a5dac511b3c40e57e696a2254ca22ce",
     "three-messages-at-once.json": "79daa0011db4bb84758e00d52c9fc9fd4547c8803f19e4b9e575cdb80d260b7d",
     "unclear-job-no-offers.json": "891ecf13687dac0b58e503334cdf06a131316c3c58e6609774706a6c6966ca73",
-    "web-form-lead.json": "bf5004559df420b31ceaa689b4a40346907e8c4fb033b029bcb5d96d7f4fe841",
-    "yes-please-ring-me.json": "270f405d90e850891adbbfe18a5ddde1b9809b27756dfcdb037e9e67d56bc6c1"
+    "web-form-lead.json": "9b2c9657d72c7233a96b0493c0e9ecc87c0bc56177aec8f0600ae6a0485e6580",
+    "yes-please-ring-me.json": "6479b23feb5de6a5d84a245723ca65f7b0f913c8355c1d8edcc5ffba3365fc20"
   },
   "revisions": [
     {
@@ -197,7 +197,7 @@
     },
     {
       "date": "2026-12-12",
-      "decision": "The fifteen desk journeys re-signed against the signed rulebook (docs/desk-rulebook.md), as the captain's approved plan for HAO-967 step 4 set: each journey that plays now plays from the signed file with the quote as the desk's own reply, its checkpoints cite the rulebook rule they prove, and the stale 'not built' reasons are replaced by what is really missing. A customer beat may carry scripted text beside its goal. The reasons are in the pull request. Draft for the captain's sign-off in the pull request.",
+      "decision": "The fifteen desk journeys re-signed against the signed rulebook (docs/desk-rulebook.md), as the captain's approved plan for HAO-967 step 4 set: each journey that plays now plays from the signed file with the quote as the desk's own reply, its checkpoints cite the rulebook rule they prove (but two Feed checkpoints of quote-to-booking, which are no desk rule), and the stale 'not built' reasons are replaced by what is really missing. A customer beat may carry scripted text beside its goal. The reasons are in the pull request. Draft for the captain's sign-off in the pull request.",
       "files": [
         "booked-job-questions.json",
         "call-first.json",

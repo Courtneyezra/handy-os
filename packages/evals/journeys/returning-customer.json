@@ -256,7 +256,7 @@
       ]
     }
   ],
-  "pending": "Not played: the scripted door has no known-customer seed with an address on file, and no scoping steps or quote draft for a single tile. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q10) puts the link.",
+  "pending": "Not played: the scripted door has no known-customer seed with an address on file, and no scoping steps or quote draft for a single tile. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q5) puts the link.",
   "rules": [
     "B1",
     "F1",

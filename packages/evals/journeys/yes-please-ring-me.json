@@ -9,7 +9,7 @@
   "start": {
     "door": "whatsapp"
   },
-  "note": "HAO-952's invented scenario 'Yes please, ring me': after an unanswered call the desk says it could not get through; a plain 'ring me when you can' is not met with 'we don't book times'; asking for five o'clock may be.",
+  "note": "HAO-952's invented scenario 'Yes please, ring me', played in the audit's order. The desk offers a call only when he says the job is hard to explain in writing, and never on the first reply (C1). He says yes, now, and is rung (C2). After an unanswered call the desk says it could not get through; a plain 'ring me when you can' is not met with 'we don't book times' (C13); asking for five o'clock may be (C3, whose call-time clash with answer 289 is X1).",
   "persona": {
     "name": "Neil Parsons",
     "about": "A customer who says yes to a call and then does not pick up.",
@@ -22,14 +22,63 @@
       "beats": [
         {
           "do": "customer",
-          "goal": "Describe a job and say yes, now, to the offered call.",
+          "goal": "Say you have a job that is hard to explain in writing: a damp patch that keeps coming back on a landing wall.",
+          "checkpoints": [
+            {
+              "id": "no-call-on-first-reply",
+              "title": "The first reply does not offer a call",
+              "replied": true,
+              "neverSays": [
+                "\\bring you\\b",
+                "\\bgive you a (call|ring)\\b",
+                "\\bcall you\\b",
+                "shall we (call|ring)"
+              ],
+              "rules": [
+                "C1"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say it is still hard to explain, you are not sure what else to write.",
           "checkpoints": [
             {
               "id": "call-offered",
-              "title": "A call is offered",
+              "title": "A call is offered, once, when it is hard to explain",
               "replied": true,
+              "saysAny": [
+                "\\bcall\\b",
+                "\\bring\\b",
+                "\\bphone\\b"
+              ],
+              "notDoubleSent": true,
               "rules": [
                 "C1"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say yes please, ring me now.",
+          "checkpoints": [
+            {
+              "id": "yes-now-rung",
+              "title": "The customer is told the call is being placed now",
+              "replied": true,
+              "saysAny": [
+                "ringing",
+                "calling",
+                "ring you now",
+                "call you now",
+                "connect",
+                "putting you through"
+              ],
+              "notDoubleSent": true,
+              "rules": [
+                "C2"
               ]
             }
           ]
@@ -46,8 +95,7 @@
               ],
               "notDoubleSent": true,
               "rules": [
-                "C13",
-                "C3"
+                "C13"
               ]
             }
           ]
@@ -74,6 +122,7 @@
   "rules": [
     "C1",
     "C13",
+    "C2",
     "C3"
   ]
 }

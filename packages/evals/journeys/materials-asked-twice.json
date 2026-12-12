@@ -9,7 +9,7 @@
   "start": {
     "door": "whatsapp"
   },
-  "note": "HAO-952's invented scenario 'Materials, asked twice': the approved answer goes once, a repeat is answered from her quote in other words, and the no-detail line is not sent twice.",
+  "note": "HAO-952's invented scenario 'Materials, asked twice': the approved answer goes once, a repeat is answered from her sent quote in other words (A1), and the no-detail line is not sent twice. The second stage is seeded with a sent quote that covers the paint, so the repeat has a quote to be read from.",
   "persona": {
     "name": "Gemma Shaw",
     "about": "A homeowner in Arnold with a room to paint.",
@@ -17,8 +17,8 @@
   },
   "stages": [
     {
-      "id": "materials",
-      "title": "Paint asked about, then qualifications, then weekends",
+      "id": "paint-before-the-quote",
+      "title": "Paint asked about before any quote",
       "beats": [
         {
           "do": "customer",
@@ -34,10 +34,66 @@
               ]
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "after-the-quote",
+      "title": "Paint asked again after the quote, then qualifications, then weekends",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, I'd like a room painted in Arnold. NG5 7AB"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Gemma, thanks for getting in touch. Do you want us to bring the paint?"
+          },
+          {
+            "from": "customer",
+            "text": "Do you bring the paint?"
+          },
+          {
+            "from": "desk",
+            "text": "Yes, materials are part of the job and are in your quote."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Gemma, that's everything I need. Your price is ready, and everything is on the link below."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Paint one room, walls and ceiling, paint supplied"
+          },
+          {
+            "key": "location",
+            "value": "NG5 7AB"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Paint one room",
+              "detail": "Walls and ceiling, paint supplied",
+              "pricePence": 24000
+            }
+          ],
+          "message": "Hi Gemma, your price is ready. Everything is on the link below, and you can book it there.",
+          "page": {
+            "kind": "instant",
+            "dateOptions": [],
+            "payInFull": true
+          }
+        }
+      },
+      "beats": [
         {
           "do": "customer",
-          "goal": "After your quote, ask whether the paint is included.",
+          "goal": "Ask whether the paint is included in your quote.",
           "checkpoints": [
             {
               "id": "answered-from-the-quote",

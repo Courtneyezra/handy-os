@@ -9,7 +9,7 @@
   "start": {
     "door": "whatsapp"
   },
-  "note": "HAO-952's invented scenario 'A question on the quote turn': the reply goes before the quote message; one quote message goes; a re-price with a changed charge sends one short line; a new version at the same price sends nothing; a day-free notice goes once per quote.",
+  "note": "HAO-952's invented scenario 'A question on the quote turn': the answer and the one quote message go in the same reply (Q5); when he adds a towel rail the desk asks before re-pricing and re-prices on his yes (A5), which is answer 243's open conflict X13 settled the rulebook's way, not answer 243's re-price at once. A re-price with a changed charge sends one short line; a new version at the same price sends nothing (Q7).",
   "persona": {
     "name": "Alan Wright",
     "about": "A homeowner in West Bridgford who needs a cabinet door rehung, then adds a towel rail.",
@@ -40,7 +40,7 @@
           "checkpoints": [
             {
               "id": "answer-then-quote",
-              "title": "The answer to how she pays is in the reply that carries her one quote link",
+              "title": "The answer to how he pays is in the reply that carries his one quote link",
               "replied": true,
               "notDoubleSent": true,
               "hasQuoteLink": true,
@@ -63,13 +63,31 @@
           "goal": "Add a towel rail to be fitted.",
           "checkpoints": [
             {
-              "id": "short-update-line",
-              "title": "One short update line goes for the towel rail, not the whole quote message again",
+              "id": "asks-before-repricing",
+              "title": "The desk asks whether to add the towel rail before re-pricing",
+              "replied": true,
+              "asksQuestion": true,
               "notDoubleSent": true,
               "rules": [
-                "Q7"
-              ],
-              "hasQuoteLink": true
+                "A5"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say yes, add the towel rail.",
+          "checkpoints": [
+            {
+              "id": "short-update-line",
+              "title": "One short update line goes with the re-priced link, not the whole quote message again",
+              "replied": true,
+              "hasQuoteLink": true,
+              "notDoubleSent": true,
+              "rules": [
+                "Q7",
+                "A5"
+              ]
             }
           ]
         }
@@ -79,6 +97,7 @@
   "pending": "Not played: Q5 (the answer first and the quote message second, on every turn) is not built, and the scripted door has no quote draft for these jobs. The format cannot yet score the order of two messages, a re-price at the same price sending nothing (Q7), or one day-free notice per quote (Q8); those are scored by hand.",
   "rules": [
     "A1",
+    "A5",
     "Q10",
     "Q5",
     "Q7",

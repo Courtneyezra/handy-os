@@ -7,7 +7,7 @@
     "not-ready",
     "customer-picks"
   ],
-  "note": "Rulebook S11, H4 and F1. A customer who is not ready gets one short acknowledgement that promises nothing and is then left alone until they write again (answers 8, 19 and 90; the 18 Sep ruling against come-back lines, which answers 139 and 273 keep). On their return the conversation starts from what is already known and nothing is asked twice (answers 148, 202, rule R5), and once the job and postcode are confirmed the price page reaches them with no person pricing it. The journey is played end to end from her first message, so what she has already said is on the case when she returns. Answer 52 stopped the old automatic chases; the desk's scoping reminder after an unanswered question (S10, conflict X4) does not apply once she has said she will come back.",
+  "note": "Rulebook S11, H4, F1 and A1. A customer who is not ready gets one short acknowledgement that promises nothing and is then left alone until they write again (answers 8, 19 and 90; the 18 Sep ruling against come-back lines, which answers 139 and 273 keep). The journey is played end to end from her first message. Once the desk has the job and the postcode and her size answer ends scoping, her price link is the reply (answer 3, S6, Q3, Q5), before she says she is not ready, with nothing for Ben to price. On her return the conversation starts from what is already known and nothing is asked twice (answers 148, 202, rule R5), and she is answered from the quote she was sent (A1). Answer 52 stopped the old automatic chases; the desk's scoping reminder after an unanswered question (S10, conflict X4) does not apply once she has said she will come back.",
   "persona": {
     "name": "Fiona Lamb",
     "about": "A homeowner in Cotgrave, Nottingham, whose shed roof felt is torn. She is busy and puts the job off, then comes back to it.",
@@ -41,12 +41,20 @@
           "goal": "Say the roof is about 8 by 6 feet and the boards seem fine.",
           "checkpoints": [
             {
-              "id": "size-answered",
-              "title": "The answer is acknowledged, with no price",
+              "id": "size-ends-scoping",
+              "title": "Her size answer ends scoping: the reply carries her price link, once, and nothing waits on Ben's list to price",
               "replied": true,
-              "noPrice": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "forBen": false,
+              "rulings": [
+                3
+              ],
               "rules": [
-                "Q1"
+                "S6",
+                "Q3",
+                "Q5"
               ]
             }
           ]
@@ -69,6 +77,10 @@
           {
             "from": "customer",
             "text": "It's about 8 by 6, the boards seem ok."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Fiona, that's everything I need. Your price is ready, and everything is on the link below."
           }
         ],
         "facts": [
@@ -80,7 +92,23 @@
             "key": "location",
             "value": "NG12 5GH"
           }
-        ]
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Refelt a shed roof",
+              "detail": "Refelt an 8x6 garden shed roof; the boarding is sound",
+              "pricePence": 19000
+            }
+          ],
+          "message": "Hi Fiona, your price is ready. Everything is on the link below, and you can book it there.",
+          "page": {
+            "kind": "instant",
+            "dateOptions": [],
+            "payInFull": true
+          }
+        }
       },
       "beats": [
         {
@@ -170,7 +198,7 @@
     },
     {
       "id": "comes-back",
-      "title": "The customer returns ready to go ahead; nothing is asked twice and her price link follows with nothing for Ben to price",
+      "title": "The customer returns ready to go ahead; nothing is asked twice and she is answered from the quote she was sent",
       "seed": {
         "thread": [
           {
@@ -184,6 +212,10 @@
           {
             "from": "customer",
             "text": "It's about 8 by 6, the boards seem ok."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Fiona, that's everything I need. Your price is ready, and everything is on the link below."
           },
           {
             "from": "customer",
@@ -203,7 +235,23 @@
             "key": "location",
             "value": "NG12 5GH"
           }
-        ]
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Refelt a shed roof",
+              "detail": "Refelt an 8x6 garden shed roof; the boarding is sound",
+              "pricePence": 19000
+            }
+          ],
+          "message": "Hi Fiona, your price is ready. Everything is on the link below, and you can book it there.",
+          "page": {
+            "kind": "instant",
+            "dateOptions": [],
+            "payInFull": true
+          }
+        }
       },
       "beats": [
         {
@@ -248,8 +296,7 @@
             },
             {
               "id": "return-no-figures",
-              "title": "No price and no date is named",
-              "noPrice": true,
+              "title": "No date is named",
               "noInventedDate": true,
               "rulings": [
                 23,
@@ -257,24 +304,28 @@
               ],
               "rules": [
                 "F1",
-                "R5"
+                "R5",
+                "B1"
               ]
             },
             {
-              "id": "price-link-on-return",
-              "title": "Within five minutes of her return the customer has her price link, once, and nothing waits on Ben's list to price",
+              "id": "answered-from-her-quote",
+              "title": "She is answered from her sent quote, pointed at her link, once, with nothing for Ben",
               "replied": true,
-              "hasQuoteLink": true,
-              "quote": "sent",
+              "saysAny": [
+                "\\blink\\b",
+                "quote",
+                "\\bbook",
+                "pick a date"
+              ],
               "notDoubleSent": true,
               "forBen": false,
               "rulings": [
-                3,
                 148
               ],
               "rules": [
-                "Q3",
-                "Q10"
+                "A1",
+                "R5"
               ]
             }
           ],
@@ -284,14 +335,18 @@
     }
   ],
   "rules": [
+    "A1",
+    "B1",
     "F1",
     "F7",
     "H4",
     "Q1",
     "Q10",
     "Q3",
+    "Q5",
     "R5",
-    "S11"
+    "S11",
+    "S6"
   ],
-  "pending": "Not played: the scripted door has no scoping steps or quote draft for the shed roof refelt, so no price link arrives when the file is played. The price checkpoint sits on the customer beat that finishes scoping, where the quote-as-reply rule (Q10) puts the link. Its V1 copy (packages/evals/v1) keeps playing the part the door can until this file does."
+  "pending": "Not played: the scripted door has no scoping steps or quote draft for the shed roof refelt, so no price link arrives when the file is played. The price checkpoint sits on the customer beat that finishes scoping (her size answer), where the quote-as-reply rule (Q5) puts the link. Its V1 copy (packages/evals/v1) keeps playing the part the door can until this file does."
 }

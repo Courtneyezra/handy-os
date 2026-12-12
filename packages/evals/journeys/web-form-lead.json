@@ -235,7 +235,7 @@
       ]
     }
   ],
-  "pending": "Not played: the scripted door has no scoping steps or quote draft for two internal doors and a lock, and no way yet to start a chat from the form's postcode. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q10) puts the link. Its V1 copy (packages/evals/v1) stays, pending under customer picks, until this file plays.",
+  "pending": "Not played: the scripted door has no scoping steps or quote draft for two internal doors and a lock, and no way yet to start a chat from the form's postcode. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q5) puts the link. Its V1 copy (packages/evals/v1) stays, pending under customer picks, until this file plays.",
   "rules": [
     "B1",
     "F1",

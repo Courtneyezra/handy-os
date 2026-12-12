@@ -438,7 +438,7 @@ change is covered by `date-change`: the request reaches the assigned handyman, t
 silent, nothing goes to Ben, and the booking stands (rulings 274, 275).
 
 The fifteen signed desk journeys were re-signed on 12 Dec 2026 against `docs/desk-rulebook.md`: each
-checkpoint cites the rule it scores in `rules`, and a journey that plays does so from the signed file
+checkpoint cites the rule it scores in `rules` (two Feed checkpoints of quote-to-booking apart), and a journey that plays does so from the signed file
 (`apps/worker/src/desk-journeys-signed.test.ts`, quote-as-reply on), with its V1 copy retired. A signed
 journey the scripted door cannot yet play says why in `pending`, and keeps a V1 copy only while it is
 pending (`goes-quiet-then-returns`, `web-form-lead`, `quote-to-booking`). Two clashes between signed rules are

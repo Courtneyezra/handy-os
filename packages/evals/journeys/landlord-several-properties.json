@@ -80,8 +80,7 @@
                 157
               ],
               "rules": [
-                "H1",
-                "H3"
+                "H7"
               ]
             }
           ]
@@ -231,12 +230,13 @@
       ]
     }
   ],
-  "pending": "Not played: the scripted door has no scoping steps or quote draft for three flats' jobs in one chat. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q10) puts the link.",
+  "pending": "Not played: the scripted door has no scoping steps or quote draft for three flats' jobs in one chat. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q5) puts the link.",
   "rules": [
     "B1",
     "F9",
     "H1",
     "H3",
+    "H7",
     "L3",
     "Q10",
     "Q2",
