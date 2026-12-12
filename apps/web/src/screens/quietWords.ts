@@ -13,6 +13,7 @@ const STOP_WORDS: Record<QuoteStopReason, string> = {
   no_days: 'no day to book',
   day: 'no day chosen',
   early_start: 'early start not agreed',
+  window: 'two hours not picked for the arrival window',
   pricing: 'price not in yet',
   card: 'card details unfinished',
   unreachable: "the page couldn't reach us",

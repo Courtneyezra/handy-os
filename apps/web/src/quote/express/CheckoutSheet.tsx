@@ -269,9 +269,11 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
       ? state.blocker === 'day' && !awaitingPriority
       : blocked.reason === 'early_start'
         ? state.blocker === 'early_start' || awaitingPriority
-        : blocked.reason === 'pricing'
-          ? state.blocker === 'pricing'
-          : blocked.reason === 'card');
+        : blocked.reason === 'window'
+          ? state.blocker === 'window'
+          : blocked.reason === 'pricing'
+            ? state.blocker === 'pricing'
+            : blocked.reason === 'card');
   const missing = stillMissing ? blocked.reason : null;
   useEffect(() => {
     if (!blocked) return;
@@ -675,6 +677,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
           </p>
         </div>
         <footer className="ex-sheet-foot ex-checkout-foot">
+          {hint('window', 'Pick your two hours for the arrival window, or take it off.')}
           {hint('pricing', 'One moment: we are pricing your choice.')}
           <div className="ex-foot-row">
             <div className="ex-foot-sum">
