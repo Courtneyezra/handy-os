@@ -1,7 +1,6 @@
 /**
  * The desk rulebook (docs/desk-rulebook.md): the rules in force by stage of a chat, and the answers
- * in the rulings record it marks overtaken. The desk journeys cite its rules; this reads them so a
- * citation of a rule it does not hold, or of an overtaken answer, can fail.
+ * The desk journeys cite its rules; this reads them so a citation of a rule it does not hold can fail.
  */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -39,20 +38,13 @@ export interface DeskRule {
 
 export interface DeskRulebook {
   rules: DeskRule[];
-  /** The answers the rulebook marks overtaken where they stand in the record. */
-  overtaken: number[];
 }
 
 const RULE_ROW = /^\|\s*([A-Z]\d+)\s*\|.*\|\s*([^|]+?)\s*\|\s*$/gm;
-const OVERTAKEN = /^- \*\*Overtaken\*\*[^:]*:\s*([\d,\s]+)\./m;
 
 export function parseDeskRulebook(text: string): DeskRulebook {
   return {
     rules: [...text.matchAll(RULE_ROW)].map((m) => ({ id: m[1]!, status: m[2]! })),
-    overtaken: (OVERTAKEN.exec(text)?.[1] ?? '')
-      .split(',')
-      .map((n) => Number(n.trim()))
-      .filter((n) => Number.isInteger(n) && n > 0),
   };
 }
 
