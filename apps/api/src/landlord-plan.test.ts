@@ -445,10 +445,15 @@ describe('a home’s let rooms on the plan view (agreement version 4: £5 a mont
         monthlyPence: 4000,
       }),
     ]);
-    expect((await view('sam')).homes).toEqual([
-      expect.objectContaining({ propertyId: onVersion3.propertyId, onPlan: true, monthlyPence: 3000 }),
-      expect.objectContaining({ propertyId: shared, onPlan: false, letRooms: 6, monthlyPence: 3000 }),
-    ]);
+    // The clock stands still here, so both homes share one creation time and their order follows their random ids.
+    const samHomes = (await view('sam')).homes;
+    expect(samHomes).toHaveLength(2);
+    expect(samHomes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ propertyId: onVersion3.propertyId, onPlan: true, monthlyPence: 3000 }),
+        expect.objectContaining({ propertyId: shared, onPlan: false, letRooms: 6, monthlyPence: 3000 }),
+      ]),
+    );
   });
 });
 
