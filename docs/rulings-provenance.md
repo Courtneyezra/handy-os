@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 290 answers, the highest being 290, as at 11 Dec 2026                       |
-| sha256 of `docs/rulings.md` | `5801003ce80fb9c46b75b8e5abffc92ebdbf6049a626372430f358597b90a416`          |
+| sha256 of `docs/rulings.md` | `c905980b5d88111951672c770ea6cb7591a7b1bbc6dcc29dd525cf0e549dfaac`          |
 
 ## Is the copy current?
 
@@ -49,7 +49,9 @@ Today screen; answer 95 carries an in-place mark of what 288 changes, and the li
 
 Answer 290 (11 Dec 2026) was added in this repository first, from the captain's words on the plan for the desk as one
 hub and the plan's answers as saved; answer 288 carries an in-place mark of what 290 changes, and the live record must
-be given both.
+be given both. Answer 290 carries an in-place mark of the captain's choice of 11 Dec 2026 that the founder's pages take
+the desk's look, from the earlier plan pick "One staff look, from the desk, and one customer look"; the live record must
+be given that mark too.
 
 ## Classification pass
 
@@ -100,6 +102,7 @@ line number above. A refresh from the live record carries these marks forward.
 | 74     | a free quote and no call-out charge                                 | answer 280: no fee promised or named; paid visits are a later outcome                |
 | 95     | slate and amber on Ben's Today screen                               | answer 288: Infinitary's palette and type on that screen                             |
 | 288    | the other desk pages keep their look                                | answer 290: the pages that fold into Today wear that screen's look                   |
+| 290    | the founder's pages keep their own look                             | the captain, 11 Dec 2026: one staff look, from the desk, and one customer look       |
 
 ## Dated revisions
 
