@@ -76,6 +76,7 @@ import {
   WHATSAPP_FAILURES,
   MASKED_SESSION_CLOSE_REASONS,
   FEED_POST_KINDS,
+  FEED_PASS_REASONS,
   HOME_ISSUE_KINDS,
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
@@ -201,6 +202,7 @@ export const DOMAIN_TABLES = [
   'feed_posts',
   'feed_guesses',
   'feed_reactions',
+  'feed_passes',
   'feed_comments',
   'job_offers',
   'job_claims',
@@ -1400,6 +1402,16 @@ export const EVENT_REGISTRY = {
     subject: 'feed_reactions',
     version: 1,
     payload: z.strictObject({ postId: id, kind: z.enum(FEED_REACTIONS).nullable() }),
+  },
+  /** A handyman passed on a job on his Feed ("Not for me"), said why, or took the pass back. */
+  'feed_pass.set': {
+    subject: 'feed_passes',
+    version: 1,
+    payload: z.strictObject({
+      postId: id,
+      passed: z.boolean(),
+      reason: z.enum(FEED_PASS_REASONS).nullable(),
+    }),
   },
   'feed_comment.posted': {
     subject: 'feed_comments',

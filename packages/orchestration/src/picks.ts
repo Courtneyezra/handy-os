@@ -65,6 +65,7 @@ import {
   type Actor,
   type DiarySlot,
   type FeedPicksView,
+  type PicksNotEligible,
   type PicksAlertKind,
   type PicksHandymanRefusal,
   type QuotePicksView,
@@ -95,8 +96,10 @@ import {
   bookedStart,
   capacityOverDays,
   daysFor,
+  distanceMiles,
   eligibleForJob,
   jobNeeds,
+  normaliseSkill,
   daysNeeded,
   keptToTenantDays,
   quoteDiary,
@@ -199,6 +202,77 @@ export async function nobodyEligible(scope: BusinessScope, jobId: string, now: D
   if (!job || job.closedAt || !isOpenStage(job.stage)) return false;
   if ((await leadOf(scope, jobId)) || (await liveClaimOf(scope, jobId))) return false;
   return (await eligibleHandymen(scope, jobId, now)).length === 0;
+}
+
+/** A handyman's profile as the eligibility rule reads it. */
+interface EligibilityRow {
+  skills: string[];
+  accreditations: string[];
+  lat: number | null;
+  lng: number | null;
+  radius: number;
+  approvedAt: Date | null;
+  insuredUntil: string | null;
+  erasedAt: Date | null;
+}
+
+/**
+ * The one eligibility rule, for one handyman and one job: why he may not take it, in the order it is
+ * checked, or null with how far it is from his base. `trades` are the job's skills he does not have.
+ */
+function standingFor(
+  row: EligibilityRow,
+  needs: Awaited<ReturnType<typeof jobNeeds>>,
+  now: Date,
+  today: string,
+): { why: null; miles: number | null } | { why: PicksNotEligible['reason']; trades: string[] } {
+  if (row.erasedAt || !row.approvedAt || row.approvedAt > now) return { why: 'not_approved', trades: [] };
+  if (!row.insuredUntil || row.insuredUntil < today) return { why: 'not_insured', trades: [] };
+  const has = new Set(row.skills.map(normaliseSkill));
+  const trades = needs.skills.filter((skill) => !has.has(skill));
+  if (trades.length) return { why: 'trade', trades };
+  const accredited = new Set(row.accreditations.map(normaliseSkill));
+  if (!needs.accreditations.every((a) => accredited.has(a))) return { why: 'accreditation', trades: [] };
+  if (!needs.location) return { why: null, miles: null };
+  if (row.lat === null || row.lng === null) return { why: 'area', trades: [] };
+  const miles = distanceMiles({ latitude: row.lat, longitude: row.lng }, needs.location);
+  return miles > row.radius ? { why: 'area', trades: [] } : { why: null, miles };
+}
+
+/**
+ * Why this handyman may not offer for or claim this job, by the same rule `eligibleHandymen` uses:
+ * the Feed tells him, so an empty Feed says what is in his way and not that he is up to date. Null
+ * when he may, and for somebody with no profile.
+ */
+export async function notEligibleFor(
+  scope: BusinessScope,
+  jobId: string,
+  partyId: string,
+  now: Date,
+): Promise<PicksNotEligible | null> {
+  const [row] = await scope.tx
+    .select({
+      skills: contractorProfiles.skills,
+      accreditations: contractorProfiles.accreditations,
+      lat: contractorProfiles.baseLatitude,
+      lng: contractorProfiles.baseLongitude,
+      radius: contractorProfiles.radiusMiles,
+      approvedAt: contractorProfiles.approvedAt,
+      insuredUntil: contractorProfiles.insuredUntil,
+      erasedAt: parties.erasedAt,
+    })
+    .from(contractorProfiles)
+    .innerJoin(
+      parties,
+      and(eq(parties.businessId, contractorProfiles.businessId), eq(parties.id, contractorProfiles.partyId)),
+    )
+    .where(and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.partyId, partyId)));
+  if (!row) return null;
+  // The rule that decides is `eligibleForJob`: this only says which part of it he falls at.
+  if ((await eligibleForJob(scope, jobId, now)).some((handyman) => handyman.partyId === partyId)) return null;
+  const stands = standingFor(row, await jobNeeds(scope, jobId), now, ukDay(now));
+  // Cleared on every count here and still not eligible: he no longer works with the business.
+  return stands.why ? { reason: stands.why, trades: stands.trades } : { reason: 'not_approved', trades: [] };
 }
 
 /**
@@ -1707,6 +1781,8 @@ export async function feedPicksOf(
   const bar = reader.plays ? await barredUntil(scope, reader.partyId, now) : null;
   const eligible =
     reader.plays && (await eligibleHandymen(scope, jobId, now)).some((h) => h.partyId === reader.partyId);
+  const notEligible =
+    reader.plays && !eligible ? await notEligibleFor(scope, jobId, reader.partyId, now) : null;
 
   const yourClaim =
     claim?.status === 'claimed' && claim.contractorPartyId === reader.partyId
@@ -1775,6 +1851,7 @@ export async function feedPicksOf(
     state,
     action,
     why,
+    notEligible: why === 'not_eligible' ? notEligible : null,
     urgent: !!claim?.urgent && claim.status === 'open',
     priority: paid && !!claim.priorityThrough,
     handyPayPence: guide.handyPayPence,

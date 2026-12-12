@@ -9,6 +9,7 @@
 import {
   partyActor,
   type DiarySlot,
+  type FeedPassRequest,
   type GasCardDecision,
   type GasCardPhotoUploadRequest,
   type GasCardSendRequest,
@@ -26,6 +27,7 @@ import {
   FeedError,
   postForHandy,
   readFeed,
+  setFeedPass,
   takeDownFeedPost,
   type FeedFiles,
   type FeedReader,
@@ -87,6 +89,14 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
         files(requestUrl),
       ),
     ),
+  );
+
+  opsWrite(ctx, 'feedPass', ({ principal, scope, params, body, now, requestUrl }) =>
+    refused(async () => {
+      const { passed, reason } = body as FeedPassRequest;
+      await setFeedPass(scope, { postId: params.postId!, reader: readerOf(principal), passed, reason, now });
+      return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
+    }),
   );
 
   // Customer picks (./api-picks in @handy-os/contracts): he claims, or drops.

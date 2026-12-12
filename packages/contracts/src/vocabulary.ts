@@ -948,6 +948,13 @@ export const FEED_REACTIONS = ['laugh', 'cowboy', 'bullseye'] as const;
 export type FeedReaction = (typeof FEED_REACTIONS)[number];
 
 /**
+ * Why a handyman passed on a job on his Feed, when he says: it is optional, one tap after "Not for
+ * me" (the founder, 27 Nov 2026). Read by Ben and, later, by matching.
+ */
+export const FEED_PASS_REASONS = ['too_far', 'too_small', 'not_my_trade', 'no_time'] as const;
+export type FeedPassReason = (typeof FEED_PASS_REASONS)[number];
+
+/**
  * A guess on the tape, in minutes: a quarter of an hour at least, in quarter-hour steps, at most
  * three working days of eight hours. The tape's own steps (quarters to half a day, then half days)
  * are the screen's; the record keeps the minutes.

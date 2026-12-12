@@ -391,30 +391,30 @@
   line-height: 22px;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   overflow: hidden;
 }
 .fj-title::first-letter,
 .fj-parts span::first-letter {
   text-transform: uppercase;
 }
-/* One line, always: a long job is cut with an ellipsis and read in full when the sheet is raised. */
+/* Two lines at most, on page one and on each part: a longer title is cut with an ellipsis and read in
+   full when the sheet is raised. */
 .fj[data-slide='0'] .fj-title {
   font-size: 19px;
   line-height: 24px;
-  -webkit-line-clamp: 1;
 }
 .fj-sheet:is([data-state='up'], [data-state='tall']) .fj-title {
   display: block;
 }
-/* Page one leans towards the next slide now and again, the whole card, far enough to show that
-   slide's edge. It stops once he swipes or pulls the sheet up. */
+/* Page one leans towards the next slide twice, the whole card, far enough to show that slide's edge.
+   It stops once he swipes, and never plays again on this phone once he has swiped a card. */
 .fj-lean {
   position: absolute;
   inset: 0;
 }
 .fj-lean[data-nudge]:not([data-drag]) {
-  animation: fj-nudge 6s ease-in-out 1.6s infinite;
+  animation: fj-nudge 6s ease-in-out 1.6s 2;
 }
 .fj-next.prev {
   left: auto;
@@ -540,17 +540,6 @@
 .fj-sec[data-kind='out'] li::before {
   content: '\00d7';
   color: var(--slate-400);
-}
-/* What is still unknown stands out: it is the part of the price he is taking on trust. */
-.fj-sec[data-kind='check'] {
-  background: rgb(251 191 36 / 0.1);
-}
-.fj-sec[data-kind='check'] h3 {
-  color: var(--amber-400);
-}
-.fj-sec[data-kind='check'] li::before {
-  content: '?';
-  color: var(--amber-400);
 }
 
 /* Why the job is on his Feed, above its name. */
@@ -906,6 +895,88 @@
 }
 
 /* Sent: a paper plane leaves, then the word and a tick. */
+/* "Not for me": a small round cross on the picture, top right, on every slide. */
+.fj-pass {
+  position: absolute;
+  top: 14px;
+  right: 12px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 0.8);
+  backdrop-filter: blur(6px);
+  color: var(--slate-200);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+  cursor: pointer;
+}
+.fj-pass:active {
+  opacity: 0.7;
+}
+/* After it: the job is off his Feed; why, if he likes, or Undo. */
+.fj-passed {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  background: rgb(15 23 42 / 0.96);
+  animation: fj-show 0.15s ease-out both;
+}
+.fj-passed-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+}
+.fj-passed-ask {
+  margin: 0 0 6px;
+  color: var(--slate-300);
+  font-size: 14px;
+}
+.fj-passed-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fj-passed-reasons button {
+  padding: 10px 14px;
+  border: 1px solid var(--slate-600);
+  border-radius: 999px;
+  background: none;
+  color: var(--slate-100);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fj-passed-reasons button[aria-pressed='true'] {
+  border-color: var(--amber-400);
+  background: rgb(251 191 36 / 0.15);
+  color: var(--amber-400);
+}
+.fj-passed-undo {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--amber-400);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
 .fj-sent {
   position: absolute;
   inset: 0;
@@ -1107,6 +1178,24 @@
   margin: 0 -4px 0 5.5px;
   border-radius: 999px;
   background: var(--amber-400);
+}
+.fj-quote-line {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fj-quote-line:active {
+  opacity: 0.7;
 }
 .fj-quote-lines span {
   flex: 1;
@@ -1510,4 +1599,14 @@
   .fj-sent.sent .fj-plane {
     visibility: hidden;
   }
+}
+
+/* The Feed while it loads: the card's own shape. */
+.fj-skel-grab {
+  align-self: center;
+  width: 40px;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--slate-600);
 }

@@ -47,6 +47,14 @@ export const PICKS_UNAVAILABLE_WHY = [
   'no_day',
 ] as const;
 
+/** Why a handyman may not take a job, in the order the eligibility rule checks. */
+export const PICKS_NOT_ELIGIBLE = ['not_approved', 'not_insured', 'trade', 'accreditation', 'area'] as const;
+export const PicksNotEligible = z.object({
+  reason: z.enum(PICKS_NOT_ELIGIBLE),
+  trades: z.array(z.string()),
+});
+export type PicksNotEligible = z.infer<typeof PicksNotEligible>;
+
 /**
  * Why a handyman's claim or drop was refused (409 or 422, `{ error }`):
  *
@@ -121,6 +129,11 @@ export const FeedPicksView = z.object({
    */
   action: z.enum(['claim', 'pick', 'hand_back', 'none']),
   why: z.enum(PICKS_UNAVAILABLE_WHY).nullable(),
+  /**
+   * When `why` is `not_eligible`: what is in his way, so his Feed can say so. `trades` are the job's
+   * trades he is not matched on, for `trade`. Absent or null otherwise.
+   */
+  notEligible: PicksNotEligible.nullable().optional(),
   /** A dropped claim put back up: show it as urgent. */
   urgent: z.boolean(),
   /** A job to claim, or held from a claim, that the customer paid for as Priority. */

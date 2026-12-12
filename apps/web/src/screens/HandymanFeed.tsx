@@ -7,16 +7,19 @@
 import type { FeedPostView } from '@handy-os/contracts';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link } from 'wouter';
 import { useApiClient } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { Bar, Skeleton } from '../ui/skeleton';
 import { Notice } from '../ui/states';
 import { FEED_AGAIN } from '../shell/nav';
 import { Button } from '@handy-os/ui';
+import { tradesWords } from './handymanWords';
 import { JobCard, jobToAct } from './feed/JobCard';
 import { buzz } from './feed/shared';
 import handyMark from '../assets/handy-mark.png';
 import './feed.css';
+import './feed/job-card.css';
 
 /** How far down he pulls, at the top of the Feed, to read it again. */
 const PULL_PX = 90;
@@ -28,18 +31,71 @@ function OpenJob({ post, now }: { post: FeedPostView; now: Date }) {
   return <JobCard post={post} onHold={setHeld} />;
 }
 
-/** Nothing booked for him and nothing up for grabs: he is up to date, and the next job comes to him. */
-function Waiting() {
+/** What stands between him and the jobs on the Feed he cannot take, read from the posts themselves. */
+export function hiddenFrom(posts: readonly FeedPostView[]) {
+  const hidden = posts.flatMap((post) =>
+    post.picks?.why === 'not_eligible' && post.picks.notEligible ? [post.picks.notEligible] : [],
+  );
+  const setUp = hidden.find((item) => item.reason === 'not_approved' || item.reason === 'not_insured');
+  const byTrade = hidden.filter((item) => item.reason === 'trade');
+  return {
+    setUp: setUp?.reason ?? null,
+    tradeJobs: byTrade.length,
+    trades: [...new Set(byTrade.flatMap((item) => item.trades))],
+    areaJobs: hidden.filter((item) => item.reason === 'area').length,
+  };
+}
+
+/**
+ * Nothing booked for him and nothing up for grabs. It says why (the founder, 24 Nov 2026): a handyman Handy has not
+ * approved or has no insurance on record for is told so, never that he is up to date; one who is set
+ * up is told how many jobs want a trade he is not matched on, and asked to open more of them.
+ */
+function Waiting({ posts }: { posts: readonly FeedPostView[] }) {
+  const { setUp, tradeJobs, trades, areaJobs } = hiddenFrom(posts);
+  const jobs = (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'}`;
   return (
-    <section className="hf-post hf-waiting" aria-label="Waiting for jobs">
-      <div className="hf-radar" aria-hidden="true">
+    <section
+      className="hf-post hf-waiting"
+      aria-label={setUp ? 'Not set up for jobs yet' : 'Waiting for jobs'}
+    >
+      <div className={`hf-radar${setUp ? ' still' : ''}`} aria-hidden="true">
         <i />
         <i />
         <i />
         <img src={handyMark} alt="" />
       </div>
-      <h2>You are up to date</h2>
-      <p>We will message you when a job is booked for you or up for grabs.</p>
+      {setUp ? (
+        <>
+          <h2>You cannot take jobs yet</h2>
+          <p>
+            {setUp === 'not_approved'
+              ? 'Handy has not approved your account yet. Jobs show here as soon as it has.'
+              : 'Handy needs your insurance details. Jobs show here as soon as they are on record.'}
+          </p>
+          <Link href="/messages" className="hf-waiting-go">
+            Message Handy
+          </Link>
+        </>
+      ) : (
+        <>
+          <h2>{tradeJobs > 0 ? 'Nothing for your trades right now' : 'You are up to date'}</h2>
+          {tradeJobs > 0 ? (
+            <>
+              <p>
+                <b>{jobs(tradeJobs)}</b> on the Feed {tradeJobs === 1 ? 'needs a trade' : 'need trades'} you
+                are not set up for: {tradesWords(trades)}.
+              </p>
+              <Link href="/messages" className="hf-waiting-go">
+                Ask Handy to add a trade
+              </Link>
+            </>
+          ) : (
+            <p>We will message you when a job is booked for you or up for grabs.</p>
+          )}
+          {areaJobs > 0 && <p className="hf-waiting-note">{jobs(areaJobs)} outside your area.</p>}
+        </>
+      )}
     </section>
   );
 }
@@ -88,6 +144,16 @@ export function HandymanFeed() {
   const [pull, setPull] = useState(0);
   const pulling = useRef<{ y: number; on: boolean } | null>(null);
   const { refetch, isRefetching } = feed;
+  // He asked for it, by a pull or a tap on the Feed tab: the Handy mark comes down and bounces until the
+  // Feed is read. A reading the app makes by itself shows nothing: the cards simply become what is true.
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!isRefetching) setAsked(false);
+  }, [isRefetching]);
+  const again = () => {
+    setAsked(true);
+    void refetch();
+  };
   const onTouchStart = (event: React.TouchEvent) => {
     const top = frame.current?.scrollTop ?? 0;
     pulling.current =
@@ -104,7 +170,7 @@ export function HandymanFeed() {
   const onTouchEnd = () => {
     if (pulling.current?.on && pull >= 1) {
       buzz(10);
-      void refetch();
+      again();
     }
     pulling.current = null;
     setPull(0);
@@ -125,23 +191,33 @@ export function HandymanFeed() {
 
   // The Feed tab, tapped while he is here: back to the top, and read again.
   useEffect(() => {
-    const again = () => {
+    const tapped = () => {
       frame.current?.scrollTo?.({ top: 0, behavior: 'smooth' });
+      setAsked(true);
       void refetch();
     };
-    window.addEventListener(FEED_AGAIN, again);
-    return () => window.removeEventListener(FEED_AGAIN, again);
+    window.addEventListener(FEED_AGAIN, tapped);
+    return () => window.removeEventListener(FEED_AGAIN, tapped);
   }, [refetch]);
 
   if (feed.isPending)
     return (
       <div className="hf-feed" ref={frame} style={height == null ? undefined : { height }}>
-        <Skeleton label="Loading the Feed" className="hf-post">
-          <div className="hf-media" />
-          <div className="hf-panel">
-            <Bar w="70%" h={20} mt={12} />
-            <Bar w="45%" h={16} />
-            <Bar h={72} mt={50} />
+        {/* The job card's own shape: the picture edge to edge, and the sheet over its foot. */}
+        <Skeleton label="Loading the Feed" className="hf-post fj">
+          <div className="fj-stage">
+            <div className="fj-media" />
+            <section className="fj-sheet" data-state="rest">
+              <span className="fj-skel-grab" />
+              <div className="fj-slide">
+                <div className="fj-body">
+                  <Bar w="64%" h={24} mt={14} />
+                  <Bar w={52} h={20} r={999} mt={8} />
+                  <Bar w="72%" h={30} mt={14} />
+                  <Bar w="56%" h={16} mt={8} />
+                </div>
+              </div>
+            </section>
           </div>
         </Skeleton>
       </div>
@@ -170,21 +246,26 @@ export function HandymanFeed() {
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchEnd}
     >
-      {/* The pull: the Handy hand comes down with his finger and turns while the Feed is read. */}
+      {/* The pull: the Handy mark comes down with his finger, and bounces while the Feed is read (the
+          founder, 24 Nov 2026). */}
       <span
-        className={`hf-pull${isRefetching ? ' busy' : ''}${pull >= 1 ? ' ready' : ''}`}
+        className={`hf-pull${asked && isRefetching ? ' busy' : ''}${pull >= 1 ? ' ready' : ''}`}
         style={{
-          transform: `translate(-50%, ${isRefetching ? 14 : Math.round(pull * 56) - 44}px) rotate(${Math.round(pull * 270)}deg)`,
-          opacity: isRefetching ? 1 : pull,
+          transform: `translate(-50%, ${asked && isRefetching ? 16 : Math.round(pull * 60) - 46}px) scale(${
+            asked && isRefetching ? 1 : 0.7 + pull * 0.3
+          })`,
+          opacity: asked && isRefetching ? 1 : pull,
         }}
         aria-hidden="true"
       >
-        <img src={handyMark} alt="" />
+        <b>
+          <img src={handyMark} alt="" />
+        </b>
       </span>
       {posts.map((post) => (
         <OpenJob key={post.id} post={post} now={now} />
       ))}
-      {waiting && <Waiting />}
+      {waiting && <Waiting posts={posts} />}
       {hasNextPage && <div ref={more} className="hf-more" />}
     </div>
   );

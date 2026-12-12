@@ -316,6 +316,7 @@ export {
   postForHandy,
   readFeed,
   setFeedGuess,
+  setFeedPass,
   setFeedReaction,
   takeDownFeedPost,
   type FeedFiles,
