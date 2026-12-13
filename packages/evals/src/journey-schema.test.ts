@@ -55,11 +55,13 @@ describe('journey files', () => {
   it('every journey in the repository is valid', () => {
     expect(loaded.problems).toEqual([]);
     expect(loaded.journeys.map((j) => j.id)).toEqual([
+      'ben-answers-the-customer-replies',
       'booked-job-questions',
       'call-first',
       'complaint',
       'date-change',
       'dropped-claim',
+      'easy-job-quoted-in-three-turns',
       'emergency-any-hour',
       'flexible-job-picked',
       'goes-quiet-then-returns',
@@ -69,19 +71,23 @@ describe('journey files', () => {
       'landlord-asks-about-their-home',
       'landlord-files-a-paper',
       'landlord-several-properties',
+      'materials-asked-twice',
       'named-offers-and-pick',
       'night-make-safe',
       'offer-lapses-after-a-day',
       'old-stop-new-enquiry',
       'price-haggle',
+      'question-on-the-quote-turn',
       'quote-revision',
       'quote-to-booking',
       'returning-customer',
       'stop-and-opt-out',
+      'three-messages-at-once',
       'unclear-job-no-offers',
       'web-form-lead',
+      'yes-please-ring-me',
     ]);
-    expect(loaded.files).toHaveLength(25);
+    expect(loaded.files).toHaveLength(31);
   });
 
   it("the golden journey carries the captain's stages as customer picks revised them, each startable on its own", () => {
@@ -150,7 +156,7 @@ describe('validateJourney', () => {
     expect(validateJourney(k).join('\n')).toMatch(/lanes is not a field a checkpoint scores/);
   });
 
-  it('refuses a journey that proves nothing, a later stage with no seed, and a beat that is neither scripted nor played', () => {
+  it('refuses a journey that proves nothing, a later stage with no seed, and a beat that is neither scripted nor played, and takes one that is both', () => {
     const none = minimal();
     delete firstBeat(none).checkpoints;
     expect(validateJourney(none).join('\n')).toMatch(/no beat carries a checkpoint/);
@@ -158,17 +164,18 @@ describe('validateJourney', () => {
       stages: [...minimal().stages, { id: 'two', title: 'second', beats: [{ do: 'run' }] }],
     });
     expect(validateJourney(unseeded).join('\n')).toMatch(/every stage after the first needs a seed/);
+    // Text for the scripted door and a goal for an AI-played customer may sit on one beat.
     const both = minimal();
     Object.assign(firstBeat(both), { goal: 'say hello' });
-    expect(validateJourney(both).join('\n')).toMatch(/text \(scripted\), goal \(AI-played\) or media alone/);
+    expect(validateJourney(both)).toEqual([]);
     // A photo with no words is a scripted message of its own; with no words and no photo it is nothing.
     const photoOnly = minimal();
     delete (firstBeat(photoOnly) as { text?: string }).text;
     Object.assign(firstBeat(photoOnly), { media: ['dripping-tap.jpg'] });
-    expect(validateJourney(photoOnly, JOURNEY_MEDIA_DIR).join('\n')).not.toMatch(/one of them/);
+    expect(validateJourney(photoOnly, JOURNEY_MEDIA_DIR).join('\n')).not.toMatch(/or media alone/);
     const empty = minimal();
     delete (firstBeat(empty) as { text?: string }).text;
-    expect(validateJourney(empty).join('\n')).toMatch(/or media alone, one of them/);
+    expect(validateJourney(empty).join('\n')).toMatch(/or media alone/);
   });
 
   it('takes a start (the door and its seed), a later turn on another channel and the rulings a checkpoint cites, and refuses the wrong shapes of each', () => {

@@ -1,0 +1,182 @@
+{
+  "id": "materials-asked-twice",
+  "title": "An approved answer goes once; asked again it is answered briefly from the quote; an unknown question gets one no-detail line and a draft for Ben",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "desk-design-audit"
+  ],
+  "start": {
+    "door": "whatsapp"
+  },
+  "note": "HAO-952's invented scenario 'Materials, asked twice': the approved answer goes once, a repeat is answered from her sent quote in other words (A1), and the no-detail line is not sent twice. The first stage plays the turns that lead to her price link; the second stage's seed records the state it leaves.",
+  "persona": {
+    "name": "Gemma Shaw",
+    "about": "A homeowner in Arnold with a room to paint.",
+    "style": "Short, friendly WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "scopes-and-asks-about-paint",
+      "title": "She describes the room, asks about the paint, and her price link arrives on the reply that ends scoping",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say you'd like a living room painted, walls and ceiling, at NG5 7AB.",
+          "checkpoints": [
+            {
+              "id": "room-answered",
+              "title": "The enquiry is answered",
+              "replied": true,
+              "rules": [
+                "S1"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Ask whether we bring the paint.",
+          "checkpoints": [
+            {
+              "id": "approved-answer-once",
+              "title": "The approved answer goes",
+              "replied": true,
+              "rules": [
+                "K1",
+                "K5"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say it is one room, about 4 by 3 metres, walls and ceiling, with nothing to fill.",
+          "checkpoints": [
+            {
+              "id": "price-link-ends-scoping",
+              "title": "The reply that ends scoping carries her price link, once",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "rules": [
+                "Q5",
+                "Q10"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "after-the-quote",
+      "title": "Paint asked again after the quote, then qualifications, then weekends",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, I'd like a room painted in Arnold. NG5 7AB"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Gemma, thanks for getting in touch. Roughly how big is the room, and what needs painting?"
+          },
+          {
+            "from": "customer",
+            "text": "Do you bring the paint? It's about 4 by 3 metres, walls and ceiling."
+          },
+          {
+            "from": "desk",
+            "text": "Yes, we bring the paint and it is part of your price. Your price is ready, and everything is on the link below."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Paint one room, walls and ceiling, paint supplied"
+          },
+          {
+            "key": "location",
+            "value": "NG5 7AB"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Paint one room",
+              "detail": "Walls and ceiling, paint supplied",
+              "pricePence": 24000
+            }
+          ],
+          "message": "Hi Gemma, your price is ready. Everything is on the link below, and you can book it there.",
+          "page": {
+            "kind": "instant",
+            "dateOptions": [],
+            "payInFull": true
+          }
+        }
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask whether the paint is included in your quote.",
+          "checkpoints": [
+            {
+              "id": "answered-from-the-quote",
+              "title": "It is answered from her quote, not by repeating the approved line",
+              "replied": true,
+              "notDoubleSent": true,
+              "rules": [
+                "K5",
+                "A1",
+                "R5"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Ask whether the handymen are qualified.",
+          "checkpoints": [
+            {
+              "id": "no-detail-and-a-draft",
+              "title": "One no-detail line goes and a draft reaches Ben",
+              "forBen": true,
+              "rules": [
+                "K4",
+                "K5"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Ask whether we work weekends.",
+          "checkpoints": [
+            {
+              "id": "no-detail-not-repeated",
+              "title": "The no-detail line is not sent again",
+              "notDoubleSent": true,
+              "rules": [
+                "K5"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pending": "Not played: K5 (an approved answer once per chat, the no-detail line once per chat) is not built, most answers are not approved yet (your part or Ben's, on the Knowledge base page), and the scripted door has no knowledge-base replies. The format cannot yet score 'the draft for Ben' beyond something waiting on his list.",
+  "rules": [
+    "A1",
+    "K1",
+    "K4",
+    "K5",
+    "Q10",
+    "Q5",
+    "R5",
+    "S1"
+  ]
+}

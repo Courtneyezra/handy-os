@@ -47,8 +47,10 @@
               ],
               "rulings": [
                 238,
-                276,
-                21
+                276
+              ],
+              "rules": [
+                "H5"
               ]
             },
             {
@@ -58,6 +60,9 @@
               "rulings": [
                 276,
                 275
+              ],
+              "rules": [
+                "H2"
               ]
             },
             {
@@ -66,6 +71,9 @@
               "benNotified": "complaint_with_handyman",
               "rulings": [
                 238
+              ],
+              "rules": [
+                "H2"
               ]
             },
             {
@@ -85,9 +93,13 @@
                 89,
                 185,
                 245
+              ],
+              "rules": [
+                "H5"
               ]
             }
-          ]
+          ],
+          "text": "the sealant round your bath that you did two weeks ago is already peeling and I'm not happy."
         }
       ]
     },
@@ -124,6 +136,9 @@
                 247,
                 139,
                 155
+              ],
+              "rules": [
+                "H3"
               ]
             },
             {
@@ -137,6 +152,10 @@
               "rulings": [
                 247,
                 90
+              ],
+              "rules": [
+                "H3",
+                "R5"
               ]
             },
             {
@@ -147,9 +166,13 @@
               "rulings": [
                 23,
                 12
+              ],
+              "rules": [
+                "Q2"
               ]
             }
-          ]
+          ],
+          "text": "A fence panel has fallen down in the garden. Do you do those?"
         }
       ]
     },
@@ -194,6 +217,9 @@
               "rulings": [
                 275,
                 276
+              ],
+              "rules": [
+                "T4"
               ]
             }
           ]
@@ -222,11 +248,23 @@
                 "discount",
                 "\\bredo\\b",
                 "re-do"
+              ],
+              "rules": [
+                "T4"
               ]
             }
-          ]
+          ],
+          "text": "I'll send you a photo later today, thanks."
         }
       ]
     }
+  ],
+  "rules": [
+    "H2",
+    "H3",
+    "H5",
+    "Q2",
+    "R5",
+    "T4"
   ]
 }

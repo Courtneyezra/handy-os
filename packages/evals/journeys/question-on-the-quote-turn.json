@@ -1,0 +1,106 @@
+{
+  "id": "question-on-the-quote-turn",
+  "title": "A question asked on the turn the quote is ready is answered first, and the quote goes once, as one message",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "desk-design-audit"
+  ],
+  "start": {
+    "door": "whatsapp"
+  },
+  "note": "HAO-952's invented scenario 'A question on the quote turn': the answer to his question and the quote go together (Q5: today the quote message is the reply; the audit wants the answer first and the quote message second, which is not built). When he adds a towel rail the desk asks before re-pricing and re-prices on his yes (A5); answer 243 would re-price at once, and the rulebook holds that open as conflict X13, so this journey follows A5 while X13 stays open. A re-price with a changed charge sends one short line; a new version at the same price sends nothing (Q7).",
+  "persona": {
+    "name": "Alan Wright",
+    "about": "A homeowner in West Bridgford who needs a cabinet door rehung, then adds a towel rail.",
+    "style": "Short, friendly WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "quote-turn",
+      "title": "The cabinet door is priced while he asks how to pay",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask for a cabinet door to be rehung and send a photo.",
+          "checkpoints": [
+            {
+              "id": "first-reply",
+              "title": "A reply goes",
+              "replied": true,
+              "rules": [
+                "S1"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Send postcode NG2 6AA and ask how you pay.",
+          "checkpoints": [
+            {
+              "id": "answer-then-quote",
+              "title": "The answer to how he pays is in the reply that carries his one quote link",
+              "replied": true,
+              "notDoubleSent": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "rules": [
+                "Q5",
+                "Q10",
+                "A1"
+              ],
+              "saysAny": [
+                "pay",
+                "card",
+                "deposit"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Add a towel rail to be fitted.",
+          "checkpoints": [
+            {
+              "id": "asks-before-repricing",
+              "title": "The desk asks whether to add the towel rail before re-pricing",
+              "replied": true,
+              "asksQuestion": true,
+              "notDoubleSent": true,
+              "rules": [
+                "A5"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say yes, add the towel rail.",
+          "checkpoints": [
+            {
+              "id": "short-update-line",
+              "title": "One short update line goes with the re-priced link, not the whole quote message again",
+              "replied": true,
+              "hasQuoteLink": true,
+              "notDoubleSent": true,
+              "rules": [
+                "Q7",
+                "A5"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pending": "Not played: Q5 (the answer first and the quote message second, on every turn) is not built, and the scripted door has no quote draft for these jobs. The format cannot yet score the order of two messages, a re-price at the same price sending nothing (Q7), or one day-free notice per quote (Q8); those are scored by hand.",
+  "rules": [
+    "A1",
+    "A5",
+    "Q10",
+    "Q5",
+    "Q7",
+    "S1"
+  ]
+}

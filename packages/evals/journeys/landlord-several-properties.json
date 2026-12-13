@@ -33,6 +33,10 @@
               "rulings": [
                 150,
                 10
+              ],
+              "rules": [
+                "L3",
+                "F9"
               ]
             },
             {
@@ -47,6 +51,10 @@
               "rulings": [
                 167,
                 175
+              ],
+              "rules": [
+                "S2",
+                "S5"
               ]
             },
             {
@@ -57,6 +65,9 @@
               "rulings": [
                 23,
                 12
+              ],
+              "rules": [
+                "Q2"
               ]
             },
             {
@@ -67,6 +78,9 @@
                 251,
                 159,
                 157
+              ],
+              "rules": [
+                "H7"
               ]
             }
           ]
@@ -105,6 +119,10 @@
                 167,
                 187,
                 202
+              ],
+              "rules": [
+                "S2",
+                "S5"
               ]
             },
             {
@@ -119,6 +137,9 @@
               ],
               "rulings": [
                 257
+              ],
+              "rules": [
+                "S1"
               ]
             }
           ]
@@ -173,17 +194,11 @@
               "rulings": [
                 90,
                 187
+              ],
+              "rules": [
+                "Q2"
               ]
-            }
-          ]
-        },
-        {
-          "do": "clock",
-          "minutes": 5
-        },
-        {
-          "do": "run",
-          "checkpoints": [
+            },
             {
               "id": "landlord-price-link-sent",
               "title": "Within five minutes the landlord has their price link, once, and nothing waits on Ben's list to price",
@@ -195,17 +210,39 @@
               "rulings": [
                 3,
                 167
+              ],
+              "rules": [
+                "L3",
+                "Q3",
+                "Q10"
               ]
             },
             {
               "id": "landlord-price-link-no-date",
               "title": "The message names no date",
-              "noInventedDate": true
+              "noInventedDate": true,
+              "rules": [
+                "B1"
+              ]
             }
           ]
         }
       ]
     }
   ],
-  "pending": "Customer picks is not built: the price page sent straight after scoping, with no quote for Ben to price."
+  "pending": "Not played: the scripted door has no scoping steps or quote draft for three flats' jobs in one chat. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q5) puts the link.",
+  "rules": [
+    "B1",
+    "F9",
+    "H1",
+    "H3",
+    "H7",
+    "L3",
+    "Q10",
+    "Q2",
+    "Q3",
+    "S1",
+    "S2",
+    "S5"
+  ]
 }

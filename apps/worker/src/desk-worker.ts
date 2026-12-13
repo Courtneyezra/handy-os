@@ -130,8 +130,8 @@ export interface DeskWorkerDeps {
   leadAgent?: boolean;
   /**
    * The quote goes as the lead's own reply on the turn it is approved (the founder, 26 Nov 2026).
-   * Default on. The V1 journey player switches it off: its signed journeys predate the rule and
-   * send the link at a beat of their own, through the same queued delivery.
+   * Default on. The V1 journey player switches it off for the V1 copies, which send the
+   * link at a beat of their own through the same queued delivery; the signed desk journeys play with it on.
    */
   quoteAsReply?: boolean;
   /** The lead agent's nudge schedule (./dbos/lead-nudges.ts), registered with DBOS. Absent, nothing nudges. */
