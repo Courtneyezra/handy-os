@@ -218,6 +218,41 @@ export async function accessTenantOf(
 }
 
 /**
+ * Make sure the day picker has a tenant to be sent to at the home of a landlord's own job: one already
+ * on record is kept and the details given are not used; with none, the name and number given are
+ * recorded as living there. True when a tenancy was recorded. With none on record and no details
+ * given, or a number that cannot be used, `LandlordRefusedError` (`phone_invalid`).
+ */
+export async function recordTenantAtJobHome(
+  scope: BusinessScope,
+  input: { jobId: string; name?: string; phone?: string } & Writing,
+): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({
+      customerPartyId: jobs.customerPartyId,
+      propertyId: jobs.propertyId,
+      landlordId: landlords.id,
+    })
+    .from(jobs)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, jobs.businessId), eq(landlords.partyId, jobs.customerPartyId)),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  if (!job?.propertyId) throw new LandlordNotFoundError();
+  if (await accessTenantOf(scope, job)) return false;
+  if (!input.name || !input.phone) throw new LandlordRefusedError('phone_invalid');
+  const { added } = await addTenant(scope, {
+    ...input,
+    name: input.name,
+    phone: input.phone,
+    landlordId: job.landlordId,
+    propertyId: job.propertyId,
+  });
+  return added;
+}
+
+/**
  * Note the tenant on a landlord's own job at a let home once it is booked: from here the day and the
  * arrival are told to the tenant, while the landlord stays the one who pays. False for a job that is
  * not at a home they let, or has a tenant already.

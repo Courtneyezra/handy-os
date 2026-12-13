@@ -14,7 +14,13 @@
  * view carries one from business settings: nothing here invents "insured" or a rating. The page
  * takes the deposit (today's rule) and does not offer pay later.
  */
-import type { DiarySlot, QuoteConcernRequest, QuotePageView, ServiceOption } from '@handy-os/contracts';
+import type {
+  DiarySlot,
+  QuoteConcernRequest,
+  QuotePageView,
+  ServiceOption,
+  TenantAtHome,
+} from '@handy-os/contracts';
 import { Avatar, Button, Card, CheckItem, KeyValue, Photos } from '@handy-os/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -96,6 +102,7 @@ export function QuotePage({
   instantDays = null,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
+  const [tenant, setTenant] = useState<TenantAtHome>({ firstName: '', mobile: '' });
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const cameBackAt = useRef(Date.now());
   const page = useQuoteView(client, returnedFromPaying ? cameBackAt.current : null);
@@ -173,6 +180,11 @@ export function QuotePage({
           client={client}
           onChanged={() => void page.refetch()}
           returnedFromPaying={returnedFromPaying}
+          offered={view.serviceOptions ?? []}
+          picked={pickedOptions}
+          setPicked={setPickedOptions}
+          tenant={tenant}
+          setTenant={setTenant}
           payCard={
             <QuoteCard
               view={instantDays ? { ...view, dates: instantDays } : view}
@@ -186,6 +198,7 @@ export function QuotePage({
               setDeclined={setDeclined}
               picked={pickedOptions}
               setPicked={setPickedOptions}
+              tenant={tenant}
               gift={gift}
               onGiftChange={onGiftChange}
               calm={returning}

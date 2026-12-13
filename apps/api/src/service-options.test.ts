@@ -138,20 +138,16 @@ describe('the priced service options', () => {
     const a = await page(returning.token);
     const b = await page(newcomer.token);
     expect(a.serviceOptions?.map((o) => o.option)).toEqual([
-      'tenant_liaison',
       'arrival_window',
       'key_collection',
       'alarm_check',
     ]);
+    // Tenant liaison is the tenant's day picker, sold only on a landlord's own job (landlord-own-job.test.ts).
     // The smoke and CO alarm check: £15 and 15 minutes (HAO-540's approved plan).
     expect(a.serviceOptions?.find((o) => o.option === 'alarm_check')).toMatchObject({
       fixedPence: 1_500,
       percentBps: 0,
       minutes: 15,
-    });
-    expect(a.serviceOptions?.find((o) => o.option === 'tenant_liaison')).toMatchObject({
-      fixedPence: 2_500,
-      percentBps: 0,
     });
     expect(a.serviceOptions?.find((o) => o.option === 'arrival_window')).toMatchObject({
       fixedPence: 1_500,
@@ -187,7 +183,6 @@ describe('the priced service options', () => {
       options: ['alarm_check', 'arrival_window'],
     });
     expect(work.serviceOptions).toEqual([
-      { option: 'tenant_liaison', pricePence: 2_500 },
       { option: 'arrival_window', pricePence: windowOn(work.totalPence) },
       { option: 'key_collection', pricePence: 2_500 },
       { option: 'alarm_check', pricePence: 1_500 },

@@ -120,6 +120,7 @@ export {
   accessTenantOf,
   letHomesOf,
   noteAccessTenant,
+  recordTenantAtJobHome,
   repairLandlordStands,
   homesOf,
   issueLandlordLink,
