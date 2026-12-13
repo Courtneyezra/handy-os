@@ -21,6 +21,7 @@ import {
   loadQuoteVersion,
   setQuoteFlexDays,
   setHandymanRateCard,
+  setQuotingSetting,
   type FlexDays,
 } from '@handy-os/quoting';
 import {
@@ -34,6 +35,22 @@ import { setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 
 const FIXTURES = systemActor('fixtures');
+
+/**
+ * Price this business's quotes with each task at its own category minimum (category_floor version
+ * 1), as a business with that stored setting is. For tests about the quote page's steps, tiers and
+ * checkout whose fixture totals were worked out under it; the visit minimum is proved in the
+ * pricing tests and `decide-quote-lines.test.ts`.
+ */
+export const useEachTaskMinimum = (db: Database, seeded: SeededBusiness) =>
+  withBusiness(db, seeded, (scope) =>
+    setQuotingSetting(
+      scope,
+      'quoting.price_factors',
+      { category_floor: { enabled: true, version: 1 } },
+      FIXTURES,
+    ),
+  );
 
 /** A handyman who works the weekdays, nine to six, and is assigned to nothing yet. */
 export async function seedFixtureHandyman(
