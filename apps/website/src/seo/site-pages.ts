@@ -48,7 +48,7 @@ export const AUDIENCE_PAGES: readonly AudiencePage[] = [
     get body() {
       return (
         BRAND_FACTS.name +
-        ' looks after let homes. On the landlord plan, at £30 a month for each home with VAT included, tenants ' +
+        ' looks after let homes. On the landlord plan, at £30 a month for each home with VAT included (£5 more for each let room after the first in a house let room by room), tenants ' +
         'report repairs to us, the landlord sees each price before the work, each home gets two planned visits a ' +
         'year with up to one hour of small fixes each, and there is a record of the home. The fee does not pay ' +
         'for repairs and is not insurance. The plan lasts at least 12 months, with 14 days to cancel for a full ' +
