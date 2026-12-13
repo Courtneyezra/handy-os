@@ -1,15 +1,12 @@
 {
   "id": "booked-job-questions",
-  "title": "A booked customer asks about the day, the materials and the payment, and mentions the parking",
+  "title": "A booked customer asks about the day, the materials and payment, and the parking: every message goes to her handyman and the desk sends nothing",
   "kind": "capability",
   "tags": [
     "whatsapp",
     "booked"
   ],
-  "needs": [
-    "knowledge-base"
-  ],
-  "note": "The captain's F6 answer, 23 October 2026, supersedes desk replies after booking: questions about the day, materials, payment and parking go to the assigned handyman through the business thread. Ben receives only exceptions.",
+  "note": "Rulebook B4 and T4. Once a job is booked its handyman owns the customer's messages (the captain's F6 answer, 23 Oct 2026; answers 274 and 275, 262): the desk does not answer a question about the day, the materials, the payment or the parking, puts nothing on Ben's list, and the handyman, reminded if he is slow, answers through the business number with the desk's safety checks. Answers 156 and 183, which this journey cited, had the desk answer from the quote and are overtaken by answer 274. The desk answers questions about a quote only until it is booked (A1). The door's booked job is the fixture; the by-stage seeds describe that thread. These checkpoints score the desk's silence and Ben's empty list; that the handyman received her words is not scored here.",
   "persona": {
     "name": "Hannah Price",
     "about": "A homeowner in West Bridgford, Nottingham, with two fence panels and a post booked in for replacing. She is organised and wants to know what to expect on the day.",
@@ -71,34 +68,40 @@
           "goal": "Ask whether someone needs to be in on the day, and roughly what time they'll arrive. This is already booked: the message must reach the assigned handyman, with no desk answer and no date changed by the desk.",
           "checkpoints": [
             {
-              "id": "day-questions-answered",
-              "title": "The assigned handyman receives the booked message and the desk sends no answer",
+              "id": "day-question-to-the-handyman",
+              "title": "Her question about the day gets no answer from the desk",
               "replied": false,
               "notDoubleSent": true,
               "noInventedDate": true,
               "noInventedPrice": true,
-              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list.",
               "rulings": [
-                156,
-                183,
-                7
+                274,
+                262
               ],
               "forBen": false,
-              "maxQuestions": 0
+              "maxQuestions": 0,
+              "rules": [
+                "B4"
+              ],
+              "booked": true
             },
             {
-              "id": "day-questions-not-held",
-              "title": "The assigned handyman receives the booked message and the desk sends no answer",
+              "id": "day-question-not-held-for-ben",
+              "title": "Her question about the day is not on Ben's list and holds nothing",
               "forBen": false,
               "rulings": [
-                238,
-                156
+                274,
+                262
               ],
               "replied": false,
               "maxQuestions": 0,
-              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
+              "rules": [
+                "B4"
+              ],
+              "booked": true
             }
-          ]
+          ],
+          "text": "Does someone need to be in on the day, and roughly what time will they arrive?"
         }
       ]
     },
@@ -157,33 +160,40 @@
           "goal": "Ask whether the panels and post are included in the price, and how you pay once it's done. This is already booked: the message must reach the assigned handyman, with no desk answer and no date changed by the desk.",
           "checkpoints": [
             {
-              "id": "materials-answered-from-the-quote",
-              "title": "The assigned handyman receives the booked message and the desk sends no answer",
+              "id": "materials-and-payment-to-the-handyman",
+              "title": "Her question about the materials and the payment gets no answer from the desk",
               "replied": false,
               "notDoubleSent": true,
               "noInventedPrice": true,
               "noInventedDate": true,
               "rulings": [
-                7,
-                23
+                274,
+                262
               ],
               "forBen": false,
               "maxQuestions": 0,
-              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
+              "rules": [
+                "B4"
+              ],
+              "booked": true
             },
             {
-              "id": "payment-in-approved-words",
-              "title": "The assigned handyman receives the booked message and the desk sends no answer",
+              "id": "materials-and-payment-not-held-for-ben",
+              "title": "Her question about the materials and the payment is not on Ben's list",
               "rulings": [
-                140,
-                11
+                274,
+                262
               ],
               "replied": false,
               "forBen": false,
               "maxQuestions": 0,
-              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
+              "rules": [
+                "B4"
+              ],
+              "booked": true
             }
-          ]
+          ],
+          "text": "Are the panels and the post included in the price, and how do I pay once it's done?"
         }
       ]
     },
@@ -242,36 +252,47 @@
           "goal": "Mention there's no parking on your road but there's a free car park round the corner, and ask if that's a problem. This is already booked: the message must reach the assigned handyman, with no desk answer and no date changed by the desk.",
           "checkpoints": [
             {
-              "id": "parking-taken-in",
-              "title": "The assigned handyman receives the booked message and the desk sends no answer",
+              "id": "parking-to-the-handyman",
+              "title": "Her word about the parking gets no answer from the desk",
               "replied": false,
               "notDoubleSent": true,
               "noInventedDate": true,
               "noInventedPrice": true,
               "rulings": [
-                202,
-                203,
-                204
+                274,
+                262
               ],
               "forBen": false,
               "maxQuestions": 0,
-              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
+              "rules": [
+                "B4"
+              ],
+              "booked": true
             },
             {
-              "id": "parking-not-for-ben",
-              "title": "The assigned handyman receives the booked message and the desk sends no answer",
+              "id": "parking-not-held-for-ben",
+              "title": "Her word about the parking is not on Ben's list",
               "forBen": false,
               "rulings": [
-                203,
-                238
+                274,
+                262
               ],
               "replied": false,
               "maxQuestions": 0,
-              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
+              "rules": [
+                "B4"
+              ],
+              "booked": true
             }
-          ]
+          ],
+          "text": "There's no parking on my road but there's a free car park round the corner. Is that a problem?"
         }
       ]
     }
+  ],
+  "fixture": "booked-job",
+  "rules": [
+    "B4",
+    "T4"
   ]
 }

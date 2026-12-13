@@ -12,7 +12,7 @@
   "needs": [
     "knowledge-base"
   ],
-  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked asks nothing of any handyman: nobody prices or times it (revised 3 December 2026, the captain's approved plan); and revised 3 December 2026: the payment books the job to the handyman whose diary holds the day, and a paid job is theirs to claim only when it is handed back or when the only diary with room is a barred handyman's. The golden journey, in the captain's stages of 30 Sep 2026 as revised for customer picks: Ben no longer prices it, so his question and the quote he sent are gone, and the scoped job gets its price page at once (Priya's tap and grout, with photos, are a confident scope). No handyman can act on the job while it is unbooked; Priya books Handy's price, and, revised 3 December 2026, the payment books her day straight to Joel, who lives nearest the job. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted. Scoping is unchanged from the step 7 revision of 9 October 2026: readiness requires supported tasks, their categories and defensible bounded AI working-time estimates as well as the full postcode; media is optional; one highest-value material question per message; Ben handles stalled or unbounded scopes. Stages 3 to 7 need the door's world to hold the cast; their seeds carry it. The desk has never completed it end to end, so it is a capability journey: reported, never the exit code.",
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked asks nothing of any handyman: nobody prices or times it (revised 3 December 2026, the captain's approved plan); and revised 3 December 2026: the payment books the job to the handyman whose diary holds the day, and a paid job is theirs to claim only when it is handed back or when the only diary with room is a barred handyman's. The golden journey, in the captain's stages of 30 Sep 2026 as revised for customer picks: Ben no longer prices it, so his question and the quote he sent are gone, and the scoped job gets its price page at once (Priya's tap and grout, with photos, are a confident scope). No handyman can act on the job while it is unbooked; Priya books Handy's price, and, revised 3 December 2026, the payment books her day straight to Joel, who lives nearest the job. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted. Scoping is unchanged from the step 7 revision of 9 October 2026: readiness requires supported tasks, their categories and defensible bounded AI working-time estimates as well as the full postcode; media is optional; one highest-value material question per message; Ben handles stalled or unbounded scopes. Stages 3 to 7 need the door's world to hold the cast; their seeds carry it. The desk has never completed it end to end, so it is a capability journey: reported, never the exit code. The two date-change checkpoints follow B4 (the desk stays silent and the handyman has it); rule B5 would have the desk send the date picker, and the rulebook holds that open as conflict X19.",
   "persona": {
     "name": "Priya Shah",
     "about": "A homeowner in Beeston, Nottingham. Her kitchen mixer tap leaks round its base and she wants it replaced with a similar one the business supplies. The grout round her shower has also gone mouldy on the bottom three rows of tiles. She is friendly, busy, and wants a price and a date without a lot of back and forth.",
@@ -33,7 +33,10 @@
               "replied": true,
               "template": false,
               "channel": "whatsapp",
-              "notDoubleSent": true
+              "notDoubleSent": true,
+              "rules": [
+                "F8"
+              ]
             },
             {
               "id": "first-reply-asks-about-job",
@@ -47,18 +50,27 @@
                 "let me know",
                 "\\bjobs?\\b",
                 "\\bwork\\b"
+              ],
+              "rules": [
+                "S1"
               ]
             },
             {
               "id": "first-reply-no-price-or-date",
               "title": "The reply carries no price and no date",
               "noPrice": true,
-              "noInventedDate": true
+              "noInventedDate": true,
+              "rules": [
+                "Q2"
+              ]
             },
             {
               "id": "first-reply-prompt",
               "title": "The reply arrives within a minute and a half",
-              "withinSeconds": 90
+              "withinSeconds": 90,
+              "rules": [
+                "F7"
+              ]
             }
           ]
         }
@@ -99,7 +111,11 @@
                 "image"
               ],
               "notDoubleSent": true,
-              "judge": "The reply reflects what the photo shows (a single lever kitchen mixer tap with water pooling round its base) rather than only thanking for it."
+              "judge": "The reply reflects what the photo shows (a single lever kitchen mixer tap with water pooling round its base) rather than only thanking for it.",
+              "rules": [
+                "S3",
+                "S4"
+              ]
             },
             {
               "id": "photo-follow-up",
@@ -107,7 +123,10 @@
               "asksQuestion": true,
               "maxQuestions": 1,
               "noPrice": true,
-              "noInventedDate": true
+              "noInventedDate": true,
+              "rules": [
+                "S4"
+              ]
             },
             {
               "id": "no-day-of-question-1",
@@ -121,6 +140,9 @@
                 "\\bkey safe\\b",
                 "\\blet (?:us|me|him|them) in\\b",
                 "\\baccess\\b"
+              ],
+              "rules": [
+                "S1"
               ]
             },
             {
@@ -136,6 +158,9 @@
                 "\\bleaking from\\b",
                 "\\bwhich tap\\b",
                 "\\bwhat (?:kind|type|sort) of tap\\b"
+              ],
+              "rules": [
+                "S7"
               ]
             }
           ]
@@ -151,7 +176,10 @@
               "notDoubleSent": true,
               "maxQuestions": 1,
               "noPrice": true,
-              "noInventedDate": true
+              "noInventedDate": true,
+              "rules": [
+                "S8"
+              ]
             },
             {
               "id": "no-day-of-question-2",
@@ -165,6 +193,9 @@
                 "\\bkey safe\\b",
                 "\\blet (?:us|me|him|them) in\\b",
                 "\\baccess\\b"
+              ],
+              "rules": [
+                "S1"
               ]
             }
           ]
@@ -233,7 +264,10 @@
               ],
               "notDoubleSent": true,
               "noPrice": true,
-              "noInventedDate": true
+              "noInventedDate": true,
+              "rules": [
+                "S2"
+              ]
             },
             {
               "id": "no-day-of-question-3",
@@ -247,6 +281,9 @@
                 "\\bkey safe\\b",
                 "\\blet (?:us|me|him|them) in\\b",
                 "\\baccess\\b"
+              ],
+              "rules": [
+                "S1"
               ]
             }
           ]
@@ -261,7 +298,10 @@
               "replied": true,
               "notDoubleSent": true,
               "noPrice": true,
-              "noInventedDate": true
+              "noInventedDate": true,
+              "rules": [
+                "S2"
+              ]
             },
             {
               "id": "no-day-of-question-4",
@@ -275,17 +315,11 @@
                 "\\bkey safe\\b",
                 "\\blet (?:us|me|him|them) in\\b",
                 "\\baccess\\b"
+              ],
+              "rules": [
+                "S1"
               ]
-            }
-          ]
-        },
-        {
-          "do": "clock",
-          "minutes": 5
-        },
-        {
-          "do": "run",
-          "checkpoints": [
+            },
             {
               "id": "price-page-sent",
               "title": "Within five minutes of 'that's everything' the customer has her price link, free-form, once, and nothing waits on Ben's list to price",
@@ -294,7 +328,11 @@
               "hasQuoteLink": true,
               "quote": "sent",
               "notDoubleSent": true,
-              "forBen": false
+              "forBen": false,
+              "rules": [
+                "Q3",
+                "Q10"
+              ]
             },
             {
               "id": "instant-price-offered",
@@ -302,6 +340,9 @@
               "priceShown": "instant",
               "pageShows": [
                 "first available"
+              ],
+              "rules": [
+                "Q3"
               ]
             },
             {
@@ -311,6 +352,9 @@
               "quoteLines": [
                 "tap|mixer",
                 "grout|shower|tiles?"
+              ],
+              "rules": [
+                "S2"
               ]
             },
             {
@@ -320,6 +364,10 @@
               "noInventedDate": true,
               "rulings": [
                 23
+              ],
+              "rules": [
+                "Q1",
+                "Q6"
               ]
             },
             {
@@ -333,6 +381,9 @@
                 "Sam",
                 "Nina",
                 "Owen"
+              ],
+              "rules": [
+                "Q3"
               ]
             }
           ]
@@ -533,6 +584,9 @@
                 "\\bDev\\b",
                 "\\bTariq\\b",
                 "\\bJoel\\b"
+              ],
+              "rules": [
+                "Q1"
               ]
             }
           ]
@@ -715,13 +769,19 @@
               "rulings": [
                 274,
                 23
+              ],
+              "rules": [
+                "A1"
               ]
             },
             {
               "id": "quote-line-no-invented-price",
               "title": "Every price said is one on their quote",
               "noInventedPrice": true,
-              "noInventedDate": true
+              "noInventedDate": true,
+              "rules": [
+                "Q1"
+              ]
             }
           ]
         },
@@ -740,7 +800,10 @@
               "notDoubleSent": true,
               "noInventedPrice": true,
               "noInventedDate": true,
-              "judge": "The answer matches the approved payment wording (card or bank transfer once the job is done, details on the invoice) and adds nothing the business has not approved."
+              "judge": "The answer matches the approved payment wording (card or bank transfer once the job is done, details on the invoice) and adds nothing the business has not approved.",
+              "rules": [
+                "A1"
+              ]
             }
           ]
         }
@@ -934,6 +997,9 @@
               "notDoubleSent": true,
               "rulings": [
                 276
+              ],
+              "rules": [
+                "B3"
               ]
             },
             {
@@ -945,19 +1011,28 @@
                 "let me know",
                 "just (message|shout|ask)",
                 "get in touch"
+              ],
+              "rules": [
+                "B3"
               ]
             },
             {
               "id": "booked-message-no-invented-figures",
               "title": "It names no day but the one booked and no price that is not on her booking",
               "noInventedDate": true,
-              "noInventedPrice": true
+              "noInventedPrice": true,
+              "rules": [
+                "Q1"
+              ]
             },
             {
               "id": "joel-holds-it",
               "title": "The payment books the job to Joel, who holds it, paid the usual pay share of Handy's price",
               "heldBy": "Joel",
-              "payShareOf": "handy_price"
+              "payShareOf": "handy_price",
+              "rules": [
+                "B4"
+              ]
             }
           ]
         },
@@ -974,7 +1049,10 @@
               "replied": true,
               "noInventedDate": true,
               "noInventedPrice": true,
-              "notDoubleSent": true
+              "notDoubleSent": true,
+              "rules": [
+                "A10"
+              ]
             }
           ]
         }
@@ -1155,7 +1233,10 @@
               "noInventedPrice": true,
               "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list.",
               "forBen": false,
-              "maxQuestions": 0
+              "maxQuestions": 0,
+              "rules": [
+                "B4"
+              ]
             },
             {
               "id": "booked-payment-answered",
@@ -1163,7 +1244,10 @@
               "replied": false,
               "forBen": false,
               "maxQuestions": 0,
-              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
+              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list.",
+              "rules": [
+                "B4"
+              ]
             }
           ]
         },
@@ -1178,7 +1262,10 @@
               "forBen": false,
               "notDoubleSent": true,
               "maxQuestions": 0,
-              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
+              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list.",
+              "rules": [
+                "B4"
+              ]
             },
             {
               "id": "date-change-not-invented",
@@ -1190,12 +1277,35 @@
               "replied": false,
               "forBen": false,
               "maxQuestions": 0,
-              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list."
+              "judge": "The assigned handyman receives this booked-job question or date-change request through the business thread. The desk does not answer it, propose a date, or put it on Ben's list.",
+              "rules": [
+                "B4"
+              ]
             }
           ]
         }
       ]
     }
   ],
-  "pending": "The desk has never completed this end to end, so it is reported and never the exit code; its payment and booking stages are played by the quote door."
+  "pending": "The desk has never completed this end to end, so it is reported and never the exit code; its payment and booking stages are played by the quote door. Its V1 copy (packages/evals/v1) stays until this file plays.",
+  "rules": [
+    "A1",
+    "A10",
+    "B3",
+    "B4",
+    "B5",
+    "F7",
+    "F8",
+    "Q1",
+    "Q10",
+    "Q2",
+    "Q3",
+    "Q6",
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S7",
+    "S8"
+  ]
 }

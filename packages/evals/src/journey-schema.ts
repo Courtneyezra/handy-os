@@ -9,8 +9,9 @@
  * what the customer experienced at each one. Adding a journey is writing a file; nothing in a runner
  * names a journey.
  *
- * A journey is `stages`, each a list of `beats`: a customer message (scripted `text`, or a `goal`
- * an AI-played customer writes towards, in the journey's `persona`, varied per trial), with photos
+ * A journey is `stages`, each a list of `beats`: a customer message (scripted `text`, a `goal`
+ * an AI-played customer writes towards, in the journey's `persona`, varied per trial, or both: the
+ * door plays the text and an AI-played customer the goal), with photos
  * from journeys/media/; one of Ben's actions (a reply typed by hand, the quote priced, edited and
  * sent); the door's clock moving on and a clock pass; the customer opening their quote, accepting
  * it, or booking on its link. A V1 journey may also carry a handyman's answer, his quote decision,
@@ -201,6 +202,8 @@ export interface Checkpoint {
   toldToUseApp?: boolean;
   /** The captain's answers the expectation is taken from, by number in docs/rulings.md. For the report; scored by nothing. */
   rulings?: number[];
+  /** The desk rulebook's rules (docs/desk-rulebook.md, such as `E1`) the expectation is taken from. For the report; desk-rulebook.test.ts holds every one to a rule the rulebook has. */
+  rules?: string[];
   /** The handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5). */
   handymanSeesDraft?: boolean;
   /** The date tiers his draft offers, each with at least one suggested day and the reason it suits his route (WP5). */
@@ -653,6 +656,8 @@ export interface Journey {
   persona: Persona;
   /** Anything a reader of a red row should know first. */
   note?: string;
+  /** The desk rulebook's rules (docs/desk-rulebook.md) this journey plays: what the signed rulebook says it must show. */
+  rules?: string[];
   /**
    * What must be in place before the journey is played. `knowledge-base`: the sandbox's own
    * reviewed rows, for a journey that asks a question they answer.
@@ -725,6 +730,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'toldToUseApp',
   'judge',
   'rulings',
+  'rules',
   'handymanSeesDraft',
   'dateOptions',
   'quoteVersion',
@@ -763,6 +769,12 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
 export const FRAMEWORK_WORDS =
   /\b(lane|router|routed|specialist|composer|guard|guards|mcp|tool|scoping agent|quoting agent|scheduling agent|service agent|held item|intent|net)\b/i;
 
+/** A rule of docs/desk-rulebook.md: a letter and a number. */
+const RULE_ID = /^[A-Z]\d+$/;
+const badRules = (rules: unknown): boolean =>
+  !Array.isArray(rules) ||
+  !rules.length ||
+  rules.some((r: unknown) => typeof r !== 'string' || !RULE_ID.test(r));
 const slug = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(s);
 
 const compilesAsRegex = (source: string): boolean => {
@@ -793,6 +805,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
     problems.push(`${where}: kind must be regression or capability`);
   if (k.fixture !== undefined && !(JOURNEY_FIXTURES as readonly string[]).includes(k.fixture))
     problems.push(`${where}: fixture must be one of ${JOURNEY_FIXTURES.join(', ')}`);
+  if (k.rules !== undefined && badRules(k.rules))
+    problems.push(`${where}: rules must be the desk rulebook's rule ids, such as F1 or E1`);
   if (k.pending !== undefined && (typeof k.pending !== 'string' || !k.pending.trim()))
     problems.push(`${where}: pending must say why the journey is not played`);
   if (
@@ -891,10 +905,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         const hasGoal = typeof b.goal === 'string' && !!b.goal.trim();
         // A scripted photo with no words is a customer message too: WhatsApp sends one with an empty body.
         const photoOnly = !hasText && !hasGoal && Array.isArray(b.media) && b.media.length > 0;
-        if (hasText === hasGoal && !photoOnly)
-          problems.push(
-            `${bat}: a customer beat has text (scripted), goal (AI-played) or media alone, one of them`,
-          );
+        if (!hasText && !hasGoal && !photoOnly)
+          problems.push(`${bat}: a customer beat has text (scripted), goal (AI-played) or media alone`);
         if (b.media !== undefined) {
           if (
             !Array.isArray(b.media) ||
@@ -1273,7 +1285,11 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(
               `${cat}: rulings must be the answer numbers the checkpoint is taken from, whole numbers from 1`,
             );
-          const scored = Object.keys(c).filter((f) => !['id', 'title', 'judge', 'rulings'].includes(f));
+          if (c.rules !== undefined && badRules(c.rules))
+            problems.push(`${cat}: rules must be the desk rulebook's rule ids, such as F1 or E1`);
+          const scored = Object.keys(c).filter(
+            (f) => !['id', 'title', 'judge', 'rulings', 'rules'].includes(f),
+          );
           if (!scored.length) problems.push(`${cat}: names nothing to score`);
         }
       }

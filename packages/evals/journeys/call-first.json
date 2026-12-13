@@ -37,6 +37,9 @@
               "rulings": [
                 10,
                 250
+              ],
+              "rules": [
+                "S1"
               ]
             },
             {
@@ -49,6 +52,9 @@
               ],
               "rulings": [
                 250
+              ],
+              "rules": [
+                "C1"
               ]
             },
             {
@@ -59,6 +65,9 @@
               "rulings": [
                 23,
                 12
+              ],
+              "rules": [
+                "Q2"
               ]
             }
           ]
@@ -97,6 +106,9 @@
               "notDoubleSent": true,
               "rulings": [
                 250
+              ],
+              "rules": [
+                "C1"
               ]
             },
             {
@@ -109,6 +121,10 @@
               ],
               "rulings": [
                 250
+              ],
+              "rules": [
+                "C1",
+                "S3"
               ]
             },
             {
@@ -122,6 +138,10 @@
               "rulings": [
                 250,
                 23
+              ],
+              "rules": [
+                "C1",
+                "C3"
               ]
             }
           ]
@@ -171,6 +191,9 @@
               "notDoubleSent": true,
               "rulings": [
                 250
+              ],
+              "rules": [
+                "C3"
               ]
             },
             {
@@ -179,6 +202,9 @@
               "noPrice": true,
               "rulings": [
                 23
+              ],
+              "rules": [
+                "Q2"
               ]
             }
           ]
@@ -225,6 +251,10 @@
               "notDoubleSent": true,
               "rulings": [
                 250
+              ],
+              "rules": [
+                "C1",
+                "S3"
               ]
             },
             {
@@ -237,11 +267,24 @@
               ],
               "rulings": [
                 250
+              ],
+              "rules": [
+                "C1",
+                "R5"
               ]
             }
           ]
         }
       ]
     }
+  ],
+  "pending": "The signed beats name the customer's goal only and the scripted door has no replies for them: the first reply asks without offering, then offers a call, and takes a photos answer. This file has no scripted words or door replies yet.",
+  "rules": [
+    "C1",
+    "C3",
+    "Q2",
+    "R5",
+    "S1",
+    "S3"
   ]
 }

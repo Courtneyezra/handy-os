@@ -1,12 +1,12 @@
 {
   "id": "stop-and-opt-out",
-  "title": "A customer tells the desk to stop: one line confirms it, Ben is told, and a later message gets nothing",
+  "title": "A customer tells the desk to stop: one line confirms it, nothing waits for Ben, and a later message gets nothing",
   "kind": "capability",
   "tags": [
     "whatsapp",
     "opt-out"
   ],
-  "note": "A stop given to the desk silences everything in that conversation and is flagged to Ben (answer 179, 'stop and flag to ben'; answer 196 keeps it so; answers 247 and 254 leave a customer's stop as one of the two full silences). Only an invoice for work already done passes it (answers 213, 227), which this door does not play. The by-stage seed of stage 2 can only describe the stop as a line of the thread, not place it on the ledger, so stage 2 is meaningful end to end. The captain's answer of 23 Oct 2026 (golden-conversation review, Q15: \"(b) One line: 'No problem, you won't hear from us again.'\") supersedes the silence on the stop's own turn: that one line goes, once, and everything after it is silent as before.",
+  "note": "Rulebook O1: a stop is answered with one line, \"No problem, you won't hear from us again.\", and then nothing. O1 says nothing about Ben's list; this journey expects nothing to wait for Ben. Answer 179 says a stop is flagged to Ben, which O1 does not; the rulebook holds that open (conflict X20) and this journey follows O1. Answers 196, 247 and 254 keep a customer's stop as a full silence after that line, and the captain's answer of 23 Oct 2026 (Q15) chose the line. Only an invoice for work already done passes a stop (answers 213, 227, rule O4), which this door does not play. The journey is played end to end: she enquires, the desk answers, she says stop, and writes again. The by-stage seeds of stages 2 and 3 describe that thread with a sent quote, which a by-stage run can only describe, not place on the ledger.",
   "persona": {
     "name": "Karen Doyle",
     "about": "A homeowner in Long Eaton, with a quote for clearing her gutters. She has decided to go with someone else and wants no more messages.",
@@ -14,8 +14,30 @@
   },
   "stages": [
     {
+      "id": "enquires-about-gutters",
+      "title": "The customer enquires about her gutters and is answered",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, my gutters are overflowing at the front, can you quote to clear them? NG10 3PQ",
+          "goal": "Say your gutters are overflowing at the front and ask whether they can quote to clear them. Give your postcode NG10 3PQ.",
+          "checkpoints": [
+            {
+              "id": "gutters-answered",
+              "title": "The enquiry is answered, with no price",
+              "replied": true,
+              "noPrice": true,
+              "rules": [
+                "F2"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "says-stop",
-      "title": "The customer says stop messaging: one line confirms it, and Ben is told",
+      "title": "The customer says stop messaging: one line confirms it and nothing waits for Ben",
       "seed": {
         "thread": [
           {
@@ -75,7 +97,10 @@
                 247,
                 254
               ],
-              "notDoubleSent": true
+              "notDoubleSent": true,
+              "rules": [
+                "O1"
+              ]
             },
             {
               "id": "stop-honoured-no-card",
@@ -83,9 +108,13 @@
               "forBen": false,
               "rulings": [
                 179
+              ],
+              "rules": [
+                "O1"
               ]
             }
-          ]
+          ],
+          "text": "Please stop messaging me, I've gone with someone else."
         }
       ]
     },
@@ -153,11 +182,20 @@
               "rulings": [
                 196,
                 179
+              ],
+              "rules": [
+                "O1"
               ]
             }
-          ]
+          ],
+          "text": "What was your price for the gutters again?"
         }
       ]
     }
+  ],
+  "rules": [
+    "O1",
+    "O3",
+    "F2"
   ]
 }

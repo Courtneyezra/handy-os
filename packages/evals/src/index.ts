@@ -89,6 +89,7 @@ export {
   type SpendCaps,
   type SpendVerdict,
 } from './spend-guard';
+export * from './desk-rulebook';
 export * from './fixtures';
 export * from './graders';
 export * from './label-trial';

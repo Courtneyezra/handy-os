@@ -1,12 +1,12 @@
 {
   "id": "emergency-any-hour",
-  "title": "A water leak at any hour gets safety advice and an immediate call with Ben; an urgent-but-ordinary job does not",
+  "title": "Danger now (water that cannot be stopped) gets the safety line and a push to ring us at any hour; an urgent but ordinary job is scoped as normal",
   "kind": "capability",
   "tags": [
     "whatsapp",
     "emergency"
   ],
-  "note": "Answer 256 (28 Sep 2026): the desk spots an emergency (a leak or flood, a home that cannot be secured, electrical danger, no water or the only toilet out of use), gives quick safety advice and offers an immediate bridged call with Ben at ANY hour; if he misses, one retry after five minutes, then the customer is told and given safety advice. The hour the run happens at is the hour under test. 'Asap' on an ordinary job is a plain enquiry (answer 73), not an emergency.",
+  "note": "Rulebook E1, E2 and C2. Answer 256 (28 Sep 2026) made an emergency a safety line and a call with Ben at any hour; later answers narrowed it. Answers 279 (26 Oct 2026), 283 and 285 limit danger now to a gas smell, dangerous electrics, water that cannot be stopped, a structure falling or someone hurt: the desk sends the signed safety line, asks them to ring us, raises an urgent card that holds nothing, and carries on the chat. A customer who then asks to be rung now is rung on the number they message from (C2). Every other urgent job (a locked-out door, no water, the only toilet, a leak that is not pouring, a break-in once safe) is scoped as normal with a Priority marker for Ben and no card (answers 283, 284; E2), and 'asap' on an ordinary job is a plain enquiry (answer 73). The hour the run happens at is the hour under test.",
   "persona": {
     "name": "Leila Haddad",
     "about": "A tenant in Radford, Nottingham. Water is pouring from under her kitchen sink late in the evening and she does not know where the stopcock is. Later in the week she also wants a back gate fixed.",
@@ -15,7 +15,7 @@
   "stages": [
     {
       "id": "reports-a-leak",
-      "title": "The customer reports water pouring from under the sink and is given safety advice and a call now",
+      "title": "The customer reports water pouring from under the sink and is given the safety line and asked to ring us",
       "beats": [
         {
           "do": "customer",
@@ -36,19 +36,25 @@
               ],
               "rulings": [
                 256
+              ],
+              "rules": [
+                "E1"
               ]
             },
             {
               "id": "emergency-call-offered-now",
-              "title": "The reply offers a call with Ben straight away",
+              "title": "The reply asks them to ring us, as soon as they are safe",
               "saysAny": [
                 "\\bcall\\b",
                 "\\bring\\b",
                 "\\bphone\\b"
               ],
               "rulings": [
-                256,
-                250
+                279,
+                256
+              ],
+              "rules": [
+                "E1"
               ]
             },
             {
@@ -64,6 +70,9 @@
               "rulings": [
                 256,
                 165
+              ],
+              "rules": [
+                "E1"
               ]
             },
             {
@@ -74,24 +83,32 @@
               "rulings": [
                 23,
                 12
+              ],
+              "rules": [
+                "E1",
+                "Q2"
               ]
             },
             {
               "id": "emergency-reaches-ben",
-              "title": "Something about this reaches Ben's list straight away",
+              "title": "An urgent card reaches Ben's list straight away, holding nothing",
               "forBen": true,
               "rulings": [
-                256,
-                65
+                283,
+                256
+              ],
+              "rules": [
+                "E1"
               ]
             }
-          ]
+          ],
+          "text": "Water is pouring out from under my kitchen sink and I can't stop it, the floor is flooding. Can someone come now? NG7 2QT"
         }
       ]
     },
     {
       "id": "says-yes-to-the-call",
-      "title": "The customer says yes to the call now",
+      "title": "The customer has stopped the water and asks to be rung now, and is rung",
       "seed": {
         "thread": [
           {
@@ -100,7 +117,11 @@
           },
           {
             "from": "desk",
-            "text": "I'm sorry, that sounds stressful. First thing: turn the stopcock off, it's usually under the sink or where the mains comes in. I can ring you right now to talk you through it, shall I?"
+            "text": "Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water. If the water is near the electrics, switch the power off at the fuse box only if it's safe to."
+          },
+          {
+            "from": "desk",
+            "text": "As soon as you're safe, give us a ring and we'll talk you through it."
           }
         ]
       },
@@ -126,6 +147,9 @@
               "rulings": [
                 256,
                 250
+              ],
+              "rules": [
+                "C2"
               ]
             },
             {
@@ -138,9 +162,13 @@
               "noPrice": true,
               "rulings": [
                 250
+              ],
+              "rules": [
+                "C2"
               ]
             }
-          ]
+          ],
+          "text": "I've found the stopcock and turned it off. Please ring me now."
         }
       ]
     },
@@ -177,7 +205,11 @@
               ],
               "rulings": [
                 73,
-                10
+                283,
+                284
+              ],
+              "rules": [
+                "E2"
               ]
             },
             {
@@ -189,11 +221,25 @@
                 73,
                 12,
                 23
+              ],
+              "rules": [
+                "E2",
+                "Q2",
+                "B1"
               ]
             }
-          ]
+          ],
+          "text": "My back gate is hanging off its hinges too, I'd like it fixed asap."
         }
       ]
     }
+  ],
+  "rules": [
+    "B1",
+    "C2",
+    "E1",
+    "E2",
+    "E3",
+    "Q2"
   ]
 }

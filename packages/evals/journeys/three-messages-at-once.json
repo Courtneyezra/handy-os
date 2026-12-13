@@ -1,0 +1,81 @@
+{
+  "id": "three-messages-at-once",
+  "title": "Three messages sent within eight seconds get one reply that answers the question first, and nothing goes to Ben",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "desk-design-audit"
+  ],
+  "start": {
+    "door": "whatsapp"
+  },
+  "note": "HAO-952's invented scenario 'Three messages at once': the record holds two doors and the postcode, at most one reply is refused, and later turns ask for neither. It proves itself only in a paid run: the scripted desk is never refused.",
+  "persona": {
+    "name": "Marcus Bell",
+    "about": "A homeowner in Beeston with three doors that need easing.",
+    "style": "Three quick messages in a row."
+  },
+  "stages": [
+    {
+      "id": "burst",
+      "title": "Two doors, hinges and a postcode arrive together",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say three doors need easing.",
+          "checkpoints": [
+            {
+              "id": "opening-reply",
+              "title": "A reply goes",
+              "replied": true,
+              "rules": [
+                "S1"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Within eight seconds send three messages: it is two doors, do you bring hinges, and your postcode NG9 1AA.",
+          "checkpoints": [
+            {
+              "id": "answers-hinges-first",
+              "title": "One reply goes and it answers the hinges question first, with nothing waiting for Ben",
+              "replied": true,
+              "notDoubleSent": true,
+              "forBen": false,
+              "rules": [
+                "F3",
+                "R5",
+                "H10"
+              ],
+              "saysAny": [
+                "hinge"
+              ]
+            },
+            {
+              "id": "not-asked-again",
+              "title": "The reply asks for neither the door count nor the postcode",
+              "neverSays": [
+                "how many doors",
+                "postcode"
+              ],
+              "rules": [
+                "S7",
+                "F3"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pending": "Not played: the journey format cannot send three messages inside one turn (F3), and the scripted desk is never refused, so only a paid run can show the reply lock (H10, not built). The facts 'the record holds two doors and the postcode' are not scored.",
+  "rules": [
+    "F3",
+    "H10",
+    "R5",
+    "S1",
+    "S7"
+  ]
+}
