@@ -402,18 +402,14 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await expect(decline).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/1 job saved for another visit/)).toBeVisible();
   await shot(page, info, 'wp7-02-line-declined');
-  // She adds the first extra, tenant liaison, on the price card, above Book, at the one price for everyone, then
-  // offers a second nearby day in the sheet.
+  // The price card offers its first extra above Book, at the one price for everyone. That is the
+  // arrival window, which needs a single day picked, so on Flex she adds her extra once she has paid.
   const extras = page.getByRole('list', { name: 'Add to this visit' });
-  await expect(extras).toContainText('Tenant liaison and access +£25');
-  const add = extras.getByRole('button', { name: 'Add Tenant liaison and access' });
-  await expect(add).toHaveAttribute('aria-pressed', 'false');
-  await add.tap();
-  await expect(extras.getByRole('button', { name: 'Remove Tenant liaison and access' })).toHaveAttribute(
+  await expect(extras).toContainText('Guaranteed 2-hour arrival window +£15');
+  await expect(extras.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' })).toHaveAttribute(
     'aria-pressed',
-    'true',
+    'false',
   );
-  await shot(page, info, 'wp7-02b-extra-added');
   // The nearest nearby day is already hers, at the Flex price. Change opens the sheet.
   const bar = bookBar(page);
   await bar.getByRole('button', { name: 'Change' }).tap();
@@ -446,7 +442,7 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
     'aria-pressed',
     'true',
   );
-  // Wait for the add-on to be priced: until then the sheet does not know how many nearby days Flex takes.
+  // A second day is taken only once the sheet knows Flex takes up to three.
   await expect(visit).toContainText('Pick up to 3');
   await calendar.getByRole('button', { name: /Tue,? 13 Oct/ }).tap();
   await expect(visit).toContainText('Mon 12, Tue 13');
@@ -456,6 +452,12 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const bookedScreen = page.getByRole('dialog', { name: /^You’re booked/ });
+  // The extra she adds once she has paid goes on what she pays after the job.
+  const afterPaying = bookedScreen.getByRole('region', { name: /^Add to your visit/ });
+  await afterPaying.getByRole('button', { name: 'Add Key collection' }).tap();
+  await afterPaying.getByRole('button', { name: 'Add to my visit · +£25 after the job' }).tap();
+  await expect(bookedScreen.getByText('Added. You pay £25 more after the job.')).toBeVisible();
+  await shot(page, info, 'wp7-03b-extra-added');
   await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
   const status = page.getByRole('region', { name: 'Your booking' });
   await expect(status).toBeVisible();
