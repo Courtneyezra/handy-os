@@ -245,6 +245,11 @@ describe('the quote agent', () => {
     expect(client.calls[0]!.model).toBe('claude-sonnet-5-5');
     expect(client.calls[0]!.user).not.toMatch(/£|pence|5500|4500/);
     expect(client.calls[0]!.system).toMatch(/never set a price/);
+    // HAO-1046: its own past quotes' times drifted upward when it copied them, so it sees how work
+    // was described and never how long it took.
+    expect(client.calls[0]!.user).toContain('tap_replacement: Swap mixer tap, mixer tap');
+    expect(client.calls[0]!.user).not.toMatch(/Swap mixer tap, 1\.5h/);
+    expect(client.calls[0]!.system).not.toMatch(/use its description and its time/);
     // The emitted model prompt is an intentional interface: the SDK's structured-output
     // helper may relax enum constraints, so the model must also see the closed vocabulary.
     const categoryInstruction = client.calls[0]!.system.split('\n').find((line) =>

@@ -2193,7 +2193,8 @@ export const EVENT_REGISTRY = {
   /**
    * A line the customer kept, priced again as if the lines kept were the whole quote, when the
    * customer answered the lines: its adjustment (the job's rules' share, the time block among them)
-   * moved; its labour and materials did not.
+   * moved, and so did its labour when the visit's minimum was shared differently over the lines kept;
+   * its materials did not. The labour figures are absent on events written before the visit minimum.
    */
   'quote.line_kept_repriced': {
     subject: 'quote_lines',
@@ -2202,6 +2203,8 @@ export const EVENT_REGISTRY = {
       quoteVersionId: id,
       fromAdjustmentPence: z.number().int(),
       toAdjustmentPence: z.number().int(),
+      fromLabourPence: z.number().int().optional(),
+      toLabourPence: z.number().int().optional(),
       keptLines: z.number().int().min(1),
     }),
   },
