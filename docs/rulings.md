@@ -171,6 +171,7 @@ Revised 6 Dec 2026 (captain): the monthly fee is built. A landlord pays £30 a m
 least 12 months with 14 days to cancel, and Handy prices their repairs first in that time. Visits go with the paid fee.
 A repair priced within the landlord's limit, £150 to start and £250 in an emergency, is booked and its deposit taken
 without asking; an emergency takes the first free handyman, whatever days the tenant gave. Nobody is charged until the captain has approved the agreement's wording.
+Revised 12 Dec 2026 (captain, asked to re-think pricing per home or per tenant): the plan stays priced per home, never per tenant, and a house let room by room pays £5 a month more for each let room after the first. A home keeps the price it joined at, and homes already on the plan keep £30 with no room fee. A property manager may take the plan without visits at £10 less a home. Any change to the price is a new agreement version with 30 days' notice.
 
 ## Batch 6, answered 10 Sep (closing the fresh-design decisions before the /goal build)
 
