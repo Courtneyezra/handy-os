@@ -22,6 +22,7 @@
  *   window_unavailable  the arrival window was added without two hours inside the part of the day picked
  *                     on Pick a Day (the other ways name no part of a day, so promise no hour)
  *   wallet_unavailable  a wallet payment was asked for and the provider offers none: pay by card
+ *   tenant_invalid    the tenant a landlord gave for the day picker has a number that cannot be used
  */
 export const QUOTE_CHECKOUT_REFUSALS = [
   'slot_unavailable',
@@ -38,6 +39,7 @@ export const QUOTE_CHECKOUT_REFUSALS = [
   'option_unavailable',
   'window_unavailable',
   'wallet_unavailable',
+  'tenant_invalid',
 ] as const;
 export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
 

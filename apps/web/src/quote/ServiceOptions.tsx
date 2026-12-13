@@ -10,6 +10,7 @@ import { pounds } from './format';
 
 /** The price in words: the API's figure for this choice, else the rule. */
 export function optionPriceWords(offer: ServiceOptionOffer, pricePence?: number): string {
+  if (offer.free) return offer.free === 'plan' ? 'Included in your plan' : 'Free on your first job';
   if (pricePence !== undefined) return `+${pounds(pricePence)}`;
   const percent = offer.percentBps ? `${offer.percentBps / 100}% of the work` : '';
   if (!offer.fixedPence) return `+${percent}`;

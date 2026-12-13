@@ -283,6 +283,13 @@ export const QuotePicksView = z.object({
 });
 export type QuotePicksView = z.infer<typeof QuotePicksView>;
 
+/** The tenant a landlord names at checkout when the home has none on record: see `QuoteCheckoutRequest`. */
+export const TenantAtHome = z.strictObject({
+  firstName: z.string().trim().min(1).max(60),
+  mobile: z.string().trim().min(6).max(30),
+});
+export type TenantAtHome = z.infer<typeof TenantAtHome>;
+
 /**
  * Book Handy's price as the first available handyman. The customer's quote page abilities stay: the
  * lines she declines (`declined`, by line key) are not charged or done, and a date tier she picks
@@ -307,6 +314,8 @@ export const QuoteBookInstantRequest = z
     options: ServiceOptionSet.optional(),
     /** The two hours picked for the arrival window extra: see `QuoteCheckoutRequest`. */
     arrivalWindow: z.enum(ARRIVAL_WINDOW_STARTS).optional(),
+    /** The tenant a landlord names with the day picker extra when none is on record. */
+    tenant: TenantAtHome.optional(),
     /** The gift the customer picked: one of the page's `welcomeGift.options`, by id. */
     gift: z.uuid().optional(),
     wallet: z.literal(true).optional(),

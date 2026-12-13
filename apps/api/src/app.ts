@@ -513,6 +513,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       ...quotePage,
       db: auth.db,
       now: auth.now,
+      ...(stagingAllowlist ? { allowedPhones: stagingAllowlist.phones } : {}),
       ...(notices && !quotePage.notices ? { notices } : {}),
     });
     for (const path of [

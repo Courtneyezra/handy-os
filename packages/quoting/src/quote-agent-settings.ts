@@ -304,8 +304,9 @@ export const DEFAULT_SERVICE_OPTIONS: ServiceOptionsConfig = {
   },
   tenant_liaison: {
     enabled: true,
-    label: 'Tenant liaison and access',
-    summary: 'We arrange access with your tenant and keep them told, so you need not be there.',
+    label: 'Your tenant picks the day',
+    summary:
+      'We text your tenant a link with no price on it. They can move your visit to any weekday within three days, and are told the day and when we arrive.',
     fixedPence: 2_500,
     percentBps: 0,
     minutes: 15,
