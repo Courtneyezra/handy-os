@@ -61,7 +61,13 @@ import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { jobPay } from './job-money';
 import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage } from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
-import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
+import {
+  offerFlexDays,
+  seedFixtureHandyman,
+  seedQuoteFixture,
+  useEachTaskMinimum,
+  type QuoteFixture,
+} from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
@@ -88,6 +94,7 @@ beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   routes = createQuotePageRoutes({ db: t.db, ...deps });
+  await useEachTaskMinimum(t.db, business);
 }, 120_000);
 afterAll(() => t.close());
 

@@ -129,13 +129,14 @@ describe('the price factors', () => {
       ['minimum_charge', 'base', 'total'],
       ['whole_pounds', 'rounding', 'total'],
     ]);
-    // The shelf's £22.50 goes to shelving's £55; five and a half hours on site take 5% off labour.
-    expect(price.entries[1]).toMatchObject({ version: 1, effectPence: 3250, perLinePence: [0, 3250] });
+    // The visit's £247.50 of labour is above its highest minimum (£55), so the floor adds nothing;
+    // five and a half hours on site take 5% off labour.
+    expect(price.entries[1]).toMatchObject({ version: 2, effectPence: 0, perLinePence: [0, 0] });
     expect(price.entries[3]).toMatchObject({ inputs: { minutes: 330, percent: 5 } });
-    expect(price.discountPence).toBe(1400);
-    // £397.10 comes to £397, the 10p off the heavier line.
-    expect(price.entries[5]).toMatchObject({ effectPence: -10, perLinePence: [-10, 0] });
-    expect(price.totalPence).toBe(39_700);
+    expect(price.discountPence).toBe(1200);
+    // £366.60 comes to £367, the 40p on the heavier line.
+    expect(price.entries[5]).toMatchObject({ effectPence: 40, perLinePence: [40, 0] });
+    expect(price.totalPence).toBe(36_700);
     addsUp(price);
   });
 
@@ -284,6 +285,74 @@ describe('the price factors', () => {
     addsUp(price);
     const basis = priceFactorBasis([mount], card, config, NO_FACTOR_INPUTS);
     expect(replayPriceFactors(JSON.parse(JSON.stringify(basis))).labourPence).toBe(labour);
+  });
+
+  // HAO-1046 part 1: a visit of small tasks was charged each task's own minimum, so two tasks
+  // worth £67.50 of labour went out at £125.
+  describe('the category floor on a visit of several tasks', () => {
+    const labour = (version: 1 | 2, lines: FactorLineInput[]) => {
+      const config = on({ category_floor: { enabled: true, version } });
+      return priceWithFactors(lines, CARD, config, NO_FACTOR_INPUTS);
+    };
+
+    it('version 2 holds the whole visit to its highest minimum, shared over the tasks by their labour', () => {
+      // Shelf 30 min (£22.50, minimum £55) and patch 60 min (£45, minimum £70): £67.50 of work.
+      const price = labour(2, [SHELF, PATCH]);
+      expect(price.labourPence).toBe(7000);
+      expect(price.lines.map((l) => l.labourPence)).toEqual([2333, 4667]);
+      expect(price.entries.find((e) => e.name === 'category_floor')!.version).toBe(2);
+      addsUp(price);
+    });
+
+    it('version 2 raises nothing when the visit’s labour is above its highest minimum', () => {
+      const price = labour(2, [TAP, SHELF]);
+      expect(price.labourPence).toBe(6750 + 2250);
+      addsUp(price);
+    });
+
+    it('version 2 charges a lone task as version 1 does', () => {
+      expect(labour(2, [SHELF]).labourPence).toBe(labour(1, [SHELF]).labourPence);
+      expect(labour(2, [SHELF]).labourPence).toBe(5500);
+    });
+
+    it('version 1 is kept: each task is raised to its own minimum, and a stored basis replays at it', () => {
+      const config = on({ category_floor: { enabled: true, version: 1 } });
+      const price = priceWithFactors([SHELF, PATCH], CARD, config, NO_FACTOR_INPUTS);
+      expect(price.labourPence).toBe(5500 + 7000);
+      expect(price.entries.find((e) => e.name === 'category_floor')!.version).toBe(1);
+      const basis = priceFactorBasis([SHELF, PATCH], CARD, config, NO_FACTOR_INPUTS);
+      const again = replayPriceFactors(JSON.parse(JSON.stringify(basis)), price.entries);
+      expect(again).toEqual(price);
+    });
+
+    it('version 2 counts a typed line’s labour towards the visit minimum', () => {
+      // Ben typed £200 for a mount; a 15-minute shelf beside it is not raised to its own £55.
+      const mount: FactorLineInput = {
+        key: 'mount',
+        category: 'tv_mounting',
+        minutes: 90,
+        materials: [],
+        categoryMinimumPence: 12_000,
+        typedPricePence: 20_000,
+      };
+      const shelf = { ...SHELF, minutes: 15 };
+      const price = labour(2, [mount, shelf]);
+      expect(price.lines.map((l) => l.labourPence)).toEqual([20_000, 1125]);
+      expect(labour(1, [mount, shelf]).lines[1]!.labourPence).toBe(5500);
+    });
+
+    it('is version 2 by default', () => {
+      expect(DEFAULT_PRICE_FACTORS.category_floor.version).toBe(2);
+      expect(() => labour(2, [SHELF])).not.toThrow();
+      expect(() =>
+        priceWithFactors(
+          [SHELF],
+          CARD,
+          on({ category_floor: { enabled: true, version: 3 } }),
+          NO_FACTOR_INPUTS,
+        ),
+      ).toThrow(PriceFactorVersionError);
+    });
   });
 
   it('replays carried work and uplifts with balanced lines and versioned entries', () => {

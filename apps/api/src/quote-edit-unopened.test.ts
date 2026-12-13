@@ -29,7 +29,7 @@ import { memoryObjectStore, setContractorProfile, vetHandyman } from '@handy-os/
 import { addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { loadQuoteVersion, recordQuoteOpened, retryApprovedQuoteLink } from '@handy-os/quoting';
 import { createApp } from './app';
-import { seedFixtureHandyman } from './quote-fixtures';
+import { seedFixtureHandyman, useEachTaskMinimum } from './quote-fixtures';
 
 const NOW = new Date('2026-12-06T18:58:00Z');
 const ORIGIN = 'https://api.example.invalid';
@@ -39,6 +39,7 @@ let seeded: SeededBusinesses;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  await useEachTaskMinimum(t.db, seeded.first);
 }, 120_000);
 afterAll(() => t.close());
 const work = (

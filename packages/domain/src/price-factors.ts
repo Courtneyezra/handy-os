@@ -14,7 +14,8 @@
  *
  *   base         rate_card_labour   each line's minutes at the price card's rate for its category
  *                area_rate          the rate for the area the work is in (a hook, off)
- *                category_floor     a line's labour at least its category's minimum, its extras on top
+ *                category_floor     the visit's labour at least its highest category minimum, extras on top
+ *                                   (version 1: each line at its own category's minimum)
  *                minimum_margin     and at least the least an hour the business works for
  *                job_context        the account or contract the job is booked under (a hook, off)
  *   line         materials_markup   price-list materials at the card's markup; a receipt at cost
@@ -88,7 +89,7 @@ export type PriceFactorEntryName =
 export type PriceFactorStage =
   'base' | 'line' | 'structural' | 'bundle' | 'customer_choice' | 'protection' | 'rounding';
 
-/** The version of each rule this code implements. A record of another is not replayed. */
+/** The version of each rule this code implements. A record of another is not replayed, except the older versions listed in `PRICE_FACTOR_REPLAYABLE_VERSIONS`. */
 export const PRICE_FACTOR_VERSIONS: Readonly<
   Record<
     PriceFactorEntryName | 'tier_capacity' | 'date_tier' | 'priority_tier' | 'date_route' | 'service_option',
@@ -103,7 +104,7 @@ export const PRICE_FACTOR_VERSIONS: Readonly<
   customer_factor: 1,
   rate_card_labour: 1,
   area_rate: 1,
-  category_floor: 1,
+  category_floor: 2,
   minimum_margin: 1,
   job_context: 1,
   materials_markup: 1,
@@ -211,7 +212,7 @@ export interface PriceFactorsConfig {
  * not clear the contribution floor.
  */
 export const DEFAULT_PRICE_FACTORS: PriceFactorsConfig = {
-  category_floor: { enabled: true, version: 1 },
+  category_floor: { enabled: true, version: 2 },
   minimum_margin: { enabled: false, version: 1, pencePerHour: 6_000 },
   job_context: { enabled: false, version: 1, rules: [], maxPercent: 0 },
   structural_costs: {
@@ -428,6 +429,21 @@ export function withAlternatives(basis: PriceFactorBasis, taken: readonly string
   };
 }
 
+/**
+ * Versions older than the current one that replay still prices. category_floor 1 raised each
+ * line to its own category's minimum; 2 holds the whole visit to one minimum. A quote priced
+ * under 1 keeps its price only if its basis replays under 1.
+ */
+export const PRICE_FACTOR_REPLAYABLE_VERSIONS: Readonly<
+  Partial<Record<keyof typeof PRICE_FACTOR_VERSIONS, readonly number[]>>
+> = {
+  category_floor: [1, 2],
+};
+
+const factorVersionKnown = (name: keyof typeof PRICE_FACTOR_VERSIONS, version: number) =>
+  PRICE_FACTOR_VERSIONS[name] === version ||
+  (PRICE_FACTOR_REPLAYABLE_VERSIONS[name]?.includes(version) ?? false);
+
 export class PriceFactorVersionError extends Error {
   constructor(factor: string, version: number) {
     super(`price factor ${factor} has no rule at version ${version}`);
@@ -470,6 +486,8 @@ export function areaOf(card: PriceCard, postcode: string | null): string | null 
 interface Beside {
   minutes: number;
   pence: number;
+  /** The labour in `pence`: it counts towards the visit minimum (category_floor version 2). */
+  labourPence?: number;
 }
 
 /**
@@ -491,6 +509,12 @@ function withTypedPrices(
     {
       minutes: typed.reduce((sum, line) => sum + Math.max(0, line.minutes), 0),
       pence: typed.reduce((sum, line) => sum + line.typedPricePence!, 0),
+      labourPence: typed.reduce(
+        (sum, line) =>
+          sum +
+          Math.max(0, line.typedPricePence! - lineMaterialsAtMarkup(line.materials, card.materialsMarkupBps)),
+        0,
+      ),
     },
   );
   let next = 0;
@@ -550,7 +574,7 @@ export function priceWithFactors(
     return withTypedPrices(input, card, config, factorInputs);
   for (const name of PRICE_FACTOR_NAMES) {
     const f = config[name];
-    if (f?.enabled && f.version !== PRICE_FACTOR_VERSIONS[name])
+    if (f?.enabled && !factorVersionKnown(name, f.version))
       throw new PriceFactorVersionError(name, f.version);
   }
   const entries: PriceFactorEntry[] = [];
@@ -575,7 +599,7 @@ export function priceWithFactors(
   ) =>
     entries.push({
       name,
-      version: PRICE_FACTOR_VERSIONS[name],
+      version: name === 'category_floor' ? config.category_floor.version : PRICE_FACTOR_VERSIONS[name],
       stage,
       appliesTo,
       inputs,
@@ -640,27 +664,59 @@ export function priceWithFactors(
     );
   }
   if (config.category_floor.enabled) {
-    onLabour(
-      'category_floor',
-      {
-        categoryMinimumPence: input.map((l) => l.categoryMinimumPence),
-        ...(input.some((l) => l.extraMinutes) ? { extraMinutes: input.map((l) => l.extraMinutes ?? 0) } : {}),
-      },
-      // A line with no time is materials alone (a receipt above what the quote allowed): it has no
-      // labour for a minimum to hold up.
-      (_, i) => {
-        const { minutes, extraMinutes = 0, category, categoryMinimumPence } = input[i]!;
-        if (minutes <= 0) return 0;
-        // An edit can take a line's time below its recorded extras.
-        const held = minutes - Math.min(extraMinutes, minutes);
-        const rate = lineHourlyPence(card, category, factorInputs.area);
-        return Math.max(0, (categoryMinimumPence ?? 0) - labourAtRate(held, rate));
-      },
-      (d) =>
-        d
-          ? `Category floor: labour raised by ${formatPence(d)} to each category's minimum`
-          : 'Category floor: every line is above its minimum',
+    // A line with no time is materials alone (a receipt above what the quote allowed): it has no
+    // labour for a minimum to hold up. An edit can take a line's time below its recorded extras.
+    const heldLabour = input.map((l) =>
+      l.minutes <= 0
+        ? 0
+        : labourAtRate(
+            l.minutes - Math.min(l.extraMinutes ?? 0, l.minutes),
+            lineHourlyPence(card, l.category, factorInputs.area),
+          ),
     );
+    const extrasInputs = input.some((l) => l.extraMinutes)
+      ? { extraMinutes: input.map((l) => l.extraMinutes ?? 0) }
+      : {};
+    if (config.category_floor.version === 1) {
+      onLabour(
+        'category_floor',
+        { categoryMinimumPence: input.map((l) => l.categoryMinimumPence), ...extrasInputs },
+        (_, i) =>
+          input[i]!.minutes <= 0 ? 0 : Math.max(0, (input[i]!.categoryMinimumPence ?? 0) - heldLabour[i]!),
+        (d) =>
+          d
+            ? `Category floor: labour raised by ${formatPence(d)} to each category's minimum`
+            : 'Category floor: every line is above its minimum',
+      );
+    } else {
+      // One minimum for the visit: the highest of its tasks' category minimums, held against all
+      // their labour together and any shortfall shared over the tasks by their labour.
+      const visitMinimum = Math.max(
+        0,
+        ...input.map((l) => (l.minutes > 0 ? (l.categoryMinimumPence ?? 0) : 0)),
+      );
+      const shortfall = Math.max(
+        0,
+        visitMinimum - (beside.labourPence ?? 0) - heldLabour.reduce((sum, d) => sum + d, 0),
+      );
+      const share = shareOut(
+        shortfall,
+        heldLabour.some((d) => d > 0) ? heldLabour : input.map((l) => (l.minutes > 0 ? 1 : 0)),
+      );
+      onLabour(
+        'category_floor',
+        {
+          visitMinimumPence: visitMinimum,
+          categoryMinimumPence: input.map((l) => l.categoryMinimumPence),
+          ...extrasInputs,
+        },
+        (_, i) => (input[i]!.minutes <= 0 ? 0 : (share[i] ?? 0)),
+        (d) =>
+          d
+            ? `Visit minimum: labour raised by ${formatPence(d)} to ${formatPence(visitMinimum)} for the visit`
+            : 'Visit minimum: the visit is above its minimum',
+      );
+    }
   }
   if (config.minimum_margin.enabled) {
     const { pencePerHour } = config.minimum_margin;
@@ -972,7 +1028,7 @@ export function replayPriceFactors(
 ): FactoredPrice {
   if (basis.pipeline !== PRICE_FACTOR_PIPELINE) throw new PriceFactorVersionError('pipeline', basis.pipeline);
   for (const entry of entries)
-    if (PRICE_FACTOR_VERSIONS[entry.name] !== entry.version)
+    if (!factorVersionKnown(entry.name, entry.version))
       throw new PriceFactorVersionError(entry.name, entry.version);
   const price = priceWithFactors(basis.lines, basis.card, basis.config, basis.inputs);
   for (const adjustment of basis.adjustments ?? []) {
