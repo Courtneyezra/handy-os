@@ -76,7 +76,7 @@ import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
 import { LANDLORD_PLAN_ROUTES } from './landlord-plan';
 import { GAS_CARD_ROUTES } from './api-gas-card';
-import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
+import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES, TenantAtHome } from './api-picks';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -2300,6 +2300,8 @@ export const ServiceOptionOffer = z.object({
   percentBps: z.number().int().min(0).max(10_000),
   /** The time it adds to the visit, booked in the handyman's diary with the work. */
   minutes: z.number().int().nonnegative(),
+  /** Why this customer pays nothing for it, when they do not: a landlord's first job, or their plan. */
+  free: z.enum(['first_job', 'plan']).optional(),
 });
 export type ServiceOptionOffer = z.infer<typeof ServiceOptionOffer>;
 
@@ -3017,6 +3019,11 @@ export const QuoteCheckoutRequest = z
     options: ServiceOptionSet.optional(),
     /** The two hours the customer wants, when they add the arrival window: needs Pick a Day and sits inside the part of the day picked. */
     arrivalWindow: z.enum(ARRIVAL_WINDOW_STARTS).optional(),
+    /**
+     * The tenant a landlord gives when they add `tenant_liaison` at a home with no tenant on record:
+     * recorded as living there, and sent the day picker's link once the visit is booked.
+     */
+    tenant: TenantAtHome.optional(),
     /**
      * Pay in the device wallet: the answer is a `QuoteWalletCheckoutStarted`, whose secret the
      * provider's script confirms the payment with, in place of a pay page.

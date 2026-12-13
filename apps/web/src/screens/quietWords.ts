@@ -27,6 +27,7 @@ const STOP_WORDS: Record<QuoteStopReason, string> = {
   quote_changed: 'the quote had changed',
   already_accepted: 'already booked',
   payment_in_progress: 'a payment was already in progress',
+  tenant_invalid: 'the tenant details given were not usable',
   service_address_required: 'no address given',
   tier_unavailable: 'that date option was unavailable',
   lines_fixed: 'tried to change fixed items',

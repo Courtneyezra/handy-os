@@ -197,6 +197,7 @@ import {
   instantPageFlexible,
   startInstantBooking,
   paidDayPicker,
+  openTenantPicks,
   PaidDayUnavailableError,
   pickPaidDay,
 } from '@handy-os/orchestration';
@@ -297,11 +298,14 @@ import {
   loadPriceBandPercent,
   landlordQuoteOf,
   raiseRepairHomeGone,
+  recordedServiceOptions,
 } from '@handy-os/quoting';
 import {
   landlordOwnJobOf,
   accessTenantOf,
   noteAccessTenant,
+  recordTenantAtJobHome,
+  LandlordRefusedError,
   payerNameOfJob,
   repairLandlordStands,
   type AddressLookup,
@@ -406,6 +410,8 @@ export interface QuotePageDeps {
   /** The origin of the web app, where the customer reads the quote. */
   webBaseUrl: string;
   now?: () => Date;
+  /** Staging: the only numbers a tenant may be recorded on from the page. */
+  allowedPhones?: readonly string[];
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
   /**
@@ -2125,6 +2131,22 @@ async function startCheckout(
   }
 }
 
+/**
+ * A landlord who paid with the day picker among their extras: their tenant is sent the link to move
+ * the day booked, as when they left it to the tenant on their plan's card. Nothing when the job has
+ * no tenant noted or the extra was not bought. Safe to repeat.
+ */
+async function openPickerIfBought(
+  scope: BusinessScope,
+  jobId: string,
+  versionId: string,
+  now: Date,
+): Promise<void> {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version || !recordedServiceOptions(version).includes('tenant_liaison')) return;
+  await openTenantPicks(scope, { jobId, by: PROVIDER_ACTOR }, now);
+}
+
 /** Move a job forward to a stage on a payment. A job already there, or past it, is left where it is. */
 async function advanceJob(
   scope: BusinessScope,
@@ -2472,17 +2494,51 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(409, { error: 'wallet_unavailable' satisfies QuoteCheckoutRefusal }, cors);
 
     const now = clock();
-    return pay(token, inWallet, (scope) =>
-      startCheckout(
+    return pay(token, inWallet, async (scope) =>
+      withTenantAtHome(
         scope,
-        token,
         parsed.data,
-        payments.minSessionMinutes,
+        await startCheckout(
+          scope,
+          token,
+          parsed.data,
+          payments.minSessionMinutes,
+          now,
+          choices,
+          payments.name === 'stripe',
+        ),
         now,
-        choices,
-        payments.name === 'stripe',
       ),
     );
+  }
+
+  /**
+   * The day picker needs a tenant to send the link to: the one on record, else the one the landlord
+   * named, recorded as living at the home in the checkout's transaction. With neither, or a number
+   * that cannot be used, the checkout is refused as `tenant_invalid` before anything is held. A
+   * checkout without the extra records nobody.
+   */
+  async function withTenantAtHome<T extends { standing: { jobId: string }; by: Actor }>(
+    scope: BusinessScope,
+    request: Pick<QuoteCheckoutRequest, 'options' | 'tenant'>,
+    started: T | null,
+    now: Date,
+  ): Promise<T | null> {
+    if (!started || !request.options?.includes('tenant_liaison')) return started;
+    try {
+      await recordTenantAtJobHome(scope, {
+        jobId: started.standing.jobId,
+        ...(request.tenant ? { name: request.tenant.firstName, phone: request.tenant.mobile } : {}),
+        by: started.by,
+        createdFrom: 'web_form',
+        at: now,
+        ...(deps.allowedPhones ? { allowedPhones: deps.allowedPhones } : {}),
+      });
+    } catch (error) {
+      if (error instanceof LandlordRefusedError) throw new CheckoutRefused('tenant_invalid');
+      throw error;
+    }
+    return started;
   }
 
   type Started = NonNullable<Awaited<ReturnType<typeof startCheckout>>>;
@@ -2802,8 +2858,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const sessionMinutes = payments.minSessionMinutes;
     // The checkout every booking takes: her kept lines, her tier, her answers recorded, the
     // contribution checked; the place is a claim that waits for her payment.
-    return pay(token, inWallet, (scope) =>
-      startCheckout(scope, token, read.data, sessionMinutes, now, choices, payments.name === 'stripe', true),
+    return pay(token, inWallet, async (scope) =>
+      withTenantAtHome(
+        scope,
+        read.data,
+        await startCheckout(
+          scope,
+          token,
+          read.data,
+          sessionMinutes,
+          now,
+          choices,
+          payments.name === 'stripe',
+          true,
+        ),
+        now,
+      ),
     );
   }
 
@@ -3094,6 +3164,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (place?.dated) {
           await noteBookedWithinLimit(scope, settled.checkoutId, now);
           await noteAccessTenant(scope, { jobId: settled.jobId, by: PROVIDER_ACTOR, at: now });
+          await openPickerIfBought(scope, settled.jobId, settled.quoteVersionId, now);
         }
         await noteNightVisitPaid(scope, settled.checkoutId, now);
         return place && !place.dated ? 'paid_without_date' : 'booked';
