@@ -3,7 +3,7 @@
  * `desk.tailoring`: the share of new customers who see the standard version, and the moment from which
  * a customer counts. A customer is placed when their first conversation opens, by a stable hash of
  * their party id, and every later conversation of theirs keeps that placement even after the share
- * moves. Nobody is placed while the test is off, or if they wrote before it was first switched on: they
+ * moves. Nobody is placed while the test is off, or if they wrote before it counts from: they
  * stay tailored and are not counted.
  */
 import {
@@ -31,7 +31,7 @@ export async function readTailoring(scope: BusinessScope): Promise<TailoringSett
   return read.success ? read.data : DEFAULT_TAILORING;
 }
 
-/** Switch the test on or off and set the share. The first switch-on fixes the moment the test counts from. */
+/** Switch the test on or off and set the share. The moment it counts from is kept once set: the saved row's, else the default's. */
 export async function setTailoring(
   scope: BusinessScope,
   input: { enabled: boolean; percent: number; by: Actor; reason?: string | null; at?: Date },

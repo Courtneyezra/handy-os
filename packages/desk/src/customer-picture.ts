@@ -13,7 +13,7 @@ import {
   PictureStatement,
 } from '@handy-os/contracts';
 import { createHash, randomUUID } from 'node:crypto';
-import { turnsAsRead, type CaseFile, type CaseFileDeps } from './case-file';
+import { inStandardVersion, shownVersion, turnsAsRead, type CaseFile, type CaseFileDeps } from './case-file';
 import { isBareYes, quoteAboutThePerson, whosePlaceQuoteRefusal } from './whose-place';
 
 const plain = (s: string) =>
@@ -678,7 +678,7 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
   const concerns = facts
     .filter((f) => f.dimension === 'concerns')
     .map((f) => f.value!) as PresentationDirectives['concernAnswers'];
-  const standard = file.tailoring?.version === 'standard';
+  const standard = inStandardVersion(file);
   const directives = PresentationDirectives.parse({
     version: 1,
     pictureVersion: picture?.version ?? 0,
@@ -821,7 +821,7 @@ export function recordPresentation(
     directives,
     at: (deps.now ?? (() => new Date()))().toISOString(),
     // Only a customer placed in the test carries a version, so the comparison counts nobody else.
-    ...(file.tailoring ? { tailoring: file.tailoring.version, saidCue: saidCueOf(file) } : {}),
+    ...(file.tailoring ? { tailoring: shownVersion(file)!, saidCue: saidCueOf(file) } : {}),
   };
   receipts.push(receipt);
   return directives;

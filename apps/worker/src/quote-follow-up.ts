@@ -29,6 +29,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import {
+  inStandardVersion,
   quoteFollowUpWords,
   upgradeCaseFile,
   withQuoteLink,
@@ -455,7 +456,7 @@ async function followUpDue(
       preparedThrough,
     },
     // A customer in the standard version gets the founder's fixed words, not words written from theirs.
-    ...(cases.some((file) => file.tailoring?.version === 'standard')
+    ...(cases.some(inStandardVersion)
       ? {}
       : {
           write: {

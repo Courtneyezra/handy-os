@@ -21,7 +21,7 @@
  * approver's words. Every held item is also in the flag record. A send carries a run id, an
  * approver and the facts it was written from.
  */
-import type { AddPaperRequest, CasePlacement, HomePlaceKind } from '@handy-os/contracts';
+import type { AddPaperRequest, CasePlacement, HomePlaceKind, TailoringVersion } from '@handy-os/contracts';
 import type { CustomerRequest } from './requests';
 import { randomUUID } from 'node:crypto';
 import { isCallRecordKey, type ModelRoute } from './record-types';
@@ -2392,6 +2392,17 @@ function factOnConversation(file: CaseFile, fact: Fact): boolean {
  * photo on the conversation, or their yes to the one confirmation question the desk asks them
  * (scoping-tools.ts `nextQuestion`; answer 201, "Ask the customer, once").
  */
+/**
+ * The version a conversation is shown. A tenant's repair a landlord pays for keeps the version its
+ * party was placed in, so that party's later jobs stay in it, but it is always shown the tailored one.
+ */
+export function shownVersion(file: CaseFile): TailoringVersion | undefined {
+  const placed = file.tailoring;
+  return placed ? (placed.excluded ? 'tailored' : placed.version) : undefined;
+}
+
+export const inStandardVersion = (file: CaseFile): boolean => shownVersion(file) === 'standard';
+
 export function jobConfirmedOnConversation(file: CaseFile): boolean {
   let job: Fact | null = null;
   for (let i = file.facts.length - 1; i >= 0; i--)

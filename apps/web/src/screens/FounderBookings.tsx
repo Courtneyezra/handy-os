@@ -247,7 +247,7 @@ function Tailoring({ data }: { data: TailoringView }) {
       ) : (
         <Muted>
           {data.since
-            ? 'Off: no new customer is placed, and those already placed keep their version. Switching it on again places each new customer once and counts them in a new period.'
+            ? 'Off: no new customer is placed, and those already placed keep their version. Switching it on again places each new customer once and counts them from then on.'
             : 'Off: every customer is tailored and nothing is compared. Switching it on places each new customer once, in the standard or the tailored version, and counts them from then on.'}
         </Muted>
       )}

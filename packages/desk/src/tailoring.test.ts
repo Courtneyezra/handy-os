@@ -27,6 +27,7 @@ import {
   saveQuotePresentation,
 } from './database-store';
 import { recordCustomerPicture, recordPresentation, presentationOf, saidCueOf } from './customer-picture';
+import { inStandardVersion, shownVersion } from './case-file';
 import { placementFor, readTailoring, setTailoring, versionOf } from './tailoring';
 import { openConversation } from './testing';
 
@@ -143,6 +144,20 @@ describe('placing a customer once', () => {
         placementFor(scope, { partyId: party, openedAt: new Date('2026-12-14T09:00:00Z') }),
       ),
     ).toBeUndefined();
+    // After the date, a party whose hash at one in two is known is placed, with nothing saved.
+    const placedAfter = async (partyId: string) =>
+      (
+        await withBusiness(t.db, seeded.second, (scope) =>
+          placementFor(scope, { partyId, openedAt: new Date('2026-12-16T09:00:00Z') }),
+        )
+      )?.version;
+    const ids = Array.from(
+      { length: 20 },
+      (_, n) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`,
+    );
+    const versions = ids.map((id) => versionOf(id, 50));
+    for (const [i, id] of ids.entries()) expect(await placedAfter(id)).toBe(versions[i]);
+    expect(new Set(versions).size).toBe(2);
   });
 
   it('places nobody while the test has never been switched on', async () => {
@@ -228,16 +243,21 @@ describe('placing a customer once', () => {
     await inBusiness((scope) => saveCaseFile(scope, held, { by: TEST }));
     const marked = (await inBusiness((scope) => caseFileOfJob(scope, stored.jobId!)))!;
     expect(marked.file.tailoring).toEqual({
-      version: 'tailored',
+      version: 'standard',
       at: held.file.tailoring!.at,
       excluded: true,
     });
+    expect(shownVersion(marked.file)).toBe('tailored');
     recordCustomerPicture(
       marked.file,
       [statement(turn.id, 'concerns', 'vetting', 'Are your people vetted')],
       { now: () => AFTER },
     );
     expect(presentationOf(marked.file)).toMatchObject({ concernAnswers: ['vetting'] });
+    // The party's own later job keeps the version their hash gave: the mark was the repair's, not theirs.
+    const later = await kept(tenant, new Date('2026-12-06T12:00:00Z'));
+    expect(later.stored.file.tailoring).toEqual({ version: 'standard', at: '2026-12-06T12:00:00.000Z' });
+    expect(inStandardVersion(later.stored.file)).toBe(true);
   });
 
   it('keeps a landlord’s own job at a let home in the test: its tenant is not the customer', async () => {

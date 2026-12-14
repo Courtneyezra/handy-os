@@ -343,7 +343,7 @@ export async function saveCaseFile(
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, held.jobId)));
     if (job?.tenantPartyId && job.tenantPartyId === held.partyId)
-      file.tailoring = { version: 'tailored', at: file.tailoring.at, excluded: true };
+      file.tailoring = { ...file.tailoring, excluded: true };
   }
   releaseOvertakenFailures(file, about.now ?? new Date());
   const revision = held.revision + 1;

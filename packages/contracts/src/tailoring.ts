@@ -16,9 +16,9 @@ export const TailoringVersion = z.enum(TAILORING_VERSIONS);
 export const DEFAULT_STANDARD_PERCENT = 50;
 
 /**
- * Off until the founder switches it on, so no customer is placed by surprise and no customer who
- * wrote before the switch-on is counted. `since` is the first moment it was switched on: only a
- * customer whose first message came at or after it is placed. Turning it off stops new placements and
+ * On at one in two unless a saved row says otherwise, so no customer who wrote before `since` is
+ * placed or counted. `since` is when counting began: only a customer whose first message came at or
+ * after it is placed. Turning it off stops new placements and
  * leaves a placed customer where they are.
  */
 export const TailoringSetting = z.strictObject({
@@ -29,8 +29,8 @@ export const TailoringSetting = z.strictObject({
 export type TailoringSetting = z.infer<typeof TailoringSetting>;
 
 /**
- * Where the test counts from until the founder saves a setting of their own: from this moment, or from
- * the release if that comes later, one in two sees the standard version (the captain's choice, HAO-1102).
+ * Where the test counts from, unless a saved row says otherwise (a founder's save keeps it): from this
+ * moment, or from the release if that comes later, one in two sees the standard version (the captain's choice, HAO-1102).
  */
 export const TAILORING_STARTS = '2026-12-15T00:00:00.000Z';
 
@@ -44,7 +44,7 @@ export const DEFAULT_TAILORING: TailoringSetting = {
 export const CasePlacement = z.strictObject({
   version: TailoringVersion,
   at: z.iso.datetime(),
-  /** A tenant's repair a landlord pays for: always tailored, and left out of the comparison. */
+  /** A tenant's repair a landlord pays for: shown the tailored version whatever `version` is, and left out of the comparison. */
   excluded: z.literal(true).optional(),
 });
 export type CasePlacement = z.infer<typeof CasePlacement>;
