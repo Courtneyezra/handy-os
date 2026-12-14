@@ -1,11 +1,11 @@
 /**
  * The owner of every live job, kept on the event record (HAO-1117, the foundation of HAO-1113's plan).
  *
- * A job's owner is the skill its stage picks, or the seat of people while a card only a person keeps
- * is open on it (`jobOwner`, @handy-os/contracts). `recordJobOwner` writes a `job.owner_set` event
+ * A job's owner is the skill its stage picks (the rules while that skill is not built), or the seat of
+ * people while a card only a person keeps is open on it (`jobOwner`, @handy-os/contracts). `recordJobOwner` writes a `job.owner_set` event
  * when the owner is not the one last recorded; the worker sweeps every live job on a clock, so a
  * stage change or a card raised anywhere reaches the record without each writer remembering to say
- * so. The founder's Oversee view reads the latest event.
+ * so.
  */
 import { jobOwner, systemActor, type ExceptionKind, type JobOwner } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';

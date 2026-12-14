@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { STAGE_SKILL, systemActor, type JobStage } from '@handy-os/contracts';
+import { SKILLS, STAGE_SKILL, systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { eq } from 'drizzle-orm';
 import {
@@ -83,7 +83,7 @@ describe('the owner of a live job', () => {
       const before = (await owners(jobId)).length;
       await inFirst((scope) => recordJobOwner(scope, jobId));
       expect((await owners(jobId)).length - before <= 1, stage).toBe(true);
-      if (skill) expect((await owners(jobId)).at(-1)![1], stage).toBe(skill);
+      if (skill) expect((await owners(jobId)).at(-1)![1], stage).toBe(SKILLS[skill].built ? skill : 'rules');
       else expect((await owners(jobId)).length, stage).toBe(before);
     }
   });

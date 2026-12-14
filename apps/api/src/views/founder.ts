@@ -30,7 +30,7 @@ import { quoteLinkKeyIn } from './quote-link-sql';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readRefundLimit } from '@handy-os/desk';
 import { ringWeek } from '@handy-os/quoting';
-import { and, eq, gte, inArray, isNotNull, isNull, lt, notInArray, sql, aliasedTable } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lt, notInArray, or, sql, aliasedTable } from 'drizzle-orm';
 import { loadJobs, type JobRecord } from './jobs';
 import { customerMediaTimes } from './media';
 import { lastClosedMonth, lastClosedWeek, previousMonth, previousWeek, type DateWindow } from './london';
@@ -205,10 +205,11 @@ async function checkoutSteps(scope: BusinessScope, jobIds: readonly string[], en
 }
 
 /**
- * The jobs paid for in the window, and which of them nobody touched: no card was raised on the job
- * and no person took its thread, up to the window's end.
+ * The jobs paid for in the window, and what touched each before the window's end: a card raised on
+ * the job or on its conversation, a person taking the conversation, or a person's own reply. A job
+ * with none of these was nobody's but the system's.
  */
-async function paidUntouched(scope: BusinessScope, window: DateWindow) {
+async function paidTouches(scope: BusinessScope, window: DateWindow) {
   const paidRows = await scope.tx
     .selectDistinct({ jobId: events.jobId })
     .from(events)
@@ -222,30 +223,87 @@ async function paidUntouched(scope: BusinessScope, window: DateWindow) {
       ),
     );
   const paid = paidRows.flatMap((row) => (row.jobId ? [row.jobId] : []));
-  if (!paid.length) return { paid, untouched: [] as string[] };
-  const carded = await scope.tx
-    .selectDistinct({ jobId: exceptions.jobId })
+  const touches = new Map<string, FounderWeek['touched'][number]['touches']>();
+  if (!paid.length) return { paid, untouched: [] as string[], touches };
+  const touch = (jobId: string | null, entry: FounderWeek['touched'][number]['touches'][number]) => {
+    if (!jobId) return;
+    const have = touches.get(jobId) ?? [];
+    if (!have.some((row) => row.by === entry.by && row.why === entry.why)) have.push(entry);
+    touches.set(jobId, have);
+  };
+  // Cards and the desk's take-over and reply write the conversation, which may not name the job.
+  const conversations = await scope.tx
+    .selectDistinct({ id: schema.turns.conversationId, jobId: schema.turns.jobId })
+    .from(schema.turns)
+    .where(and(eq(schema.turns.businessId, scope.businessId), inArray(schema.turns.jobId, paid)));
+  const files = await scope.tx
+    .select({ id: schema.caseFiles.conversationId, jobId: schema.caseFiles.jobId })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), inArray(schema.caseFiles.jobId, paid)));
+  const jobOfConversation = new Map(
+    [...conversations, ...files].flatMap((row) => (row.jobId ? [[row.id, row.jobId] as const] : [])),
+  );
+  const conversationIds = [...jobOfConversation.keys()];
+  const jobOf = (jobId: string | null, conversationId: string | null) =>
+    jobId ?? (conversationId ? (jobOfConversation.get(conversationId) ?? null) : null);
+
+  const cards = await scope.tx
+    .select({ jobId: exceptions.jobId, conversationId: exceptions.conversationId, kind: exceptions.kind })
     .from(exceptions)
     .where(
       and(
         eq(exceptions.businessId, scope.businessId),
-        inArray(exceptions.jobId, paid),
         lt(exceptions.raisedAt, window.end),
+        or(
+          inArray(exceptions.jobId, paid),
+          conversationIds.length ? inArray(exceptions.conversationId, conversationIds) : sql`false`,
+        ),
       ),
     );
-  const taken = await scope.tx
-    .selectDistinct({ jobId: events.jobId })
+  for (const card of cards) touch(jobOf(card.jobId, card.conversationId), { by: 'card', why: card.kind });
+
+  const people = await scope.tx
+    .select({
+      type: events.type,
+      jobId: events.jobId,
+      subjectId: events.subjectId,
+      conversationId: sql<string | null>`${events.payload}->>'conversationId'`,
+    })
     .from(events)
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        eq(events.type, 'human.took_thread'),
-        inArray(events.jobId, paid),
         lt(events.occurredAt, window.end),
+        or(
+          and(
+            eq(events.type, 'human.took_thread'),
+            or(
+              inArray(events.jobId, paid),
+              conversationIds.length ? inArray(events.subjectId, conversationIds) : sql`false`,
+            ),
+          ),
+          and(
+            eq(events.type, 'turn.recorded'),
+            sql`${events.payload}->>'sender' = 'desk.human_reply'`,
+            or(
+              inArray(events.jobId, paid),
+              conversationIds.length
+                ? sql`${events.payload}->>'conversationId' in (${sql.join(
+                    conversationIds.map((id) => sql`${id}`),
+                    sql`, `,
+                  )})`
+                : sql`false`,
+            ),
+          ),
+        ),
       ),
     );
-  const touched = new Set([...carded, ...taken].flatMap((row) => (row.jobId ? [row.jobId] : [])));
-  return { paid, untouched: paid.filter((jobId) => !touched.has(jobId)) };
+  for (const row of people)
+    touch(jobOf(row.jobId, row.type === 'human.took_thread' ? row.subjectId : row.conversationId), {
+      by: 'person',
+      why: row.type === 'human.took_thread' ? 'took_thread' : 'replied',
+    });
+  return { paid, untouched: paid.filter((jobId) => !touches.has(jobId)), touches };
 }
 
 /** The week's flexible bookings: the jobs paid for as one, and those a handyman picked the day of. */
@@ -357,7 +415,7 @@ export async function weekStats(scope: BusinessScope, window: DateWindow): Promi
   const raisedJobIds = raised.flatMap((row) => (row.jobId ? [row.jobId] : []));
 
   const flexible = await flexibleBookings(scope, window);
-  const share = await paidUntouched(scope, window);
+  const share = await paidTouches(scope, window);
 
   const records = await loadJobs(scope, [
     ...share.paid,
@@ -485,6 +543,10 @@ export async function weekStats(scope: BusinessScope, window: DateWindow): Promi
       denominator: share.paid.length,
       jobs: refs(share.untouched, records),
     },
+    touched: [...share.touches].flatMap(([jobId, touches]) => {
+      const title = records.get(jobId)?.card.title;
+      return title ? [{ jobId, title, touches }] : [];
+    }),
     enquiries: { count: cohortIds.length, jobs: refs(cohortIds, records) },
     quoteToBooking: {
       rate: rateOf(sentAndBooked.length, sentIds.length),

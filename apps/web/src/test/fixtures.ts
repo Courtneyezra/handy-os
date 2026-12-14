@@ -218,6 +218,7 @@ function emptyWeek(from: string, to: string): FounderWeek {
     from,
     to,
     untouched: emptyRate,
+    touched: [],
     enquiries: { count: 0, jobs: [] },
     quoteToBooking: emptyRate,
     firstReply: { seconds: null, jobs: [] },

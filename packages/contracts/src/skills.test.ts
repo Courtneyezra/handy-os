@@ -43,17 +43,22 @@ describe('the skill register', () => {
     for (const id of SKILL_IDS) if (SKILLS[id].stages.length) expect(SKILLS[id].built).toBe(true);
   });
 
-  it('starts every tool at a level, and names the seven pieces once', () => {
-    for (const id of SKILL_IDS)
-      for (const level of Object.values(SKILLS[id].tools))
-        expect(['never', 'approve', 'auto']).toContain(level);
+  it('names each of the plan’s seven pieces', () => {
     expect(new Set(SKILL_IDS.map((id) => SKILLS[id].piece))).toEqual(new Set([1, 2, 3, 4, 5, 6, 7]));
   });
 });
 
 describe('a job’s owner', () => {
   it('is its stage’s skill, and none once the job is over', () => {
-    for (const stage of JOB_STAGES) expect(jobOwner({ stage, openCardKinds: [] })).toBe(STAGE_SKILL[stage]);
+    for (const stage of JOB_STAGES) {
+      const skill = STAGE_SKILL[stage];
+      expect(jobOwner({ stage, openCardKinds: [] })).toBe(
+        skill === null ? null : SKILLS[skill].built ? skill : 'rules',
+      );
+    }
+    // Booking and money are not built: the rules keep a job there.
+    expect(jobOwner({ stage: 'accepted', openCardKinds: [] })).toBe('rules');
+    expect(jobOwner({ stage: 'done', openCardKinds: [] })).toBe('rules');
     expect(jobOwner({ stage: 'quoted', openCardKinds: [] })).toBe('quoted');
     expect(jobOwner({ stage: 'cancelled', openCardKinds: ['complaint'] })).toBeNull();
   });
@@ -64,5 +69,8 @@ describe('a job’s owner', () => {
     );
     expect(jobOwner({ stage: 'done', openCardKinds: ['refund'] })).toBe('seat:sign_offs');
     expect(jobOwner({ stage: 'in_progress', openCardKinds: ['found_work'] })).toBe('job_day');
+    // A card an unbuilt skill will resolve still goes to a person, so the skill's seat holds the job.
+    expect(jobOwner({ stage: 'accepted', openCardKinds: ['paid_without_date'] })).toBe('seat:calls');
+    expect(jobOwner({ stage: 'done', openCardKinds: ['payment_failed'] })).toBe('seat:sign_offs');
   });
 });

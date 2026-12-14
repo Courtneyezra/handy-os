@@ -29,7 +29,7 @@ import { DecisionRationale, isEventType, skillOfState } from '@handy-os/contract
 import { leadStateOf } from './lead-state';
 import type { Stage } from './case-file';
 import { appendEvent, InvalidEventError, schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
-import { and, asc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 
 const { decisionRationales, events } = schema;
 
@@ -66,11 +66,16 @@ async function skillOf(scope: BusinessScope, decision: AgentDecision): Promise<S
   if (decision.agent === 'quote') return 'quoted';
   if (decision.agent === 'router' || !decision.caseFileId) return 'scoping';
   const [file] = await scope.tx
-    .select({ stage: schema.caseFiles.stage })
+    .select({
+      stage: schema.caseFiles.stage,
+      landlord: sql<boolean>`coalesce(${schema.caseFiles.record}->>'landlordAccount' = 'true', false)`,
+    })
     .from(schema.caseFiles)
     .where(
       and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, decision.caseFileId)),
     );
+  // A landlord's chat about their own record reads the landlord skill whatever stage its file is in.
+  if (file?.landlord) return 'landlord';
   return skillOfState(leadStateOf((file?.stage ?? 'scoping') as Stage));
 }
 

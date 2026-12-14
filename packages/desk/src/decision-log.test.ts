@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -142,6 +142,27 @@ describe('the decision log', () => {
       verdict: 'edited',
       reviewedAt: '2026-10-20T09:00:00.000Z',
     });
+  });
+
+  it("records a landlord's own-record chat under the landlord skill, whatever stage its file is in", async () => {
+    const decided = await withBusiness(t.db, business, async (scope) => {
+      // The decision's own event is the case file's event that lets the row change commit.
+      await scope.tx
+        .update(schema.caseFiles)
+        .set({ record: sql`${schema.caseFiles.record} || '{"landlordAccount": true}'::jsonb` })
+        .where(eq(schema.caseFiles.id, business.caseFileId));
+      return recordAgentDecision(scope, {
+        caseFileId: business.caseFileId,
+        agent: 'lead',
+        action: 'send_message',
+        rationale: 'The landlord asked about their own record.',
+        autonomy: 'auto',
+        idempotencyKey: 'landlord_chat:step_1',
+      });
+    });
+    expect(
+      await t.admin('select payload->>$2 as skill from events where id = $1', [decided.id, 'skill']),
+    ).toEqual([{ skill: 'landlord' }]);
   });
 
   it('reads a decision whose rationale was erased with its rationale as null', async () => {
