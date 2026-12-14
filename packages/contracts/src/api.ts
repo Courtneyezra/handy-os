@@ -1943,9 +1943,23 @@ export const FounderWeek = z.object({
   /**
    * The share the Vision is judged by: of the jobs paid for in the week, those nobody touched. A job
    * is touched by a card raised on it, or by a person taking its thread, at any time before the
-   * week's end. `jobs` are the untouched ones.
+   * week's end: a card raised on it or its conversation, a person taking the conversation, or a
+   * person's own reply. `jobs` are the untouched ones.
    */
   untouched: Rate,
+  /** The paid jobs that were touched, each with who touched it (a card, or a person) and why. */
+  touched: z.array(
+    z.object({
+      jobId: id,
+      title: z.string(),
+      touches: z.array(
+        z.object({
+          by: z.enum(['card', 'person']),
+          why: z.enum([...EXCEPTION_KINDS, 'took_thread', 'replied']),
+        }),
+      ),
+    }),
+  ),
   enquiries: Count,
   /** Of the week's jobs whose quote was sent, how many were booked. */
   quoteToBooking: Rate,

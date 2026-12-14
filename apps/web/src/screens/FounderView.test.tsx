@@ -123,6 +123,30 @@ describe('the founder’s week', () => {
     expect(within(list).getByRole('link', { name: 'Hang a door' })).toBeInTheDocument();
   });
 
+  it('opens each paid job somebody touched with who touched it and why', async () => {
+    const view = busyWeek();
+    view.week.touched = [
+      {
+        jobId: door.jobId,
+        title: 'Hang a door',
+        touches: [
+          { by: 'card', why: 'complaint' },
+          { by: 'person', why: 'took_thread' },
+        ],
+      },
+    ];
+    renderApp({ answers: { ...owner, ...answer('founderView', view) } });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Show the 1 paid job somebody touched' }),
+    );
+    const list = screen.getByRole('list', { name: 'Show the 1 paid job somebody touched' });
+    expect(within(list).getByRole('link', { name: 'Hang a door' })).toHaveAttribute(
+      'href',
+      `/jobs/${door.jobId}`,
+    );
+    expect(list).toHaveTextContent('a complaint card, a person took the chat');
+  });
+
   it('shows an empty week as zeros, and does not draw a funnel or a review', async () => {
     renderApp({ answers: { ...owner, ...answer('founderView', emptyFounderView()) } });
     expect(await screen.findByRole('heading', { name: 'Your week' })).toBeInTheDocument();

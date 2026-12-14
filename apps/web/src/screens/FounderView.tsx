@@ -71,6 +71,44 @@ function Trace({
   );
 }
 
+const TOUCH_WORDS: Record<string, string> = {
+  took_thread: 'a person took the chat',
+  replied: 'a person replied',
+};
+
+/** The paid jobs that were touched, each with who touched it and why. */
+function Touched({
+  jobs,
+  open,
+  onToggle,
+}: {
+  jobs: FounderWeek['touched'];
+  open: boolean;
+  onToggle: () => void;
+}) {
+  if (!jobs.length) return null;
+  const name = `Show the ${jobs.length} paid ${jobs.length === 1 ? 'job' : 'jobs'} somebody touched`;
+  return (
+    <div className="fp-show">
+      <Button variant="ghost" block={false} aria-expanded={open} onClick={onToggle}>
+        {name}
+      </Button>
+      {open && (
+        <ul aria-label={name}>
+          {jobs.map((job) => (
+            <li key={job.jobId}>
+              <Link href={jobHref(job.jobId)}>{job.title}</Link>{' '}
+              {job.touches
+                .map((t) => TOUCH_WORDS[t.why] ?? `a ${t.why.replaceAll('_', ' ')} card`)
+                .join(', ')}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 const funnelRows = (steps: FounderWeek['funnel']) =>
   steps.map((step) => ({ label: step.label, value: step.count }));
 
@@ -129,6 +167,7 @@ function WeekPanel({
           open={open === 'untouched'}
           onToggle={() => onToggle('untouched')}
         />
+        <Touched jobs={week.touched} open={open === 'touched'} onToggle={() => onToggle('touched')} />
         <Trace
           noun={week.enquiries.count === 1 ? 'enquiry' : 'enquiries'}
           jobs={week.enquiries.jobs}

@@ -251,74 +251,74 @@ are `landlord-asks-about-their-home`, `landlord-several-properties` and `landlor
 
 Line numbers are as of 12 Dec 2026.
 
-| Source                              | Where it is recorded                                                                                                                                                       |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| founder 13 Nov                      | `packages/desk/src/render.ts:95`                                                                                                                                           |
-| founder 18 Nov                      | packages/comms/src/gate.ts:988; apps/worker/src/failure-holding.ts:3                                                                                                       |
-| founder 19 Nov                      | packages/desk/src/call-offer.ts:161; packages/comms/src/call-runs.ts:16                                                                                                    |
-| founder 22 Nov                      | packages/contracts/src/api-picks.ts:217; packages/domain/src/fast-track.ts:2                                                                                               |
-| founder 26 Nov                      | packages/agents/src/desk.ts:1785; packages/agents/src/tools/lead/tools.ts:2553; packages/agents/src/turn/prompt.ts:84; packages/agents/src/tools/lead/own-to-answer.ts:216 |
-| founder 30 Nov                      | packages/quoting/src/follow-up-times.ts:2; packages/agents/src/tools/lead/own-to-answer.ts:10                                                                              |
-| founder Dec                         | `packages/quoting/src/price-writer.ts:4596`                                                                                                                                |
-| captain 5 Nov                       | packages/desk/src/whose-place.ts:80; packages/agents/src/tools/lead/tools.ts:917                                                                                           |
-| captain 25 Oct                      | `packages/evals/journeys.signed.json:55`; packages/agents/src/turn/product-pages.ts:2                                                                                      |
-| captain 26 Oct                      | packages/desk/src/fixed-lines.ts:42; packages/comms/src/call-bridge.ts:62; packages/agents/src/desk.ts:4512                                                                |
-| captain 5 Dec                       | packages/comms/src/call-bridge.ts:636; packages/desk/src/call-offer.ts:23                                                                                                  |
-| captain 6 and 7 Dec                 | packages/quoting/src/follow-up-times.ts:4 and :51                                                                                                                          |
-| captain 7 Dec                       | packages/agents/src/turn/reply-style.test.ts:2; packages/agents/src/turn/extract.ts                                                                                        |
-| captain 6 Dec                       | packages/contracts/src/person-name.ts:138                                                                                                                                  |
-| captain 12 Dec (landlords)          | the captain's answers on 12 Dec 2026: landlord rules in their own section, and a property manager's own enquiry is a customer's; not recorded elsewhere in this project    |
-| captain 11 Dec (desk plan)          | `docs/comms-recovery.md:132` (the spam tags section); answer 290 records the plan                                                                                          |
-| founder 7 Dec                       | `docs/rulings-provenance.md:188`                                                                                                                                           |
-| captain 6 Dec (landlords)           | the note under answer 26                                                                                                                                                   |
-| captain 14 Dec (cue plan)           | the captain's approval of the cue plan on 14 Dec 2026: part 2 reads two more worries; not recorded elsewhere in this project                                               |
-| captain 8 Dec                       | `tools/conversations/scenarios/216-call-now-ben-leg.yaml:73`                                                                                                               |
-| first-release requirements          | `docs/handover/PRD.md` requirements 4 to 7; the note under answer 162                                                                                                      |
-| direction: AI pricing               | `packages/quoting/src/price-writer.ts:4596`                                                                                                                                |
-| direction: Ben in charge            | standing direction of 6 Dec 2026; not recorded elsewhere in this project                                                                                                   |
-| direction: hours                    | `packages/contracts/src/knowledge-base-seed.json:44`                                                                                                                       |
-| direction: no repeating, typed name | packages/agents/src/tools/lead/tools.ts:1306 (the name); the rest is not recorded elsewhere in this project                                                                |
-| direction: no AI card               | `apps/web/src/quote/LandlordApproval.tsx:4`                                                                                                                                |
+| Source                              | Where it is recorded                                                                                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| founder 13 Nov                      | `packages/desk/src/render.ts:95`                                                                                                                                                     |
+| founder 18 Nov                      | packages/comms/src/gate.ts:988; apps/worker/src/failure-holding.ts:3                                                                                                                 |
+| founder 19 Nov                      | packages/desk/src/call-offer.ts:161; packages/comms/src/call-runs.ts:16                                                                                                              |
+| founder 22 Nov                      | packages/contracts/src/api-picks.ts:217; packages/domain/src/fast-track.ts:2                                                                                                         |
+| founder 26 Nov                      | packages/agents/src/desk.ts:1785; packages/agents/src/tools/lead/tools.ts:2553; packages/agents/src/skills/handy/standing.ts:49; packages/agents/src/tools/lead/own-to-answer.ts:216 |
+| founder 30 Nov                      | packages/quoting/src/follow-up-times.ts:2; packages/agents/src/tools/lead/own-to-answer.ts:10                                                                                        |
+| founder Dec                         | `packages/quoting/src/price-writer.ts:4596`                                                                                                                                          |
+| captain 5 Nov                       | packages/desk/src/whose-place.ts:80; packages/agents/src/tools/lead/tools.ts:917                                                                                                     |
+| captain 25 Oct                      | `packages/evals/journeys.signed.json:55`; packages/agents/src/turn/product-pages.ts:2                                                                                                |
+| captain 26 Oct                      | packages/desk/src/fixed-lines.ts:42; packages/comms/src/call-bridge.ts:62; packages/agents/src/desk.ts:4512                                                                          |
+| captain 5 Dec                       | packages/comms/src/call-bridge.ts:636; packages/desk/src/call-offer.ts:23                                                                                                            |
+| captain 6 and 7 Dec                 | packages/quoting/src/follow-up-times.ts:4 and :51                                                                                                                                    |
+| captain 7 Dec                       | packages/agents/src/turn/reply-style.test.ts:2; packages/agents/src/turn/extract.ts                                                                                                  |
+| captain 6 Dec                       | packages/contracts/src/person-name.ts:138                                                                                                                                            |
+| captain 12 Dec (landlords)          | the captain's answers on 12 Dec 2026: landlord rules in their own section, and a property manager's own enquiry is a customer's; not recorded elsewhere in this project              |
+| captain 11 Dec (desk plan)          | `docs/comms-recovery.md:132` (the spam tags section); answer 290 records the plan                                                                                                    |
+| founder 7 Dec                       | `docs/rulings-provenance.md:188`                                                                                                                                                     |
+| captain 6 Dec (landlords)           | the note under answer 26                                                                                                                                                             |
+| captain 14 Dec (cue plan)           | the captain's approval of the cue plan on 14 Dec 2026: part 2 reads two more worries; not recorded elsewhere in this project                                                         |
+| captain 8 Dec                       | `tools/conversations/scenarios/216-call-now-ben-leg.yaml:73`                                                                                                                         |
+| first-release requirements          | `docs/handover/PRD.md` requirements 4 to 7; the note under answer 162                                                                                                                |
+| direction: AI pricing               | `packages/quoting/src/price-writer.ts:4596`                                                                                                                                          |
+| direction: Ben in charge            | standing direction of 6 Dec 2026; not recorded elsewhere in this project                                                                                                             |
+| direction: hours                    | `packages/contracts/src/knowledge-base-seed.json:44`                                                                                                                                 |
+| direction: no repeating, typed name | packages/agents/src/tools/lead/tools.ts:1306 (the name); the rest is not recorded elsewhere in this project                                                                          |
+| direction: no AI card               | `apps/web/src/quote/LandlordApproval.tsx:4`                                                                                                                                          |
 
-| `built` rule | Where the behaviour is                                                                                                                                |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A2           | `packages/quoting/src/picks.ts:376`                                                                                                                   |
-| F4           | `packages/agents/src/desk.ts:2611`                                                                                                                    |
-| F6           | `packages/quoting/src/follow-up-times.ts`                                                                                                             |
-| F7           | `apps/worker/src/desk-worker.ts:710`                                                                                                                  |
-| S10          | `packages/agents/src/skills/scoping/stages.ts:23`                                                                                                     |
-| Q4           | `packages/orchestration/src/picks.ts:35`; `packages/quoting/src/price-writer.ts:4594`                                                                 |
-| H5           | `packages/agents/src/turn/prompt.ts:82`; `apps/worker/src/desk-worker.ts:712`; `packages/agents/src/desk.ts:2370`; `packages/agents/src/desk.ts:2031` |
-| Q7           | `apps/worker/src/quote-reprice.ts:120`                                                                                                                |
-| Q8           | `packages/orchestration/src/unsent-quotes.ts:477`                                                                                                     |
-| A4           | `packages/desk/src/lexicon.ts:499`                                                                                                                    |
-| B2           | `packages/agents/src/tools/lead/tools.ts:2891`                                                                                                        |
-| B6           | `apps/worker/src/desk-intake.ts:1676`                                                                                                                 |
-| C2, C4       | `packages/desk/src/call-offer.ts`                                                                                                                     |
-| C5           | `packages/quoting/src/deliver-quote.ts:906`                                                                                                           |
-| C11          | `apps/worker/src/call-summary.ts`                                                                                                                     |
-| H9           | `packages/agents/src/turn/desk-turn.ts:1681`                                                                                                          |
-| R8           | `packages/desk/src/safety-lines.ts:27`                                                                                                                |
-| F11          | `packages/agents/src/turn/runaway.ts:21`; `apps/api/src/actions/exceptions.ts:503`                                                                    |
-| S8           | `packages/agents/src/turn/next-step.ts:249`                                                                                                           |
-| S12          | `packages/agents/src/turn/product-pages.ts:2`                                                                                                         |
-| S15          | `packages/desk/src/customer-picture.ts:136`; `packages/agents/src/turn/prompt.ts:77`                                                                  |
-| S13          | `packages/agents/src/tools/lead/tools.ts:921`; `packages/agents/src/turn/prompt.ts:51`                                                                |
-| Q6           | `packages/agents/src/quote-message.ts:129`                                                                                                            |
-| Q9           | `packages/orchestration/src/quote-wait.ts:37`                                                                                                         |
-| Q10          | `packages/agents/src/tools/lead/tools.ts:1716`                                                                                                        |
-| T3           | `packages/comms/src/gate.ts:1038`; `apps/api/src/desk-writing.ts:182`                                                                                 |
-| O5           | `packages/desk/src/call-offer.ts:312`; `packages/comms/src/call-bridge.ts:3071`                                                                       |
-| R4           | `packages/desk/src/fixed-lines.ts:42`; `packages/agents/src/quote-message.ts:155`                                                                     |
-| L4, L5       | `packages/desk/src/landlord-home.ts:23`; `packages/agents/src/tools/lead/landlord-changes.ts:188`                                                     |
-| L6           | `packages/agents/src/turn/prompt.ts:438`                                                                                                              |
-| L7           | `packages/agents/src/tools/lead/landlord.ts:9`; `packages/agents/src/turn/prompt.ts:555`                                                              |
-| L8           | `packages/agents/src/tools/lead/tools.ts:3107`; `packages/agents/src/turn/prompt.ts:541`                                                              |
-| L9           | `packages/desk/src/landlord-home.ts:23`                                                                                                               |
-| L10          | `apps/worker/src/production.ts:370`                                                                                                                   |
-| L11, L12     | `packages/agents/src/turn/prompt.ts:407`; `packages/agents/src/turn/prompt.ts:418`                                                                    |
-| F10, F11, C8 | `packages/desk/src/spam-sender.ts:69`; `packages/comms/src/spam-tags.ts`                                                                              |
-| C14          | `packages/agents/src/desk.ts:808`                                                                                                                     |
+| `built` rule | Where the behaviour is                                                                                                                                          |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A2           | `packages/quoting/src/picks.ts:376`                                                                                                                             |
+| F4           | `packages/agents/src/desk.ts:2611`                                                                                                                              |
+| F6           | `packages/quoting/src/follow-up-times.ts`                                                                                                                       |
+| F7           | `apps/worker/src/desk-worker.ts:710`                                                                                                                            |
+| S10          | `packages/agents/src/skills/scoping/stages.ts:23`                                                                                                               |
+| Q4           | `packages/orchestration/src/picks.ts:35`; `packages/quoting/src/price-writer.ts:4594`                                                                           |
+| H5           | `packages/agents/src/skills/handy/standing.ts:47`; `apps/worker/src/desk-worker.ts:712`; `packages/agents/src/desk.ts:2370`; `packages/agents/src/desk.ts:2031` |
+| Q7           | `apps/worker/src/quote-reprice.ts:120`                                                                                                                          |
+| Q8           | `packages/orchestration/src/unsent-quotes.ts:477`                                                                                                               |
+| A4           | `packages/desk/src/lexicon.ts:499`                                                                                                                              |
+| B2           | `packages/agents/src/tools/lead/tools.ts:2891`                                                                                                                  |
+| B6           | `apps/worker/src/desk-intake.ts:1676`                                                                                                                           |
+| C2, C4       | `packages/desk/src/call-offer.ts`                                                                                                                               |
+| C5           | `packages/quoting/src/deliver-quote.ts:906`                                                                                                                     |
+| C11          | `apps/worker/src/call-summary.ts`                                                                                                                               |
+| H9           | `packages/agents/src/turn/desk-turn.ts:1681`                                                                                                                    |
+| R8           | `packages/desk/src/safety-lines.ts:27`                                                                                                                          |
+| F11          | `packages/agents/src/turn/runaway.ts:21`; `apps/api/src/actions/exceptions.ts:503`                                                                              |
+| S8           | `packages/agents/src/turn/next-step.ts:249`                                                                                                                     |
+| S12          | `packages/agents/src/turn/product-pages.ts:2`                                                                                                                   |
+| S15          | `packages/desk/src/customer-picture.ts:136`; `packages/agents/src/skills/handy/standing.ts:43`                                                                  |
+| S13          | `packages/agents/src/tools/lead/tools.ts:921`; `packages/agents/src/skills/handy/standing.ts:16`                                                                |
+| Q6           | `packages/agents/src/quote-message.ts:129`                                                                                                                      |
+| Q9           | `packages/orchestration/src/quote-wait.ts:37`                                                                                                                   |
+| Q10          | `packages/agents/src/tools/lead/tools.ts:1716`                                                                                                                  |
+| T3           | `packages/comms/src/gate.ts:1038`; `apps/api/src/desk-writing.ts:182`                                                                                           |
+| O5           | `packages/desk/src/call-offer.ts:312`; `packages/comms/src/call-bridge.ts:3071`                                                                                 |
+| R4           | `packages/desk/src/fixed-lines.ts:42`; `packages/agents/src/quote-message.ts:155`                                                                               |
+| L4, L5       | `packages/desk/src/landlord-home.ts:23`; `packages/agents/src/tools/lead/landlord-changes.ts:188`                                                               |
+| L6           | `packages/agents/src/turn/prompt.ts:384`                                                                                                                        |
+| L7           | `packages/agents/src/tools/lead/landlord.ts:9`; `packages/agents/src/turn/prompt.ts:501`                                                                        |
+| L8           | `packages/agents/src/tools/lead/tools.ts:3107`; `packages/agents/src/turn/prompt.ts:487`                                                                        |
+| L9           | `packages/desk/src/landlord-home.ts:23`                                                                                                                         |
+| L10          | `apps/worker/src/production.ts:370`                                                                                                                             |
+| L11, L12     | `packages/agents/src/turn/prompt.ts:353`; `packages/agents/src/turn/prompt.ts:364`                                                                              |
+| F10, F11, C8 | `packages/desk/src/spam-sender.ts:69`; `packages/comms/src/spam-tags.ts`                                                                                        |
+| C14          | `packages/agents/src/desk.ts:808`                                                                                                                               |
 
 ## Where every answer went
 

@@ -194,7 +194,7 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   from the draft, so it neither reopens the gate nor becomes a "Still to confirm" assumption. A
   choice priced one way is asked for once more as the pair, in the one corrective request the draft
   may make, and asked as any question if the answer still prices one way. Proved by `src/quoting/quote-agent.test.ts`. The lead agent's instructions
-  (`src/turn/prompt.ts`) have it answer "which one is cheaper?" before the quote by saying both will
+  (`src/skills/handy/standing.ts`) have it answer "which one is cheaper?" before the quote by saying both will
   be priced on it, and never ask that choice again.
   Who supplies a part can turn on our price ("depends what you can get them for"): the turn records
   `supply_both_ways_<material>`, says once that both ways are on the quote, never asks who supplies
@@ -217,7 +217,7 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   customer, a call or Ben even if it predates the reopen (`reopenUnaskable`). Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts) and golden 03.
 - **The customer's situation comes from listening, and one ask leaves room for it** (`LEAD_SYSTEM`,
-  "Invitations", in [`prompt.ts`](src/turn/prompt.ts); the captain, 5 Nov 2026: anything more is
+  "Invitations", in [`standing.ts`](src/skills/handy/standing.ts); the captain, 5 Nov 2026: anything more is
   "too aggressive to get the context signals out of them"). The lead never asks whose place it is,
   who pays, their timing or their worries. The only invitation is in the postcode ask, which may
   leave room to say whether it is their own home or one they rent out or manage, in the lead's own
@@ -615,7 +615,7 @@ below names the test or journey that proves it.
   question with no figure, availability
   from `propose_slots` only, work the business does not do proposed as `not_serviceable`, new work
   once a job is done flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the
-  stable system prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and
+  stable system prompt (`src/skills/handy/standing.ts`) and the state blocks, and graded by the N+1 and
   adversarial suites.
 - **How we price is the knowledge base's to say.** A reply that says it (by the job or the hour,
   a fixed price, what a price is worked out from: `pricingTermsIn` in

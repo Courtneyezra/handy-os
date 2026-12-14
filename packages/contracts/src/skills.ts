@@ -233,9 +233,13 @@ export const STAGE_SKILL = {
   not_serviceable: null,
 } as const satisfies Record<JobStage, SkillId | null>;
 
-/** Whom a job belongs to: the skill its stage picks, or the seat holding it for a person. */
+/**
+ * Whom a job belongs to: a built skill its stage picks, the seat holding it for a person, or the
+ * rules, which run a stage whose skill is not built yet.
+ */
 export const JOB_OWNERS = [
   ...SKILL_IDS,
+  'rules',
   'seat:calls',
   'seat:complaints',
   'seat:outreach',
@@ -244,18 +248,20 @@ export const JOB_OWNERS = [
 export type JobOwner = (typeof JOB_OWNERS)[number];
 
 /**
- * The owner of a live job, or null once it is over. An open card of a kind a seat keeps makes the
- * seat the owner; any other card leaves the job with its stage's skill, because the skill is who
- * the card is for.
+ * The owner of a live job, or null once it is over. An open card of a kind a seat keeps, or one an
+ * unbuilt skill would resolve, makes the seat the owner, because a person still takes that card
+ * from Ben's pile. Any other card leaves the job with its stage's skill, who the card is for; a
+ * stage whose skill is not built belongs to the rules.
  */
 export function jobOwner(job: { stage: JobStage; openCardKinds: readonly ExceptionKind[] }): JobOwner | null {
   const skill = STAGE_SKILL[job.stage];
   if (!skill) return null;
   for (const kind of job.openCardKinds) {
-    const seat = (SEAT_CARD_KINDS as Partial<Record<ExceptionKind, Seat>>)[kind];
-    if (seat) return `seat:${seat}` as const;
+    const owner = cardKindOwner(kind);
+    if (owner.seat) return `seat:${owner.seat}` as const;
+    if (!SKILLS[owner.skill].built) return `seat:${SKILLS[owner.skill].seat}` as const;
   }
-  return skill;
+  return SKILLS[skill].built ? skill : 'rules';
 }
 
 /**

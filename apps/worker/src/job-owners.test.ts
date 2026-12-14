@@ -61,4 +61,28 @@ describe('the job owner sweep', () => {
     expect(await sweepJobOwners(t.db, seeded.first, { onError: (error) => told.push(error) })).toBe(0);
     expect((await owned()).length).toBe(before);
   });
+
+  it('goes on to the next job after one fails, and meets it again on the next sweep', async () => {
+    const live = await t.admin<{ id: string }>(
+      `select id from jobs where business_id = $1 and stage not in ('closed','cancelled','not_serviceable')`,
+      [seeded.second.businessId],
+    );
+    expect(live.length).toBeGreaterThan(1);
+    const told: unknown[] = [];
+    // A date the database refuses fails each job's own transaction; none stops the next.
+    const failed = await sweepJobOwners(t.db, seeded.second, {
+      now: new Date(Number.NaN),
+      onError: (error) => told.push(error),
+    });
+    expect(failed).toBe(0);
+    expect(told).toHaveLength(live.length);
+    const recorded = await t.admin(
+      `select id from events where type = 'job.owner_set' and business_id = $1`,
+      [seeded.second.businessId],
+    );
+    expect(recorded).toEqual([]);
+    expect(await sweepJobOwners(t.db, seeded.second, { onError: (error) => told.push(error) })).toBe(
+      live.length,
+    );
+  });
 });

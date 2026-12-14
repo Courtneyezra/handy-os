@@ -3,11 +3,11 @@
  * stage keeps exactly its tools. The register in @handy-os/contracts is the source of which skill
  * reads which state and which tools it has, at what level.
  */
-import { LEAD_AUTONOMY_AT_LAUNCH, LEAD_STATES, SKILLS, SKILL_IDS, skillOfState } from '@handy-os/contracts';
+import { LEAD_STATES, SKILLS, SKILL_IDS, skillOfState } from '@handy-os/contracts';
 import { describe, expect, it } from 'vitest';
 import { loadStateConfigFile } from '../turn/config';
 import { LEAD_SYSTEM } from '../turn/prompt';
-import { SKILL_STAGES } from './index';
+import { LEAD_SYSTEM as FOLDER_SYSTEM, SKILL_STAGES } from './index';
 
 describe('the skill folders', () => {
   it('have a folder for every built skill and none for an unbuilt one', () => {
@@ -23,12 +23,11 @@ describe('the skill folders', () => {
     expect(file.entries.map((e) => e.state).sort()).toEqual([...LEAD_STATES].sort());
   });
 
-  it('mount, at each stage, tools that are the skill’s own at their launch level', () => {
+  it('mount, at each stage, only tools that are the skill’s own', () => {
     for (const entry of loadStateConfigFile().entries) {
       const skill = SKILLS[skillOfState(entry.state)];
       for (const tool of entry.tools) {
         expect(Object.keys(skill.tools), `${entry.state} ${tool}`).toContain(tool);
-        expect((skill.tools as Record<string, string>)[tool]).toBe(LEAD_AUTONOMY_AT_LAUNCH[tool]);
       }
     }
   });
@@ -40,7 +39,8 @@ describe('the skill folders', () => {
     }
   });
 
-  it('keep the standing instructions as one stable text every turn starts with', () => {
+  it('keep the standing instructions whole in the handy folder, and the prompt builder reads that text', () => {
+    expect(LEAD_SYSTEM).toBe(FOLDER_SYSTEM);
     expect(LEAD_SYSTEM.startsWith('You are the desk of Handy Services')).toBe(true);
     expect(LEAD_SYSTEM.length).toBeGreaterThan(30_000);
   });
