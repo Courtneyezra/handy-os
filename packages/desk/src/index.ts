@@ -156,5 +156,7 @@ export * from './whose-place';
 export * from './sku-auto-send-policy';
 
 export { readJobEvents, eventPayloadIds } from './job-events';
+export { JOB_OWNERS_ACTOR, liveJobIds, recordJobOwner } from './job-owners';
+export { RULE_ACTOR, recordRuleAction } from './rule-actions';
 
 export * from './call-cards';

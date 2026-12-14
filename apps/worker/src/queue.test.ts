@@ -183,6 +183,48 @@ const stateOf = async (dedupeKey: string) =>
 const drain = () => t.admin(`update queue.jobs set status = 'done' where status = 'pending'`);
 const worker = (options: Omit<WorkerOptions, 'db'>) => createWorker({ db: t.db, ...options });
 
+describe('a rule on the decision record', () => {
+  // Intent: HAO-1117, "every action of each rule is on the decision record with its skill and reason".
+  const recorded = (queueDedupeKey: string) =>
+    t.admin<{ payload: unknown; type: string }>(
+      `select e.type, e.payload from events e join queue.jobs q on e.idempotency_key = 'rule.acted:' || q.id::text
+       where q.dedupe_key = $1`,
+      [queueDedupeKey],
+    );
+
+  it('is recorded once the work has run, with the rule and its skill', async () => {
+    await drain();
+    const clock = testClock();
+    const { handlers } = recording();
+    const w = worker({ handlers, clock: clock.read });
+    const { dedupeKey } = await queue('checkout.expire');
+    await w.runDue();
+    expect(await recorded(dedupeKey)).toEqual([
+      { type: 'rule.acted', payload: { rule: 'checkout.expire', skill: 'money' } },
+    ]);
+  });
+
+  it('is not recorded for work that failed, and a record that fails does not undo the work', async () => {
+    await drain();
+    const clock = testClock();
+    const failing = recording({ 'checkout.expire': () => Promise.reject(new Error('boom')) });
+    const w = worker({ handlers: failing.handlers, clock: clock.read, retryDelayMs: () => 60 * MINUTE });
+    const { dedupeKey } = await queue('checkout.expire');
+    await w.runDue();
+    expect(await recorded(dedupeKey)).toEqual([]);
+
+    await drain();
+    const told: unknown[] = [];
+    const ok = recording();
+    const w2 = worker({ handlers: ok.handlers, clock: clock.read, onError: (error) => told.push(error) });
+    const second = await queue('invoice.present');
+    expect(await w2.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(await stateOf(second.dedupeKey)).toMatchObject({ status: 'done' });
+    // The job id the work names is no job, so its record is refused and told, not retried.
+    expect(told).toHaveLength(1);
+  });
+});
+
 describe('running due work', () => {
   it('runs a job once its time has come, in its own business, and never again', async () => {
     await drain();

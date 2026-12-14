@@ -23,8 +23,11 @@ import type {
   DecisionVerdict,
   EventPayload,
   ReviewTag,
+  SkillId,
 } from '@handy-os/contracts';
-import { DecisionRationale, isEventType } from '@handy-os/contracts';
+import { DecisionRationale, isEventType, skillOfState } from '@handy-os/contracts';
+import { leadStateOf } from './lead-state';
+import type { Stage } from './case-file';
 import { appendEvent, InvalidEventError, schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 
@@ -34,6 +37,11 @@ export type AgentDecision = {
   jobId?: string | null;
   runId?: string | null;
   agent: AgentName;
+  /**
+   * The skill that acted. Not given, it is read from the agent: the router and the quote agent
+   * work in the scoping and quoted skills, and the lead agent in the skill of its file's stage.
+   */
+  skill?: SkillId;
   /** What it decided to do: `send_message`, `offer_call`, `transition.scoping`. */
   action: string;
   tool?: AgentTool | null;
@@ -53,6 +61,19 @@ export type AgentDecision = {
   { caseFileId: string; turnId?: string | null } | { caseFileId?: never; turnId: string; agent: 'router' }
 );
 
+async function skillOf(scope: BusinessScope, decision: AgentDecision): Promise<SkillId> {
+  if (decision.skill) return decision.skill;
+  if (decision.agent === 'quote') return 'quoted';
+  if (decision.agent === 'router' || !decision.caseFileId) return 'scoping';
+  const [file] = await scope.tx
+    .select({ stage: schema.caseFiles.stage })
+    .from(schema.caseFiles)
+    .where(
+      and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, decision.caseFileId)),
+    );
+  return skillOfState(leadStateOf((file?.stage ?? 'scoping') as Stage));
+}
+
 /**
  * Record one agent decision on the case: the event, and the rationale's row it names. The actor is
  * the agent. The returned event's `decisionId` is in its payload.
@@ -68,6 +89,7 @@ export async function recordAgentDecision(
     );
   if (!decision.caseFileId && !decision.turnId) throw new TypeError('a decision needs a case or turn');
   const decisionId = randomUUID();
+  const skill = await skillOf(scope, decision);
   // The event before the row: a retried decision is refused here, before the row is written.
   const decided = await appendEvent(scope, {
     type: decision.caseFileId ? 'agent.decided' : 'router.decided',
@@ -81,6 +103,7 @@ export async function recordAgentDecision(
       arguments: decision.arguments ?? {},
       autonomy: decision.autonomy,
       turnId: decision.turnId ?? null,
+      skill,
     },
     idempotencyKey: `agent.decided:${decision.idempotencyKey}`,
     ...(decision.at ? { occurredAt: decision.at } : {}),

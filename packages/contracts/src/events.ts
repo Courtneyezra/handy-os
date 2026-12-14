@@ -114,6 +114,8 @@ import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './know
 import { ContextMarkedPayload, ContextReadPayload } from './customer-context';
 import { TailoringVersion } from './tailoring';
 import { LEAD_STATES } from './lead-agent';
+import { QUEUE_JOB_TYPES } from './queue';
+import { JOB_OWNERS, SKILL_IDS } from './skills';
 import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-express';
 import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
 import { ROLES } from './roles';
@@ -311,6 +313,8 @@ const decisionPayload = z.strictObject({
   arguments: z.record(DecisionArgumentName, DecisionArgumentValue),
   autonomy: z.enum(AUTONOMY_LEVELS),
   turnId: id.nullable(),
+  /** The skill that acted. Absent on a decision recorded before skills existed. */
+  skill: z.enum(SKILL_IDS).optional(),
 });
 
 export const EVENT_REGISTRY = {
@@ -387,6 +391,15 @@ export const EVENT_REGISTRY = {
   'cutover.row_recorded': { subject: 'parties', version: 1, payload: none },
   'property.address_recorded': { subject: 'properties', version: 1, payload: none },
   'objective.enquiry_projected': { subject: 'objectives', version: 1, payload: none },
+  /**
+   * Who owns a live job now: the skill its stage picks, or the seat holding it for a person
+   * (`jobOwner`). Recorded when the owner changes; the first one is the job's first owner.
+   */
+  'job.owner_set': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ owner: z.enum(JOB_OWNERS), previous: z.enum(JOB_OWNERS).nullable() }),
+  },
   'job.enquiry_projected': {
     subject: 'jobs',
     version: 1,
@@ -1197,6 +1210,17 @@ export const EVENT_REGISTRY = {
     subject: 'case_files',
     version: 2,
     payload: decisionPayload,
+  },
+  /**
+   * A rule did something on its own: a piece of queued work ran (HAO-1117, the foundation's
+   * "every action on the decision record"). A rule is fixed code, so its reason is its name,
+   * `rule`; `skill` is whose stage it keeps moving. The subject is the business; `jobId` ties it to
+   * the job when the work was about one. Recorded when the work finishes, once per queued job.
+   */
+  'rule.acted': {
+    subject: 'businesses',
+    version: 1,
+    payload: z.strictObject({ rule: z.enum(QUEUE_JOB_TYPES), skill: z.enum(SKILL_IDS) }),
   },
   'router.decided': {
     subject: 'turns',

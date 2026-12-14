@@ -139,7 +139,7 @@ export async function opsConfig(scope: BusinessScope): Promise<OpsConfigView> {
         owner: 'WP3 (packages/agents)',
         available: true,
         reason: null,
-        source: 'state_config table, synced from packages/agents/src/turn/state-config.json',
+        source: 'state_config table, synced from packages/agents/src/skills (the skill folders)',
         stateConfig: [...(await loadStateConfig(scope)).values()],
       },
       ...PENDING_CONFIG.map((section) => ({ ...section, available: false, source: null })),

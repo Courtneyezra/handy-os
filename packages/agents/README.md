@@ -427,7 +427,7 @@ below names the test or journey that proves it.
 
 - **The loop.** The case (`LeadCase`) is read off the conversation; the state's entry (instruction
   block, mounted tools, tool-call budget, question budget, nudges) is read from the `state_config`
-  table, synced from `src/turn/state-config.json`; the model runs rounds of `step` (Sonnet 5.5,
+  table, synced from the skill folders in `src/skills`; the model runs rounds of `step` (Sonnet 5.5,
   strict tools, the closing answer through `zodOutputFormat`, one-hour cache breakpoints) until it
   gives its closing answer (including after the tool budget; see below); the effects are applied
   to the conversation and the one reply goes through the desk's one exit. On model failure,
@@ -1115,7 +1115,7 @@ ever given payment status (paid or unpaid), that part moves behind `contact_veri
 **Where it lands.** `TOOL_PRECONDITIONS` and its type (`packages/contracts/src/agent-tools.ts`);
 `identity` on `LeadCase` and `leadCaseOf` (`src/turn/desk-case.ts`); the precondition list in
 `executeLeadTool`; `verify_contact` in `src/tools/lead/tools.ts`, mounted in `quoted`, `booked` and
-`post_job` in `src/turn/state-config.json`; the case file's record of the pass (`@handy-os/desk`);
+`post_job` in `src/skills/job-day/stages.ts`; the case file's record of the pass (`@handy-os/desk`);
 a journey under `packages/evals/v1` for a pass, a miss and the third miss reaching Ben.
 
 ## Product links

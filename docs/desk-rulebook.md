@@ -286,7 +286,7 @@ Line numbers are as of 12 Dec 2026.
 | F4           | `packages/agents/src/desk.ts:2611`                                                                                                                    |
 | F6           | `packages/quoting/src/follow-up-times.ts`                                                                                                             |
 | F7           | `apps/worker/src/desk-worker.ts:710`                                                                                                                  |
-| S10          | `packages/agents/src/turn/state-config.json:22`                                                                                                       |
+| S10          | `packages/agents/src/skills/scoping/stages.ts:23`                                                                                                     |
 | Q4           | `packages/orchestration/src/picks.ts:35`; `packages/quoting/src/price-writer.ts:4594`                                                                 |
 | H5           | `packages/agents/src/turn/prompt.ts:82`; `apps/worker/src/desk-worker.ts:712`; `packages/agents/src/desk.ts:2370`; `packages/agents/src/desk.ts:2031` |
 | Q7           | `apps/worker/src/quote-reprice.ts:120`                                                                                                                |

@@ -1940,6 +1940,12 @@ const FunnelRow = z.object({
 export const FounderWeek = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
+  /**
+   * The share the Vision is judged by: of the jobs paid for in the week, those nobody touched. A job
+   * is touched by a card raised on it, or by a person taking its thread, at any time before the
+   * week's end. `jobs` are the untouched ones.
+   */
+  untouched: Rate,
   enquiries: Count,
   /** Of the week's jobs whose quote was sent, how many were booked. */
   quoteToBooking: Rate,

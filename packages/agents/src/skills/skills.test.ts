@@ -1,0 +1,47 @@
+/**
+ * Intent: HAO-1113's foundation: LEAD_SYSTEM and the stage blocks live in skill folders, and each
+ * stage keeps exactly its tools. The register in @handy-os/contracts is the source of which skill
+ * reads which state and which tools it has, at what level.
+ */
+import { LEAD_AUTONOMY_AT_LAUNCH, LEAD_STATES, SKILLS, SKILL_IDS, skillOfState } from '@handy-os/contracts';
+import { describe, expect, it } from 'vitest';
+import { loadStateConfigFile } from '../turn/config';
+import { LEAD_SYSTEM } from '../turn/prompt';
+import { SKILL_STAGES } from './index';
+
+describe('the skill folders', () => {
+  it('have a folder for every built skill and none for an unbuilt one', () => {
+    for (const id of SKILL_IDS) expect(id in SKILL_STAGES, id).toBe(SKILLS[id].built);
+  });
+
+  it('hold exactly the states the register gives each skill', () => {
+    for (const [id, stages] of Object.entries(SKILL_STAGES))
+      expect(stages.map((s) => s.state).sort(), id).toEqual(
+        [...SKILLS[id as keyof typeof SKILLS].stages].sort(),
+      );
+    const file = loadStateConfigFile();
+    expect(file.entries.map((e) => e.state).sort()).toEqual([...LEAD_STATES].sort());
+  });
+
+  it('mount, at each stage, tools that are the skill’s own at their launch level', () => {
+    for (const entry of loadStateConfigFile().entries) {
+      const skill = SKILLS[skillOfState(entry.state)];
+      for (const tool of entry.tools) {
+        expect(Object.keys(skill.tools), `${entry.state} ${tool}`).toContain(tool);
+        expect((skill.tools as Record<string, string>)[tool]).toBe(LEAD_AUTONOMY_AT_LAUNCH[tool]);
+      }
+    }
+  });
+
+  it('give a skill no tool that none of its stages mounts', () => {
+    for (const [id, stages] of Object.entries(SKILL_STAGES)) {
+      const mounted = new Set(stages.flatMap((s) => s.tools));
+      expect(new Set(Object.keys(SKILLS[id as keyof typeof SKILLS].tools)), id).toEqual(mounted);
+    }
+  });
+
+  it('keep the standing instructions as one stable text every turn starts with', () => {
+    expect(LEAD_SYSTEM.startsWith('You are the desk of Handy Services')).toBe(true);
+    expect(LEAD_SYSTEM.length).toBeGreaterThan(30_000);
+  });
+});

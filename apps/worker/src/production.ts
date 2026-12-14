@@ -87,6 +87,7 @@ import { startHealthServer } from './health';
 import { untilMigrated } from './migrated';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
 import { createWorker } from './queue';
+import { JOB_OWNER_SWEEP_INTERVAL_MS, sweepJobOwners } from './job-owners';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { startDeskLoop } from './desk-loop';
 import { runHomeVisitClock } from './home-visit-clock';
@@ -505,6 +506,17 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     LOST_RETRY_SWEEP_INTERVAL_MS,
   );
+  // Every live job's owner (its skill, or the seat holding it) is on the event record.
+  const jobOwners = startDeskLoop(
+    () =>
+      sweepJobOwners(handle.db, context, {
+        onError: (error) => reportFailure({ about: 'job owners' }, error),
+      }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'job owners' }, error),
+      ),
+    JOB_OWNER_SWEEP_INTERVAL_MS,
+  );
   // Ruling 198's credit alarm. This covers the API's model calls too: it spends from the same key.
   // The Twilio and Deepgram balances are read on the same clock; each is independent of the others.
   const creditWatch = startDeskLoop(
@@ -532,6 +544,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const stop = () => {
     const deskStopped = desk.stop();
     const lostRetriesStopped = lostRetries.stop();
+    const jobOwnersStopped = jobOwners.stop();
     const retentionStopped = retention.stop();
     const tenantWelcomesStopped = tenantWelcomes.stop();
     const homeVisitsStopped = homeVisits.stop();
@@ -569,6 +582,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         retiredOfferThreadsStopped,
         creditWatchStopped,
         lostRetriesStopped,
+        jobOwnersStopped,
       ])
         .then(() => shutdownDbos({ waitMs: 60_000 }))
         .then(() => system.end())

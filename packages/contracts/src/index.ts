@@ -57,6 +57,7 @@ export * from './measuring-agent';
 export * from './customer-price';
 export * from './quote-refusals';
 export * from './roles';
+export * from './skills';
 export * from './router';
 export * from './send-lines';
 export * from './touch';
