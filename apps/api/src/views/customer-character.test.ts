@@ -44,6 +44,7 @@ it('shows the Screwdriver once the desk has read their writing as casual', async
       file,
       conversationId: business.conversationId,
       partyId: business.parties.customer,
+      jobId: null,
       by: systemActor('test'),
     }),
   );
