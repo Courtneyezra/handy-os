@@ -26,7 +26,12 @@ import { firstQuoteSends } from './founder';
 const { caseFiles, events, jobs, quoteVersions, quotes, settingVersions, settings, turns } = schema;
 const DAY_MS = 86_400_000;
 
-type Share = ReturnType<typeof bookedShare>;
+/** The shape of any booked share, whether the view builds it or the contract carries it. */
+type Share = Pick<ReturnType<typeof bookedShare>, 'opened'> & {
+  rate: number | null;
+  low: number | null;
+  high: number | null;
+};
 
 /**
  * Standard minus tailored in percentage points of the booked share, with Newcombe's 95% range built
