@@ -18,6 +18,7 @@
  */
 import {
   CustomerTimeframe,
+  guaranteeLedBy,
   isUuid,
   PresentationDirectives,
   quotePagePresentationOf,
@@ -273,7 +274,7 @@ export async function quotePagePresentation(
   return {
     ...shown,
     fears,
-    guaranteeOrder: [...guaranteeOrder],
+    guaranteeOrder: guaranteeLedBy(guaranteeOrder, shown.concernAnswers),
     extrasOrder: [...EXTRAS_FOR[payer]],
     extrasAfterPayment: [...EXTRAS_AFTER_PAYMENT_FOR[payer]],
   };

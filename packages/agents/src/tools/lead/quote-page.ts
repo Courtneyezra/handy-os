@@ -18,6 +18,8 @@ export interface QuotePageSentences {
   dates: string;
   /** The page's guarantee, in its own words. */
   guarantee: string;
+  /** What the page's guarantee says if we ever have to cancel, in its own words. */
+  refundIfWeCancel: string;
   /** What the page says of the price being fixed. */
   fixedPrice: string;
   /** What paying in full takes off, where the page offers it. */
@@ -91,6 +93,8 @@ export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
     // Protection.tsx: "If the work is not right, tell us and we will review it and put it right at no
     // charge within 12 months of the job."
     guarantee: `Your quote comes with our ${months}-month guarantee: if the work is not right, tell us and we will put it right at no charge within ${months} months of the job.`,
+    // Sections.tsx PROMISES.refund_if_we_cancel: "If we ever have to cancel, you get a full refund of your deposit."
+    refundIfWeCancel: 'If we ever have to cancel, you get a full refund of your deposit.',
     // ExpressPage.tsx and Protection.tsx: "All-in fixed price", "Fixed price, agreed before we start",
     // "If extra work is needed, you accept a revised quote before it starts".
     fixedPrice:

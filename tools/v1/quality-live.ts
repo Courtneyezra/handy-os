@@ -23,7 +23,7 @@ import {
   type SeededBusiness,
 } from '@handy-os/db/testing';
 import { openCaseFileOf, recordedScope, listOpenExceptions } from '@handy-os/desk';
-import { type SpendGuard, JOURNEY_MEDIA_DIR } from '@handy-os/evals';
+import { type SpendGuard, JOURNEY_MEDIA_DIR, beginGuard, noSpendFlags, EXIT_SPEND } from '@handy-os/evals';
 import { memoryObjectStore } from '@handy-os/money';
 import {
   loadCurrentQuoteVersions,
@@ -34,6 +34,7 @@ import {
 import { PRODUCTION_DESK_FLAGS, workDeskQueue } from '@handy-os/worker';
 import { runQuality, type QualityReport, type QualityObservation } from './quality-run';
 import { QUALITY_SCENARIOS, TONE_SCENARIOS } from './quality-scenarios';
+import { runSpelling, SPELLING_PAIRS } from './spelling-eval';
 
 /**
  * Book every provider call, including unusable responses and retries, before another can start: the
@@ -130,6 +131,42 @@ export function guardedClient(
   };
 }
 
+/**
+ * `--spelling`: each invented message written well and badly must give the model one reading of the
+ * customer's worries. Two extraction passes a pair, under the same spend guard as the quality run.
+ */
+async function spellingMain(runtime: QualityRuntime): Promise<number> {
+  if (!runtime.client && !hasModelKey(process.env))
+    throw new Error(`No model credential configured (${modelKeyEnv(process.env)}). No model called.`);
+  const runId = `v1-spelling-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
+  const out = join(runtime.outputRoot ?? join(process.cwd(), 'eval-results'), runId);
+  mkdirSync(out, { recursive: true });
+  enableSpendMeter();
+  const guard = beginGuard({
+    runId,
+    kind: 'v1-quality',
+    projectedPence: SPELLING_PAIRS.length * 2 * 3,
+    flags: noSpendFlags(),
+    dir: runtime.guardDir,
+    log: console.log,
+  });
+  if (!guard) return EXIT_SPEND;
+  let status = 'failed';
+  try {
+    const client = guardedClient(runtime.client ?? modelLayer(), guard, () => undefined);
+    const rows = await runSpelling(client);
+    writeFileSync(join(out, 'spelling.json'), JSON.stringify(rows, null, 2) + '\n');
+    for (const row of rows)
+      console.log(
+        `${row.same && row.correct ? 'ok  ' : 'FAIL'} ${row.id}: well ${row.well} badly ${row.badly}`,
+      );
+    status = rows.every((row) => row.same && row.correct) ? 'passed' : 'failed';
+    return status === 'passed' ? 0 : 1;
+  } finally {
+    guard.finish(status);
+  }
+}
+
 /** Dependencies allow a scripted worker smoke check; the CLI never supplies them. */
 export interface QualityRuntime {
   client?: ModelClient;
@@ -143,6 +180,7 @@ export async function qualityMain(
 ): Promise<number> {
   let limit = 30;
   let only: number[] | null = null;
+  let spelling = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--limit') {
       limit = Number(args[++i]);
@@ -155,8 +193,10 @@ export async function qualityMain(
         new Set(only).size !== only.length
       )
         throw new Error('--only needs unique scenario ids 1–30, comma separated');
-    } else throw new Error(`Unknown argument ${args[i]}; caps and parallel bypass are not supported`);
+    } else if (args[i] === '--spelling') spelling = true;
+    else throw new Error(`Unknown argument ${args[i]}; caps and parallel bypass are not supported`);
   }
+  if (spelling) return spellingMain(runtime);
   const runId = `v1-quality-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
   const out = join(runtime.outputRoot ?? join(process.cwd(), 'eval-results'), runId);
   mkdirSync(out, { recursive: true });

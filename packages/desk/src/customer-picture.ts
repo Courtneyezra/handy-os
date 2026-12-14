@@ -6,6 +6,7 @@ import {
   PictureNotice,
   PresentationDirectives,
   STANDARD_GUARANTEE_ORDER,
+  guaranteeLedBy,
   type CustomerPicture,
   type PictureDimension,
   type PictureGap,
@@ -40,17 +41,19 @@ export function customerPictureWords(file: CaseFile, turnId: string): string[] {
     : [];
 }
 
-function negationNear(text: string, quote: string): boolean {
+// The commonest ways of writing a negation without its apostrophe or a letter: a negation typed that
+// way must send the statement for review as the spelled-out one does.
+const NEGATION =
+  /\b(?:no|not|don't|dont|do not|never|nevr|nver|nvr|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|no longer|stop|can't|cant|cannot|won't|wont|will not)\b/;
+function negationNear(text: string, quote: string, own?: RegExp): boolean {
   const words = plain(text);
   const quoted = plain(quote);
   for (let at = words.indexOf(quoted); at >= 0; at = words.indexOf(quoted, at + 1)) {
-    const window = words.slice(Math.max(0, at - 48), at + quoted.length + 48);
-    if (
-      /\b(?:no|not|don't|do not|never|isn't|aren't|wasn't|weren't|no longer|stop|can't|cannot|won't|will not)\b/.test(
-        window,
-      )
-    )
-      return true;
+    const near = words.slice(Math.max(0, at - 48), at + quoted.length + 48);
+    // A worry is often said in negative words (never showed, no show): they are the worry, not a
+    // denial of it, so they come out before looking for a real negation.
+    const window = own ? near.replace(new RegExp(own.source, 'gi'), ' ') : near;
+    if (NEGATION.test(window)) return true;
   }
   return false;
 }
@@ -83,6 +86,32 @@ function agreedSuggestion(
 }
 
 /**
+ * A phrase that still matches when a word of it has one slip of the fingers: a missing, extra, wrong
+ * or swapped letter. The two worries below are read from how a customer writes in a hurry, and
+ * spelling must change no reading, so their words may not depend on getting it right. Words under
+ * four letters are exact, and a four-letter one takes only a swap or a lost letter after its first.
+ */
+function tolerant(phrase: string): string {
+  const word = (w: string): string => {
+    if (w.length < 4) return w;
+    const out = new Set([w]);
+    for (let i = 0; i + 1 < w.length; i++) out.add(w.slice(0, i) + w[i + 1]! + w[i]! + w.slice(i + 2));
+    // A four-letter word may lose a letter other than its first, so it cannot become another word
+    // by losing the one it starts with.
+    if (w.length === 4) for (let i = 1; i < w.length; i++) out.add(w.slice(0, i) + w.slice(i + 1));
+    if (w.length >= 5)
+      for (let i = 0; i < w.length; i++) {
+        out.add(w.slice(0, i) + w.slice(i + 1));
+        out.add(`${w.slice(0, i)}[a-z]${w.slice(i + 1)}`);
+        out.add(`${w.slice(0, i)}[a-z]${w.slice(i)}`);
+      }
+    return `(?:${[...out].join('|')})`;
+  };
+  return phrase.split(' ').map(word).join('[\\s-]+');
+}
+const anyOf = (phrases: readonly string[]) => new RegExp(`\\b(?:${phrases.map(tolerant).join('|')})\\b`, 'i');
+
+/**
  * Conservative semantic support as well as a substring: a quoted phrase cannot self-authorise a
  * label. Whose place the job is at is not here: it is read by the one rule (`whose-place.ts`).
  */
@@ -104,6 +133,42 @@ const SUPPORT: Record<string, RegExp> = {
   proof_of_work: /\b(?:proof|photos? of|pictures? of|report)\b/i,
   vetting: /\b(?:vetted|vetting|checked|insured|insurance|safe to let)\b/i,
   materials: /\b(?:materials|parts|suppl(?:y|ies))\b/i,
+  workmanship: anyOf([
+    'done properly',
+    'done right',
+    'done well',
+    'done correctly',
+    'do it properly',
+    'do it right',
+    'proper job',
+    'botched',
+    'bodged',
+    'bodge',
+    'cowboy',
+    'cowboys',
+    'shoddy',
+    'workmanship',
+  ]),
+  // "turn up" the heating is not a worry: a person turns up, a dial is turned.
+  reliability: new RegExp(
+    `\\b(?:${[
+      `(?:${['turn', 'turns', 'turned', 'turning', 'show', 'shows', 'showed', 'showing'].map(tolerant).join('|')})[\\s-]+up(?![\\s-]+(?:the|a|an|my|your|it)\\b)`,
+      ...[
+        'no show',
+        'never showed',
+        'never shows',
+        'let me down',
+        'let us down',
+        'stood me up',
+        'reliable',
+        'unreliable',
+        'reliability',
+        'flaky',
+        'ghosted',
+      ].map(tolerant),
+    ].join('|')})\\b`,
+    'i',
+  ),
   text_only: /\b(?:text only|just text|please text|message only|don't call|do not call)\b/i,
   call_requested: /\b(?:please call|call me|ring me|prefer.*call)\b/i,
   no_preference: /\b(?:no preference|either.*fine)\b/i,
@@ -307,6 +372,7 @@ export function recordCustomerPicture(
           : dimension === 'property'
             ? ANY_SUGGESTION
             : SUPPORT[value];
+    const ownWords = value === 'workmanship' || value === 'reliability' ? roleSupport : undefined;
     const suggestion = agreedSuggestion(file, turnId, quote, roleSupport);
     // Whose place it is: the model reads the meaning, the one rule checks the words are theirs.
     const supported =
@@ -329,7 +395,7 @@ export function recordCustomerPicture(
       (f) => f.dimension === dimension && (dimension !== 'concerns' || f.value === value || f.value === null),
     );
     const ambiguous =
-      words.filter((s) => plain(s).includes(plain(quote))).some((s) => negationNear(s, quote)) ||
+      words.filter((s) => plain(s).includes(plain(quote))).some((s) => negationNear(s, quote, ownWords)) ||
       (suggestion !== undefined && negationNear(suggestion, roleSupport!.exec(plain(suggestion))![0]));
     const confirmed = input.basis === 'said' && !ambiguous;
     const withdrawal = retract && polarity === 'negated' && confirmed;
@@ -620,6 +686,10 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
             ? 'confirm_approval'
             : 'none',
     ...(property ? GUARANTEE_FOR[property] : {}),
+    guaranteeOrder: guaranteeLedBy(
+      property ? GUARANTEE_FOR[property].guaranteeOrder : STANDARD_GUARANTEE_ORDER,
+      concerns,
+    ),
     ...(property
       ? {
           extrasOrder: [...EXTRAS_FOR[property]],

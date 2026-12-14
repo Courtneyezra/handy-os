@@ -549,7 +549,7 @@ const LEDES: Record<GuaranteeFears, string> = {
 type Promised = { icon: LucideIcon; title: string; detail: string };
 
 /** Each promise's words. The insured card is not here: it says only what the business has set. */
-const PROMISES: Record<Exclude<GuaranteePromise, 'vetted'>, Promised> = {
+export const PROMISES: Record<Exclude<GuaranteePromise, 'vetted'>, Promised> = {
   put_right: {
     icon: RotateCcw,
     title: 'Not right? We put it right free.',

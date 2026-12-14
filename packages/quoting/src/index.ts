@@ -659,4 +659,4 @@ export {
   editCustomerPrice,
   runCustomerPrice,
 } from './customer-price';
-export { agentGroupOf, pictureWord, readQuoteOutcomes, testsRunning } from './quote-outcomes';
+export { agentGroupOf, pictureWord, pictureWords, readQuoteOutcomes, testsRunning } from './quote-outcomes';
