@@ -2384,15 +2384,6 @@ function factOnConversation(file: CaseFile, fact: Fact): boolean {
 }
 
 /**
- * The conversation has confirmed the job (`§nets` R11; answer 186, "the desk prepares the quote
- * once the conversation has confirmed the job ... never straight from a call alone"): the job type
- * standing on the file was recorded from a customer turn on the conversation. A job type read from a
- * call transcript confirmed for the V1 handoff needs no repeated question. An unconfirmed transcript
- * waits until Scoping records a job_type fact from the customer's own message or a
- * photo on the conversation, or their yes to the one confirmation question the desk asks them
- * (scoping-tools.ts `nextQuestion`; answer 201, "Ask the customer, once").
- */
-/**
  * The version a conversation is shown. A tenant's repair a landlord pays for keeps the version its
  * party was placed in, so that party's later jobs stay in it, but it is always shown the tailored one.
  */
@@ -2403,6 +2394,15 @@ export function shownVersion(file: CaseFile): TailoringVersion | undefined {
 
 export const inStandardVersion = (file: CaseFile): boolean => shownVersion(file) === 'standard';
 
+/**
+ * The conversation has confirmed the job (`§nets` R11; answer 186, "the desk prepares the quote
+ * once the conversation has confirmed the job ... never straight from a call alone"): the job type
+ * standing on the file was recorded from a customer turn on the conversation. A job type read from a
+ * call transcript confirmed for the V1 handoff needs no repeated question. An unconfirmed transcript
+ * waits until Scoping records a job_type fact from the customer's own message or a
+ * photo on the conversation, or their yes to the one confirmation question the desk asks them
+ * (scoping-tools.ts `nextQuestion`; answer 201, "Ask the customer, once").
+ */
 export function jobConfirmedOnConversation(file: CaseFile): boolean {
   let job: Fact | null = null;
   for (let i = file.facts.length - 1; i >= 0; i--)
