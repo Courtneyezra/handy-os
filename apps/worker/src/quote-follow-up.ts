@@ -43,6 +43,7 @@ import {
   findQuoteLinkForJob,
   loadQuoteVersion,
   firstFollowUpDue,
+  cueKeysOfVersion,
   followUpOffersCall,
   urgencyOfCases,
   FOLLOW_UP_DEFERRAL_MS,
@@ -62,6 +63,7 @@ import {
   secondFollowUpDue,
   shownPrice,
 } from '@handy-os/quoting';
+import { CUE_LINES, type CueKey } from '@handy-os/domain';
 import { ukDay, ukInstant, ukParts } from '@handy-os/scheduling';
 import { LostQueueClaimError } from './claim';
 import type { QueueWork } from './queue';
@@ -89,6 +91,7 @@ interface Due {
     theirWords: string[];
     link: string;
     byText: boolean;
+    cue?: CueKey;
   };
 }
 
@@ -441,6 +444,11 @@ async function followUpDue(
       line = 'call';
   }
   const byText = channel === 'sms';
+  // A stated cue the quote message has not said, on the first reminder only (a text keeps the fixed words).
+  const cue =
+    step === 'first' && !cases.some(inStandardVersion) && channel !== 'sms'
+      ? await unsaidCue(scope, versionId, anchor.conversationId)
+      : undefined;
   return {
     partyId,
     channel,
@@ -466,7 +474,38 @@ async function followUpDue(
             theirWords: [...theirWords].reverse(),
             link: address,
             byText,
+            ...(cue ? { cue } : {}),
           },
         }),
   };
+}
+
+/**
+ * The first cue the customer's quote page answers that no message of ours in this chat has said yet.
+ * The quote message says the lead cue as written (`CUE_LINES`), so seeing those words in a sent
+ * message is how a cue counts as said: once in chat, never again.
+ */
+async function unsaidCue(
+  scope: BusinessScope,
+  versionId: string,
+  conversationId: string,
+): Promise<CueKey | undefined> {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version) return undefined;
+  const cues = await cueKeysOfVersion(scope, version);
+  if (!cues.length) return undefined;
+  const sent = await scope.tx
+    .select({ body: turns.body })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, conversationId),
+        eq(turns.direction, 'outbound'),
+        notInArray(turns.status, ['failed']),
+      ),
+    );
+  const plain = (text: string) => text.replace(/['\u2019]/g, "'");
+  const said = sent.map((row) => plain(row.body ?? ''));
+  return cues.find((key) => !said.some((body) => body.includes(plain(CUE_LINES[key].message))));
 }
