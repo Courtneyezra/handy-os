@@ -20,8 +20,8 @@
  *              stated fact that is not recorded where the list says is put back to the model once
  *              (`MAX_REPAIRS`) before the brief is written.
  *
- * It runs on an inbound turn in a state that mounts `update_brief`, beside the conversation loop
- * (`loop.ts`), and nothing it read is recorded on a turn that escalated: an emergency, a complaint or
+ * It runs on an inbound turn in a state that mounts `update_brief`, before the conversation loop's
+ * first round (`loop.ts`), and nothing it read is recorded on a turn that escalated: an emergency, a complaint or
  * an identity question records nothing (the lead agent's system prompt; the adversarial suite). A failure here leaves the turn's reply and the loop's own
  * brief updates as they were; the next turn reads the whole thread again.
  */

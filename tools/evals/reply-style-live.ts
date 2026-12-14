@@ -4,7 +4,8 @@
  * Reading: every one of the 26 invented threads goes through the extraction pass, and its register
  * is printed against the expected one. Replies: the formal, casual and upset threads go through the
  * real desk, and the first reply written under the stored reading is printed with it; a reply that
- * names the reading, or a case file that does not hold it, fails the run.
+ * names the reading, a case file that does not hold it, or an upset customer read as casual fails
+ * the run; agreement over the 26 is counted and printed.
  */
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -98,6 +99,11 @@ try {
     readings.push({ id: k.id, expected: k.expected, got, agrees: got === k.expected, error: read.error });
     console.log(`${k.id}: expected ${k.expected}, read ${got}${read.error ? ` (error ${read.error})` : ''}`);
   }
+  const agreed = (readings as { agrees: boolean }[]).filter((r) => r.agrees).length;
+  console.log(`agreement: ${agreed} of ${readings.length} threads read the expected register`);
+  // The plan's one hard rule on the reading: an upset customer is plain, never casual.
+  const upset = (readings as { id: string; got: string }[]).find((r) => r.id === 'angry-caps');
+  assert.notEqual(upset?.got, 'casual', 'angry-caps (an upset customer) was read as casual');
   for (const id of REPLIED) {
     const k = STYLE_CASES.find((c) => c.id === id)!;
     const scenario = ScenarioFile.parse({
@@ -119,6 +125,8 @@ try {
       replies.push({ id, expected: k.expected, stored: row?.style ?? null, reply: body });
       console.log(`${id}: stored ${JSON.stringify(row?.style?.style ?? null)}\n  reply: ${body}`);
       assert.ok(row?.style, `${id}: no writing style stored on the case`);
+      if (id === 'angry-caps')
+        assert.notEqual(row.style.style, 'casual', 'the upset reply was stored as casual');
       assert.equal(namesReading(body), null, `${id}: the reply names the reading`);
     } finally {
       await play.close();
@@ -135,7 +143,21 @@ try {
   mkdirSync(target, { recursive: true });
   writeFileSync(
     resolve(target, 'readings.json'),
-    JSON.stringify({ runId, status, error, spentPence: guard.spentPence, readings, replies, calls }, null, 2),
+    JSON.stringify(
+      {
+        runId,
+        status,
+        error,
+        spentPence: guard.spentPence,
+        agreed: (readings as { agrees: boolean }[]).filter((r) => r.agrees).length,
+        of: readings.length,
+        readings,
+        replies,
+        calls,
+      },
+      null,
+      2,
+    ),
   );
   console.log(JSON.stringify({ runId, status, error, spentPence: guard.spentPence, artifact: target }));
 }

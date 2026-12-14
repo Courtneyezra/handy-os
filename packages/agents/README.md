@@ -434,7 +434,7 @@ below names the test or journey that proves it.
   staged effects and the reply are discarded and
   the turn is held for a person. Escalations dispatch during tool execution; completed handoffs
   and their decision audits survive a later model failure. The brief extraction described below
-  runs alongside the loop. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
+  is read before the loop's first round. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `offer_call`,
@@ -909,7 +909,7 @@ below names the test or journey that proves it.
 - **The brief's extraction pass.** The loop decides what to say; a separate pass decides what the
   brief holds (`src/turn/extract.ts`). On an inbound turn in a state that mounts `update_brief`,
   the loop and the extraction read the same thread, whose photos and videos the desk described
-  before the turn; neither describes media itself. A structured call (the lead model, role `specialist`) then runs alongside the loop,
+  before the turn; neither describes media itself. A structured call (the lead model, role `specialist`) then runs before the loop's first round (the turn waits for it, so the reply is written under its writing style reading),
   reading a snapshot of the whole thread, photo descriptions included, against the category's
   `GATE_TAXONOMY` fields and the note conventions owned by `BRIEF_NOTE_CONVENTIONS` in
   [`extract.ts`](src/turn/extract.ts). An unknown or unsupported category first needs a separate

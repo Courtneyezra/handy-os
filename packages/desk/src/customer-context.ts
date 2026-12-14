@@ -101,7 +101,7 @@ export interface CustomerContextBlock {
   }[];
   /**
    * How formally the customer writes, as the extraction pass last read it from their typed messages,
-   * with the turn it rests on. A read label for the reply and for Ben's card, never something the
+   * with the turn it rests on. A read label that the reply follows on every turn, never something the
    * customer said, and never about the person.
    */
   writingStyle?: { style: 'casual' | 'neutral' | 'formal'; turnId: string; at: string };

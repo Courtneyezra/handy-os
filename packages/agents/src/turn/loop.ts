@@ -55,7 +55,7 @@
  * The reply waits on as few model calls in a row as the turn allows. The photos and videos on the
  * thread are described before the turn (the desk describes each as it arrives), so the case shows
  * each description beside its message and the agent has no media tool; and the extraction pass
- * runs beside the loop rather than after it. Only when the loop moved the case to a category the
+ * is read before the loop's first round, so the reply is written under its writing style reading, rather than after the loop. Only when the loop moved the case to a category the
  * pass did not read under is the thread read again, after the loop.
  *
  * On model failure, staged effects and the reply are discarded; the caller holds the turn for a
