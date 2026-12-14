@@ -181,6 +181,9 @@ describe('who books', () => {
     expect(screen.queryByText(/every customer is tailored and nothing is compared/)).not.toBeInTheDocument();
     expect(screen.getByText(/This period: standard minus tailored \+15\.0 points/)).toBeInTheDocument();
     expect(screen.getByText(/This period: not yet/)).toBeInTheDocument();
+    // The review's finding: each period's date and share is a visible line, not only a table label.
+    expect(screen.getByText('From 2026-12-01, 50% standard')).toBeInTheDocument();
+    expect(screen.getByText('From 2026-12-08, 20% standard')).toBeInTheDocument();
   });
 
   it('offers to switch the comparison on, through the settings editor, while it is off', async () => {

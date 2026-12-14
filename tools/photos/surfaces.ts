@@ -269,11 +269,7 @@ const group = (opened: number, booked: number, signals: [number, number, number]
     wroteBack: signals[2],
   };
 };
-const plain = (opened: number, booked: number) => {
-  const { quoteOpened, bookTapped, wroteBack, ...share } = group(opened, booked, [0, 0, 0]);
-  void [quoteOpened, bookTapped, wroteBack];
-  return share;
-};
+const plain = (opened: number, booked: number) => group(opened, booked, [0, 0, 0]);
 const WHO_BOOKS_TESTED = {
   [API_ROUTES.founderBookings.path]: (answer: unknown) =>
     FounderBookings.parse({
@@ -300,7 +296,7 @@ const WHO_BOOKS_TESTED = {
         ],
         tailored: group(104, 25, [81, 42, 30]),
         standard: group(53, 15, [40, 22, 13]),
-        difference: { points: 4.9, low: -10.3, high: 20.1 },
+        difference: { points: 4.6, low: -10.6, high: 19.8 },
         byCueFrom: '2027-01-12T00:00:00.000Z',
         byCue: [
           { saidCue: true, tailored: plain(24, 7), standard: plain(6, 2) },

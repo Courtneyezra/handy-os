@@ -302,6 +302,9 @@ function Tailoring({ data }: { data: TailoringView }) {
               </p>
               {data.periods.map((period) => (
                 <div key={period.from} className="hs-stack">
+                  <p>
+                    <strong>{`From ${period.from.slice(0, 10)}, ${period.standardPercent}% standard`}</strong>
+                  </p>
                   <TailoringTable
                     caption={`From ${period.from.slice(0, 10)}, ${period.standardPercent}% standard`}
                     tailored={period.tailored}
