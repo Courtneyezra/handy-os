@@ -276,8 +276,8 @@ describe('the scoping suite binding', () => {
         turn++;
         return { tools: [loopBrief(turn * 2 - 1), send('Thanks, we have noted that.')] };
       },
-      // The extraction reads the whole thread each turn; after the last it has everything. It runs
-      // beside the loop, so on the first turn it chooses the category itself.
+      // The extraction reads the whole thread each turn; after the last it has everything. It is read
+      // before the loop's first round, so on the first turn it chooses the category itself.
       specialist: ({ user }) => {
         if (user.startsWith('Choose the job category')) return { category: 'tap_replacement' };
         const said = (value: unknown, message: number) => ({ value, basis: 'said', message });

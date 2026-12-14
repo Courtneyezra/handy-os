@@ -95,14 +95,24 @@ try {
     });
     const halted = client.stopped();
     if (halted) throw new Error(halted);
-    const got = read.style?.style ?? 'neutral';
-    readings.push({ id: k.id, expected: k.expected, got, agrees: got === k.expected, error: read.error });
-    console.log(`${k.id}: expected ${k.expected}, read ${got}${read.error ? ` (error ${read.error})` : ''}`);
+    const got = read.error ? null : (read.style?.style ?? 'neutral');
+    readings.push({
+      id: k.id,
+      expected: k.expected,
+      got,
+      agrees: got !== null && got === k.expected,
+      error: read.error,
+    });
+    console.log(
+      `${k.id}: expected ${k.expected}, read ${got ?? 'nothing'}${read.error ? ` (error ${read.error})` : ''}`,
+    );
   }
+  const errored = (readings as { id: string; error: string | null }[]).filter((r) => r.error);
+  assert.equal(errored.length, 0, `readings errored: ${errored.map((r) => r.id).join(', ')}`);
   const agreed = (readings as { agrees: boolean }[]).filter((r) => r.agrees).length;
   console.log(`agreement: ${agreed} of ${readings.length} threads read the expected register`);
   // The plan's one hard rule on the reading: an upset customer is plain, never casual.
-  const upset = (readings as { id: string; got: string }[]).find((r) => r.id === 'angry-caps');
+  const upset = (readings as { id: string; got: string | null }[]).find((r) => r.id === 'angry-caps');
   assert.notEqual(upset?.got, 'casual', 'angry-caps (an upset customer) was read as casual');
   for (const id of REPLIED) {
     const k = STYLE_CASES.find((c) => c.id === id)!;

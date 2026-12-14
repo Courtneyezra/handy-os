@@ -22,8 +22,8 @@
  *   links       on a scoping turn, a product link in the customer's latest words is read, and the
  *               web searched for how it is assembled or fitted, before the first round (`product-pages.ts`);
  *               the facts go in the case as the retailer's and the web's words.
- *   brief       on a scoping turn, the extraction pass (`extract.ts`) reads the whole thread again
- *               while the loop runs, and on a turn that did not escalate its brief is recorded
+ *   brief       on a scoping turn, the extraction pass (`extract.ts`) reads the whole thread before
+ *               the first round, and on a turn that did not escalate its brief is recorded
  *               through `update_brief`, last. Ready moves are rechecked; extraction adds none.
  *   ready       after the turn and its extraction pass, code moves a scoping case to ready itself
  *               when the gate passes, the postcode is in, nothing is open and the reply asks
