@@ -434,7 +434,7 @@ below names the test or journey that proves it.
   staged effects and the reply are discarded and
   the turn is held for a person. Escalations dispatch during tool execution; completed handoffs
   and their decision audits survive a later model failure. The brief extraction described below
-  runs alongside the loop. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
+  is read before the loop's first round. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `offer_call`,
@@ -525,7 +525,7 @@ below names the test or journey that proves it.
   time, and nothing is held for Ben. Extraction that returns the case to scoping or a draft that cannot
   proceed strips the quote promise; if nothing remains, the turn is held for Ben rather than
   silently abandoned. Proved by `src/turn/desk-turn.test.ts` and the worker's `src/lead-agent.test.ts`.
-- **Reply style** (HAO-611 piece 9): `renderCase` adds `replyStyleLine`, which says what the picture's detail and tone, and a formality and length read from the customer's own messages, do to wording, under the house rules. `send_message` refuses a reply, outside approved sentences, that tells the customer how they were read (`namesReading`). Proof: `src/turn/reply-style.test.ts`.
+- **Reply style** (HAO-611 piece 9): `renderCase` adds `replyStyleLine`, which says what the picture's detail and tone, and a formality and length, do to wording, under the house rules. The formality is read by the extraction pass (step 5 of `EXTRACTION_SYSTEM`: casual, neutral or formal from typed messages only, an upset customer plain, voice notes never read) and kept on the case with the message it rests on (`writingStyle` in the customer context, read back on every turn, so reminders and Ben-released turns follow it too); the length is counted from the customer's own messages. `send_message` refuses a reply, outside approved sentences, that tells the customer how they were read (`namesReading`). Proof: `src/turn/reply-style.test.ts` and `src/turn/reply-style-cases.test.ts` (scripted); `pnpm evals:reply-style` plays the 26 invented threads of `src/turn/reply-style-cases.ts` against a real model under the spend guard.
 - **The house rules.** The business's own settings for its taste and policy
   (`HOUSE_RULE_SETTINGS` in `packages/contracts`, read each turn by `readHouseRules` in
   `packages/desk`, so a change holds from the next turn) are rendered as a block after the stable
@@ -909,11 +909,11 @@ below names the test or journey that proves it.
 - **The brief's extraction pass.** The loop decides what to say; a separate pass decides what the
   brief holds (`src/turn/extract.ts`). On an inbound turn in a state that mounts `update_brief`,
   the loop and the extraction read the same thread, whose photos and videos the desk described
-  before the turn; neither describes media itself. A structured call (the lead model, role `specialist`) then runs alongside the loop,
+  before the turn; neither describes media itself. A structured call (the lead model, role `specialist`) then runs before the loop's first round (the turn waits for it, so the reply is written under its writing style reading),
   reading a snapshot of the whole thread, photo descriptions included, against the category's
   `GATE_TAXONOMY` fields and the note conventions owned by `BRIEF_NOTE_CONVENTIONS` in
   [`extract.ts`](src/turn/extract.ts). An unknown or unsupported category first needs a separate
-  category-selection call; no matching category skips extraction. The turn waits for extraction
+  category-selection call, which also carries the context, picture and writing style statements when no category fits; no matching category skips extraction. The turn waits for extraction
   before returning; if the loop selected a new category the successful pass did not select, it
   reads again under that category after the loop. On an escalated turn its result is discarded.
   Fields use a repeated array of `{key, value, basis, message}` with the same `__N` job-position

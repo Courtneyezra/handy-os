@@ -61,6 +61,7 @@ import {
   pictureChangeNeedsCard,
   nextPictureQuestion,
   whosePlaceSaid,
+  recordWritingStyle,
   recordPresentation,
   setStage,
   turnsAsRead,
@@ -1260,7 +1261,7 @@ async function leadTurn(
       trigger: as,
       ports: {
         ...lead.ports(file, c),
-        readPresentation: async ({ signals, picture }) => {
+        readPresentation: async ({ signals, picture, style }) => {
           const turns = turnsAsRead(file);
           const said = signals.flatMap((s) =>
             turns[s.evidence_message - 1] ? [{ ...s, turnId: turns[s.evidence_message - 1]!.id }] : [],
@@ -1274,6 +1275,11 @@ async function leadTurn(
             // A dispute with what staff set is Ben's; an ambiguous statement is a notice on the
             // picture, read in his context view, and puts nothing on his queue.
             if (pictureChangeNeedsCard(why)) await hooks.card?.(why);
+          }
+          const styleTurn = style ? turns[style.message - 1] : undefined;
+          if (style && styleTurn) {
+            recordWritingStyle(file, { style: style.style, turnId: styleTurn.id }, hooks.fileDeps);
+            c.writingStyle = style.style;
           }
           readCaseContext(file, hooks.fileDeps);
           const presentation = recordPresentation(
