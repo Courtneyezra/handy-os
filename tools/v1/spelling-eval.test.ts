@@ -40,3 +40,12 @@ it('passes a pair read the same, only when it is the worry the message states', 
   expect(judgePair(pair, ['workmanship'], ['workmanship'])).toMatchObject({ same: true, correct: false });
   expect(judgePair(SPELLING_PAIRS[3]!, [], [])).toMatchObject({ same: true, correct: true });
 });
+
+it('fails a pair when the model reads a quote the desk gate refuses, though both spellings read alike', async () => {
+  // The same invented quote for both spellings: it is in neither message, so the gate keeps no worry.
+  const invented = new FakeModelClient({
+    specialist: () => ({ category: null, picture: [statement('reliability', 'a no show last time')] }),
+  });
+  const rows = await runSpelling(invented, [SPELLING_PAIRS[1]!]);
+  expect(rows[0]).toMatchObject({ well: [], badly: [], same: true, correct: false });
+});

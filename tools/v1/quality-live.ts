@@ -23,7 +23,14 @@ import {
   type SeededBusiness,
 } from '@handy-os/db/testing';
 import { openCaseFileOf, recordedScope, listOpenExceptions } from '@handy-os/desk';
-import { type SpendGuard, JOURNEY_MEDIA_DIR, beginGuard, noSpendFlags, EXIT_SPEND } from '@handy-os/evals';
+import {
+  type SpendGuard,
+  JOURNEY_MEDIA_DIR,
+  beginGuard,
+  noSpendFlags,
+  releaseOnSignal,
+  EXIT_SPEND,
+} from '@handy-os/evals';
 import { memoryObjectStore } from '@handy-os/money';
 import {
   loadCurrentQuoteVersions,
@@ -151,6 +158,7 @@ async function spellingMain(runtime: QualityRuntime): Promise<number> {
     log: console.log,
   });
   if (!guard) return EXIT_SPEND;
+  const release = releaseOnSignal(guard);
   let status = 'failed';
   try {
     const client = guardedClient(runtime.client ?? modelLayer(), guard, () => undefined);
@@ -164,6 +172,7 @@ async function spellingMain(runtime: QualityRuntime): Promise<number> {
     return status === 'passed' ? 0 : 1;
   } finally {
     guard.finish(status);
+    release();
   }
 }
 

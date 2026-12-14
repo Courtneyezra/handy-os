@@ -154,11 +154,21 @@ const SUPPORT: Record<string, RegExp> = {
     `\\b(?:${[
       `(?:${['turn', 'turns', 'turned', 'turning', 'show', 'shows', 'showed', 'showing'].map(tolerant).join('|')})[\\s-]+up(?![\\s-]+(?:the|a|an|my|your|it)\\b)`,
       ...[
+        // Phrases whose own words are negative come whole, so the negation guard sees no denial.
         'no show',
+        'no shows',
         'never showed',
         'never shows',
+        'never show up',
+        'never turn up',
+        'never turns up',
+        'never turned up',
+        'let down',
         'let me down',
         'let us down',
+        'dont let me down',
+        "don't let me down",
+        'do not let me down',
         'stood me up',
         'reliable',
         'unreliable',

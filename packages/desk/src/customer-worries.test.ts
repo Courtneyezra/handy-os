@@ -77,6 +77,22 @@ describe('the two worries', () => {
     expect(got.directives.concernAnswers).toEqual([]);
   });
 
+  // The plan's own cue words: turn up, no-show, let down. Each is the worry, whichever way it is put.
+  it.each([
+    ['I have been let down by trades before', 'let down'],
+    ['Sick of no-shows from tradesmen', 'no-shows'],
+    ['Last one never turned up at all', 'never turned up'],
+    ['Last one didnt turn up either', 'turn up'],
+    ['Please dont let me down this time', 'dont let me down'],
+    ["Please don't let me down this time", "don't let me down"],
+    ['Please dnot let me down this time', 'dnot let me down'],
+  ])('reads turning up from %j, confirmed and not as a denial', (text, quote) => {
+    const got = read(text, 'reliability', quote);
+    expect(got.left).toEqual([]);
+    expect(got.held).toMatchObject({ value: 'reliability', status: 'confirmed' });
+    expect(got.directives.concernAnswers).toEqual(['reliability']);
+  });
+
   it('keeps a denied worry out of what the page acts on, spelled either way', () => {
     for (const [text, quote] of [
       ['I am not worried about it being done properly', 'done properly'],

@@ -1,12 +1,15 @@
 /**
  * Spelling changes no reading (HAO-1096 part 2). Each pair is one invented message written well and
- * written badly (missing and swapped letters, text-speak); the model's reading of the customer's
- * worries must be the same for both. A pair with no worry reads none either way.
+ * written badly (missing, extra and swapped letters); the worries the desk ends up acting on must
+ * be the same for both. That is the model's reading after the desk's own support gate, as the quote
+ * page and replies see it (`concernAnswers`), not the model's raw statements. A pair with no worry reads none either way.
  *
  * This measures a real model, so it runs only from `pnpm evals:quality --spelling`, under the spend
  * guard. What the code holds whatever the model says is proved by the desk's own tests.
  */
 import { extractBrief, type LeadCase, type ModelClient } from '@handy-os/agents';
+import { presentationOf, recordCustomerPicture } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 
 export interface SpellingPair {
   id: string;
@@ -75,7 +78,7 @@ const caseOf = (text: string): LeadCase => ({
   humanHoldsThread: false,
 });
 
-/** The worries the model read from a message: asserted statements of the two new values only. */
+/** The two new worries the desk acts on after reading a message: the model's, through the gate. */
 export async function worriesRead(client: ModelClient, text: string): Promise<string[]> {
   const result = await extractBrief({
     leadCase: caseOf(text),
@@ -84,17 +87,15 @@ export async function worriesRead(client: ModelClient, text: string): Promise<st
     context,
   });
   if (result.error) throw new Error(result.error);
-  const read = new Set(
-    (result.picture ?? [])
-      .filter(
-        (s) =>
-          s.dimension === 'concerns' &&
-          s.polarity === 'asserted' &&
-          (s.value === 'workmanship' || s.value === 'reliability'),
-      )
-      .map((s) => s.value as string),
+  const { file, turn } = openConversation({ text }, { now: () => new Date('2026-11-04T10:00:00Z') });
+  recordCustomerPicture(
+    file,
+    (result.picture ?? []).map((statement) => ({ ...statement, turnId: turn.id })),
+    { now: () => new Date('2026-11-04T10:00:00Z') },
   );
-  return [...read].sort();
+  return presentationOf(file)
+    .concernAnswers.filter((c) => c === 'workmanship' || c === 'reliability')
+    .sort();
 }
 
 export function judgePair(pair: SpellingPair, well: string[], badly: string[]): SpellingRow {

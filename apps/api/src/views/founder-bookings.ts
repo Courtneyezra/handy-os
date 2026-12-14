@@ -1,14 +1,15 @@
 /**
  * The founder's bookings screen: which quote links were opened in the last `BOOKINGS_WINDOW_DAYS`
  * days, and which of those jobs were paid for, by what the desk read of the customer (property,
- * urgency, price focus), the postcode district, the channel the customer wrote on, the way they
+ * urgency, price focus, worries), the postcode district, the channel the customer wrote on, the way they
  * booked, and the variant of each page test their link was shown.
  *
  * Read from the event record's page interactions (`quote_opened`, `book_tapped`, `way_chosen`), the
  * paid checkouts (`checkout.paid`, which every payment writes, a handyman's price or Handy's instant
  * price alike) and the case file's picture. The picture is read for a closed word only: a fact counts
  * when the desk holds it as supported or confirmed and not negated, otherwise the customer is in
- * `unknown` (`none` for price focus). A page test counts only the links first opened while it ran,
+ * `unknown` (`none` for price focus and for worries, where a customer with several worries is in
+ * each group). A page test counts only the links first opened while it ran,
  * from the history of the setting that switches it. Nothing
  * here writes, and nothing leaves the database: the customer's words are never read.
  */
