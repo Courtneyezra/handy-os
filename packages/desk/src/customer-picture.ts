@@ -111,21 +111,17 @@ function tolerant(phrase: string): string {
 }
 const anyOf = (phrases: readonly string[]) => new RegExp(`\\b(?:${phrases.map(tolerant).join('|')})\\b`, 'i');
 
-const WAS_NOT = ['not', 'never', "wasn't", 'wasnt', "weren't", 'werent', "isn't", 'isnt'] as const;
-const HAS_NOT = [
-  'has not',
-  "hasn't",
-  'hasnt',
-  'have not',
-  "haven't",
-  'havent',
-  'had not',
-  "hadn't",
-  'hadnt',
-] as const;
-const DID_NOT = ['did not', "didn't", 'didnt'] as const;
-/** The only words a negation may be separated from a worry by: "did not even turn up" is a failure, "not worried you will" is not. */
-const FAILED_GAP = ['', 'even ', 'ever ', 'been ', 'even been '] as const;
+/** A negation exactly as a customer writes it, with the slips NEGATION already knows. Slips of its own words are not tolerated: it is short, and a looser one could read a denial as a failure. */
+const FAILED_NEGATION =
+  "(?:never|nevr|nver|nvr|not|did not|didn'?t|didnt|has not|hasn'?t|hasnt|have not|haven'?t|havent|had not|hadn'?t|hadnt|was not|wasn'?t|wasnt|were not|weren'?t|werent|is not|isn'?t|isnt|will not|won'?t|wont)";
+/**
+ * The only words a negation may be separated from a worry by: "did not even turn up" is a failure,
+ * "not worried you will turn up" is not, so no other word may sit between them.
+ */
+const FAILED_GAP = '(?:(?:even|ever|been|bother to|bothered to)[\\s-]+){0,2}';
+/** A worry said as something that did not happen, or only as itself: the negation comes inside what is read, so the negation guard sees no denial. */
+const failedOr = (phrases: readonly string[]): string =>
+  `(?:${FAILED_NEGATION}[\\s-]+${FAILED_GAP})?(?:${phrases.map(tolerant).join('|')})`;
 
 /**
  * Conservative semantic support as well as a substring: a quoted phrase cannot self-authorise a
@@ -149,66 +145,40 @@ const SUPPORT: Record<string, RegExp> = {
   proof_of_work: /\b(?:proof|photos? of|pictures? of|report)\b/i,
   vetting: /\b(?:vetted|vetting|checked|insured|insurance|safe to let)\b/i,
   materials: /\b(?:materials|parts|suppl(?:y|ies))\b/i,
-  workmanship: anyOf([
-    // Said as a failure ("was not done properly") it is the worry, not a denial of it: the negation
-    // comes inside the phrase, in the formal and the casual spelling alike. Only the fixed words in
-    // FAILED_GAP may sit between it and the worry; any other word would turn "not worried you will
-    // do it right" into the worry.
-    ...[...WAS_NOT, ...HAS_NOT].flatMap((no) =>
-      FAILED_GAP.flatMap((gap) =>
-        ['properly', 'right', 'well', 'correctly'].map((how) => `${no} ${gap}done ${how}`),
+  workmanship: new RegExp(
+    `\\b(?:${[
+      failedOr([
+        'done properly',
+        'done right',
+        'done well',
+        'done correctly',
+        'do it properly',
+        'do it right',
+        'do a proper job',
+        'do a good job',
+        'a proper job',
+      ]),
+      ...['proper job', 'botched', 'bodged', 'bodge', 'cowboy', 'cowboys', 'shoddy', 'workmanship'].map(
+        tolerant,
       ),
-    ),
-    ...DID_NOT.flatMap((no) =>
-      ['do it properly', 'do it right', 'do a proper job', 'do a good job'].map((how) => `${no} ${how}`),
-    ),
-    ...[...WAS_NOT, 'did not', "didn't", 'didnt'].map((no) => `${no} a proper job`),
-    'done properly',
-    'done right',
-    'done well',
-    'done correctly',
-    'do it properly',
-    'do it right',
-    'proper job',
-    'botched',
-    'bodged',
-    'bodge',
-    'cowboy',
-    'cowboys',
-    'shoddy',
-    'workmanship',
-  ]),
+    ].join('|')})\\b`,
+    'i',
+  ),
   // "turn up" the heating is not a worry: a person turns up, a dial is turned.
   reliability: new RegExp(
     `\\b(?:${[
-      `(?:(?:never|not|did not|didn'?t|didnt|has not|hasn'?t|have not|haven'?t|had not|hadn'?t|won'?t|will not)[\\s-]+(?:(?:even|ever|bother to|bothered to|been)[\\s-]+)?)?(?:${['turn', 'turns', 'turned', 'turning', 'show', 'shows', 'showed', 'showing'].map(tolerant).join('|')})[\\s-]+up(?![\\s-]+(?:the|a|an|my|your|it)\\b)`,
+      `${failedOr(['turn', 'turns', 'turned', 'turning', 'show', 'shows', 'showed', 'showing'].map((w) => `${w} up`))}(?![\\s-]+(?:the|a|an|my|your|it)\\b)`,
+      failedOr(['reliable', 'let me down', 'let us down']),
       ...[
-        // Phrases whose own words are negative come whole, so the negation guard sees no denial.
         'no show',
         'no shows',
         'never showed',
         'never shows',
-        'never show up',
-        'never turn up',
-        'never turns up',
-        'never turned up',
-        'never even turned up',
-        'never even showed up',
-        ...[...HAS_NOT, 'was not', "wasn't", 'wasnt'].flatMap((no) => [
-          `${no} reliable`,
-          `${no} been reliable`,
-        ]),
-        'will not let me down',
-        "won't let me down",
-        'wont let me down',
         'let down',
-        'let me down',
-        'let us down',
         'dont let me down',
         "don't let me down",
         'do not let me down',
         'stood me up',
-        'reliable',
         'unreliable',
         'reliability',
         'flaky',
