@@ -213,7 +213,8 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   **Recap on a first open (founder, 7 Dec 2026).** On a link's first open, on the Express page, with
   no payment under way, the card holds a recap of the real work instead of the outline for about 2
   seconds: a title, where the customer's time frame stood, and steps read from the quote's record. It
-  never names AI, who priced the quote or anyone still looking. Later opens keep the outline.
+  never names AI, who priced the quote or anyone still looking. Later opens keep the outline. The
+  price-first page, built on this one, opens with the same recap.
 - **The Handy mark in the header (founder, 3 Dec 2026).** With no handyman holding the job, the
   header shows the Handy mark where the business's initial was. Screens 02 onward were taken before
   it.

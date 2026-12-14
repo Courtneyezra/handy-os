@@ -2863,7 +2863,7 @@ describe('the address on the booked page', () => {
 });
 
 describe('the page that was live before (A/B test 1)', () => {
-  it('is shown to a link in that arm, and Express to every other', async () => {
+  it('is shown to a link in that arm of the page test', async () => {
     const { api } = show(expressView({ welcomeGift: undefined }, { variation: { page: 'live' } }));
     expect(await screen.findByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
     expect(

@@ -1,6 +1,6 @@
 /**
- * The quote behind the link, read once for the whole page: the Express page, the page that was
- * live before it, and the booked screen all look at the same answer.
+ * The quote behind the link, read once for the whole page: the price-first page, the Express page,
+ * the page that was live before them, and the booked screen all look at the same answer.
  *
  * The first read is the customer opening the quote, which starts the price lock; every later one
  * only looks. Back from paying, or while a payment is being confirmed, it asks again until the

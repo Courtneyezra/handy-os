@@ -2,8 +2,9 @@
  * The quote page as its own small app: no session, no shell, nothing of the signed-in app. Whoever
  * holds the link is shown the quote, so the page loads no login provider at all.
  *
- * The link opens on a skeleton of the quote and then the Express page (docs/handover/quote-express),
- * or the page that was live before it where the API puts the link in that arm of the A/B test. A
+ * The link opens on a skeleton of the quote and then the page the API names for it: the price-first
+ * page, which is the standard page unless the founder chooses another, or one of the page test's
+ * other arms, the Express page (docs/handover/quote-express) or the page that was live before it. A
  * first visit to a link, on this browser, is welcomed once. The welcome gift picked (or declined)
  * is kept with the link, so a reload keeps it; the checkout checks it again either way. Nothing
  * else is kept in the browser, and nothing that names the customer.
