@@ -109,7 +109,6 @@ function tolerant(phrase: string): string {
   };
   return phrase.split(' ').map(word).join('[\\s-]+');
 }
-const anyOf = (phrases: readonly string[]) => new RegExp(`\\b(?:${phrases.map(tolerant).join('|')})\\b`, 'i');
 
 /** A negation exactly as a customer writes it, with the slips NEGATION already knows. Slips of its own words are not tolerated: it is short, and a looser one could read a denial as a failure. */
 const FAILED_NEGATION =
