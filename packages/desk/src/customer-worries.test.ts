@@ -86,11 +86,31 @@ describe('the two worries', () => {
     ['Please dont let me down this time', 'dont let me down'],
     ["Please don't let me down this time", "don't let me down"],
     ['Please dnot let me down this time', 'dnot let me down'],
+    ['The last man did not turn up', 'did not turn up'],
+    ["The last man didn't turn up", "didn't turn up"],
+    ['The last man didnt turn up', 'didnt turn up'],
+    ['He has not turned up twice', 'has not turned up'],
+    ['The painter did not show up', 'did not show up'],
+    ['The painter hasnt shown up', 'hasnt shown up'],
   ])('reads turning up from %j, confirmed and not as a denial', (text, quote) => {
     const got = read(text, 'reliability', quote);
     expect(got.left).toEqual([]);
     expect(got.held).toMatchObject({ value: 'reliability', status: 'confirmed' });
     expect(got.directives.concernAnswers).toEqual(['reliability']);
+  });
+
+  it.each([
+    ['The last job was not done properly', 'not done properly'],
+    ["The last job wasn't done properly", "wasn't done properly"],
+    ['The last job wasnt done properly', 'wasnt done properly'],
+    ['The last job was never done properly', 'never done properly'],
+    ['The last man did not do it right', 'did not do it right'],
+    ['The last man didnt do it right', 'didnt do it right'],
+  ])('reads done properly from the failure %j, confirmed and not as a denial', (text, quote) => {
+    const got = read(text, 'workmanship', quote);
+    expect(got.left).toEqual([]);
+    expect(got.held).toMatchObject({ value: 'workmanship', status: 'confirmed' });
+    expect(got.directives.concernAnswers).toEqual(['workmanship']);
   });
 
   it('keeps a denied worry out of what the page acts on, spelled either way', () => {

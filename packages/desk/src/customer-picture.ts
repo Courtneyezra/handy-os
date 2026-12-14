@@ -134,6 +134,14 @@ const SUPPORT: Record<string, RegExp> = {
   vetting: /\b(?:vetted|vetting|checked|insured|insurance|safe to let)\b/i,
   materials: /\b(?:materials|parts|suppl(?:y|ies))\b/i,
   workmanship: anyOf([
+    // Said as a failure ("was not done properly") it is the worry, not a denial of it: the negation
+    // comes inside the phrase, in the formal and the casual spelling alike.
+    ...['not', 'never', "wasn't", 'wasnt', "weren't", 'werent', "isn't", 'isnt'].flatMap((no) =>
+      ['properly', 'right', 'well', 'correctly'].map((how) => `${no} done ${how}`),
+    ),
+    ...['did not', "didn't", 'didnt'].flatMap((no) =>
+      ['properly', 'right'].map((how) => `${no} do it ${how}`),
+    ),
     'done properly',
     'done right',
     'done well',
@@ -152,7 +160,7 @@ const SUPPORT: Record<string, RegExp> = {
   // "turn up" the heating is not a worry: a person turns up, a dial is turned.
   reliability: new RegExp(
     `\\b(?:${[
-      `(?:${['turn', 'turns', 'turned', 'turning', 'show', 'shows', 'showed', 'showing'].map(tolerant).join('|')})[\\s-]+up(?![\\s-]+(?:the|a|an|my|your|it)\\b)`,
+      `(?:(?:never|not|did not|didn'?t|has not|hasn'?t|have not|haven'?t|had not|hadn'?t|won'?t|will not)[\\s-]+)?(?:${['turn', 'turns', 'turned', 'turning', 'show', 'shows', 'showed', 'showing'].map(tolerant).join('|')})[\\s-]+up(?![\\s-]+(?:the|a|an|my|your|it)\\b)`,
       ...[
         // Phrases whose own words are negative come whole, so the negation guard sees no denial.
         'no show',
