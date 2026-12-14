@@ -678,7 +678,8 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
   const concerns = facts
     .filter((f) => f.dimension === 'concerns')
     .map((f) => f.value!) as PresentationDirectives['concernAnswers'];
-  return PresentationDirectives.parse({
+  const standard = file.tailoring?.version === 'standard';
+  const directives = PresentationDirectives.parse({
     version: 1,
     pictureVersion: picture?.version ?? 0,
     leadWith:
@@ -719,6 +720,45 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
       : {}),
     evidenceIds: [...new Set(facts.flatMap((f) => f.evidenceIds))],
   });
+  return standard ? standardOf(directives) : directives;
+}
+
+/**
+ * What a customer in the standard version is shown: the directives of a customer who said nothing,
+ * keeping only what is not tailoring. How they want to be reached and who must approve or pay are
+ * about doing the job right, so they stay; the order of the page, its opening, the answers to a
+ * stated worry and the evidence behind them do not.
+ */
+function standardOf(read: PresentationDirectives): PresentationDirectives {
+  return PresentationDirectives.parse({
+    version: 1,
+    pictureVersion: read.pictureVersion,
+    leadWith: 'standard',
+    detail: 'standard',
+    tone: 'plain',
+    channel: read.channel,
+    showProof: [],
+    concernAnswers: [],
+    payerNote: read.payerNote,
+    evidenceIds: [],
+  });
+}
+
+/**
+ * Whether the desk holds something the customer said that tailoring answers: whose property, how
+ * urgent, a price focus or a worry. Read from the picture's said facts; no customer words leave here.
+ */
+export function saidCueOf(file: CaseFile): boolean {
+  const picture = file.context ? pictureOf(file) : undefined;
+  return !!picture?.facts.some(
+    (f) =>
+      ['supported', 'confirmed'].includes(f.status) &&
+      f.polarity !== 'negated' &&
+      f.basis !== 'staff_suggested' &&
+      f.confidenceBand !== 'low' &&
+      (['property', 'priceSensitivity', 'concerns'].includes(f.dimension) ||
+        (f.dimension === 'urgency' && f.value !== 'none')),
+  );
 }
 
 /** Whose property the work is at, from facts already fit to set a quote out by; null when unknown. */
@@ -780,6 +820,8 @@ export function recordPresentation(
     pictureVersion: directives.pictureVersion,
     directives,
     at: (deps.now ?? (() => new Date()))().toISOString(),
+    // Only a customer placed in the test carries a version, so the comparison counts nobody else.
+    ...(file.tailoring ? { tailoring: file.tailoring.version, saidCue: saidCueOf(file) } : {}),
   };
   receipts.push(receipt);
   return directives;

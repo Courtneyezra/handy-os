@@ -655,6 +655,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     },
     letHome: { propertyId: x('CaseFile.letHome.propertyId'), address: '18 Test Road, Beeston, NG9 2AB' },
     landlordAccount: true,
+    tailoring: { version: 'standard', at: '2026-12-11T09:00:00.000Z' },
     letHomeElsewhere: true,
     landlordAsk: {
       change: {

@@ -80,6 +80,29 @@ describe('the style rules in the lead prompt', () => {
   });
 });
 
+describe('the standard version of the tailoring test (HAO-1096 Part 1)', () => {
+  const rendered = (c: ReturnType<typeof leadCase>) => renderCase(c, 'inbound', configFor('chat_scoping'));
+
+  it('answers a formal customer who writes at length in the usual voice and length', () => {
+    const standard = rendered(leadCase({ thread: formalThread, standardVersion: true }));
+    expect(standard).toContain('Formality neutral');
+    expect(standard).toContain('Length: about the size of their messages.');
+    expect(standard).not.toContain('Formality formal');
+    const tailored = rendered(leadCase({ thread: formalThread }));
+    expect(tailored).toContain('Formality formal');
+  });
+
+  it('answers a terse casual customer the same way, and keeps the house rules last', () => {
+    const text = rendered(leadCase({ thread: casualThread, standardVersion: true }));
+    expect(text).toContain('Formality neutral');
+    expect(text).not.toContain('Formality casual');
+    expect(text).not.toContain('Length: they write short');
+    expect(text.indexOf('The house rules win over every line above')).toBeGreaterThan(
+      text.indexOf('Length:'),
+    );
+  });
+});
+
 describe('a reply never names the reading', () => {
   const send = (text: string) =>
     runLeadTool(

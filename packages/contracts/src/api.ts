@@ -1980,6 +1980,50 @@ const BookedShare = z.object({
   low: z.number().min(0).max(1).nullable(),
   high: z.number().min(0).max(1).nullable(),
 });
+/**
+ * Today's tailoring against the standard version (HAO-1096): quoted customers placed in each version,
+ * and how many booked, counted from the moment the test began, not over the 90-day window above.
+ */
+const TailoredAgainstStandardGroup = BookedShare.extend({
+  /** Customers who opened their quote link. */
+  quoteOpened: z.number().int().nonnegative(),
+  /** Customers who tapped Book. */
+  bookTapped: z.number().int().nonnegative(),
+  /** Customers who wrote back within a day of the quote going out. */
+  wroteBack: z.number().int().nonnegative(),
+});
+export const TailoredAgainstStandard = z.object({
+  /** Whether new customers are being placed now. */
+  enabled: z.boolean(),
+  /** When the test was first switched on; null while it never has been. */
+  since: z.iso.datetime().nullable(),
+  standardPercent: z.number().int().min(0).max(100),
+  /** Every period over which the share held, oldest first; each counts the customers placed in it. */
+  periods: z.array(
+    z.object({
+      from: z.iso.datetime(),
+      standardPercent: z.number().int().min(0).max(100),
+      tailored: TailoredAgainstStandardGroup,
+      standard: TailoredAgainstStandardGroup,
+    }),
+  ),
+  tailored: TailoredAgainstStandardGroup,
+  standard: TailoredAgainstStandardGroup,
+  /** Standard minus tailored, in percentage points of the booked share, with its 95% range; null while either has no one. */
+  difference: z.object({ points: z.number(), low: z.number(), high: z.number() }).nullable(),
+  /** The same comparison for customers the desk held a said cue for and for those with none. */
+  byCue: z.array(
+    z.object({
+      saidCue: z.boolean(),
+      tailored: BookedShare,
+      standard: BookedShare,
+    }),
+  ),
+  /** Customers left out: a landlord's tenant repair always gets the tailored version. */
+  excluded: z.number().int().nonnegative(),
+});
+export type TailoredAgainstStandard = z.infer<typeof TailoredAgainstStandard>;
+
 export const FounderBookings = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
@@ -2008,6 +2052,7 @@ export const FounderBookings = z.object({
       variants: z.array(BookedShare.extend({ variant: z.string().min(1) })),
     }),
   ),
+  tailoring: TailoredAgainstStandard,
 });
 export type FounderBookings = z.infer<typeof FounderBookings>;
 
@@ -2148,6 +2193,7 @@ export const FOUNDER_SETTING_EDITS = {
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
   spam_floor: z.strictObject({ percent: z.number().int().min(0).max(100) }),
+  tailoring: z.strictObject({ enabled: z.boolean(), standardPercent: z.number().int().min(0).max(100) }),
   deposit: z.strictObject({
     labourPercent: z.number().int().min(0).max(50),
     payInFullPercent: z.number().int().min(0).max(10),

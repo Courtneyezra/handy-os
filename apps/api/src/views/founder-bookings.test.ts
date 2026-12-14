@@ -423,3 +423,38 @@ describe('the switch for each page test', () => {
     });
   });
 });
+
+describe('the switch and share for the tailoring test', () => {
+  // Intent: HAO-1096 Part 1: the founder changes the share on Who books through the settings preview.
+  it('switches on and sets the share only with its own preview, keeping the first switch-on moment', async () => {
+    const by = systemActor('test');
+    const on = { enabled: true, standardPercent: 50 };
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      expect((await founderBookings(scope, new Date())).tailoring).toMatchObject({
+        enabled: false,
+        standardPercent: 50,
+        since: null,
+      });
+      const preview = await previewSettingEdit(scope, 'tailoring', on);
+      expect(preview.changes).toEqual([{ label: 'The test', before: 'off', after: 'on' }]);
+      await expect(
+        saveSettingEdit(scope, 'tailoring', { edit: on, previewKey: 'not-the-preview', by }),
+      ).rejects.toThrow();
+      expect((await founderBookings(scope, new Date())).tailoring.enabled).toBe(false);
+      await saveSettingEdit(scope, 'tailoring', { edit: on, previewKey: preview.previewKey, by });
+      const first = (await founderBookings(scope, new Date())).tailoring;
+      expect(first).toMatchObject({ enabled: true, standardPercent: 50 });
+      expect(first.since).not.toBeNull();
+
+      const twenty = { enabled: true, standardPercent: 20 };
+      const again = await previewSettingEdit(scope, 'tailoring', twenty);
+      expect(again.changes).toEqual([
+        { label: 'New customers who see the standard version', before: '50%', after: '20%' },
+      ]);
+      await saveSettingEdit(scope, 'tailoring', { edit: twenty, previewKey: again.previewKey, by });
+      const second = (await founderBookings(scope, new Date())).tailoring;
+      expect(second.standardPercent).toBe(20);
+      expect(second.since).toBe(first.since);
+    });
+  });
+});

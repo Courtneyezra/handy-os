@@ -7,6 +7,33 @@ import { meAs } from '../test/fixtures';
 import userEvent from '@testing-library/user-event';
 import { answer, refusal, renderApp } from '../test/harness';
 
+const group = (opened: number, booked: number, signals: [number, number, number]) => ({
+  opened,
+  booked,
+  rate: opened ? booked / opened : null,
+  low: opened ? 0.1 : null,
+  high: opened ? 0.6 : null,
+  quoteOpened: signals[0],
+  bookTapped: signals[1],
+  wroteBack: signals[2],
+});
+
+const tailoring = (over: Partial<BookingsView['tailoring']> = {}): BookingsView['tailoring'] => ({
+  enabled: true,
+  since: '2026-12-01T09:00:00.000Z',
+  standardPercent: 50,
+  periods: [],
+  tailored: group(40, 7, [30, 14, 9]),
+  standard: group(38, 10, [29, 15, 8]),
+  difference: { points: 7.5, low: -12.5, high: 26.5 },
+  byCue: [
+    { saidCue: true, tailored: group(10, 3, [0, 0, 0]), standard: group(9, 3, [0, 0, 0]) },
+    { saidCue: false, tailored: group(30, 4, [0, 0, 0]), standard: group(29, 7, [0, 0, 0]) },
+  ],
+  excluded: 2,
+  ...over,
+});
+
 function bookings(over: Partial<BookingsView> = {}): BookingsView {
   return {
     from: '2026-09-08',
@@ -52,6 +79,7 @@ function bookings(over: Partial<BookingsView> = {}): BookingsView {
       { test: 'barTheme', running: false, variants: [] },
       { test: 'giftCard', running: false, variants: [] },
     ],
+    tailoring: tailoring(),
     ...over,
   };
 }
@@ -97,6 +125,59 @@ describe('who books', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change which tests run' }));
     expect(await screen.findByRole('checkbox', { name: /Run: Express page/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /Run: Welcome gift card/ })).not.toBeChecked();
+  });
+
+  // Intent: HAO-1096 Part 1, a panel comparing the two versions with ranges, signals and the cue split.
+  it('compares tailored against standard with the difference, a range, the signals and the cue split', async () => {
+    renderApp({ at: '/founder/bookings', answers: { ...owner, ...answer('founderBookings', bookings()) } });
+    const table = await screen.findByRole('table', { name: 'Booked share, tailored against standard' });
+    const cells = (name: RegExp) =>
+      within(within(table).getByRole('row', { name }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+    expect(cells(/Standard/)).toEqual(['38', '10', '26%', '10% to 60%', '29', '15', '8']);
+    expect(cells(/Tailored/)).toEqual(['40', '7', '18%', '10% to 60%', '30', '14', '9']);
+    expect(
+      screen.getByText(/standard minus tailored \+7\.5 points, likely range -12\.5 to \+26\.5/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/A range that spans zero is no answer yet/)).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Booked share by version, said a cue' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Booked share by version, said no cue' })).toBeInTheDocument();
+    expect(screen.getByText(/2 tenant repairs a landlord pays for left out/)).toBeInTheDocument();
+  });
+
+  it('offers to switch the comparison on, through the settings editor, while it is off', async () => {
+    renderApp({
+      at: '/founder/bookings',
+      answers: {
+        ...owner,
+        ...answer(
+          'founderBookings',
+          bookings({
+            tailoring: tailoring({
+              enabled: false,
+              since: null,
+              tailored: group(0, 0, [0, 0, 0]),
+              standard: group(0, 0, [0, 0, 0]),
+              difference: null,
+              byCue: [],
+              excluded: 0,
+            }),
+          }),
+        ),
+      },
+    });
+    expect(
+      await screen.findByText(/Off: every customer is tailored and nothing is compared/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Nobody placed yet.')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('table', { name: 'Booked share, tailored against standard' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the share on the standard version' }));
+    expect(
+      await screen.findByRole('checkbox', { name: /Compare today.s tailoring against a standard version/ }),
+    ).not.toBeChecked();
   });
 
   it('says plainly when no link has been opened, rather than showing zero rates', async () => {

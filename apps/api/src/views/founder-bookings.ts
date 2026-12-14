@@ -27,6 +27,8 @@ import { loadQuotePageConfig, pictureWord, pictureWords, testsRunning } from '@h
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { firstQuoteSends } from './founder';
 import { districtOf } from './home';
+import { bookedShare } from './booked-share';
+import { tailoredAgainstStandard } from './founder-tailoring';
 
 const { caseFiles, events, jobs, properties, quoteVersions, quotes, turns } = schema;
 
@@ -38,16 +40,7 @@ const worriesOf = (record: unknown) => {
 };
 const DAY_MS = 86_400_000;
 
-/** The 95% Wilson range of a booked share. Null with nothing opened. */
-export function bookedShare(opened: number, booked: number) {
-  if (opened === 0) return { opened, booked, rate: null, low: null, high: null };
-  const z = 1.96;
-  const p = booked / opened;
-  const denominator = 1 + (z * z) / opened;
-  const centre = (p + (z * z) / (2 * opened)) / denominator;
-  const half = (z * Math.sqrt((p * (1 - p)) / opened + (z * z) / (4 * opened * opened))) / denominator;
-  return { opened, booked, rate: p, low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
-}
+export { bookedShare };
 
 type Tally = Map<string, { opened: number; booked: number }>;
 
@@ -235,5 +228,6 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
       running: config.experiments[test],
       variants: shares(byTest[test]).map(({ group, ...rest }) => ({ variant: group, ...rest })),
     })),
+    tailoring: await tailoredAgainstStandard(scope, now),
   };
 }

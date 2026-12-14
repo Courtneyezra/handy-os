@@ -30,6 +30,7 @@ import { jobInvolves, appendEvent, DuplicateEventError, schema, type BusinessSco
 import { isWiderUrgency } from '@handy-os/domain';
 import { repairLandlordStands } from '@handy-os/identity';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
+import { placementFor } from './tailoring';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { contextReadPayload, type CustomerContextBlock } from './customer-context';
 import { EXTRAS_AFTER_PAYMENT_FOR, EXTRAS_FOR, GUARANTEE_FOR, pictureOf } from './customer-picture';
@@ -144,6 +145,11 @@ export interface NewCaseFile {
 export async function createCaseFile(scope: BusinessScope, opened: NewCaseFile): Promise<StoredCaseFile> {
   const { file } = opened;
   if (!isUuid(file.id)) throw new TypeError('a stored conversation is a row: its id must be a uuid');
+  // A landlord's account conversation is no piece of work to tailor.
+  if (!file.tailoring && !file.landlordAccount) {
+    const placed = await placementFor(scope, { partyId: opened.partyId, openedAt: new Date(file.openedAt) });
+    if (placed) file.tailoring = placed;
+  }
   await scope.tx.insert(caseFiles).values({
     id: file.id,
     businessId: scope.businessId,
@@ -229,7 +235,12 @@ export async function saveQuotePresentation(
     type: 'case.presentation_selected',
     actor: by,
     subjectId: file.id,
-    payload: { pictureVersion: receipt.pictureVersion, receiptId: receipt.id, purpose: receipt.purpose },
+    payload: {
+      pictureVersion: receipt.pictureVersion,
+      receiptId: receipt.id,
+      purpose: receipt.purpose,
+      ...(receipt.tailoring ? { tailoring: receipt.tailoring, saidCue: receipt.saidCue ?? false } : {}),
+    },
     idempotencyKey: `case.presentation_selected:${file.id}:${receipt.id}:${receipt.pictureVersion}:quote:${receipt.quoteVersionId}`,
     partyId: held.partyId,
     ...(held.jobId ? { jobId: held.jobId } : {}),
@@ -390,7 +401,12 @@ export async function saveCaseFile(
       type: 'case.presentation_selected',
       actor: about.by,
       subjectId: file.id,
-      payload: { pictureVersion: receipt.pictureVersion, receiptId: receipt.id, purpose: receipt.purpose },
+      payload: {
+        pictureVersion: receipt.pictureVersion,
+        receiptId: receipt.id,
+        purpose: receipt.purpose,
+        ...(receipt.tailoring ? { tailoring: receipt.tailoring, saidCue: receipt.saidCue ?? false } : {}),
+      },
       idempotencyKey: `case.presentation_selected:${file.id}:${receipt.id}:${receipt.pictureVersion}`,
       partyId: held.partyId,
       ...(held.jobId ? { jobId: held.jobId } : {}),

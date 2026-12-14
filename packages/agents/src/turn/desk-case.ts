@@ -425,6 +425,7 @@ export function leadCaseOf(
     caseId: file.id,
     presentation: presentationOf(file),
     writingStyle: writingStyleOf(file),
+    ...(file.tailoring?.version === 'standard' ? { standardVersion: true as const } : {}),
     presentationQuestion: nextPictureQuestion(file) ?? undefined,
     whosePlaceSaid: whosePlaceSaid(file),
     // A job at a home they let is not their repair as a tenant, whatever else they rent.

@@ -749,6 +749,84 @@ describe('a quote sent by text', () => {
   });
 });
 
+describe('the standard version of the tailoring test (HAO-1096 Part 1)', () => {
+  const scripted = () =>
+    new FakeModelClient({
+      specialist: () => ({ text: "Hi Alex, anything unclear? Just reply here and we'll help." }),
+    });
+  /** The customer's conversation kept as the desk keeps it, with the version they were placed in. */
+  const place = async (customer: { partyId: string; jobId: string }, version: 'tailored' | 'standard') => {
+    const [conversation] = await t.admin<{ id: string }>(
+      'select id from conversations where business_id = $1 and party_id = $2',
+      [business.businessId, customer.partyId],
+    );
+    const { file } = openConversation(
+      { personId: customer.partyId, text: 'Can you fix a dripping tap?' },
+      { newId: () => randomUUID(), now },
+    );
+    file.tailoring = { version, at: now().toISOString() };
+    await withBusiness(t.db, business, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: conversation!.id,
+        partyId: customer.partyId,
+        jobId: customer.jobId,
+        by: systemActor('test'),
+      }),
+    );
+  };
+
+  it('sends the founder’s fixed words and never asks the writer', async () => {
+    const asked = scripted();
+    writer = asked;
+    const customer = await quotedCustomer();
+    await place(customer, 'standard');
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    // The third message is the day-3 template, the same in both versions.
+    expect(
+      customer
+        .heard()
+        .slice(0, 2)
+        .map((m) => m.body.split('\n')[0]),
+    ).toEqual([
+      "Hi Alex, just checking your quote came through OK. It's all on the link, and you can book it there.",
+      "Morning Alex, your quote's still there whenever you're ready. Just reply if you need us.",
+    ]);
+    expect(asked.calls).toEqual([]);
+  });
+
+  it('goes at the same times as for a tailored customer, whose words the writer does write', async () => {
+    const asked = scripted();
+    writer = asked;
+    const sentAfterQuote = async (version: 'tailored' | 'standard') => {
+      const customer = await quotedCustomer();
+      await place(customer, version);
+      await configureReminder(true);
+      await runUntil(at(customer.day, '12:00', 6));
+      await configureReminder(false);
+      const quotedAt = at(customer.day, '10:00').getTime();
+      return {
+        steps: (await followedUp(customer)).map((row) => [row.step, row.at.getTime() - quotedAt]),
+        words: customer
+          .heard()
+          .slice(0, 2)
+          .map((m) => m.body.split('\n')[0]),
+      };
+    };
+    const standard = await sentAfterQuote('standard');
+    expect(asked.calls).toEqual([]);
+    const tailored = await sentAfterQuote('tailored');
+    expect(asked.calls.length).toBeGreaterThan(0);
+    expect(tailored.steps).toEqual(standard.steps);
+    expect(tailored.words).toEqual([
+      "Hi Alex, anything unclear? Just reply here and we'll help.",
+      "Hi Alex, anything unclear? Just reply here and we'll help.",
+    ]);
+  });
+});
+
 describe('which first line goes', () => {
   it('asks about questions once the quote has been opened', async () => {
     const customer = await quotedCustomer();

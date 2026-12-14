@@ -454,13 +454,18 @@ async function followUpDue(
       ...(channel === 'email' ? { subject: 'Your quote' } : {}),
       preparedThrough,
     },
-    write: {
-      line: line as Exclude<QuoteFollowUpLine, 'day_three'>,
-      firstName,
-      urgency,
-      theirWords: [...theirWords].reverse(),
-      link: address,
-      byText,
-    },
+    // A customer in the standard version gets the founder's fixed words, not words written from theirs.
+    ...(cases.some((file) => file.tailoring?.version === 'standard')
+      ? {}
+      : {
+          write: {
+            line: line as Exclude<QuoteFollowUpLine, 'day_three'>,
+            firstName,
+            urgency,
+            theirWords: [...theirWords].reverse(),
+            link: address,
+            byText,
+          },
+        }),
   };
 }

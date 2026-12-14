@@ -21,7 +21,7 @@
  * approver's words. Every held item is also in the flag record. A send carries a run id, an
  * approver and the facts it was written from.
  */
-import type { AddPaperRequest, HomePlaceKind } from '@handy-os/contracts';
+import type { AddPaperRequest, CasePlacement, HomePlaceKind } from '@handy-os/contracts';
 import type { CustomerRequest } from './requests';
 import { randomUUID } from 'node:crypto';
 import { isCallRecordKey, type ModelRoute } from './record-types';
@@ -988,6 +988,11 @@ export type LandlordChange =
     };
 
 export interface CaseFile {
+  /**
+   * Which version of the desk's tailoring this customer was placed in when the conversation opened
+   * (./tailoring.ts). Absent for a customer who wrote before the test began: tailored, and not counted.
+   */
+  tailoring?: CasePlacement;
   /**
    * A change said back to the landlord and waiting for their yes in their next message. Kept only
    * once the reply that says `line` has gone.

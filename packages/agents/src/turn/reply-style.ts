@@ -73,14 +73,18 @@ export function replyStyleLine(
   detail: 'concise' | 'standard' | 'detailed',
   tone: 'plain' | 'reassuring',
   thread: readonly StyleThread[],
-  formality: Formality = 'neutral',
+  readFormality: Formality = 'neutral',
+  standard = false,
 ): string {
+  // The standard version of the tailoring test answers in our usual voice and length, whoever writes.
+  const formality = standard ? 'neutral' : readFormality;
+  const length = standard ? 'ordinary' : lengthOf(thread);
   return [
     'Reply style, from what the customer volunteered and how they write. Match their length, detail and formality; it changes words, never facts.',
     DETAIL_RULES[detail],
     TONE_RULES[tone],
     FORMALITY_RULES[formality],
-    LENGTH_RULES[lengthOf(thread)],
+    LENGTH_RULES[length],
     'The house rules win over every line above: we speak as "we", we greet once per conversation, never say "we understand", emoji only as the emoji rule allows, the length caps stand, a figure is never changed, and no style reading is ever mentioned to the customer.',
   ].join('\n');
 }

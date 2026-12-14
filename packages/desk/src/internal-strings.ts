@@ -232,6 +232,10 @@ export const CASE_FILE: Census<CaseFile> = {
     why: "Ben's mark that the case is scoped: the actor who made it; the time is a value",
     read: (m) => [m.by],
   },
+  tailoring: {
+    kind: 'value',
+    why: 'the placement in the tailoring test: a closed version word and the time it was made, nothing the customer wrote',
+  },
   context: {
     kind: 'minted',
     why: "the customer context: its signals' and marks' ids, the turns and marks they cite and who made them; kinds and axis values are the declared vocabulary, and a quote is the customer's words, not read",
