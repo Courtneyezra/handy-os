@@ -60,17 +60,19 @@ const light = (shots: Shot[]): Shot[] =>
 
 /**
  * A quote link as the API answers it while the business's standard page is the original (Express)
- * page: the same quote, set out as that page, without the terms only the price-first page is sent.
- * No fixture business has chosen it, and choosing it would move every other quote picture.
+ * page: the same quote, set out as that page, without the terms and the getting-in ask only the
+ * price-first page is sent. No fixture business has chosen it, and choosing it would move every
+ * other quote picture.
  */
 function asOriginalPage(answer: unknown): unknown {
-  const view = answer as { express?: { variation: object; terms?: unknown } };
+  const view = { ...(answer as { access?: unknown; express?: { variation: object; terms?: unknown } }) };
   if (!view.express) return answer;
   const express: { variation: object; terms?: unknown } = {
     ...view.express,
     variation: { ...view.express.variation, page: 'express' },
   };
   delete express.terms;
+  delete view.access;
   return { ...view, express };
 }
 const ORIGINAL_PAGE = {
@@ -489,11 +491,32 @@ export const SURFACES: Record<string, Shot[]> = {
     { name: 'quote-first-screen', path: (f) => `/quote/${f.choice.token}`, firstScreen: true },
     // A job paid for and booked, where the page asks how to get in and where to park.
     { name: 'quote-booked', path: (f) => `/quote/${f.picks.jobs.booked.token}` },
-    // The original page, which the founder can make the standard page again.
+    // The original page, which the founder can make the standard page again: each state above.
     { name: 'quote-original', path: (f) => `/quote/${f.quote.token}`, changes: ORIGINAL_PAGE },
     {
       name: 'quote-three-lines-original',
       path: (f) => `/quote/${f.choice.token}`,
+      changes: ORIGINAL_PAGE,
+    },
+    {
+      name: 'quote-pick-a-day-original',
+      path: (f) => `/quote/${f.customerPage.instant.token}`,
+      changes: ORIGINAL_PAGE,
+    },
+    {
+      name: 'quote-guide-original',
+      path: (f) => `/quote/${f.customerPage.guide.token}`,
+      changes: ORIGINAL_PAGE,
+    },
+    {
+      name: 'quote-first-screen-original',
+      path: (f) => `/quote/${f.choice.token}`,
+      firstScreen: true,
+      changes: ORIGINAL_PAGE,
+    },
+    {
+      name: 'quote-booked-original',
+      path: (f) => `/quote/${f.picks.jobs.booked.token}`,
       changes: ORIGINAL_PAGE,
     },
     { name: 'enquire', path: (f) => `/enquire/${f.businessId}` },

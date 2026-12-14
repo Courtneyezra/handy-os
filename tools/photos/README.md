@@ -28,7 +28,7 @@ screen's foot is drawn at the page's foot and not across the words. A shot marke
 only the screen the page opens on, before any scrolling. Not photographed: every other
 screen reached only by tapping.
 
-The quote page is photographed as the fixture business shows it, the price-first page, and twice more
-as the original page (`quote-original`, `quote-three-lines-original`): those shots change the page's
-own read in the browser to name the Express page, as the API answers once the founder makes it the
-standard page, so the fixture business's setting is never touched.
+The quote page is photographed as the fixture business shows it, the price-first page, and each of
+its states once more as the original page (the shots named `-original`): those shots change the
+page's own read in the browser to name the Express page, as the API answers once the founder makes
+it the standard page, so the fixture business's setting is never touched.
