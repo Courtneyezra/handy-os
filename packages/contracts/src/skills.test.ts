@@ -1,0 +1,68 @@
+/**
+ * Intent: HAO-1113's foundation done-list: a closed skill register where every card kind has an owner,
+ * every lead state belongs to one skill, and every rule-run piece of queued work names its skill.
+ */
+import { describe, expect, it } from 'vitest';
+import { EXCEPTION_KINDS } from './exceptions';
+import { LEAD_STATES } from './lead-agent';
+import {
+  SEAT_CARD_KINDS,
+  SKILLS,
+  SKILL_IDS,
+  STAGE_SKILL,
+  cardKindOwner,
+  jobOwner,
+  skillOfState,
+} from './skills';
+import { JOB_STAGES } from './vocabulary';
+
+describe('the skill register', () => {
+  it('gives every exception kind exactly one owner', () => {
+    for (const kind of EXCEPTION_KINDS) {
+      const owners = [
+        ...SKILL_IDS.filter((id) => (SKILLS[id].cardKinds as readonly string[]).includes(kind)),
+        ...(kind in SEAT_CARD_KINDS ? ['seat'] : []),
+      ];
+      expect(owners, kind).toHaveLength(1);
+      expect(() => cardKindOwner(kind)).not.toThrow();
+    }
+  });
+
+  it('keeps the plan split: four kinds stay with people, twelve go to skills', () => {
+    const seatKinds = EXCEPTION_KINDS.filter((kind) => kind in SEAT_CARD_KINDS);
+    expect(seatKinds.sort()).toEqual(['below_paid', 'call_to_reconcile', 'complaint', 'refund']);
+    expect(EXCEPTION_KINDS.length - seatKinds.length).toBe(12);
+  });
+
+  it('puts every lead state in one skill, and builds the skills that hold one', () => {
+    for (const state of LEAD_STATES) {
+      const holders = SKILL_IDS.filter((id) => (SKILLS[id].stages as readonly string[]).includes(state));
+      expect(holders, state).toHaveLength(1);
+      expect(SKILLS[skillOfState(state)].built).toBe(true);
+    }
+    for (const id of SKILL_IDS) if (SKILLS[id].stages.length) expect(SKILLS[id].built).toBe(true);
+  });
+
+  it('starts every tool at a level, and names the seven pieces once', () => {
+    for (const id of SKILL_IDS)
+      for (const level of Object.values(SKILLS[id].tools))
+        expect(['never', 'approve', 'auto']).toContain(level);
+    expect(new Set(SKILL_IDS.map((id) => SKILLS[id].piece))).toEqual(new Set([1, 2, 3, 4, 5, 6, 7]));
+  });
+});
+
+describe('a job’s owner', () => {
+  it('is its stage’s skill, and none once the job is over', () => {
+    for (const stage of JOB_STAGES) expect(jobOwner({ stage, openCardKinds: [] })).toBe(STAGE_SKILL[stage]);
+    expect(jobOwner({ stage: 'quoted', openCardKinds: [] })).toBe('quoted');
+    expect(jobOwner({ stage: 'cancelled', openCardKinds: ['complaint'] })).toBeNull();
+  });
+
+  it('is the seat while a card only a person keeps is open, and the skill for any other card', () => {
+    expect(jobOwner({ stage: 'in_progress', openCardKinds: ['found_work', 'complaint'] })).toBe(
+      'seat:complaints',
+    );
+    expect(jobOwner({ stage: 'done', openCardKinds: ['refund'] })).toBe('seat:sign_offs');
+    expect(jobOwner({ stage: 'in_progress', openCardKinds: ['found_work'] })).toBe('job_day');
+  });
+});

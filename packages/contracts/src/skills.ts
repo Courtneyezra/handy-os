@@ -1,0 +1,364 @@
+/**
+ * The skill register: what Handy's one agent can do, and who owns each thing that can need a person.
+ *
+ * Handy OS runs one agent, not one agent per stage. Its job's stage picks a skill, the skill picks the
+ * tools, and every tool acts through the one-path rules. A skill is a folder of instructions
+ * (`packages/agents/src/skills`); this register is the closed list of them. It names each skill's
+ * stages, the card kinds it takes off Ben's pile, what wakes it, its tools at their autonomy level,
+ * and the seat of people it hands to. `skills.test.ts` fails on a card kind nobody owns, and the
+ * agents package's test fails when a skill folder and this register disagree.
+ *
+ * `built` is false for a skill whose piece of the plan has not landed: it owns its stages and card
+ * kinds on paper, rules still do the work, and Ben's pile still gets its kinds. A built skill's
+ * folder exists and its stage's tools are the ones listed here.
+ */
+import type { AgentTool, AutonomyLevel } from './agent-tools';
+import type { ExceptionKind } from './exceptions';
+import { LEAD_AUTONOMY_AT_LAUNCH, type LeadState, type LeadTool } from './lead-agent';
+import type { QueueJobType } from './queue';
+import type { JobStage } from './vocabulary';
+
+export const SKILL_IDS = [
+  'scoping',
+  'quoted',
+  'job_day',
+  'landlord',
+  'booking',
+  'aftercare',
+  'money',
+  'team',
+  'watch',
+  'outreach_prep',
+] as const;
+export type SkillId = (typeof SKILL_IDS)[number];
+
+/**
+ * The seats where a person plugs in: the only work the plan leaves to people. The `outreach` seat is
+ * the call a person makes once a prospect's stage is ready for one: the agent's outreach skill does
+ * the messaging and the preparing (captain's direction of 14 Dec 2026).
+ */
+export const SEATS = ['calls', 'complaints', 'outreach', 'sign_offs'] as const;
+export type Seat = (typeof SEATS)[number];
+
+/** What wakes the agent: a message, a payment, a handyman's update, a clock or a job that stopped moving. */
+export const WAKES = ['message', 'payment', 'handyman_update', 'clock', 'stuck_job'] as const;
+export type Wake = (typeof WAKES)[number];
+
+export interface SkillEntry {
+  /** Which piece of the build lands it: 1 is the foundation, with the four skills that already ran. */
+  piece: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  built: boolean;
+  /** The lead states whose turns this skill reads, and so the stage blocks its folder holds. */
+  stages: readonly LeadState[];
+  /** The exception kinds this skill resolves with no person once it is built. */
+  cardKinds: readonly ExceptionKind[];
+  wakes: readonly Wake[];
+  /** The tools its stages mount, with the level each starts at. */
+  tools: Readonly<Partial<Record<AgentTool, AutonomyLevel>>>;
+  /** The seat it hands to first, for a reason on the closed hand-off list. */
+  seat: Seat;
+}
+
+const launchLevels = (tools: readonly LeadTool[]) =>
+  Object.fromEntries(tools.map((tool) => [tool, LEAD_AUTONOMY_AT_LAUNCH[tool]])) as SkillEntry['tools'];
+
+export const SKILLS = {
+  scoping: {
+    piece: 1,
+    built: true,
+    stages: ['chat_scoping', 'ready', 'not_serviceable'],
+    cardKinds: ['message_unsent', 'escalation'],
+    wakes: ['message', 'clock'],
+    tools: launchLevels([
+      'update_brief',
+      'offer_call',
+      'business_facts',
+      'check_area',
+      'send_message',
+      'transition',
+      'propose_slots',
+      'flag_human',
+      'escalate',
+      'record_home_issue',
+    ]),
+    seat: 'calls',
+  },
+  quoted: {
+    piece: 1,
+    built: true,
+    stages: ['quoted'],
+    cardKinds: ['found_work', 'outside_guardrails'],
+    wakes: ['message', 'clock'],
+    tools: launchLevels([
+      'read_quote',
+      'record_response',
+      'business_facts',
+      'send_message',
+      'propose_slots',
+      'flag_human',
+      'escalate',
+      'offer_call',
+    ]),
+    seat: 'calls',
+  },
+  job_day: {
+    piece: 1,
+    built: true,
+    stages: ['booked', 'post_job'],
+    cardKinds: [],
+    wakes: ['message', 'handyman_update'],
+    tools: launchLevels([
+      'read_quote',
+      'business_facts',
+      'send_message',
+      'read_case_notes',
+      'propose_slots',
+      'flag_human',
+      'escalate',
+      'offer_call',
+    ]),
+    seat: 'complaints',
+  },
+  landlord: {
+    piece: 1,
+    built: true,
+    stages: ['landlord'],
+    cardKinds: [],
+    wakes: ['message', 'clock'],
+    tools: launchLevels([
+      'business_facts',
+      'send_message',
+      'read_quote',
+      'flag_human',
+      'escalate',
+      'send_homes_link',
+      'visit_days',
+      'ask_visit_day',
+      'ask_next_visit',
+      'ask_home_place',
+      'ask_home_item',
+      'read_paper',
+      'ask_file_paper',
+    ]),
+    seat: 'outreach',
+  },
+  booking: {
+    piece: 4,
+    built: false,
+    stages: [],
+    cardKinds: ['unassigned', 'paid_without_date'],
+    wakes: ['payment', 'handyman_update', 'clock'],
+    tools: {},
+    seat: 'calls',
+  },
+  aftercare: {
+    piece: 3,
+    built: false,
+    stages: [],
+    cardKinds: [],
+    wakes: ['message', 'clock'],
+    tools: {},
+    seat: 'complaints',
+  },
+  money: {
+    piece: 5,
+    built: false,
+    stages: [],
+    cardKinds: ['unallocated_payment', 'payment_failed', 'payout_failed', 'anomaly', 'receipt_to_check'],
+    wakes: ['payment', 'clock'],
+    tools: {},
+    seat: 'sign_offs',
+  },
+  team: {
+    piece: 6,
+    built: false,
+    stages: [],
+    cardKinds: [],
+    wakes: ['handyman_update', 'clock'],
+    tools: {},
+    seat: 'sign_offs',
+  },
+  watch: {
+    piece: 2,
+    built: false,
+    stages: [],
+    cardKinds: ['held'],
+    wakes: ['stuck_job', 'clock'],
+    tools: {},
+    seat: 'calls',
+  },
+  outreach_prep: {
+    piece: 7,
+    built: false,
+    stages: [],
+    cardKinds: [],
+    wakes: ['clock'],
+    tools: {},
+    seat: 'outreach',
+  },
+} as const satisfies Record<SkillId, SkillEntry>;
+
+/** The card kinds that stay with a person for good, and the seat each one belongs to. */
+export const SEAT_CARD_KINDS = {
+  complaint: 'complaints',
+  call_to_reconcile: 'calls',
+  refund: 'sign_offs',
+  below_paid: 'sign_offs',
+} as const satisfies Partial<Record<ExceptionKind, Seat>>;
+
+/** Who owns a card kind: a skill that resolves it, or a seat that keeps it. Every kind has exactly one. */
+export function cardKindOwner(
+  kind: ExceptionKind,
+): { skill: SkillId; seat?: undefined } | { seat: Seat; skill?: undefined } {
+  const seat = (SEAT_CARD_KINDS as Partial<Record<ExceptionKind, Seat>>)[kind];
+  if (seat) return { seat };
+  const skill = SKILL_IDS.find((id) => (SKILLS[id].cardKinds as readonly ExceptionKind[]).includes(kind));
+  if (!skill) throw new Error(`the card kind ${kind} has no owner in the skill register`);
+  return { skill };
+}
+
+/** The skill a job's stage belongs to; null at a stage where the job is over. */
+export const STAGE_SKILL = {
+  enquiry: 'scoping',
+  scoping: 'scoping',
+  chat_scoping: 'scoping',
+  quoted: 'quoted',
+  accepted: 'booking',
+  scheduled: 'booking',
+  in_progress: 'job_day',
+  verifying: 'job_day',
+  done: 'money',
+  closed: null,
+  cancelled: null,
+  not_serviceable: null,
+} as const satisfies Record<JobStage, SkillId | null>;
+
+/** Whom a job belongs to: the skill its stage picks, or the seat holding it for a person. */
+export const JOB_OWNERS = [
+  ...SKILL_IDS,
+  'seat:calls',
+  'seat:complaints',
+  'seat:outreach',
+  'seat:sign_offs',
+] as const;
+export type JobOwner = (typeof JOB_OWNERS)[number];
+
+/**
+ * The owner of a live job, or null once it is over. An open card of a kind a seat keeps makes the
+ * seat the owner; any other card leaves the job with its stage's skill, because the skill is who
+ * the card is for.
+ */
+export function jobOwner(job: { stage: JobStage; openCardKinds: readonly ExceptionKind[] }): JobOwner | null {
+  const skill = STAGE_SKILL[job.stage];
+  if (!skill) return null;
+  for (const kind of job.openCardKinds) {
+    const seat = (SEAT_CARD_KINDS as Partial<Record<ExceptionKind, Seat>>)[kind];
+    if (seat) return `seat:${seat}` as const;
+  }
+  return skill;
+}
+
+/**
+ * The skill a rule-run piece of queued work belongs to. A rule is fixed code, so its reason on the
+ * decision record is its own name; the skill says whose stage it keeps moving.
+ */
+export const RULE_SKILL = {
+  'case.released': 'scoping',
+  'case.model_retry': 'scoping',
+  'case.draft_retry': 'scoping',
+  'inbound.message.retry': 'scoping',
+  'desk.holding_line': 'scoping',
+  'desk.delivery_unknown_due': 'scoping',
+  'desk.inbound_recovery_due': 'scoping',
+  'lead.nudges.start': 'scoping',
+  'communication.confirm_preference': 'scoping',
+  'communication.stop_resume_check': 'scoping',
+  'greeting.follow_up': 'scoping',
+  'case.scoped': 'scoping',
+  'media.review_due': 'scoping',
+  'call.remind': 'scoping',
+  'call.ben_missed': 'scoping',
+  'call.missed_check': 'scoping',
+  'call.alert': 'scoping',
+  'call.ready_check': 'scoping',
+  'call.ring': 'scoping',
+  'call.line_check': 'scoping',
+  'call.line_notice': 'scoping',
+  'call.recording.store': 'scoping',
+  'call.summarise': 'scoping',
+  'desk.waiting_notice': 'watch',
+  'quote.wait_update': 'quoted',
+  'quote.wait_alert': 'quoted',
+  'quote.tell_availability': 'quoted',
+  'quote.refresh_flex': 'quoted',
+  'quote.flex_refresh': 'quoted',
+  'quote.flex_renew': 'quoted',
+  'quote.redraft': 'quoted',
+  'quote.restart': 'quoted',
+  'quote.send_link': 'quoted',
+  'quote.follow_up': 'quoted',
+  'extra.price': 'quoted',
+  'extra.chase': 'quoted',
+  'extra.alert': 'quoted',
+  'materials.import': 'quoted',
+  'customer.handyman_assigned': 'job_day',
+  'masked.relay': 'job_day',
+  'masked.reassigned': 'job_day',
+  'handyman.notify': 'job_day',
+  'handyman.backstop': 'job_day',
+  'night_visit.tick': 'job_day',
+  'night_visit.price_rest': 'job_day',
+  'night_visit.told': 'job_day',
+  'night_visit.alert_ben': 'job_day',
+  'landlord.join': 'landlord',
+  'landlord.price_reminder': 'landlord',
+  'landlord.emergency_notice': 'landlord',
+  'landlord.finished_notice': 'landlord',
+  'landlord_plan.notice': 'landlord',
+  'landlord_plan.auto_book': 'landlord',
+  'landlord_plan.booked_notice': 'landlord',
+  'home_paper.notice': 'landlord',
+  'gas_card.renewal': 'landlord',
+  'home_visit.finding': 'landlord',
+  'home_visit.late_notice': 'landlord',
+  'home_visit.report': 'landlord',
+  'home_visit.called_off': 'landlord',
+  'home_issue.price': 'landlord',
+  'home_issue.tenant_notice': 'landlord',
+  'booking.day_move': 'booking',
+  'booking.late_notice': 'booking',
+  'booking.confirm_notice': 'booking',
+  'booking.address_ask': 'booking',
+  'booking.address_check': 'booking',
+  'booking.reminder_run': 'booking',
+  'booking.reminder': 'booking',
+  'tenant_picks.link_notice': 'booking',
+  'tenant_picks.window_end': 'booking',
+  'feed.post_job': 'booking',
+  'picks.no_offer_alert': 'booking',
+  'picks.offers_close': 'booking',
+  'picks.ben_owns': 'booking',
+  'picks.unclaimed': 'booking',
+  'picks.flex_due': 'booking',
+  'picks.gap_ask': 'booking',
+  'picks.gap_lapse': 'booking',
+  'picks.alert': 'booking',
+  'picks.offer_lapse': 'booking',
+  'picks.tell_customer': 'booking',
+  'availability.nudge_run': 'team',
+  'availability.nudge': 'team',
+  'availability.week_confirmed': 'team',
+  'checkout.expire': 'money',
+  'checkout.cancel_payment': 'money',
+  'invoice.present': 'money',
+  'invoice.remind': 'money',
+  'payout.weekly_run': 'money',
+  'measuring_agent.weekly': 'watch',
+} as const satisfies Record<QueueJobType, SkillId>;
+
+/** Every lead state's skill: the one whose folder holds that state's block. */
+export function skillOfState(state: LeadState): SkillId {
+  const skill = SKILL_IDS.find((id) => (SKILLS[id].stages as readonly LeadState[]).includes(state));
+  if (!skill) throw new Error(`the lead state ${state} belongs to no skill`);
+  return skill;
+}

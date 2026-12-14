@@ -204,6 +204,50 @@ async function checkoutSteps(scope: BusinessScope, jobIds: readonly string[], en
   return { paid, booked };
 }
 
+/**
+ * The jobs paid for in the window, and which of them nobody touched: no card was raised on the job
+ * and no person took its thread, up to the window's end.
+ */
+async function paidUntouched(scope: BusinessScope, window: DateWindow) {
+  const paidRows = await scope.tx
+    .selectDistinct({ jobId: events.jobId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'checkout.paid'),
+        isNotNull(events.jobId),
+        gte(events.occurredAt, window.start),
+        lt(events.occurredAt, window.end),
+      ),
+    );
+  const paid = paidRows.flatMap((row) => (row.jobId ? [row.jobId] : []));
+  if (!paid.length) return { paid, untouched: [] as string[] };
+  const carded = await scope.tx
+    .selectDistinct({ jobId: exceptions.jobId })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        inArray(exceptions.jobId, paid),
+        lt(exceptions.raisedAt, window.end),
+      ),
+    );
+  const taken = await scope.tx
+    .selectDistinct({ jobId: events.jobId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'human.took_thread'),
+        inArray(events.jobId, paid),
+        lt(events.occurredAt, window.end),
+      ),
+    );
+  const touched = new Set([...carded, ...taken].flatMap((row) => (row.jobId ? [row.jobId] : [])));
+  return { paid, untouched: paid.filter((jobId) => !touched.has(jobId)) };
+}
+
 /** The week's flexible bookings: the jobs paid for as one, and those a handyman picked the day of. */
 async function flexibleBookings(scope: BusinessScope, window: DateWindow) {
   const inWeek = async (column: typeof jobClaims.openedAt | typeof jobClaims.pickedAt) => {
@@ -313,8 +357,10 @@ export async function weekStats(scope: BusinessScope, window: DateWindow): Promi
   const raisedJobIds = raised.flatMap((row) => (row.jobId ? [row.jobId] : []));
 
   const flexible = await flexibleBookings(scope, window);
+  const share = await paidUntouched(scope, window);
 
   const records = await loadJobs(scope, [
+    ...share.paid,
     ...flexible.booked,
     ...flexible.picked,
     ...cohortIds,
@@ -432,6 +478,12 @@ export async function weekStats(scope: BusinessScope, window: DateWindow): Promi
     flexible: {
       booked: { count: flexible.booked.length, jobs: refs(flexible.booked, records) },
       picked: { count: flexible.picked.length, jobs: refs(flexible.picked, records) },
+    },
+    untouched: {
+      rate: rateOf(share.untouched.length, share.paid.length),
+      numerator: share.untouched.length,
+      denominator: share.paid.length,
+      jobs: refs(share.untouched, records),
     },
     enquiries: { count: cohortIds.length, jobs: refs(cohortIds, records) },
     quoteToBooking: {

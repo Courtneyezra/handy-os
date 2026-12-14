@@ -39,6 +39,7 @@ import {
   type Transaction,
 } from '@handy-os/db';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
+import { recordRuleAction } from '@handy-os/desk';
 import { assertRoutingConfigured } from '@handy-os/orchestration';
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
@@ -262,6 +263,18 @@ export function createWorker(options: WorkerOptions): Worker {
     if (settled) summary.retried++;
   }
 
+  /** A rule's action goes on the decision record, with its skill; the rule's name is its reason. */
+  const recordRule = (work: QueueWork, at: Date) =>
+    withBusiness(db, { businessId: work.businessId }, (scope) => {
+      const jobId = (work.payload as { jobId?: unknown }).jobId;
+      return recordRuleAction(scope, {
+        queueJobId: work.id,
+        rule: work.type,
+        at,
+        ...(typeof jobId === 'string' ? { jobId } : {}),
+      });
+    });
+
   async function run(row: Row, now: Date, summary: RunSummary): Promise<void> {
     const [owned] = await db.select({ id: queueJobs.id }).from(queueJobs).where(mine(row, clock()));
     if (!owned) return;
@@ -304,6 +317,8 @@ export function createWorker(options: WorkerOptions): Worker {
     } catch (error) {
       return fail(row, error, summary, false, work);
     }
+    // The work is done, so a record that fails is told, never a reason to run the work again.
+    await recordRule(work, now).catch((error: unknown) => options.onError?.(error));
     if (await finish(row)) summary.done++;
   }
 

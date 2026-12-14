@@ -89,6 +89,8 @@ describe('the decision log', () => {
           arguments: { channel: 'whatsapp', bubbles: 2, template: false },
           autonomy: 'auto',
           turnId: null,
+          // The seeded file is booked, which the job-day skill reads.
+          skill: 'job_day',
         },
       },
       {

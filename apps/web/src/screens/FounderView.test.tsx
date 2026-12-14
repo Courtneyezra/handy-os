@@ -107,6 +107,22 @@ describe('the founder’s week', () => {
     expect(honoured).toHaveTextContent('price agreed before');
   });
 
+  // Intent: HAO-1117, the founder's week leads with the share of paid jobs nobody touched, and
+  // opens the jobs behind it.
+  it('leads with the share of paid jobs nobody touched, and opens the jobs', async () => {
+    const view = busyWeek();
+    view.week.untouched = { rate: 0.75, numerator: 3, denominator: 4, jobs: [door] };
+    view.previousWeek.untouched = { rate: 0.5, numerator: 1, denominator: 2, jobs: [] };
+    renderApp({ answers: { ...owner, ...answer('founderView', view) } });
+    const first = (await screen.findByText('Paid jobs nobody touched')).closest('.hs-kpi')!;
+    expect(first.parentElement!.firstElementChild).toBe(first);
+    expect(first).toHaveTextContent('75%');
+    expect(first).toHaveTextContent('3 of 4 · 25 points up');
+    await userEvent.click(screen.getByRole('button', { name: 'Show the 1 paid job nobody touched' }));
+    const list = screen.getByRole('list', { name: 'Show the 1 paid job nobody touched' });
+    expect(within(list).getByRole('link', { name: 'Hang a door' })).toBeInTheDocument();
+  });
+
   it('shows an empty week as zeros, and does not draw a funnel or a review', async () => {
     renderApp({ answers: { ...owner, ...answer('founderView', emptyFounderView()) } });
     expect(await screen.findByRole('heading', { name: 'Your week' })).toBeInTheDocument();
