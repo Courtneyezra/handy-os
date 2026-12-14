@@ -2054,6 +2054,8 @@ export const FounderBookings = z.object({
    * checkouts, not jobs, so a customer who tried two ways is in both.
    */
   ways: z.array(BookedShare.extend({ way: z.enum(QUOTE_WAYS) })),
+  /** The page every quote link opens while the page test is off. */
+  standardPage: z.enum(QUOTE_PAGE_EXPERIMENTS.page),
   /** Each page test: whether it runs, and how each variant's links booked. */
   tests: z.array(
     z.object({
@@ -2177,8 +2179,12 @@ export const FOUNDER_SETTING_EDITS = {
       .min(1),
   }),
   quote_page: QuoteCheckoutSettings,
-  /** Which page tests split quote links. A test off shows every link its baseline. */
+  /**
+   * Which page tests split quote links, and the page test's baseline: the standard page. A test off
+   * shows every link its baseline.
+   */
   quote_page_tests: z.strictObject({
+    standardPage: z.enum(QUOTE_PAGE_EXPERIMENTS.page),
     page: z.boolean(),
     defaultDay: z.boolean(),
     barTheme: z.boolean(),
@@ -2910,6 +2916,12 @@ export const QuotePageView = z.object({
        */
       ways: z.enum(QUOTE_WAYS_TO_BOOK).optional(),
       /**
+       * The business's terms in the words customers are told, for the price-first page's answers
+       * before paying: its cancellation terms as a clause (`cancellationWords`). Absent on the other
+       * pages of the page test, and from a page served before the terms were carried.
+       */
+      terms: z.object({ cancellation: z.string().min(1).max(400) }).optional(),
+      /**
        * The device wallet (Apple Pay, Google Pay) through the provider's express element: its
        * public key, and whether the wallet sheet offers the visit day as its delivery options
        * (off unless the business has switched it on). Absent when the provider has none.
@@ -2957,6 +2969,14 @@ export const QuotePageView = z.object({
   serviceAddress: z
     .object({ needed: z.boolean(), postcode: z.string().nullable(), search: z.literal(true).optional() })
     .optional(),
+  /**
+   * The price-first page's getting-in ask, on a paid job until it ends: the home's getting-in and
+   * parking words where this customer wrote them, null for none yet. Saved by `QUOTE_PAGE_ROUTES.access`
+   * to the home's record, which the handyman's job sheet reads. Absent wherever the page must not ask:
+   * another page of the page test, a landlord's page, a job with no home on record, or a home whose
+   * words someone else wrote or has changed since, which a link never shows and never replaces.
+   */
+  access: z.object({ accessNotes: z.string().nullable(), parkingNotes: z.string().nullable() }).optional(),
   /**
    * The welcome gift on offer (the old app's welcome offer): one small job, done free on the same
    * visit, for a customer this business has not had a paid job from. Absent when the business has
@@ -3338,6 +3358,12 @@ export const QUOTE_PAGE_ROUTES = {
    */
   serviceAddress: '/public/v1/quotes/:token/address',
   /**
+   * POST a `QuoteAccessRequest`: the customer says how to get in and where to park, on a paid job
+   * whose view carries `access`. Saved to the home's record. Answers the view; refused with a
+   * `QuoteAccessRefusal`.
+   */
+  access: '/public/v1/quotes/:token/access',
+  /**
    * POST a `QuoteExtrasRequest`: the customer adds extras to the job they have booked, until the day
    * before the visit. Nothing is charged then: they join what is paid after the job. Answers the
    * view; refused with a `QuoteExtrasRefusal`.
@@ -3369,6 +3395,16 @@ export const QuoteServiceAddressRequest = z.strictObject({
   postcode: z.string().trim().max(10).regex(FULL_UK_POSTCODE),
 });
 export type QuoteServiceAddressRequest = z.infer<typeof QuoteServiceAddressRequest>;
+
+/** The most characters a customer's own getting-in or parking note may hold. */
+export const QUOTE_ACCESS_NOTE_MAX = 500;
+
+/** How to get in and where to park, as the customer types them. Both are written as given: a blank one clears. */
+export const QuoteAccessRequest = z.strictObject({
+  accessNotes: z.string().trim().max(QUOTE_ACCESS_NOTE_MAX),
+  parkingNotes: z.string().trim().max(QUOTE_ACCESS_NOTE_MAX),
+});
+export type QuoteAccessRequest = z.infer<typeof QuoteAccessRequest>;
 
 /** The extras a customer adds to a booked job: each one the page offered. */
 export const QuoteExtrasRequest = z.strictObject({

@@ -901,7 +901,9 @@ agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `qu
 `quoting.service_options` and `quoting.flex_tiers`, validated the same way. The materials database's settings are under
 `materials.<name>` (`src/materials/settings.ts`), validated the same way.
 
-`quoting.quote_page` is how the customer's quote page is set out, never a price: `experiments` names
+`quoting.quote_page` is how the customer's quote page is set out, never a price: `standardPage` is
+the page every quote link opens while the page test is off (the price-first page, the Express page or
+the earlier page; a setting saved without it reads as the price-first page), `experiments` names
 which of the page's four A/B tests are running (`QUOTE_PAGE_EXPERIMENTS` in contracts: the page, the
 default day, the bar's theme, the gift card), and `walletVisitDays` offers the visit day inside the
 wallet sheet. `checkout` is the ready-to-pay sheet behind Book: whether the page uses it
@@ -910,9 +912,9 @@ the day already chosen (`dayPreset`) and whether Priority has its own row (`prio
 is how the price card offers the visit: `three_ways` (Let us pick, Pick a day,
 Priority, with the one `wayAdvice` names Recommended and picked while it can be booked, with extras before Book and the steps after it) or `one_book`, the page as it was; a
 setting saved without it reads as three ways. It starts on, with one extra, the soonest cheaper day,
-the row and three ways, and the founder changes it from the settings page. The tests and the visit day are off by default, so every link sees the Express baseline. A
+the row and three ways, and the founder changes it from the settings page. The tests and the visit day are off by default, so every link sees the standard page and the other tests' baselines. A
 running test
-splits quote links over its variants by a stable hash of the link (`quotePageVariation`): evenly
+splits quote links over its variants, in the test's own order whatever the standard page is, by a stable hash of the link (`quotePageVariation`): evenly
 (`assignVariant` in domain) until the measuring agent (`measuring-agent.ts`) sets a split for the link's
 group (`assignWeightedVariant`), and two tests split the same links independently. A link already
 opened keeps the variant it was first shown for a test that is running with a split. `src/quote-page.ts`

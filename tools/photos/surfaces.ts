@@ -24,6 +24,7 @@ export interface Fixture {
   landlord: { elm: string };
   landlordApproval: { saved: { token: string; jobId: string; propertyId: string } };
   handymen: { diary: string };
+  picks: { jobs: { booked: { token: string } } };
 }
 
 export interface Shot {
@@ -48,12 +49,34 @@ export interface Shot {
    * drawn at the page's foot, not across the words where the first screen ends.
    */
   tall?: boolean;
+  /** Only the screen the page opens on is photographed: what a person sees before scrolling. */
+  firstScreen?: boolean;
 }
 
 const as = (person: Shot['person'], paths: Record<string, string>, rest: Partial<Shot> = {}): Shot[] =>
   Object.entries(paths).map(([name, path]) => ({ name, person, path: () => path, ...rest }));
 const light = (shots: Shot[]): Shot[] =>
   shots.map((shot) => ({ ...shot, name: `${shot.name}-light`, light: true }));
+
+/**
+ * A quote link as the API answers it while the business's standard page is the original (Express)
+ * page: the same quote, set out as that page, without the terms only the price-first page is sent.
+ * No fixture business has chosen it, and choosing it would move every other quote picture.
+ */
+function asOriginalPage(answer: unknown): unknown {
+  const view = answer as { express?: { variation: object; terms?: unknown } };
+  if (!view.express) return answer;
+  const express: { variation: object; terms?: unknown } = {
+    ...view.express,
+    variation: { ...view.express.variation, page: 'express' },
+  };
+  delete express.terms;
+  return { ...view, express };
+}
+const ORIGINAL_PAGE = {
+  '/public/v1/quotes/*': asOriginalPage,
+  '/public/v1/quotes/*/open': asOriginalPage,
+};
 
 /** The founder's own pages, which wear the staff look in both its colours. */
 const FOUNDER_OWN = {
@@ -462,6 +485,17 @@ export const SURFACES: Record<string, Shot[]> = {
     { name: 'quote-three-lines', path: (f) => `/quote/${f.choice.token}` },
     { name: 'quote-pick-a-day', path: (f) => `/quote/${f.customerPage.instant.token}` },
     { name: 'quote-guide', path: (f) => `/quote/${f.customerPage.guide.token}` },
+    // Where a link opens: three jobs and three ways to book, the tallest first screen in the fixtures.
+    { name: 'quote-first-screen', path: (f) => `/quote/${f.choice.token}`, firstScreen: true },
+    // A job paid for and booked, where the page asks how to get in and where to park.
+    { name: 'quote-booked', path: (f) => `/quote/${f.picks.jobs.booked.token}` },
+    // The original page, which the founder can make the standard page again.
+    { name: 'quote-original', path: (f) => `/quote/${f.quote.token}`, changes: ORIGINAL_PAGE },
+    {
+      name: 'quote-three-lines-original',
+      path: (f) => `/quote/${f.choice.token}`,
+      changes: ORIGINAL_PAGE,
+    },
     { name: 'enquire', path: (f) => `/enquire/${f.businessId}` },
     { name: 'privacy', path: () => '/privacy' },
   ],

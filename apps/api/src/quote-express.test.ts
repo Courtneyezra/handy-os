@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  DEFAULT_CANCELLATION_POLICY,
   QUOTE_PAGE_BASELINE,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
@@ -20,6 +21,7 @@ import {
   type QuotePageInteraction,
 } from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
+import { setCancellationPolicy } from '@handy-os/desk';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -165,11 +167,18 @@ function deliver(delivery: { rawBody: string; signature: string }) {
   );
 }
 
+/** The seeded business's cancellation terms (the defaults), as the price-first page says them. */
+const TERMS = {
+  cancellation:
+    'cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours the deposit is kept',
+};
+
 describe('how the page is set out', () => {
   it('shows every link the baseline while no test is running, and the wallet without visit days', async () => {
     const { token } = await quoted();
     expect((await page(token)).express).toEqual({
       variation: QUOTE_PAGE_BASELINE,
+      terms: TERMS,
       wallet: { provider: 'stripe', publishableKey: KEY, visitDays: false },
       sheet: SHEET,
       ways: 'three_ways',
@@ -181,13 +190,64 @@ describe('how the page is set out', () => {
     const cardOnly = routesWith(createFakePaymentProvider({ now: () => NOW }));
     expect((await page(token, cardOnly)).express).toEqual({
       variation: QUOTE_PAGE_BASELINE,
+      terms: TERMS,
       sheet: SHEET,
       ways: 'three_ways',
     });
     expect((await page(token, routesWith(null))).express).toEqual({
       variation: QUOTE_PAGE_BASELINE,
+      terms: TERMS,
       sheet: SHEET,
       ways: 'three_ways',
+    });
+  });
+
+  // Intent: the quote page redesign, kept so a business can "switch back to the original as a
+  // variation": the page it replaced is the standard page once the business chooses it.
+  describe('the standard page', () => {
+    it('is the price-first page for a business that has chosen none, with its cancellation terms', async () => {
+      const { token } = await quoted();
+      expect(QuotePageConfigSchema.parse({}).standardPage).toBe('price_first');
+      const { express } = await page(token);
+      expect(express?.variation.page).toBe('price_first');
+      expect(express?.terms).toEqual(TERMS);
+    });
+
+    it('is the Express page for every link once the business switches back, with nothing else changed', async () => {
+      const first = await quoted();
+      const second = await quoted(true);
+      const before = (await page(first.token)).express!;
+      await configure({ ...DEFAULT_QUOTE_PAGE, standardPage: 'express' });
+      for (const { token } of [first, second])
+        expect((await page(token)).express?.variation).toEqual({ ...QUOTE_PAGE_BASELINE, page: 'express' });
+      // The Express page says no terms before paying: it is the page as it was.
+      const after = (await page(first.token)).express!;
+      expect(after).not.toHaveProperty('terms');
+      expect({ ...after, variation: null }).toEqual({ ...before, variation: null, terms: undefined });
+      await configure({ ...DEFAULT_QUOTE_PAGE, standardPage: 'price_first' });
+      expect((await page(first.token)).express?.variation.page).toBe('price_first');
+    });
+
+    it('says the terms the business set, not the defaults', async () => {
+      const { token } = await quoted();
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setCancellationPolicy(scope, { ...DEFAULT_CANCELLATION_POLICY, freeHours: 72 }, { by: TEST }),
+      );
+      expect((await page(token)).express?.terms?.cancellation).toBe(
+        'cancel more than 72 hours before your booked day and you get your full deposit back; inside 72 hours the deposit is kept',
+      );
+    });
+
+    it('moves no link of a running page test when it changes', () => {
+      const running = {
+        ...DEFAULT_QUOTE_PAGE,
+        experiments: { ...DEFAULT_QUOTE_PAGE.experiments, page: true },
+      };
+      const tokens = Array.from({ length: 64 }, (_, i) => `link-${i}`);
+      const shown = (standardPage: QuotePageConfig['standardPage']) =>
+        tokens.map((token) => quotePageVariation({ ...running, standardPage }, token).page);
+      expect(shown('express')).toEqual(shown('price_first'));
+      expect(shown('live')).toEqual(shown('price_first'));
     });
   });
 
@@ -200,10 +260,10 @@ describe('how the page is set out', () => {
     expect((await page(token)).express).toEqual(first);
   });
 
-  it('splits links over both variants of a running test', async () => {
+  it('splits links over every variant of a running test', async () => {
     const seen = new Set<string>();
     for (let i = 0; i < 64; i++) seen.add(quotePageVariation(ALL_RUNNING, `link-${i}`).page);
-    expect([...seen].sort()).toEqual(['express', 'live']);
+    expect([...seen].sort()).toEqual(['express', 'live', 'price_first']);
   });
 
   it('never changes a price: the quote, its tiers and its days are the same under every setting', async () => {
@@ -225,6 +285,8 @@ describe('how the page is set out', () => {
       walletVisitDays: false,
       experiments: { page: false, defaultDay: true, barTheme: false, giftCard: true },
     });
+    expect(await priceOf()).toEqual(baseline);
+    await configure({ ...DEFAULT_QUOTE_PAGE, standardPage: 'express' });
     expect(await priceOf()).toEqual(baseline);
     const priced = async () => (await post(path('price', token), { declined: [] })).json();
     const before = await priced();

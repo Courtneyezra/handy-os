@@ -326,7 +326,7 @@ describe('what a quote link keeps of what it was shown', () => {
     const named = (name: string) =>
       kept.map((row) => row.payload as Record<string, unknown>).find((p) => p.name === name)!;
     expect(named('quote_opened').variation).toEqual({
-      page: 'express',
+      page: 'price_first',
       defaultDay: 'preset',
       barTheme: 'dark',
       giftCard: 'shown',
@@ -381,13 +381,18 @@ describe('what a quote link keeps of what it was shown', () => {
 describe('the switch for each page test', () => {
   // Intent: HAO-611 piece 7 asks for a switch to run each page test, through the one settings writer.
   it('turns a test on only with its own preview, and off again', async () => {
-    const on = { page: true, defaultDay: false, barTheme: false, giftCard: false };
+    const tests = { page: true, defaultDay: false, barTheme: false, giftCard: false };
+    const on = { standardPage: 'price_first', ...tests } as const;
     const by = systemActor('test');
     await withBusiness(t.db, seeded.first, async (scope) => {
       const checkoutBefore = (await loadQuotePageConfig(scope)).checkout;
       const preview = await previewSettingEdit(scope, 'quote_page_tests', on);
       expect(preview.changes).toEqual([
-        { label: 'Express page against the earlier page', before: 'off', after: 'running' },
+        {
+          label: 'Price-first page against the Express page and the earlier page',
+          before: 'off',
+          after: 'running',
+        },
       ]);
       await expect(
         saveSettingEdit(scope, 'quote_page_tests', { edit: on, previewKey: 'not-the-preview', by }),
@@ -395,7 +400,7 @@ describe('the switch for each page test', () => {
       expect((await loadQuotePageConfig(scope)).experiments.page).toBe(false);
       await saveSettingEdit(scope, 'quote_page_tests', { edit: on, previewKey: preview.previewKey, by });
       const config = await loadQuotePageConfig(scope);
-      expect(config.experiments).toEqual(on);
+      expect(config.experiments).toEqual(tests);
       // The checkout the same setting holds is untouched.
       expect(config.checkout).toEqual(checkoutBefore);
     });
@@ -410,16 +415,63 @@ describe('the switch for each page test', () => {
     const after = await withBusiness(t.db, seeded.first, (scope) =>
       founderBookings(scope, new Date(Date.now() + 5 * MINUTE)),
     );
-    // The link is split into one of the two arms: the earlier links are not counted at all.
+    // The link is split into one of the three arms: the earlier links are not counted at all.
     const arms = after.tests.find((test) => test.test === 'page')!.variants;
     expect(arms.map((arm) => arm.opened)).toEqual([1]);
-    expect(['express', 'live']).toContain(arms[0]!.variant);
+    expect(['price_first', 'express', 'live']).toContain(arms[0]!.variant);
     expect(after.funnel.opened).toBeGreaterThan(1);
     await withBusiness(t.db, seeded.first, async (scope) => {
       const off = { page: false, defaultDay: false, barTheme: false, giftCard: false };
-      const preview = await previewSettingEdit(scope, 'quote_page_tests', off);
-      await saveSettingEdit(scope, 'quote_page_tests', { edit: off, previewKey: preview.previewKey, by });
+      const edit = { standardPage: 'price_first', ...off } as const;
+      const preview = await previewSettingEdit(scope, 'quote_page_tests', edit);
+      await saveSettingEdit(scope, 'quote_page_tests', { edit, previewKey: preview.previewKey, by });
       expect((await loadQuotePageConfig(scope)).experiments).toEqual(off);
+    });
+  });
+
+  // Intent: the quote page redesign may go ahead only if the founder can "switch back to the
+  // original as a variation": the standard page is theirs to choose, beside the tests.
+  it('switches every link back to the Express page as the standard page, and forward again', async () => {
+    const off = { page: false, defaultDay: false, barTheme: false, giftCard: false };
+    const by = systemActor('test');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const before = await loadQuotePageConfig(scope);
+      expect(before.standardPage).toBe('price_first');
+      const back = { standardPage: 'express', ...off } as const;
+      const preview = await previewSettingEdit(scope, 'quote_page_tests', back);
+      expect(preview.changes).toEqual([
+        { label: 'Standard page', before: 'Price-first page', after: 'Express page' },
+      ]);
+      expect(preview.notes).toContain(
+        'Every open quote link shows the Express page the next time it is read, opened before or not.',
+      );
+      await saveSettingEdit(scope, 'quote_page_tests', { edit: back, previewKey: preview.previewKey, by });
+      // Only the standard page moved: the tests and the checkout the same setting holds are as they were.
+      expect(await loadQuotePageConfig(scope)).toEqual({ ...before, standardPage: 'express' });
+      expect((await founderBookings(scope, new Date())).standardPage).toBe('express');
+
+      const forward = { standardPage: 'price_first', ...off } as const;
+      const again = await previewSettingEdit(scope, 'quote_page_tests', forward);
+      expect(again.changes).toEqual([
+        { label: 'Standard page', before: 'Express page', after: 'Price-first page' },
+      ]);
+      await saveSettingEdit(scope, 'quote_page_tests', { edit: forward, previewKey: again.previewKey, by });
+      expect(await loadQuotePageConfig(scope)).toEqual(before);
+    });
+  });
+
+  it('refuses a standard page that is not one of the three', async () => {
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await expect(
+        previewSettingEdit(scope, 'quote_page_tests', {
+          standardPage: 'original',
+          page: false,
+          defaultDay: false,
+          barTheme: false,
+          giftCard: false,
+        } as never),
+      ).rejects.toThrow(/standardPage/);
+      expect((await loadQuotePageConfig(scope)).standardPage).toBe('price_first');
     });
   });
 });

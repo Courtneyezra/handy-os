@@ -223,6 +223,7 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
       way: w,
       ...bookedShare(ways.get(w)?.opened ?? 0, ways.get(w)?.booked ?? 0),
     })),
+    standardPage: config.standardPage,
     tests: QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => ({
       test,
       running: config.experiments[test],

@@ -22,6 +22,7 @@ import {
   QUOTE_CALL_LINE,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_PAGE_TEST_WORDS,
+  QUOTE_PAGE_WORDS,
   FOUNDER_SETTING_EDITS,
   FOUNDER_SETTINGS,
   refundAssignee,
@@ -51,6 +52,7 @@ import {
 } from '@handy-os/desk';
 import { depositFor, loadPaymentTerms, paymentPlan, paymentTermsOf, pricedLine } from '@handy-os/money';
 import {
+  AGENT_MIN_BASELINE_PERCENT,
   flexTierPrices,
   labourAtRate,
   priceAtRateCard,
@@ -478,28 +480,42 @@ const quotePage: Editable<'quote_page'> = {
 // other's, so the two never overwrite one another's half.
 const quotePageTests: Editable<'quote_page_tests'> = {
   async current(scope) {
-    return { ...(await loadQuotePageConfig(scope)).experiments };
+    const config = await loadQuotePageConfig(scope);
+    return { standardPage: config.standardPage, ...config.experiments };
   },
   check: () => [],
-  changes: (before, after) =>
-    QUOTE_PAGE_EXPERIMENT_NAMES.flatMap((test) =>
+  changes: (before, after) => [
+    ...changed('Standard page', QUOTE_PAGE_WORDS[before.standardPage], QUOTE_PAGE_WORDS[after.standardPage]),
+    ...QUOTE_PAGE_EXPERIMENT_NAMES.flatMap((test) =>
       changed(QUOTE_PAGE_TEST_WORDS[test], before[test] ? 'running' : 'off', after[test] ? 'running' : 'off'),
     ),
+  ],
   async effects(_scope, edit) {
     const running = QUOTE_PAGE_EXPERIMENT_NAMES.filter((test) => edit[test]);
+    const standard = QUOTE_PAGE_WORDS[edit.standardPage];
     return {
       quotes: [],
       notes: [
         'No price changes: a test sets out the page, and the price, deposit and days are the same under every variant.',
+        edit.page
+          ? `While the page test runs, links are shared between the three pages; the ${standard} is the one the measuring agent keeps at least ${AGENT_MIN_BASELINE_PERCENT}% of links on.`
+          : `Every open quote link shows the ${standard} the next time it is read, opened before or not.`,
         running.length
-          ? 'Each running test splits quote links by a stable hash of the link, evenly until the measuring agent moves the split, so a link keeps its variant. A test switched off shows every link, opened or not, the standard page the next time it is read.'
-          : 'Every quote link shows the standard page.',
+          ? 'Each running test splits quote links by a stable hash of the link, evenly until the measuring agent moves the split, so a link keeps its variant. A test switched off shows every link, opened or not, its standard variant the next time it is read.'
+          : 'No test is running.',
       ],
     };
   },
   async apply(scope, edit, by, reason) {
     const config = await loadQuotePageConfig(scope);
-    await setQuotingSetting(scope, 'quoting.quote_page', { ...config, experiments: edit }, by, reason);
+    const { standardPage, ...experiments } = edit;
+    await setQuotingSetting(
+      scope,
+      'quoting.quote_page',
+      { ...config, standardPage, experiments },
+      by,
+      reason,
+    );
   },
 };
 

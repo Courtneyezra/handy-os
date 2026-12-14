@@ -70,8 +70,9 @@ async function person(page: Page, name: string) {
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
 }
 
-// The approved quote page: AXA's mark under the price and on the cover card, video thumbnails that
-// move on their own, and work pictures with no label.
+// The approved quote page redesign: one line of proof under Book, the cover said once in the one
+// guarantee section with AXA's mark, video thumbnails that move on their own, and work pictures with
+// no label.
 test('the quote page shows its cover, moves its video thumbnails and shows unlabelled work pictures', async ({
   page,
   request,
@@ -83,12 +84,15 @@ test('the quote page shows its cover, moves its video thumbnails and shows unlab
   );
   await page.goto(`/quote/${fixture.welcome.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
-  await expect(price.getByRole('img', { name: 'AXA' })).toBeVisible();
-  // The badge under the headline takes them to the guarantee, past the sticky header.
-  await page.getByRole('button', { name: 'Handy Guarantee Put right free for 12 months' }).tap();
+  // The guarantee, the cover and the Google rating, as the fixture business set them (server.ts).
+  const proof = price.getByRole('list', { name: 'What stands behind this price' });
+  await expect(proof.getByRole('listitem')).toHaveText([
+    'Put right free for 12 months',
+    '£2M insured, underwritten by AXA',
+    '4.9 from 134 Google reviews',
+  ]);
   const guarantee = page.getByRole('region', { name: 'The Handy Guarantee' });
-  await expect(guarantee.getByRole('heading', { name: 'A cheap handyman is a gamble.' })).toBeFocused();
-  await expect(guarantee.getByRole('heading')).toBeInViewport();
+  await expect(guarantee.getByRole('heading', { name: 'What every Handy job comes with' })).toBeVisible();
   await guarantee.getByText('Insured.', { exact: true }).scrollIntoViewIfNeeded();
   await expect(guarantee.getByRole('img', { name: 'AXA' })).toBeVisible();
   await shot(page, info, 'showcase-01-cover');
@@ -120,7 +124,7 @@ test('the quote page shows its cover, moves its video thumbnails and shows unlab
 
   const work = page
     .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'The kind of work we do' }) })
+    .filter({ has: page.getByRole('heading', { name: 'See us at work' }) })
     .last();
   await work.getByRole('img', { name: 'A retiled splashback' }).scrollIntoViewIfNeeded();
   await expect(work).not.toContainText(/example|illustration/i);
@@ -147,12 +151,24 @@ test('customer can read date choices and booking protection before paying', asyn
   await expect(other).toHaveAttribute('aria-pressed', 'true');
   await expect(other).toHaveCSS('color', 'rgb(15, 23, 42)');
   await expect(first).toHaveAttribute('aria-pressed', 'false');
-  // One yellow button on the page, and it is Book.
-  await expect(page.locator('.ex-book')).toHaveCount(1);
-  await expect(page.locator('.ex-book')).toHaveCSS('background-color', 'rgb(255, 229, 0)');
-  const protection = page.getByRole('region', { name: 'Handy booking protection' });
-  await expect(protection).toBeVisible();
-  await expect(protection.locator('p').last()).toHaveCSS('color', 'rgb(148, 163, 184)');
+  // The yellow buttons on the page are Book: the card's own, and the bar that repeats it.
+  const books = page.locator('.ex-book');
+  await expect(books).toHaveCount(2);
+  for (const book of await books.all()) {
+    await expect(book).toHaveText(/^Book/);
+    await expect(book).toHaveCSS('background-color', 'rgb(255, 229, 0)');
+  }
+  // What protects the booking is said before she pays: the guarantee under Book, and the business's
+  // own cancellation terms with the rule on extra work.
+  const price = page.getByRole('region', { name: 'Your price' });
+  await expect(price.getByRole('list', { name: 'What stands behind this price' })).toContainText(
+    'Put right free for 12 months',
+  );
+  const answers = page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'Before you book' }),
+  });
+  await expect(answers.getByText('Can I cancel?')).toBeVisible();
+  await expect(answers).toContainText('We price it and you say yes before it starts.');
 });
 
 // Intent: the quote page offers three ways to book on its price card, Pick a day recommended and
@@ -237,6 +253,14 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await sheet.getByRole('button', { name: 'Close and go back to your quote' }).tap();
   const bookedScreen = await bookAndPayByCard(page);
   await shot(page, info, '03-customer-deposit-booked');
+  // Intent: once she has paid, the page asks how to get in and where to park, and her words go on
+  // the home's record, which the handyman's job sheet reads (the approved quote page redesign).
+  const gettingIn = bookedScreen.getByRole('form', { name: 'Getting in and parking' });
+  await gettingIn.getByLabel('Getting in (optional)').fill('Side gate is open');
+  await gettingIn.getByLabel('Parking (optional)').fill('Park on the drive');
+  await gettingIn.getByRole('button', { name: 'Save' }).tap();
+  await expect(bookedScreen.getByText('Saved for every visit to this home.')).toBeVisible();
+  await shot(page, info, '03a-customer-getting-in-saved');
   await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
   await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
   await person(page, 'visit');
@@ -244,6 +268,8 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await expect(page.getByRole('heading', { name: /^(Today|Your next day)$/ }).first()).toBeVisible();
   await shot(page, info, '04-handyman-day');
   await page.goto(`/jobs/${fixture.quote.jobId}`);
+  await expect(page.getByText('Getting in: Side gate is open')).toBeVisible();
+  await expect(page.getByText('Parking: Park on the drive')).toBeVisible();
   const message = page.getByRole('link', { name: 'Message', exact: true });
   await expect(message).toBeVisible();
   const messageBox = (await message.boundingBox())!;
@@ -360,42 +386,18 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await page.goto(`/quote/${fixture.choice.token}`);
-  // The plain-English explanation leads the page.
-  await expect(page.getByRole('region', { name: 'What we will do' })).toBeVisible();
-  await shot(page, info, 'wp7-01-explanation-first');
-  // HAO-391, piece 1: a long job's words stop at three lines on a phone and four on a computer,
-  // until she asks for the rest.
+  // The plain-English explanation sits under the price card, whole: nothing to open. (The original
+  // page cuts a long one short in its hero; quote-page.spec.ts plays that.)
   const explanation = page.getByRole('region', { name: 'What we will do' });
-  const readMore = explanation.getByRole('button', { name: 'Read more' });
-  await expect(readMore).toHaveAttribute('aria-expanded', 'false');
-  expect((await readMore.boundingBox())!.height).toBeGreaterThanOrEqual(32);
-  const words = page.locator(`[id="${await readMore.getAttribute('aria-controls')}"]`);
-  const lines = () =>
-    words.evaluate((element) => {
-      const { getComputedStyle } = globalThis as unknown as {
-        getComputedStyle(of: unknown): { lineHeight: string };
-      };
-      const box = element as unknown as { offsetHeight: number; firstElementChild: unknown };
-      return box.offsetHeight / parseFloat(getComputedStyle(box.firstElementChild).lineHeight);
-    });
-  expect(await lines()).toBeCloseTo(3, 1);
-  const phone = page.viewportSize()!;
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect.poll(lines).toBeCloseTo(4, 1);
-  await page.setViewportSize(phone);
-  await readMore.tap();
-  await expect(explanation.getByRole('button', { name: 'Read less' })).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  );
-  expect(await lines()).toBeGreaterThan(8);
-  await shot(page, info, 'wp7-01a-explanation-open');
-  await explanation.getByRole('button', { name: 'Read less' }).tap();
-  expect(await lines()).toBeCloseTo(3, 1);
+  await expect(explanation).toBeVisible();
+  await expect(explanation.getByRole('button')).toHaveCount(0);
+  await explanation.scrollIntoViewIfNeeded();
+  await shot(page, info, 'wp7-01-explanation');
   // Every job shows its cross, with no "Edit jobs" to open first; a cross saves a job for another
   // visit, and its tap target is the iPhone's 44px.
   await expect(page.getByRole('button', { name: 'Edit jobs' })).toHaveCount(0);
-  const decline = page.getByRole('button', { name: /Ease the sticking back door/ });
+  // The job's row is itself a button, which opens its steps: the cross is named for what it does.
+  const decline = page.getByRole('button', { name: /^(Cross off|Add) Ease the sticking back door/ });
   const box = (await decline.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
   await decline.tap();
@@ -517,7 +519,9 @@ test('Express respects reduced motion across loading, choices and waiting for bo
   await expect(ring).not.toHaveCSS('animation-name', 'none');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   release();
-  await expect(page.getByRole('heading', { level: 1, name: 'Hi Nia,' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Hi Nia, here is your fixed price' }),
+  ).toBeVisible();
   await page.unroute('**/public/v1/quotes/*/open');
   await still(page.locator('.ex-arrive'));
   await still(page.locator('.ex-gift-sweep'));
@@ -641,7 +645,9 @@ test('first-time customer: loading, the welcome gift, one tap to book, then the 
   release();
 
   // The quote: the gift card with its first job picked, and the gift a £0 line of the visit.
-  await expect(page.getByRole('heading', { level: 1, name: 'Hi Nia,' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Hi Nia, here is your fixed price' }),
+  ).toBeVisible();
   await expect(page.locator('.ex-skeleton')).toHaveCount(0);
   const card = page.getByRole('region', { name: 'One extra job, free' });
   await expect(card).toBeVisible();

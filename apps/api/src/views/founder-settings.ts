@@ -12,6 +12,7 @@ import {
   isFounderSettingEditId,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_PAGE_TEST_WORDS,
+  QUOTE_PAGE_WORDS,
   type FounderSettingEntry,
   type FounderSettingSource,
   type FounderSettingsView,
@@ -221,11 +222,14 @@ async function statements(
     quote_page_tests: {
       summary: runningTests.length
         ? `Running: ${runningTests.map((test) => QUOTE_PAGE_TEST_WORDS[test]).join(', ')}`
-        : 'No test running: every quote link shows the standard page',
-      facts: QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => ({
-        label: QUOTE_PAGE_TEST_WORDS[test],
-        value: quotePage.experiments[test] ? 'running' : 'off',
-      })),
+        : `No test running: every quote link shows the ${QUOTE_PAGE_WORDS[quotePage.standardPage]}`,
+      facts: [
+        { label: 'Standard page', value: QUOTE_PAGE_WORDS[quotePage.standardPage] },
+        ...QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => ({
+          label: QUOTE_PAGE_TEST_WORDS[test],
+          value: quotePage.experiments[test] ? 'running' : 'off',
+        })),
+      ],
     },
     welcome_gift: {
       summary: gift.enabled

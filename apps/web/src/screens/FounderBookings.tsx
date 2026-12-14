@@ -7,6 +7,7 @@
 import {
   BOOKINGS_WINDOW_DAYS,
   QUOTE_PAGE_TEST_WORDS,
+  QUOTE_PAGE_WORDS,
   type Channel,
   type QuotePageExperiment,
   type FounderBookings as FounderBookingsView,
@@ -58,8 +59,7 @@ const WORDS: Record<string, string> = {
   email: 'Email',
   form: 'Web form',
   call: 'Phone call',
-  express: 'Express page',
-  live: 'Earlier page',
+  ...QUOTE_PAGE_WORDS,
   preset: 'Day already chosen',
   required: 'Day to pick',
   dark: 'Dark bar',
@@ -134,7 +134,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Tests({ tests }: { tests: FounderBookingsView['tests'] }) {
+function Tests({ tests, standardPage }: Pick<FounderBookingsView, 'tests' | 'standardPage'>) {
   const [editing, setEditing] = useState(false);
   const running = Object.fromEntries(tests.map((t) => [t.test, t.running])) as Record<
     QuotePageExperiment,
@@ -142,9 +142,13 @@ function Tests({ tests }: { tests: FounderBookingsView['tests'] }) {
   >;
   return (
     <Section title="Page tests">
+      <p>
+        Standard page: <strong>{QUOTE_PAGE_WORDS[standardPage]}</strong>
+      </p>
       <Muted>
-        A running test splits links by a stable hash of the link, evenly until the measuring agent below moves
-        the split, and a link keeps its variant. No price changes under a test.
+        Every quote link opens the standard page while the page test is off. A running test splits links by a
+        stable hash of the link, evenly until the measuring agent below moves the split, and a link keeps its
+        variant. No price changes under a test.
       </Muted>
       <div className="fp-tables">
         {tests.map((test) => (
@@ -168,13 +172,13 @@ function Tests({ tests }: { tests: FounderBookingsView['tests'] }) {
         <FounderSettingEditor
           id="quote_page_tests"
           label="Quote page tests"
-          edit={running}
+          edit={{ standardPage, ...running }}
           onDone={() => setEditing(false)}
         />
       ) : (
         <div>
           <Button variant="slate" size="sm" block={false} onClick={() => setEditing(true)}>
-            Change which tests run
+            Change the standard page or which tests run
           </Button>
         </div>
       )}
@@ -404,7 +408,7 @@ export function FounderBookings() {
           </div>
         </>
       )}
-      <Tests tests={data.tests} />
+      <Tests tests={data.tests} standardPage={data.standardPage} />
       <Tailoring data={data.tailoring} />
       <MeasuringAgentPanel />
     </div>

@@ -12,6 +12,9 @@
 import '@testing-library/jest-dom/vitest';
 import '../../test/dom';
 import {
+  DATE_CHANGE_FEE_PENCE,
+  DATE_CHANGE_FREE_HOURS,
+  FLEXIBLE_DAY_NOTICE_HOURS,
   PRIVACY_NOTICE_PATH,
   QUOTE_PAGE_BASELINE,
   type QuoteCheckoutPrice,
@@ -3192,9 +3195,10 @@ describe('every variation completes loading → Book → paid with no errors (se
   });
 });
 
+// A link the API names no arm for opens the baseline, which is the price-first page.
 it('keeps the baseline’s variation when the API names none', async () => {
   show({ ...EXPRESS_VIEW, express: undefined });
-  await ready();
+  await screen.findByRole('heading', { name: 'Hi Priya, here is your fixed price' });
   expect(bar()).toHaveAttribute('data-theme', QUOTE_PAGE_BASELINE.barTheme);
 });
 
@@ -3765,5 +3769,466 @@ describe('three ways to book', () => {
     await ready();
     expect(screen.queryByRole('radiogroup', { name: 'How would you like to book?' })).toBeNull();
     expect(within(bar()).getByRole('button', { name: 'Book' })).toBeInTheDocument();
+  });
+});
+
+/**
+ * The quote page redesign the founder approved from its preview: the price, the jobs, the ways to
+ * book and Book first; who is coming in place of a handyman who "checked" the quote; each promise
+ * once; what happens next and the move and cancel answers before paying. It is the `price_first` arm
+ * of the page test, and the Express page above stays an arm a business can switch back to.
+ */
+describe('the price-first page', () => {
+  const priceFirst = (over: Partial<View> = {}, set: Parameters<typeof expressView>[1] = {}) =>
+    expressView(over, { ...set, variation: { ...set.variation, page: 'price_first' } });
+  /** The price-first page is on screen and the API has priced the choice on it. */
+  async function readyPriceFirst() {
+    await screen.findByRole('heading', { name: 'Hi Priya, here is your fixed price' });
+    await waitFor(() => expect(today()).toMatch(/^£\d/));
+  }
+  const card = () => screen.getByRole('region', { name: 'Your price' });
+  const inOrder = (parts: Element[]) =>
+    parts.every(
+      (part, at) =>
+        at === 0 || Boolean(parts[at - 1]!.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING),
+    );
+  const REVIEWS = {
+    source: 'google',
+    rating: 4.9,
+    count: 134,
+    url: 'https://maps.example.invalid/handy',
+    reviews: [{ author: 'Jo P.', stars: 5, text: 'Left it tidy.', on: '2026-10-02' }],
+  } satisfies NonNullable<View['reviews']>;
+  const TEAM = [
+    { firstName: 'Ada', role: 'Carpentry', photoUrl: 'https://api.example.invalid/t/1' },
+    { firstName: 'Bo', role: 'Plastering', photoUrl: 'https://api.example.invalid/t/2' },
+  ];
+  const VIDEOS = [
+    {
+      wistiaId: 'aaaaaaaaa1',
+      aspect: 1.5,
+      posterUrl: 'https://fast.wistia.com/embed/medias/aaaaaaaaa1/swatch',
+      caption: 'A customer on their kitchen',
+    },
+    {
+      wistiaId: 'bbbbbbbbb2',
+      aspect: 1,
+      posterUrl: 'https://fast.wistia.com/embed/medias/bbbbbbbbb2/swatch',
+      caption: 'A floor brought back',
+    },
+  ];
+  const GALLERY = [
+    {
+      url: 'https://api.example.invalid/w/1',
+      media: 'video',
+      caption: 'A floor laid',
+      real: true,
+      posterUrl: 'https://api.example.invalid/i/1.webp',
+    },
+    { url: 'https://api.example.invalid/w/2', media: 'photo', caption: 'A retiled splashback' },
+  ] as const;
+
+  it('puts the total, the jobs, the ways to book and Book on the price card in that order, with one line of proof under Book', async () => {
+    show(
+      priceFirst(
+        { welcomeGift: undefined, trust: { insured: '£2M public liability' }, reviews: REVIEWS },
+        { ways: 'three_ways' },
+      ),
+    );
+    await readyPriceFirst();
+    const price = card();
+    const proof = within(price).getByRole('list', { name: 'What stands behind this price' });
+    expect(
+      inOrder([
+        screen.getByRole('heading', { name: 'Hi Priya, here is your fixed price' }),
+        within(price).getByTestId('quote-total'),
+        within(price).getByText('Fix the dripping kitchen tap'),
+        within(price).getByRole('radiogroup', { name: 'How would you like to book?' }),
+        within(price).getByRole('radiogroup', { name: 'How to pay' }),
+        within(price).getByRole('button', { name: /^Book/ }),
+        proof,
+      ]),
+    ).toBe(true);
+    expect(price).toHaveTextContent('Includes VAT. It will not change on the day.');
+    expect(
+      within(proof)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Put right free for 12 months', '£2M insured', '4.9 from 134 Google reviews']);
+    // The welcome is one line and the job: no photo slot, badge or rating above the price.
+    const welcome = screen.getByRole('region', { name: 'Your quote' });
+    expect(welcome.querySelector('img')).toBeNull();
+    expect(welcome).toHaveTextContent('Hi Priya, here is your fixed price“Fix the tap and put up shelves”');
+  });
+
+  // Intent: the plan's first phone screen holds the total, the jobs and the ways to book, so a job
+  // starts as its title and price, with its split and its steps a tap away.
+  it('starts each job as its title and price, and opens it to the labour and materials split', async () => {
+    const lines = EXPRESS_VIEW.quote!.lines;
+    const { user } = show(
+      priceFirst({
+        welcomeGift: undefined,
+        quote: {
+          ...EXPRESS_VIEW.quote!,
+          lines: [
+            { ...lines[0]!, materialsPence: 1_300, steps: ['Isolate water: turn off the supply'] },
+            ...lines.slice(1),
+          ],
+        },
+      }),
+    );
+    await readyPriceFirst();
+    const price = card();
+    const tap = within(price).getByRole('button', { name: /^Fix the dripping kitchen tap/ });
+    expect(tap).toHaveAttribute('aria-expanded', 'false');
+    expect(price).not.toHaveTextContent('Labour');
+    expect(price).not.toHaveTextContent('tap to read');
+    await user.click(tap);
+    expect(tap).toHaveAttribute('aria-expanded', 'true');
+    expect(price).toHaveTextContent('Labour £58 · Materials £13 included');
+  });
+
+  it('comes to the same total and deposit as the Express page for the same quote', async () => {
+    show(NO_GIFT);
+    await ready('£54');
+    expect(total()).toBe('£180');
+    cleanup();
+    show(priceFirst({ welcomeGift: undefined }));
+    await readyPriceFirst();
+    await waitFor(() => expect(today()).toBe('£54'));
+    expect(total()).toBe('£180');
+  });
+
+  it('books from the card’s own Book, which names the day and what is paid now', async () => {
+    const { user, api, paid } = show(priceFirst({ welcomeGift: undefined }));
+    await readyPriceFirst();
+    await user.click(await within(card()).findByRole('button', { name: 'Book Wed 14 Oct · pay £54 now' }));
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    await user.click(within(sheet).getByRole('button', { name: /by card/ }));
+    await waitFor(() => expect(paid).toEqual([PAY_URL]));
+    expect(api.checkouts[0]).toMatchObject({
+      tier: 'flex',
+      days: ['2026-10-14'],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(api.interactions.filter((step) => step.name === 'book_tapped')).toHaveLength(1);
+  });
+
+  it('takes paying in full on the card, and says the steps for it', async () => {
+    const { user, api, paid } = show(priceFirst({ welcomeGift: undefined }));
+    await readyPriceFirst();
+    const steps = () =>
+      within(screen.getByRole('region', { name: 'What happens after you book' }))
+        .getAllByRole('listitem')
+        .map((step) => step.textContent);
+    expect(steps()).toEqual([
+      'Step 1: Your deposit books the day you chose.',
+      'Step 2: The evening before, we message you who is coming and when to expect them.',
+      'Step 3: When the job is done you see the photos, then pay the rest.',
+    ]);
+    await user.click(
+      within(within(card()).getByRole('radiogroup', { name: 'How to pay' })).getByRole('radio', {
+        name: /in full/,
+      }),
+    );
+    expect(steps()).toEqual([
+      'Step 1: Your payment books the day you chose.',
+      'Step 2: The evening before, we message you who is coming and when to expect them.',
+      'Step 3: When the job is done you see the photos of the finished work.',
+    ]);
+    await user.click(await within(card()).findByRole('button', { name: 'Book Wed 14 Oct · pay £175 now' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('button', { name: /by card/ }),
+    );
+    await waitFor(() => expect(paid).toEqual([PAY_URL]));
+    expect(api.checkouts[0]).toMatchObject({ paymentOption: 'pay_in_full' });
+  });
+
+  it('says we tell her the day when she lets us pick it', async () => {
+    const { user } = show(priceFirst({ welcomeGift: undefined }, { ways: 'three_ways' }));
+    await readyPriceFirst();
+    await user.click(
+      within(screen.getByRole('radiogroup', { name: 'How would you like to book?' })).getByRole('radio', {
+        name: /Let us pick/,
+      }),
+    );
+    await waitFor(() => expect(total()).toBe('£171'));
+    expect(
+      within(screen.getByRole('region', { name: 'What happens after you book' })).getAllByRole('listitem')[0],
+    ).toHaveTextContent(
+      `Step 1: Your deposit books your visit. We tell you the day at least ${FLEXIBLE_DAY_NOTICE_HOURS} hours before.`,
+    );
+    expect(within(card()).getByRole('button', { name: 'Book · pay £51 now' })).toBeInTheDocument();
+  });
+
+  it('names who is coming with the team beside him, and nowhere says a handyman checked the quote', async () => {
+    show(priceFirst({ welcomeGift: undefined, team: TEAM }));
+    await readyPriceFirst();
+    expect(document.body).not.toHaveTextContent(/Checked by|Looked over your job|has checked your quote/i);
+    const who = screen.getByRole('region', { name: 'Who is coming' });
+    expect(within(who).getByRole('heading', { name: 'Alex does your job.' })).toBeInTheDocument();
+    expect(who).toHaveTextContent('About 2.5 hours on site.');
+    expect(
+      within(within(who).getByTestId('team-strip'))
+        .getAllByRole('listitem')
+        .map((person) => person.textContent),
+    ).toEqual(['AdaCarpentry', 'BoPlastering']);
+    expect(within(card()).queryByTestId('team-strip')).toBeNull();
+  });
+
+  it('says we name the handyman when the day is booked, where Handy’s price books the day first', async () => {
+    const api = fakeApi(priceFirst({ welcomeGift: undefined, team: TEAM }));
+    const client = withPicks(api.client, picksView());
+    show(api.page, { api: { ...api, client } });
+    await readyPriceFirst();
+    const who = screen.getByRole('region', { name: 'We name your handyman when your day is booked.' });
+    expect(who).toHaveTextContent('Who is coming');
+    expect(who).not.toHaveTextContent('Alex');
+    expect(within(who).getByTestId('team-strip')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Checked by|Looked over your job|has checked your quote/i);
+  });
+
+  it('says each promise once, in one guarantee section', async () => {
+    show(priceFirst({ trust: { insured: '£2M public liability' } }));
+    await readyPriceFirst();
+    expect(
+      within(guarantee()).getByRole('heading', { name: 'What every Handy job comes with' }),
+    ).toBeInTheDocument();
+    expect(cards().map((promise) => promise.querySelectorAll('p')[1]!.textContent)).toEqual([
+      'Not right? We put it right free.',
+      'Your price is fixed.',
+      'You pay the rest when it’s done.',
+      'Insured.',
+      'A proper invoice, one record.',
+      'We tidy up.',
+      'If we cancel, you get it all back.',
+    ]);
+    // The box on the price card, Buy cheap buy twice and the comparison table are folded into it.
+    expect(document.body).not.toHaveTextContent(/What booking through|not a gamble|is a gamble/);
+    expect(screen.queryByRole('heading', { name: 'Buy cheap, buy twice.' })).toBeNull();
+    expect(document.querySelector('#compare-heading')).toBeNull();
+    expect(screen.getAllByText('Your price is fixed.')).toHaveLength(1);
+  });
+
+  it('keeps the clips, the videos, the gallery and the reviews, with no word of AI', async () => {
+    show(priceFirst({ workGallery: [...GALLERY], videos: VIDEOS, reviews: REVIEWS }));
+    await readyPriceFirst();
+    const work = screen.getByRole('region', { name: 'See us at work' });
+    expect(within(work).getByLabelText('Clips of our work')).toHaveTextContent('A floor laid');
+    expect(within(work).getByRole('button', { name: 'Play video: A floor brought back' })).toBeVisible();
+    expect(within(work).getByRole('img', { name: 'A retiled splashback' })).toBeInTheDocument();
+    const said = screen.getByRole('region', { name: 'What our customers say' });
+    expect(
+      within(said).getByRole('button', { name: 'Play video: A customer on their kitchen' }),
+    ).toBeVisible();
+    expect(said).toHaveTextContent('4.9 out of 5 · 134 Google reviews');
+    expect(said).toHaveTextContent('Left it tidy.');
+    expect(inOrder([screen.getByRole('region', { name: 'Who is coming' }), work, said, guarantee()])).toBe(
+      true,
+    );
+    expect(document.body).not.toHaveTextContent(/\bAI\b/);
+  });
+
+  it('shows every video under the one work heading while the business shows no reviews', async () => {
+    show(priceFirst({ videos: VIDEOS }));
+    await readyPriceFirst();
+    expect(screen.getAllByRole('heading', { name: 'See us at work' })).toHaveLength(1);
+    const work = screen.getByRole('region', { name: 'See us at work' });
+    expect(
+      within(work)
+        .getAllByRole('button', { name: /^Play video: / })
+        .map((play) => play.getAttribute('aria-label')),
+    ).toEqual(['Play video: A customer on their kitchen', 'Play video: A floor brought back']);
+    expect(screen.queryByRole('heading', { name: 'What our customers say' })).toBeNull();
+  });
+
+  describe('the answers before paying', () => {
+    const CANCELLATION =
+      'cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours the deposit is kept';
+    const withTerms = (view: View, cancellation: string): View => ({
+      ...view,
+      express: { ...view.express!, terms: { cancellation } },
+    });
+    const answers = () =>
+      [...screen.getByRole('region', { name: 'Before you book' }).querySelectorAll('dl > div')].map(
+        (answer) => [answer.querySelector('dt')!.textContent, answer.querySelector('dd')!.textContent],
+      );
+
+    it('answers moving, cancelling in the business’s own terms, extra work and materials', async () => {
+      show(withTerms(priceFirst(), CANCELLATION));
+      await readyPriceFirst();
+      expect(answers()).toEqual([
+        [
+          'Can I move my day?',
+          `Free up to ${DATE_CHANGE_FREE_HOURS} hours before your visit, then ${pounds(DATE_CHANGE_FEE_PENCE)}.`,
+        ],
+        [
+          'Can I cancel?',
+          'Cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours the deposit is kept.',
+        ],
+        ['What if more work is needed?', 'We price it and you say yes before it starts.'],
+        ['Who brings the materials?', 'No materials are needed for this work.'],
+      ]);
+      expect(inOrder([guarantee(), screen.getByRole('region', { name: 'Before you book' })])).toBe(true);
+    });
+
+    it('says another business’s cancellation terms as that business set them', async () => {
+      show(
+        withTerms(priceFirst(), 'cancel any time before your booked day and you get your full deposit back'),
+      );
+      await readyPriceFirst();
+      expect(answers()[1]).toEqual([
+        'Can I cancel?',
+        'Cancel any time before your booked day and you get your full deposit back.',
+      ]);
+    });
+
+    it('says nothing of cancelling when the API sent no terms', async () => {
+      show(priceFirst());
+      await readyPriceFirst();
+      expect(answers().map(([question]) => question)).toEqual([
+        'Can I move my day?',
+        'What if more work is needed?',
+        'Who brings the materials?',
+      ]);
+    });
+
+    it.each([
+      [[{ name: 'Tap cartridge', quantity: 1 }], 'The ones named on each job are included.'],
+      [
+        [{ name: 'Shelf brackets', quantity: 6, customerSupplies: true }],
+        'You supply the materials named on each job.',
+      ],
+      [
+        [
+          { name: 'Tap cartridge', quantity: 1 },
+          { name: 'Shelf brackets', quantity: 6, customerSupplies: true },
+        ],
+        'The ones named on each job are included, except those marked “You supply”.',
+      ],
+    ])('says who brings the materials from the jobs’ own materials: %j', async (materials, said) => {
+      const [first, ...rest] = EXPRESS_VIEW.quote!.lines;
+      show(
+        priceFirst({
+          quote: { ...EXPRESS_VIEW.quote!, lines: [{ ...first!, materials }, ...rest] },
+        }),
+      );
+      await readyPriceFirst();
+      expect(answers().at(-1)).toEqual(['Who brings the materials?', said]);
+    });
+  });
+
+  it('is not shown to a link in the Express arm, which opens the page as it was', async () => {
+    show(expressView({ team: TEAM, trust: { insured: '£2M public liability' } }));
+    await ready();
+    expect(screen.getByRole('heading', { name: 'Hi Priya,' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Meet your handyman' })).toHaveTextContent(
+      'Alex has checked your quote and will do the work.',
+    );
+    expect(
+      within(guarantee()).getByRole('heading', { name: 'A cheap handyman is a gamble.' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Buy cheap, buy twice.' })).toBeInTheDocument();
+    expect(within(card()).getByTestId('team-strip')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Before you book' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'What happens after you book' })).toBeNull();
+    expect(within(card()).queryByRole('button', { name: /^Book/ })).toBeNull();
+  });
+
+  describe('once it is booked', () => {
+    const BOOKED = {
+      state: 'accepted',
+      dates: [],
+      priceLockedUntil: null,
+      welcomeGift: undefined,
+      serviceOptions: undefined,
+      booking: { days: ['2026-10-14'], slot: 'pm', paidPence: 5_400, balancePence: 12_600, invoiceUrl: null },
+    } satisfies Partial<View>;
+    const ASKS = 'Getting in and parking';
+    const NO_WORDS = { accessNotes: null, parkingNotes: null };
+
+    it('names the handyman as who is coming, on the day booked to him', async () => {
+      show(priceFirst(BOOKED));
+      const who = await screen.findByRole('region', { name: 'Who is coming' });
+      expect(who).toHaveTextContent('Alex is booked for Wed 14 Oct, afternoon.');
+      expect(document.body).not.toHaveTextContent(/Checked by|Looked over your job|has checked your quote/i);
+    });
+
+    it('asks how to get in and where to park, saves what she writes and shows it back', async () => {
+      const { user, api } = show({ ...priceFirst(BOOKED), access: NO_WORDS });
+      const form = await screen.findByRole('form', { name: ASKS });
+      expect(form).toHaveTextContent(
+        'Keys, a gate code, where Alex can park. Saved for every visit to this home.',
+      );
+      expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+      await user.type(within(form).getByLabelText('Getting in (optional)'), ' Side gate is open ');
+      await user.type(within(form).getByLabelText('Parking (optional)'), 'Park on the drive');
+      await user.click(within(form).getByRole('button', { name: 'Save' }));
+      const saved = await screen.findByRole('region', { name: ASKS });
+      expect(api.accesses).toEqual([{ accessNotes: 'Side gate is open', parkingNotes: 'Park on the drive' }]);
+      expect(saved).toHaveTextContent('Saved for every visit to this home.');
+      expect(saved).toHaveTextContent('Getting inSide gate is open');
+      expect(saved).toHaveTextContent('ParkingPark on the drive');
+      expect(screen.queryByRole('form', { name: ASKS })).toBeNull();
+    });
+
+    it('lets her change what she saved, and clear it', async () => {
+      const { user, api } = show({
+        ...priceFirst(BOOKED),
+        access: { accessNotes: 'Side gate is open', parkingNotes: null },
+      });
+      const saved = await screen.findByRole('region', { name: ASKS });
+      expect(saved).not.toHaveTextContent('Parking');
+      await user.click(within(saved).getByRole('button', { name: 'Change' }));
+      const getIn = within(screen.getByRole('form', { name: ASKS })).getByLabelText('Getting in (optional)');
+      expect(getIn).toHaveValue('Side gate is open');
+      await user.clear(getIn);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.accesses).toEqual([{ accessNotes: '', parkingNotes: '' }]));
+      // Nothing is on record again: the page asks as it first did.
+      expect(await screen.findByRole('form', { name: ASKS })).toBeInTheDocument();
+      expect(screen.queryByText('Saved for every visit to this home.')).toBeNull();
+    });
+
+    it('does not ask before the address is on record, or where the view carries no words to ask for', async () => {
+      show({
+        ...priceFirst({ ...BOOKED, serviceAddress: { needed: true, postcode: 'NG1 1AA' } }),
+        access: NO_WORDS,
+      });
+      await screen.findByRole('form', { name: 'One thing left: where’s the job?' });
+      expect(screen.queryByText(ASKS)).toBeNull();
+      cleanup();
+      show(priceFirst(BOOKED));
+      await screen.findByRole('region', { name: "You're booked" });
+      expect(screen.queryByText(ASKS)).toBeNull();
+    });
+
+    it('says where her words can go when the save is refused, and asks no more', async () => {
+      const { user, api } = show({ ...priceFirst(BOOKED), access: NO_WORDS });
+      api.refuseAccess = 'not_available';
+      const form = await screen.findByRole('form', { name: ASKS });
+      await user.type(within(form).getByLabelText('Getting in (optional)'), 'Key safe by the door');
+      await user.click(within(form).getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'We could not save that here. Please message us instead.',
+      );
+      await waitFor(() => expect(screen.queryByRole('form', { name: ASKS })).toBeNull());
+      expect(screen.getByRole('alert')).toHaveTextContent('Please message us instead.');
+    });
+
+    it('keeps her words and offers another try when the save fails', async () => {
+      const { user, api } = show({ ...priceFirst(BOOKED), access: NO_WORDS });
+      api.refuseAccess = 'invalid';
+      const form = await screen.findByRole('form', { name: ASKS });
+      await user.type(within(form).getByLabelText('Getting in (optional)'), 'Key safe by the door');
+      await user.click(within(form).getByRole('button', { name: 'Save' }));
+      expect(await within(form).findByRole('alert')).toHaveTextContent(
+        'We could not save that. Please try again.',
+      );
+      expect(within(form).getByLabelText('Getting in (optional)')).toHaveValue('Key safe by the door');
+      await user.click(within(form).getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('region', { name: ASKS })).toHaveTextContent('Key safe by the door');
+      expect(api.accesses).toHaveLength(2);
+    });
   });
 });

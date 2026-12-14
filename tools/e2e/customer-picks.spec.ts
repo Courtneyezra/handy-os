@@ -67,7 +67,7 @@ test('the instant price booked on a day she picks from the strip', async ({ page
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.instant.token}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(price(page)).toContainText('your quote');
+  await expect(price(page)).toContainText('Your fixed price');
   const second = dayStrip(page).getByRole('button').nth(1);
   await second.tap();
   await expect(second).toHaveAttribute('aria-pressed', 'true');

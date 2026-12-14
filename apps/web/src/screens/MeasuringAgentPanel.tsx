@@ -6,6 +6,7 @@
 import {
   QUOTE_PAGE_EXPERIMENTS,
   QUOTE_PAGE_TEST_WORDS,
+  QUOTE_PAGE_WORDS,
   type MeasuringAgentEdit,
   type MeasuringAgentLogEntry,
   type MeasuringAgentView,
@@ -33,8 +34,7 @@ const OUTCOME_WORDS: Record<string, string> = {
 };
 
 const VARIANT_WORDS: Record<string, string> = {
-  express: 'Express page',
-  live: 'Earlier page',
+  ...QUOTE_PAGE_WORDS,
   preset: 'Day already chosen',
   required: 'Day to pick',
   dark: 'Dark bar',

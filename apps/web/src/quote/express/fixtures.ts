@@ -7,6 +7,7 @@ import {
   QUOTE_PAGE_BASELINE,
   QuotePageView,
   standardQuotePresentation,
+  type QuoteAccessRequest,
   type QuoteAddressPicked,
   type QuoteAddressPickRequest,
   type QuoteAddressSearchRequest,
@@ -24,6 +25,9 @@ import {
 } from '@handy-os/contracts';
 import type { QuoteClient } from '../api';
 import type { CardLoader, WalletHandlers, WalletLoader, WalletStart } from './wallet';
+
+/** These fixtures are the Express page's, whichever page a business's links open by default. */
+const EXPRESS_VARIATION: QuotePageVariation = { ...QUOTE_PAGE_BASELINE, page: 'express' };
 
 export const GIFT_BATH = '11111111-1111-4111-8111-111111111111';
 export const GIFT_PICTURES = '22222222-2222-4222-8222-222222222222';
@@ -201,7 +205,7 @@ export const EXPRESS_VIEW = QuotePageView.parse({
     },
   ],
   express: {
-    variation: QUOTE_PAGE_BASELINE,
+    variation: EXPRESS_VARIATION,
     wallet: { provider: 'stripe', publishableKey: 'pk_test_invented', visitDays: false },
   },
 });
@@ -238,7 +242,7 @@ export function expressView(
         }
       : null,
     express: {
-      variation: { ...QUOTE_PAGE_BASELINE, ...set.variation },
+      variation: { ...EXPRESS_VARIATION, ...set.variation },
       ...(set.wallet === null ? {} : { wallet: { ...EXPRESS_VIEW.express!.wallet!, ...(set.wallet ?? {}) } }),
       ...(set.sheet ? { sheet: { ...SHEET, ...set.sheet } } : {}),
       ...(set.ways ? { ways: set.ways } : {}),
@@ -334,6 +338,10 @@ export interface FakeApi {
   /** What the page asked the address search, and which suggestions it picked, in order. */
   searches: QuoteAddressSearchRequest[];
   picks: QuoteAddressPickRequest[];
+  /** The getting-in and parking words the page saved, in order. */
+  accesses: QuoteAccessRequest[];
+  /** Make the next save of those words refuse with this code. */
+  refuseAccess: string | null;
 }
 
 /** What the fake search lists for anything typed, and what picking the first of them fills in. */
@@ -366,6 +374,8 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
     refuseAddress: null,
     searches: [],
     picks: [],
+    accesses: [],
+    refuseAccess: null,
     client: undefined as never,
   };
   const amountOf = (request: QuoteCheckoutRequest) => {
@@ -447,6 +457,25 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
       }
       // On record: the page no longer needs it, and still holds no street address.
       api.page = { ...api.page, serviceAddress: { needed: false, postcode: address.postcode.toUpperCase() } };
+      return api.page;
+    },
+    access: async (words) => {
+      api.accesses.push(words);
+      if (api.refuseAccess) {
+        const { QuoteFailure } = await import('../api');
+        const code = api.refuseAccess;
+        api.refuseAccess = null;
+        // Refused: the home's words are not hers to see or change, so the page stops asking.
+        const without = { ...api.page };
+        delete without.access;
+        api.page = without;
+        throw new QuoteFailure(409, code);
+      }
+      // On record: an emptied note is no note.
+      api.page = {
+        ...api.page,
+        access: { accessNotes: words.accessNotes || null, parkingNotes: words.parkingNotes || null },
+      };
       return api.page;
     },
   };

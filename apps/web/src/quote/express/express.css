@@ -2661,6 +2661,248 @@ a.ex-book {
   }
 }
 
+/* ---------------------------------------------------------------- the price-first page
+   The same booking in another order (PriceFirst.tsx): a one-line welcome, the price card straight
+   under it, and light sections beneath. The dark bands and the card are the Express page's own. */
+.pf-hero {
+  /* Room under the words for the price-hold seal, which stands 40px above the card's corner. */
+  padding: 18px 20px 64px;
+  background: var(--ex-ink);
+  text-align: center;
+  color: var(--white);
+}
+.pf-hero h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.pf-hero-job {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.35;
+  font-style: italic;
+  color: var(--slate-300);
+  text-wrap: balance;
+}
+.pf-hero-note {
+  max-width: 34rem;
+  margin: 8px auto 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--slate-300);
+}
+.pf-fixed {
+  /* The job list under it brings its own rule and room. */
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.pf-label {
+  margin: 16px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--slate-300);
+}
+/* Under its label the ways sit closer than under the Express card's price. */
+.pf-label + .ex-ways {
+  margin-top: 8px;
+}
+.pf-pay {
+  margin-top: 16px;
+  text-align: left;
+}
+.pf-book {
+  margin-top: 12px;
+}
+.pf-proof {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--slate-200);
+}
+.pf-proof li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pf-proof svg {
+  flex-shrink: 0;
+  color: var(--ex-green);
+}
+.pf-proof a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.pf-section {
+  padding: 40px 24px;
+  background: var(--white);
+  color: var(--slate-900);
+}
+.pf-section + .pf-section {
+  border-top: 1px solid var(--slate-200);
+}
+.pf-work {
+  padding-left: 0;
+  padding-right: 0;
+  background: var(--slate-50);
+  overflow: hidden;
+}
+.pf-inner {
+  width: 100%;
+  max-width: 32rem;
+  margin: 0 auto;
+}
+.pf-inner-wide {
+  max-width: 64rem;
+  text-align: center;
+}
+.pf-section h2 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--navy);
+  text-wrap: balance;
+}
+.pf-lede {
+  margin: 10px 0 0;
+  font-size: 14px;
+  color: var(--slate-500);
+}
+.pf-steps {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pf-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--slate-700);
+}
+.pf-step-mark {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--quote-green) 14%, transparent);
+  color: var(--quote-green-deep);
+}
+/* Its ground is the handyman band's own, set beside it in PriceFirst.tsx. */
+.pf-who {
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--white);
+}
+.pf-eyebrow {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ex-green-text);
+}
+.pf-who h2 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.pf-who-note {
+  margin: 10px 0 0;
+  font-size: 15px;
+  color: var(--slate-300);
+}
+.pf-answers {
+  margin: 18px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.pf-answers dt {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--navy);
+}
+.pf-answers dd {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--slate-700);
+}
+/* The getting-in ask on the booked screens: the address step's card, with fields that take a line or two. */
+.ex-field textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 64px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--white) 18%, transparent);
+  background: var(--ex-card);
+  color: var(--white);
+  font-family: inherit;
+  /* 16px stops iOS zooming into the field. */
+  font-size: 16px;
+  line-height: 1.4;
+  resize: vertical;
+}
+.ex-field textarea::placeholder {
+  color: var(--slate-400);
+}
+.ex-field textarea:focus-visible {
+  outline: 2px solid var(--ex-green);
+  outline-offset: 1px;
+}
+.pf-access-saved {
+  padding: 0;
+  background: none;
+}
+.pf-access-words {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pf-access-words dt {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--slate-400);
+}
+.pf-access-words dd {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 /* The two hours picked for the arrival window: a row of choices under the extra, on its own line. */
 .ex-window {
   flex-basis: 100%;

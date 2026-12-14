@@ -24,5 +24,11 @@ No fixture leaves anything waiting for a landlord either: the `needs-you` shots 
 landlord with a plan an invented week (prices to approve, a visit to pick a day for, a paper running
 out) on top of their own read, checked against the same contract. A shot may name buttons
 to press or folds to open before its picture, and may ask for a screen as tall as its page, so that a bar held at the
-screen's foot is drawn at the page's foot and not across the words. Not photographed: every other
+screen's foot is drawn at the page's foot and not across the words. A shot marked `firstScreen` is
+only the screen the page opens on, before any scrolling. Not photographed: every other
 screen reached only by tapping.
+
+The quote page is photographed as the fixture business shows it, the price-first page, and twice more
+as the original page (`quote-original`, `quote-three-lines-original`): those shots change the page's
+own read in the browser to name the Express page, as the API answers once the founder makes it the
+standard page, so the fixture business's setting is never touched.

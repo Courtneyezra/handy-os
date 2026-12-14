@@ -33,27 +33,29 @@ const opened = new Date(Date.now() - 5 * DAY);
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 
-// Pages and bar themes crossed, 28 links each. Express books 7 of 56 and live 23 of 56: live is
-// ahead. The dark bar books 26 of 56 and the light bar 4 of 56: the light bar is clearly below.
-const CELLS: { page: 'express' | 'live'; barTheme: 'dark' | 'light'; booked: number }[] = [
-  { page: 'express', barTheme: 'dark', booked: 6 },
-  { page: 'express', barTheme: 'light', booked: 1 },
-  { page: 'live', barTheme: 'dark', booked: 20 },
-  { page: 'live', barTheme: 'light', booked: 3 },
+// The day test and the bar test crossed, 28 links each: two tests of two versions, so each split is
+// worked out by hand. A day already chosen books 7 of 56 and a day to pick 23 of 56: the day to pick
+// is ahead. The dark bar books 26 of 56 and the light bar 4 of 56: the light bar is clearly below.
+type Cell = { defaultDay: 'preset' | 'required'; barTheme: 'dark' | 'light' };
+const CELLS: (Cell & { booked: number })[] = [
+  { defaultDay: 'preset', barTheme: 'dark', booked: 6 },
+  { defaultDay: 'preset', barTheme: 'light', booked: 1 },
+  { defaultDay: 'required', barTheme: 'dark', booked: 20 },
+  { defaultDay: 'required', barTheme: 'light', booked: 3 },
 ];
 const PER_CELL = 28;
 
 async function seedLink(
   handyman: Awaited<ReturnType<typeof seedFixtureHandyman>>,
   n: number,
-  cell: { page: 'express' | 'live'; barTheme: 'dark' | 'light' },
+  cell: Cell,
   paid: boolean,
   at: Date,
 ) {
   const quote = await seedQuoteFixture(t.db, seeded.first, { handyman, title: `Link ${n}` });
   const shown: QuotePageVariation = {
-    page: cell.page,
-    defaultDay: 'preset',
+    page: 'price_first',
+    defaultDay: cell.defaultDay,
     barTheme: cell.barTheme,
     giftCard: 'shown',
   };
@@ -91,7 +93,7 @@ beforeAll(async () => {
     // Dated before the opens: a link counts only for a test that was running when it was opened.
     await writeSetting(scope, {
       key: 'quoting.quote_page',
-      value: { ...stored, experiments: { ...stored.experiments, page: true, barTheme: true } },
+      value: { ...stored, experiments: { ...stored.experiments, defaultDay: true, barTheme: true } },
       by: founder,
       reason: 'test: run two tests',
       at: new Date(opened.getTime() - DAY),
@@ -125,15 +127,15 @@ describe('the weekly run over real links', () => {
     const report = await run(new Date(), '2026-12-07');
 
     expect(report.tests.map((x) => [x.test, x.outcome])).toEqual([
-      ['page', 'moved'],
+      ['defaultDay', 'moved'],
       ['barTheme', 'moved'],
     ]);
     expect(report.tests[0]!.pooled).toEqual({
-      express: { opened: 56, booked: 7 },
-      live: { opened: 56, booked: 23 },
+      preset: { opened: 56, booked: 7 },
+      required: { opened: 56, booked: 23 },
     });
     const set = await weights();
-    expect(set.page?.unknown).toEqual({ express: 30, live: 70 });
+    expect(set.defaultDay?.unknown).toEqual({ preset: 30, required: 70 });
     expect(set.barTheme?.unknown).toEqual({ dark: 100, light: 0 });
     expect(report.tests[1]!.groups.find((g) => g.group === 'unknown')!.stopped).toEqual(['light']);
 
@@ -142,7 +144,7 @@ describe('the weekly run over real links', () => {
     );
     expect(history[0]).toMatchObject({
       changedBy: 'agent:quote_measuring',
-      reason: 'Weekly run: page moved, barTheme moved',
+      reason: 'Weekly run: defaultDay moved, barTheme moved',
     });
 
     expect(await versions()).toBe(before);
@@ -165,7 +167,7 @@ describe('the weekly run over real links', () => {
     // Opened 25 days before that run, inside its window; none under the stopped light bar.
     const fresh = new Date(later.getTime() - 25 * DAY);
     for (let i = 0; i < 120; i++)
-      await seedLink(handyman, 1000 + i, { page: 'express', barTheme: 'dark' }, i < 30, fresh);
+      await seedLink(handyman, 1000 + i, { defaultDay: 'preset', barTheme: 'dark' }, i < 30, fresh);
     const second = await run(later, later.toISOString().slice(0, 10));
     expect(second.tests.find((x) => x.test === 'barTheme')?.outcome).not.toBe('too_little_data');
     expect((await weights()).barTheme?.unknown).toEqual({ dark: 100, light: 0 });

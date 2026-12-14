@@ -106,7 +106,7 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
     if (errors.length) throw new Error(`${shot.name}: ${errors.join('; ')}`);
     await page.screenshot({
       path: `${folder}/${shot.name}-${info.project.name}.png`,
-      fullPage: true,
+      fullPage: !shot.firstScreen,
       animations: 'disabled',
     });
     return (await page.evaluate(collectText)) as Found[];

@@ -13,15 +13,18 @@ import { SERVICE_OPTIONS } from './vocabulary';
 /**
  * The A/B tests ready to run (the handoff's section 7), each with its baseline first:
  *
- *   page        the Express page, or the page that was live before it
+ *   page        the price-first page, the Express page it replaced, or the page that was live
+ *               before both
  *   defaultDay  a day already chosen on arrival, or one the customer must pick before Book
  *   barTheme    the dark sticky bar, or the light one
  *   giftCard    the welcome gift's promo card, or no gift offered (new customers)
  *
- * A test that is not running shows everyone its baseline.
+ * A test that is not running shows everyone its baseline. The page test's baseline is the page the
+ * business keeps as its standard one (`standardPage` of `quoting.quote_page`), which is how the
+ * Express page is switched back to: the first listed here only until a business chooses another.
  */
 export const QUOTE_PAGE_EXPERIMENTS = {
-  page: ['express', 'live'],
+  page: ['price_first', 'express', 'live'],
   defaultDay: ['preset', 'required'],
   barTheme: ['dark', 'light'],
   giftCard: ['shown', 'hidden'],
@@ -31,7 +34,7 @@ export const QUOTE_PAGE_EXPERIMENT_NAMES = Object.keys(QUOTE_PAGE_EXPERIMENTS) a
 
 /** Each test in the words the founder's pages use. */
 export const QUOTE_PAGE_TEST_WORDS: Record<QuotePageExperiment, string> = {
-  page: 'Express page against the earlier page',
+  page: 'Price-first page against the Express page and the earlier page',
   defaultDay: 'Day already chosen against day to pick',
   barTheme: 'Dark book bar against light',
   giftCard: 'Welcome gift card shown against hidden',
@@ -45,6 +48,13 @@ export const QuotePageVariation = z.strictObject({
   giftCard: z.enum(QUOTE_PAGE_EXPERIMENTS.giftCard),
 });
 export type QuotePageVariation = z.infer<typeof QuotePageVariation>;
+
+/** Each page of the page test in the words the founder's pages use. */
+export const QUOTE_PAGE_WORDS: Record<QuotePageVariation['page'], string> = {
+  price_first: 'Price-first page',
+  express: 'Express page',
+  live: 'Earlier page',
+};
 
 /**
  * The extras offered before paying in the ready-to-pay sheet: one suggested extra, every one, or
@@ -84,7 +94,7 @@ export type QuoteCheckoutSettings = z.infer<typeof QuoteCheckoutSettings>;
 
 /** Every test at its baseline: what a page shows when none is running, or none was told to it. */
 export const QUOTE_PAGE_BASELINE: QuotePageVariation = {
-  page: 'express',
+  page: 'price_first',
   defaultDay: 'preset',
   barTheme: 'dark',
   giftCard: 'shown',

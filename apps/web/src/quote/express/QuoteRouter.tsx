@@ -2,17 +2,20 @@
  * Which page a quote link shows, and the two things every page shares: the skeleton while the
  * quote and its handymen's prices load, and payment confirmation once the customer pays.
  *
- * The Express page is the baseline (docs/handover/quote-express). The page that was live before it
- * stays reachable as the other arm of the first A/B test, and is still what shows a quote that is
- * accepted, expired or being revised, with a new booked overlay only for a dated booking. A landlord's
- * page for a tenant's repair is always the live page's landlord layout, outside the experiment. Which arm a link is in is the
- * API's answer (`express.variation`), so it is known only once the quote has loaded; until then
- * both arms show the same skeleton.
+ * The page test has three arms. The price-first page and the Express page it replaced
+ * (docs/handover/quote-express) are one booking page in two layouts (`ExpressPage`); the page that
+ * was live before both is the third arm, and is still what shows a quote that is accepted, expired or
+ * being revised, with a new booked overlay only for a dated booking. Which of them every link opens
+ * while the test is off is the business's standard page, so the Express page is one setting away. A
+ * landlord's page for a tenant's repair is always the live page's landlord layout, outside the
+ * experiment. Which arm a link is in is the API's answer (`express.variation`), so it is known only
+ * once the quote has loaded; until then every arm shows the same skeleton.
  */
 import { QUOTE_PAGE_BASELINE, type QuotePageView } from '@handy-os/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { QuoteClient } from '../api';
 import { QuotePage, type QuotePageProps } from '../QuotePage';
+import { AccessStep } from './AccessStep';
 import { AddressStep } from './AddressStep';
 import { AfterPayment } from './AfterPayment';
 import { BookedSheet, type PaidFor } from './BookedSheet';
@@ -93,7 +96,7 @@ export function QuoteRouter({
   const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
   // A landlord's page for a tenant's repair has one layout whichever variation is running: it
   // reassures and approves rather than sells, so the express experiments do not apply to it.
-  const express = !view?.landlord && (walletActive || variation.page === 'express');
+  const express = !view?.landlord && (walletActive || variation.page !== 'live');
 
   // The skeleton stays until the picks read has answered too. The quote usually comes first (the boot
   // script asks for it early), and the page drawn without picks shows what picks hides, such as the
@@ -207,7 +210,8 @@ export function QuoteRouter({
     Boolean(view.booking?.slot && view.booking.days.length > 0) &&
     (view.visit ?? 'booked') === 'booked';
   // Shown first on whichever booked page this is, and only once: the overlay's while it is up. The
-  // address comes first; the offers after payment sit under it.
+  // address comes first, then the price-first page's getting-in ask; the offers after payment sit
+  // under them.
   const addressStep =
     view?.state === 'accepted' ? (
       <>
@@ -218,6 +222,7 @@ export function QuoteRouter({
           suggestion={paidFor?.billing}
           onSaved={changed}
         />
+        <AccessStep view={view} client={client} onSaved={changed} />
         <AfterPayment view={view} client={client} onSaved={changed} />
       </>
     ) : null;

@@ -7,7 +7,9 @@
 import {
   POSTCODE_DISTRICT_PATTERN,
   QUOTE_PAGE_EXPERIMENT_NAMES,
+  QUOTE_PAGE_EXPERIMENTS,
   QUOTE_PAGE_TEST_WORDS,
+  QUOTE_PAGE_WORDS,
   type FounderSettingEdit,
   type FounderSettingEditId,
   type FounderSettingPreview,
@@ -92,7 +94,9 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.preset = e.dayPreset;
     fields.ways = e.ways;
   } else if (id === 'quote_page_tests') {
-    Object.assign(flags, edit as FounderSettingEdit<'quote_page_tests'>);
+    const { standardPage, ...running } = edit as FounderSettingEdit<'quote_page_tests'>;
+    fields.standardPage = standardPage;
+    Object.assign(flags, running);
   } else if (id === 'welcome_gift') {
     const e = edit as FounderSettingEdit<'welcome_gift'>;
     flags.enabled = e.enabled;
@@ -199,6 +203,7 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
     };
   if (id === 'quote_page_tests')
     return {
+      standardPage: fields.standardPage,
       page: flags.page ?? false,
       defaultDay: flags.defaultDay ?? false,
       barTheme: flags.barTheme ?? false,
@@ -457,7 +462,22 @@ function Fields({
     );
   if (id === 'quote_page_tests')
     return (
-      <>{QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => flag(test, `Run: ${QUOTE_PAGE_TEST_WORDS[test]}`))}</>
+      <>
+        <Field label="Standard page: the one every quote link opens while the page test is off">
+          <select
+            className="hs-field"
+            value={form.fields.standardPage!}
+            onChange={(e) => field('standardPage')(e.target.value)}
+          >
+            {QUOTE_PAGE_EXPERIMENTS.page.map((page) => (
+              <option key={page} value={page}>
+                {QUOTE_PAGE_WORDS[page]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => flag(test, `Run: ${QUOTE_PAGE_TEST_WORDS[test]}`))}
+      </>
     );
   if (id === 'quote_page')
     return (

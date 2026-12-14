@@ -34,7 +34,12 @@ import {
 } from '@handy-os/contracts';
 import { readSettingHistory, writeSetting, type BusinessScope } from '@handy-os/db';
 import { evenSplit, planSplit, type AgentCount } from '@handy-os/domain';
-import { loadMeasuringAgentConfig, loadQuotePageConfig } from './quote-agent-settings';
+import {
+  loadMeasuringAgentConfig,
+  loadQuotePageConfig,
+  quotePageVariants,
+  type QuotePageConfig,
+} from './quote-agent-settings';
 import { readQuoteOutcomes, testsRunning, type QuoteOutcome } from './quote-outcomes';
 
 const KEY = 'quoting.measuring_agent';
@@ -82,6 +87,8 @@ const splitInForce = (config: MeasuringAgentConfig, test: QuotePageExperiment, g
 export function planMeasuringAgent(input: {
   config: MeasuringAgentConfig;
   running: Record<QuotePageExperiment, boolean>;
+  /** The page test's baseline, which keeps the baseline's share: the business's standard page. */
+  standardPage: QuotePageConfig['standardPage'];
   outcomes: readonly QuoteOutcome[];
   ranAt: (test: QuotePageExperiment, at: Date) => boolean;
   now: Date;
@@ -92,7 +99,7 @@ export function planMeasuringAgent(input: {
   const tests: MeasuringAgentTestReport[] = [];
   for (const test of QUOTE_PAGE_EXPERIMENT_NAMES) {
     if (!input.running[test]) continue;
-    const variants = QUOTE_PAGE_EXPERIMENTS[test];
+    const variants = quotePageVariants(input, test);
     if (config.locked.includes(test)) {
       tests.push({ test, outcome: 'locked', pooled: {}, groups: [] });
       continue;
@@ -165,6 +172,7 @@ export async function runMeasuringAgent(
   const planned = planMeasuringAgent({
     config,
     running: page.experiments,
+    standardPage: page.standardPage,
     outcomes: await readQuoteOutcomes(scope, { from, to }),
     ranAt: await testsRunning(scope),
     now,
@@ -307,7 +315,7 @@ export async function measuringAgentView(scope: BusinessScope) {
       split: Object.fromEntries(
         MEASURING_AGENT_GROUPS.map((g) => [
           g,
-          splitInForce(config, test, g) ?? evenSplit(QUOTE_PAGE_EXPERIMENTS[test]),
+          splitInForce(config, test, g) ?? evenSplit(quotePageVariants(page, test)),
         ]),
       ),
     })),

@@ -420,7 +420,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Waiting.** A slot is held while the payment completes. The button shows that the payment is in progress.
 - **Rules.** 142, 144, 153, 141, 243, 257. The customer's price, the handyman's name and the date are
   the point of the page. Deposit size is open (section 6).
-- **Chosen variant.** The Express baseline; the [customer quote guide](apps/web/README.md#the-customers-quote-page)
+- **Chosen variant.** The price-first page, with the Express page it replaced one setting away as the
+  standard page; the [customer quote guide](apps/web/README.md#the-customers-quote-page)
   owns its current presentation and payment paths.
 
 #### S3 — Booked tracker

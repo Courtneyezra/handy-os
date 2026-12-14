@@ -220,12 +220,36 @@ function ReelCard({
   );
 }
 
-/** The reels row, hidden while the business has none. */
-export function Reels({ view }: { view: QuotePageView }) {
+/** The row of reels alone, for a page that sets it under its own heading. Nothing while the business has none. */
+export function ReelsRow({ view }: { view: QuotePageView }) {
   const items = reelItems(view);
   const [voiced, setVoiced] = useState<string | null>(null);
   const [reduced] = useState(prefersReducedMotion);
   if (!items.length) return null;
+  return (
+    <ul
+      className="reels-row mt-6 -mx-6 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-6 px-6 pb-2 md:mx-0 md:px-0 md:scroll-px-0"
+      aria-label="Clips of our work"
+    >
+      {items.map((item) => (
+        <ReelCard
+          key={item.url}
+          item={item}
+          reduced={reduced}
+          voiced={voiced === item.url}
+          onVoice={(on) => setVoiced(on ? item.url : null)}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/** What the reels' heading says under it. */
+export const REELS_LEDE = 'Short clips from jobs we have done. Tap the speaker for sound.';
+
+/** The reels row, hidden while the business has none. */
+export function Reels({ view }: { view: QuotePageView }) {
+  if (!reelItems(view).length) return null;
   return (
     <section className="relative overflow-hidden bg-white py-14 lg:py-20" aria-labelledby="reels-heading">
       <div className="mx-auto w-full max-w-2xl px-6 md:max-w-5xl">
@@ -235,23 +259,8 @@ export function Reels({ view }: { view: QuotePageView }) {
         >
           See us at work
         </h2>
-        <p className="mt-3 text-center text-[14px] text-slate-500">
-          Short clips from jobs we have done. Tap the speaker for sound.
-        </p>
-        <ul
-          className="reels-row mt-6 -mx-6 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-6 px-6 pb-2 md:mx-0 md:px-0 md:scroll-px-0"
-          aria-label="Clips of our work"
-        >
-          {items.map((item) => (
-            <ReelCard
-              key={item.url}
-              item={item}
-              reduced={reduced}
-              voiced={voiced === item.url}
-              onVoice={(on) => setVoiced(on ? item.url : null)}
-            />
-          ))}
-        </ul>
+        <p className="mt-3 text-center text-[14px] text-slate-500">{REELS_LEDE}</p>
+        <ReelsRow view={view} />
       </div>
     </section>
   );

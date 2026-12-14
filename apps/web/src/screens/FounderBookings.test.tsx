@@ -67,11 +67,13 @@ function bookings(over: Partial<BookingsView> = {}): BookingsView {
       { way: 'pick_a_day', opened: 4, booked: 3, rate: 0.75, low: 0.3, high: 0.95 },
       { way: 'priority', opened: 0, booked: 0, rate: null, low: null, high: null },
     ],
+    standardPage: 'price_first',
     tests: [
       {
         test: 'page',
         running: true,
         variants: [
+          { variant: 'price_first', opened: 5, booked: 4, rate: 0.8, low: 0.38, high: 0.96 },
           { variant: 'express', opened: 5, booked: 3, rate: 0.6, low: 0.23, high: 0.88 },
           { variant: 'live', opened: 5, booked: 1, rate: 0.2, low: 0.04, high: 0.62 },
         ],
@@ -114,17 +116,20 @@ describe('who books', () => {
   it('shows how each page test’s variants booked, and whether it runs', async () => {
     renderApp({ at: '/founder/bookings', answers: { ...owner, ...answer('founderBookings', bookings()) } });
     const table = await screen.findByRole('table', {
-      name: 'Booked share by Express page against the earlier page',
+      name: 'Booked share by Price-first page against the Express page and the earlier page',
     });
+    expect(within(table).getByRole('row', { name: /Price-first page/ })).toHaveTextContent('80%');
     expect(within(table).getByRole('row', { name: /Express page/ })).toHaveTextContent('60%');
     expect(within(table).getByRole('row', { name: /Earlier page/ })).toHaveTextContent('20%');
     expect(
-      screen.getByText(/Express page against the earlier page/, { selector: 'strong' }),
+      screen.getByText('Price-first page against the Express page and the earlier page', {
+        selector: 'strong',
+      }),
     ).toBeInTheDocument();
     expect(screen.getByText('Dark book bar against light', { selector: 'strong' })).toBeInTheDocument();
     // Switching goes through the settings editor, which previews before anything goes live.
-    fireEvent.click(screen.getByRole('button', { name: 'Change which tests run' }));
-    expect(await screen.findByRole('checkbox', { name: /Run: Express page/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the standard page or which tests run' }));
+    expect(await screen.findByRole('checkbox', { name: /Run: Price-first page/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /Run: Welcome gift card/ })).not.toBeChecked();
   });
 
@@ -221,6 +226,48 @@ describe('who books', () => {
     ).not.toBeChecked();
   });
 
+  // Intent: the quote page redesign goes ahead only if the founder can switch back to the original
+  // page as a variation: the who-books screen names the standard page and its editor changes it.
+  it('names the standard page, and sends the Express page as the standard page through the preview', async () => {
+    const preview = {
+      previewKey: 'key-page',
+      changes: [{ label: 'Standard page', before: 'Price-first page', after: 'Express page' }],
+      quotes: [],
+      notes: [],
+    };
+    const { calls } = renderApp({
+      at: '/founder/bookings',
+      answers: {
+        ...owner,
+        ...answer('founderBookings', bookings()),
+        ...answer('founderSettingPreview', preview, { settingId: 'quote_page_tests' }),
+      },
+    });
+    expect(await screen.findByText('Price-first page', { selector: 'p > strong' })).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Change the standard page or which tests run' }),
+    );
+    const form = screen.getByRole('form', { name: 'Change quote page tests' });
+    const standard = within(form).getByLabelText(/^Standard page/);
+    expect(standard).toHaveValue('price_first');
+    expect(
+      within(standard)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Price-first page', 'Express page', 'Earlier page']);
+    await userEvent.selectOptions(standard, 'Express page');
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+    expect(await within(form).findByText('Price-first page → Express page')).toBeInTheDocument();
+    // The tests that run are sent as they stood: only the standard page changed.
+    expect(calls.find((call) => call.path.endsWith('/quote_page_tests/preview'))?.body).toEqual({
+      standardPage: 'express',
+      page: true,
+      defaultDay: false,
+      barTheme: false,
+      giftCard: false,
+    });
+  });
+
   it('says plainly when no link has been opened, rather than showing zero rates', async () => {
     renderApp({
       at: '/founder/bookings',
@@ -270,7 +317,10 @@ describe('the measuring agent on the who-books screen', () => {
         running: true,
         locked: false,
         canUndo: true,
-        split: { landlord: { express: 30, live: 70 }, unknown: { express: 50, live: 50 } },
+        split: {
+          landlord: { price_first: 20, express: 10, live: 70 },
+          unknown: { price_first: 34, express: 33, live: 33 },
+        },
       },
       { test: 'barTheme', running: false, locked: false, canUndo: false, split: {} },
       { test: 'giftCard', running: true, locked: false, canUndo: false, split: {} },
@@ -291,14 +341,22 @@ describe('the measuring agent on the who-books screen', () => {
             {
               test: 'page',
               outcome: 'moved',
-              pooled: { express: { opened: 100, booked: 10 }, live: { opened: 100, booked: 30 } },
+              pooled: {
+                price_first: { opened: 100, booked: 12 },
+                express: { opened: 100, booked: 10 },
+                live: { opened: 100, booked: 30 },
+              },
               groups: [
                 {
                   group: 'landlord',
-                  from: { express: 50, live: 50 },
-                  to: { express: 30, live: 70 },
+                  from: { price_first: 34, express: 33, live: 33 },
+                  to: { price_first: 20, express: 10, live: 70 },
                   stopped: [],
-                  evidence: { express: { opened: 100, booked: 10 }, live: { opened: 100, booked: 30 } },
+                  evidence: {
+                    price_first: { opened: 100, booked: 12 },
+                    express: { opened: 100, booked: 10 },
+                    live: { opened: 100, booked: 30 },
+                  },
                 },
               ],
             },
@@ -317,13 +375,17 @@ describe('the measuring agent on the who-books screen', () => {
     const panel = await screen.findByRole('region', { name: 'Measuring agent' });
     expect(
       within(panel).getByText(
-        /A landlord: Express page 50%, Earlier page 50% to Express page 30%, Earlier page 70%/,
+        /A landlord: Price-first page 34%, Express page 33%, Earlier page 33% to Price-first page 20%, Express page 10%, Earlier page 70%/,
       ),
     ).toBeInTheDocument();
-    expect(within(panel).getByText(/Express page 10 of 100, Earlier page 30 of 100/)).toBeInTheDocument();
+    expect(
+      within(panel).getByText(/Price-first page 12 of 100, Express page 10 of 100, Earlier page 30 of 100/),
+    ).toBeInTheDocument();
     // Once in the last run's report and once over the split in force.
     expect(
-      within(panel).getAllByText('Express page against the earlier page', { selector: 'strong' }),
+      within(panel).getAllByText('Price-first page against the Express page and the earlier page', {
+        selector: 'strong',
+      }),
     ).toHaveLength(2);
     // A test that is off and not locked is not listed with a split.
     expect(
@@ -343,7 +405,7 @@ describe('the measuring agent on the who-books screen', () => {
     });
     const panel = await screen.findByRole('region', { name: 'Measuring agent' });
     expect(within(panel).getByText(/has not run yet/)).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole('button', { name: /Lock Express page/ }));
+    fireEvent.click(within(panel).getByRole('button', { name: /Lock Price-first page/ }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ action: 'lock', test: 'page' }),
     );
@@ -356,7 +418,7 @@ describe('the measuring agent on the who-books screen', () => {
     });
     const panel = await screen.findByRole('region', { name: 'Measuring agent' });
     expect(
-      within(panel).getByRole('button', { name: /Undo the agent's latest change to Express page/ }),
+      within(panel).getByRole('button', { name: /Undo the agent's latest change to Price-first page/ }),
     ).toBeInTheDocument();
     // The gift test runs but the agent never changed it: it is listed with no undo.
     expect(

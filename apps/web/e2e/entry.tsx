@@ -25,6 +25,8 @@ import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
 const person = localStorage.getItem('iphone-person') ?? 'handyman';
+// The fixture host seeds two businesses: a spec that acts in the second names it here.
+const businessId = localStorage.getItem('iphone-business') ?? fixture.businessId;
 // The live stream is an EventSource, which can send no header: it signs in by the session cookie, as in production.
 document.cookie = `__session=${person}; path=/`;
 const token = quoteTokenOf(location.pathname);
@@ -60,7 +62,7 @@ createRoot(document.getElementById('root')!).render(
     ) : (
       <>
         <RoleSwitcher person={person} />
-        <FakeSession session={fakeSignedIn({ businessId: fixture.businessId, getToken: async () => person })}>
+        <FakeSession session={fakeSignedIn({ businessId, getToken: async () => person })}>
           <App />
         </FakeSession>
       </>

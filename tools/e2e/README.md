@@ -28,7 +28,7 @@ For manual preview, the signed-in fixture entry offers a Handyman, Ben and Owner
 changes the fake session and returns to `/`; browser automation hides it. Customer quote and enquiry
 pages stay outside that session.
 
-Screenshots are attached at each named step. The HTML report and failure traces are uploaded by CI, including on failure. Concurrency is capped at two workers, and each spec file runs its tests in order on one worker. Each test writes to jobs no other test touches, so any one of them can run alone; the customer/visit flow runs in order within one test. Retries are off: the database is shared by every attempt, so a retry would start from the state the failed attempt left. Each invocation starts a fresh database and owns its servers; it never reuses a running application.
+Screenshots are attached at each named step. The HTML report and failure traces are uploaded by CI, including on failure. Concurrency is capped at two workers, and each spec file runs its tests in order on one worker. Each test writes to jobs no other test touches, so any one of them can run alone (the getting-in notes the whole-job journey saves are the seeded home's, which no other journey reads); the customer/visit flow runs in order within one test. Retries are off: the database is shared by every attempt, so a retry would start from the state the failed attempt left. Each invocation starts a fresh database and owns its servers; it never reuses a running application.
 
 The customer's confirmation presents the balance through the real API, and the real payment webhook settles it: the handyman journey (`handyman-journey.spec.ts`) pays its balance that way. The older visit journey still calls a loopback-only bridge to `packages/money` (`/__e2e/present-balance`) to present its balance before the customer signs off. The worker is not hosted here: `/__e2e/journey/refresh-flex` runs the Flex suggestions queued for the handyman journey's quote as the worker's handlers run them, and `/__e2e/extra/price` answers the extra work waiting on the visit journey's job in place of the
 video reading and the quote agent, with one fixed question the first time and then one fixed drafted
@@ -61,6 +61,15 @@ and sends it, through the real price writer and API. Handy's answers come from a
 model; no model is called.
 Its second test starts quotes with no job to hand: someone new, first at a postcode outside the service
 area and then inside it, and an invented past customer whose one job is finished.
+
+`quote-page.spec.ts` is the redesigned quote page (the price-first page) on a phone: its first screen
+at 390 by 844 holds the total, the jobs, the ways to book and Book; it names who is coming, says its
+promises once and answers what a customer asks before paying. Its third journey is the founder's
+switch back: from the who-books screen the founder makes the Express page the standard page, the
+quote link opens the original page whole, and the founder switches forward again. That setting moves
+every quote link of its business, so the journey has the fixture host's second business to itself
+(`switchBack` in the fixture; the harness signs the owner in there through `iphone-business`), and no
+other journey opens a quote there.
 
 `iphone.spec.ts` covers takeover/release ("Ben takes a thread on the job and releases it, and marks
 a held case scoped"). The payout browser check asserts the seeded real service run's visible sent

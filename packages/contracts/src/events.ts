@@ -403,7 +403,7 @@ export const EVENT_REGISTRY = {
   'landlord.confirmation_closed': { subject: 'landlords', version: 1, payload: none },
   /** The office's note on a customer or a home: the words are on the row. */
   'note.added': { subject: 'notes', version: 1, payload: none },
-  /** The getting-in or parking words of a home were written by the office: the words are on the row. */
+  /** The getting-in or parking words of a home were written, by the office or by the customer on their quote page: the words are on the row. */
   'property.access_noted': { subject: 'properties', version: 1, payload: none },
   /** Ben's note on a landlord, and whether it records that he spoke to them. */
   'landlord.noted': {

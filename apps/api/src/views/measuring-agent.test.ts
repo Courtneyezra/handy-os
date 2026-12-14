@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  QUOTE_PAGE_BASELINE,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
@@ -196,8 +197,8 @@ describe('the measuring agent', () => {
 
   // Intent: HAO-611 piece 8 — "You can lock or undo any change."
   it('leaves a locked test alone, and undoes the agent’s last change to a test and locks it', async () => {
-    const baseline = { express: 50, live: 50 };
-    const shifted = { express: 30, live: 70 };
+    const baseline = { price_first: 34, express: 33, live: 33 };
+    const shifted = { price_first: 20, express: 10, live: 70 };
     await withBusiness(t.db, seeded.first, async (scope) => {
       const config = await loadMeasuringAgentConfig(scope);
       const write = (weights: object, reason: string) =>
@@ -241,9 +242,9 @@ describe('the measuring agent', () => {
   // Intent: the captain's ruling that a stop "stays stopped until you undo the stop" needs Undo to
   // reach a stop the agent made in an older week, even after it moved another group of the same test.
   it('lets each undo reach one agent change further back, to a stop made weeks ago', async () => {
-    const even = { express: 50, live: 50 };
-    const stop = { express: 0, live: 100 };
-    const moved = { express: 30, live: 70 };
+    const even = { price_first: 34, express: 33, live: 33 };
+    const stop = { price_first: 50, express: 0, live: 50 };
+    const moved = { price_first: 20, express: 10, live: 70 };
     await withBusiness(t.db, seeded.first, async (scope) => {
       const config = await loadMeasuringAgentConfig(scope);
       const write = (weights: object, reason: string) =>
@@ -299,7 +300,10 @@ describe('a link under a moved split', () => {
           key: 'quoting.measuring_agent',
           value: {
             ...config,
-            weights: { ...config.weights, page: { unknown: { express: 100 - live, live } } },
+            weights: {
+              ...config.weights,
+              page: { unknown: { price_first: 0, express: 100 - live, live } },
+            },
           },
           by: agentActor('quote_measuring'),
           reason: `seed: ${live} live`,
@@ -342,7 +346,8 @@ describe('a link under a moved split', () => {
         'test: switch the test off',
       );
     });
-    expect(await shown(opened_)).toBe('express');
+    expect(await shown(opened_)).toBe(QUOTE_PAGE_BASELINE.page);
+    expect(await shown(fresh)).toBe(QUOTE_PAGE_BASELINE.page);
   });
 
   // Intent: the queue delivers a job at least once; a second delivery must not move a split twice.

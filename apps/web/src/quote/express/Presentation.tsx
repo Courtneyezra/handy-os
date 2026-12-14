@@ -180,10 +180,13 @@ export function PresentationAnswers({
   view,
   quote,
   facts,
+  skip = [],
 }: {
   view: QuotePageView;
   quote: Quote;
   facts: Facts | null;
+  /** Concerns the page answers elsewhere, so they are not said twice. */
+  skip?: readonly Concern[];
 }) {
   const [shared, setShared] = useState(false);
   const asked: Concern[] = [
@@ -191,6 +194,7 @@ export function PresentationAnswers({
     ...quote.presentation.showProof,
   ];
   const answers = [...new Set(asked)]
+    .filter((concern) => !skip.includes(concern))
     .map((concern) => answerTo(concern, view, facts))
     .filter((answer): answer is { title: string; text: string } => answer !== null);
   // Someone else pays: said before the quote, or named on it since.

@@ -30,6 +30,7 @@ import {
   type QuoteConcernRequest,
   type QuoteExtraWorkAnswer,
   type QuoteExtrasRequest,
+  type QuoteAccessRequest,
   type QuoteServiceAddressRequest,
   type QuoteWidenWindowRequest,
 } from '@handy-os/contracts';
@@ -79,6 +80,8 @@ export interface QuoteClient {
   interaction?(interaction: QuotePageInteraction): Promise<void>;
   /** Give the job's full service address, after paying or where no full postcode is held. Answers the page as it then stands. */
   serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
+  /** Say how to get in and where to park, on a paid job whose page asks (`access`). Answers the page as it then stands. */
+  access?(words: QuoteAccessRequest): Promise<QuotePageView>;
   /** Add extras to a booked job, until the day before the visit. Answers the page as it then stands. */
   addExtras?(request: QuoteExtrasRequest): Promise<QuotePageView>;
   /** Addresses near the job matching what is being typed. Records nothing. */
@@ -203,6 +206,7 @@ export function createQuoteClient({
       }),
     serviceAddress: (body) =>
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    access: (body) => ask('access', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     addExtras: (body) => ask('extras', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     addressSearch: (body) =>
       ask('addressSearch', QuoteAddressSuggestions, { method: 'POST', body: JSON.stringify(body) }),

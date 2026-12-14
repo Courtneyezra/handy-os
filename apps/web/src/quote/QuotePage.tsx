@@ -302,7 +302,25 @@ export function QuotePage({
             <Expired view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
           )}
           {view.state !== 'unavailable' && (
-            <MeetHandyman view={view} minutes={view.quote?.estimatedMinutes} compact />
+            <MeetHandyman
+              view={view}
+              minutes={view.quote?.estimatedMinutes}
+              compact
+              // On the price-first page he is who is coming, named with the day while it is still ahead.
+              {...(view.express?.variation.page === 'price_first'
+                ? {
+                    coming: {
+                      day:
+                        view.state === 'accepted' &&
+                        (view.visit ?? 'booked') === 'booked' &&
+                        view.booking?.slot &&
+                        view.booking.days.length > 0
+                          ? bookingLabel(view.booking.days, view.booking.slot)
+                          : null,
+                    },
+                  }
+                : {})}
+            />
           )}
           <InsuranceProof insurance={view.trust?.insurance} />
           {view.quote && view.quote.bullets.length > 0 && <Included bullets={view.quote.bullets} />}

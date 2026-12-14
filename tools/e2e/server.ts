@@ -63,7 +63,8 @@ let clockTick = 0;
 const now = () => new Date(Date.parse('2026-10-07T10:00:00Z') + clockTick++);
 const secret = 'iphone_synthetic_webhook_only';
 const database = await createTestDatabase();
-const business = (await seedTestBusinesses(database.db)).first;
+const seeded = await seedTestBusinesses(database.db);
+const business = seeded.first;
 const dashboard = await seedDashboardFixtures(database.db, business, now(), (jobId) =>
   seedOfferQuote(database.db, business, jobId),
 );
@@ -76,8 +77,8 @@ const availabilityQuote = await seedQuoteFixture(database.db, business, { handym
 // WP7: a three-line quote, drafted as the quote agent drafts it with its explanation and date
 // tiers, whose customer answers each line and picks a tier.
 const chooser = await seedFixtureHandyman(database.db, business, 'Alex Example', now());
-const seedChoiceQuote = async (handyman: typeof chooser) => {
-  const choice = await seedQuoteFixture(database.db, business, {
+const seedChoiceQuote = async (handyman: typeof chooser, of = business) => {
+  const choice = await seedQuoteFixture(database.db, of, {
     handyman,
     choice: {
       // As long as the quote agent may write one (600 characters), so the hero has to cut it short.
@@ -95,7 +96,7 @@ const seedChoiceQuote = async (handyman: typeof chooser) => {
   });
   await offerFlexDays(
     database.db,
-    business,
+    of,
     choice,
     {
       // Thursday 8 and Friday 9 October are Priority's (the next working day, within 48 hours):
@@ -115,6 +116,15 @@ const choice = await seedChoiceQuote(chooser);
 const waysChoice = await seedChoiceQuote(
   await seedFixtureHandyman(database.db, business, 'Wren Example', now()),
 );
+// The founder's standard-page switch changes every quote link of a business, so its journey has the
+// second business to itself: the same three-line quote there, and its owner's sign-in (below).
+const switchBack = {
+  businessId: seeded.second.businessId,
+  quote: await seedChoiceQuote(
+    await seedFixtureHandyman(database.db, seeded.second, 'Pat Example', now()),
+    seeded.second,
+  ),
+};
 // The old app's first impression: a customer the business has had nothing from, so the loading
 // stage lands on the handyman and the welcome offer follows before the quote.
 const welcomer = await seedFixtureHandyman(database.db, business, 'Jo Example', now());
@@ -209,6 +219,15 @@ await withBusiness(database.db, business, async (scope) => {
       by: systemActor('iphone-fixture'),
     });
 });
+// The same owner sign-in, in the second business: the web harness names the business it acts in.
+await withBusiness(database.db, seeded.second, (scope) =>
+  linkLogin(scope, {
+    partyId: seeded.second.parties.owner,
+    provider: 'clerk',
+    subject: 'iphone_owner',
+    by: systemActor('iphone-fixture'),
+  }),
+);
 // `newcomer` is a login nobody has linked: the handyman Ben adds signs in with it from his invitation.
 // `planLandlord` is linked below, once the landlord with a plan and priced repairs is seeded.
 const provider = createStubAuthProvider(
@@ -596,6 +615,7 @@ const server = serve({
         dashboard,
         choice,
         waysChoice,
+        switchBack,
         scoping,
         erasable,
         welcome,

@@ -56,6 +56,10 @@ import {
   CustomerPriceConfig,
   DEFAULT_CUSTOMER_PRICE,
   QuoteCheckoutSettings,
+  QUOTE_PAGE_BASELINE,
+  QUOTE_PAGE_EXPERIMENTS,
+  type QuotePageExperiment,
+  type QuotePageVariation,
 } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { DEFAULT_PRICING_SETTINGS, loadPricingSettings } from './settings';
@@ -245,9 +249,15 @@ const DEFAULT_CHECKOUT: QuoteCheckoutSettings = {
  * (`quoting.measuring_agent`) sets a split for the link's group, and a link already opened keeps its
  * variant; one that is not running shows every link its baseline. `walletVisitDays` offers the visit day as the wallet's delivery options, which
  * makes the wallet ask for a delivery address too; it stays off until that has been tried on a phone.
+ *
+ * `standardPage` is the page test's baseline: the page every link opens while that test is off, and
+ * the one the measuring agent keeps its share of links on while it runs. Defaulted, so a setting saved
+ * before the price-first page existed opens it; choosing `express` switches every link back to the
+ * page it replaced.
  */
 export const QuotePageConfigSchema = z.strictObject({
   walletVisitDays: z.boolean().default(false),
+  standardPage: z.enum(QUOTE_PAGE_EXPERIMENTS.page).default(QUOTE_PAGE_BASELINE.page),
   checkout: QuoteCheckoutSettings.default(DEFAULT_CHECKOUT),
   experiments: z
     .strictObject({
@@ -260,9 +270,31 @@ export const QuotePageConfigSchema = z.strictObject({
 });
 export type QuotePageConfig = z.infer<typeof QuotePageConfigSchema>;
 
+/** Each test's variants, its baseline first. */
+type QuotePageVariants = {
+  readonly [K in QuotePageExperiment]: readonly [QuotePageVariation[K], ...QuotePageVariation[K][]];
+};
+
+/**
+ * A test's variants with its baseline first. Every test's is the first listed in
+ * `QUOTE_PAGE_EXPERIMENTS` but the page test's, whose baseline is the business's standard page.
+ */
+export function quotePageVariants<K extends QuotePageExperiment>(
+  config: Pick<QuotePageConfig, 'standardPage'>,
+  test: K,
+): QuotePageVariants[K] {
+  const { standardPage } = config;
+  const variants: QuotePageVariants = {
+    ...QUOTE_PAGE_EXPERIMENTS,
+    page: [standardPage, ...QUOTE_PAGE_EXPERIMENTS.page.filter((page) => page !== standardPage)],
+  };
+  return variants[test];
+}
+
 /** The baseline for every link, and no visit day in the wallet: what a business has until it sets its own. */
 export const DEFAULT_QUOTE_PAGE: QuotePageConfig = {
   walletVisitDays: false,
+  standardPage: QUOTE_PAGE_BASELINE.page,
   checkout: DEFAULT_CHECKOUT,
   experiments: { page: false, defaultDay: false, barTheme: false, giftCard: false },
 };

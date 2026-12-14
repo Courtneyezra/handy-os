@@ -1140,8 +1140,14 @@ export function Lines({
   keptPrices = null,
   label = 'The jobs on your quote',
   tags,
+  totalAbove = false,
 }: {
   quote: Quote;
+  /**
+   * The price-first card says the total above the list: each job starts folded to its title and
+   * price, and the materials and the total row are left out here (`Materials` draws the first).
+   */
+  totalAbove?: boolean;
   /** The list's name, where it is not the quote's own jobs. */
   label?: string;
   /** A word over a job, by its key. */
@@ -1211,7 +1217,8 @@ export function Lines({
                     <LineRow
                       key={option.key}
                       line={priced(option)}
-                      collapsible={quote.lines.length >= FOLD_FROM}
+                      collapsible={totalAbove || quote.lines.length >= FOLD_FROM}
+                      brief={totalAbove}
                       crossed={false}
                       onCross={undefined}
                       choice={{
@@ -1229,7 +1236,8 @@ export function Lines({
             <li key={line.key}>
               <LineRow
                 line={priced(line)}
-                collapsible={quote.lines.length >= FOLD_FROM}
+                collapsible={totalAbove || quote.lines.length >= FOLD_FROM}
+                brief={totalAbove}
                 crossed={crossed}
                 tag={tags?.get(line.key)}
                 onCross={
@@ -1248,45 +1256,7 @@ export function Lines({
         )}
       </ul>
       {giftStillYours}
-      <section aria-label="Materials" className="mt-3 pt-3 border-t border-white/10">
-        <p className="text-[11px] font-semibold uppercase tracking-wide mb-2 text-slate-400">Materials</p>
-        {materials.length === 0 ? (
-          <p className="text-[12px] text-slate-300">No materials needed for this work.</p>
-        ) : (
-          <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {materials.map((m, i) => (
-              <li key={`${m.name}-${i}`} className="flex items-center gap-2 rounded-lg p-2 bg-white/5">
-                <span
-                  className="h-10 w-10 rounded shrink-0 flex items-center justify-center text-sm bg-white/10"
-                  aria-hidden="true"
-                >
-                  🧱
-                </span>
-                <span className="text-[12px] leading-snug line-clamp-2 text-slate-200">
-                  {m.name}
-                  {m.quantity !== 1 ? ` × ${m.quantity}` : ''}
-                  {m.estimate && (
-                    <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#FACC15]">
-                      Estimate
-                    </span>
-                  )}
-                  {m.customerSupplies && (
-                    <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                      You supply
-                    </span>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {materials.some((m) => m.estimate) && (
-          <p className="text-[10.5px] text-slate-400 mt-2">
-            An estimate is an allowance for a part we confirm before the work. If the real part costs more, we
-            ask you first.
-          </p>
-        )}
-      </section>
+      {!totalAbove && <MaterialsList materials={materials} />}
       {options}
       {quote.included && (
         <p className="mt-2 text-[12px] font-medium text-slate-300">
@@ -1299,12 +1269,14 @@ export function Lines({
           <span>−{pounds(stepPence)}</span>
         </p>
       )}
-      <div className="mt-2 pt-2 border-t flex justify-between items-center font-bold border-white/10">
-        <span className="text-white">{saved > 0 ? 'This visit' : 'Total'}</span>
-        <span className="text-[#7DB00E] text-lg tabular-nums">
-          {totalPence === null ? '…' : pounds(totalPence)}
-        </span>
-      </div>
+      {!totalAbove && (
+        <div className="mt-2 pt-2 border-t flex justify-between items-center font-bold border-white/10">
+          <span className="text-white">{saved > 0 ? 'This visit' : 'Total'}</span>
+          <span className="text-[#7DB00E] text-lg tabular-nums">
+            {totalPence === null ? '…' : pounds(totalPence)}
+          </span>
+        </div>
+      )}
       {afterTotal}
       {quote.answerable && saved > 0 && (
         <p className="text-[10.5px] text-slate-400 mt-1.5" role="status">
@@ -1316,6 +1288,62 @@ export function Lines({
   );
 }
 
+type LineMaterial = NonNullable<QuotePageLine['materials']>[number];
+
+/** The materials of the jobs kept, each as the quote names it, with what is an estimate or the customer's to supply. */
+function MaterialsList({ materials }: { materials: readonly LineMaterial[] }) {
+  return (
+    <section aria-label="Materials" className="mt-3 pt-3 border-t border-white/10">
+      <p className="text-[11px] font-semibold uppercase tracking-wide mb-2 text-slate-400">Materials</p>
+      {materials.length === 0 ? (
+        <p className="text-[12px] text-slate-300">No materials needed for this work.</p>
+      ) : (
+        <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {materials.map((m, i) => (
+            <li key={`${m.name}-${i}`} className="flex items-center gap-2 rounded-lg p-2 bg-white/5">
+              <span
+                className="h-10 w-10 rounded shrink-0 flex items-center justify-center text-sm bg-white/10"
+                aria-hidden="true"
+              >
+                🧱
+              </span>
+              <span className="text-[12px] leading-snug line-clamp-2 text-slate-200">
+                {m.name}
+                {m.quantity !== 1 ? ` × ${m.quantity}` : ''}
+                {m.estimate && (
+                  <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#FACC15]">
+                    Estimate
+                  </span>
+                )}
+                {m.customerSupplies && (
+                  <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    You supply
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {materials.some((m) => m.estimate) && (
+        <p className="text-[10.5px] text-slate-400 mt-2">
+          An estimate is an allowance for a part we confirm before the work. If the real part costs more, we
+          ask you first.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** The materials of the jobs on the visit, for a card that sets them apart from the jobs (`Lines` with `totalAbove`). */
+export function Materials({ quote, declined }: { quote: Quote; declined: readonly string[] }) {
+  const out = leftOut(quote.lines, quote.answerable ? declined : []);
+  const kept = quote.lines.filter((line) =>
+    line.answer !== null ? line.answer !== 'declined' : !out.has(line.key),
+  );
+  return <MaterialsList materials={kept.flatMap((line) => line.materials ?? [])} />;
+}
+
 /**
  * One job: the old `QuoteLineRow`. The category tile, the title and the all-in price, the
  * labour and materials split, "What we'll do", "Priced assuming" and "Not included". A recorded answer shows on
@@ -1324,6 +1352,7 @@ export function Lines({
 function LineRow({
   line,
   collapsible,
+  brief = false,
   crossed,
   onCross,
   choice,
@@ -1332,6 +1361,11 @@ function LineRow({
   line: QuotePageLine;
   tag?: string | undefined;
   collapsible: boolean;
+  /**
+   * Folded, the row is its title and price alone: the split and the line saying there is more to
+   * read wait for the tap, so the jobs and the ways to book fit a phone's first screen.
+   */
+  brief?: boolean;
   crossed: boolean;
   onCross: (() => void) | undefined;
   /** Set on an option of an either-or pair: whether it is the one kept, and how to keep it. */
@@ -1406,7 +1440,7 @@ function LineRow({
           >
             {line.description}
           </span>
-          {isWork && !crossed && (
+          {isWork && !crossed && !(brief && !open) && (
             <p className="text-[11px] font-medium tabular-nums mt-0.5 text-slate-300">
               Labour {pounds(labourPence)} · Materials {pounds(materialsPence)} included
             </p>
@@ -1476,7 +1510,7 @@ function LineRow({
           )}
         </span>
       </div>
-      {!open && !crossed && (steps.length > 0 || conditions > 0) && (
+      {!open && !crossed && !brief && (steps.length > 0 || conditions > 0) && (
         <p className="px-2.5 pb-2 text-[10.5px] text-slate-400">
           {steps.length > 0 && conditions > 0
             ? 'What we’ll do and the conditions: tap to read them'

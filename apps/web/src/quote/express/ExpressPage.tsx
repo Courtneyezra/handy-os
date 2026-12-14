@@ -1,5 +1,5 @@
 /**
- * The customer's quote page as the Express baseline (docs/handover/quote-express): the quote with
+ * The customer's quote page as the Express handover drew it (docs/handover/quote-express): the quote with
  * every free choice already made, one Book button in a sticky bar, and every other choice one tap
  * away in the bar as it grows.
  *
@@ -16,6 +16,13 @@
  * The sections under the price are shared with the live page: the Handy Guarantee with the cover,
  * the handyman with his trades, the business's example work, why to buy once, the business's Google
  * reviews, and the comparison. The gallery and the reviews are hidden while the business has none.
+ *
+ * The page has two layouts over this one booking, by the link's arm of the page test
+ * (`variation.page`). `express` is the one above. `price_first` (`PriceFirst.tsx`) puts the total,
+ * the jobs, the ways to book and Book on the first phone screen under a one-line welcome, and says
+ * each thing once below them: what happens after booking, who is coming, the work, the reviews, one
+ * guarantee section, and the answers on moving, cancelling, extra work and materials. Nothing about
+ * the price, the choice or paying differs between them.
  */
 import {
   QUOTE_CHECKOUT_REFUSALS,
@@ -39,6 +46,7 @@ import {
   CoverBadge,
   GIFT_GONE,
   Lines,
+  Materials,
   OPTION_GONE,
   PriceAdjustments,
   Protection,
@@ -84,7 +92,7 @@ import {
   type VisitChoice,
   type Way,
 } from './choice';
-import { FlexibleDetail } from './Choosing';
+import { FlexibleDetail, PayRows } from './Choosing';
 import { ExtrasBeforeBook, extrasOnCard, WaysToBook } from './Ways';
 import { CardFields } from './CardFields';
 import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from './CheckoutSheet';
@@ -92,6 +100,15 @@ import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
 import { ContextNotes, presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
+import {
+  AtWork,
+  BeforeYouBook,
+  CardBook,
+  NextSteps,
+  PriceFirstHero,
+  ProofLine,
+  WhoIsComing,
+} from './PriceFirst';
 import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { useSheetPhase, useStepBack } from './sheetMotion';
@@ -904,6 +921,158 @@ export function ExpressPage({
     }
   }, [review]);
 
+  // ---- the two layouts' shared parts
+  const priceFirst = variation.page === 'price_first';
+  const visitMinutes = quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0);
+  // A job is crossed while the quote can still change: never once checkout has begun.
+  const cardQuote = view.checkout ? { ...quote, answerable: false } : quote;
+  const totalBlock = rangeOnly ? (
+    // No price to book on this job (Ben keeps it to the guide): the range only.
+    <>
+      <div className="text-slate-400 text-sm mb-1">Guide price for this job</div>
+      <div className="text-4xl font-black tabular-nums text-white" data-testid="quote-guide">
+        {guide ? `${pounds(guide.lowPence)} to ${pounds(guide.highPence)}` : 'Price to be confirmed'}
+      </div>
+      <p className="text-xs mt-1 text-slate-300">
+        A guide only: there is no price to book online yet. Message us to take it further.
+      </p>
+    </>
+  ) : (
+    <div className="text-5xl font-black tabular-nums text-white" data-testid="quote-total">
+      {due ? pounds(due.totalPence) : '…'}
+    </div>
+  );
+  const waysBlock = threeWays && (
+    <>
+      <WaysToBook
+        ways={ways}
+        choice={choice}
+        notes={wayNotes}
+        recommended={recommendedWayId(view.wayAdvice, ways)}
+        onPick={(way) => chooseFrom('card', way.choice)}
+      />
+      {chosenWay === 'relax' && flexibleOffer && <FlexibleDetail offer={flexibleOffer} />}
+      {(chosenWay === 'day' || (todayOffer && chosenWay !== 'relax')) && stripBlock}
+    </>
+  );
+  const soonestLine = soonest && <p className="ex-soonest">Our soonest day is {longDay(soonest)}</p>;
+  // The ways to pay, as acceptance marks only: never a button.
+  const cardMarks = (
+    <div className="ex-marks">
+      <CardBrandStrip flat />
+    </div>
+  );
+  const jobLines = (
+    <Lines
+      afterTotal={priceFirst ? null : cardMarks}
+      totalAbove={priceFirst}
+      quote={cardQuote}
+      declined={declined}
+      keptPrices={state.linePrices}
+      onCross={(key) => {
+        setDeclined(declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key]);
+        setProblem(null);
+      }}
+      onKeep={(line) => {
+        setDeclined(keepOption(quote.lines, declined, line));
+        setProblem(null);
+      }}
+      gift={
+        giftOption && offer
+          ? {
+              option: giftOption,
+              paused: state.giftPaused,
+              minQuotePence: offer.minQuotePence,
+            }
+          : null
+      }
+      onRemoveGift={undefined}
+      giftStillYours={null}
+      options={
+        // The rest of the price, between the jobs and the total, so the list adds up to it:
+        // a saving shows in green with its minus, a charge as it is.
+        receiptRows(state.rows).length > 0 ? (
+          <ul className="ex-fee-rows" aria-label="Also in your price">
+            {receiptRows(state.rows).map((row) => (
+              <li key={row.label} data-good={row.good ? '' : undefined}>
+                <span>{row.label}</span>
+                <span>{row.pence < 0 ? `−${pounds(-row.pence)}` : pounds(row.pence)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null
+      }
+      alsoPence={receiptRows(state.rows).reduce((sum, row) => sum + row.pence, 0)}
+      totalPence={due ? due.totalPence : null}
+    />
+  );
+  const giftBlock = offer && (
+    <GiftCard
+      offer={offer}
+      picked={giftOption && giftTiles(offer).includes(giftOption) ? giftOption.id : null}
+      paused={state.giftPaused}
+      handymanName={who}
+      heldUntil={heldUntil}
+      onPick={(id) => {
+        setProblem(null);
+        onGiftChange(id);
+        track({ name: 'gift_changed', id });
+      }}
+      onDecline={() => {
+        onGiftChange(null);
+        track({ name: 'gift_removed' });
+      }}
+      onRestore={() => onGiftChange(giftTiles(offer)[0]!.id)}
+    />
+  );
+  const noDaysNote = noDays && (
+    <p className="ex-nodays" role="status">
+      {NO_DAY_WORDS}
+      {noDaysLink && (
+        <>
+          {' '}
+          <a href={noDaysLink} target="_blank" rel="noopener noreferrer">
+            Message us on WhatsApp
+          </a>
+        </>
+      )}
+    </p>
+  );
+  const waitingBlock = view.checkout && (
+    <div ref={waiting} className="mt-4 text-left">
+      <Waiting
+        checkout={view.checkout}
+        client={client}
+        onChanged={onChanged}
+        track={track}
+        left={leftPaying}
+      />
+    </div>
+  );
+  const askLink = view.business.whatsapp && (
+    <a
+      className="ex-ask"
+      href={whatsappLink(view.business.whatsapp, 'Hi, I have a question about my quote')}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      <MessageCircle size={16} strokeWidth={2.2} aria-hidden="true" />
+      Ask a question on WhatsApp
+    </a>
+  );
+  const extrasBlock = threeWays && (
+    <ExtrasBeforeBook extras={cardExtras} state={state} onToggle={toggleOption} />
+  );
+  const flexHint = !rangeOnly && !threeWays && due && cheapest < due.totalPence && (
+    <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
+  );
+  const depositCoversMaterials = state.paymentOption === 'deposit_then_balance' &&
+    onVisit.some((line) => (line.materialsPence ?? 0) > 0) && (
+      <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
+        Your deposit covers your materials in full, plus a share of the labour.
+      </p>
+    );
+
   return (
     <>
       {paymentNotice && !(sheetSettings && sheet) && <p role="alert">{paymentNotice}</p>}
@@ -918,10 +1087,16 @@ export function ExpressPage({
               {...(sheetSettings && sheet === 'open' ? { inert: '' } : {})}
             >
               <StickyHeader business={view.business} skin={shown.skin ?? null} express />
-              <ValueHero view={shown}>
-                {quote.explanation && <Explanation text={quote.explanation} />}
-              </ValueHero>
-              <div className="relative z-30 -mt-20 mb-4 px-4">
+              {priceFirst ? (
+                <PriceFirstHero view={shown} fixed={!rangeOnly} />
+              ) : (
+                <ValueHero view={shown}>
+                  {quote.explanation && <Explanation text={quote.explanation} />}
+                </ValueHero>
+              )}
+              <div
+                className={priceFirst ? 'relative z-30 -mt-4 mb-4 px-4' : 'relative z-30 -mt-20 mb-4 px-4'}
+              >
                 <div className="w-full max-w-lg mx-auto">
                   <QuoteTimer
                     lockedUntil={rangeOnly ? null : view.priceLockedUntil}
@@ -930,236 +1105,172 @@ export function ExpressPage({
                     corner="var(--ex-corner)"
                   >
                     <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
-                      <div className="p-6 text-center" role="region" aria-label="Your price">
-                        <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
-                        {!rangeOnly && (
-                          <div className="text-slate-400 text-sm mb-1">
-                            {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
-                          </div>
-                        )}
-                        {rangeOnly ? (
-                          // No price to book on this job (Ben keeps it to the guide): the range only.
-                          <>
-                            <div className="text-slate-400 text-sm mb-1">Guide price for this job</div>
-                            <div
-                              className="text-4xl font-black tabular-nums text-white"
-                              data-testid="quote-guide"
-                            >
-                              {guide
-                                ? `${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`
-                                : 'Price to be confirmed'}
-                            </div>
-                            <p className="text-xs mt-1 text-slate-300">
-                              A guide only: there is no price to book online yet. Message us to take it
-                              further.
-                            </p>
-                          </>
-                        ) : (
-                          <div
-                            className="text-5xl font-black tabular-nums text-white"
-                            data-testid="quote-total"
-                          >
-                            {due ? pounds(due.totalPence) : '…'}
-                          </div>
-                        )}
-                        {/* The insurer's cover, straight under the price. */}
-                        <CoverBadge trust={view.trust} />
-                        {threeWays && (
-                          <>
-                            <WaysToBook
-                              ways={ways}
-                              choice={choice}
-                              notes={wayNotes}
-                              recommended={recommendedWayId(view.wayAdvice, ways)}
-                              onPick={(way) => chooseFrom('card', way.choice)}
-                            />
-                            {chosenWay === 'relax' && flexibleOffer && (
-                              <FlexibleDetail offer={flexibleOffer} />
-                            )}
-                            {(chosenWay === 'day' || (todayOffer && chosenWay !== 'relax')) && stripBlock}
-                          </>
-                        )}
-                        {soonest && <p className="ex-soonest">Our soonest day is {longDay(soonest)}</p>}
-                        <Lines
-                          afterTotal={
-                            // The ways to pay, as acceptance marks only, under the total: never a button.
-                            <div className="ex-marks">
-                              <CardBrandStrip flat />
-                            </div>
-                          }
-                          // A job is crossed while the quote can still change: never once checkout has begun.
-                          quote={view.checkout ? { ...quote, answerable: false } : quote}
-                          declined={declined}
-                          keptPrices={state.linePrices}
-                          onCross={(key) => {
-                            setDeclined(
-                              declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
-                            );
-                            setProblem(null);
-                          }}
-                          onKeep={(line) => {
-                            setDeclined(keepOption(quote.lines, declined, line));
-                            setProblem(null);
-                          }}
-                          gift={
-                            giftOption && offer
-                              ? {
-                                  option: giftOption,
-                                  paused: state.giftPaused,
-                                  minQuotePence: offer.minQuotePence,
-                                }
-                              : null
-                          }
-                          onRemoveGift={undefined}
-                          giftStillYours={null}
-                          options={
-                            // The rest of the price, between the jobs and the total, so the list adds up to it:
-                            // a saving shows in green with its minus, a charge as it is.
-                            receiptRows(state.rows).length > 0 ? (
-                              <ul className="ex-fee-rows" aria-label="Also in your price">
-                                {receiptRows(state.rows).map((row) => (
-                                  <li key={row.label} data-good={row.good ? '' : undefined}>
-                                    <span>{row.label}</span>
-                                    <span>
-                                      {row.pence < 0 ? `−${pounds(-row.pence)}` : pounds(row.pence)}
-                                    </span>
-                                  </li>
-                                ))}
-                              </ul>
-                            ) : null
-                          }
-                          alsoPence={receiptRows(state.rows).reduce((sum, row) => sum + row.pence, 0)}
-                          totalPence={due ? due.totalPence : null}
-                        />
-                        {!rangeOnly && (
-                          <div className="text-xs mt-3 leading-snug">
-                            <span className="font-bold text-white">All-in fixed price.</span>{' '}
-                            {due && (
-                              <span style={{ color: 'var(--quote-green)' }}>
-                                {state.paymentOption === 'pay_in_full'
-                                  ? `Pay ${pounds(due.todayPence)} in full today.`
-                                  : `Just ${pounds(due.todayPence)} to reserve today.`}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
-                        {threeWays && (
-                          <>
-                            <ExtrasBeforeBook extras={cardExtras} state={state} onToggle={toggleOption} />
-                          </>
-                        )}
-                        {!rangeOnly && !threeWays && due && cheapest < due.totalPence && (
-                          <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
-                        )}
-
-                        {offer && (
-                          <GiftCard
-                            offer={offer}
-                            picked={
-                              giftOption && giftTiles(offer).includes(giftOption) ? giftOption.id : null
-                            }
-                            paused={state.giftPaused}
-                            handymanName={who}
-                            heldUntil={heldUntil}
-                            onPick={(id) => {
-                              setProblem(null);
-                              onGiftChange(id);
-                              track({ name: 'gift_changed', id });
-                            }}
-                            onDecline={() => {
-                              onGiftChange(null);
-                              track({ name: 'gift_removed' });
-                            }}
-                            onRestore={() => onGiftChange(giftTiles(offer)[0]!.id)}
-                          />
-                        )}
-
-                        {noDays && (
-                          <p className="ex-nodays" role="status">
-                            {NO_DAY_WORDS}
-                            {noDaysLink && (
-                              <>
-                                {' '}
-                                <a href={noDaysLink} target="_blank" rel="noopener noreferrer">
-                                  Message us on WhatsApp
-                                </a>
-                              </>
-                            )}
-                          </p>
-                        )}
-                        {!threeWays && stripBlock}
-
-                        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
-                          {CHIPS.map((item) => (
-                            <span
-                              key={item.label}
-                              className="inline-flex items-center gap-1 whitespace-nowrap [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:text-[#7DB00E] text-slate-200"
-                            >
-                              {item.icon}
-                              {item.label}
-                            </span>
-                          ))}
-                        </div>
-                        {state.paymentOption === 'deposit_then_balance' &&
-                          onVisit.some((line) => (line.materialsPence ?? 0) > 0) && (
-                            <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
-                              Your deposit covers your materials in full, plus a share of the labour.
+                      {priceFirst ? (
+                        <div className="p-5 text-center" role="region" aria-label="Your price">
+                          {!rangeOnly && <div className="text-slate-400 text-sm mb-1">Your fixed price</div>}
+                          {totalBlock}
+                          {!rangeOnly && (
+                            <p className="pf-fixed">
+                              {quote.vatPence > 0 ? 'Includes VAT. ' : ''}It will not change on the day.
                             </p>
                           )}
-                        <TeamStrip team={view.team} />
-                        <YourPhotos media={view.customerMedia} />
-                        <p className="ex-fixed">
-                          <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
-                          <span>
-                            <strong className="text-white">Fixed price.</strong> If extra work is needed, you
-                            accept a revised quote before it starts.
-                          </span>
-                        </p>
-                        <PresentationAnswers view={view} quote={quote} facts={facts} />
-                        {view.checkout && (
-                          <div ref={waiting} className="mt-4 text-left">
-                            <Waiting
-                              checkout={view.checkout}
-                              client={client}
-                              onChanged={onChanged}
-                              track={track}
-                              left={leftPaying}
-                            />
-                          </div>
-                        )}
-                        <div className="mt-4 text-left">
-                          <Protection businessName={view.business.name} trust={view.trust} />
+                          {jobLines}
+                          {!rangeOnly && (threeWays || stripBlock) && (
+                            <h2 className="pf-label">When suits you?</h2>
+                          )}
+                          {waysBlock}
+                          {!threeWays && stripBlock}
+                          {soonestLine}
+                          {/* A fixed price is said under the total and answered under the card: never a third time here. */}
+                          {quote.presentation.leadWith !== 'scope_certainty' && (
+                            <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
+                          )}
+                          {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
+                          {extrasBlock}
+                          {flexHint}
+                          {giftBlock}
+                          {noDaysNote}
+                          {!rangeOnly && !noDays && !view.checkout && (
+                            <>
+                              <div
+                                className="ex-group pf-pay"
+                                role="radiogroup"
+                                aria-labelledby="pf-pay-title"
+                              >
+                                <h2 id="pf-pay-title">How to pay</h2>
+                                <PayRows
+                                  deposit={state.depositPrice}
+                                  full={state.fullPrice}
+                                  paymentOption={state.paymentOption}
+                                  onPayOption={payOption}
+                                />
+                              </div>
+                              {depositCoversMaterials}
+                              <CardBook
+                                choice={choice}
+                                todayPence={due?.todayPence ?? null}
+                                busy={pay.isPending}
+                                onBook={book}
+                              />
+                              {cardMarks}
+                            </>
+                          )}
+                          <ProofLine view={view} />
+                          <Materials quote={cardQuote} declined={declined} />
+                          <YourPhotos media={view.customerMedia} />
+                          <PresentationAnswers
+                            view={view}
+                            quote={quote}
+                            facts={facts}
+                            skip={['scope_certainty']}
+                          />
+                          {waitingBlock}
+                          {askLink}
                         </div>
-                        {view.business.whatsapp && (
-                          <a
-                            className="ex-ask"
-                            href={whatsappLink(
-                              view.business.whatsapp,
-                              'Hi, I have a question about my quote',
-                            )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <MessageCircle size={16} strokeWidth={2.2} aria-hidden="true" />
-                            Ask a question on WhatsApp
-                          </a>
-                        )}
-                      </div>
+                      ) : (
+                        <div className="p-6 text-center" role="region" aria-label="Your price">
+                          <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
+                          {!rangeOnly && (
+                            <div className="text-slate-400 text-sm mb-1">
+                              {view.customerFirstName
+                                ? `${view.customerFirstName}, your quote`
+                                : 'Your quote'}
+                            </div>
+                          )}
+                          {totalBlock}
+                          {/* The insurer's cover, straight under the price. */}
+                          <CoverBadge trust={view.trust} />
+                          {waysBlock}
+                          {soonestLine}
+                          {jobLines}
+                          {!rangeOnly && (
+                            <div className="text-xs mt-3 leading-snug">
+                              <span className="font-bold text-white">All-in fixed price.</span>{' '}
+                              {due && (
+                                <span style={{ color: 'var(--quote-green)' }}>
+                                  {state.paymentOption === 'pay_in_full'
+                                    ? `Pay ${pounds(due.todayPence)} in full today.`
+                                    : `Just ${pounds(due.todayPence)} to reserve today.`}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
+                          {extrasBlock}
+                          {flexHint}
+
+                          {giftBlock}
+
+                          {noDaysNote}
+                          {!threeWays && stripBlock}
+
+                          <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
+                            {CHIPS.map((item) => (
+                              <span
+                                key={item.label}
+                                className="inline-flex items-center gap-1 whitespace-nowrap [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:text-[#7DB00E] text-slate-200"
+                              >
+                                {item.icon}
+                                {item.label}
+                              </span>
+                            ))}
+                          </div>
+                          {depositCoversMaterials}
+                          <TeamStrip team={view.team} />
+                          <YourPhotos media={view.customerMedia} />
+                          <p className="ex-fixed">
+                            <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
+                            <span>
+                              <strong className="text-white">Fixed price.</strong> If extra work is needed,
+                              you accept a revised quote before it starts.
+                            </span>
+                          </p>
+                          <PresentationAnswers view={view} quote={quote} facts={facts} />
+                          {waitingBlock}
+                          <div className="mt-4 text-left">
+                            <Protection businessName={view.business.name} trust={view.trust} />
+                          </div>
+                          {askLink}
+                        </div>
+                      )}
                     </div>
                   </QuoteTimer>
                 </div>
               </div>
-              <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
-              <MeetHandyman
-                view={shown}
-                minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
-              />
-              <Reels view={view} />
-              <WorkGallery view={view} />
-              <BuyCheap />
-              <SocialProof view={view} />
-              <Compare />
+              {priceFirst ? (
+                <>
+                  {quote.explanation && (
+                    <section className="pf-section">
+                      <div className="pf-inner">
+                        <Explanation text={quote.explanation} light />
+                      </div>
+                    </section>
+                  )}
+                  {!rangeOnly && (
+                    <NextSteps
+                      payInFull={state.paymentOption === 'pay_in_full'}
+                      wePickTheDay={choice.kind === 'relax'}
+                    />
+                  )}
+                  <WhoIsComing view={shown} minutes={visitMinutes} />
+                  <AtWork view={view} />
+                  {view.reviews && <SocialProof view={view} />}
+                  <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} plain />
+                  {!rangeOnly && (
+                    <BeforeYouBook cancellation={view.express?.terms?.cancellation ?? null} lines={onVisit} />
+                  )}
+                </>
+              ) : (
+                <>
+                  <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
+                  <MeetHandyman view={shown} minutes={visitMinutes} />
+                  <Reels view={view} />
+                  <WorkGallery view={view} />
+                  <BuyCheap />
+                  <SocialProof view={view} />
+                  <Compare />
+                </>
+              )}
               <Footer business={view.business} />
               {/* Room under the footer for the sticky bar and the chip above it, so the footer and its
                 link to the privacy notice can be scrolled clear of them. */}

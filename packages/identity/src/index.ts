@@ -151,9 +151,13 @@ export {
 } from './landlord-confirm';
 export {
   addNote,
+  customerDoorNotes,
+  DoorNotesNotTheirsError,
   notesAbout,
   NoteSubjectNotFoundError,
   setAccessNotes,
+  setCustomerDoorNotes,
+  type DoorNotes,
   type Note,
   type NoteSubject,
 } from './notes';

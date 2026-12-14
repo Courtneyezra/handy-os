@@ -64,6 +64,16 @@ export const QUOTE_SERVICE_ADDRESS_REFUSALS = [
 export type QuoteServiceAddressRefusal = (typeof QUOTE_SERVICE_ADDRESS_REFUSALS)[number];
 
 /**
+ * Why the quote page did not save how to get in.
+ *
+ *   invalid        not the two fields the route takes
+ *   not_available  the page does not ask on this link: the job is not paid or has ended, it is not
+ *                  the price-first page, or the home's words are someone else's
+ */
+export const QUOTE_ACCESS_REFUSALS = ['invalid', 'not_available'] as const;
+export type QuoteAccessRefusal = (typeof QUOTE_ACCESS_REFUSALS)[number];
+
+/**
  * Why the quote page did not add extras to a booked job.
  *
  *   invalid            not a list of extras the route takes

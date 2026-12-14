@@ -25,7 +25,12 @@ import {
 import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
 import { assignVariant, assignWeightedVariant } from '@handy-os/domain';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
-import { loadMeasuringAgentConfig, loadQuotePageConfig, type QuotePageConfig } from './quote-agent-settings';
+import {
+  loadMeasuringAgentConfig,
+  loadQuotePageConfig,
+  quotePageVariants,
+  type QuotePageConfig,
+} from './quote-agent-settings';
 import { agentGroupOf } from './quote-outcomes';
 
 const { caseFiles, events, quoteLinks, quoteVersions, quotes } = schema;
@@ -43,10 +48,15 @@ export function quotePageVariation(
   agent?: { weights: MeasuringAgentConfig['weights']; group: MeasuringAgentGroup },
 ): QuotePageVariation {
   const pick = <K extends QuotePageExperiment>(test: K) => {
+    // A test that is off shows every link its baseline, which for the page test is the business's
+    // standard page. A running test splits links in the test's own order, so changing the standard
+    // page moves no link from the page it has been opening.
+    if (!config.experiments[test]) return quotePageVariants(config, test)[0];
+    const variants = QUOTE_PAGE_EXPERIMENTS[test];
     const split = agent?.weights[test]?.[agent.group];
-    if (config.experiments[test] && split && isSplitOf(test, split))
-      return assignWeightedVariant(linkToken, test, QUOTE_PAGE_EXPERIMENTS[test], split);
-    return assignVariant(linkToken, test, QUOTE_PAGE_EXPERIMENTS[test], config.experiments[test]);
+    return split && isSplitOf(test, split)
+      ? assignWeightedVariant(linkToken, test, variants, split)
+      : assignVariant(linkToken, test, variants, true);
   };
   return {
     page: pick('page'),

@@ -342,15 +342,26 @@ export function MeetHandyman({
   view,
   minutes,
   compact = false,
+  coming,
+  children,
 }: {
   view: QuotePageView;
   /** How long he expects to be on site, the welcome gift's time included when it stays on the visit. */
   minutes?: number | undefined;
   compact?: boolean;
+  /**
+   * The price-first page's words: he is named as who is coming, with the day once it is booked to
+   * him (`day`, as the customer reads it), and nothing says he checked the quote, which no handyman does.
+   */
+  coming?: { day: string | null } | undefined;
+  /** Under his profile, inside the band: the price-first page puts the team there. */
+  children?: ReactNode;
 }) {
   const skin = skinOf(view);
   if (!skin) return null;
   const trades = skin.trades.map(tradeWords);
+  const label = coming ? 'Who is coming' : 'Meet your handyman';
+  const onSite = minutes !== undefined && minutes > 0 ? durationLabel(minutes) : null;
   const profile = (
     <div className="w-full max-w-2xl md:max-w-3xl mx-auto">
       {skin.scenes.banner && (
@@ -364,7 +375,7 @@ export function MeetHandyman({
       {!compact && (
         <div className="text-center mb-8">
           <div className="text-xs md:text-sm font-bold uppercase tracking-[0.12em] mb-2 text-[#a3d65f]">
-            Meet your handyman
+            {label}
           </div>
           <h2 className="text-3xl md:text-4xl lg:text-5xl font-extrabold leading-[1.1] tracking-tight text-white">
             {skin.name} <span className="text-[#a3d65f]">does your job.</span>
@@ -397,15 +408,26 @@ export function MeetHandyman({
             <span className="text-2xl font-extrabold text-white">{skin.name}</span>
             <span className="font-semibold text-[#a3d65f]">from {view.business.name}</span>
           </div>
-          {minutes !== undefined && minutes > 0 && (
+          {onSite && (
             <div className="flex items-center gap-2 mt-1.5 text-sm text-slate-300">
               <Clock className="w-4 h-4 text-[#7DB00E]" aria-hidden="true" />
-              <span>Looked over your job: {durationLabel(minutes)} on site.</span>
+              <span>
+                {coming
+                  ? `${onSite.charAt(0).toUpperCase()}${onSite.slice(1)} on site.`
+                  : `Looked over your job: ${onSite} on site.`}
+              </span>
             </div>
           )}
-          <p className="mt-3 text-[15px] leading-relaxed text-slate-300">
-            {skin.intro ?? `${skin.name} has checked your quote and will do the work.`}
-          </p>
+          {coming?.day && (
+            <p className="mt-3 text-[15px] font-semibold leading-relaxed text-white">
+              {skin.name} is booked for {coming.day}.
+            </p>
+          )}
+          {(skin.intro || !coming) && (
+            <p className="mt-3 text-[15px] leading-relaxed text-slate-300">
+              {skin.intro ?? `${skin.name} has checked your quote and will do the work.`}
+            </p>
+          )}
           {trades.length > 0 && (
             <ul className="flex flex-wrap items-center gap-2 mt-4" aria-label={`${skin.name}’s trades`}>
               {trades.map((trade) => (
@@ -420,16 +442,23 @@ export function MeetHandyman({
           )}
         </div>
       </div>
+      {children}
     </div>
   );
   if (compact)
     return (
-      <section aria-label="Your handyman" className="bg-[#1D2D3D] rounded-3xl shadow-2xl px-5 py-6 sm:px-6">
+      <section
+        aria-label={coming ? label : 'Your handyman'}
+        className="bg-[#1D2D3D] rounded-3xl shadow-2xl px-5 py-6 sm:px-6"
+      >
         {profile}
       </section>
     );
   return (
-    <SectionWrapper className="bg-[#1D2D3D] py-16 lg:py-24" aria-label="Meet your handyman">
+    <SectionWrapper
+      className={`bg-[#1D2D3D] ${coming ? 'py-12 lg:py-16' : 'py-16 lg:py-24'}`}
+      aria-label={label}
+    >
       {profile}
     </SectionWrapper>
   );
@@ -635,10 +664,16 @@ function PolicyDetails({ trust }: { trust: QuotePageView['trust'] }) {
 export function HandyGuarantee({
   view,
   imageUrl,
+  plain = false,
 }: {
   view: QuotePageView;
   /** The handyman's guarantee scene, when the business has set one. */
   imageUrl?: string | undefined;
+  /**
+   * The price-first page's one guarantee section: headed by what every job comes with, without the
+   * price-objection headline and its closing line.
+   */
+  plain?: boolean;
 }) {
   if (!view.quote) return null;
   const { guaranteeOrder, fears } = view.quote.presentation;
@@ -661,9 +696,9 @@ export function HandyGuarantee({
           tabIndex={-1}
           className="rounded text-3xl font-extrabold leading-[1.1] tracking-tight text-white text-balance md:text-4xl"
         >
-          A cheap handyman is a gamble.
+          {plain ? 'What every Handy job comes with' : 'A cheap handyman is a gamble.'}
         </h2>
-        <p className="mt-3 text-[15px] text-slate-300 text-balance">{LEDES[fears]}</p>
+        {!plain && <p className="mt-3 text-[15px] text-slate-300 text-balance">{LEDES[fears]}</p>}
         {imageUrl && (
           <img
             src={imageUrl}
@@ -691,9 +726,11 @@ export function HandyGuarantee({
             </li>
           ))}
         </ol>
-        <p className="mt-4 rounded-xl bg-[#0b2a52] px-4 py-3.5 text-[15px] font-bold">
-          With us, it's not a gamble.
-        </p>
+        {!plain && (
+          <p className="mt-4 rounded-xl bg-[#0b2a52] px-4 py-3.5 text-[15px] font-bold">
+            With us, it's not a gamble.
+          </p>
+        )}
         <p className="mt-3 text-[12px] text-slate-400">Your legal rights still apply.</p>
       </div>
     </section>
@@ -834,10 +871,7 @@ export function SocialProof({ view }: { view: QuotePageView }) {
  * none.
  */
 export function WorkGallery({ view }: { view: QuotePageView }) {
-  // The business's own clips are its reels, shown in their own row above: never again as tiles.
-  const items = (view.workGallery ?? []).filter((item) => !isReel(item));
-  const videos = view.videos?.slice(1) ?? [];
-  if (!items.length && !videos.length) return null;
+  if (!galleryParts(view)) return null;
   return (
     <SectionWrapper className="bg-slate-50 py-14 lg:py-20" aria-labelledby="gallery-heading">
       <div className="max-w-2xl md:max-w-5xl w-full">
@@ -848,52 +882,80 @@ export function WorkGallery({ view }: { view: QuotePageView }) {
           The kind of work we do
         </h2>
         <p className="mt-3 text-[14px] text-slate-500">Repairs, fitting and finishing, inside and out.</p>
-        {videos.length > 0 && (
-          <div className="mt-6 grid gap-6 md:grid-cols-2">
-            {videos.map((video) => (
-              <div key={video.wistiaId} className="mx-auto w-full max-w-md">
-                <WistiaVideo video={video} />
-              </div>
-            ))}
-          </div>
-        )}
-        {items.length > 0 && (
-          <ul className="mt-6 grid grid-cols-2 md:grid-cols-3 gap-3 text-left">
-            {items.map((item) => (
-              <li key={item.url} className="rounded-2xl overflow-hidden bg-white ring-1 ring-slate-200">
-                <figure>
-                  <div className="relative aspect-square bg-slate-200">
-                    {item.media === 'video' ? (
-                      <video
-                        src={item.url}
-                        className="w-full h-full object-cover"
-                        muted
-                        playsInline
-                        loop
-                        controls
-                        preload="metadata"
-                        aria-label={item.caption}
-                      />
-                    ) : (
-                      <img
-                        src={item.url}
-                        alt={item.caption}
-                        className="w-full h-full object-cover"
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    )}
-                  </div>
-                  <figcaption className="px-3 py-2 text-[12.5px] font-medium text-slate-700 leading-snug">
-                    {item.caption}
-                  </figcaption>
-                </figure>
-              </li>
-            ))}
-          </ul>
-        )}
+        <GalleryTiles view={view} />
       </div>
     </SectionWrapper>
+  );
+}
+
+/**
+ * What the gallery has to show: the business's videos after the first, and its tiles that are not
+ * reels. The first video sits beside the reviews; `everyVideo` brings it here for a page that has
+ * no reviews to set it beside.
+ */
+function galleryParts(view: QuotePageView, everyVideo = false) {
+  // The business's own clips are its reels, shown in their own row above: never again as tiles.
+  const items = (view.workGallery ?? []).filter((item) => !isReel(item));
+  const videos = (everyVideo ? view.videos : view.videos?.slice(1)) ?? [];
+  return items.length || videos.length ? { items, videos } : null;
+}
+
+/** Whether the gallery has anything to show. */
+export const hasGallery = (view: QuotePageView, everyVideo = false): boolean =>
+  galleryParts(view, everyVideo) !== null;
+
+/** The gallery's videos and tiles without its section, for a page that sets them under another heading. */
+export function GalleryTiles({ view, everyVideo = false }: { view: QuotePageView; everyVideo?: boolean }) {
+  const parts = galleryParts(view, everyVideo);
+  if (!parts) return null;
+  const { items, videos } = parts;
+  return (
+    <>
+      {videos.length > 0 && (
+        <div className="mt-6 grid gap-6 md:grid-cols-2">
+          {videos.map((video) => (
+            <div key={video.wistiaId} className="mx-auto w-full max-w-md">
+              <WistiaVideo video={video} />
+            </div>
+          ))}
+        </div>
+      )}
+      {items.length > 0 && (
+        <ul className="mt-6 grid grid-cols-2 md:grid-cols-3 gap-3 text-left">
+          {items.map((item) => (
+            <li key={item.url} className="rounded-2xl overflow-hidden bg-white ring-1 ring-slate-200">
+              <figure>
+                <div className="relative aspect-square bg-slate-200">
+                  {item.media === 'video' ? (
+                    <video
+                      src={item.url}
+                      className="w-full h-full object-cover"
+                      muted
+                      playsInline
+                      loop
+                      controls
+                      preload="metadata"
+                      aria-label={item.caption}
+                    />
+                  ) : (
+                    <img
+                      src={item.url}
+                      alt={item.caption}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  )}
+                </div>
+                <figcaption className="px-3 py-2 text-[12.5px] font-medium text-slate-700 leading-snug">
+                  {item.caption}
+                </figcaption>
+              </figure>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
