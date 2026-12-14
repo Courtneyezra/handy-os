@@ -1123,6 +1123,15 @@ function DateGrid({
   );
 }
 
+/**
+ * Whether a line is left off the visit: its recorded answer where it has one, otherwise what the
+ * customer has crossed off or not picked on the page, which counts only while the quote can change.
+ */
+function leftOffVisit(quote: Quote, declined: readonly string[]): (line: QuotePageLine) => boolean {
+  const out = leftOut(quote.lines, quote.answerable ? declined : []);
+  return (line) => (line.answer !== null ? line.answer === 'declined' : out.has(line.key));
+}
+
 /** The jobs, the gift, the materials, the extras and the total: the old price column's lower half. */
 export function Lines({
   quote,
@@ -1170,9 +1179,7 @@ export function Lines({
   options: ReactNode;
   totalPence: number | null;
 }) {
-  const out = leftOut(quote.lines, quote.answerable ? declined : []);
-  const leftOff = (line: QuotePageLine) =>
-    line.answer !== null ? line.answer === 'declined' : out.has(line.key);
+  const leftOff = leftOffVisit(quote, declined);
   const kept = quote.lines.filter((line) => !leftOff(line));
   // An option not picked is no job put off: only a line crossed off is saved for another visit.
   const crossedOff = quote.lines.filter((line) => !line.eitherOr && leftOff(line));
@@ -1337,10 +1344,8 @@ function MaterialsList({ materials }: { materials: readonly LineMaterial[] }) {
 
 /** The materials of the jobs on the visit, for a card that sets them apart from the jobs (`Lines` with `totalAbove`). */
 export function Materials({ quote, declined }: { quote: Quote; declined: readonly string[] }) {
-  const out = leftOut(quote.lines, quote.answerable ? declined : []);
-  const kept = quote.lines.filter((line) =>
-    line.answer !== null ? line.answer !== 'declined' : !out.has(line.key),
-  );
+  const leftOff = leftOffVisit(quote, declined);
+  const kept = quote.lines.filter((line) => !leftOff(line));
   return <MaterialsList materials={kept.flatMap((line) => line.materials ?? [])} />;
 }
 
