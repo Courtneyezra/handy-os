@@ -147,6 +147,8 @@ export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
 
 /** The case as the lead agent reads it on one turn. */
 export interface LeadCase {
+  /** How formally the customer writes: the case's stored reading, from the extraction pass; absent reads neutral. */
+  writingStyle?: 'casual' | 'neutral' | 'formal';
   presentation?: PresentationDirectives;
   presentationQuestion?: string;
   /**
@@ -438,6 +440,8 @@ export interface LeadPorts {
   readPresentation?(input: {
     signals: { kind: string; quote: string; confidence: number; evidence_message: number }[];
     picture: PictureStatement[];
+    /** How formally they write and the typed message it rests on; kept on the case as a read label. */
+    style?: { style: 'casual' | 'neutral' | 'formal'; message: number };
   }): Promise<PresentationDirectives> | PresentationDirectives;
 
   serviceArea?(postcode: string): Promise<boolean>;

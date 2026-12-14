@@ -22,8 +22,8 @@
  *   links       on a scoping turn, a product link in the customer's latest words is read, and the
  *               web searched for how it is assembled or fitted, before the first round (`product-pages.ts`);
  *               the facts go in the case as the retailer's and the web's words.
- *   brief       on a scoping turn, the extraction pass (`extract.ts`) reads the whole thread again
- *               while the loop runs, and on a turn that did not escalate its brief is recorded
+ *   brief       on a scoping turn, the extraction pass (`extract.ts`) reads the whole thread before
+ *               the first round, and on a turn that did not escalate its brief is recorded
  *               through `update_brief`, last. Ready moves are rechecked; extraction adds none.
  *   ready       after the turn and its extraction pass, code moves a scoping case to ready itself
  *               when the gate passes, the postcode is in, nothing is open and the reply asks
@@ -55,7 +55,7 @@
  * The reply waits on as few model calls in a row as the turn allows. The photos and videos on the
  * thread are described before the turn (the desk describes each as it arrives), so the case shows
  * each description beside its message and the agent has no media tool; and the extraction pass
- * runs beside the loop rather than after it. Only when the loop moved the case to a category the
+ * is read before the loop's first round, so the reply is written under its writing style reading, rather than after the loop. Only when the loop moved the case to a category the
  * pass did not read under is the thread read again, after the loop.
  *
  * On model failure, staged effects and the reply are discarded; the caller holds the turn for a
@@ -575,12 +575,16 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   // Reuse the one extraction, validating presentation evidence before the first writer round.
   const startCategory = leadCase.brief.category;
   const extraction = extracting ? extract(leadCase) : null;
-  if (extraction && ctx.ports.readPresentation) {
+  if (extraction) {
     const early = await extraction;
-    leadCase.presentation = await ctx.ports.readPresentation({
-      signals: early.error ? [] : (early.context ?? []),
-      picture: early.error ? [] : (early.picture ?? []),
-    });
+    const style = early.error ? null : (early.style ?? null);
+    if (style) leadCase.writingStyle = style.style;
+    if (ctx.ports.readPresentation)
+      leadCase.presentation = await ctx.ports.readPresentation({
+        signals: early.error ? [] : (early.context ?? []),
+        picture: early.error ? [] : (early.picture ?? []),
+        ...(style ? { style } : {}),
+      });
   }
   let drained = false;
   const drain = async () => {

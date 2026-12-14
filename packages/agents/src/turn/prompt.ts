@@ -625,6 +625,7 @@ export function renderCase(
     c.presentation?.detail ?? 'standard',
     c.presentation?.tone ?? 'plain',
     c.thread,
+    c.writingStyle ?? 'neutral',
   );
   // A question about a landlord's own record is no piece of work: nothing of scoping or quoting is said.
   if (c.state === 'landlord')

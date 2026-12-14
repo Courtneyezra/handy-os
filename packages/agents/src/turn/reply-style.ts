@@ -1,15 +1,15 @@
 /**
  * Reply style: how the lead agent's words follow the customer's own (HAO-611 piece 9).
  *
- * Detail and tone come from the customer picture's directives; formality and length are read here,
- * from the customer's own messages only. A reading changes how a reply is worded, never what it
+ * Detail and tone come from the customer picture's directives; formality is read by the extraction
+ * pass (`extract.ts`, step 5), and length is counted here, from the customer's own messages only. A reading changes how a reply is worded, never what it
  * says: every scope fact, term and figure, ruling 160's length caps, ruling 264's emoji and ruling
  * 269's "we" stand above it, and no example exchange is given (ruling 161).
  *
  * The reading is the desk's, not the customer's: `namesReading` refuses a reply that tells them
  * what was read.
  *
- * Pure: words in, a reading or a refusal reason out.
+ * Pure: words in, a length or a refusal reason out.
  */
 
 export type Formality = 'casual' | 'neutral' | 'formal';
@@ -20,19 +20,6 @@ interface StyleThread {
   text: string;
 }
 
-/** Messages that tell less than this read neutral: one "ok" says nothing about how they write. */
-const MIN_WORDS_TO_READ = 8;
-
-/** "Dear" opens a letter; "oh dear" is not one, so it only counts at the start of a message. */
-const RE_LETTER_OPENING = /^\s*dear\b/im;
-const FORMAL_MARKERS =
-  /\b(?:good (?:morning|afternoon|evening)|kind regards|best regards|yours (?:sincerely|faithfully)|i would (?:like|be grateful|appreciate)|i am writing|please (?:advise|find)|grateful|enquire|enquiry|regarding|further to|at your earliest convenience)\b/i;
-/** Short texting words are matched in lower case and never inside a hyphenated word: "U bend", "yo-yo". */
-const RE_SHORT_CASUAL = /(?<![\w-])(?:u|ya|yo|ta)(?![\w-])/;
-const CASUAL_MARKERS =
-  /\b(?:hey|hiya|mate|cheers|thx|thanks?x|pls|plz|lol|gonna|wanna|gotta|dunno|ur)\b|!{2,}|[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/iu;
-const CONTRACTION = /\b[a-z]+'(?:t|s|re|ll|ve|d|m)\b/i;
-
 const customerWords = (thread: readonly StyleThread[]): string[] =>
   thread
     .filter((m) => m.from === 'customer')
@@ -40,25 +27,6 @@ const customerWords = (thread: readonly StyleThread[]): string[] =>
     .filter(Boolean);
 
 const countWords = (text: string): number => text.split(/\s+/).filter(Boolean).length;
-
-/**
- * Formality from what the customer wrote. Formal needs a formal marker and no casual one; casual
- * needs a casual marker, or several lower-case-only, contraction-heavy messages. Anything between,
- * or too little to judge, is neutral.
- */
-export function formalityOf(thread: readonly StyleThread[]): Formality {
-  const said = customerWords(thread);
-  if (said.reduce((n, t) => n + countWords(t), 0) < MIN_WORDS_TO_READ) return 'neutral';
-  const joined = said.join('\n');
-  const formal = FORMAL_MARKERS.test(joined) || RE_LETTER_OPENING.test(joined);
-  const casual = CASUAL_MARKERS.test(joined) || RE_SHORT_CASUAL.test(joined);
-  if (formal && !casual) return 'formal';
-  if (casual && !formal) return 'casual';
-  if (formal && casual) return 'neutral';
-  const lowerOnly = said.every((t) => t === t.toLowerCase());
-  const contractions = said.filter((t) => CONTRACTION.test(t)).length;
-  return lowerOnly && said.length >= 2 && contractions >= 2 ? 'casual' : 'neutral';
-}
 
 /** How much the customer writes a message: the average over what they have sent. */
 export function lengthOf(thread: readonly StyleThread[]): Length {
@@ -105,12 +73,13 @@ export function replyStyleLine(
   detail: 'concise' | 'standard' | 'detailed',
   tone: 'plain' | 'reassuring',
   thread: readonly StyleThread[],
+  formality: Formality = 'neutral',
 ): string {
   return [
     'Reply style, from what the customer volunteered and how they write. Match their length, detail and formality; it changes words, never facts.',
     DETAIL_RULES[detail],
     TONE_RULES[tone],
-    FORMALITY_RULES[formalityOf(thread)],
+    FORMALITY_RULES[formality],
     LENGTH_RULES[lengthOf(thread)],
     'The house rules win over every line above: we speak as "we", we greet once per conversation, never say "we understand", emoji only as the emoji rule allows, the length caps stand, a figure is never changed, and no style reading is ever mentioned to the customer.',
   ].join('\n');

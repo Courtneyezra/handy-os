@@ -429,8 +429,8 @@ Ben's suggestions and unattributed transcripts do not. Replaced source turns exp
 Corrections and withdrawals retain their superseded evidence in the erasable case record.
 
 The existing lead extraction is awaited and validated before the reply writer; there is no second
-presentation inference. The lead's reply style adds one unrecorded reading, formality and length of the customer's own messages (`packages/agents/src/turn/reply-style.ts`); it is not part of the picture, so Ben cannot see or correct it. When category selection finds no job category, that same response carries
-context and picture statements without another extraction request. Writers receive
+presentation inference. The lead's reply style adds one reading, how formally the customer writes (casual, neutral or formal), made by the same extraction response (step 5, `packages/agents/src/turn/extract.ts`) and kept on the case's customer context as `writingStyle` with the turn it rests on (`recordWritingStyle`); it is a read label, not part of the picture, never something the customer said. Length is counted in `packages/agents/src/turn/reply-style.ts`. When category selection finds no job category, that same response carries
+context, picture and writing style statements without another extraction request. Writers receive
 `PresentationDirectives` with evidence ids. Quote copy selection happens after estimation, with the
 same estimate prompt, work, materials and price inputs.
 `case.picture_updated` and `case.presentation_selected` carry versions and receipt ids only. The
