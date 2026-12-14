@@ -1,9 +1,10 @@
 /**
  * The reply-style eval set (HAO-1101 part 1): 26 invented customer threads chosen to find the edges of
- * a style reading, each with the register a reader of the thread would give it. The set was found by
- * running the old word-list reader; it misread 15 of them. Played by the desk AI's extraction pass
- * (`extract.ts`, step 5); `reply-style-cases.test.ts` checks the set's shape and the pass's wiring.
- * Reading the set with a real model calls one, so CI never does.
+ * a style reading, each with the register a reader of the thread would give it. The old word-list
+ * reader misread 15 of them. The desk AI's extraction pass (`extract.ts`, step 5) reads them, and
+ * `pnpm evals:reply-style` (`tools/evals/reply-style-live.ts`) plays them against a real model under
+ * the spend guard; `reply-style-cases.test.ts` checks the set's shape and the pass's wiring with
+ * scripted models, so CI calls no model.
  *
  * Invented people only: no real customer wrote any of these. `expected` is the register, never a
  * judgement of the person. The upset customer (angry-caps), the voice note and the second-language

@@ -2,10 +2,11 @@
  * HAO-1101 part 1 (the captain's approved plan): the desk AI reads writing style in its extraction
  * pass, in place of the word lists; the 26 invented threads are its eval set. Scripted models only.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FakeModelClient } from '../models/clients';
 import { configFor, leadCase, thread } from '../tools/lead/test-case';
-import { EXTRACTION_SYSTEM, extractBrief, extractionSchema, renderExtraction, styleOf } from './extract';
+import { EXTRACTION_SYSTEM, extractBrief, extractionSchema, renderExtraction, styleReading } from './extract';
 import { runLeadTurn } from './loop';
 import { STYLE_CASES } from './reply-style-cases';
 
@@ -34,6 +35,12 @@ describe('the 26 invented messages', () => {
 });
 
 describe('the style reading in the extraction pass', () => {
+  it('names step 5 where the category pick has no further pass, and no longer calls misspelling a cue', () => {
+    const source = readFileSync(new URL('./extract.ts', import.meta.url), 'utf8');
+    expect(source).toContain('picture and writing style statements under steps 3, 4 and 5');
+    expect(EXTRACTION_SYSTEM).not.toMatch(/misspelling that comes with/);
+  });
+
   it('asks the model for the register, with upset, voice notes and second language set aside', () => {
     expect(EXTRACTION_SYSTEM).toMatch(/Step 5, writing style/);
     expect(EXTRACTION_SYSTEM).toMatch(/upset or angry[^.]*is neutral, never casual/);
@@ -54,12 +61,18 @@ describe('the style reading in the extraction pass', () => {
     expect(schema.safeParse({ ...emptyReading, style: 'chatty' }).success).toBe(false);
   });
 
-  it('reads neutral whatever the model says when the customer typed nothing', () => {
+  it('rests the reading on the latest typed customer message, and reads nothing from a voice note alone', () => {
     const voice = STYLE_CASES.find((k) => k.id === 'voice-note')!;
-    const casual = leadCase({ thread: messages(voice) });
-    expect(styleOf({ style: 'casual' }, casual)).toBe('neutral');
-    const typed = leadCase({ thread: thread(['customer', 'hey can u fix a dripping tap']) });
-    expect(styleOf({ style: 'casual' }, typed)).toBe('casual');
+    expect(styleReading({ style: 'casual' }, leadCase({ thread: messages(voice) }))).toBeNull();
+    const typed = leadCase({
+      thread: thread(
+        ['customer', 'hey can u fix a dripping tap'],
+        ['agent', 'Which tap?'],
+        ['customer', 'kitchen'],
+      ),
+    });
+    expect(styleReading({ style: 'casual' }, typed)).toEqual({ style: 'casual', message: 3 });
+    expect(styleReading({}, typed)?.style).toBe('neutral');
   });
 
   it('returns the reading with the result', async () => {
@@ -76,7 +89,7 @@ describe('the style reading in the extraction pass', () => {
       ports: { knowledge: () => [] },
       context,
     });
-    expect(result.style).toBe('formal');
+    expect(result.style).toEqual({ style: 'formal', message: 1 });
   });
 
   it('puts the reading in the first reply round, with no second model call for it', async () => {
@@ -124,5 +137,32 @@ describe('the style reading in the extraction pass', () => {
     expect(result.exit).toBe('answered');
     expect(extracted).toBe(1);
     expect(firstRound).toContain('Formality casual: relaxed wording');
+  });
+
+  it('reaches the reply writer on a port with no presentation too, as the eval harness runs it', async () => {
+    let firstRound = '';
+    const client = new FakeModelClient({
+      specialist: () => ({ ...emptyReading, style: 'formal' }),
+      lead: ({ messages: sent }) => {
+        if (!firstRound) {
+          firstRound = JSON.stringify(sent);
+          return { tools: [{ name: 'send_message', input: { text: 'Which tap is it?', template: null } }] };
+        }
+        return { final: { rationale: 'Asked.', outcome: 'replied', declined: false } };
+      },
+    });
+    await runLeadTurn({
+      leadCase: leadCase({
+        thread: messages(STYLE_CASES.find((c) => c.id === 'formal-letter')!),
+        brief: { category: 'tap_replacement', fields: {}, questions: [] },
+      }),
+      config: configFor('chat_scoping'),
+      trigger: 'inbound',
+      ports: { knowledge: () => [] },
+      client,
+      context,
+      now: new Date('2026-12-14T10:00:00Z'),
+    });
+    expect(firstRound).toContain('Formality formal: fuller sentences');
   });
 });
