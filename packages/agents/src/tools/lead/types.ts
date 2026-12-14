@@ -147,6 +147,8 @@ export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
 
 /** The case as the lead agent reads it on one turn. */
 export interface LeadCase {
+  /** How formally the customer writes, read by the extraction pass; absent reads neutral. */
+  writingStyle?: 'casual' | 'neutral' | 'formal';
   presentation?: PresentationDirectives;
   presentationQuestion?: string;
   /**

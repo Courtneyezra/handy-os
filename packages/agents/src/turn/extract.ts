@@ -160,6 +160,11 @@ quote is the customer's own words that say it, copied exactly from that message:
 
 Step 4, independent picture dimensions. In picture record explicit statements about this case. Allowed dimension values: ${JSON.stringify(PICTURE_VALUES)}. Do not extract commercialFacts; only services verify those. Each statement cites a message, exact short quote, speaker customer, basis said or hedged, and explicit polarity asserted or negated. Polarity describes whether the customer affirms or denies the dimension/value; never drop a negation from a quote to turn a denial into an assertion. Quote a short exact span around that assertion. Negation in or near the evidence is conservatively sent to Ben as supported only, not confirmed. Concerns workmanship and reliability: workmanship only when the customer says they want the work done properly or fears poor workmanship (for example a bodge, a cowboy or botched earlier work); reliability only when they say the person doing it must turn up or fears a no-show; a dial or a heater turned up is neither. Read through slips of spelling, such as a missing, extra or swapped letter, exactly as you would for the same words spelled well: spelling never changes what you extract or whether you extract it, and the quote stays the customer's words as written. These are independent: urgency does not erase concerns or detail preference. Concerns may have several entries. same means the enquirer explicitly says they approve/pay; distinct means someone else explicitly does. Absence is unknown: omit it. Asking how much once is not price sensitivity. Never infer from protected traits, income, spelling, voice, channel, family, health or vulnerability. Only a Customer: or Caller: (also [Customer]: or [Caller]:) utterance is customer evidence in a call transcript; Ben's questions, suggestions, quoted third parties and unlabeled speech are not customer facts. A suggestion followed only by silence is not agreement. For corrections include the final explicit statement and its polarity. If the customer withdraws a prior preference without replacing it, use operation retract, polarity negated, its old dimension/value, and the explicit withdrawal quote; never retract just because a later message omits it. Quotes containing protected details or proxies must be omitted, even for an otherwise allowed dimension.`;
 
+Step 5, writing style. Set style to how formally the customer writes, from their own typed messages only: casual (relaxed, chatty, text-speak, slang, warm sign-offs such as "x", lower case by habit, misspelling that comes with a relaxed manner), formal (a letter-like register: full courteous sentences, "Dear", "Kind regards", careful phrasing, however plain the words) or neutral (anything else, or too little to tell). Judge the manner of the whole thread, not single words: "Good morning" with "cheers" is neutral, "I would like a quote" in an otherwise plain message is neutral, and one thumbs-up or exclamation mark does not turn a formal writer casual. A customer who is upset or angry (complaint, capitals, several exclamation marks) is neutral, never casual: urgency is not register. A message marked (voice note, transcribed) is speech, not writing: never read style from it. Messages from the desk, Ben or a call are never evidence. A misspelling, poor grammar or a second-language phrasing is not a reason to read casual or formal. style is the register only: never a conclusion about the person (age, health, disability, language, education).`;
+
+/** How formally the customer writes (step 5); neutral when the pass says nothing. */
+const WritingStyle = z.enum(['casual', 'neutral', 'formal']).default('neutral');
+
 const Statement = z.strictObject({
   message: z.number().int(),
   fact: z.string(),
@@ -225,6 +230,7 @@ export function extractionSchema(_category: string, _jobType: unknown = null) {
     terms: z.array(noteOf(z.string())),
     context: z.array(ContextStatement).default([]),
     picture: z.array(PictureStatement).default([]),
+    style: WritingStyle,
   });
 }
 /** The extraction as the model answers it; `context` may be absent from an answer scripted before it existed. */
@@ -235,6 +241,7 @@ export const categoryPickSchema = z.strictObject({
   category: z.enum(GATE_TAXONOMY.categories.map((c) => c.id) as [string, ...string[]]).nullable(),
   context: z.array(ContextStatement).default([]),
   picture: z.array(PictureStatement).default([]),
+  style: WritingStyle,
 });
 
 const KIND_WORDS: Record<BriefFieldKind, string> = {
@@ -269,7 +276,7 @@ export function renderExtraction(
       ? ` [${m.media.map((x) => `${x.kind} ${x.id}: ${descriptions.get(x.id) ?? 'not described'}`).join('; ')}]`
       : '';
     const who = m.from === 'call' ? 'call transcript' : m.from === 'agent' ? 'desk' : m.from;
-    return `${m.n}. ${who}: ${JSON.stringify(m.text)}${media}`;
+    return `${m.n}. ${who}${m.voiceNote ? ' (voice note, transcribed)' : ''}: ${JSON.stringify(m.text)}${media}`;
   });
   return [
     `Category: ${category}${entry ? ` (${entry.label})` : ''}.`,
@@ -421,6 +428,16 @@ export interface ExtractionResult {
    */
   context?: ContextArg[] | null;
   picture?: PictureProposal[] | null;
+  /** How formally the customer writes; neutral when no typed message of theirs was read. */
+  style?: WritingStyle | null;
+}
+
+type WritingStyle = z.infer<typeof WritingStyle>;
+
+/** Voice notes are speech, so a thread with no typed customer message has no writing to read. */
+export function styleOf(out: { style?: WritingStyle }, leadCase: LeadCase): WritingStyle {
+  const typed = leadCase.thread.some((m) => m.from === 'customer' && !m.voiceNote && m.text.trim());
+  return typed ? (out.style ?? 'neutral') : 'neutral';
 }
 
 /** One said customer context signal: its kind, the customer's words and the message that says them. */
@@ -497,6 +514,7 @@ export async function extractBrief(input: ExtractionInput): Promise<ExtractionRe
         error: null,
         context: situation.context,
         picture: picked.output.picture,
+        style: styleOf(picked.output, input.leadCase),
       };
     }
     category = picked.output.category;
@@ -527,14 +545,23 @@ export async function extractBrief(input: ExtractionInput): Promise<ExtractionRe
   }
   const { args, left } = briefArgs(out!, category, input.leadCase);
   const situation = contextArgs(out!, input.leadCase);
+  const style = styleOf(out!, input.leadCase);
   const gaps = [
     ...missing.map((s) => `message ${s.message}: "${s.fact}" is not recorded as ${s.recorded_as}`),
     ...left,
     ...situation.left,
   ];
   if (!args.fields.length && !args.typed_notes.length)
-    return { args: null, calls, gaps, error: null, context: situation.context, picture: out!.picture ?? [] };
-  return { args, calls, gaps, error: null, context: situation.context, picture: out!.picture ?? [] };
+    return {
+      args: null,
+      calls,
+      gaps,
+      error: null,
+      context: situation.context,
+      picture: out!.picture ?? [],
+      style,
+    };
+  return { args, calls, gaps, error: null, context: situation.context, picture: out!.picture ?? [], style };
 }
 
 function repairNote(missing: z.infer<typeof Statement>[]): string {

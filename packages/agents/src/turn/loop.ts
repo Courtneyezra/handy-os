@@ -577,6 +577,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   const extraction = extracting ? extract(leadCase) : null;
   if (extraction && ctx.ports.readPresentation) {
     const early = await extraction;
+    leadCase.writingStyle = early.error ? 'neutral' : (early.style ?? 'neutral');
     leadCase.presentation = await ctx.ports.readPresentation({
       signals: early.error ? [] : (early.context ?? []),
       picture: early.error ? [] : (early.picture ?? []),
