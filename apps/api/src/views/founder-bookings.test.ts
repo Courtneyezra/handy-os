@@ -178,6 +178,9 @@ describe('the founder’s who-books screen', () => {
       [
         { dimension: 'property', value: 'landlord' },
         { dimension: 'urgency', value: 'urgent' },
+        // Two worries on one customer (HAO-1096 part 2): counted under each.
+        { dimension: 'concerns', value: 'workmanship' },
+        { dimension: 'concerns', value: 'reliability' },
       ],
       sam,
     );
@@ -193,6 +196,7 @@ describe('the founder’s who-books screen', () => {
       [
         { dimension: 'property', value: 'own_home' },
         { dimension: 'priceSensitivity', value: 'explicitly_comparing' },
+        { dimension: 'concerns', value: 'workmanship' },
       ],
       alex,
     );
@@ -200,7 +204,10 @@ describe('the founder’s who-books screen', () => {
     const denied = await customer(
       'Mend the step',
       'sms',
-      [{ dimension: 'property', value: 'landlord', polarity: 'negated' }],
+      [
+        { dimension: 'property', value: 'landlord', polarity: 'negated' },
+        { dimension: 'concerns', value: 'reliability', polarity: 'negated' },
+      ],
       alex,
     );
 
@@ -230,6 +237,8 @@ describe('the founder’s who-books screen', () => {
     expect(group(data, 'property')).toEqual({ landlord: [1, 1], own_home: [2, 0], unknown: [1, 0] });
     expect(group(data, 'urgency')).toEqual({ urgent: [1, 1], unknown: [3, 0] });
     expect(group(data, 'priceFocus')).toEqual({ explicitly_comparing: [1, 0], none: [3, 1] });
+    // A worry the customer denied is no reading; one with two worries is in both groups.
+    expect(group(data, 'worries')).toEqual({ workmanship: [2, 1], reliability: [1, 1], none: [2, 0] });
     expect(group(data, 'channel')).toEqual({ whatsapp: [2, 1], sms: [2, 0] });
     expect(group(data, 'offer')).toEqual({ 'Christmas offer': [2, 1], 'No offer': [2, 0] });
     // The seeded property is one postcode district; every job is in it.

@@ -444,7 +444,7 @@ none was kept ([store tests](src/database-store.test.ts)). A receipt a newer rel
 field this one does not know is read without that field, so a rollback keeps each quote's set-out;
 one holding a value it does not know reads as none. On a tenant's repair that the home's landlord or
 property manager is to pay for, the Handy Guarantee's order and worried questions, and the order of
-the extras, are the ones for them whatever the receipt holds, since the receipt was set out from the tenant's case.
+the extras, are the ones for them whatever the receipt holds, since the receipt was set out from the tenant's case; the promise a kept worry asks about (done properly, turning up) still leads the guarantee.
 Ben's context panel shows the evidence and an optional gaps-only call checklist. Its read revision
 includes lazy migration without persisting a read; saving accepts that revision and refuses it after
 a successful write. Initial callers may also send zero for a case with no persisted picture. Chat

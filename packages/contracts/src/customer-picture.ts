@@ -17,6 +17,8 @@ export const PICTURE_VALUES = {
     'proof_of_work',
     'vetting',
     'materials',
+    'workmanship',
+    'reliability',
   ],
   communication: ['text_only', 'call_requested', 'no_preference'],
   commercialFacts: ['verified_account', 'approved_terms', 'volume_commitment', 'published_offer'],
@@ -145,6 +147,22 @@ export const STANDARD_GUARANTEE_ORDER: readonly GuaranteePromise[] = [
   'tidy_up',
   'refund_if_we_cancel',
 ];
+
+/**
+ * The guarantee with the promise a stated worry asks about first: done properly leads with the
+ * put-right promise, turning up with the refund if we cancel (put-right still first when both). Only
+ * the order moves; no promise is added or taken away.
+ */
+export function guaranteeLedBy(
+  order: readonly GuaranteePromise[],
+  concerns: readonly string[],
+): GuaranteePromise[] {
+  const lead: GuaranteePromise[] = [
+    ...(concerns.includes('workmanship') ? (['put_right'] as const) : []),
+    ...(concerns.includes('reliability') ? (['refund_if_we_cancel'] as const) : []),
+  ];
+  return [...lead.filter((key) => order.includes(key)), ...order.filter((key) => !lead.includes(key))];
+}
 
 /**
  * The complete, bounded interface to a reply/copy writer. Never a price or scope input.

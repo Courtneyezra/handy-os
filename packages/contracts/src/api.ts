@@ -1959,8 +1959,20 @@ export type FounderMonth = z.infer<typeof FounderMonth>;
  * which counts checkouts opened with each way; the record holds ids and closed words only.
  */
 export const BOOKINGS_WINDOW_DAYS = 90;
-/** `offer` groups by the seasonal offer a job came from (its name), or `No offer`. */
-export const BOOKING_DIMENSIONS = ['property', 'urgency', 'priceFocus', 'area', 'channel', 'offer'] as const;
+/**
+ * `offer` groups by the seasonal offer a job came from (its name), or `No offer`. `worries` groups by
+ * each worry the desk read from what the customer wrote (`none` when it read none): a customer with
+ * two worries is counted in both groups, so its groups add up to more than the jobs opened.
+ */
+export const BOOKING_DIMENSIONS = [
+  'property',
+  'urgency',
+  'priceFocus',
+  'worries',
+  'area',
+  'channel',
+  'offer',
+] as const;
 const BookedShare = z.object({
   opened: z.number().int().nonnegative(),
   booked: z.number().int().nonnegative(),

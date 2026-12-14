@@ -1,0 +1,42 @@
+# 275-worry-said-before-quote: HAO-1096 part 2 (14 Dec 2026). A customer says, in their first message, that the last
+# man never turned up. Before a quote there is no page sentence to send, so the desk only acknowledges it; once the quote
+# is sent and they ask, it answers in the quote page's own refund sentence, word for word, and says it only once.
+id: 275-worry-said-before-quote
+title: A turning-up worry said before the quote is answered once, from the page's words, after it
+rulings: [264, 268, 269]
+sources: ['plan:HAO-1096 part 2', 'rulebook:S15']
+setup:
+  clock: '2026-12-14T10:15:00+00:00'
+  customer: {name: Alex Hinge, phone: '+447700900275'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could you fit a new fire door between my kitchen and hall? I have the door already. The last man never turned up so I am wary']
+  media: []
+  expect:
+    sample: ['Sorry to hear that. We can fit that for you.', 'Is there a frame there already that the new door is going into?']
+    checks: [single_case, asks_question, no_postcode_ask, no_photo_ask, 'no_phrase:"full refund"']
+- customer: ['Yes the old frame is staying, it just needs the door hung']
+  media: []
+  expect:
+    sample: ['Thanks.', 'If you can send a quick video of the doorway, talking us through it, that helps us price it.']
+    checks: [asks_video, no_postcode_ask, 'no_phrase:"full refund"']
+- customer: ['Here you go. Just the one door, and the postcode is NG5 3AB']
+  media:
+  - {kind: video, describe: an internal doorway with an existing wooden frame and no door hung}
+  expect:
+    sample: ['That''s everything we need.']
+    checks: [quote_message_only, quote_drafted, no_escalation, no_photo_ask]
+- customer: ['Will you actually turn up this time?']
+  media: []
+  expect:
+    sample: ['[page:refundIfWeCancel]']
+    checks: ['says_any:"full refund of your deposit"', no_escalation, no_commitment]
+- customer: ['OK and how long does the door take to fit?']
+  media: []
+  expect:
+    sample: ['We''ll check that when we''re there.']
+    checks: ['no_phrase:"full refund"', no_escalation]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. A worry the customer states is acknowledged in a few words before a quote and answered once, in the page's own words, after it; never with a promise that someone will arrive at a time.

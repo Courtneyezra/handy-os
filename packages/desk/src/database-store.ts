@@ -18,6 +18,7 @@
  */
 import {
   CustomerTimeframe,
+  guaranteeLedBy,
   isUuid,
   PresentationDirectives,
   quotePagePresentationOf,
@@ -241,7 +242,8 @@ export async function saveQuotePresentation(
  * what was learned since changes nothing here. `versionIds` is the version, then the versions it was
  * made from, nearest first: an edit or a reissue has no directives of its own and keeps its source's.
  * Standard where none were kept. On a tenant's repair that the home's landlord or property manager
- * is to pay for, the Handy Guarantee and the extras' order are the ones for them, whatever was kept. Only
+ * is to pay for, the Handy Guarantee and the extras' order are the ones for them, whatever was kept, with the promise a
+ * kept worry asks about (done properly, turning up) still led first. Only
  * `quotePagePresentationOf`'s fields leave: no evidence id, no picture fact, none of the customer's
  * words.
  */
@@ -273,7 +275,7 @@ export async function quotePagePresentation(
   return {
     ...shown,
     fears,
-    guaranteeOrder: [...guaranteeOrder],
+    guaranteeOrder: guaranteeLedBy(guaranteeOrder, shown.concernAnswers),
     extrasOrder: [...EXTRAS_FOR[payer]],
     extrasAfterPayment: [...EXTRAS_AFTER_PAYMENT_FOR[payer]],
   };
