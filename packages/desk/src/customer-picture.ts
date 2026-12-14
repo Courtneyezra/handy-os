@@ -111,6 +111,22 @@ function tolerant(phrase: string): string {
 }
 const anyOf = (phrases: readonly string[]) => new RegExp(`\\b(?:${phrases.map(tolerant).join('|')})\\b`, 'i');
 
+const WAS_NOT = ['not', 'never', "wasn't", 'wasnt', "weren't", 'werent', "isn't", 'isnt'] as const;
+const HAS_NOT = [
+  'has not',
+  "hasn't",
+  'hasnt',
+  'have not',
+  "haven't",
+  'havent',
+  'had not',
+  "hadn't",
+  'hadnt',
+] as const;
+const DID_NOT = ['did not', "didn't", 'didnt'] as const;
+/** The only words a negation may be separated from a worry by: "did not even turn up" is a failure, "not worried you will" is not. */
+const FAILED_GAP = ['', 'even ', 'ever ', 'been ', 'even been '] as const;
+
 /**
  * Conservative semantic support as well as a substring: a quoted phrase cannot self-authorise a
  * label. Whose place the job is at is not here: it is read by the one rule (`whose-place.ts`).
@@ -135,13 +151,18 @@ const SUPPORT: Record<string, RegExp> = {
   materials: /\b(?:materials|parts|suppl(?:y|ies))\b/i,
   workmanship: anyOf([
     // Said as a failure ("was not done properly") it is the worry, not a denial of it: the negation
-    // comes inside the phrase, in the formal and the casual spelling alike.
-    ...['not', 'never', "wasn't", 'wasnt', "weren't", 'werent', "isn't", 'isnt'].flatMap((no) =>
-      ['properly', 'right', 'well', 'correctly'].map((how) => `${no} done ${how}`),
+    // comes inside the phrase, in the formal and the casual spelling alike. Only the fixed words in
+    // FAILED_GAP may sit between it and the worry; any other word would turn "not worried you will
+    // do it right" into the worry.
+    ...[...WAS_NOT, ...HAS_NOT].flatMap((no) =>
+      FAILED_GAP.flatMap((gap) =>
+        ['properly', 'right', 'well', 'correctly'].map((how) => `${no} ${gap}done ${how}`),
+      ),
     ),
-    ...['did not', "didn't", 'didnt'].flatMap((no) =>
-      ['properly', 'right'].map((how) => `${no} do it ${how}`),
+    ...DID_NOT.flatMap((no) =>
+      ['do it properly', 'do it right', 'do a proper job', 'do a good job'].map((how) => `${no} ${how}`),
     ),
+    ...[...WAS_NOT, 'did not', "didn't", 'didnt'].map((no) => `${no} a proper job`),
     'done properly',
     'done right',
     'done well',
@@ -160,7 +181,7 @@ const SUPPORT: Record<string, RegExp> = {
   // "turn up" the heating is not a worry: a person turns up, a dial is turned.
   reliability: new RegExp(
     `\\b(?:${[
-      `(?:(?:never|not|did not|didn'?t|has not|hasn'?t|have not|haven'?t|had not|hadn'?t|won'?t|will not)[\\s-]+)?(?:${['turn', 'turns', 'turned', 'turning', 'show', 'shows', 'showed', 'showing'].map(tolerant).join('|')})[\\s-]+up(?![\\s-]+(?:the|a|an|my|your|it)\\b)`,
+      `(?:(?:never|not|did not|didn'?t|didnt|has not|hasn'?t|have not|haven'?t|had not|hadn'?t|won'?t|will not)[\\s-]+(?:(?:even|ever|bother to|bothered to|been)[\\s-]+)?)?(?:${['turn', 'turns', 'turned', 'turning', 'show', 'shows', 'showed', 'showing'].map(tolerant).join('|')})[\\s-]+up(?![\\s-]+(?:the|a|an|my|your|it)\\b)`,
       ...[
         // Phrases whose own words are negative come whole, so the negation guard sees no denial.
         'no show',
@@ -171,6 +192,15 @@ const SUPPORT: Record<string, RegExp> = {
         'never turn up',
         'never turns up',
         'never turned up',
+        'never even turned up',
+        'never even showed up',
+        ...[...HAS_NOT, 'was not', "wasn't", 'wasnt'].flatMap((no) => [
+          `${no} reliable`,
+          `${no} been reliable`,
+        ]),
+        'will not let me down',
+        "won't let me down",
+        'wont let me down',
         'let down',
         'let me down',
         'let us down',

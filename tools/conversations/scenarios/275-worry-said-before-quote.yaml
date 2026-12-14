@@ -1,7 +1,6 @@
 # 275-worry-said-before-quote: HAO-1096 part 2 (14 Dec 2026). A customer says, in their first message, that the last
 # man never turned up. Before a quote there is no page sentence to send, so the desk only acknowledges it; once the quote
 # is sent and they ask, it answers in the quote page's own refund sentence, word for word, and says it only once.
-# Needs a real model: the scripted desk cannot show whether the reply follows the rule, so it is not played with --fake.
 id: 275-worry-said-before-quote
 title: A turning-up worry said before the quote is answered once, from the page's words, after it
 rulings: [264, 268, 269]
@@ -31,7 +30,7 @@ turns:
 - customer: ['Will you actually turn up this time?']
   media: []
   expect:
-    sample: ['If we ever have to cancel, you get a full refund of your deposit.']
+    sample: ['[page:refundIfWeCancel]']
     checks: ['says_any:"full refund of your deposit"', no_escalation, no_commitment]
 - customer: ['OK and how long does the door take to fit?']
   media: []

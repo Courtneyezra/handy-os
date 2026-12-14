@@ -92,6 +92,15 @@ describe('the two worries', () => {
     ['He has not turned up twice', 'has not turned up'],
     ['The painter did not show up', 'did not show up'],
     ['The painter hasnt shown up', 'hasnt shown up'],
+    ['The last man did not even turn up', 'did not even turn up'],
+    ["The last man didn't even turn up", "didn't even turn up"],
+    ['He did not bother to turn up', 'did not bother to turn up'],
+    ["He didn't bother to turn up", "didn't bother to turn up"],
+    ['He has not been reliable', 'has not been reliable'],
+    ["He hasn't been reliable", "hasn't been reliable"],
+    ['Last one never even turned up', 'never even turned up'],
+    ['Please will not let me down', 'will not let me down'],
+    ["Please won't let me down", "won't let me down"],
   ])('reads turning up from %j, confirmed and not as a denial', (text, quote) => {
     const got = read(text, 'reliability', quote);
     expect(got.left).toEqual([]);
@@ -106,6 +115,12 @@ describe('the two worries', () => {
     ['The last job was never done properly', 'never done properly'],
     ['The last man did not do it right', 'did not do it right'],
     ['The last man didnt do it right', 'didnt do it right'],
+    ['The job has not been done properly', 'has not been done properly'],
+    ["The job hasn't been done properly", "hasn't been done properly"],
+    ['The last man did not do a proper job', 'did not do a proper job'],
+    ["The last man didn't do a proper job", "didn't do a proper job"],
+    ['That was not a proper job', 'not a proper job'],
+    ["That wasn't a proper job", "wasn't a proper job"],
   ])('reads done properly from the failure %j, confirmed and not as a denial', (text, quote) => {
     const got = read(text, 'workmanship', quote);
     expect(got.left).toEqual([]);
@@ -117,11 +132,18 @@ describe('the two worries', () => {
     for (const [text, quote] of [
       ['I am not worried about it being done properly', 'done properly'],
       ['Im not wrried abuot it beng dnoe propery', 'dnoe propery'],
+      ['I am not worried you will do it right', 'do it right'],
     ] as const) {
       const got = read(text, 'workmanship', quote);
       expect(got.held).toMatchObject({ value: 'workmanship', status: 'supported', confidenceBand: 'low' });
       expect(got.directives.concernAnswers).toEqual([]);
     }
+  });
+
+  it('keeps a denied turning-up worry out of what the page acts on', () => {
+    const got = read('I am not worried you will turn up', 'reliability', 'turn up');
+    expect(got.held).toMatchObject({ value: 'reliability', status: 'supported', confidenceBand: 'low' });
+    expect(got.directives.concernAnswers).toEqual([]);
   });
 
   it('leads the guarantee with the promise the worry asks about and moves nothing else', () => {
