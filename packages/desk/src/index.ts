@@ -32,6 +32,7 @@ export * from './business-policy';
 export * from './setting-proposals';
 export * from './lift-stop';
 export * from './stop-resume';
+export * from './tailoring';
 export * from './internal-strings';
 export * from './lane-matchers';
 export * from './lane-registry';

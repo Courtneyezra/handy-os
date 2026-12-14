@@ -173,6 +173,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'marketing.offers': value('quoting'),
 
   'policy.refund_limit_pence': value('desk'),
+  'desk.tailoring': value('desk'),
   'policy.cancellation': value('desk'),
   // The areas the business works in, each with its postcode districts and places (`ServiceAreas`).
   // It replaced `area.districts` (a bare district list) on 26 Nov 2026; nothing reads that key.
@@ -338,6 +339,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     group: 'policies',
     label: 'Spam tagging',
     keys: ['router.spam_tag_floor'],
+    signer: 'founder',
+  },
+  {
+    id: 'tailoring',
+    group: 'policies',
+    label: 'Customers who see the standard version',
+    keys: ['desk.tailoring'],
     signer: 'founder',
   },
   { id: 'autonomy', group: 'policies', label: 'How much the AI does', keys: [], signer: 'founder' },

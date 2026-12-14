@@ -58,6 +58,7 @@ export * from './roles';
 export * from './router';
 export * from './send-lines';
 export * from './settings';
+export * from './tailoring';
 export * from './vocabulary';
 export * from './approved-templates';
 export * from './landlord-notice-templates';

@@ -65,6 +65,9 @@ const LENGTH_RULES = {
   full: 'Length: they write at length; answer fully but inside the caps, never padded.',
 } as const;
 
+/** The length line of the standard version: ordinary, whatever the customer's own messages are like. */
+const STANDARD_LENGTH = 'Length: our usual size, a short paragraph at most.';
+
 /**
  * The style rules for one customer, as a prompt block. Every rule is bounded by the house rules it
  * sits under, which the block says last so it is what the model reads last.
@@ -73,14 +76,21 @@ export function replyStyleLine(
   detail: 'concise' | 'standard' | 'detailed',
   tone: 'plain' | 'reassuring',
   thread: readonly StyleThread[],
-  formality: Formality = 'neutral',
+  readFormality: Formality = 'neutral',
+  standard = false,
 ): string {
+  // The standard version of the tailoring test never refers to how the customer writes: the header
+  // and length line set our own usual voice, so the control group is not told to mirror anyone.
+  const formality = standard ? 'neutral' : readFormality;
+  const length = standard ? STANDARD_LENGTH : LENGTH_RULES[lengthOf(thread)];
   return [
-    'Reply style, from what the customer volunteered and how they write. Match their length, detail and formality; it changes words, never facts.',
+    standard
+      ? 'Reply style, in our usual voice. It changes words, never facts.'
+      : 'Reply style, from what the customer volunteered and how they write. Match their length, detail and formality; it changes words, never facts.',
     DETAIL_RULES[detail],
     TONE_RULES[tone],
     FORMALITY_RULES[formality],
-    LENGTH_RULES[lengthOf(thread)],
+    length,
     'The house rules win over every line above: we speak as "we", we greet once per conversation, never say "we understand", emoji only as the emoji rule allows, the length caps stand, a figure is never changed, and no style reading is ever mentioned to the customer.',
   ].join('\n');
 }

@@ -19,7 +19,7 @@ contrast check reads computed colours; it cannot see text over a picture or grad
 apart, or one element laid over another that is not its parent.
 
 No fixture makes a tenant's pick-a-day link or a visit report's link, so the command answers each of
-those pages' one read itself, with an invented view checked against the API's contract (`surfaces.ts`).
+those pages' one read itself, with an invented view checked against the API's contract (`surfaces.ts`). `who-books-tested` does the same for Who books, whose fixture holds no placed customers.
 No fixture leaves anything waiting for a landlord either: the `needs-you` shots give the fixture
 landlord with a plan an invented week (prices to approve, a visit to pick a day for, a paper running
 out) on top of their own read, checked against the same contract. A shot may name buttons

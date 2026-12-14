@@ -98,6 +98,9 @@ export interface CustomerContextBlock {
     at: string;
     replyTurnId?: string;
     quoteVersionId?: string;
+    /** The version the customer was placed in and whether a said cue was held: ids and flags only. */
+    tailoring?: 'tailored' | 'standard';
+    saidCue?: boolean;
   }[];
   /**
    * How formally the customer writes, as the extraction pass last read it from their typed messages,
