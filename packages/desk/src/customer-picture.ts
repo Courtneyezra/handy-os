@@ -189,6 +189,12 @@ const SUPPORT: Record<string, RegExp> = {
   no_preference: /\b(?:no preference|either.*fine)\b/i,
 };
 
+/**
+ * The words of either worry, taken out before looking for a negation near a worry: one message can hold
+ * both, and the "no" of "a no show" must not make "I want a proper job" read as a denial.
+ */
+const WORRY_WORDS = new RegExp(`${SUPPORT.workmanship!.source}|${SUPPORT.reliability!.source}`, 'i');
+
 export type UrgencyReading = 'urgent' | 'no_rush' | 'standard';
 
 /**
@@ -387,7 +393,7 @@ export function recordCustomerPicture(
           : dimension === 'property'
             ? ANY_SUGGESTION
             : SUPPORT[value];
-    const ownWords = value === 'workmanship' || value === 'reliability' ? roleSupport : undefined;
+    const ownWords = value === 'workmanship' || value === 'reliability' ? WORRY_WORDS : undefined;
     const suggestion = agreedSuggestion(file, turnId, quote, roleSupport);
     // Whose place it is: the model reads the meaning, the one rule checks the words are theirs.
     const supported =

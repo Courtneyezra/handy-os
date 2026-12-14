@@ -151,6 +151,26 @@ describe('the two worries', () => {
     }
   });
 
+  it.each([
+    [
+      'Cowboys botched my fence and one was a no show, so I want a proper job by someone reliable.',
+      'I want a proper job',
+      'by someone reliable',
+    ],
+    [
+      'Cowbyos bothced my fnece and one was a no sho, so i want a propre job by sumone reliabel.',
+      'i want a propre job',
+      'by sumone reliabel',
+    ],
+  ])('reads both worries said together in %j, neither held back by the other', (text, work, turn) => {
+    const a = read(text, 'workmanship', work);
+    const b = read(text, 'reliability', turn);
+    expect(a.held).toMatchObject({ value: 'workmanship', status: 'confirmed' });
+    expect(b.held).toMatchObject({ value: 'reliability', status: 'confirmed' });
+    expect(a.directives.concernAnswers).toEqual(['workmanship']);
+    expect(b.directives.concernAnswers).toEqual(['reliability']);
+  });
+
   it('keeps a denied turning-up worry out of what the page acts on', () => {
     const got = read('I am not worried you will turn up', 'reliability', 'turn up');
     expect(got.held).toMatchObject({ value: 'reliability', status: 'supported', confidenceBand: 'low' });
