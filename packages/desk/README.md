@@ -433,7 +433,7 @@ presentation inference. The lead's reply style adds one reading, how formally th
 context, picture and writing style statements without another extraction request. Writers receive
 `PresentationDirectives` with evidence ids. Quote copy selection happens after estimation, with the
 same estimate prompt, work, materials and price inputs.
-`case.picture_updated` and `case.presentation_selected` carry versions and receipt ids only. The
+`case.picture_updated` and `case.presentation_selected` carry versions and receipt ids only, and, for a customer placed in the tailoring test (`desk.tailoring`, `./tailoring.ts`), the closed word `tailored` or `standard` and whether a said cue was read. A standard customer gets standard directives and the neutral reply style; a tenant's repair a landlord pays for is marked `excluded` and always tailored. The
 case's receipts link the directive snapshot to its source turn and the resulting reply or draft.
 Quote receipts are bound to the persisted quote version; retries and later case saves preserve the
 original directives and their evidence rather than selecting from a newer picture.

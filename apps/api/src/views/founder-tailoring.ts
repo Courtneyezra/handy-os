@@ -7,7 +7,8 @@
  * Read from the placement kept on each case file, the first quote sends, the page interactions and
  * the paid checkouts. Counts run from the moment the test began, not over the 90-day window the rest
  * of the page uses, and by period when the share has moved. A customer counts once, by party. A
- * tenant's repair that a landlord pays for always gets the tailored version, so it is left out.
+ * tenant's repair that a landlord pays for always gets the tailored version, so it is left out. With
+ * more than one period the answer is drawn from each period's own difference, never from pooled counts.
  * Nothing here writes, and no customer's words are read.
  */
 import {
@@ -39,6 +40,23 @@ export function differenceRange(standard: Share, tailored: Share) {
   const low = d - Math.sqrt((p1 - l1) ** 2 + (u2 - p2) ** 2);
   const high = d + Math.sqrt((u1 - p1) ** 2 + (p2 - l2) ** 2);
   return { points: d * 100, low: low * 100, high: high * 100 };
+}
+
+/**
+ * The periods' own differences, each weighted by how many customers could speak to it (the harmonic
+ * size of its two groups), so a change in booking rate over time cannot favour the version that took
+ * more of the later customers. The range treats each period's width as 1.96 standard errors.
+ */
+export function combined(spans: { t: Share; s: Share; difference: ReturnType<typeof differenceRange> }[]) {
+  const usable = spans.flatMap(({ t, s, difference }) =>
+    difference ? [{ d: difference, w: (t.opened * s.opened) / (t.opened + s.opened) }] : [],
+  );
+  const total = usable.reduce((sum, u) => sum + u.w, 0);
+  if (!usable.length || total === 0) return null;
+  const points = usable.reduce((sum, u) => sum + u.w * u.d.points, 0) / total;
+  const variance = usable.reduce((sum, u) => sum + (u.w * ((u.d.high - u.d.low) / 3.92)) ** 2, 0);
+  const half = (1.96 * Math.sqrt(variance)) / total;
+  return { points, low: points - half, high: points + half };
 }
 
 interface Customer {
@@ -76,7 +94,7 @@ export async function tailoredAgainstStandard(
     .orderBy(asc(caseFiles.openedAt));
 
   const jobIds = [...new Set(placed.flatMap((row) => (row.jobId ? [row.jobId] : [])))];
-  const repairs = new Set<string>();
+  const tenants = new Map<string, string>();
   const opened = new Set<string>();
   const tapped = new Set<string>();
   const paid = new Set<string>();
@@ -87,7 +105,7 @@ export async function tailoredAgainstStandard(
       .select({ id: jobs.id, tenant: jobs.tenantPartyId })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, jobIds))))
-      if (row.tenant) repairs.add(row.id);
+      if (row.tenant) tenants.set(row.id, row.tenant);
     const name = sql<string>`${events.payload} ->> 'name'`;
     for (const row of await scope.tx
       .select({ jobId: quotes.jobId, name })
@@ -140,7 +158,8 @@ export async function tailoredAgainstStandard(
   const byParty = new Map<string, Customer>();
   let excluded = 0;
   for (const row of placed) {
-    if (row.jobId && repairs.has(row.jobId)) {
+    // Only the tenant's own conversation is a tenant repair: a landlord's own job at a let home also names a tenant.
+    if (row.jobId && tenants.get(row.jobId) === row.partyId) {
       excluded += 1;
       continue;
     }
@@ -204,25 +223,32 @@ export async function tailoredAgainstStandard(
 
   const tailored = group(of(quoted, 'tailored'));
   const standard = group(of(quoted, 'standard'));
+  const spans = periods.map((period, i) => {
+    const end = periods[i + 1]?.from;
+    const inside = quoted.filter((c) => c.placedAt >= period.from && (!end || c.placedAt < end));
+    const t = group(of(inside, 'tailored'));
+    const s = group(of(inside, 'standard'));
+    return { period, inside, t, s, difference: differenceRange(s, t) };
+  });
+  const latest = spans[spans.length - 1];
+  const byCueRows = latest ? latest.inside : quoted;
   return {
     enabled: setting.enabled,
     since: setting.since,
     standardPercent: setting.standardPercent,
-    periods: periods.map((period, i) => {
-      const end = periods[i + 1]?.from;
-      const inside = quoted.filter((c) => c.placedAt >= period.from && (!end || c.placedAt < end));
-      return {
-        from: period.from.toISOString(),
-        standardPercent: period.standardPercent,
-        tailored: group(of(inside, 'tailored')),
-        standard: group(of(inside, 'standard')),
-      };
-    }),
+    periods: spans.map(({ period, t, s, difference }) => ({
+      from: period.from.toISOString(),
+      standardPercent: period.standardPercent,
+      tailored: t,
+      standard: s,
+      difference,
+    })),
     tailored,
     standard,
-    difference: differenceRange(standard, tailored),
+    difference: spans.length > 1 ? combined(spans) : differenceRange(standard, tailored),
+    byCueFrom: latest ? latest.period.from.toISOString() : null,
     byCue: [true, false].map((saidCue) => {
-      const rows = quoted.filter((c) => c.saidCue === saidCue);
+      const rows = byCueRows.filter((c) => c.saidCue === saidCue);
       const share = (v: Customer['version']) => {
         const mine = of(rows, v);
         return bookedShare(mine.length, mine.filter((c) => c.booked).length);

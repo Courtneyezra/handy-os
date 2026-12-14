@@ -2005,13 +2005,20 @@ export const TailoredAgainstStandard = z.object({
       standardPercent: z.number().int().min(0).max(100),
       tailored: TailoredAgainstStandardGroup,
       standard: TailoredAgainstStandardGroup,
+      /** Standard minus tailored within this period alone; null while either has no one. */
+      difference: z.object({ points: z.number(), low: z.number(), high: z.number() }).nullable(),
     }),
   ),
   tailored: TailoredAgainstStandardGroup,
   standard: TailoredAgainstStandardGroup,
-  /** Standard minus tailored, in percentage points of the booked share, with its 95% range; null while either has no one. */
+  /**
+   * Standard minus tailored, in percentage points of the booked share, with its 95% range; null while
+   * either has no one. With more than one period it combines each period's own difference, weighted
+   * by its size, so a drift in booking rate over time cannot favour either version.
+   */
   difference: z.object({ points: z.number(), low: z.number(), high: z.number() }).nullable(),
-  /** The same comparison for customers the desk held a said cue for and for those with none. */
+  /** The same comparison for customers the desk held a said cue for and for those with none, among those placed from `byCueFrom` (the latest period). */
+  byCueFrom: z.iso.datetime().nullable(),
   byCue: z.array(
     z.object({
       saidCue: z.boolean(),
@@ -2019,7 +2026,7 @@ export const TailoredAgainstStandard = z.object({
       standard: BookedShare,
     }),
   ),
-  /** Customers left out: a landlord's tenant repair always gets the tailored version. */
+  /** Customers left out: a tenant's repair a landlord pays for always gets the tailored version. */
   excluded: z.number().int().nonnegative(),
 });
 export type TailoredAgainstStandard = z.infer<typeof TailoredAgainstStandard>;

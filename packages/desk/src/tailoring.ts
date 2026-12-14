@@ -69,6 +69,8 @@ export async function placementFor(
   input: { partyId: string; openedAt: Date },
 ): Promise<CasePlacement | undefined> {
   const setting = await readTailoring(scope);
+  // Nobody has been placed before the first switch-on, so there is nothing earlier to read.
+  if (!setting.since) return undefined;
   const earlier = await scope.tx
     .select({ version: sql<string | null>`${caseFiles.record} -> 'tailoring' ->> 'version'` })
     .from(caseFiles)

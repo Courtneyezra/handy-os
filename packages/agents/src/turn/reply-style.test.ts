@@ -86,7 +86,10 @@ describe('the standard version of the tailoring test (HAO-1096 Part 1)', () => {
   it('answers a formal customer who writes at length in the usual voice and length', () => {
     const standard = rendered(leadCase({ thread: formalThread, standardVersion: true }));
     expect(standard).toContain('Formality neutral');
-    expect(standard).toContain('Length: about the size of their messages.');
+    expect(standard).toContain('Length: our usual size');
+    expect(standard).not.toContain('Match their length');
+    expect(standard).not.toContain('size of their messages');
+    expect(standard).not.toContain('never longer than theirs');
     expect(standard).not.toContain('Formality formal');
     const tailored = rendered(leadCase({ thread: formalThread }));
     expect(tailored).toContain('Formality formal');

@@ -28,12 +28,23 @@ export const TailoringSetting = z.strictObject({
 });
 export type TailoringSetting = z.infer<typeof TailoringSetting>;
 
+/**
+ * Where the test counts from until the founder saves a setting of their own: from this moment, or from
+ * the release if that comes later, one in two sees the standard version (the captain's choice, HAO-1102).
+ */
+export const TAILORING_STARTS = '2026-12-15T00:00:00.000Z';
+
 export const DEFAULT_TAILORING: TailoringSetting = {
-  enabled: false,
+  enabled: true,
   standardPercent: DEFAULT_STANDARD_PERCENT,
-  since: null,
+  since: TAILORING_STARTS,
 };
 
 /** How a case file was placed, kept on its record. Ids and flags only. */
-export const CasePlacement = z.strictObject({ version: TailoringVersion, at: z.iso.datetime() });
+export const CasePlacement = z.strictObject({
+  version: TailoringVersion,
+  at: z.iso.datetime(),
+  /** A tenant's repair a landlord pays for: always tailored, and left out of the comparison. */
+  excluded: z.literal(true).optional(),
+});
 export type CasePlacement = z.infer<typeof CasePlacement>;

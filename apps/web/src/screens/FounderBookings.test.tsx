@@ -23,6 +23,7 @@ const tailoring = (over: Partial<BookingsView['tailoring']> = {}): BookingsView[
   since: '2026-12-01T09:00:00.000Z',
   standardPercent: 50,
   periods: [],
+  byCueFrom: '2026-12-01T09:00:00.000Z',
   tailored: group(40, 7, [30, 14, 9]),
   standard: group(38, 10, [29, 15, 8]),
   difference: { points: 7.5, low: -12.5, high: 26.5 },
@@ -146,6 +147,42 @@ describe('who books', () => {
     expect(screen.getByText(/2 tenant repairs a landlord pays for left out/)).toBeInTheDocument();
   });
 
+  // Intent: the review's settled findings: once the test has run, off still leaves placed customers in
+  // their version, and a moved share shows each period's own difference.
+  it('says placed customers keep their version once switched off, and shows each period’s difference', async () => {
+    const period = (from: string, standardPercent: number, points: number | null) => ({
+      from,
+      standardPercent,
+      tailored: group(20, 5, [0, 0, 0]),
+      standard: group(20, 8, [0, 0, 0]),
+      difference: points === null ? null : { points, low: points - 20, high: points + 20 },
+    });
+    renderApp({
+      at: '/founder/bookings',
+      answers: {
+        ...owner,
+        ...answer(
+          'founderBookings',
+          bookings({
+            tailoring: tailoring({
+              enabled: false,
+              periods: [
+                period('2026-12-01T09:00:00.000Z', 50, 15),
+                period('2026-12-08T09:00:00.000Z', 20, null),
+              ],
+            }),
+          }),
+        ),
+      },
+    });
+    expect(
+      await screen.findByText(/no new customer is placed, and those already placed keep/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/every customer is tailored and nothing is compared/)).not.toBeInTheDocument();
+    expect(screen.getByText(/This period: standard minus tailored \+15\.0 points/)).toBeInTheDocument();
+    expect(screen.getByText(/This period: not yet/)).toBeInTheDocument();
+  });
+
   it('offers to switch the comparison on, through the settings editor, while it is off', async () => {
     renderApp({
       at: '/founder/bookings',
@@ -160,6 +197,7 @@ describe('who books', () => {
               tailored: group(0, 0, [0, 0, 0]),
               standard: group(0, 0, [0, 0, 0]),
               difference: null,
+              byCueFrom: null,
               byCue: [],
               excluded: 0,
             }),

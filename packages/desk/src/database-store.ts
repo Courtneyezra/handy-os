@@ -336,6 +336,15 @@ export async function saveCaseFile(
     .for('update');
   if (!current || current.revision !== held.revision) throw new CaseFileConflictError(file.id);
   restoreQuotePresentations(file, stored(current).file);
+  // The tenant of a repair is known only once the job names them, so the mark is made here, on any save.
+  if (file.tailoring && !file.tailoring.excluded && held.jobId) {
+    const [job] = await scope.tx
+      .select({ tenantPartyId: jobs.tenantPartyId })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, held.jobId)));
+    if (job?.tenantPartyId && job.tenantPartyId === held.partyId)
+      file.tailoring = { version: 'tailored', at: file.tailoring.at, excluded: true };
+  }
   releaseOvertakenFailures(file, about.now ?? new Date());
   const revision = held.revision + 1;
   const open = !isClosed(file.stage);

@@ -30,7 +30,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bookedShare } from './booked-share';
 import { founderBookings } from './founder-bookings';
-import { differenceRange } from './founder-tailoring';
+import { combined, differenceRange } from './founder-tailoring';
 
 const BY = systemActor('tailoring-view-test');
 const MINUTE = 60_000;
@@ -69,8 +69,10 @@ interface Placed {
   paid?: boolean;
   /** They wrote back this long after the link went. */
   wroteAfterMinutes?: number;
-  /** The job is a tenant's repair, which a landlord pays for. */
+  /** The case is the tenant's own conversation about a repair a landlord pays for. */
   tenantRepair?: boolean;
+  /** A landlord's own job at a let home: it names a tenant who is not the customer. */
+  letHomeTenant?: boolean;
 }
 
 /** One invented customer with a job, a priced quote, and a case file as the desk keeps it. */
@@ -171,11 +173,11 @@ async function customer(title: string, placed: Placed) {
     if (delivered.outcome !== 'sent') throw new Error(`the quote link was ${delivered.outcome}`);
   }
   // Made a tenant's repair once its quote has gone: approving one to a tenant is Ben's, not the test's.
-  if (placed.tenantRepair)
+  if (placed.tenantRepair || placed.letHomeTenant)
     await withBusiness(t.db, business, async (scope) => {
       await scope.tx
         .update(schema.jobs)
-        .set({ tenantPartyId: business.parties.tenant })
+        .set({ tenantPartyId: placed.tenantRepair ? arrived.partyId : business.parties.tenant })
         .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
       await appendEvent(scope, {
         type: 'job.stage_changed',
@@ -316,6 +318,32 @@ describe('the Tailored against standard panel', () => {
     expect(tailoring.standard.opened).toBe(3);
   });
 
+  // Intent: the plan excludes only a tenant's repair a landlord pays for; noteAccessTenant also names a
+  // tenant on a landlord's own booked job at a let home, which must stay counted.
+  it('keeps a landlord’s own booked job at a let home in the count', async () => {
+    const before = (await read()).tailoring;
+    await customer('landlord own job, booked', { version: 'standard', paid: true, letHomeTenant: true });
+    const after = (await read()).tailoring;
+    expect(after.standard.opened).toBe(before.standard.opened + 1);
+    expect(after.standard.booked).toBe(before.standard.booked + 1);
+    expect(after.excluded).toBe(before.excluded);
+  });
+
+  // Intent: the plan counts "period by period when the share changes": each period shows its own
+  // difference and the headline is drawn from them, not from pooled counts.
+  it('gives each period its own difference and draws the headline from the periods', async () => {
+    const { tailoring } = await read();
+    expect(tailoring.periods.length).toBeGreaterThan(1);
+    for (const p of tailoring.periods) expect(p.difference).toEqual(differenceRange(p.standard, p.tailored));
+    const spans = tailoring.periods.map((p) => ({
+      t: p.tailored,
+      s: p.standard,
+      difference: p.difference,
+    }));
+    expect(tailoring.difference).toEqual(combined(spans));
+    expect(tailoring.byCueFrom).toBe(tailoring.periods.at(-1)!.from);
+  });
+
   it('never counts another business’s customers', async () => {
     const other = await withBusiness(t.db, seeded.second, (scope) => founderBookings(scope, NOW));
     expect(other.tailoring).toMatchObject({
@@ -326,6 +354,29 @@ describe('the Tailored against standard panel', () => {
       difference: null,
       periods: [],
     });
+  });
+});
+
+describe('the difference across periods', () => {
+  // Intent: a drift in booking rate between periods must not favour the version that took more of the
+  // later customers. Typed: period one 10/20 standard vs 10/20 tailored (0 points); period two 2/20
+  // standard vs 1/80 tailored; pooled counts would say 12/40 against 11/100.
+  it('weights each period’s own difference by its size', () => {
+    const one = { s: bookedShare(20, 10), t: bookedShare(20, 10) };
+    const two = { s: bookedShare(20, 2), t: bookedShare(80, 1) };
+    const spans = [one, two].map((x) => ({ ...x, difference: differenceRange(x.s, x.t) }));
+    const result = combined(spans)!;
+    // Weights are 20*20/40 = 10 and 20*80/100 = 16; points are 0 and 10 - 1.25 = 8.75.
+    expect(result.points).toBeCloseTo((10 * 0 + 16 * 8.75) / 26, 8);
+    expect(result.points).not.toBeCloseTo(
+      differenceRange(bookedShare(40, 12), bookedShare(100, 11))!.points,
+      1,
+    );
+  });
+
+  it('is none when no period has both versions', () => {
+    const only = { s: bookedShare(5, 1), t: bookedShare(0, 0) };
+    expect(combined([{ ...only, difference: differenceRange(only.s, only.t) }])).toBeNull();
   });
 });
 

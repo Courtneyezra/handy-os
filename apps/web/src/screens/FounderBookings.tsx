@@ -246,8 +246,9 @@ function Tailoring({ data }: { data: TailoringView }) {
         </Muted>
       ) : (
         <Muted>
-          Off: every customer is tailored and nothing is compared. Switching it on places each new customer
-          once, in the standard or the tailored version, and counts them from then on.
+          {data.since
+            ? 'Off: no new customer is placed, and those already placed keep their version. Switching it on again places each new customer once and counts them in a new period.'
+            : 'Off: every customer is tailored and nothing is compared. Switching it on places each new customer once, in the standard or the tailored version, and counts them from then on.'}
         </Muted>
       )}
       {data.tailored.opened + data.standard.opened === 0 ? (
@@ -267,7 +268,15 @@ function Tailoring({ data }: { data: TailoringView }) {
               ? `standard minus tailored ${signedPoints(data.difference.points)} points, likely range ${signedPoints(data.difference.low)} to ${signedPoints(data.difference.high)}`
               : 'not yet: each version needs a quoted customer'}
             . A range that spans zero is no answer yet.
+            {data.periods.length > 1
+              ? ' With more than one period this combines each period’s own difference.'
+              : ''}
           </p>
+          {data.periods.length > 1 && data.byCueFrom ? (
+            <Muted>
+              The split by cue counts customers placed from {data.byCueFrom.slice(0, 10)}, the latest period.
+            </Muted>
+          ) : null}
           <div className="fp-tables">
             {data.byCue.map((row) => (
               <div key={String(row.saidCue)} className="hs-stack">
@@ -292,12 +301,18 @@ function Tailoring({ data }: { data: TailoringView }) {
                 <strong>By period</strong>: the share has moved, so each period is counted on its own.
               </p>
               {data.periods.map((period) => (
-                <TailoringTable
-                  key={period.from}
-                  caption={`From ${period.from.slice(0, 10)}, ${period.standardPercent}% standard`}
-                  tailored={period.tailored}
-                  standard={period.standard}
-                />
+                <div key={period.from} className="hs-stack">
+                  <TailoringTable
+                    caption={`From ${period.from.slice(0, 10)}, ${period.standardPercent}% standard`}
+                    tailored={period.tailored}
+                    standard={period.standard}
+                  />
+                  <p>
+                    {period.difference
+                      ? `This period: standard minus tailored ${signedPoints(period.difference.points)} points, likely range ${signedPoints(period.difference.low)} to ${signedPoints(period.difference.high)}`
+                      : 'This period: not yet, each version needs a quoted customer'}
+                  </p>
+                </div>
               ))}
             </div>
           ) : null}

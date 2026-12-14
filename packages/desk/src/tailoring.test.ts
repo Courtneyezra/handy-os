@@ -11,7 +11,8 @@ import {
   STANDARD_GUARANTEE_ORDER,
   systemActor,
 } from '@handy-os/contracts';
-import { withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -63,6 +64,23 @@ async function kept(partyId: string, at: Date, text = 'My kitchen tap is leaking
   return { stored, turn };
 }
 
+/** The job names a tenant, as the desk's own paths do: the row change and its event in one transaction. */
+const nameTenant = (jobId: string, tenantPartyId: string) =>
+  inBusiness(async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ tenantPartyId })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { from: 'scoping', to: 'scoping' },
+      idempotencyKey: `tailoring:tenant:${jobId}`,
+      jobId,
+    });
+  });
+
 const record = (caseId: string) =>
   t.admin<{ tailoring: { version: string; at: string } | null }>(
     `select record -> 'tailoring' as tailoring from case_files where id = $1`,
@@ -105,6 +123,28 @@ const statement = (
 });
 
 describe('placing a customer once', () => {
+  // Intent: the captain's choice on the review (HAO-1102): with nothing saved, the test runs at one in
+  // two from a fixed date, with no click needed; the seeded business holds an explicit off row.
+  it('runs at one in two from the fixed date when the founder has saved nothing', async () => {
+    await t.admin(`set session_replication_role = replica`);
+    await t.admin(
+      `delete from setting_versions where business_id = $1 and setting_id in (select id from settings where business_id = $1 and key = 'desk.tailoring')`,
+      [seeded.second.businessId],
+    );
+    await t.admin(`delete from settings where business_id = $1 and key = 'desk.tailoring'`, [
+      seeded.second.businessId,
+    ]);
+    await t.admin(`set session_replication_role = origin`);
+    const read = await withBusiness(t.db, seeded.second, readTailoring);
+    expect(read).toEqual({ enabled: true, standardPercent: 50, since: '2026-12-15T00:00:00.000Z' });
+    const party = seeded.second.parties.customer;
+    expect(
+      await withBusiness(t.db, seeded.second, (scope) =>
+        placementFor(scope, { partyId: party, openedAt: new Date('2026-12-14T09:00:00Z') }),
+      ),
+    ).toBeUndefined();
+  });
+
   it('places nobody while the test has never been switched on', async () => {
     expect(await inBusiness(readTailoring)).toEqual({ enabled: false, standardPercent: 50, since: null });
     const { stored } = await kept(seeded.first.parties.contractor, AFTER);
@@ -171,6 +211,43 @@ describe('placing a customer once', () => {
       (await inBusiness((scope) => placementFor(scope, { partyId: parties.tenant, openedAt: later })))
         ?.version,
     ).toBe('standard');
+  });
+
+  // Intent: the approved plan: "Tenant repairs a landlord pays are always tailored and marked
+  // excluded", even when the tenant's own hash fell in the standard version.
+  it('keeps a tenant’s repair tailored and marks it, whatever version the tenant was placed in', async () => {
+    const tenant = seeded.first.parties.tenant;
+    const { stored, turn } = await kept(
+      tenant,
+      new Date('2026-12-06T10:00:00Z'),
+      'Are your people vetted? My landlord’s boiler is off',
+    );
+    expect(stored.file.tailoring?.version).toBe('standard');
+    await nameTenant(stored.jobId!, tenant);
+    const held = (await inBusiness((scope) => caseFileOfJob(scope, stored.jobId!)))!;
+    await inBusiness((scope) => saveCaseFile(scope, held, { by: TEST }));
+    const marked = (await inBusiness((scope) => caseFileOfJob(scope, stored.jobId!)))!;
+    expect(marked.file.tailoring).toEqual({
+      version: 'tailored',
+      at: held.file.tailoring!.at,
+      excluded: true,
+    });
+    recordCustomerPicture(
+      marked.file,
+      [statement(turn.id, 'concerns', 'vetting', 'Are your people vetted')],
+      { now: () => AFTER },
+    );
+    expect(presentationOf(marked.file)).toMatchObject({ concernAnswers: ['vetting'] });
+  });
+
+  it('keeps a landlord’s own job at a let home in the test: its tenant is not the customer', async () => {
+    const { stored } = await kept(seeded.first.parties.tenant, new Date('2026-12-06T11:00:00Z'));
+    await nameTenant(stored.jobId!, seeded.first.parties.contractor);
+    const held = (await inBusiness((scope) => caseFileOfJob(scope, stored.jobId!)))!;
+    await inBusiness((scope) => saveCaseFile(scope, held, { by: TEST }));
+    const after = (await inBusiness((scope) => caseFileOfJob(scope, stored.jobId!)))!;
+    expect(after.file.tailoring?.version).toBe('standard');
+    expect(after.file.tailoring?.excluded).toBeUndefined();
   });
 
   it('refuses a share that is not a whole number from 0 to 100', async () => {

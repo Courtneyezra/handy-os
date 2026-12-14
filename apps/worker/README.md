@@ -106,7 +106,7 @@ stage has no nudge.
 - The first one's words follow the quote page: never opened, opened, or stopped at Book or payment.
   The approved words are in `quoteFollowUpWords` (@handy-os/desk); they carry no figure, day or name.
   The desk writes the first and second for the customer (`writeQuoteFollowUp`, @handy-os/agents) from
-  their own messages, on WhatsApp and email; by text, and whenever `quoteFollowUpFault` rejects its
+  their own messages (a customer placed in the standard version of the tailoring test always gets the approved words), on WhatsApp and email; by text, and whenever `quoteFollowUpFault` rejects its
   words or the model fails, the approved words go. `quote.followed_up` records `variant`.
 - Day 3 is a marketing template. It sends only once its approved ContentSid is configured in
   `comms.approved_templates`; until then nothing goes. A lapsed price hold stops the first two, not

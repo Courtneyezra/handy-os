@@ -438,8 +438,10 @@ export async function founderSettings(
 }
 
 async function tailoringSummary(scope: BusinessScope): Promise<string> {
-  const { enabled, standardPercent } = await readTailoring(scope);
+  const { enabled, standardPercent, since } = await readTailoring(scope);
   return enabled
     ? `On: ${standardPercent}% of new customers see the standard version, so today's tailoring can be measured against it`
-    : 'Off: every customer is tailored and nothing is compared';
+    : since
+      ? 'Off: no new customer is placed; those already placed keep their version'
+      : 'Off: every customer is tailored and nothing is compared';
 }
