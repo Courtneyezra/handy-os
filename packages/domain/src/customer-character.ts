@@ -54,8 +54,7 @@ export function characterOf(input: CharacterInput): CharacterReading {
   if (input.priceMinded) return pick('tape_measure', 'Comparing prices or on a budget.');
   if (input.style === 'formal' || input.detail === 'detailed')
     return pick('spirit_level', 'Writes formally or asks for detail.');
-  if (input.style === 'casual')
-    return pick('screwdriver', 'Writes casually and briefly.');
+  if (input.style === 'casual') return pick('screwdriver', 'Writes casually and briefly.');
   return pick('paintbrush', 'Everyone else.');
 }
 
