@@ -182,6 +182,169 @@ function Tests({ tests }: { tests: FounderBookingsView['tests'] }) {
   );
 }
 
+const signedPoints = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}`;
+
+type TailoringView = FounderBookingsView['tailoring'];
+
+function TailoringTable({
+  caption,
+  tailored,
+  standard,
+}: {
+  caption: string;
+  tailored: TailoringView['tailored'];
+  standard: TailoringView['standard'];
+}) {
+  const rows = [
+    { name: 'Tailored', ...tailored },
+    { name: 'Standard', ...standard },
+  ];
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table className="fp-share" aria-label={caption}>
+        <thead>
+          <tr>
+            <th scope="col">Version</th>
+            <th scope="col">Quoted</th>
+            <th scope="col">Booked</th>
+            <th scope="col">Share</th>
+            <th scope="col">Range</th>
+            <th scope="col">Opened quote</th>
+            <th scope="col">Tapped Book</th>
+            <th scope="col">Wrote back in a day</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.name}>
+              <th scope="row">{row.name}</th>
+              <td>{row.opened}</td>
+              <td>{row.booked}</td>
+              <td>{percentLabel(row.rate)}</td>
+              <td>{range(row)}</td>
+              <td>{row.quoteOpened}</td>
+              <td>{row.bookTapped}</td>
+              <td>{row.wroteBack}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Tailoring({ data }: { data: TailoringView }) {
+  const [editing, setEditing] = useState(false);
+  const since = data.since?.slice(0, 10) ?? null;
+  return (
+    <Section title="Tailored against standard">
+      {data.enabled ? (
+        <Muted>
+          {data.standardPercent}% of new customers see the standard version: the standard page order and
+          opening, no lines for what they said, replies not matched to how they write, and your fixed reminder
+          words. Counted from {since} over every quoted customer, placed once and kept. No price changes.
+        </Muted>
+      ) : (
+        <Muted>
+          {data.since
+            ? 'Off: no new customer is placed, and those already placed keep their version. Switching it on again places each new customer once and counts them from then on.'
+            : 'Off: every customer is tailored and nothing is compared. Switching it on places each new customer once, in the standard or the tailored version, and counts them from then on.'}
+        </Muted>
+      )}
+      {data.tailored.opened + data.standard.opened === 0 ? (
+        <Muted>
+          {since ? `No customer placed since ${since} has been quoted yet.` : 'Nobody placed yet.'}
+        </Muted>
+      ) : (
+        <>
+          <TailoringTable
+            caption="Booked share, tailored against standard"
+            tailored={data.tailored}
+            standard={data.standard}
+          />
+          <p>
+            <strong>Difference:</strong>{' '}
+            {data.difference
+              ? `standard minus tailored ${signedPoints(data.difference.points)} points, likely range ${signedPoints(data.difference.low)} to ${signedPoints(data.difference.high)}`
+              : 'not yet: each version needs a quoted customer'}
+            . A range that spans zero is no answer yet.
+            {data.periods.length > 1
+              ? ' With more than one period this combines each period’s own difference.'
+              : ''}
+          </p>
+          {data.periods.length > 1 && data.byCueFrom ? (
+            <Muted>
+              The split by cue counts customers placed from {data.byCueFrom.slice(0, 10)}, the latest period.
+            </Muted>
+          ) : null}
+          <div className="fp-tables">
+            {data.byCue.map((row) => (
+              <div key={String(row.saidCue)} className="hs-stack">
+                <p>
+                  <strong>{row.saidCue ? 'Said a cue' : 'Said no cue'}</strong>
+                </p>
+                <Share
+                  caption={`Booked share by version, ${row.saidCue ? 'said a cue' : 'said no cue'}`}
+                  head="Version"
+                  opened="Quoted"
+                  rows={[
+                    { name: 'Tailored', ...row.tailored },
+                    { name: 'Standard', ...row.standard },
+                  ]}
+                />
+              </div>
+            ))}
+          </div>
+          {data.periods.length > 1 ? (
+            <div className="hs-stack">
+              <p>
+                <strong>By period</strong>: the share has moved, so each period is counted on its own.
+              </p>
+              {data.periods.map((period) => (
+                <div key={period.from} className="hs-stack">
+                  <p>
+                    <strong>{`From ${period.from.slice(0, 10)}, ${period.standardPercent}% standard`}</strong>
+                  </p>
+                  <TailoringTable
+                    caption={`From ${period.from.slice(0, 10)}, ${period.standardPercent}% standard`}
+                    tailored={period.tailored}
+                    standard={period.standard}
+                  />
+                  <p>
+                    {period.difference
+                      ? `This period: standard minus tailored ${signedPoints(period.difference.points)} points, likely range ${signedPoints(period.difference.low)} to ${signedPoints(period.difference.high)}`
+                      : 'This period: not yet, each version needs a quoted customer'}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </>
+      )}
+      {data.excluded ? (
+        <Muted>
+          {data.excluded} tenant {data.excluded === 1 ? 'repair' : 'repairs'} a landlord pays for left out:
+          they always get the tailored version.
+        </Muted>
+      ) : null}
+      {editing ? (
+        <FounderSettingEditor
+          id="tailoring"
+          label="Customers who see the standard version"
+          edit={{ enabled: data.enabled, standardPercent: data.standardPercent }}
+          onDone={() => setEditing(false)}
+        />
+      ) : (
+        <div>
+          <Button variant="slate" size="sm" block={false} onClick={() => setEditing(true)}>
+            Change the share on the standard version
+          </Button>
+        </div>
+      )}
+    </Section>
+  );
+}
+
 export function FounderBookings() {
   const view = useRoute('founderBookings');
   if (view.isPending) return <Loading label="Loading who books" />;
@@ -242,6 +405,7 @@ export function FounderBookings() {
         </>
       )}
       <Tests tests={data.tests} />
+      <Tailoring data={data.tailoring} />
       <MeasuringAgentPanel />
     </div>
   );

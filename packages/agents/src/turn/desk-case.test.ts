@@ -656,7 +656,10 @@ it('counts questions by stage: the 5 before the quote do not count against the a
 
 it('reads back the stored writing style on every later turn, neutral before one is read', () => {
   const now = new Date('2026-12-14T10:00:00Z');
-  const { file, turn } = openConversation({ text: 'Good morning, could you quote for a new bath tap' });
+  const { file, turn } = openConversation({
+    text: 'Good morning, could you quote for a new bath tap',
+    at: now.toISOString(),
+  });
   const party = file.parties[0]!;
   const opts = { now, jobId: null };
   expect(leadCaseOf(file, turn, party, opts).writingStyle).toBe('neutral');

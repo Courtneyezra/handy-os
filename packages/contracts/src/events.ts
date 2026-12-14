@@ -110,6 +110,7 @@ import {
 } from './exceptions';
 import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './knowledge-base';
 import { ContextMarkedPayload, ContextReadPayload } from './customer-context';
+import { TailoringVersion } from './tailoring';
 import { LEAD_STATES } from './lead-agent';
 import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-express';
 import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
@@ -1110,6 +1111,10 @@ export const EVENT_REGISTRY = {
       pictureVersion: z.number().int().nonnegative(),
       receiptId: z.string(),
       purpose: z.enum(['reply', 'quote']),
+      /** The version the customer was placed in; absent for one placed before the test began. */
+      tailoring: TailoringVersion.optional(),
+      /** Whether the desk held a said cue (whose property, urgency, price focus or a worry) at the time. */
+      saidCue: z.boolean().optional(),
     }),
   },
   'case.context_read': {

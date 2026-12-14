@@ -1,5 +1,6 @@
 import {
   API_ROUTES,
+  FounderBookings,
   MyLandlordView,
   MyRepairDetail,
   TENANT_PICK_API_PATH,
@@ -252,6 +253,59 @@ function needingYou(answer: unknown, fixture: Fixture): MyLandlordView {
     })),
   });
 }
+// The fixture holds no placed customers, so Who books is given an invented test in both versions, with
+// the share moved once, to picture the counts, ranges, differences and the cue split.
+const group = (opened: number, booked: number, signals: [number, number, number]) => {
+  const rate = booked / opened;
+  const half = 0.9 / Math.sqrt(opened);
+  return {
+    opened,
+    booked,
+    rate,
+    low: Math.max(0, rate - half),
+    high: Math.min(1, rate + half),
+    quoteOpened: signals[0],
+    bookTapped: signals[1],
+    wroteBack: signals[2],
+  };
+};
+const plain = (opened: number, booked: number) => group(opened, booked, [0, 0, 0]);
+const WHO_BOOKS_TESTED = {
+  [API_ROUTES.founderBookings.path]: (answer: unknown) =>
+    FounderBookings.parse({
+      ...(answer as object),
+      tailoring: {
+        enabled: true,
+        since: '2026-12-15T00:00:00.000Z',
+        standardPercent: 20,
+        periods: [
+          {
+            from: '2026-12-15T00:00:00.000Z',
+            standardPercent: 50,
+            tailored: group(40, 9, [31, 15, 11]),
+            standard: group(38, 11, [29, 16, 9]),
+            difference: { points: 6.4, low: -13.1, high: 25.9 },
+          },
+          {
+            from: '2027-01-12T00:00:00.000Z',
+            standardPercent: 20,
+            tailored: group(64, 16, [50, 27, 19]),
+            standard: group(15, 4, [11, 6, 4]),
+            difference: { points: 1.7, low: -22.4, high: 25.8 },
+          },
+        ],
+        tailored: group(104, 25, [81, 42, 30]),
+        standard: group(53, 15, [40, 22, 13]),
+        difference: { points: 4.6, low: -10.6, high: 19.8 },
+        byCueFrom: '2027-01-12T00:00:00.000Z',
+        byCue: [
+          { saidCue: true, tailored: plain(24, 7), standard: plain(6, 2) },
+          { saidCue: false, tailored: plain(40, 9), standard: plain(9, 2) },
+        ],
+        excluded: 3,
+      },
+    }),
+};
 const NEEDS_YOU = { [API_ROUTES.myLandlord.path]: needingYou };
 // The first invented repair's own page: its read is answered whole, with a free-licence photo.
 const REPAIR_DETAIL = MyRepairDetail.parse({
@@ -426,6 +480,13 @@ export const SURFACES: Record<string, Shot[]> = {
   ],
   'founder-pages': [
     ...as('owner', FOUNDER_OWN),
+    {
+      name: 'who-books-tested',
+      person: 'owner',
+      path: () => '/founder/bookings',
+      changes: WHO_BOOKS_TESTED,
+      tall: true,
+    },
     ...as('owner', FOUNDER_OTHER),
     ...light(as('owner', { ...FOUNDER_OWN, ...FOUNDER_OTHER })),
   ],

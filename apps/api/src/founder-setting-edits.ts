@@ -43,7 +43,9 @@ import {
   refundedOnJob,
   setCancellationPolicy,
   setHouseRule,
+  readTailoring,
   setRefundLimit,
+  setTailoring,
   setServiceAreas,
   type CosignSigner,
 } from '@handy-os/desk';
@@ -651,6 +653,38 @@ const refundLimit: Editable<'refund_limit'> = {
   },
 };
 
+const tailoring: Editable<'tailoring'> = {
+  async current(scope) {
+    const { enabled, standardPercent } = await readTailoring(scope);
+    return { enabled, standardPercent };
+  },
+  check: () => [],
+  changes: (before, after) => [
+    ...changed('The test', before.enabled ? 'on' : 'off', after.enabled ? 'on' : 'off'),
+    ...changed(
+      'New customers who see the standard version',
+      `${before.standardPercent}%`,
+      `${after.standardPercent}%`,
+    ),
+  ],
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        'No price changes. A customer is placed once, when their first conversation opens, and keeps that version for every job; only customers who have not yet written are placed by the new share.',
+        !edit.enabled
+          ? 'Off: no new customer is placed, and a customer already placed keeps their version.'
+          : edit.standardPercent === 0
+            ? "With none on the standard version there is nothing to compare today's tailoring against."
+            : 'The standard version has the standard page order and opening, no lines for what a customer said, replies not matched to how they write, and your fixed reminder words.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setTailoring(scope, { enabled: edit.enabled, percent: edit.standardPercent, by, reason });
+  },
+};
+
 const spamFloor: Editable<'spam_floor'> = {
   async current(scope) {
     return { percent: Math.round((await spamTagFloorOf(scope)) * 100) };
@@ -933,6 +967,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   service_options: serviceOptions,
   refund_limit: refundLimit,
   spam_floor: spamFloor,
+  tailoring,
   deposit,
   pay_share: payShare,
   service_area: serviceArea,

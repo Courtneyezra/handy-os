@@ -863,6 +863,12 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     );
 
     await writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value: APPROVED_TEMPLATES, by: SEED });
+    // Off here, so a seeded business never places a customer by chance: the shipped default is on at one in two.
+    await writeSetting(scope, {
+      key: 'desk.tailoring',
+      value: { enabled: false, standardPercent: 50, since: null },
+      by: SEED,
+    });
     const { settingId } = await writeSetting(scope, {
       key: 'matching.offer_timeout_minutes',
       value: 30,

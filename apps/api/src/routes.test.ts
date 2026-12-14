@@ -2973,13 +2973,18 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(22);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(23);
     // The captain's floor for tagging spam, 10 Dec 2026: 70%.
     expect(setting(before, 'spam_floor')).toMatchObject({
       source: 'default',
       edit: { percent: 70 },
       summary:
         'A stranger the desk is 70% sure is selling to you is tagged: no reply, and calls go to voicemail',
+    });
+    expect(setting(before, 'tailoring')).toMatchObject({
+      source: 'set',
+      signer: 'founder',
+      summary: 'Off: every customer is tailored and nothing is compared',
     });
     expect(setting(before, 'deposit')).toMatchObject({
       source: 'default',
