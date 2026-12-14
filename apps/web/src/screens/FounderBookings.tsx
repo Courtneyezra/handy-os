@@ -12,7 +12,9 @@ import {
   type FounderBookings as FounderBookingsView,
   type QuoteWay,
 } from '@handy-os/contracts';
+import { CHARACTER_NAMES } from '@handy-os/domain';
 import { Button, Kpi } from '@handy-os/ui';
+import { Link } from 'wouter';
 import { useState, type ReactNode } from 'react';
 import { useRoute } from '../api/hooks';
 import { percentLabel } from '../lib/format';
@@ -122,6 +124,93 @@ function Share({
         </tbody>
       </table>
     </div>
+  );
+}
+
+function CharacterSplit({ rows }: { rows: FounderBookingsView['characters'] }) {
+  const [selected, setSelected] = useState<{ character: string; kind: 'opened' | 'booked' } | null>(null);
+  const pounds = (pence: number | null) =>
+    pence === null
+      ? '—'
+      : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(pence / 100);
+  return (
+    <Section title="Character">
+      <Muted>
+        Based on the character when the quote opened. Rates and booked prices appear after 30 opened links.
+        Earlier links without a recorded character are excluded. Scroll across to see the prices.
+      </Muted>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="fp-share" aria-label="Booked share and prices by character">
+          <thead>
+            <tr>
+              <th scope="col">Character</th>
+              <th scope="col">Opened</th>
+              <th scope="col">Booked</th>
+              <th scope="col">Share</th>
+              <th scope="col">95% range</th>
+              <th scope="col">Lowest</th>
+              <th scope="col">Middle</th>
+              <th scope="col">Highest</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const open = (value: string, kind: 'opened' | 'booked', metric: string) =>
+                value === '—' ? (
+                  value
+                ) : (
+                  <button
+                    type="button"
+                    className="fp-character-link"
+                    onClick={() => setSelected({ character: row.character, kind })}
+                    aria-label={`${CHARACTER_NAMES[row.character]} ${metric}: ${value}`}
+                  >
+                    {value}
+                  </button>
+                );
+              return (
+                <tr key={row.character}>
+                  <th scope="row">{CHARACTER_NAMES[row.character]}</th>
+                  <td>{open(String(row.opened), 'opened', 'opened')}</td>
+                  <td>{open(String(row.booked), 'booked', 'booked')}</td>
+                  <td>{open(percentLabel(row.rate), 'opened', 'share')}</td>
+                  <td>{open(range(row), 'opened', '95% range')}</td>
+                  <td>{open(pounds(row.lowestPence), 'booked', 'lowest booked price')}</td>
+                  <td>{open(pounds(row.middlePence), 'booked', 'middle booked price')}</td>
+                  <td>{open(pounds(row.highestPence), 'booked', 'highest booked price')}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {selected &&
+        (() => {
+          const row = rows.find((candidate) => candidate.character === selected.character)!;
+          const jobs = selected.kind === 'opened' ? row.openedJobs : row.bookedJobs;
+          return (
+            <div>
+              <h3>
+                {CHARACTER_NAMES[row.character]}: {selected.kind} jobs
+              </h3>
+              {jobs.length ? (
+                <ul>
+                  {jobs.map((job) => (
+                    <li key={job.jobId}>
+                      <Link href={`/jobs/${job.jobId}`}>{job.title}</Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Muted>No jobs yet.</Muted>
+              )}
+              <Button variant="slate" size="sm" block={false} onClick={() => setSelected(null)}>
+                Close jobs
+              </Button>
+            </div>
+          );
+        })()}
+    </Section>
   );
 }
 
@@ -379,6 +468,7 @@ export function FounderBookings() {
             Share is booked over opened. The range is where the true share most likely lies: a small group is
             a guess.
           </Muted>
+          <CharacterSplit rows={data.characters} />
           <div className="fp-tables">
             {data.dimensions.map((dimension) => (
               <Section key={dimension.dimension} title={DIMENSION_LABEL[dimension.dimension]}>

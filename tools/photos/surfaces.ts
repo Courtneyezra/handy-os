@@ -270,10 +270,43 @@ const group = (opened: number, booked: number, signals: [number, number, number]
   };
 };
 const plain = (opened: number, booked: number) => group(opened, booked, [0, 0, 0]);
+const photoJobs = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    jobId: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+    title: 'Repair at home',
+  }));
 const WHO_BOOKS_TESTED = {
   [API_ROUTES.founderBookings.path]: (answer: unknown) =>
     FounderBookings.parse({
       ...(answer as object),
+      characters: [
+        {
+          character: 'paintbrush',
+          opened: 34,
+          booked: 12,
+          rate: 12 / 34,
+          low: 0.21,
+          high: 0.52,
+          lowestPence: 12000,
+          middlePence: 18000,
+          highestPence: 30000,
+          openedJobs: photoJobs(34),
+          bookedJobs: photoJobs(12),
+        },
+        {
+          character: 'stopcock',
+          opened: 12,
+          booked: 3,
+          rate: null,
+          low: null,
+          high: null,
+          lowestPence: null,
+          middlePence: null,
+          highestPence: null,
+          openedJobs: photoJobs(12),
+          bookedJobs: photoJobs(3),
+        },
+      ],
       tailoring: {
         enabled: true,
         since: '2026-12-15T00:00:00.000Z',

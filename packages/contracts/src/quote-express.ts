@@ -6,6 +6,7 @@
  * days are the same under every one (the handoff's section 4, held by the pricing-parity tests).
  */
 import { z } from 'zod';
+import { CHARACTER_IDS } from './customer-character';
 import { PICKS_BOOK_REFUSALS } from './api-picks';
 import { QUOTE_CHECKOUT_REFUSALS, QUOTE_SERVICE_ADDRESS_REFUSALS } from './quote-refusals';
 import { SERVICE_OPTIONS } from './vocabulary';
@@ -378,6 +379,8 @@ export const QuotePageInteractionPayload = z.strictObject({
   mode: z.enum(QUOTE_PAY_MODES).optional(),
   /** On `quote_opened`: what the link was shown beyond its page tests. */
   shown: QuotePageShown.optional(),
+  /** The customer's character when this link was opened, for founder-only measurement. */
+  character: z.enum(CHARACTER_IDS).optional(),
   /** On `way_chosen`: the way to book the checkout was opened with, and the checkout. */
   way: z.enum(QUOTE_WAYS).optional(),
   checkoutId: z.uuid().optional(),

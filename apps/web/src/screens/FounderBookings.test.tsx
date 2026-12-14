@@ -40,6 +40,7 @@ function bookings(over: Partial<BookingsView> = {}): BookingsView {
     from: '2026-09-08',
     to: '2026-12-07',
     funnel: { sent: 12, opened: 10, bookTapped: 6, booked: 4 },
+    characters: [],
     dimensions: [
       {
         dimension: 'property',
@@ -88,6 +89,37 @@ function bookings(over: Partial<BookingsView> = {}): BookingsView {
 const owner = answer('me', meAs('owner', 'Test Owner'));
 
 describe('who books', () => {
+  // Intent: HAO-1101 part 3 shows character booking measurements and their jobs.
+  it('shows character booking ranges and opens the jobs behind them', async () => {
+    const jobId = 'c0a80101-0000-4000-8000-000000000001';
+    const character = {
+      character: 'paintbrush' as const,
+      opened: 30,
+      booked: 3,
+      rate: 0.1,
+      low: 0.0346,
+      high: 0.2562,
+      lowestPence: 12000,
+      middlePence: 18000,
+      highestPence: 30000,
+      openedJobs: [{ jobId, title: 'Repair a leaking tap' }],
+      bookedJobs: [{ jobId, title: 'Repair a leaking tap' }],
+    };
+    renderApp({
+      at: '/founder/bookings',
+      answers: { ...owner, ...answer('founderBookings', bookings({ characters: [character] })) },
+    });
+    const table = await screen.findByRole('table', { name: 'Booked share and prices by character' });
+    expect(within(table).getByRole('row', { name: /Paintbrush/ })).toHaveTextContent('£120.00');
+    expect(within(table).getByRole('row', { name: /Paintbrush/ })).toHaveTextContent('£180.00');
+    expect(within(table).getByRole('row', { name: /Paintbrush/ })).toHaveTextContent('£300.00');
+    await userEvent.click(within(table).getByRole('button', { name: 'Paintbrush share: 10%' }));
+    expect(screen.getByRole('link', { name: 'Repair a leaking tap' })).toHaveAttribute(
+      'href',
+      `/jobs/${jobId}`,
+    );
+  });
+
   it('shows the funnel and each group’s count, booked share and range', async () => {
     renderApp({ at: '/founder/bookings', answers: { ...owner, ...answer('founderBookings', bookings()) } });
     expect(await screen.findByRole('heading', { name: 'Who books' })).toBeInTheDocument();

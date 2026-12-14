@@ -374,12 +374,14 @@ import {
   renderQuotePreview,
   type QuotePreview,
 } from './quote-preview';
+import { customerCharacter } from './views/customer-character';
 import { customerMediaOfJob, extraWorkVideosOfJob } from './views/media';
 import { presentationOfVersion } from './views/presentation';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
 const {
   assignments,
+  bookings,
   businesses,
   contractorProfiles,
   documents,
@@ -3418,12 +3420,34 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       }
       if (await onLandlordsPage(scope, standing.jobId)) return { recorded: false };
       const { variation } = await quotePageVariationFor(scope, token);
+      let character: Awaited<ReturnType<typeof customerCharacter>>['character'] | undefined;
+      if (reported.name === 'quote_opened') {
+        const [confirmed] = await scope.tx
+          .select({ id: bookings.id })
+          .from(bookings)
+          .innerJoin(jobs, and(eq(jobs.businessId, bookings.businessId), eq(jobs.id, bookings.jobId)))
+          .where(
+            and(
+              eq(bookings.businessId, scope.businessId),
+              eq(jobs.customerPartyId, standing.customerPartyId),
+              eq(bookings.status, 'confirmed'),
+            ),
+          )
+          .limit(1);
+        character = (
+          await customerCharacter(scope, {
+            partyId: standing.customerPartyId,
+            jobsPaid: 0,
+            anyBooked: !!confirmed,
+          })
+        ).character;
+      }
       return recordQuotePageInteraction(
         scope,
         {
           versionId: version.id,
           name: reported.name,
-          detail: quotePageInteractionDetail(reported),
+          detail: { ...quotePageInteractionDetail(reported), ...(character ? { character } : {}) },
           variation,
           by: partyActor(standing.customerPartyId),
         },

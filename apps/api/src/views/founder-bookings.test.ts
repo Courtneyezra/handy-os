@@ -234,6 +234,18 @@ describe('the founder’s who-books screen', () => {
     );
 
     expect(data.funnel).toMatchObject({ opened: 4, bookTapped: 2, booked: 1 });
+    // Intent: HAO-1101 part 3 groups by the character when the link opened, even after booking.
+    expect(data.characters.find((row) => row.character === 'stopcock')).toMatchObject({
+      opened: 1,
+      booked: 1,
+      rate: null,
+      openedJobs: [{ jobId: landlordPaid.jobId, title: 'Fix the gate' }],
+      bookedJobs: [{ jobId: landlordPaid.jobId, title: 'Fix the gate' }],
+    });
+    expect(data.characters.find((row) => row.character === 'tape_measure')).toMatchObject({
+      opened: 1,
+      booked: 0,
+    });
     expect(group(data, 'property')).toEqual({ landlord: [1, 1], own_home: [2, 0], unknown: [1, 0] });
     expect(group(data, 'urgency')).toEqual({ urgent: [1, 1], unknown: [3, 0] });
     expect(group(data, 'priceFocus')).toEqual({ explicitly_comparing: [1, 0], none: [3, 1] });

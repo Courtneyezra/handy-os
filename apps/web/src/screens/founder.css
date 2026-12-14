@@ -179,6 +179,16 @@
   gap: 32px;
   min-width: 0;
 }
+.hs-bens-desk .fp-character-link {
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
 .hs-bens-desk .fp-sec {
   display: flex;
   flex-direction: column;

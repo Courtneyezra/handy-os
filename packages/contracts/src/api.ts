@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
-import { CustomerCharacterView } from './customer-character';
+import { CHARACTER_IDS, CustomerCharacterView } from './customer-character';
 import {
   PRESENTATION_PROOF,
   QuotePagePresentation,
@@ -2047,6 +2047,16 @@ export const FounderBookings = z.object({
     z.object({
       dimension: z.enum(BOOKING_DIMENSIONS),
       groups: z.array(BookedShare.extend({ group: z.string().min(1) })),
+    }),
+  ),
+  characters: z.array(
+    BookedShare.extend({
+      character: z.enum(CHARACTER_IDS),
+      lowestPence: z.number().nonnegative().nullable(),
+      middlePence: z.number().nonnegative().nullable(),
+      highestPence: z.number().nonnegative().nullable(),
+      openedJobs: z.array(z.object({ jobId: z.uuid(), title: z.string() })),
+      bookedJobs: z.array(z.object({ jobId: z.uuid(), title: z.string() })),
     }),
   ),
   /**

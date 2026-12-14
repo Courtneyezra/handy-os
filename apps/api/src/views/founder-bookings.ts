@@ -16,6 +16,7 @@
 import {
   BOOKINGS_WINDOW_DAYS,
   BOOKING_DIMENSIONS,
+  CHARACTER_IDS,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_WAYS,
   type FounderBookings,
@@ -23,14 +24,17 @@ import {
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readOffers } from '@handy-os/desk';
+import type { CharacterId } from '@handy-os/domain';
+import { paymentPlan } from '@handy-os/money';
 import { loadQuotePageConfig, pictureWord, pictureWords, testsRunning } from '@handy-os/quoting';
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { firstQuoteSends } from './founder';
 import { districtOf } from './home';
 import { bookedShare } from './booked-share';
 import { tailoredAgainstStandard } from './founder-tailoring';
+import { characterBookings } from './character-bookings';
 
-const { caseFiles, events, jobs, properties, quoteVersions, quotes, turns } = schema;
+const { caseFiles, checkouts, events, jobs, objectives, properties, quoteVersions, quotes, turns } = schema;
 
 const UNKNOWN = 'unknown';
 
@@ -61,9 +65,10 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
   const name = sql<string>`${events.payload} ->> 'name'`;
   const variation = sql<Record<string, string> | null>`${events.payload} -> 'variation'`;
   const way = sql<string | null>`${events.payload} ->> 'way'`;
+  const character = sql<string | null>`${events.payload} ->> 'character'`;
 
   const opens = await scope.tx
-    .select({ jobId: quotes.jobId, variation, at: events.occurredAt })
+    .select({ jobId: quotes.jobId, variation, character, at: events.occurredAt })
     .from(events)
     .innerJoin(
       quoteVersions,
@@ -84,15 +89,20 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
     )
     .orderBy(events.occurredAt);
   // The variation a job's link was first opened under: a link keeps its variant, so a later open agrees.
-  const firstOpen = new Map<string, { variation: Record<string, string> | null; at: Date }>();
+  const firstOpen = new Map<
+    string,
+    { variation: Record<string, string> | null; character: string | null; at: Date }
+  >();
   for (const row of opens)
-    if (!firstOpen.has(row.jobId)) firstOpen.set(row.jobId, { variation: row.variation, at: row.at });
+    if (!firstOpen.has(row.jobId))
+      firstOpen.set(row.jobId, { variation: row.variation, character: row.character, at: row.at });
   const jobIds = [...firstOpen.keys()];
 
   const tapped = new Set<string>();
   const paidJobs = new Set<string>();
   const paidCheckouts = new Set<string>();
   const chosen = new Map<string, QuoteWay>();
+  const bookedPrices = new Map<string, number>();
   if (jobIds.length) {
     const checkoutId = sql<string | null>`${events.payload} ->> 'checkoutId'`;
     const later = await scope.tx
@@ -133,12 +143,33 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
       if (row.jobId) paidJobs.add(row.jobId);
       paidCheckouts.add(row.checkoutId);
     }
+    const paidRows = await scope.tx
+      .select({
+        jobId: checkouts.jobId,
+        lines: checkouts.lines,
+        option: checkouts.paymentOption,
+        terms: checkouts.terms,
+      })
+      .from(checkouts)
+      .where(
+        and(
+          eq(checkouts.businessId, scope.businessId),
+          inArray(checkouts.jobId, jobIds),
+          eq(checkouts.status, 'paid'),
+        ),
+      )
+      .orderBy(checkouts.paidAt);
+    for (const row of paidRows) {
+      if (!bookedPrices.has(row.jobId))
+        bookedPrices.set(row.jobId, paymentPlan(row.lines, row.option, row.terms).totalGrossPence);
+    }
   }
 
   const pictures = new Map<string, unknown>();
   const districts = new Map<string, string | null>();
   const channels = new Map<string, string>();
   const offerOfJob = new Map<string, string>();
+  const jobTitles = new Map<string, string>();
   const offerNames = new Map((await readOffers(scope)).offers.map((offer) => [offer.key, offer.name]));
   if (jobIds.length) {
     for (const row of await scope.tx
@@ -149,14 +180,24 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
       if (row.jobId) pictures.set(row.jobId, row.record);
     }
     for (const row of await scope.tx
-      .select({ jobId: jobs.id, postcode: properties.postcode, offerKey: jobs.offerKey })
+      .select({
+        jobId: jobs.id,
+        postcode: properties.postcode,
+        offerKey: jobs.offerKey,
+        title: objectives.title,
+      })
       .from(jobs)
+      .innerJoin(
+        objectives,
+        and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+      )
       .leftJoin(
         properties,
         and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
       )
       .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, jobIds)))) {
       districts.set(row.jobId, districtOf(row.postcode));
+      jobTitles.set(row.jobId, row.title);
       if (row.offerKey) offerOfJob.set(row.jobId, offerNames.get(row.offerKey) ?? row.offerKey);
     }
     for (const row of await scope.tx
@@ -219,6 +260,22 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
       booked: jobIds.filter((id) => paidJobs.has(id)).length,
     },
     dimensions: BOOKING_DIMENSIONS.map((dimension) => ({ dimension, groups: shares(tallies[dimension]) })),
+    characters: characterBookings(
+      jobIds.flatMap((jobId) => {
+        const character = firstOpen.get(jobId)?.character;
+        return character && (CHARACTER_IDS as readonly string[]).includes(character)
+          ? [
+              {
+                character: character as CharacterId,
+                jobId,
+                title: jobTitles.get(jobId) ?? 'Job',
+                booked: paidJobs.has(jobId),
+                bookedPricePence: bookedPrices.get(jobId) ?? null,
+              },
+            ]
+          : [];
+      }),
+    ),
     ways: QUOTE_WAYS.map((w) => ({
       way: w,
       ...bookedShare(ways.get(w)?.opened ?? 0, ways.get(w)?.booked ?? 0),
