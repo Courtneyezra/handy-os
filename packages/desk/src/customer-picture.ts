@@ -112,7 +112,7 @@ function tolerant(phrase: string): string {
 
 /** A negation exactly as a customer writes it, with the slips NEGATION already knows. Slips of its own words are not tolerated: it is short, and a looser one could read a denial as a failure. */
 const FAILED_NEGATION =
-  "(?:never|nevr|nver|nvr|not|did not|didn'?t|didnt|has not|hasn'?t|hasnt|have not|haven'?t|havent|had not|hadn'?t|hadnt|was not|wasn'?t|wasnt|were not|weren'?t|werent|is not|isn'?t|isnt|will not|won'?t|wont)";
+  "(?:never|nevr|nver|nvr|not|do not|don'?t|did not|didn'?t|has not|hasn'?t|have not|haven'?t|had not|hadn'?t|was not|wasn'?t|were not|weren'?t|is not|isn'?t|are not|aren'?t|will not|won'?t)";
 /**
  * The only words a negation may be separated from a worry by: "did not even turn up" is a failure,
  * "not worried you will turn up" is not, so no other word may sit between them.
@@ -175,8 +175,6 @@ const SUPPORT: Record<string, RegExp> = {
         'never shows',
         'let down',
         'dont let me down',
-        "don't let me down",
-        'do not let me down',
         'stood me up',
         'unreliable',
         'reliability',

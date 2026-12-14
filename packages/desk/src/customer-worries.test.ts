@@ -100,6 +100,13 @@ describe('the two worries', () => {
     ["He hasn't been reliable", "hasn't been reliable"],
     ['Last one never even turned up', 'never even turned up'],
     ['Please will not let me down', 'will not let me down'],
+    ['He did not even turn up', 'did not even turn up'],
+    ['He do not even turn up', 'do not even turn up'],
+    ["He don't even turn up", "don't even turn up"],
+    ['He dont even turn up', 'dont even turn up'],
+    ['They are not reliable', 'are not reliable'],
+    ["They aren't reliable", "aren't reliable"],
+    ['They arent reliable', 'arent reliable'],
     ["Please won't let me down", "won't let me down"],
   ])('reads turning up from %j, confirmed and not as a denial', (text, quote) => {
     const got = read(text, 'reliability', quote);
@@ -119,6 +126,10 @@ describe('the two worries', () => {
     ["The job hasn't been done properly", "hasn't been done properly"],
     ['The last man did not do a proper job', 'did not do a proper job'],
     ["The last man didn't do a proper job", "didn't do a proper job"],
+    ['They are not done properly', 'are not done properly'],
+    ["They aren't done properly", "aren't done properly"],
+    ['They do not do a proper job', 'do not do a proper job'],
+    ["They don't do a proper job", "don't do a proper job"],
     ['That was not a proper job', 'not a proper job'],
     ["That wasn't a proper job", "wasn't a proper job"],
   ])('reads done properly from the failure %j, confirmed and not as a denial', (text, quote) => {
