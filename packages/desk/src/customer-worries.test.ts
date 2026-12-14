@@ -171,6 +171,15 @@ describe('the two worries', () => {
     expect(b.directives.concernAnswers).toEqual(['reliability']);
   });
 
+  it.each([
+    ["The last job wasn't done properly and he never showed", 'never showed'],
+    ['The last job wasnt done propery and he never showd', 'never showd'],
+  ])('reads turning up beside a negated done-properly failure in %j', (text, quote) => {
+    const got = read(text, 'reliability', quote);
+    expect(got.held).toMatchObject({ value: 'reliability', status: 'confirmed' });
+    expect(got.directives.concernAnswers).toEqual(['reliability']);
+  });
+
   it('keeps a denied turning-up worry out of what the page acts on', () => {
     const got = read('I am not worried you will turn up', 'reliability', 'turn up');
     expect(got.held).toMatchObject({ value: 'reliability', status: 'supported', confidenceBand: 'low' });
