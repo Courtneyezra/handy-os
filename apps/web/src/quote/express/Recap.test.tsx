@@ -144,7 +144,7 @@ describe('the screen before a first-opened quote', () => {
     expect(HI()).toBeInTheDocument();
   });
 
-  it('gives no recap on the page test’s other arm', async () => {
+  it('gives no recap on the earlier page', async () => {
     show(expressView({}, { variation: { page: 'live' } }), { firstVisit: true });
     await settle(100);
     expect(screen.queryByText(/your quote is ready/)).toBeNull();

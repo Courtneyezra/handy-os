@@ -102,7 +102,7 @@ export function QuoteRouter({
   // script asks for it early), and the page drawn without picks shows what picks hides, such as the
   // job's explanation in the hero, for the moment until they come.
   const ready = picksRead !== undefined;
-  // Report opening once per displayed version in either arm, with how long the skeleton showed. On a
+  // Report opening once per displayed version in any arm, with how long the skeleton showed. On a
   // first open this fires when the quote has loaded, while the recap is still up.
   const loaded = view !== undefined && ready;
   useEffect(() => {
@@ -117,9 +117,10 @@ export function QuoteRouter({
     onSeen();
   }, [loaded, view?.landlord, track, onSeen, returnedFromPaying, leftPaying]);
 
-  // The recap shows only on a link's first open, on the Express page (never a landlord's, which is outside the page test), for a quote still open with no
-  // payment under way; the page test's other arm opens with its own intro, and anyone else sees the
-  // outline and then the quote with no hold.
+  // The recap shows only on a link's first open, on the price-first or the Express page (never a
+  // landlord's, which is outside the page test), for a quote still open with no payment under way;
+  // the earlier page opens with its own intro, and anyone else sees the outline and then the quote
+  // with no hold.
   const recapView =
     firstVisit &&
     !returnedFromPaying &&

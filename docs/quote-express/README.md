@@ -59,7 +59,7 @@ version attribution and deduplication. The event meanings from section 6 are:
 
 | Event                | When                                                                                     | Detail                                               |
 | -------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `quote_opened`       | The quote has loaded, in either arm of the page test (on a first open, during the recap) |                                                      |
+| `quote_opened`       | The quote has loaded, under any arm of the page test (on a first open, during the recap) |                                                      |
 | `skeleton_ms`        | With it                                                                                  | How long the skeleton showed before the quote loaded |
 | `gift_shown`         | The gift card is on the page                                                             |                                                      |
 | `gift_changed`       | A gift tile is tapped                                                                    | `id`, checked against the gifts on offer             |
@@ -110,7 +110,9 @@ events, joined by booking id.
 ## A/B tests (section 7)
 
 Each is a switch in the `quoting.quote_page` setting, off by default, so every link sees the
-baseline until one is switched on through the one settings writer. The founder's Who books screen
+baseline until one is switched on through the one settings writer. The page test's baseline is the
+business's standard page (`standardPage` in the same setting), which is how the Express page is
+switched back to. The founder's Who books screen
 switches each one, after a preview, and shows how each arm booked, counting only the links first
 opened while the test ran. A link's page tests, and its reply style, screen and follow-up variant when
 it is shown them, are kept on `quote_opened`; the way booked (Let us pick, Pick a day or Priority) is
@@ -118,7 +120,7 @@ kept on `way_chosen`, read from the choice the checkout opened with and joined t
 
 | Test                                       | Switch                   | Baseline                                         | Other arm                                          |
 | ------------------------------------------ | ------------------------ | ------------------------------------------------ | -------------------------------------------------- |
-| Express vs the page that was live          | `experiments.page`       | Express                                          | The live page, unchanged                           |
+| Price-first vs Express vs the earlier page | `experiments.page`       | The standard page: price-first unless switched   | The other two pages, each whole                    |
 | Default day vs "pick your day" before Book | `experiments.defaultDay` | A day chosen on arrival, unless a way is advised | No day, unless a way is advised: Book asks for one |
 | Dark vs light sticky bar                   | `experiments.barTheme`   | Dark                                             | Light                                              |
 | Gift promo card vs no gift                 | `experiments.giftCard`   | The card                                         | No gift offered or booked                          |

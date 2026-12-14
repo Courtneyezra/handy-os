@@ -1,9 +1,10 @@
 # Customer quote page: exact port of the old contextual quote
 
 > Since 5 Nov 2026 a quote link opens the Express page
-> ([docs/handover/quote-express](../handover/quote-express/README.md)). The port described here is
-> still in the app: it is the other arm of the Express A/B test, and it is what shows a quote that
-> is paid, expired or being revised. Its sections under the price are the Express page's too.
+> ([docs/handover/quote-express](../handover/quote-express/README.md)), or the price-first page built
+> on it. The port described here is still in the app: it is the earlier-page arm of the page test,
+> and it is what shows a quote that is paid, expired or being revised. Its sections under the price
+> are the Express page's too.
 
 The Handy OS customer quote page (`apps/web/src/quote`) is a port of the old system's contextual quote
 (handyservices-app `PersonalizedQuotePage`'s live contextual branch, `UnifiedQuoteCard`,
