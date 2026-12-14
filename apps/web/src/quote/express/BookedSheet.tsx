@@ -30,6 +30,7 @@ export function BookedSheet({
   waitedTooLong,
   onClose,
   addressStep,
+  accessStep,
 }: {
   view: QuotePageView;
   paidFor: PaidFor | null;
@@ -37,6 +38,8 @@ export function BookedSheet({
   waitedTooLong: boolean;
   onClose: () => void;
   addressStep?: ReactNode;
+  /** The getting-in ask, under the day and who is coming. */
+  accessStep?: ReactNode;
 }) {
   const clock = useClock();
   const booking = view.state === 'accepted' ? view.booking : null;
@@ -99,6 +102,7 @@ export function BookedSheet({
               </span>
             </div>
           )}
+          {booking && accessStep}
           {booking && (
             <ol className="ex-steps" aria-label="What happens next">
               <li>

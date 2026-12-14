@@ -211,8 +211,7 @@ export function QuoteRouter({
     Boolean(view.booking?.slot && view.booking.days.length > 0) &&
     (view.visit ?? 'booked') === 'booked';
   // Shown first on whichever booked page this is, and only once: the overlay's while it is up. The
-  // address comes first, then the price-first page's getting-in ask; the offers after payment sit
-  // under them.
+  // address comes first; the offers after payment sit under it.
   const addressStep =
     view?.state === 'accepted' ? (
       <>
@@ -223,10 +222,13 @@ export function QuoteRouter({
           suggestion={paidFor?.billing}
           onSaved={changed}
         />
-        <AccessStep view={view} client={client} onSaved={changed} />
         <AfterPayment view={view} client={client} onSaved={changed} />
       </>
     ) : null;
+  // The price-first page's getting-in ask is optional, so it sits under the day and who is coming,
+  // not above them with the address. Once too: the overlay's while it is up.
+  const accessStep =
+    view?.state === 'accepted' ? <AccessStep view={view} client={client} onSaved={changed} /> : null;
   const booked =
     express && bookedShown && view && (justBooked || confirming) ? (
       <BookedSheet
@@ -235,6 +237,7 @@ export function QuoteRouter({
         waitedTooLong={waitedTooLong}
         onClose={() => setBookedShown(false)}
         addressStep={addressStep}
+        accessStep={accessStep}
       />
     ) : null;
   // Handy's price paid for and no handyman has taken the job yet: booked, with the first available handyman.
@@ -242,7 +245,13 @@ export function QuoteRouter({
     return (
       <>
         {failureNotice}
-        <PicksBooked client={client} view={view} booked={picks.booked} addressStep={addressStep} />
+        <PicksBooked
+          client={client}
+          view={view}
+          booked={picks.booked}
+          addressStep={addressStep}
+          accessStep={accessStep}
+        />
       </>
     );
   if (!express || !open)
@@ -258,6 +267,7 @@ export function QuoteRouter({
           {...(express || view?.landlord ? {} : live)}
           {...(view?.landlord ? {} : { track })}
           addressStep={booked ? null : addressStep}
+          accessStep={booked ? null : accessStep}
         />
         {booked}
       </>

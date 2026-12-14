@@ -22,12 +22,15 @@ export function PicksBooked({
   view,
   booked,
   addressStep,
+  accessStep,
 }: {
   client: QuoteClient;
   view: QuotePageView;
   booked: NonNullable<PicksModel['booked']>;
   /** The step that takes the address for a booking made on this page. */
   addressStep?: ReactNode;
+  /** The getting-in ask, under the day and who is doing the job. */
+  accessStep?: ReactNode;
 }) {
   const clock = useClock();
   const handyman = booked.handyman?.firstName ?? null;
@@ -68,6 +71,7 @@ export function PicksBooked({
             </span>
           </div>
           <EarlierTime client={client} />
+          {accessStep}
           <ol className="ex-steps" aria-label="What happens next">
             <li>
               <span className="ex-step-mark" data-done="true" aria-hidden="true">

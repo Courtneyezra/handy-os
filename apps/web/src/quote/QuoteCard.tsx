@@ -1368,7 +1368,8 @@ function LineRow({
   collapsible: boolean;
   /**
    * Folded, the row is its title and price alone: the split and the line saying there is more to
-   * read wait for the tap, so the jobs and the ways to book fit a phone's first screen.
+   * read wait for the tap, and on a phone the price, the arrow and the cross share one line, so the
+   * jobs and the ways to book fit its first screen. A gift's two prices keep their own lines there.
    */
   brief?: boolean;
   crossed: boolean;
@@ -1462,7 +1463,9 @@ function LineRow({
             </span>
           )}
         </div>
-        <span className="shrink-0 flex flex-col sm:flex-row items-end sm:items-center gap-1 sm:gap-2">
+        <span
+          className={`shrink-0 flex ${brief && !isGift ? 'flex-row items-center gap-2' : 'flex-col sm:flex-row items-end sm:items-center gap-1 sm:gap-2'}`}
+        >
           {isGift ? (
             <span className="flex items-center gap-1.5">
               <s className="text-[13px] tabular-nums text-slate-500">{pounds(line.giftListPricePence!)}</s>

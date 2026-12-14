@@ -82,6 +82,8 @@ export interface QuotePageProps {
   track?: Track | undefined;
   /** A paid job still without its address: the step that asks for it, until saved. */
   addressStep?: ReactNode;
+  /** The price-first page's getting-in ask, under the booking it is for. */
+  accessStep?: ReactNode;
   /** The days Handy's instant price can start, which a landlord's pay sheet offers in place of a diary's. */
   instantDays?: QuotePageView['dates'] | null;
 }
@@ -99,6 +101,7 @@ export function QuotePage({
   returning = false,
   track,
   addressStep,
+  accessStep,
   instantDays = null,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
@@ -297,6 +300,7 @@ export function QuotePage({
               client={client}
               onChanged={() => void page.refetch()}
               addressStep={addressStep}
+              accessStep={accessStep}
             />
           ) : (
             <Expired view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
@@ -563,12 +567,14 @@ function Accepted({
   client,
   onChanged,
   addressStep,
+  accessStep,
 }: {
   view: QuotePageView;
   quote: Quote;
   client: QuoteClient;
   onChanged: () => void;
   addressStep?: ReactNode;
+  accessStep?: ReactNode;
 }) {
   const booking = view.booking;
   const dated = Boolean(booking && booking.slot && booking.days.length > 0);
@@ -605,6 +611,7 @@ function Accepted({
             {booking?.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
           </section>
           {addressStep}
+          {accessStep}
           {view.pickDay && <PickDay view={view} client={client} onChanged={onChanged} />}
           <Price view={view} quote={quote} />
         </Panel>
@@ -618,6 +625,7 @@ function Accepted({
       {/* Above the confirmation: under it, on a phone, the form starts below the first screen. */}
       {addressStep}
       <PaidHero view={view} booking={booking} />
+      {accessStep}
       <Panel>
         <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} client={client} />
         {view.dateChangeFeePence !== undefined && (
@@ -921,12 +929,15 @@ function Tracker({
         </p>
       )}
       <DeskContact business={view.business} />
-      <Card tone="note">
-        <b>Two quick things for the day</b>
-        <div className="hs-tiny hs-mut">
-          Where can {name ?? 'your handyman'} park, and will someone be in? Reply on WhatsApp.
-        </div>
-      </Card>
+      {/* Where the page asks how to get in and where to park itself, it does not ask again here. */}
+      {!view.access && (
+        <Card tone="note">
+          <b>Two quick things for the day</b>
+          <div className="hs-tiny hs-mut">
+            Where can {name ?? 'your handyman'} park, and will someone be in? Reply on WhatsApp.
+          </div>
+        </Card>
+      )}
       <KeyValue
         rows={[
           ['Paid', pounds(booking.paidPence)],

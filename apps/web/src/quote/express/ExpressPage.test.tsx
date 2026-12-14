@@ -4172,6 +4172,64 @@ describe('the price-first page', () => {
       expect(screen.queryByRole('form', { name: ASKS })).toBeNull();
     });
 
+    // Intent: the approved redesign drew the ask under the booking's day and who is coming, above
+    // the tracker; and the page asks it once, so the paid page's WhatsApp prompt for the same two
+    // things stays only where the page has nothing to ask.
+    it('asks under the confirmation and above the tracker, and not again on WhatsApp', async () => {
+      show({ ...priceFirst(BOOKED), access: NO_WORDS });
+      const form = await screen.findByRole('form', { name: ASKS });
+      const tracker = screen.getByRole('region', { name: 'Your booking' });
+      expect(inOrder([screen.getByRole('region', { name: "You're booked" }), form, tracker])).toBe(true);
+      expect(tracker).not.toHaveTextContent('Reply on WhatsApp');
+      cleanup();
+      show(priceFirst(BOOKED));
+      expect(await screen.findByRole('region', { name: 'Your booking' })).toHaveTextContent(
+        'Where can Alex park, and will someone be in? Reply on WhatsApp.',
+      );
+    });
+
+    it('asks on the just-booked screen under who is coming, once', async () => {
+      show({ ...priceFirst(BOOKED), access: NO_WORDS }, { returned: true });
+      const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+      const form = within(booked).getByRole('form', { name: ASKS });
+      expect(
+        inOrder([
+          within(booked).getByText('Alex is coming'),
+          form,
+          within(booked).getByRole('list', { name: 'What happens next' }),
+        ]),
+      ).toBe(true);
+      expect(screen.getAllByRole('form', { name: ASKS, hidden: true })).toHaveLength(1);
+    });
+
+    it('asks under the visit where Handy’s price is paid and no handyman has the job yet', async () => {
+      const api = fakeApi({
+        ...priceFirst({ ...BOOKED, booking: { ...BOOKED.booking, days: [], slot: null } }),
+        access: NO_WORDS,
+      });
+      const waiting = picksView({
+        instant: null,
+        handymenLooking: 0,
+        booked: {
+          kind: 'instant',
+          day: '2026-10-14',
+          slot: 'pm',
+          doneBy: null,
+          handyman: null,
+          priority: false,
+        },
+      });
+      show(api.page, { api: { ...api, client: withPicks(api.client, waiting) } });
+      const booked = await screen.findByRole('region', { name: /^You’re booked/ });
+      expect(
+        inOrder([
+          within(booked).getByText('Your visit'),
+          within(booked).getByRole('form', { name: ASKS }),
+          within(booked).getByRole('list', { name: 'What happens next' }),
+        ]),
+      ).toBe(true);
+    });
+
     it('lets her change what she saved, and clear it', async () => {
       const { user, api } = show({
         ...priceFirst(BOOKED),

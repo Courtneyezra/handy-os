@@ -1,8 +1,9 @@
 /**
  * The price-first page's ask once she has paid: how to get in and where to park (`access` on an
- * accepted quote). It sits with the address step on the booked screens, after the address is on
- * record. What she writes is saved on the home's record, which the handyman's job sheet reads, so it
- * is asked once for every visit there; what she saved is shown back with a way to change it.
+ * accepted quote). It sits under the day and who is coming on the booked screens, once the address
+ * is on record. What she writes is saved on the home's record, which the handyman's job sheet
+ * reads, so it is asked once for every visit there; what she saved is shown back with a way to
+ * change it.
  *
  * The API decides whether the page may ask. Where the home's words are someone else's the view
  * carries no `access`, and nothing is shown.
