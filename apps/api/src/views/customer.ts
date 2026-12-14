@@ -10,6 +10,7 @@ import { spamTickOf } from '@handy-os/desk';
 import { addressesOfParty, addressLine, optOutsOfParty } from '@handy-os/identity';
 import { quoteFirstArrival } from '@handy-os/quoting';
 import { and, desc, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
+import { customerCharacter } from './customer-character';
 import { invoiceRows, leadNames, quoteRows } from './customer-records';
 
 const {
@@ -391,6 +392,11 @@ export async function deskCustomer(
       owedPence: billed.reduce((sum, row) => sum + (row.status === 'open' ? row.leftPence : 0), 0),
       paidPence: billed.reduce((sum, row) => sum + row.paidPence, 0),
     },
+    character: await customerCharacter(scope, {
+      partyId,
+      jobsPaid: accepted.size,
+      anyBooked: days.size > 0,
+    }),
     stopContact: stops.length
       ? {
           since: new Date(Math.min(...stops.map((stop) => stop.recordedAt.getTime()))).toISOString(),

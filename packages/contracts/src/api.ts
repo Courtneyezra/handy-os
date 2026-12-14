@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
+import { CustomerCharacterView } from './customer-character';
 import {
   PRESENTATION_PROOF,
   QuotePagePresentation,
@@ -1569,6 +1570,8 @@ export const DeskCustomerView = z.object({
   ),
   /** What they owe across their open invoices, and what they have paid in all. */
   money: z.object({ owedPence: z.number().int(), paidPence: z.number().int() }),
+  /** The tool character and level Ben's card shows; display only. Absent on an older response. */
+  character: CustomerCharacterView.optional(),
   /** Set while they have asked us to stop contacting them. */
   stopContact: z.object({ since: at, scopes: z.array(z.enum(CONSENT_SCOPES)).min(1) }).nullable(),
   /** How their first message or call reached us, and when. */

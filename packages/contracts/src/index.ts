@@ -70,5 +70,6 @@ export * from './tenant-repair';
 export * from './arrival';
 
 export * from './customer-picture';
+export * from './customer-character';
 
 export * from './quote-link-keys';
