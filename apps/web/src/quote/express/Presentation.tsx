@@ -11,6 +11,7 @@ import type { QuotePageView } from '@handy-os/contracts';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { pounds } from '../format';
+import { PROMISES } from '../Sections';
 import { longDay, tierNamed, type Quote, type Tier } from './choice';
 import type { ExpressChoice } from './useExpressChoice';
 
@@ -157,6 +158,14 @@ function answerTo(concern: Concern, view: QuotePageView, facts: Facts | null) {
       return view.proof?.proof_of_work
         ? { title: 'Proof of the work', text: view.proof.proof_of_work }
         : null;
+    // The promise's own words, as the guarantee shows them: a worry is answered with nothing new.
+    case 'workmanship':
+      return { title: 'Done properly', text: `${PROMISES.put_right.title} ${PROMISES.put_right.detail}` };
+    case 'reliability':
+      return {
+        title: 'Turning up',
+        text: `${PROMISES.refund_if_we_cancel.title} ${PROMISES.refund_if_we_cancel.detail}`,
+      };
     case 'materials':
       return facts?.hasMaterials
         ? { title: 'Materials', text: 'The materials we supply are listed under each job.' }

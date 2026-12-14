@@ -95,6 +95,12 @@ describe("what the customer's quote page shows, as the desk may say it", () => {
     );
   });
 
+  it("says the page's refund if we cancel in its own words, for a customer worried about us turning up", () => {
+    expect(quotePageSentences(page()).refundIfWeCancel).toBe(
+      'If we ever have to cancel, you get a full refund of your deposit.',
+    );
+  });
+
   it('words the fixed price with no photo-check condition and no guarantee line', () => {
     const said = quotePageSentences(page());
     expect(Object.values(said).join(' ')).not.toMatch(/Fixed-price guarantee|photo check|fixed once/i);

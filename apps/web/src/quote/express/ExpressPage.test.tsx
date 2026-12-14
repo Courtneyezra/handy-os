@@ -2924,6 +2924,9 @@ const PRESETS: Record<string, Partial<QuotePagePresentation>> = {
     showProof: ['vetting'],
   },
   payer: { payerNote: 'confirm_payer', concernAnswers: ['scope_certainty', 'materials'] },
+  // HAO-1096 part 2: the two worries, answered from the guarantee's own promises.
+  workmanship: { concernAnswers: ['workmanship'] },
+  reliability: { concernAnswers: ['reliability'] },
 };
 const VARIATIONS: Partial<QuotePageVariation>[] = [
   {},
@@ -3130,6 +3133,23 @@ describe('pricing is identical across every presentation variation (section 4)',
     for (const asked of got.prices)
       expect(Object.keys(asked).sort()).toEqual(expect.not.arrayContaining(['presentation', 'variation']));
     expect(Object.keys(got.request!).sort()).toEqual(['days', 'gift', 'paymentOption', 'tier']);
+  });
+
+  it('answers done properly and turning up in the guarantee’s own words, and nothing of price', async () => {
+    show(expressView(proof, { presentation: PRESETS.workmanship! }));
+    await ready();
+    const put = screen.getByText('Done properly').parentElement!;
+    expect(put).toHaveTextContent(
+      'Not right? We put it right free. Tell us within 12 months of the job and we come back at no charge.',
+    );
+    cleanup();
+    show(expressView(proof, { presentation: PRESETS.reliability! }));
+    await ready();
+    const turn = screen.getByText('Turning up').parentElement!;
+    expect(turn).toHaveTextContent(
+      'If we cancel, you get it all back. If we ever have to cancel, you get a full refund of your deposit.',
+    );
+    expect(turn.textContent).not.toMatch(/£|\d+%/);
   });
 
   it('changes only words: each preset leads and answers differently, on the same quote', async () => {
