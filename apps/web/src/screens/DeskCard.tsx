@@ -27,6 +27,7 @@ import { useRing } from './CallButton';
 import { CardWriter, ChatWriter, type Asked, type WriteAsk } from './ChatWriter';
 import { CompletionRefund, unhappyCheckOf } from './CompletionCheck';
 import { ConversationThread } from './ConversationThread';
+import { CharacterAvatar, CharacterLine } from './CustomerCharacter';
 import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
 import { HomeRecord } from './DeskHomeRecord';
 import {
@@ -1102,6 +1103,11 @@ function CustomerCard({
     (event) => (everything || momentOf(event)) && (!only || event.jobId === only),
   );
   const name = customer?.name ?? 'Customer';
+  const initials = name
+    .split(' ')
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('');
   const notCustomer = customer?.notCustomer;
   const me = useRoute('me');
   const canErase = routeOpenTo('erasePerson', me.data?.capabilities ?? []);
@@ -1148,13 +1154,13 @@ function CustomerCard({
       title={name}
       about={[phone?.value, email?.value].filter(Boolean).join(' · ') || undefined}
       lead={
-        <span className="dk-face" aria-hidden="true">
-          {name
-            .split(' ')
-            .map((part) => part[0])
-            .slice(0, 2)
-            .join('')}
-        </span>
+        customer?.character ? (
+          <CharacterAvatar view={customer.character} initials={initials} />
+        ) : (
+          <span className="dk-face" aria-hidden="true">
+            {initials}
+          </span>
+        )
       }
       action={
         onPhone && phone ? (
@@ -1186,6 +1192,7 @@ function CustomerCard({
       ) : (
         <>
           <MoneyLine customer={customer} />
+          {customer.character && !notCustomer && <CharacterLine view={customer.character} />}
           <IgnoredSender customer={customer} now={now} />
           {/* A message stopped or read as spam is what the spam tick already says. */}
           {notCustomer && !(customer.spam?.ticked && notCustomer !== 'other') && (

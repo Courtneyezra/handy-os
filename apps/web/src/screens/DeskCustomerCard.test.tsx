@@ -135,3 +135,31 @@ it('leaves a tagged sender’s stopped message to the spam tick', async () => {
   expect(await within(card).findByText('Spam since Fri 2 Oct, 10:15')).toBeVisible();
   expect(within(card).queryByText(/No reply was sent and no job was opened/)).toBeNull();
 });
+
+// Intent: HAO-1101's approved plan: the customer card shows one tool character, its level and a line for Ben.
+it('shows the customer’s character, level and the line for Ben', async () => {
+  open({
+    ...sales,
+    notCustomer: null,
+    name: 'Sam Example',
+    money: { owedPence: 0, paidPence: 24000 },
+    character: {
+      character: 'spirit_level',
+      level: 'returning',
+      line: 'Full courteous sentences, exact details and dates; answer every point.',
+      because: 'Writes formally or asks for detail.',
+      jobsPaid: 3,
+    },
+  });
+  await userEvent.click(await screen.findByRole('button', { name: /New caller/ }));
+  const card = await screen.findByRole('region', { name: 'Customer' });
+  const line = await within(card).findByRole('region', { name: 'Customer character' });
+  expect(within(line).getByText('Spirit Level')).toBeVisible();
+  expect(within(line).getByText(/Returning/)).toBeVisible();
+  expect(within(line).getByText(/Full courteous sentences/)).toBeVisible();
+  expect(within(line).getByText(/3 jobs paid/)).toBeVisible();
+  expect(within(card).getByAltText('Spirit Level, Returning')).toHaveAttribute(
+    'src',
+    '/characters/spirit_level-calm.webp',
+  );
+});
