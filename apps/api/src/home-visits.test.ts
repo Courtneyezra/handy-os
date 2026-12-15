@@ -31,6 +31,7 @@ import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore, setMoneySetting } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import {
+  attachRoomVideo,
   recordRoomDraft,
   setUpkeepScoreEnabled,
   sendHomeVisitLateNotice,
@@ -706,6 +707,8 @@ describe('erasing someone whose home was visited', () => {
   ])(
     'removes the photos and words of a visit when its $who is erased',
     async ({ who, line, day, next: nextDay }) => {
+      // Someone else's finished visit, with its clips and photos, is not touched by this erasure.
+      const bystander = await aFinishedVisit(`${line}9`, who === 'landlord' ? '2026-11-11' : '2026-11-13');
       const done = await aFinishedVisit(line, day, { alsoEmpty: who === 'landlord', scored: true });
       const dueLater = (await homeOf(done.landlordId)).visits.open!.visitId;
       // Booked ahead: the landlord's second home's first visit, or the visited home's next one.
@@ -748,6 +751,7 @@ describe('erasing someone whose home was visited', () => {
       ).toMatchObject({ outcome: 'erased' });
 
       expect(await storedFiles(done.taken)).toBe(0);
+      expect(await storedFiles(bystander.taken)).toBe(bystander.taken.length);
       expect(await drafts()).toEqual([]);
       // The tenant's upkeep score goes with them, and a landlord's visit keeps none of it either.
       expect(await scores()).toEqual([{ upkeep_score: null }]);
@@ -1005,5 +1009,63 @@ describe('a room’s clip', () => {
       [videoId],
     );
     expect(stored).toEqual([{ kind: 'visit_video', retention_class: 'job_record' }]);
+  });
+
+  it('is filed on a room only when it is this visit’s own clip, uploaded, and the handyman’s own visit', async () => {
+    clock = NOW;
+    const [first, second] = [await aLetHome('93'), await aLetHome('94')];
+    const visits = [] as { visitId: string; kitchen: string }[];
+    for (const [home, slot] of [
+      [first, 'am'],
+      [second, 'pm'],
+    ] as const) {
+      const { visitId } = (await homeOf(home.landlordId)).visits.open!;
+      await ok(call('ben', 'POST', path('deskBookVisit', { visitId }), { day: '2026-11-19', slot }));
+      visits.push({ visitId, kitchen: '' });
+    }
+    await notices();
+    for (const [index, hour] of ['09', '13'].entries()) {
+      clock = new Date(`2026-11-19T${hour}:00:00Z`);
+      await ok(post('handymanVisitStart', { visitId: visits[index]!.visitId }));
+      visits[index]!.kitchen = (await visit(visits[index]!.visitId)).checks.find(
+        (check) => check.name === 'Kitchen',
+      )!.checkId;
+    }
+    const [mine, other] = visits as [(typeof visits)[number], (typeof visits)[number]];
+    const attach = (on: (typeof visits)[number], videoId: string) =>
+      refused(post('handymanVisitCheckVideo', { visitId: on.visitId, checkId: on.kitchen }, { videoId }));
+
+    // A clip asked for and never put is not a clip.
+    const asked = await ok<ApiResponse<'handymanVisitVideo'>>(
+      post(
+        'handymanVisitVideo',
+        { visitId: mine.visitId },
+        { contentType: 'video/mp4', byteLength: 5, sha256: 'b'.repeat(64) },
+      ),
+    );
+    expect(await attach(mine, (asked as { documentId: string }).documentId)).toEqual([422, 'video_missing']);
+    // Nor is a photo of the visit, nor a file that is not there at all.
+    expect(await attach(mine, await photo(mine.visitId))).toEqual([422, 'video_missing']);
+    expect(await attach(mine, '00000000-0000-4000-8000-000000000999')).toEqual([422, 'photo_missing']);
+    // Another visit's clip is not this visit's.
+    const theirs = await clip(other.visitId, other.kitchen);
+    expect(await attach(mine, theirs)).toEqual([422, 'video_missing']);
+    // And the visit of another handyman is not his to film.
+    const stranger = '00000000-0000-4000-8000-000000000998';
+    await expect(
+      withBusiness(t.db, seeded.first, (scope) =>
+        attachRoomVideo(
+          scope,
+          { visitId: mine.visitId, partyId: stranger, checkId: mine.kitchen, videoId: theirs },
+          photos,
+        ),
+      ),
+    ).rejects.toThrow();
+    // Nothing was put on the room by any of it.
+    expect(
+      await t.admin<{ video_id: string | null }>('select video_id from home_visit_checks where id = $1', [
+        mine.kitchen,
+      ]),
+    ).toEqual([{ video_id: null }]);
   });
 });

@@ -14,6 +14,7 @@ import {
   type DescribeResult,
   type QuoteAgentOutput,
 } from '@handy-os/agents';
+import { eraseParty } from '@handy-os/compliance';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -141,7 +142,7 @@ afterAll(async () => {
 async function startedVisit(tenant: boolean) {
   const n = serial++;
   const { landlordId, propertyId } = await withBusiness(t.db, business, async (scope) => {
-    const writing = { by: TEST, createdFrom: 'staff' as const };
+    const writing = { by: TEST, createdFrom: 'staff' as const, at: BOOKED };
     const landlord = await addLandlord(scope, {
       ...writing,
       name: 'Robin Example',
@@ -653,24 +654,30 @@ async function aVisitWithAFinding(
 }
 
 describe('a find on a clip', () => {
-  it('cannot be finished while a room’s reading is not confirmed', async () => {
-    const { mine } = await aVisitWithAFinding(reading(4), { confirmKitchen: false });
+  it('cannot be finished while a room’s reading is not confirmed, is then priced from what was said and shown, and leaves the next visit without a walk', async () => {
+    const { mine, findingId } = await aVisitWithAFinding(reading(4), { confirmKitchen: false });
     expect((await view(mine)).missing).toEqual([
       { checkId: expect.any(String), name: 'Kitchen', needs: ['answer'] },
     ]);
     await expect(
       withBusiness(t.db, business, (scope) => finishHomeVisit(scope, mine, DAY)),
     ).rejects.toMatchObject({ refusal: 'not_finished' });
-  });
-
-  it('is priced from what was said and shown on the clip', async () => {
-    const { findingId } = await aVisitWithAFinding(reading(4));
+    await withBusiness(t.db, business, (scope) =>
+      confirmRoomDraft(scope, { ...mine, checkId: findingId }, DAY),
+    );
     const client = new FakeModelClient({ specialist: () => ANSWER });
-    expect(
-      await priceVisitFinding(t.db, business, { checkId: findingId }, DAY, {
+    const price = () =>
+      priceVisitFinding(t.db, business, { checkId: findingId }, DAY, {
         quoteAgent: { client, vroom: null, now: () => DAY },
-      }),
-    ).toBe('drafted');
+      });
+    // A find on a visit still under way is nobody's repair yet: nothing is opened, priced or sent.
+    expect(await price()).toBe('skipped');
+    expect(client.calls).toEqual([]);
+    expect(await t.admin('select repair_job_id from home_visit_checks where id = $1', [findingId])).toEqual([
+      { repair_job_id: null },
+    ]);
+    await withBusiness(t.db, business, (scope) => finishHomeVisit(scope, mine, DAY));
+    expect(await price()).toBe('drafted');
     expect(client.calls[0]!.user).toContain('The oven door seal is split');
     expect(client.calls[0]!.user).toContain('a clean kitchen with a Bosch oven');
     const [quoted] = await t.admin<{ description: string; approved_by: string | null }>(
@@ -681,6 +688,46 @@ describe('a find on a clip', () => {
       [findingId],
     );
     expect(quoted).toEqual({ description: 'Replace the oven door seal', approved_by: 'agent:picks' });
+
+    // The home's next visit starts from the rooms of this one, without the first visit's walk for the file.
+    await withBusiness(t.db, business, (scope) => planHomeVisits(scope, TEST, BOOKED));
+    const [next] = await t.admin<{ id: string }>(
+      "select id from home_visits where landlord_id = $1 and status = 'planned'",
+      [mine.landlordId],
+    );
+    const [day, slot] = HALF_DAYS[booked++]!;
+    await withBusiness(t.db, business, (scope) =>
+      bookHomeVisit(scope, { visitId: next!.id, day, slot, by: TEST }, BOOKED),
+    );
+    await runHomeVisitClock(t.db, business, { providers, now: () => BOOKED });
+    const later = { visitId: next!.id, partyId: mine.partyId };
+    await withBusiness(t.db, business, (scope) =>
+      startHomeVisit(scope, later, new Date(`${day}T${slot === 'am' ? '09' : '13'}:00:00Z`)),
+    );
+    const names = (await view(later)).checks.map((check) => check.name);
+    expect(names).toContain('Kitchen');
+    expect(names).not.toContain(HOME_VISIT_WALK);
+
+    // Once the tenant is erased the room's words are redacted: a find on it is priced no more.
+    const calls = client.calls.length;
+    const [tenant] = await t.admin<{ tenant_party_id: string }>(
+      'select tenant_party_id from tenancies where property_id = $1',
+      [mine.propertyId],
+    );
+    const erased = await eraseParty(
+      t.db,
+      business,
+      {
+        partyId: tenant!.tenant_party_id,
+        verifiedBy: 'call_back',
+        by: TEST,
+        now: new Date('2026-10-20T09:00:00Z'),
+      },
+      { files: store },
+    );
+    expect(erased).toMatchObject({ outcome: 'erased' });
+    expect(await price()).toBe('skipped');
+    expect(client.calls).toHaveLength(calls);
   });
 
   it.each([

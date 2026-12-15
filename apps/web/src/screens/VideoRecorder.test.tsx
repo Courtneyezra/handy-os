@@ -17,11 +17,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const mount = () => {
+const mount = (maxSeconds?: number) => {
   const ended = vi.fn<(video: File | null) => void>();
   const view = render(
     <VideoRecorder
       label="Video of the work"
+      {...(maxSeconds === undefined ? {} : { maxSeconds })}
       describedBy="hint"
       busy={false}
       onStart={() => undefined}
@@ -86,5 +87,18 @@ describe('a room clip at the recorder’s own rate', () => {
   it('stays inside the 20 MiB a clip may be, for the longest minute it may run', () => {
     const bytes = ((VIDEO_BITRATE + AUDIO_BITRATE) * HOME_VISIT_VIDEO_MAX_SECONDS) / 8;
     expect(bytes).toBeLessThan(HOME_VISIT_VIDEO_MAX_BYTES);
+  });
+
+  it('stops itself at a minute, as far as a room’s clip may run', async () => {
+    vi.useFakeTimers();
+    standInCamera();
+    const { ended } = mount(HOME_VISIT_VIDEO_MAX_SECONDS);
+    await act(async () => screen.getByRole('button', { name: 'Record video' }).click());
+    await act(() => vi.advanceTimersByTimeAsync(59_000));
+    expect(screen.getByRole('status')).toHaveTextContent('Recording 0:59 of 1:00');
+    expect(ended).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Stop recording' })).not.toBeInTheDocument();
   });
 });

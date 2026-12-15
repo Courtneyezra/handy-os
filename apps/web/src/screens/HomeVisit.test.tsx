@@ -11,6 +11,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { meAs } from '../test/fixtures';
+import { standInCamera } from '../test/recorder';
 import { answer, renderApp } from '../test/harness';
 
 const VISIT = '00000000-0000-4000-8000-000000000b01';
@@ -154,5 +155,15 @@ describe('a room filmed on a visit', () => {
     const reads = () => calls.filter((call) => call.path === `/v1/handyman/visits/${VISIT}`).length;
     const before = reads();
     await vi.waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 8000 });
+  });
+
+  it('films a room for up to a minute, the limit shown while it records', async () => {
+    standInCamera();
+    renderApp({
+      at: `/visits/${VISIT}`,
+      answers: answers({ ...walking, checks: [{ ...kitchen, video: null, draft: null }] }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Record video' }));
+    expect(await screen.findByText(/Recording 0:00 of 1:00/)).toBeInTheDocument();
   });
 });
