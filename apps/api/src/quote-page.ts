@@ -1968,9 +1968,7 @@ async function startCheckout(
   // `earlyStartThrough`; one that cannot is booked without it, and keeps none.
   const lastInside = earlyStartThrough(ukDay(now));
   const startsInside =
-    choice.tier === 'priority' ||
-    choice.flexible !== null ||
-    choice.places.some((place) => place.day <= lastInside);
+    wayOfChoice(choice) !== 'pick_a_day' || choice.places.some((place) => place.day <= lastInside);
   if (startsInside && request.startWithinCancellationPeriod !== true)
     throw new CheckoutRefused('early_start_required');
   const earlyStart = startsInside
@@ -1984,11 +1982,13 @@ async function startCheckout(
       ? inProgress.bookingId === null &&
         (await instantCheckoutTakes(scope, {
           checkoutId: inProgress.id,
+          earlyStartVersion: earlyStart.earlyStartRequest?.version,
           places: choice.places,
           ...(choice.flexible ? { flexible: choice.flexible } : {}),
           minutes,
         }))
       : booking?.id === inProgress.bookingId &&
+        booking.earlyStartRequest?.version === earlyStart.earlyStartRequest?.version &&
         choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot);
     const same =
       samePlace &&
@@ -2077,7 +2077,6 @@ async function startCheckout(
             holdMinutes: (windowEnds - now.getTime()) / 60_000,
             by,
             ...earlyStart,
-            ...(choice.tier === 'priority' ? { priority: true } : {}),
           },
           now,
         );

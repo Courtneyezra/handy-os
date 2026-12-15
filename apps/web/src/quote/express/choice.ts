@@ -611,8 +611,18 @@ export function advisedChoice(
   advice: Advice | undefined,
   dateTiers: readonly Tier[],
   offers: WayOffers | null,
+  dates: readonly PlainDay[] = [],
 ): VisitChoice | null {
   if (advice?.recommend === 'priority') {
+    // A recommendation can choose between ways, but cannot accept a sole premium visit for the customer.
+    const flexible = offers ? offers.flexible : tierNamed(dateTiers, 'relax');
+    if (
+      !flexible &&
+      !(dateTiers.length
+        ? dateTiers.some((t) => (t.tier === 'flex' || t.tier === 'pick_a_day') && t.days.length)
+        : dates.length)
+    )
+      return null;
     if (offers) return offers.priorityPence !== null ? { kind: 'priority_48h' } : null;
     const day = tierNamed(dateTiers, 'priority')?.days[0];
     return day ? { kind: 'priority', day: day.day, slot: day.slots[0]! } : null;

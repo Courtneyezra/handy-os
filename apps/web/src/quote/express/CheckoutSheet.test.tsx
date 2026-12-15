@@ -306,13 +306,18 @@ describe('no press does nothing', () => {
   });
 
   it('where only Priority is free, quotes its amount but waits for a tap on its row', async () => {
-    const only = sheetView({
-      dates: [],
-      quote: {
-        ...EXPRESS_VIEW.quote!,
-        dateTiers: EXPRESS_VIEW.quote!.dateTiers.filter((t) => t.tier === 'priority'),
+    const only = sheetView(
+      {
+        wayAdvice: { recommend: 'priority' },
+        dates: [],
+        quote: {
+          ...EXPRESS_VIEW.quote!,
+          dateTiers: EXPRESS_VIEW.quote!.dateTiers.filter((t) => t.tier === 'priority'),
+        },
       },
-    });
+      {},
+      { ways: 'three_ways' },
+    );
     const card = fakeCard();
     const { user, api } = show(only, { wallet: fakeWallet(null), card });
     await screen.findByRole('heading', { name: 'Hi Priya,' });

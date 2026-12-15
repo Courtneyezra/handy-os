@@ -580,12 +580,13 @@ describe('today on the instant price', () => {
       expressView(
         {
           dates: [],
+          wayAdvice: { recommend: 'priority' },
           quote: {
             ...quoted.quote!,
             dateTiers: quoted.quote!.dateTiers.filter((tier) => tier.tier === 'priority'),
           },
         },
-        { sheet: {} },
+        { sheet: {}, ways: 'three_ways' },
       ),
     );
     await bookable(page);

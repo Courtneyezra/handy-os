@@ -2124,6 +2124,10 @@ describe('a paid instant job keeps its day', () => {
     const first = await referenceOf(await book());
     expect(await referenceOf(await book())).toBe(first);
 
+    // A retry cannot use the original hold for different early-start words.
+    const changed = await book({ ...HER_CHOICE, earlyStartVersion: 2 });
+    expect([changed.status, await changed.json()]).toEqual([409, { error: 'payment_in_progress' }]);
+    expect(await referenceOf(await book())).toBe(first);
     const other = await book({ ...HER_CHOICE, day: '2026-11-26' });
     expect([other.status, await other.json()]).toEqual([409, { error: 'payment_in_progress' }]);
     expect(await claimsOf(jobId)).toEqual([{ status: 'awaiting_payment', urgent: false, booking: null }]);

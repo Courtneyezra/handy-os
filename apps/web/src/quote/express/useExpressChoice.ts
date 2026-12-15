@@ -21,7 +21,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { visitLines } from '../eitherOr';
 import {
+  advisedChoice,
   asksEarlyStart,
+  type WayOffers,
   calendarDays,
   checkoutRequestFor,
   defaultChoice,
@@ -149,11 +151,8 @@ export interface ExpressChoiceOptions {
   presetDay: boolean;
   /** Which day that is. */
   dayPreset?: QuoteDayPreset;
-  /**
-   * The advised way's choice (`advisedChoice`), picked on arrival in either arm; null for the
-   * ordinary default, and undefined while the offers it is read from are still loading.
-   */
-  advised: VisitChoice | null | undefined;
+  /** Null for a named handyman's tiers, undefined while the instant offers are still loading. */
+  wayOffers: WayOffers | null | undefined;
   onGiftRefused: () => void;
   onOptionRefused: () => void;
 }
@@ -167,13 +166,16 @@ export function useExpressChoice({
   picked,
   presetDay,
   dayPreset = 'soonest_cheaper',
-  advised,
+  wayOffers,
   onGiftRefused,
   onOptionRefused,
 }: ExpressChoiceOptions): ExpressChoice {
   const viewTiers = quote.dateTiers;
+  const advice = view.express?.ways === 'three_ways' ? view.wayAdvice : undefined;
   const [choice, setChoice] = useState<VisitChoice>(
-    () => advised ?? (presetDay ? defaultChoice(viewTiers, view.dates, dayPreset) : { kind: 'none' }),
+    () =>
+      (wayOffers === undefined ? null : advisedChoice(advice, viewTiers, wayOffers, view.dates)) ??
+      (presetDay ? defaultChoice(viewTiers, view.dates, dayPreset) : { kind: 'none' }),
   );
   /** Whether the customer has chosen for themselves: after that the page never chooses for them. */
   const touched = useRef(false);
@@ -240,6 +242,7 @@ export function useExpressChoice({
       : repriced && choicePrice.data?.dates
         ? choicePrice.data.dates
         : view.dates;
+  const advised = wayOffers === undefined ? undefined : advisedChoice(advice, tiers, wayOffers, dates);
   const liveTier = tierId ? tierNamed(tiers, tierId) : null;
 
   // A choice the diary no longer offers is no choice. Until the customer chooses for themselves the
@@ -258,8 +261,9 @@ export function useExpressChoice({
       return;
     }
     if (!touched.current && advised === undefined) return;
-    if (!touched.current && (advised || presetDay)) {
-      const standing = advised ?? defaultChoice(tiers, dates, dayPreset);
+    if (!touched.current) {
+      const standing: VisitChoice =
+        advised ?? (presetDay ? defaultChoice(tiers, dates, dayPreset) : { kind: 'none' });
       if (JSON.stringify(standing) !== JSON.stringify(choice)) setChoice(standing);
       return;
     }

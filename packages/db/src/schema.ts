@@ -2691,12 +2691,6 @@ export const bookings = pgTable(
      */
     earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
     /**
-     * Sold as Priority, the faster visit at its premium, on a day the customer picked: Ben's card for a
-     * missing address comes once it is paid, not the day before (`service-address.ts`). Priority with
-     * no day picked is marked on its claim instead (`job_claims.priority_through`).
-     */
-    priority: boolean('priority').notNull().default(false),
-    /**
      * A move the desk has asked for and that is still open: to another handyman on the same day, or
      * to another day the customer picks. All four are set together and cleared together when the
      * move ends. While one is open the booking stands exactly as it was.

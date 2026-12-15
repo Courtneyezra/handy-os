@@ -75,7 +75,6 @@ import {
   tierNamed,
   WAY_NAMES,
   waysToBook,
-  advisedChoice,
   recommendedWayId,
   wayNote,
   wayOfChoice,
@@ -260,16 +259,12 @@ export function ExpressPage({
     null;
   // Read from the offers, so the way advised is one that can be booked. With the ways off the page
   // shows no Recommended way to explain a dearer one, so it picks none.
-  const advised =
-    view.express?.ways !== 'three_ways'
+  const wayOffers =
+    !picks || view.express?.ways !== 'three_ways'
       ? null
-      : picks && declined.length > 0 && !kept.data
+      : declined.length > 0 && !kept.data
         ? undefined
-        : advisedChoice(
-            view.wayAdvice,
-            quote.dateTiers,
-            picks ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer } : null,
-          );
+        : { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer };
   const state = useExpressChoice({
     view: offer ? view : { ...view, welcomeGift: undefined },
     quote,
@@ -279,7 +274,7 @@ export function ExpressPage({
     picked,
     presetDay: variation.defaultDay === 'preset',
     ...(sheetSettings ? { dayPreset: sheetSettings.dayPreset } : {}),
-    advised,
+    wayOffers,
     onGiftRefused: dropGift,
     onOptionRefused: dropOptions,
   });

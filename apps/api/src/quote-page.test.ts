@@ -1510,6 +1510,7 @@ describe('book and pay in one step', () => {
     // They try to change their mind: Thursday afternoon, and all of it now.
     now = minutesOn(3);
     for (const choice of [
+      { ...DEPOSIT, earlyStartVersion: 2 as const },
       { ...DEPOSIT, day: THU, slot: 'pm' as const, paymentOption: 'pay_in_full' as const },
       { ...DEPOSIT, paymentOption: 'pay_in_full' as const },
     ]) {

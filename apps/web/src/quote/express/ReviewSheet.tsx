@@ -200,6 +200,7 @@ export function ReviewSheet({
                   onClick={onPay}
                 >
                   {due ? `Book and pay ${pounds(due.todayPence)}` : 'Book and pay'}
+                  {walletReady && ' by card'}
                   <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
                 </button>
               </>

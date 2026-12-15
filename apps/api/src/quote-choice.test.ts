@@ -55,7 +55,7 @@ import {
   contributionBasis,
   economicsLinesAtTotal,
 } from '@handy-os/quoting';
-import { loadJobBooking } from '@handy-os/scheduling';
+import { loadJobBooking, setTypedDay } from '@handy-os/scheduling';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { jobPay } from './job-money';
 import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage } from './quote-choice';
@@ -667,6 +667,53 @@ describe('the quote page with line answers and date tiers', () => {
     );
     // The page's price while she pays is the Flex price of the whole quote.
     expect(flex.totalPence).toBe(first.quote!.dateTiers.find((tier) => tier.tier === 'flex')!.totalPence);
+  });
+
+  it('requires the early-start request for Let us pick even when only a later day is free', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const by = systemActor('test');
+    const previous = await withBusiness(t.db, business, (scope) => loadFlexConfig(scope));
+    const tiers = previous.tiers.map((rule) =>
+      rule.tier === 'relax' ? { ...rule, windowDays: 21, horizonDays: 21 } : rule,
+    );
+    try {
+      await withBusiness(t.db, business, async (scope) => {
+        await setQuotingSetting(scope, 'quoting.flex_tiers', { ...previous, tiers }, by);
+        for (let date = 7; date <= 21; date++) {
+          await setTypedDay(
+            scope,
+            { partyId: handyman, day: `2026-10-${String(date).padStart(2, '0')}`, isAvailable: false, by },
+            NOW,
+          );
+        }
+      });
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        threeLines: true,
+        choice: {
+          explanation: 'A dripping tap, three shelves and a sticking door, all in one visit.',
+          now: NOW,
+        },
+      });
+      const url = path('checkout', fixture.token);
+      const choice = { tier: 'relax', paymentOption: 'deposit_then_balance' };
+      const refused = await post(routes, url, choice);
+      expect([refused.status, await refused.json()]).toEqual([409, { error: 'early_start_required' }]);
+      const opened = await post(routes, url, {
+        ...choice,
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+      });
+      expect(opened.status).toBe(200);
+      expect(await bookingOf(fixture.jobId)).toMatchObject({
+        firstDay: '2026-10-22',
+        earlyStartRequest: { version: 2 },
+      });
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        setQuotingSetting(scope, 'quoting.flex_tiers', previous, by),
+      );
+    }
   });
 
   it('leaves the day to the business for Relax: the route’s best day in the window is held', async () => {

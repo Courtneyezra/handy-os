@@ -1661,7 +1661,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
     await waitFor(() => expect(api.cancels).toBe(1));
     // Review and pay stays open, with the card beneath the wallet.
     const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
-    await user.click(within(sheet).getByRole('button', { name: 'Book and pay £54' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Book and pay £54 by card' }));
     await waitFor(() => expect(api.checkouts).toHaveLength(1));
   });
 
@@ -2008,7 +2008,7 @@ describe('the service address on Review and pay', () => {
       expect.objectContaining({ name: 'wallet_shown', wallet: 'apple' }),
     );
     // The wallet's button first, then the card as the quieter way.
-    expect(within(reviewSheet()).getByRole('button', { name: 'Book and pay £54' })).toHaveClass(
+    expect(within(reviewSheet()).getByRole('button', { name: 'Book and pay £54 by card' })).toHaveClass(
       'ex-card-btn',
     );
   });

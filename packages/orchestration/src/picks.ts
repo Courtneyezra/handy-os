@@ -1117,6 +1117,7 @@ export async function instantCheckoutTakes(
   scope: BusinessScope,
   input: {
     checkoutId: string;
+    earlyStartVersion: number | undefined;
     places: ReadonlyArray<{ day: string; slot: DiarySlot }>;
     flexible?: { notDays: readonly string[] };
     minutes: number;
@@ -1127,6 +1128,7 @@ export async function instantCheckoutTakes(
       day: jobClaims.day,
       slot: jobClaims.slot,
       flexThrough: jobClaims.flexThrough,
+      earlyStartRequest: jobClaims.earlyStartRequest,
       excludedDays: jobClaims.excludedDays,
     })
     .from(jobClaims)
@@ -1137,7 +1139,7 @@ export async function instantCheckoutTakes(
         eq(jobClaims.status, 'awaiting_payment'),
       ),
     );
-  if (!claim) return false;
+  if (!claim || claim.earlyStartRequest?.version !== input.earlyStartVersion) return false;
   if (input.flexible)
     return (
       claim.flexThrough !== null &&
