@@ -481,7 +481,7 @@ describe('what the server refuses, and a card that is declined', () => {
 
   // A quote open in two windows is paid once: this window presses Pay while the other's payment
   // waits on the bank, and is told so rather than left with a press that did nothing.
-  it('says a payment is already under way, withdraws nothing, and leads to its status', async () => {
+  it('says a payment is already under way, withdraws nothing, leads to its status, and drops the reason once it is cancelled', async () => {
     const seen = broughtIntoView();
     const card = fakeCard();
     const { user, api } = await onCardFields(card);
@@ -509,9 +509,13 @@ describe('what the server refuses, and a card that is declined', () => {
     await waitFor(() => expect(footerButton()).toHaveTextContent('See payment status'));
     await user.click(footerButton()!);
     const payment = await screen.findByRole('region', { name: 'Your payment' });
-    expect(
-      within(payment).getByRole('button', { name: 'Cancel this payment and choose again' }),
-    ).toBeVisible();
+    // Cancelling withdraws that payment, so the page answers without it and the reason goes too.
+    api.page = sheetView();
+    await user.click(within(payment).getByRole('button', { name: 'Cancel this payment and choose again' }));
+    await waitFor(() => expect(api.cancels).toBe(1));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Your payment' })).toBeNull());
+    expect(within(bar()).getByRole('button', { name: 'Book' })).toBeVisible();
+    expect(screen.queryAllByText(/already under way/)).toEqual([]);
   });
 
   it('keeps the sheet and says why when the card is declined, and lets the held date go', async () => {

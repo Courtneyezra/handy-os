@@ -443,6 +443,12 @@ export function ExpressPage({
     // Whatever changed under the customer, the page shows it as it stands now.
     onChanged();
   };
+  // The refusal speaks of the payment under way on this page, so it goes once the page no longer
+  // has that payment: cancelled here, ended in the other window, or lapsed.
+  const checkoutOnPage = Boolean(view.checkout);
+  useEffect(() => {
+    if (!checkoutOnPage) setProblem((was) => (was === PAYMENT_UNDER_WAY ? null : was));
+  }, [checkoutOnPage]);
   const pay = useMutation({
     mutationFn: () => client.checkout(state.request!),
     onSuccess: (started) => onPay(started.payUrl),
