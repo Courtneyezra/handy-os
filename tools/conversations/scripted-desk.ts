@@ -507,13 +507,11 @@ export type ToolUse = { name: string; input: Record<string, unknown> };
 
 const expects = (e: TurnExpect, ...kinds: string[]) => e.checks.some((c) => kinds.includes(c.kind));
 
-/** Whether the turn expects a quote to be drafted now. */
-/** The name a turn expects on the quote, when its checks say so (`quote_named`). */
-export const quoteNameExpected = (e: TurnExpect): string | null => {
-  const check = e.checks.find((c) => c.kind === 'quote_named');
-  return check && check.kind === 'quote_named' ? check.name : null;
-};
+/** The name a turn expects on the quote, when its checks say so (`quote_named:"..."`). */
+export const quoteNameExpected = (e: TurnExpect): string | null =>
+  e.checks.map((c) => /^quote_named:"(.+)"$/.exec(c.text)?.[1]).find((n) => n) ?? null;
 
+/** Whether the turn expects a quote to be drafted now. */
 export const quoteDue = (e: TurnExpect) =>
   expects(e, 'quote_drafted', 'quote_lines', 'quote_promised', 'quote_message_only');
 
