@@ -46,7 +46,7 @@ async function main() {
   enableSpendMeter();
   const calls: CallRecord[] = [];
   const client = guardedClient(modelLayer(), guard, (record) => calls.push(record));
-  let failed = true;
+  let failed: boolean;
   let outcome = 'error';
   try {
     const filed = [];

@@ -6891,7 +6891,7 @@ export interface LineToRefile {
 
 /**
  * The moved-over lines the re-file has not yet processed: lines of a version the cutover wrote
- * (`pricing.imported`), still filed `other`, with no sub-category and no re-file event. A line the
+ * (`pricing.imported`, version 1), still filed `other`, with no sub-category and no re-file event. A line the
  * model left as `other` gets its event too, so a repeat run never reads it again.
  */
 export async function importedLinesToRefile(scope: BusinessScope): Promise<LineToRefile[]> {
@@ -6917,6 +6917,7 @@ export async function importedLinesToRefile(scope: BusinessScope): Promise<LineT
         eq(quoteLines.category, 'other'),
         sql`${quoteLines.flags} @> array['imported']::text[]`,
         sql`cardinality(${quoteLines.subcategories}) = 0`,
+        eq(quoteVersions.versionNo, 1),
         sql`${quoteVersions.pricing} @> '{"imported": true}'::jsonb`,
         sql`not exists (select 1 from ${events} e where e.business_id = ${quoteLines.businessId} and e.subject_id = ${quoteLines.id} and e.type = 'quote.line_refiled')`,
       ),
@@ -6945,6 +6946,7 @@ export async function refileImportedLine(
       lineKey: quoteLines.lineKey,
       quoteVersionId: quoteLines.quoteVersionId,
       pricing: quoteVersions.pricing,
+      versionNo: quoteVersions.versionNo,
       jobId: quotes.jobId,
     })
     .from(quoteLines)
@@ -6962,7 +6964,8 @@ export async function refileImportedLine(
     .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, input.lineId)))
     .for('update');
   if (!line) throw new TypeError(`this business has no quote line ${input.lineId}`);
-  const cutover = (line.pricing as { imported?: unknown } | null)?.imported === true;
+  // An edit or a reissue copies the pricing record and the flag, so only version 1 is the cutover's own.
+  const cutover = line.versionNo === 1 && (line.pricing as { imported?: unknown } | null)?.imported === true;
   if (
     !cutover ||
     line.category !== 'other' ||

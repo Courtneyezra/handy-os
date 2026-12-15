@@ -2628,15 +2628,15 @@ it('records a moved-over line the model leaves as other, so a repeat run never r
   });
 });
 
-it('leaves a flagged line of an ordinary quote alone: only the cutover version is re-filed', async () => {
+it('leaves an edited copy of a moved-over line alone: only the cutover version is re-filed', async () => {
   const business = seeded.first;
   const jobId = await newJob(business);
   const imported = await withBusiness(t.db, business, (scope) =>
     recordImportedQuote(scope, {
       jobId,
       sourceKey: `test:cutover-only:${jobId}`,
-      standing: 'approved',
-      approvedByPartyId: business.parties.contractor,
+      standing: 'draft',
+      approvedByPartyId: null,
       agreedLabourSharePercent: 60,
       lines: [
         {
@@ -2652,35 +2652,29 @@ it('leaves a flagged line of an ordinary quote alone: only the cutover version i
     }),
   );
   const [stored] = (await version(business, imported.versionId)).lines;
-  const lineId = (await withBusiness(t.db, business, importedLinesToRefile)).find(
+  const original = (await withBusiness(t.db, business, importedLinesToRefile)).find(
     (candidate) =>
       candidate.lineKey === stored!.lineKey && candidate.description === 'Replace the hall light',
   )!.lineId;
-  // The version stops being the cutover's (a person's price replaced it): the line is no longer for the re-file.
-  await withBusiness(t.db, business, async (scope) => {
-    await scope.tx
-      .update(schema.quoteVersions)
-      .set({ pricing: {} })
-      .where(
-        and(
-          eq(schema.quoteVersions.businessId, scope.businessId),
-          eq(schema.quoteVersions.id, imported.versionId),
-        ),
-      );
-    await appendEvent(scope, {
-      type: 'quote.version_drafted',
-      actor: TEST,
-      subjectId: imported.versionId,
-      payload: { quoteId: imported.quoteId, versionNo: 1, totalPence: 3000, depositPence: 0 },
-      idempotencyKey: `test:unmark:${imported.versionId}`,
-    });
+  // Ben edits it: the new version's line keeps the imported flag but is no longer the cutover's.
+  const edited = await approveOrEditQuote(t.db, business, {
+    versionId: imported.versionId,
+    byPartyId: business.parties.operator,
+    edit: { lines: [{ lineKey: stored!.lineKey, minutes: 45 }] },
   });
-  expect(await withBusiness(t.db, business, importedLinesToRefile)).not.toContainEqual(
-    expect.objectContaining({ lineId }),
-  );
+  const [copy] = (await version(business, edited.versionId)).lines;
+  expect(copy).toMatchObject({ category: 'other', flags: ['imported'] });
+  const unprocessed = await withBusiness(t.db, business, importedLinesToRefile);
+  expect(unprocessed.map((line) => line.lineId)).toContain(original);
+  expect(unprocessed.map((line) => line.lineId)).not.toContain(copy!.id);
   expect(
     await withBusiness(t.db, business, (scope) =>
-      refileImportedLine(scope, { lineId, category: 'plumbing_minor', subcategories: ['taps'], by: TEST }),
+      refileImportedLine(scope, {
+        lineId: copy!.id,
+        category: 'plumbing_minor',
+        subcategories: ['taps'],
+        by: TEST,
+      }),
     ),
   ).toBe('skipped');
 });

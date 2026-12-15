@@ -103,7 +103,7 @@ export interface FilingCaseWant {
 export const expectedSubcategories = (want: FilingCaseWant): string[] =>
   want.subcategory ? [want.subcategory, ...(want.also ?? [])] : [];
 
-type Filed = Pick<FiledLine, 'category' | 'subcategories' | 'gas'>;
+type Filed = Pick<FiledLine, 'category' | 'gas'> & { subcategories: readonly string[] };
 
 /**
  * Whether one filing is right, the one comparison the score and the live report both use: the
