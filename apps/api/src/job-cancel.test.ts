@@ -30,7 +30,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { setRefundLimit } from '@handy-os/desk';
+import { setRefundLimit, transitionJobStage } from '@handy-os/desk';
 import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
@@ -270,7 +270,7 @@ const stageOf = async (jobId: string) =>
     )
   )[0];
 const queuedNotices = (jobId: string) =>
-  t.admin<{ payload: Record<string, string> }>(
+  t.admin<{ payload: { jobId: string; contractorPartyId: string; subjectId: string } }>(
     `select payload from queue.jobs
       where business_id = $1 and type = 'handyman.notify' and payload->>'jobId' = $2 and payload->>'kind' = 'job_cancelled'`,
     [seeded.first.businessId, jobId],
@@ -470,7 +470,7 @@ describe('Ben cancels a booked job before its work starts', () => {
     ]);
   });
 
-  it('is refused once the handyman has set off, and to a handyman, changing nothing', async () => {
+  it('is refused once the handyman has set off, once the work is done, and to a handyman, changing nothing', async () => {
     const job = await booked();
     expect((await cancel(job.jobId, 'sam')).status).toBe(403);
 
@@ -489,6 +489,24 @@ describe('Ben cancels a booked job before its work starts', () => {
     expect(asked).toEqual([]);
     expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: 0 });
     expect(await stageOf(job.jobId)).toEqual({ stage: 'in_progress', closed: false });
+    expect(providers.messaging.sent).toHaveLength(sentBefore);
+    expect(await queuedNotices(job.jobId)).toEqual([]);
+
+    await inside((scope) =>
+      transitionJobStage(scope, {
+        jobId: job.jobId,
+        to: 'done',
+        by: TEST,
+        evidence: `test_done:${job.jobId}`,
+        at: clock,
+      }),
+    );
+    expect((await sheetOf(job.jobId)).cancel).toBeNull();
+    const over = await cancel(job.jobId);
+    expect([over.status, await over.json()]).toEqual([409, { error: 'not_cancellable' }]);
+    expect(asked).toEqual([]);
+    expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: 0 });
+    expect(await stageOf(job.jobId)).toEqual({ stage: 'done', closed: false });
     expect(providers.messaging.sent).toHaveLength(sentBefore);
     expect(await queuedNotices(job.jobId)).toEqual([]);
   });

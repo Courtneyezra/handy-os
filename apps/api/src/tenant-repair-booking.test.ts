@@ -1706,9 +1706,9 @@ describe('a paid tenant’s repair Ben cancels before the visit', () => {
     const day = '2026-12-14';
     const repair = await aPricedRepair(
       {
-        landlordPhone: '+447700900965',
-        tenantPhone: '+447700900966',
-        address: '65 Test Road, Beeston, NG9 2AB',
+        landlordPhone: '+447700900921',
+        tenantPhone: '+447700900922',
+        address: '21 Test Road, Beeston, NG9 2AB',
       },
       [{ day, slot: 'pm' }],
     );
@@ -1726,12 +1726,12 @@ describe('a paid tenant’s repair Ben cancels before the visit', () => {
 
     expect(answer).toEqual({ jobId: repair.jobId, refund: 'refunded', refundPence: paidPence });
     // The Handy Guarantee's words go to the landlord, who paid; the tenant is never shown a price.
-    expect(sentTo('+447700900965').at(-1)).toBe(
+    expect(sentTo('+447700900921').at(-1)).toBe(
       `We're sorry: we have had to cancel your booking for Test job on Monday 14 December. As the Handy Guarantee promises, we are refunding everything you paid, £${(paidPence / 100).toFixed(2)}, to the card you paid with. It can take 5 to 10 working days to reach you.`,
     );
-    expect(sentTo('+447700900966').at(-1)).toBe(
+    expect(sentTo('+447700900922').at(-1)).toBe(
       "We're sorry: we have had to cancel the visit for Test job on Monday 14 December.",
     );
-    expect(sentTo('+447700900966').filter((body) => MONEY_OR_LINK.test(body))).toEqual([]);
+    expect(sentTo('+447700900922').filter((body) => MONEY_OR_LINK.test(body))).toEqual([]);
   });
 });

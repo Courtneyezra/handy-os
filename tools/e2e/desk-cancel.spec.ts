@@ -212,8 +212,8 @@ test('a refund the provider refuses leaves the cancel standing and a refund card
       assignee: 'desk',
       context: expect.objectContaining({
         amountPence: paid.taken,
-        reason: 'cancelled',
         guarantee: true,
+        refundAttempt: expect.objectContaining({ reason: 'cancelled' }),
         refundFailed: 'insufficient_funds',
       }),
     },
