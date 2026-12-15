@@ -52,7 +52,7 @@ const row = {
   openRepairs: 2,
   lastSpokeAt: null,
   ring: view.ring,
-  from: null,
+  from: null as string | null,
   sent: false,
   confirmed: false,
   joined: false,
