@@ -318,14 +318,24 @@ describe('the three ways to book', () => {
     expect(waysToBook(input({ dateTiers: without('priority', 'relax') }))).toEqual([]);
   });
 
-  it('takes Handy’s own Priority and Let us pick where the price is the instant one', () => {
-    const offers = { priorityPence: 21_000, flexible: { totalPence: 16_000 } };
+  it('takes Handy’s own Priority and Let us pick from the instant price’s offers, priced as the tiers are', () => {
+    const offers = { priority: true, flexible: true };
     expect(waysToBook(input({ offers })).map((w) => [w.id, w.pricePence, w.choice.kind])).toEqual([
-      ['relax', 16_000, 'relax'],
+      ['relax', 17_100, 'relax'],
       ['day', 18_000, 'nearby'],
-      ['priority', 21_000, 'priority_48h'],
+      ['priority', 23_700, 'priority_48h'],
     ]);
-    expect(waysToBook(input({ offers: { priorityPence: null, flexible: null } }))).toEqual([]);
+    expect(waysToBook(input({ offers: { priority: false, flexible: false } }))).toEqual([]);
+  });
+
+  it('prices Pick a day at the day a tap on it books, not the pick_a_day tier, while Priority is chosen', () => {
+    const priority: VisitChoice = { kind: 'priority', day: '2026-10-07', slot: 'am' };
+    const ways = waysToBook(input({ choice: priority, duePence: 23_700 }));
+    expect(ways.map((w) => [w.id, w.pricePence, w.savePence])).toEqual([
+      ['relax', 17_100, 900],
+      ['day', 18_000, 0],
+      ['priority', 23_700, 0],
+    ]);
   });
 
   it('puts each kind of choice in its way, and nothing chosen in Pick a day', () => {

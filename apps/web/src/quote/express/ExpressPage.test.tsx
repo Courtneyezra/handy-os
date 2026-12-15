@@ -3259,7 +3259,7 @@ describe('the list adds up to the total', () => {
     await ready();
     await user.click(within(bar()).getByRole('button', { name: 'Change' }));
     await user.click(calDay(/Mon 19 Oct/));
-    await waitFor(() => expect(total()).toBe('£219'));
+    await waitFor(() => expect(total()).toBe('£199'));
     addsUp();
     expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent('Your chosen day£20');
   });
@@ -3374,6 +3374,37 @@ describe('three ways to book', () => {
     await user.click(way(/Pick a day/));
     await waitFor(() => expect(total()).toBe('£180'));
     expect(screen.getByRole('list', { name: 'Pick a day' })).toBeInTheDocument();
+  });
+
+  it('shows each way at the price a tap on it books, while another way is chosen', async () => {
+    const { user } = show(THREE);
+    await ready();
+    await user.click(way(/Priority/));
+    await waitFor(() => expect(total()).toBe('£237'));
+    expect(
+      within(waysGroup())
+        .getAllByRole('radio')
+        .map((r) => r.textContent),
+    ).toEqual([
+      expect.stringMatching(/^Let us pick£171Save £9/),
+      expect.stringMatching(/^RecommendedPick a day£180/),
+      expect.stringMatching(/^Priority£237/),
+    ]);
+    await user.click(way(/Pick a day/));
+    await waitFor(() => expect(total()).toBe('£180'));
+  });
+
+  it('keeps the day the customer picked when she taps the way already chosen', async () => {
+    const { user } = show(THREE);
+    await ready();
+    const strip = screen.getByRole('list', { name: 'Pick a day' });
+    await user.click(within(strip).getByRole('button', { name: /Mon 12 Oct/ }));
+    await waitFor(() => expect(total()).toBe('£199'));
+    await user.click(way(/Pick a day/));
+    expect(total()).toBe('£199');
+    expect(
+      within(screen.getByRole('list', { name: 'Pick a day' })).getByRole('button', { name: /Mon 12 Oct/ }),
+    ).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('shows the steps after booking for the way chosen, with the deposit the bar shows', async () => {

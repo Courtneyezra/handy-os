@@ -471,9 +471,7 @@ export function ExpressPage({
             dateTiers: quote.dateTiers,
             tiers,
             duePence: due?.totalPence ?? null,
-            offers: instantOn
-              ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
-              : null,
+            offers: instantOn ? { priority: Boolean(priorityOffer), flexible: Boolean(flexibleOffer) } : null,
           })
         : [],
     [
@@ -487,7 +485,7 @@ export function ExpressPage({
       tiers,
       due?.totalPence,
       instantOn,
-      priorityOffer?.totalPence,
+      priorityOffer,
       flexibleOffer,
     ],
   );
@@ -966,7 +964,10 @@ export function ExpressPage({
                               ways={ways}
                               choice={choice}
                               notes={wayNotes}
-                              onPick={(way) => chooseFrom('card', way.choice)}
+                              onPick={(way) => {
+                                // A tap on the way already chosen keeps the day, days or Today picked.
+                                if (way.id !== chosenWay) chooseFrom('card', way.choice);
+                              }}
                             />
                             {chosenWay === 'relax' && flexibleOffer && (
                               <FlexibleDetail
@@ -975,7 +976,7 @@ export function ExpressPage({
                                 onChoose={(next) => chooseFrom('card', next)}
                               />
                             )}
-                            {(chosenWay === 'day' || todayOffer) && stripBlock}
+                            {(chosenWay === 'day' || (chosenWay === 'priority' && todayOffer)) && stripBlock}
                           </>
                         )}
                         <Lines

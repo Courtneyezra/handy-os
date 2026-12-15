@@ -157,8 +157,12 @@ test('customer can read date choices and booking protection before paying', asyn
 // Intent: the quote page offers three ways to book on its price card, Pick a day recommended and
 // chosen on arrival, and Book names the way chosen (the approved quote page plan, piece 3).
 test('customer chooses between three ways to book on the price card', async ({ page, request }, info) => {
-  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
-  await page.goto(`/quote/${fixture.quote.token}`);
+  // A customer picks quote, priced on Handy's instant price: it offers all three ways, and Today.
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as {
+    customerPage: { tiered: { token: string } };
+  };
+  await page.clock.setFixedTime(new Date('2026-10-07T10:00:30Z'));
+  await page.goto(`/quote/${fixture.customerPage.tiered.token}`);
   const ways = page.getByRole('radiogroup', { name: 'How would you like to book?' });
   await expect(ways.getByRole('radio')).toHaveCount(3);
   await expect(ways.getByRole('radio', { name: /Pick a day/ })).toHaveAttribute('aria-checked', 'true');
@@ -181,9 +185,16 @@ test('customer chooses between three ways to book on the price card', async ({ p
   await expect(page.getByRole('list', { name: 'What happens after you book' })).toContainText(
     'We tell you the day',
   );
+  // Let us pick names no day: the strip of days, Today included, goes.
+  await expect(page.getByRole('list', { name: 'Pick a day' })).toHaveCount(0);
   await shot(page, info, 'ways-03-let-us-pick');
+  // The price a way shows while another is chosen is the price its tap books.
+  const shown = ((await ways.getByRole('radio', { name: /Pick a day/ }).textContent()) ?? '').match(
+    /£[\d,]+/,
+  )?.[0];
   await ways.getByRole('radio', { name: /Pick a day/ }).tap();
-  await expect.poll(totalOf).toBe(first);
+  await expect.poll(totalOf).toBe(shown);
+  expect(first).toBe(shown);
 });
 
 // Intent: payment needs only a full postcode, and the booked page asks for the address first. Typing

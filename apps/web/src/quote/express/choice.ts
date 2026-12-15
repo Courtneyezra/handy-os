@@ -437,10 +437,10 @@ export interface Way {
   savePence: number;
 }
 
-/** Handy's own Priority and Let us pick, where the instant price is the page's. */
+/** Whether Handy's own Priority and Let us pick are on offer, where the instant price is the page's. */
 export interface WayOffers {
-  priorityPence: number | null;
-  flexible: { totalPence: number } | null;
+  priority: boolean;
+  flexible: boolean;
 }
 
 /**
@@ -459,15 +459,15 @@ export function waysToBook(input: {
 }): Way[] {
   const { choice, standard, dateTiers, tiers, duePence, offers } = input;
   const chosen = wayOfChoice(choice);
-  const relaxOn = offers ? Boolean(offers.flexible) : Boolean(tierNamed(dateTiers, 'relax'));
+  const relaxOn = offers ? offers.flexible : Boolean(tierNamed(dateTiers, 'relax'));
   const priorityDay = offers ? null : tierNamed(dateTiers, 'priority')?.days[0];
-  const priorityOn = offers ? offers.priorityPence !== null : Boolean(priorityDay);
+  const priorityOn = offers ? offers.priority : Boolean(priorityDay);
   const dayOn = dateTiers.some((tier) => tier.tier === 'pick_a_day' || tier.tier === 'flex');
-  const pickPence = tierNamed(tiers, 'pick_a_day')?.totalPence ?? null;
+  // Each way is priced at the tier its tap books, from the same priced tiers the chosen visit's own
+  // price comes from, so a way's figure does not move when it is tapped (extras included).
+  const pickPence = tiers.length ? (priceTierOf(standard, tiers)?.totalPence ?? null) : null;
   const priceOf = (id: WayId, own: number | null) => (chosen === id ? duePence : own);
-  const relaxPence = offers
-    ? (offers.flexible?.totalPence ?? null)
-    : (tierNamed(tiers, 'relax')?.totalPence ?? null);
+  const relaxPence = tierNamed(tiers, 'relax')?.totalPence ?? null;
   const relaxPrice = priceOf('relax', relaxPence);
   // Saved against the Pick a day price the card shows, so the two figures on it agree.
   const dayPrice = priceOf('day', pickPence);
@@ -486,10 +486,7 @@ export function waysToBook(input: {
       choice: offers
         ? { kind: 'priority_48h' }
         : { kind: 'priority', day: priorityDay!.day, slot: priorityDay!.slots[0]! },
-      pricePence: priceOf(
-        'priority',
-        offers ? offers.priorityPence : (tierNamed(tiers, 'priority')?.totalPence ?? null),
-      ),
+      pricePence: priceOf('priority', tierNamed(tiers, 'priority')?.totalPence ?? null),
       savePence: 0,
     });
   return ways.length < 2 ? [] : ways;
