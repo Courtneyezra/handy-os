@@ -767,6 +767,9 @@ describe('a find on a clip', () => {
       ok: true,
       description: 'A textured ceiling that looks like asbestos.',
       confidence: 'high',
+      model: 'vision-test',
+      usage: null,
+      durationMs: 1,
     });
     expect(
       await priceVisitFinding(t.db, business, { checkId: findingId }, DAY, {
