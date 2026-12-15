@@ -489,6 +489,8 @@ export const landlords = pgTable(
      */
     browserHash: text('browser_hash'),
     browserLinkHash: text('browser_link_hash'),
+    /** The landlord page address's `from` tag when they first sent its form with one. */
+    fromTag: text('from_tag'),
     addedBy: text('added_by').notNull(),
     createdAt: createdAt(),
   },

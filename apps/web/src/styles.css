@@ -181,3 +181,38 @@ textarea.hs-field {
   font: inherit;
   text-align: left;
 }
+
+/* Ben's landlord proof strip: each number and tag is a button that filters the list under it. */
+.hs-proof {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.hs-proof > button {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  text-align: left;
+}
+
+.hs-proof small {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hs-proof-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hs-proof .hs-note {
+  font-size: 11px;
+}
+
+.hs-proof-board {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+}

@@ -135,6 +135,33 @@ export async function landlordForPhone(
   return { ...(await addLandlord(scope, input)), created: true };
 }
 
+/** Keep where a landlord's form was first sent from. The first tag stands. */
+export async function keepLandlordTag(
+  scope: BusinessScope,
+  input: { landlordId: string; tag: string; by: Actor; at: Date },
+): Promise<void> {
+  const [kept] = await scope.tx
+    .update(landlords)
+    .set({ fromTag: input.tag })
+    .where(
+      and(
+        eq(landlords.businessId, scope.businessId),
+        eq(landlords.id, input.landlordId),
+        isNull(landlords.fromTag),
+      ),
+    )
+    .returning({ id: landlords.id });
+  if (!kept) return;
+  await appendEvent(scope, {
+    type: 'landlord.tag_kept',
+    actor: input.by,
+    subjectId: input.landlordId,
+    payload: {},
+    idempotencyKey: `landlord.tag_kept:${input.landlordId}`,
+    occurredAt: input.at,
+  });
+}
+
 /** The properties that are this landlord's homes, as a condition. */
 const homeOf = (partyId: string) =>
   or(

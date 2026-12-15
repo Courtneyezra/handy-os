@@ -128,6 +128,7 @@ export {
   landlordLinkPrincipal,
   landlordWithPhone,
   LANDLORD_LINK_DAYS,
+  keepLandlordTag,
   landlordById,
   landlordForPhone,
   knownLandlordOf,

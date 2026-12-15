@@ -131,8 +131,27 @@ export const LandlordRow = z.object({
 });
 export type LandlordRow = z.infer<typeof LandlordRow>;
 
+/** A row of Ben's list, with where the landlord stands on the way to a paid month. */
+export const LandlordListRow = LandlordRow.extend({
+  /** The `from` tag of the landlord page address they first sent the form from; null without one. */
+  from: z.string().nullable(),
+  /** They sent the landlord page's form. */
+  sent: z.boolean(),
+  /** They sent the form and their number is proven theirs. */
+  confirmed: z.boolean(),
+  /** They have had a plan that started. */
+  joined: z.boolean(),
+  /** A month of their plan is paid and not given back. */
+  paidMonth: z.boolean(),
+  /** Their homes counted in the founding offer. */
+  foundingHomes: z.number().int().nonnegative(),
+  /** Those of them that a paid month has charged for. */
+  foundingPaying: z.number().int().nonnegative(),
+});
+export type LandlordListRow = z.infer<typeof LandlordListRow>;
+
 /** Those to ring now first, the longest waiting at the top. */
-export const LandlordsView = z.object({ landlords: z.array(LandlordRow) });
+export const LandlordsView = z.object({ landlords: z.array(LandlordListRow) });
 export type LandlordsView = z.infer<typeof LandlordsView>;
 
 export const LandlordHome = z.object({
@@ -303,6 +322,18 @@ export const LandlordOfferView = z.object({
 });
 export type LandlordOfferView = z.infer<typeof LandlordOfferView>;
 
+/**
+ * The `from` tag of a link to the landlord page (`/landlords?from=ben`): a short word saying where the
+ * link was shared. It starts with a letter, so a phone number is never kept as one.
+ */
+export const LANDLORD_TAG_PATTERN = /^[a-z][a-z0-9-]{0,23}$/;
+
+/** The tag as it is kept, or null when there is none worth keeping. */
+export function landlordTag(raw: string | null | undefined): string | null {
+  const tag = raw?.trim().toLowerCase() ?? '';
+  return LANDLORD_TAG_PATTERN.test(tag) ? tag : null;
+}
+
 export const LandlordOfferRequest = z.strictObject({
   submissionId: id,
   name,
@@ -311,6 +342,8 @@ export const LandlordOfferRequest = z.strictObject({
   homes: z.number().int().min(1).max(500),
   /** Ben rings before anything is sent: no link is texted. */
   callFirst: z.boolean(),
+  /** The page address's `from` tag. Read by `landlordTag`: a bad one is dropped, never refused. */
+  from: z.string().max(200).optional(),
   /** The hidden field a person never sees. */
   honeypot: z.string().max(200).optional(),
   /** How long the form was open before it was sent, in milliseconds. */
