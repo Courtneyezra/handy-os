@@ -15,7 +15,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
-  EARLY_START_REQUEST,
   systemActor,
   QUOTE_PAGE_ROUTES,
   QuoteChoicePrice,
@@ -996,7 +995,7 @@ describe('Priority', () => {
     });
   });
 
-  it('books only at the customer’s express request to start in the cancellation period, kept on the booking', async () => {
+  it('keeps the original words when an open page sends the early-start flag without a version', async () => {
     const fixture = await quoted();
     const view = await page(fixture.token);
     const priority = view.quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
@@ -1025,8 +1024,9 @@ describe('Priority', () => {
       status: 'held',
       firstDay: day.day,
       earlyStartRequest: {
-        version: EARLY_START_REQUEST.version,
-        wording: EARLY_START_REQUEST.wording,
+        version: 1,
+        wording:
+          'I ask for the work to start within the 14-day cancellation period. I understand that if I cancel after the work has started I will pay for the work done up to then, and that once the work is finished I can no longer cancel.',
         requestedAt: NOW.toISOString(),
       },
     });
@@ -1039,12 +1039,12 @@ describe('Priority', () => {
     await pay(started.payUrl);
     expect(await bookingOf(fixture.jobId)).toMatchObject({
       status: 'confirmed',
-      earlyStartRequest: { version: EARLY_START_REQUEST.version },
+      earlyStartRequest: { version: 1 },
     });
     expect((await page(fixture.token)).quote!.totalPence).toBe(priority.totalPence);
   });
 
-  it('asks the same request as Priority for an ordinary day inside the cancellation period', async () => {
+  it('keeps the approved payment note for a version 2 booking inside the cancellation period', async () => {
     const fixture = await quoted();
     const view = await page(fixture.token);
     // Tuesday 6 October: paid today or after midnight, the period runs to the 20th or the 21st.
@@ -1058,6 +1058,7 @@ describe('Priority', () => {
     const response = await post(routes, path('checkout', fixture.token), {
       ...choice,
       startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     });
     expect(response.status).toBe(200);
     const held = await bookingOf(fixture.jobId);
@@ -1065,8 +1066,9 @@ describe('Priority', () => {
       status: 'held',
       firstDay: day.day,
       earlyStartRequest: {
-        version: EARLY_START_REQUEST.version,
-        wording: EARLY_START_REQUEST.wording,
+        version: 2,
+        wording:
+          'By paying, you ask us to start within your 14-day cancellation period. If you cancel after we start, you pay for the work done. Once it is finished, you can no longer cancel.',
         requestedAt: NOW.toISOString(),
       },
     });

@@ -36,8 +36,9 @@ const fixtureClock = (page: Page) => page.clock.setFixedTime(new Date('2026-10-0
 const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
 const price = (page: Page) => page.getByRole('region', { name: 'Your price' }).first();
 const dayStrip = (page: Page) => page.getByRole('list', { name: 'Pick a day' });
-/** The request to start inside the cancellation period, which a visit inside it waits for. */
-const earlyStartTick = (within: Locator) => within.getByRole('checkbox', { name: /cancellation period/ });
+/** The request to start inside the cancellation period, shown above payment. */
+const earlyStartNote = (within: Locator) =>
+  within.getByText(/^By paying, you ask us to start within your 14-day cancellation period/);
 /** The removed cards, their names and any naming of AI: nowhere on the page. */
 const noPriceCard = (page: Page) =>
   expect(page.locator('body')).not.toContainText(
@@ -82,8 +83,8 @@ test('the instant price booked on a day she picks from the strip', async ({ page
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Book your visit' });
   await expect(review).toBeVisible();
-  await earlyStartTick(review).check();
-  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await expect(earlyStartNote(review)).toBeVisible();
+  await review.getByRole('button', { name: /^Book and pay £\d+(\.\d\d)?$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   // Paying books the day to the handyman whose diary held it, Dev, the nearest on the page's cast:
   // the booked screen names him and the day, with no handyman still to confirm.
@@ -114,14 +115,7 @@ test('the sheet offers Priority within 48 hours with its price and no day', asyn
   await expect(sheet.getByRole('region', { name: 'Your visit' })).toContainText('Within 48 hours');
   await sooner.scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01f-priority-row');
-  // A press before the tick moves to it and says what is missing.
-  await sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
-  await expect(sheet.getByText('Tick the box to book Priority.')).toBeVisible();
-  await expect(sheet.getByRole('checkbox')).toBeFocused();
-  await expect(sheet.getByRole('checkbox')).toBeInViewport();
-  await shot(page, info, 'picks-01g-priority-tick');
-  await sheet.getByRole('checkbox').check();
-  await expect(sheet.getByText('Tick the box to book Priority.')).toHaveCount(0);
+  await expect(earlyStartNote(sheet)).toBeInViewport();
 });
 
 // A bug fixed: on a quote nobody holds whose urgent window held only Priority days, the yellow
@@ -169,15 +163,8 @@ test('the instant price on a quote with date tiers, booked on the Pick a Day day
   await expect(visit).toContainText(/\w{3},? \d{1,2} Oct/);
   const shown = /(\w{3}),? (\d{1,2}) Oct/.exec(await visit.innerText())!;
   await shot(page, info, 'picks-01d-tiered-review');
-  // Her day is inside her cancellation period: a press before the tick moves to it and says so.
-  const pay = review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
-  await pay.tap();
-  await expect(review.getByText('Tick the box to book your visit.')).toBeVisible();
-  await expect(earlyStartTick(review)).toBeFocused();
-  await expect(earlyStartTick(review)).toBeInViewport();
-  await shot(page, info, 'picks-01d2-tiered-tick');
-  await earlyStartTick(review).check();
-  await expect(review.getByText('Tick the box to book your visit.')).toHaveCount(0);
+  const pay = review.getByRole('button', { name: /^Book and pay £\d+(\.\d\d)?$/ });
+  await expect(earlyStartNote(review)).toBeInViewport();
   const booking = page.waitForResponse(
     (r) => r.url().endsWith('/picks/instant') && r.request().method() === 'POST',
   );
@@ -188,6 +175,7 @@ test('the instant price on a quote with date tiers, booked on the Pick a Day day
     tier: 'pick_a_day',
     day: `2026-10-${shown[2]!.padStart(2, '0')}`,
     startWithinCancellationPeriod: true,
+    earlyStartVersion: 2,
   });
   expect(answer.status()).toBe(200);
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
@@ -223,14 +211,9 @@ test('today is sold at Priority’s price while a handyman can still come, and p
     'aria-pressed',
     'true',
   );
-  // Paying waits for the request to start early, as Priority's does.
-  const pay = sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
-  await pay.tap();
-  await expect(sheet.getByText('Tick the box to book today.')).toBeVisible();
-  await expect(sheet.getByRole('checkbox')).toBeFocused();
+  const pay = sheet.getByRole('button', { name: /^Book and pay £\d+(\.\d\d)?$/ });
+  await expect(earlyStartNote(sheet)).toBeInViewport();
   await shot(page, info, 'picks-01i-today-review');
-  await sheet.getByRole('checkbox').check();
-  await expect(sheet.getByText('Tick the box to book today.')).toHaveCount(0);
   const booking = page.waitForResponse(
     (r) => r.url().endsWith('/picks/instant') && r.request().method() === 'POST',
   );
@@ -241,6 +224,7 @@ test('today is sold at Priority’s price while a handyman can still come, and p
     day: '2026-10-07',
     slot: 'pm',
     startWithinCancellationPeriod: true,
+    earlyStartVersion: 2,
   });
   expect(answer.status()).toBe(200);
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
@@ -321,8 +305,8 @@ test('a job whose enquiry gave only its postcode is paid for, then asks for the 
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Book your visit' });
   await expect(review.getByRole('form', { name: 'Where’s the job?' })).toHaveCount(0);
-  await earlyStartTick(review).check();
-  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await expect(earlyStartNote(review)).toBeVisible();
+  await review.getByRole('button', { name: /^Book and pay £\d+(\.\d\d)?$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const booked = page.getByRole('dialog', { name: /^You’re booked/ });
   await expect(booked).toContainText('Dev is coming');

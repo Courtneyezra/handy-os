@@ -126,8 +126,10 @@ test('Ben requests a refund with a reason and resolves it from the queue', async
   await page.goto(`/quote/${refundQuote.token}`);
   await page.getByRole('region', { name: 'Book and pay' }).getByRole('button', { name: /^Book/ }).tap();
   const sheet = page.getByRole('dialog', { name: 'Book your visit' });
-  await sheet.getByRole('checkbox', { name: /cancellation period/ }).check();
-  await sheet.getByRole('button', { name: /^Pay £.*by card$/ }).tap();
+  await expect(
+    sheet.getByText(/^By paying, you ask us to start within your 14-day cancellation period/),
+  ).toBeVisible();
+  await sheet.getByRole('button', { name: /^Book and pay £.*$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
   await person(page, 'operator');

@@ -8,6 +8,7 @@
  */
 import {
   DATE_CHANGE_FREE_HOURS,
+  EARLY_START_REQUEST,
   arrivalWindowStartsIn,
   type ArrivalWindowStart,
   type DiarySlot,
@@ -256,8 +257,7 @@ export interface ChoiceExtras {
   declined: readonly string[];
   gift: string | null;
   options: readonly ServiceOption[];
-  /** The customer ticked the request to start inside the cancellation period (`EARLY_START_REQUEST`). */
-  earlyStart: boolean;
+  earlyStartThrough: string | null;
   /** The two hours picked for the arrival window extra, when it is added. */
   arrivalWindow?: ArrivalWindowStart | null;
 }
@@ -301,8 +301,7 @@ export function asksEarlyStart(choice: VisitChoice, through: string | null): boo
 
 /**
  * What the API is asked to book for a choice. Null while nothing is chosen. It carries the
- * customer's express request to start inside the cancellation period once they have ticked it, which
- * the page takes before this is built for a choice that asks for it (`asksEarlyStart`).
+ * customer's express request when they pay with the note above the button.
  */
 export function checkoutRequestFor(
   choice: VisitChoice,
@@ -321,7 +320,9 @@ export function checkoutRequestFor(
     ...(choice.kind === 'relax' && choice.notDays?.length ? { notDays: [...choice.notDays].sort() } : {}),
     ...(extras.declined.length ? { declined: [...extras.declined] } : {}),
     ...(extras.gift ? { gift: extras.gift } : {}),
-    ...(extras.earlyStart ? { startWithinCancellationPeriod: true as const } : {}),
+    ...(asksEarlyStart(choice, extras.earlyStartThrough)
+      ? { startWithinCancellationPeriod: true as const, earlyStartVersion: EARLY_START_REQUEST.version }
+      : {}),
     ...(extras.options.length ? { options: [...extras.options] } : {}),
     ...(windowFor(choice, extras) ? { arrivalWindow: windowFor(choice, extras)! } : {}),
   };

@@ -87,7 +87,7 @@ import {
 import { FlexibleDetail } from './Choosing';
 import { ExtrasBeforeBook, extrasOnCard, WaysToBook } from './Ways';
 import { CardFields } from './CardFields';
-import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from './CheckoutSheet';
+import { CheckoutSheet, type BlockedPress, type CardPath } from './CheckoutSheet';
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
@@ -525,8 +525,6 @@ export function ExpressPage({
   /** What stands between a tap and paying, when something does. */
   const blockedBy = (): QuoteBookBlock => {
     if (noDays) return 'no_days';
-    // With only Priority free, what a customer who has chosen nothing is missing is its tick.
-    if (sheetSettings && choice.kind === 'none' && onlyPriority(state, handyPrice)) return 'early_start';
     return state.blocker ?? 'pricing';
   };
   /** A press in the sheet that could not pay: on the record, and handed back to the sheet to show. */
@@ -548,9 +546,7 @@ export function ExpressPage({
       if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
       return openSheet('book');
     }
-    // A visit that can start inside the cancellation period takes the request to start early on the
-    // sheet, which paying waits for; a tier's Priority takes it in the grown bar, beside its row.
-    const toSheet = state.ready || (state.blocker === 'early_start' && choice.kind !== 'priority');
+    const toSheet = state.ready;
     if (noDays || !toSheet) track({ name: 'book_blocked', reason: blockedBy() });
     // With no day on offer there is nothing to choose: the bar's button is the message instead.
     if (noDays) return;
@@ -675,6 +671,8 @@ export function ExpressPage({
         rowsFor: (c, tier) => rowsAtTier(state.parts, c, tier),
       }).flatMap((option) => {
         const request = checkoutRequestFor(option.choice, tiers, state.extras);
+        // A wallet cannot show or withdraw the note if the customer crosses the cutoff inside it.
+        if (Boolean(request?.startWithinCancellationPeriod) !== state.askEarlyStart) return [];
         return request ? [structuredClone({ ...option, request, when: choiceLong(option.choice, who) })] : [];
       });
       return { lineItems, visitDays: sheetOptions.current };
@@ -776,13 +774,7 @@ export function ExpressPage({
     (kind: WalletKind) => track({ name: 'wallet_shown', wallet: kind }),
     [track],
   );
-  const walletOnReview =
-    !sheetSettings &&
-    review &&
-    !addressNeeded &&
-    walletOffered &&
-    Boolean(walletKind) &&
-    !(state.askEarlyStart && !state.earlyStart);
+  const walletOnReview = !sheetSettings && review && !addressNeeded && walletOffered && Boolean(walletKind);
   useEffect(() => {
     if (walletOnReview && walletKind) countWallet(walletKind);
   }, [walletOnReview, walletKind, countWallet]);

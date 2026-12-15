@@ -19,7 +19,8 @@ import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { pounds } from '../format';
 import { ADDRESS_FORM } from './AddressForm';
 import { choiceLong, dateOf, weekdayOf, type Quote, type VisitChoice } from './choice';
-import { EarlyStartTick, PayRows, PriceReceipt, TrustRow, VisitJobs } from './Choosing';
+import { EarlyStartNote } from '../EarlyStartNote';
+import { PayRows, PriceReceipt, TrustRow, VisitJobs } from './Choosing';
 import type { ExpressChoice } from './useExpressChoice';
 
 /** Off the sheet but still laid out: the provider's button mounts before the page can use it. */
@@ -103,7 +104,7 @@ export function ReviewSheet({
   const [tileTop, tileNum] = tileOf(state.choice);
   const { due } = state;
   const full = state.paymentOption === 'pay_in_full';
-  const walletReady = walletUsable && !address && !(state.askEarlyStart && !state.earlyStart);
+  const walletReady = walletUsable && !address;
   return (
     <div
       className="ex-sheet"
@@ -147,8 +148,6 @@ export function ReviewSheet({
             <VisitJobs quote={quote} declined={declined} giftLabel={giftLabel} />
           </section>
 
-          {state.askEarlyStart && <EarlyStartTick state={state} />}
-
           <PriceReceipt state={state} heldUntil={heldUntil} />
 
           <div className="ex-group" role="radiogroup" aria-labelledby="ex-review-pay">
@@ -176,6 +175,7 @@ export function ReviewSheet({
           </p>
         </div>
         <footer className="ex-sheet-foot" data-wallet={walletReady ? 'true' : undefined}>
+          {!address && state.askEarlyStart && <EarlyStartNote />}
           <div className="ex-foot-sum">
             <small>{full ? 'Pay today' : 'Reserve today'}</small>
             <b>{due ? pounds(due.todayPence) : '…'}</b>
@@ -199,7 +199,7 @@ export function ReviewSheet({
                   disabled={!state.ready || busy}
                   onClick={onPay}
                 >
-                  {due ? `Pay ${pounds(due.todayPence)} by card` : 'Pay by card'}
+                  {due ? `Book and pay ${pounds(due.todayPence)}` : 'Book and pay'}
                   <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
                 </button>
               </>

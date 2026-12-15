@@ -73,7 +73,7 @@ import {
   isUuid,
   JOB_STAGES,
   partyActor,
-  EARLY_START_REQUEST,
+  EARLY_START_REQUESTS,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutRequest,
   QuoteConcernRequest,
@@ -1973,7 +1973,9 @@ async function startCheckout(
     choice.places.some((place) => place.day <= lastInside);
   if (startsInside && request.startWithinCancellationPeriod !== true)
     throw new CheckoutRefused('early_start_required');
-  const earlyStart = startsInside ? { earlyStartRequest: EARLY_START_REQUEST } : {};
+  const earlyStart = startsInside
+    ? { earlyStartRequest: EARLY_START_REQUESTS[request.earlyStartVersion ?? 1] }
+    : {};
   const arrival = arrivalTold(choice, request.options ?? [], request.arrivalWindow);
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.

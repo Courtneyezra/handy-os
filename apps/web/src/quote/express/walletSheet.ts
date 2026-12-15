@@ -61,9 +61,8 @@ function dueAt(tier: Tier, paymentOption: PaymentOption): Due | null {
  * "let us pick". Each alternative is priced from the tier the API already answered, so nothing is
  * asked of the network while the sheet is open.
  *
- * Priority is never an alternative: it is booked only with the customer's ticked request to start
- * inside the cancellation period, which the sheet cannot show. Nor is an exact day with a route
- * band, whose total only the API works out.
+ * Priority can only be chosen on the page. A route-banded day needs a new API price, so it cannot
+ * be offered as a wallet alternative either.
  */
 export function walletVisitOptions(input: {
   choice: VisitChoice;

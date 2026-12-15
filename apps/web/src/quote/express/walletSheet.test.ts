@@ -116,14 +116,14 @@ describe('the visits the wallet sheet offers', () => {
     expect(banded.map((o) => o.id).filter((id) => id.startsWith('day:'))).toEqual([]);
   });
 
-  it('never offers Priority: it needs a ticked request the sheet cannot show', () => {
+  it('offers Priority only when the customer has already chosen it on the page', () => {
     for (const choice of [
       NEARBY,
       { kind: 'relax' },
       { kind: 'day', day: '2026-10-12', slot: 'am' },
     ] satisfies VisitChoice[])
       for (const option of options(choice)) expect(option.choice.kind).not.toBe('priority');
-    // Chosen on the page with its tick, it is the sheet's own first option and the only Priority there.
+    // Chosen on the page, it is the sheet's own first option and the only Priority there.
     const chosen = options({ kind: 'priority', day: '2026-10-07', slot: 'am' });
     expect(chosen.filter((o) => o.choice.kind === 'priority').map((o) => o.id)).toEqual(['current']);
   });

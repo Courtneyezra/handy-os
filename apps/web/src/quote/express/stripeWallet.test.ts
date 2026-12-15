@@ -349,8 +349,7 @@ async function bookOnSheet() {
   await waitFor(() => expect(document.querySelector('.ex-bar-now')?.textContent).toMatch(/£\d/));
   fireEvent.click(book);
   await screen.findByRole('dialog', { name: 'Review and pay' });
-  // The wallet on Review and pay waits for the request to start inside the cancellation period.
-  fireEvent.click(screen.getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
+  expect(screen.getByRole('dialog').textContent).toContain(EARLY_START_REQUEST.wording);
 }
 
 describe('approval failures through the quote page and Stripe adapter', () => {

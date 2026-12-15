@@ -35,7 +35,7 @@ const EXTRAS = {
   declined: [],
   gift: null,
   options: [],
-  earlyStart: false,
+  earlyStartThrough: '2026-10-11',
 };
 
 describe('the visit chosen on arrival', () => {
@@ -211,6 +211,8 @@ describe('what the API is asked to book', () => {
     expect(checkoutRequestFor({ kind: 'relax' }, TIERS, EXTRAS)).toEqual({
       paymentOption: 'deposit_then_balance',
       tier: 'relax',
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     });
     expect(checkoutRequestFor({ kind: 'none' }, TIERS, EXTRAS)).toBeNull();
   });
@@ -232,14 +234,14 @@ describe('what the API is asked to book', () => {
       expect(unsent).not.toHaveProperty('arrivalWindow');
   });
 
-  it('carries the express request once ticked, the gift, the add-ons and the lines left out', () => {
+  it('carries the express request with the note, the gift, the add-ons and the lines left out', () => {
     expect(
       checkoutRequestFor({ kind: 'priority', day: '2026-10-07', slot: 'am' }, TIERS, {
         paymentOption: 'pay_in_full',
         declined: ['door'],
         gift: 'gift-id',
         options: ['photo_report'],
-        earlyStart: true,
+        earlyStartThrough: '2026-10-13',
       }),
     ).toEqual({
       paymentOption: 'pay_in_full',
@@ -249,15 +251,17 @@ describe('what the API is asked to book', () => {
       declined: ['door'],
       gift: 'gift-id',
       startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
       options: ['photo_report'],
     });
   });
 
-  it('carries the request on an ordinary day once ticked, and never unticked', () => {
+  it('carries the request on an ordinary day through the cutoff, and not beyond it', () => {
     const day: VisitChoice = { kind: 'day', day: '2026-10-13', slot: 'pm' };
-    expect(checkoutRequestFor(day, TIERS, { ...EXTRAS, earlyStart: true })).toMatchObject({
+    expect(checkoutRequestFor(day, TIERS, { ...EXTRAS, earlyStartThrough: '2026-10-13' })).toMatchObject({
       tier: 'pick_a_day',
       startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     });
     expect(checkoutRequestFor(day, TIERS, EXTRAS)).not.toHaveProperty('startWithinCancellationPeriod');
   });

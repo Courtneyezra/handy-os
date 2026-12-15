@@ -239,8 +239,6 @@ afterEach(() => {
 });
 
 const payButton = () => screen.getByRole('button', { name: /book and pay the deposit|pay £\d/i });
-/** The request to start inside the cancellation period, which a visit inside it waits for. */
-const earlyStartTick = () => screen.getByRole('checkbox', { name: EARLY_START_REQUEST.wording });
 /** The link to the privacy notice in the page's footer. */
 const privacyLink = () =>
   within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Privacy notice' });
@@ -436,7 +434,6 @@ describe('the customer’s quote', () => {
     const user = userEvent.setup();
     const harness = renderQuote([OPEN], { fail: new QuoteFailure(409, 'service_address_required') });
     await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
-    await user.click(earlyStartTick());
     await user.click(payButton());
     expect(
       await screen.findByText('Please message us with the full service address before booking and paying.'),
@@ -456,12 +453,8 @@ describe('the customer’s quote', () => {
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
     expect(screen.queryByRole('button', { name: /pay £\d/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Morning/ }));
-    // A visit inside the cancellation period waits for the request to start then.
-    expect(screen.queryByRole('button', { name: /pay £\d/i })).not.toBeInTheDocument();
-    expect(
-      screen.getByText('Tick the box to ask us to start within your cancellation period.'),
-    ).toBeInTheDocument();
-    await user.click(earlyStartTick());
+    expect(screen.getByText(/^By paying,/).parentElement).toHaveTextContent(EARLY_START_REQUEST.wording);
+    expect(screen.queryByRole('checkbox')).toBeNull();
     expect(payButton()).toHaveTextContent('Book Wed 7 Oct · pay £69 deposit');
     expect(
       screen.getByText(/Books Wed 7 Oct, morning\. We keep it for you while you pay\./),
@@ -474,6 +467,7 @@ describe('the customer’s quote', () => {
         slot: 'am',
         paymentOption: 'deposit_then_balance',
         startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
       },
     ]);
     expect(harness.paid).toEqual([PAY_URL]);
@@ -483,7 +477,7 @@ describe('the customer’s quote', () => {
     const user = userEvent.setup();
     const harness = renderQuote([view({ earlyStartThrough: '2026-10-07' })]);
     await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
-    expect(screen.queryByRole('checkbox', { name: EARLY_START_REQUEST.wording })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^By paying,/)).toBeNull();
     await user.click(payButton());
     expect(harness.checkouts).toEqual([
       { day: '2026-10-08', slot: 'full_day', paymentOption: 'deposit_then_balance' },
@@ -498,7 +492,6 @@ describe('the customer’s quote', () => {
     expect(screen.getByRole('button', { name: 'Thu 8 Oct' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Thu 8 Oct' })).toHaveTextContent('All day');
     expect(screen.getByRole('radio', { name: /pay in full/i })).toBeInTheDocument();
-    await user.click(earlyStartTick());
     expect(payButton()).toHaveTextContent('Book Thu 8 Oct · pay £69 deposit');
     expect(screen.getByText('Balance £135 when the work is done.')).toBeInTheDocument();
     await user.click(payButton());
@@ -508,6 +501,7 @@ describe('the customer’s quote', () => {
         slot: 'full_day',
         paymentOption: 'deposit_then_balance',
         startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
       },
     ]);
   });
@@ -537,7 +531,6 @@ describe('the customer’s quote', () => {
     await screen.findByRole('button', { name: 'Wed 7 Oct' });
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
     await user.click(screen.getByRole('button', { name: /Morning/ }));
-    await user.click(earlyStartTick());
     await user.click(payButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('That time was just taken');
     expect(taken.views).toBe(1);
@@ -547,7 +540,6 @@ describe('the customer’s quote', () => {
     await screen.findByRole('button', { name: 'Wed 7 Oct' });
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
     await user.click(screen.getByRole('button', { name: /Morning/ }));
-    await user.click(earlyStartTick());
     await user.click(payButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('We could not start your payment');
   });
@@ -559,7 +551,6 @@ describe('the customer’s quote', () => {
     await screen.findByRole('button', { name: 'Wed 7 Oct' });
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
     await user.click(screen.getByRole('button', { name: /Morning/ }));
-    await user.click(earlyStartTick());
     await user.click(payButton());
     expect(await screen.findByRole('heading', { name: 'This quote has expired' })).toBeInTheDocument();
     expect(screen.getByText(/held your price of £204/)).toBeInTheDocument();
@@ -1598,7 +1589,6 @@ it('charges the API pay-in-full amount when selected', async () => {
   const harness = renderQuote([OPEN]);
   await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
   await user.click(screen.getByRole('radio', { name: /pay in full/i }));
-  await user.click(earlyStartTick());
   expect(payButton()).toHaveTextContent('pay £197.88 in full');
   expect(screen.getByText('Nothing left to pay.')).toBeInTheDocument();
   await user.click(payButton());
@@ -1608,6 +1598,7 @@ it('charges the API pay-in-full amount when selected', async () => {
       slot: 'full_day',
       paymentOption: 'pay_in_full',
       startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     },
   ]);
 });
@@ -1665,7 +1656,6 @@ it.each([false, true])('uses the active pay-in-full checkout on reopen or refetc
   if (refetch) {
     await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
     await user.click(screen.getByRole('radio', { name: /pay in full/i }));
-    await user.click(earlyStartTick());
     await user.click(payButton());
   }
   expect(await screen.findByRole('link', { name: 'Finish paying £197.88' })).toHaveAttribute('href', PAY_URL);

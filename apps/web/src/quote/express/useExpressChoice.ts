@@ -81,12 +81,10 @@ export interface ExpressChoice {
   /** What the choice saves against the standard price, for "You're saving £x". */
   savingPence: number;
   /**
-   * The visit chosen can start inside the customer's 14-day cancellation period, so booking it waits
-   * for their express request to start then (`earlyStart`).
+   * The visit chosen can start inside the customer's 14-day cancellation period, so paying with
+   * the note makes their express request.
    */
   askEarlyStart: boolean;
-  earlyStart: boolean;
-  setEarlyStart: (ticked: boolean) => void;
   /** The two hours picked for the arrival window extra, and how to change them. */
   arrivalWindow: ArrivalWindowStart | null;
   setArrivalWindow: (start: ArrivalWindowStart | null) => void;
@@ -100,10 +98,10 @@ export interface ExpressChoice {
   priceFailed: string | null;
   /** What the price request failed with, for the page's own record of it. */
   priceError: unknown;
-  /** Everything Book needs is there: a visit, its price, and the request to start early where it applies. */
+  /** Everything Book needs is there: a visit, its price and any required arrival window. */
   ready: boolean;
   /** Why Book cannot go ahead yet, in the bar's few words. Null when it can. */
-  blocker: 'day' | 'early_start' | 'window' | 'pricing' | null;
+  blocker: 'day' | 'window' | 'pricing' | null;
   /** What the API is asked to book. Null until `ready`. */
   request: QuoteCheckoutRequest | null;
   /** Ask the API again after a refusal changed what stands. */
@@ -181,7 +179,6 @@ export function useExpressChoice({
   const touched = useRef(false);
   const [chosenPaymentOption, setPaymentOption] = useState<PaymentOption>('deposit_then_balance');
   const paymentOption = view.checkout?.paymentOption ?? chosenPaymentOption;
-  const [earlyStart, setEarlyStart] = useState(false);
   const [arrivalWindow, setArrivalWindow] = useState<ArrivalWindowStart | null>(null);
 
   // The welcome gift stays on the visit while the jobs kept come to its floor; below it, it waits.
@@ -422,44 +419,27 @@ export function useExpressChoice({
     declined,
     gift: activeGift,
     options,
-    earlyStart,
+    earlyStartThrough: view.earlyStartThrough ?? null,
     arrivalWindow,
   };
   const windowOwed = options.includes('arrival_window') && windowFor(choice, extras) === null;
 
-  const earlyStartThrough = view.earlyStartThrough ?? null;
-  const askEarlyStart = asksEarlyStart(choice, earlyStartThrough);
-  // The page's own default can move the visit past the period: a tick it no longer asks for is dropped,
-  // so a later visit inside it asks again.
-  useEffect(() => {
-    if (!askEarlyStart) setEarlyStart(false);
-  }, [askEarlyStart]);
-  // Priority's tick is part of choosing it, so it is missing before its price is. Any other visit's
-  // tick is asked on Review and pay, which Book opens for it only once there is a price to pay.
-  const tickMissing = askEarlyStart && !earlyStart;
+  const askEarlyStart = asksEarlyStart(choice, extras.earlyStartThrough);
   const blocker: ExpressChoice['blocker'] =
     choice.kind === 'none'
       ? 'day'
-      : tickMissing && tierOfChoice(choice, viewTiers) === 'priority'
-        ? 'early_start'
-        : windowOwed
-          ? 'window'
-          : due === null || pricing || failed
-            ? 'pricing'
-            : tickMissing
-              ? 'early_start'
-              : null;
+      : windowOwed
+        ? 'window'
+        : due === null || pricing || failed
+          ? 'pricing'
+          : null;
   const ready = blocker === null && !view.checkout;
   const request = ready ? checkoutRequestFor(choice, tiers, extras) : null;
 
-  const choose = useCallback(
-    (next: VisitChoice) => {
-      touched.current = true;
-      setChoice(next);
-      if (!asksEarlyStart(next, earlyStartThrough)) setEarlyStart(false);
-    },
-    [earlyStartThrough],
-  );
+  const choose = useCallback((next: VisitChoice) => {
+    touched.current = true;
+    setChoice(next);
+  }, []);
   const refetchChoice = choicePrice.refetch;
   const refetchDay = dayPrice.refetch;
   const refresh = useCallback(() => {
@@ -501,8 +481,6 @@ export function useExpressChoice({
     linePrices: pricing || failed ? null : linePrices,
     extras,
     askEarlyStart,
-    earlyStart,
-    setEarlyStart,
     arrivalWindow,
     setArrivalWindow,
     activeGift,

@@ -120,7 +120,7 @@ async function sold(sam: string, quote: Partial<Parameters<typeof seedQuoteFixtu
     QUOTE_PAGE_ROUTES[route].replace(':token', fixture.token);
   const picks = async (query = '') =>
     QuotePicksView.parse(await (await routes(new Request(`${API}${path('picks')}${query}`))).json());
-  // Every day on offer is inside her cancellation period, so she ticks the request to start early.
+  // Every day on offer is inside her cancellation period, so the booking needs the early-start request.
   const bookInstant = (body: Record<string, unknown>) =>
     routes(
       new Request(`${API}${path('bookInstant')}`, {

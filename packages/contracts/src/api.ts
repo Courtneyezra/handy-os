@@ -3121,11 +3121,19 @@ export type QuoteConcernRequest = z.infer<typeof QuoteConcernRequest>;
  * customer did not name, or any of their days up to the page's `earlyStartThrough`. The hold or claim
  * keeps the version and the words shown. Change the words only with a new version.
  */
-export const EARLY_START_REQUEST = {
-  version: 1,
-  wording:
-    'I ask for the work to start within the 14-day cancellation period. I understand that if I cancel after the work has started I will pay for the work done up to then, and that once the work is finished I can no longer cancel.',
+export const EARLY_START_REQUESTS = {
+  1: {
+    version: 1,
+    wording:
+      'I ask for the work to start within the 14-day cancellation period. I understand that if I cancel after the work has started I will pay for the work done up to then, and that once the work is finished I can no longer cancel.',
+  },
+  2: {
+    version: 2,
+    wording:
+      'By paying, you ask us to start within your 14-day cancellation period. If you cancel after we start, you pay for the work done. Once it is finished, you can no longer cancel.',
+  },
 } as const;
+export const EARLY_START_REQUEST = EARLY_START_REQUESTS[2];
 
 /**
  * Book and pay in one step: the date and the part of the day, and the deposit or all of it.
@@ -3145,11 +3153,10 @@ export const QuoteCheckoutRequest = z
     declined: z.array(lineKey).max(50).optional(),
     /** The welcome gift the customer picked: one of `welcomeGift.options`, by id. */
     gift: z.uuid().optional(),
-    /**
-     * The customer ticked `EARLY_START_REQUEST`: a booking that can start inside the cancellation
-     * period is made only with it.
-     */
+    /** Pressing pay with the early-start note makes the request for a visit inside the cancellation period. */
     startWithinCancellationPeriod: z.literal(true).optional(),
+    /** A page already open with the original tick sends the flag alone (version 1). */
+    earlyStartVersion: z.union([z.literal(1), z.literal(2)]).optional(),
     /** The service options the customer adds: each one of `serviceOptions`. */
     options: ServiceOptionSet.optional(),
     /** The two hours the customer wants, when they add the arrival window: needs Pick a Day and sits inside the part of the day picked. */

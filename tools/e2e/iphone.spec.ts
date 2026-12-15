@@ -54,15 +54,16 @@ async function settled(locator: Locator) {
 }
 /** The Express page's sticky bar: what is paid today, the day, Change and the one Book button. */
 const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
-/** The request to start inside the cancellation period, which a visit inside it waits for. */
-const earlyStartTick = (within: Locator) => within.getByRole('checkbox', { name: /cancellation period/ });
+/** The request to start inside the cancellation period, shown above payment. */
+const earlyStartNote = (within: Locator) =>
+  within.getByText(/^By paying, you ask us to start within your 14-day cancellation period/);
 /** Book from the bar, ask to start early, pay on the provider's card page, and come back booked. */
 async function bookAndPayByCard(page: Page) {
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const sheet = page.getByRole('dialog', { name: 'Book your visit' });
   await expect(sheet).toBeVisible();
-  await earlyStartTick(sheet).check();
-  await sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await expect(earlyStartNote(sheet)).toBeVisible();
+  await sheet.getByRole('button', { name: /^Book and pay £\d+(\.\d\d)?$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const booked = page.getByRole('dialog', { name: /^You’re booked/ });
   await expect(booked).toBeVisible();
@@ -452,8 +453,8 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await shot(page, info, 'wp7-03-flex-dates');
   // One yellow button in the sheet, and it names the amount.
   await expect(sheet.locator('.ex-book')).toHaveCount(1);
-  await earlyStartTick(sheet).check();
-  await sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await expect(earlyStartNote(sheet)).toBeVisible();
+  await sheet.getByRole('button', { name: /^Book and pay £\d+(\.\d\d)?$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const bookedScreen = page.getByRole('dialog', { name: /^You’re booked/ });
   // The extra she adds once she has paid goes on what she pays after the job.

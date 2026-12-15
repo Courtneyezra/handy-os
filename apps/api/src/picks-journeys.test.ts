@@ -2496,6 +2496,7 @@ describe('a paid instant job keeps its day', () => {
       tier: 'relax',
       paymentOption: 'deposit_then_balance',
       startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     };
     /** What the drafted quote's three lines pay a handyman: her saving is never taken from it. */
     const PAY = 146_00;
@@ -3137,6 +3138,8 @@ describe('a paid instant job keeps its day', () => {
         day: '2026-11-27',
         slot: 'am',
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
         options: ['arrival_window'],
         arrivalWindow: '10:00',
       }),
@@ -3479,7 +3482,7 @@ describe('a paid instant job keeps its day', () => {
    */
   describe('with what she chose at checkout', () => {
     type Job = Awaited<ReturnType<typeof herJob>>;
-    /** Priority, the back door crossed off, the express request ticked. Answers when she asked. */
+    /** Priority, the back door crossed off, the express request made on payment. Answers when she asked. */
     async function bookPriorityWithoutDoor(job: Job) {
       const page = QuotePageView.parse(
         await (await job.app.request(`${API}${job.quotePath('view')}`)).json(),
@@ -3491,6 +3494,7 @@ describe('a paid instant job keeps its day', () => {
         paymentOption: 'deposit_then_balance',
         declined: [door.key],
         startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
       });
       expect(started.status).toBe(200);
       return { started, askedAt };
