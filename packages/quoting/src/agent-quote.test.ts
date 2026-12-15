@@ -335,6 +335,57 @@ describe('the quote agent’s draft', () => {
   });
 
   // The captain's choice at review: a mount keeps its £120, its cable time is charged on top.
+  // HAO-886: the sub-categories decide who is offered the job, so the stored line holds them through an edit.
+  it('stores a line’s sub-categories and keeps them through his change of time and a redraft', async () => {
+    const business = seeded.second;
+    const jobId = await newJob(business);
+    const draft = await draftAgentQuote(
+      t.db,
+      business,
+      draftInput(jobId, {
+        pricedForPartyId: business.parties.contractor,
+        lines: [
+          {
+            lineKey: 'line-1',
+            description: 'Replace one ceiling light fitting',
+            category: 'electrical_minor',
+            subcategories: ['light_fittings'],
+            minutes: 60,
+            materials: [],
+            confidence: 0.9,
+            assumptions: [],
+          },
+        ],
+        openQuestions: [],
+      }),
+    );
+    const stored = () =>
+      withBusiness(t.db, business, (scope) =>
+        scope.tx
+          .select({ category: schema.quoteLines.category, subcategories: schema.quoteLines.subcategories })
+          .from(schema.quoteLines)
+          .where(
+            and(
+              eq(schema.quoteLines.businessId, scope.businessId),
+              eq(schema.quoteLines.quoteVersionId, draft.versionId),
+            ),
+          ),
+      );
+    expect(await stored()).toEqual([{ category: 'electrical_minor', subcategories: ['light_fittings'] }]);
+    const approved = await approveOrEditQuote(t.db, business, {
+      versionId: draft.versionId,
+      byPartyId: business.parties.operator,
+      edit: { lines: [{ lineKey: 'line-1', minutes: 75 }] },
+    });
+    const prior = await withBusiness(t.db, business, (scope) => priorAttempt(scope, jobId));
+    expect(prior?.lines[0]).toMatchObject({
+      category: 'electrical_minor',
+      subcategories: ['light_fittings'],
+    });
+    const edited = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, approved.versionId));
+    expect(edited?.lines.map((line) => line.subcategories)).toEqual([['light_fittings']]);
+  });
+
   it('keeps a mount’s extra time charged on top when he changes the line’s time', async () => {
     // The other business: a later test counts the first's approved TV quotes.
     const business = seeded.second;
