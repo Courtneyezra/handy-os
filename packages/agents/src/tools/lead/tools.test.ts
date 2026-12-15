@@ -20,7 +20,7 @@ import {
 } from '@handy-os/contracts';
 import { approvedFacts, citationsIn, FACT_TOPICS, knowledgeBlock, withoutCitations } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
-import type { LeadCase } from './types';
+import type { LeadCase, LeadPorts } from './types';
 import {
   undiariedDate,
   asBubbles,
@@ -5044,5 +5044,102 @@ describe('record_home_issue: what a tenant put right or asked for', () => {
       /p1 Test Road \(property_id p1\)[\s\S]*p2 Test Road \(property_id p2\)/,
     );
     expect(rendered([home('p1')])).not.toContain('property_id p1');
+  });
+});
+
+// HAO-667 piece 2: "a lead tool taking the name and whether it is the customer's own"; the customer's
+// own name goes through the customer-name path, any other name through the quote's name writer, and
+// code refuses an unproven identity, a tenant's repair, an issued invoice and a word that is not a name.
+describe('set_quote_name: the name on a quote the customer asked for', () => {
+  const tools = configFor('quoted').tools;
+  const said = thread([
+    'customer',
+    'Can you update the name in this quote to Ravi Asati to share it with the owner',
+  ]);
+  const args = { name: 'Ravi Asati', whose: 'someone_elses', organisation: false, evidence: 1 };
+  const quoted = { ref: 'q1', status: 'sent' as const };
+  const run = (
+    over: Record<string, unknown> = {},
+    c: Partial<LeadCase> = {},
+    nameQuote: NonNullable<LeadPorts['nameQuote']> = async () => ({ ok: true, changed: true }),
+  ) => {
+    const calls: unknown[] = [];
+    const context = toolContext(
+      leadCase({ state: 'quoted', thread: said, quote: quoted, jobId: 'job-1', ...c }),
+      {
+        ports: {
+          knowledge: () => [],
+          nameQuote: async (input) => {
+            calls.push(input);
+            return nameQuote(input);
+          },
+        },
+      },
+    );
+    return runLeadTool('set_quote_name', { ...args, ...over }, tools, context).then((outcome) => ({
+      outcome,
+      effects: context.effects,
+      calls,
+    }));
+  };
+
+  it('puts another name on the quote through its writer and says to point to the same link', async () => {
+    const { outcome, calls, effects } = await run();
+    expect(outcome.refused).toBeUndefined();
+    expect(calls).toEqual([{ name: 'Ravi Asati', organisation: false }]);
+    expect(effects).toEqual([]);
+    expect(JSON.stringify(outcome.result)).toMatch(/same link/);
+  });
+
+  it('keeps the customer’s own name as their name, never on the quote', async () => {
+    const own = thread(['customer', 'Sorry, my name is spelt Siobhan Keogh']);
+    const { outcome, calls, effects } = await run({ name: 'Siobhan Keogh', whose: 'mine' }, { thread: own });
+    expect(outcome.refused).toBeUndefined();
+    expect(effects).toEqual([{ kind: 'customer_name', name: 'Siobhan Keogh' }]);
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['tenant_repair', /landlord/],
+    ['invoiced', /invoice has already been issued/],
+    ['not_a_name', /not a name/],
+  ])('gives the writer’s refusal %s to the model in words and changes nothing', async (reason, words) => {
+    const { outcome, effects } = await run({}, {}, async () => ({ ok: false, reason }));
+    expect(outcome.refused).toMatch(words);
+    expect(effects).toEqual([]);
+  });
+
+  it('refuses a tenant’s repair before any write', async () => {
+    const { outcome, calls } = await run({}, { tenantRepair: { priceSentToLandlord: true } });
+    expect(outcome.refused).toMatch(/landlord/);
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses when the contact’s identity is not proven on this channel', async () => {
+    const { outcome, calls } = await run({}, { identity: { proven: false } });
+    expect(outcome.refused).toMatch(/identity is not proven/);
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses a name the cited message does not contain, a phone number, and a message of ours', async () => {
+    expect((await run({ name: 'Someone Else' })).outcome.refused).toMatch(/must contain the name/);
+    const number = thread(['customer', 'Put it under 07700 900123']);
+    expect((await run({ name: '07700 900123' }, { thread: number })).outcome.refused).toMatch(
+      /never a placeholder/,
+    );
+    const ours = thread(['agent', 'Ravi Asati?']);
+    expect((await run({}, { thread: ours })).outcome.refused).toMatch(/never one of ours/);
+  });
+
+  it('refuses before there is a quote', async () => {
+    const { outcome, calls } = await run({}, { quote: null });
+    expect(outcome.refused).toMatch(/no quote yet/);
+    expect(calls).toEqual([]);
+  });
+
+  it('is mounted once there is a quote and not while scoping', () => {
+    expect(tools).toContain('set_quote_name');
+    expect(configFor('booked').tools).toContain('set_quote_name');
+    expect(configFor('chat_scoping').tools).not.toContain('set_quote_name');
   });
 });

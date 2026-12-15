@@ -1188,6 +1188,12 @@ async function preparePlay(
         order by k.first_day limit 1`,
       [b, partyId],
     );
+    const [payer] = await database.admin<{ name: string }>(
+      `select p.display_name as name from jobs j
+         join parties p on p.business_id=j.business_id and p.id=j.payer_party_id
+        where j.business_id=$1 and j.customer_party_id=$2 order by j.created_at desc limit 1`,
+      [b, partyId],
+    );
     const routed = burst.length
       ? await database.admin<{ attachment: string; reading: string }>(
           `select payload->'arguments'->>'attachment' as attachment,
@@ -1310,6 +1316,7 @@ async function preparePlay(
             )
           ).standing
         : null,
+      quoteName: payer?.name ?? null,
       booked: !!booking,
       bookedFor: booking
         ? new Date(`${booking.first_day}T12:00:00Z`).toLocaleDateString('en-GB', {

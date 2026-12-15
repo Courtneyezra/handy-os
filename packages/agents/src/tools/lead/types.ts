@@ -110,6 +110,12 @@ export interface LeadQuoteRef {
    */
   link?: QuoteLinkState;
   /**
+   * The name the quote page greets and the invoice prints when it is not the customer's own
+   * (`payerNameOfJob`, @handy-os/identity); absent when it is theirs. `locked` is why no name can
+   * change now: the invoice has been issued.
+   */
+  nameOnQuote?: { name: string; locked?: boolean };
+  /**
    * What became of a change to the work the customer made on this turn, once the quote was re-priced
    * for it: `unchanged` the price stands and the link is open as it was; `updated` there is a new
    * price and her updated quote goes to her as this turn's reply. `confirm`: she asked about a
@@ -492,6 +498,15 @@ export interface LeadPorts {
     issueId?: string;
     alone?: boolean;
   }): Promise<void>;
+  /**
+   * Puts a name that is not the customer's own on the job's quote and invoice (`setPayerName`,
+   * @handy-os/identity), which refuses after the invoice is issued, on a tenant's repair and for a
+   * word that is not a name. Absent, no name can be put on a quote.
+   */
+  nameQuote?(input: {
+    name: string;
+    organisation: boolean;
+  }): Promise<{ ok: true; changed: boolean } | { ok: false; reason: string }>;
   transitionStage?(to: JobStage): Promise<void>;
   /** The small changes a landlord can make to their own record (./landlord-changes.ts). */
   landlordChanges?: LandlordChangePorts;

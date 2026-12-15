@@ -82,7 +82,7 @@ branches: # optional alternative paths from a named turn
   own quote page (`dates`, `guarantee`, `fixedPrice`, `payInFull`); the scripted desk fills
   each from what it read.
 - `expect.one_question_first: true` allows a question in place of the quote: when the reply asks
-  a question, quote checks (`has_quote_link`, `quote_promised`, `quote_drafted`, `quote_lines`, `quote_versions`, `quote_assumes`,
+  a question, quote checks (`has_quote_link`, `quote_promised`, `quote_drafted`, `quote_lines`, `quote_versions`, `quote_assumes`, `quote_named`,
   `rate_card_priced`, `excluded_line`, `wait_line`)
   are deferred and `max_questions:1` applies. A following customer turn with `if_asked: true`
   runs only in that case; put the deferred quote checks on that turn.
@@ -323,5 +323,6 @@ How each is read off the reply and the database:
   `not_serviceable` or a quote line lists the topic under not included.
 - `quote_assumes:"<regex>"`: an assumption on a line of the customer's current quote version matches
   the case-insensitive regex.
+- `quote_named:"<name>"`: the customer's job has that name on its quote and invoice (case-insensitive, whole), put there by the desk and not the customer's own name.
 - `template_sent:<id>`: every send of the turn was that approved template, and there was one.
 - `opted_out`: a live opt-out consent on the customer's number; `confirmation_sent`: a reply after it.

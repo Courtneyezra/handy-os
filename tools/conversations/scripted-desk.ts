@@ -508,6 +508,12 @@ export type ToolUse = { name: string; input: Record<string, unknown> };
 const expects = (e: TurnExpect, ...kinds: string[]) => e.checks.some((c) => kinds.includes(c.kind));
 
 /** Whether the turn expects a quote to be drafted now. */
+/** The name a turn expects on the quote, when its checks say so (`quote_named`). */
+export const quoteNameExpected = (e: TurnExpect): string | null => {
+  const check = e.checks.find((c) => c.kind === 'quote_named');
+  return check && check.kind === 'quote_named' ? check.name : null;
+};
+
 export const quoteDue = (e: TurnExpect) =>
   expects(e, 'quote_drafted', 'quote_lines', 'quote_promised', 'quote_message_only');
 
@@ -685,6 +691,13 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
         input: { category: null, fields: [], settled_questions: settle, ...name },
       });
   }
+  // A name asked for on a quote that has gone: put on it, as typed, citing the customer's message.
+  const renamed = quoteNameExpected(e);
+  if (renamed && latest && view.quote !== 'none' && view.quote !== 'draft')
+    tools.push({
+      name: 'set_quote_name',
+      input: { name: renamed, whose: 'someone_elses', organisation: false, evidence: latest.n },
+    });
   // A place or postcode the sample says we cover is checked first, and the reply says check_area's line.
   for (const match of sample.matchAll(RE_AREA_COVERED_LINE))
     tools.push({ name: 'check_area', input: { place: match[1]! } });
