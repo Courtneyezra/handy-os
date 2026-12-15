@@ -27,12 +27,13 @@
  *
  * Proved by operator.test.ts.
  */
-import { fileLine, type FiledLine, type ModelClient } from '@handy-os/agents';
+import { fileLine, type ModelClient } from '@handy-os/agents';
 import {
   FEED_REACTIONS,
   HANDYMAN_SKILLS,
   HandymanDetails,
   SENDER_CHANNELS,
+  isJobCategory,
   isUuid,
   joinPath,
   systemActor,
@@ -56,7 +57,6 @@ import type { ObjectStore } from '@handy-os/money';
 import {
   FeedError,
   addFeedComment,
-  setContractorProfile,
   importPastJob,
   setFeedReaction,
   tidyJobPost,
@@ -104,12 +104,13 @@ A command that writes prints what it would change and changes nothing until it i
       Bring past jobs into the Feed from a prepared JSON list: for each, its reference, title, parts,
       postcode district, date and media links. Each is imported once by its reference; an item none
       of whose media can be fetched is left out and named.
-  lines-refile [--confirm]
-      Read each moved-over quote line still filed Other with the quote model and file it to the
-      category and every sub-category its words name. No price, time or material changes; each line
-      gets one event. Gas work is listed and left as it is. Handymen holding every trade also get the
-      new trades (windows, appliances, paving and decking, sheds and garden buildings). The preview
-      reads the lines with the model too, so it costs model use, and writes nothing.
+  lines-refile --decisions <file> [--limit <n>] [--confirm]
+      Read each moved-over quote line still filed Other with the quote model and file it to one
+      category and every sub-category its words name, across trades. No price, time or material
+      changes; each line gets one event, and a line is filed once. Gas work is listed and left as it
+      is, and a line the model could not read is left for the next preview (the run then exits 1).
+      The preview costs model use, changes nothing, and saves what it decided to the file; the
+      confirmed run applies exactly that file and calls no model. --limit reads only the first n.
   setting-set --key <key> --value <value> [--confirm]
       Write one setting through its owner's checked setter. The keys:
 ${OPERATOR_SETTINGS.map((entry) => `        ${entry.key}  (${entry.kind}) ${entry.about}`).join('\n')}
@@ -131,7 +132,7 @@ export type OperatorRequest = { businessId: string } & (
   | { command: 'feed-seed'; file: string; confirm: boolean }
   | { command: 'feed-tidy'; confirm: boolean }
   | { command: 'feed-import'; manifest: string; confirm: boolean }
-  | { command: 'lines-refile'; confirm: boolean }
+  | { command: 'lines-refile'; decisions: string; limit: number | null; confirm: boolean }
   | { command: 'setting-set'; change: SettingChange; confirm: boolean }
   | { command: 'vat-registration'; vatNumber: string | null; confirm: boolean }
   | { command: 'legal-entity'; legalEntity: string | null; confirm: boolean }
@@ -151,7 +152,7 @@ const OPTIONS = {
   'feed-seed': { values: ['--file'], switches: ['--confirm'] },
   'feed-tidy': { values: [], switches: ['--confirm'] },
   'feed-import': { values: ['--manifest'], switches: ['--confirm'] },
-  'lines-refile': { values: [], switches: ['--confirm'] },
+  'lines-refile': { values: ['--decisions', '--limit'], switches: ['--confirm'] },
   'setting-set': { values: ['--key', '--value'], switches: ['--confirm'] },
   'vat-registration': { values: ['--number'], switches: ['--not-registered', '--confirm'] },
   'legal-entity': { values: ['--name'], switches: ['--clear', '--confirm'] },
@@ -219,7 +220,13 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
     case 'feed-tidy':
       return { command: 'feed-tidy', businessId, confirm };
     case 'lines-refile':
-      return { command: 'lines-refile', businessId, confirm };
+      return {
+        command: 'lines-refile',
+        businessId,
+        decisions: need('--decisions'),
+        limit: given.has('--limit') ? Math.max(1, Math.floor(Number(need('--limit')) || 0)) : null,
+        confirm,
+      };
     case 'feed-import':
       return { command: 'feed-import', businessId, manifest: need('--manifest'), confirm };
     case 'handyman-add': {
@@ -607,13 +614,27 @@ async function feedTidy(scope: BusinessScope, say: (line: string) => void): Prom
   return tally.taken_down + tally.revised > 0;
 }
 
-/** The trades added after the first list: held by a handyman who holds every older one, so no job goes unmatched. */
-const NEW_TRADES = ['windows', 'appliances', 'paving_decking', 'garden_buildings'];
+/** What the preview decided for each moved-over line: the confirmed run applies exactly this. */
+const RefileDecisions = z.strictObject({
+  lines: z.array(
+    z.strictObject({
+      lineId: z.uuid(),
+      lineKey: z.string(),
+      description: z.string(),
+      gas: z.boolean(),
+      category: z.string(),
+      subcategories: z.array(z.string()),
+      failure: z.string().nullable(),
+    }),
+  ),
+});
 
 /**
- * File the moved-over lines by their words. The model reads each line before any transaction opens,
- * so no database connection waits on it. Without `--confirm` the writes are rolled back, so the
- * preview prints what the confirmed run does.
+ * File the moved-over lines by their words, in two runs. The preview reads each line with the model
+ * (before any transaction opens, so no database connection waits on it), writes nothing to the
+ * database and saves what it decided to `--decisions`. The confirmed run reads that file and applies
+ * exactly those decisions, with no model call, so what was reviewed is what is written. A line the
+ * model could not read is left for the next preview, and the run says so with a failing status.
  */
 async function linesRefile(
   db: Database,
@@ -621,84 +642,95 @@ async function linesRefile(
   deps: OperatorDeps,
   say: (line: string) => void,
 ): Promise<number> {
-  if (!deps.client)
-    throw new OperatorRefusal('lines-refile needs the quote model, which is not configured here');
-  const client = deps.client;
-  const lines = await withBusiness(db, request, async (scope) => {
-    await scope.tx.execute(sql`set transaction read only`);
-    return importedLinesToRefile(scope);
-  });
-  const filed = new Map<string, FiledLine>();
-  for (const line of lines) filed.set(line.lineId, await fileLine(client, line.description));
-  const failed = lines.filter((line) => filed.get(line.lineId)!.failure);
-  const gas = lines.filter((line) => filed.get(line.lineId)!.gas);
-  const toFile = lines.filter((line) => {
-    const read = filed.get(line.lineId)!;
-    return !read.gas && !read.failure;
-  });
-  say(`  ${lines.length} moved-over lines are still filed Other`);
-  const tally = { refiled: 0, unchanged: 0, one: 0, several: 0, none: 0, handymen: 0 };
+  let decided: z.infer<typeof RefileDecisions>['lines'];
+  if (request.confirm) {
+    if (!deps.readFile) throw new OperatorRefusal('lines-refile cannot read the decisions file here');
+    let parsed;
+    try {
+      parsed = RefileDecisions.safeParse(JSON.parse(await deps.readFile(request.decisions)));
+    } catch {
+      throw new OperatorRefusal('--decisions could not be read as JSON; run the preview first');
+    }
+    if (!parsed.success) throw new OperatorRefusal('--decisions is not a lines-refile preview file');
+    decided = parsed.data.lines;
+  } else {
+    if (!deps.client)
+      throw new OperatorRefusal('lines-refile needs the quote model, which is not configured here');
+    if (!deps.writeFile) throw new OperatorRefusal('lines-refile cannot write the decisions file here');
+    const client = deps.client;
+    const lines = await withBusiness(db, request, async (scope) => {
+      await scope.tx.execute(sql`set transaction read only`);
+      return importedLinesToRefile(scope);
+    });
+    const read = request.limit === null ? lines : lines.slice(0, request.limit);
+    decided = [];
+    for (const line of read) {
+      const filed = await fileLine(client, line.description);
+      decided.push({
+        lineId: line.lineId,
+        lineKey: line.lineKey,
+        description: line.description,
+        gas: filed.gas,
+        category: filed.category,
+        subcategories: filed.subcategories,
+        failure: filed.failure,
+      });
+    }
+    await deps.writeFile(request.decisions, JSON.stringify({ lines: decided }, null, 2));
+  }
+  const failed = decided.filter((line) => line.failure);
+  const gas = decided.filter((line) => line.gas && !line.failure);
+  const toFile = decided.filter((line) => !line.gas && !line.failure);
+  say(`  ${decided.length} moved-over lines ${request.confirm ? 'were' : 'are'} read from the old app`);
+  const tally = { refiled: 0, unchanged: 0, skipped: 0, one: 0, several: 0, none: 0 };
   const byCategory = new Map<string, number>();
-  let pending = false;
-  try {
+  if (request.confirm)
     await withBusiness(db, request, async (scope) => {
       for (const line of toFile) {
-        const read = filed.get(line.lineId)!;
+        if (!isJobCategory(line.category))
+          throw new OperatorRefusal(`--decisions names no category ${line.category}`);
         const outcome = await refileImportedLine(scope, {
           lineId: line.lineId,
-          category: read.category,
-          subcategories: read.subcategories,
+          category: line.category,
+          subcategories: line.subcategories,
           by: OPERATOR_ACTOR,
         });
         tally[outcome]++;
         if (outcome === 'refiled') {
-          byCategory.set(read.category, (byCategory.get(read.category) ?? 0) + 1);
-          tally[read.subcategories.length > 1 ? 'several' : read.subcategories.length ? 'one' : 'none']++;
+          byCategory.set(line.category, (byCategory.get(line.category) ?? 0) + 1);
+          tally[line.subcategories.length > 1 ? 'several' : line.subcategories.length ? 'one' : 'none']++;
         }
       }
-      const profiles = await scope.tx
-        .select()
-        .from(schema.contractorProfiles)
-        .where(eq(schema.contractorProfiles.businessId, scope.businessId));
-      const older = HANDYMAN_SKILLS.filter((skill) => skill !== 'other' && !NEW_TRADES.includes(skill));
-      for (const profile of profiles) {
-        if (!older.every((skill) => profile.skills.includes(skill))) continue;
-        if (NEW_TRADES.every((skill) => profile.skills.includes(skill))) continue;
-        await setContractorProfile(scope, {
-          partyId: profile.partyId,
-          skills: [...profile.skills, ...NEW_TRADES],
-          accreditations: profile.accreditations,
-          base:
-            profile.baseLatitude !== null && profile.baseLongitude !== null
-              ? { latitude: profile.baseLatitude, longitude: profile.baseLongitude }
-              : null,
-          radiusMiles: profile.radiusMiles,
-          rating: profile.rating,
-          by: OPERATOR_ACTOR,
-        });
-        tally.handymen++;
-      }
-      pending = tally.refiled + tally.handymen > 0;
-      if (!request.confirm) throw new PreviewOnly();
     });
-  } catch (error) {
-    if (!(error instanceof PreviewOnly)) throw error;
-  }
-  say(`  re-files ${tally.refiled} lines (${tally.unchanged} already as the model files them)`);
+  else
+    for (const line of toFile) {
+      if (line.category === 'other' && line.subcategories.length === 0) tally.unchanged++;
+      else {
+        tally.refiled++;
+        byCategory.set(line.category, (byCategory.get(line.category) ?? 0) + 1);
+        tally[line.subcategories.length > 1 ? 'several' : line.subcategories.length ? 'one' : 'none']++;
+      }
+    }
+  say(
+    `  ${request.confirm ? 're-filed' : 're-files'} ${tally.refiled} lines (${tally.unchanged} stay Other, ${tally.skipped} already done)`,
+  );
   say(`  ${tally.one} get one sub-category, ${tally.several} get several, ${tally.none} only a category`);
   for (const [category, n] of [...byCategory].sort((a, b) => b[1] - a[1])) say(`    ${category}: ${n}`);
-  say(`  gives ${tally.handymen} handymen holding every trade the four new trades`);
   say(`  leaves ${gas.length} gas lines as they are:`);
-  for (const line of gas) say(`    ${line.lineKey}: ${line.description}`);
-  if (failed.length)
-    say(`  could not read ${failed.length} lines (the model did not answer); run again for them`);
+  for (const line of gas) say(`    ${line.lineKey} (${line.lineId}): ${line.description}`);
+  if (failed.length) {
+    say(
+      `  could not read ${failed.length} lines (the model did not answer); they stay as they are: run the preview again for them`,
+    );
+    return 1;
+  }
   say(
     request.confirm
-      ? pending
+      ? tally.refiled + tally.unchanged > 0
         ? 'Done.'
         : 'Nothing to change.'
-      : pending
-        ? 'Nothing was changed. Run again with --confirm to make this change.'
+      : tally.refiled + tally.unchanged > 0
+        ? `Nothing was changed. Run again with --confirm --decisions ${request.decisions} to make this change.`
         : 'Nothing to change.',
   );
   return 0;
@@ -967,6 +999,8 @@ export interface OperatorDeps {
   fetch?: typeof fetch;
   /** The quote model `lines-refile` reads the moved-over lines with. */
   client?: ModelClient;
+  /** Saves the preview's decisions. */
+  writeFile?: (path: string, text: string) => Promise<void>;
 }
 
 export async function runOperator(

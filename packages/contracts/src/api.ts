@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { JOB_SUBCATEGORIES } from './job-subcategories';
 import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
 import {
@@ -3676,6 +3677,8 @@ export const ManualQuoteJob = z.strictObject({
   lineKey: z.string().trim().min(1).max(80),
   title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
   category: z.enum(JOB_CATEGORIES),
+  /** The skills the job needs, from Handy's filing; empty or absent is the whole category. A change of category drops them. */
+  subcategories: z.array(z.enum(JOB_SUBCATEGORIES)).max(8).optional(),
   minutes: editMinutes,
   materials: z.array(ManualQuoteMaterial).max(MAX_MATERIALS_PER_LINE),
   steps: editWords(120, 6),

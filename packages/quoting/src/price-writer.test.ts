@@ -2548,12 +2548,14 @@ it('re-files a moved-over line to a category and sub-categories without touching
         by: TEST,
       }),
     );
-  // A sub-category of another category is dropped, not stored.
-  expect(await refile(['taps', 'light_fittings', 'taps'])).toBe('refiled');
+  // An old line naming two trades keeps one category and the skills of both, once each.
+  expect(await refile(['taps', 'light_fittings', 'taps', 'not_a_skill'])).toBe('refiled');
   const [after] = (await version(business, imported.versionId)).lines;
-  expect(after).toMatchObject({ category: 'plumbing_minor', subcategories: ['taps'] });
+  expect(after).toMatchObject({ category: 'plumbing_minor', subcategories: ['taps', 'light_fittings'] });
   expect({ ...after, category: 'other', subcategories: [] }).toEqual(before);
-  expect(await refile(['taps'])).toBe('unchanged');
+  // Each line is processed once: its event is the record, whatever a repeat run would answer.
+  expect(await refile(['radiators_valves'])).toBe('skipped');
+  expect((await version(business, imported.versionId)).lines[0]).toEqual(after);
   const filed = await withBusiness(t.db, business, (scope) =>
     scope.tx
       .select({ payload: schema.events.payload })
@@ -2572,12 +2574,115 @@ it('re-files a moved-over line to a category and sub-categories without touching
       lineKey: before!.lineKey,
       fromCategory: 'other',
       category: 'plumbing_minor',
-      subcategories: ['taps'],
+      subcategories: ['taps', 'light_fittings'],
     },
   ]);
   expect(await withBusiness(t.db, business, importedLinesToRefile)).not.toContainEqual(
     expect.objectContaining({ lineId: line!.lineId }),
   );
+});
+
+it('records a moved-over line the model leaves as other, so a repeat run never reads it again', async () => {
+  const business = seeded.first;
+  const jobId = await newJob(business);
+  const imported = await withBusiness(t.db, business, (scope) =>
+    recordImportedQuote(scope, {
+      jobId,
+      sourceKey: `test:unplaced:${jobId}`,
+      standing: 'approved',
+      approvedByPartyId: business.parties.contractor,
+      agreedLabourSharePercent: 60,
+      lines: [
+        {
+          description: 'Sort out the thing',
+          category: 'other',
+          minutes: 30,
+          labourPence: 3000,
+          materialsPence: 0,
+        },
+      ],
+      depositPence: 0,
+      by: TEST,
+    }),
+  );
+  const [stored] = (await version(business, imported.versionId)).lines;
+  const find = () =>
+    withBusiness(t.db, business, importedLinesToRefile).then((lines) =>
+      lines.find(
+        (candidate) =>
+          candidate.description === 'Sort out the thing' && candidate.lineKey === stored!.lineKey,
+      ),
+    );
+  const lineId = (await find())!.lineId;
+  const refile = (category: 'other' | 'plumbing_minor', subcategories: string[]) =>
+    withBusiness(t.db, business, (scope) =>
+      refileImportedLine(scope, { lineId, category, subcategories, by: TEST }),
+    );
+  expect(await refile('other', [])).toBe('unchanged');
+  expect(await find()).toBeUndefined();
+  // A different answer later cannot move a line already placed.
+  expect(await refile('plumbing_minor', ['taps'])).toBe('skipped');
+  expect((await version(business, imported.versionId)).lines[0]).toMatchObject({
+    category: 'other',
+    subcategories: [],
+  });
+});
+
+it('leaves a flagged line of an ordinary quote alone: only the cutover version is re-filed', async () => {
+  const business = seeded.first;
+  const jobId = await newJob(business);
+  const imported = await withBusiness(t.db, business, (scope) =>
+    recordImportedQuote(scope, {
+      jobId,
+      sourceKey: `test:cutover-only:${jobId}`,
+      standing: 'approved',
+      approvedByPartyId: business.parties.contractor,
+      agreedLabourSharePercent: 60,
+      lines: [
+        {
+          description: 'Replace the hall light',
+          category: 'other',
+          minutes: 30,
+          labourPence: 3000,
+          materialsPence: 0,
+        },
+      ],
+      depositPence: 0,
+      by: TEST,
+    }),
+  );
+  const [stored] = (await version(business, imported.versionId)).lines;
+  const lineId = (await withBusiness(t.db, business, importedLinesToRefile)).find(
+    (candidate) =>
+      candidate.lineKey === stored!.lineKey && candidate.description === 'Replace the hall light',
+  )!.lineId;
+  // The version stops being the cutover's (a person's price replaced it): the line is no longer for the re-file.
+  await withBusiness(t.db, business, async (scope) => {
+    await scope.tx
+      .update(schema.quoteVersions)
+      .set({ pricing: {} })
+      .where(
+        and(
+          eq(schema.quoteVersions.businessId, scope.businessId),
+          eq(schema.quoteVersions.id, imported.versionId),
+        ),
+      );
+    await appendEvent(scope, {
+      type: 'quote.version_drafted',
+      actor: TEST,
+      subjectId: imported.versionId,
+      payload: { quoteId: imported.quoteId, versionNo: 1, totalPence: 3000, depositPence: 0 },
+      idempotencyKey: `test:unmark:${imported.versionId}`,
+    });
+  });
+  expect(await withBusiness(t.db, business, importedLinesToRefile)).not.toContainEqual(
+    expect.objectContaining({ lineId }),
+  );
+  expect(
+    await withBusiness(t.db, business, (scope) =>
+      refileImportedLine(scope, { lineId, category: 'plumbing_minor', subcategories: ['taps'], by: TEST }),
+    ),
+  ).toBe('skipped');
 });
 
 describe('answered pay snapshots', () => {

@@ -17,7 +17,12 @@
  * `server/estimator/quote-estimator.ts` and `ported/route-a.ts`; see docs/pricing-provenance.md.
  */
 import { z } from 'zod';
-import { isJobCategory, type EstimateConfidence, type JobCategory } from '@handy-os/contracts';
+import {
+  isJobCategory,
+  subcategoriesFor,
+  type EstimateConfidence,
+  type JobCategory,
+} from '@handy-os/contracts';
 import type { SkuMaterial } from './engine-types';
 import { OutputLimitError, type AgentRunner, type AgentTool } from './model';
 import type { SkuLookup } from './sku';
@@ -37,6 +42,8 @@ export interface IntakeLine {
   title: string;
   detail?: string | null;
   category?: string | null;
+  /** The sub-categories of the category the intake filed the line to; empty is the whole category. */
+  subcategories?: string[];
   /** How many identical items the customer asked for, where more than one. */
   quantity?: number;
   assumptions?: string[];
@@ -52,6 +59,8 @@ export interface EstimateLine {
   lineId: string;
   title: string;
   category: JobCategory;
+  /** What the intake filed it to inside the category; they carry to the stored line. */
+  subcategories?: string[];
   minutesLow: number;
   minutesHigh: number;
   minutesPoint: number;
@@ -349,6 +358,10 @@ export function foldEstimateLines(
       lineId: intake.lineId,
       title: intake.title,
       category: toJobCategory(built?.category ?? intake.category),
+      subcategories: subcategoriesFor(
+        toJobCategory(built?.category ?? intake.category),
+        intake.subcategories,
+      ),
       materials: (built?.materials ?? []).map((m) => ({ skuCode: m.skuCode, quantity: m.quantity })),
       flags: built?.flags ?? [],
       procedure: built?.procedure ?? [],
@@ -440,6 +453,7 @@ export function fallbackEstimate(intakeLines: readonly IntakeLine[], error: stri
       lineId: l.lineId,
       title: l.title,
       category: toJobCategory(l.category),
+      subcategories: subcategoriesFor(toJobCategory(l.category), l.subcategories),
       minutesLow: 0,
       minutesHigh: 0,
       minutesPoint: 0,

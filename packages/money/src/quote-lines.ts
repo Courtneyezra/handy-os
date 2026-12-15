@@ -54,6 +54,8 @@ export interface QuotedLine {
   adjustmentPence: number;
   /** The VAT rate the line was priced under; 0 while the business was not registered. */
   vatRateBps: number;
+  /** A moved-over line is judged for the scheme as the old app charged it, whatever it is filed as now. */
+  flags?: readonly string[];
 }
 
 /** The name of a rate: none is zero, the reduced rate is reduced, anything else is the standard rate of its day. */
@@ -74,7 +76,9 @@ export function pricedLinesOfQuote(lines: readonly QuotedLine[]): PricedLine[] {
     const materialsPence = Math.min(pence(line.materialsPence, 'a line’s materials'), total);
     const labourPence = total - materialsPence;
     const rate = { vatRate: vatRateOf(line.vatRateBps), vatRateBps: line.vatRateBps };
-    const category = JOB_CATEGORY_LINE[line.category];
+    const category = line.flags?.includes('imported')
+      ? JOB_CATEGORY_LINE.other
+      : JOB_CATEGORY_LINE[line.category];
     if (labourPence > 0) priced.push({ category, kind: 'labour', grossPence: labourPence, ...rate });
     if (materialsPence > 0) priced.push({ category, kind: 'materials', grossPence: materialsPence, ...rate });
   }

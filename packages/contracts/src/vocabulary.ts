@@ -581,6 +581,18 @@ export const HANDYMAN_SKILLS: readonly string[] = [
   ...new Set(JOB_CATEGORIES.map((category) => category.replace(/_minor$/, ''))),
 ];
 
+/** The trades added after the first list: until a handyman answers for one, his old Other tick stands for it. */
+export const ADDED_TRADES: readonly string[] = [
+  'windows',
+  'appliances',
+  'paving_decking',
+  'garden_buildings',
+];
+
+/** Whether a handyman's ticked trades cover a trade a job needs: the tick itself, or for an added trade, the old Other tick. */
+export const holdsTrade = (held: readonly string[], needed: string): boolean =>
+  held.includes(needed) || (ADDED_TRADES.includes(needed) && held.includes('other'));
+
 /** What a SKU is: a piece of work with a list price, or a material on the price list at its cost. */
 export const SKU_KINDS = ['service', 'material'] as const;
 export type SkuKind = (typeof SKU_KINDS)[number];

@@ -66,6 +66,7 @@ import {
   RETIRED_CARDS_ACTOR,
   isJobCategory,
   isUuid,
+  subcategoriesAcross,
   subcategoriesFor,
   exceptionKey,
   partyActor,
@@ -1548,6 +1549,7 @@ function draftLines(priced: PricedEstimate, estimate: QuoteEstimate): LineToWrit
             .filter((part): part is string => !!part)
             .join('; ') || null,
         flags: measured?.flags ?? [],
+        subcategories: measured?.subcategories ?? [],
         assumptions: measured?.assumptions ?? [],
         notIncluded: measured?.notIncluded ?? [],
         unresolved: measured?.unresolved ?? null,
@@ -2696,6 +2698,7 @@ function manualJobOf(line: QuoteLineView, basis: PriceFactorBasis | undefined): 
     lineKey: line.lineKey,
     title: line.description.slice(0, MAX_TITLE_LENGTH),
     category: line.category as JobCategory,
+    ...(line.subcategories.length ? { subcategories: [...line.subcategories] } : {}),
     minutes: Math.max(1, line.minutes),
     materials: line.materials.map(manualPartOf),
     steps: wordList(line.scopeSteps, 120, 6),
@@ -2766,6 +2769,7 @@ export async function manualDraftOf(
       lineKey: line.lineKey,
       title: line.description.slice(0, MAX_TITLE_LENGTH),
       category: line.category,
+      ...(line.subcategories?.length ? { subcategories: [...line.subcategories] } : {}),
       minutes,
       materials: materials.slice(0, MAX_MATERIALS_PER_LINE).map(manualPartOf),
       steps: wordList(line.scopeSteps, 120, 6),
@@ -2810,10 +2814,16 @@ function manualLine(
   const extra =
     entry.extraMinutes ?? basisLineOf(factorBasisOf(standing), entry.lineKey, entry.category)?.extraMinutes;
   const pair = insteadOf ?? entry.insteadOf;
+  // The skills stay with the same work (the standing line of that key and category, where a moved-over
+  // line may hold skills of two trades); a job in a category with no such line takes only its own.
+  const skills = was
+    ? subcategoriesAcross(entry.subcategories ?? was.subcategories)
+    : subcategoriesFor(entry.category, entry.subcategories);
   return {
     lineKey: entry.lineKey,
     description: entry.title,
     category: entry.category,
+    subcategories: skills,
     minutes: entry.minutes,
     unitCount: entry.unitCount ?? was?.unitCount ?? null,
     ...(extra ? { extraMinutes: Math.min(extra, entry.minutes) } : {}),
@@ -6870,7 +6880,7 @@ export async function recordImportedQuote(
   return { quoteId, versionId, versionNo: 1, created: true };
 }
 
-/** A moved-over line still filed `other`: the lines the re-file reads, with the words the model files by. */
+/** A moved-over line not yet filed: the lines the re-file reads, with the words the model files by. */
 export interface LineToRefile {
   lineId: string;
   lineKey: string;
@@ -6879,7 +6889,11 @@ export interface LineToRefile {
   subcategories: string[];
 }
 
-/** The moved-over lines still unplaced: imported, filed `other`, with no sub-category. */
+/**
+ * The moved-over lines the re-file has not yet processed: lines of a version the cutover wrote
+ * (`pricing.imported`), still filed `other`, with no sub-category and no re-file event. A line the
+ * model left as `other` gets its event too, so a repeat run never reads it again.
+ */
 export async function importedLinesToRefile(scope: BusinessScope): Promise<LineToRefile[]> {
   return scope.tx
     .select({
@@ -6890,33 +6904,47 @@ export async function importedLinesToRefile(scope: BusinessScope): Promise<LineT
       subcategories: quoteLines.subcategories,
     })
     .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
     .where(
       and(
         eq(quoteLines.businessId, scope.businessId),
         eq(quoteLines.category, 'other'),
         sql`${quoteLines.flags} @> array['imported']::text[]`,
         sql`cardinality(${quoteLines.subcategories}) = 0`,
+        sql`${quoteVersions.pricing} @> '{"imported": true}'::jsonb`,
+        sql`not exists (select 1 from ${events} e where e.business_id = ${quoteLines.businessId} and e.subject_id = ${quoteLines.id} and e.type = 'quote.line_refiled')`,
       ),
     )
     .orderBy(quoteLines.createdAt, quoteLines.id);
 }
 
 /**
- * Set a moved-over line's category and sub-categories from its words. Only those two columns move:
- * the price, the time and the materials stay exactly as the old app charged them, so no pound
- * changes. A line already filed that way is left alone.
+ * Set a moved-over line's category and skills from its words. Only those two columns move: the
+ * price, the time and the materials stay exactly as the old app charged them, so no pound changes.
+ * It keeps one category (which prices) and every skill the words name, across trades. The line is
+ * checked again under its lock, and each line is processed once: its one event is the record, so a
+ * different answer on a repeat run cannot move it. A line that is not an unprocessed cutover line
+ * is `skipped`; one the model left as `other` is `unchanged`, with its event.
  */
 export async function refileImportedLine(
   scope: BusinessScope,
   input: { lineId: string; category: JobCategory; subcategories: readonly string[]; by: Actor },
-): Promise<'refiled' | 'unchanged'> {
-  const subcategories = subcategoriesFor(input.category, input.subcategories);
+): Promise<'refiled' | 'unchanged' | 'skipped'> {
+  const subcategories = subcategoriesAcross(input.subcategories);
   const [line] = await scope.tx
     .select({
       category: quoteLines.category,
       subcategories: quoteLines.subcategories,
+      flags: quoteLines.flags,
       lineKey: quoteLines.lineKey,
       quoteVersionId: quoteLines.quoteVersionId,
+      pricing: quoteVersions.pricing,
       jobId: quotes.jobId,
     })
     .from(quoteLines)
@@ -6934,12 +6962,32 @@ export async function refileImportedLine(
     .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, input.lineId)))
     .for('update');
   if (!line) throw new TypeError(`this business has no quote line ${input.lineId}`);
-  if (line.category === input.category && line.subcategories.join() === subcategories.join())
-    return 'unchanged';
-  await scope.tx
-    .update(quoteLines)
-    .set({ category: input.category, subcategories })
-    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, input.lineId)));
+  const cutover = (line.pricing as { imported?: unknown } | null)?.imported === true;
+  if (
+    !cutover ||
+    line.category !== 'other' ||
+    !line.flags.includes('imported') ||
+    line.subcategories.length > 0
+  )
+    return 'skipped';
+  const [done] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, input.lineId),
+        eq(events.type, 'quote.line_refiled'),
+      ),
+    )
+    .limit(1);
+  if (done) return 'skipped';
+  const moves = input.category !== 'other' || subcategories.length > 0;
+  if (moves)
+    await scope.tx
+      .update(quoteLines)
+      .set({ category: input.category, subcategories })
+      .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, input.lineId)));
   await appendEvent(scope, {
     type: 'quote.line_refiled',
     actor: input.by,
@@ -6951,10 +6999,10 @@ export async function refileImportedLine(
       category: input.category,
       subcategories,
     },
-    idempotencyKey: `quote.line_refiled:${input.lineId}:${input.category}:${subcategories.join(',')}`,
+    idempotencyKey: `quote.line_refiled:${input.lineId}`,
     jobId: line.jobId,
   });
-  return 'refiled';
+  return moves ? 'refiled' : 'unchanged';
 }
 
 /** Historical versions remain readable; new consequential decisions require the current scope. */

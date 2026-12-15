@@ -7,7 +7,7 @@ import { modelLayer } from '@handy-os/agents';
 import { loadProductionConfig, reportAndExit } from '@handy-os/contracts';
 import { openDatabase } from '@handy-os/db/production';
 import { s3ObjectStore } from '@handy-os/money';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { OperatorRefusal, parseOperatorArgs, runOperator } from './operator-commands';
 
 async function main(): Promise<number> {
@@ -24,7 +24,11 @@ async function main(): Promise<number> {
       request.command === 'feed-import'
         ? { store: s3ObjectStore(config.objectStorage), readFile: (path) => readFile(path, 'utf8') }
         : request.command === 'lines-refile'
-          ? { client: modelLayer() }
+          ? {
+              client: modelLayer(),
+              readFile: (path) => readFile(path, 'utf8'),
+              writeFile: (path, text) => writeFile(path, text, 'utf8'),
+            }
           : request.command === 'feed-seed'
             ? { readFile: (path) => readFile(path, 'utf8') }
             : {},

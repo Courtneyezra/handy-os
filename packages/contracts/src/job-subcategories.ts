@@ -224,7 +224,7 @@ export const JOB_SUBCATEGORY_LIST: readonly JobSubcategoryEntry[] = [
     'bathroom_fitting',
     'shower_screens',
     'Showers over baths and shower screens',
-    'Shower screens, and showers over baths. An electric shower is a plumbing and an electrical job: file it to both.',
+    'Shower screens, and showers over baths. An electric shower is a plumbing and an electrical job: an old line naming both is filed here and to sockets_switches.',
   ),
   entry('bathroom_fitting', 'baths_panels', 'Baths and bath panels', 'Fit a bath or a bath panel.'),
   entry(
@@ -376,4 +376,13 @@ export const subcategoriesFor = (
       (key): key is string => typeof key === 'string' && BY_KEY.get(key)?.category === category,
     ),
   ),
+];
+
+/**
+ * Every sub-category a moved-over line's words name, from any trade, once each. An old line can
+ * describe work in two trades (an electric shower is plumbing and electrical); it keeps one
+ * category for its price and all the skills its work needs, so one handyman must hold them all.
+ */
+export const subcategoriesAcross = (named: readonly unknown[] | null | undefined): string[] => [
+  ...new Set((named ?? []).filter(isJobSubcategory)),
 ];

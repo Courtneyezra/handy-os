@@ -115,4 +115,14 @@ describe('eligibleForJob', () => {
   it('keeps him, at no distance, for a job whose address is not placed yet', async () => {
     expect(await eligible({ skills: ['plumbing'], location: null })).toEqual([['Last Day', null]]);
   });
+
+  it('offers a job in a trade added later to a handyman holding the old Other tick, as to one who ticked it', async () => {
+    await handyman('Old Other', { approved: true, insuredUntil: '2026-06-16' }, ['other']);
+    await handyman('Ticked Windows', { approved: true, insuredUntil: '2026-06-16' }, ['windows']);
+    const names = async (skills: string[]) =>
+      ((await eligible({ skills, location: null })) as [string, null][]).map(([name]) => name).sort();
+    expect(await names(['windows'])).toEqual(['Old Other', 'Ticked Windows']);
+    // The old tick covers only the added trades, never an older one.
+    expect(await names(['plumbing'])).toEqual(['Last Day']);
+  });
 });

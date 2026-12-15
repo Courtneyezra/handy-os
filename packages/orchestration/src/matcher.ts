@@ -38,7 +38,7 @@
  * `routedDayMatch` in `day.ts` wraps this matcher and re-orders its candidates by how the job fits
  * each handyman's day. Nothing here names a travel provider.
  */
-import type { CustomerTimeframe } from '@handy-os/contracts';
+import { holdsTrade, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { customerWindow, WINDOW_HORIZON_DAYS } from '@handy-os/domain';
 import {
@@ -162,7 +162,7 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
   for (const profile of profiles) {
     if (exclude.has(profile.partyId)) continue;
     // Skills: all of them. Somebody who covers part of a job is not offered it.
-    if (!needs.skills.every((skill) => profile.skills.includes(skill))) continue;
+    if (!needs.skills.every((skill) => holdsTrade(profile.skills, skill))) continue;
     if (!needs.accreditations.every((held) => profile.accreditations.includes(held))) continue;
 
     // Area: inside his radius from his base, or a little past it (asked last). A handyman nobody

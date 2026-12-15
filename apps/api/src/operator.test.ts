@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadCallSettings, senderIdentityFor } from '@handy-os/comms';
 import { loadPrivacyNotice, loadRetentionPolicy } from '@handy-os/compliance';
 import { HANDYMAN_SKILLS, partyActor } from '@handy-os/contracts';
-import { FakeModelClient } from '@handy-os/agents';
+import { FakeModelClient, FaultModelClient, type ModelClient } from '@handy-os/agents';
 import { appendEvent, readSettingHistory, schema, withBusiness } from '@handy-os/db';
 import { ensureBusiness } from '@handy-os/db/production';
 import {
@@ -929,12 +929,13 @@ describe('feed-tidy', () => {
 describe('lines-refile', () => {
   it('files moved-over lines by their words, leaves gas and prices alone, and does nothing the second time', async () => {
     const seededConfig = { ...config, businessId: seeded.first.businessId };
-    const args = ['lines-refile', '--business', seeded.first.businessId];
+    const args = ['lines-refile', '--business', seeded.first.businessId, '--decisions', 'decisions.json'];
     const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Refile Example');
     const olderTrades = HANDYMAN_SKILLS.filter(
       (skill) =>
         skill !== 'other' && !['windows', 'appliances', 'paving_decking', 'garden_buildings'].includes(skill),
     );
+    const files = new Map<string, string>();
     // The old app's quote: one line each, all filed Other, as the move-over wrote them.
     const quoted = await withBusiness(t.db, seeded.first, async (scope) => {
       await setContractorProfile(scope, {
@@ -1006,13 +1007,13 @@ describe('lines-refile', () => {
         [quoted.versionId],
       );
     const moneyBefore = await money();
-    const filing = (user: string) =>
+    let model = (user: string) =>
       /tap/i.test(user)
         ? { gas: false, category: 'plumbing_minor', subcategories: ['taps', 'light_fittings'] }
         : /shelf|shelves/i.test(user)
           ? { gas: false, category: 'shelving', subcategories: ['shelves'] }
           : { gas: true, category: null, subcategories: [] };
-    const client = new FakeModelClient({ specialist: ({ user }) => filing(user) });
+    const client = new FakeModelClient({ specialist: ({ user }) => model(user) });
     const run = async (extra: string[] = []) => {
       const out: string[] = [];
       const code = await runOperator(
@@ -1022,6 +1023,8 @@ describe('lines-refile', () => {
         (line) => out.push(line),
         {
           client,
+          readFile: async (path) => files.get(path) ?? '',
+          writeFile: async (path, text) => void files.set(path, text),
         },
       );
       return { code, text: out.join('\n') };
@@ -1036,11 +1039,15 @@ describe('lines-refile', () => {
     expect(preview.text).toMatch(/Nothing was changed/);
     expect((await filed()).every((line) => line.category === 'other')).toBe(true);
 
+    // The confirmed run applies what the preview decided, even where the model would now answer otherwise.
+    model = () => ({ gas: false, category: 'carpentry', subcategories: ['skirting_trims'] });
     const confirmed = await run(['--confirm']);
     expect(confirmed.code).toBe(0);
     const after = await filed();
     expect(
-      after.some((line) => line.category === 'plumbing_minor' && line.subcategories.join() === 'taps'),
+      after.some(
+        (line) => line.category === 'plumbing_minor' && line.subcategories.join() === 'taps,light_fittings',
+      ),
     ).toBe(true);
     expect(
       after.some((line) => line.category === 'shelving' && line.subcategories.join() === 'shelves'),
@@ -1052,18 +1059,123 @@ describe('lines-refile', () => {
     );
     expect(events[0]!.n).toBe(2);
     expect(after.filter((line) => line.category === 'other')).toHaveLength(1);
-    expect(confirmed.text).toMatch(/leaves 1 gas lines as they are:\n\s+imported-2: Repair the boiler/);
+    expect(confirmed.text).toMatch(
+      /leaves 1 gas lines as they are:\n\s+imported-2 \([0-9a-f-]{36}\): Repair the boiler/,
+    );
+    // No handyman's trades were rewritten: his old ticks stand until he answers for each new trade.
     const [profile] = await t.admin<{ skills: string[] }>(
       'select skills from contractor_profiles where party_id = $1',
       [handyman],
     );
-    expect(profile!.skills).toEqual(
-      expect.arrayContaining(['windows', 'appliances', 'paving_decking', 'garden_buildings']),
-    );
+    expect(profile!.skills.slice().sort()).toEqual(olderTrades.slice().sort());
 
-    const again = await run(['--confirm']);
-    expect(again.text).toMatch(/re-files 0 lines/);
+    // The gas line stays unprocessed, and the two filed lines are never read again.
+    model = () => ({ gas: false, category: 'carpentry', subcategories: ['skirting_trims'] });
+    const second = await run();
+    expect(second.text).toMatch(/1 moved-over lines are read/);
+    // The desk's own gas check holds the boiler line out though the model now says it is not gas.
+    expect(second.text).toMatch(/re-files 0 lines/);
+    expect(second.text).toMatch(/leaves 1 gas lines/);
     expect(await filed()).toEqual(after);
+  });
+
+  it('keeps a gas line out even when the model says it is not gas, and fails when the model cannot answer', async () => {
+    const seededConfig = { ...config, businessId: seeded.first.businessId };
+    const quoted = await withBusiness(t.db, seeded.first, async (scope) => {
+      const objectiveId = randomUUID();
+      await scope.tx.insert(schema.objectives).values({
+        id: objectiveId,
+        businessId: scope.businessId,
+        title: 'Moved-over gas quote',
+        requestedByPartyId: seeded.first.parties.customer,
+      });
+      await appendEvent(scope, {
+        type: 'objective.created',
+        actor: OPERATOR_ACTOR,
+        subjectId: objectiveId,
+        payload: {},
+        idempotencyKey: `test:objective:${objectiveId}`,
+      });
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId,
+        customerPartyId: seeded.first.parties.customer,
+        stage: 'scoping',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: OPERATOR_ACTOR,
+        subjectId: jobId,
+        payload: { objectiveId, stage: 'scoping' },
+        idempotencyKey: `test:job:${jobId}`,
+        jobId,
+      });
+      return recordImportedQuote(scope, {
+        jobId,
+        sourceKey: `test:refile-gas:${jobId}`,
+        standing: 'approved',
+        approvedByPartyId: seeded.first.parties.contractor,
+        agreedLabourSharePercent: 60,
+        lines: [
+          {
+            description: 'Service the gas boiler and its radiators',
+            category: 'other',
+            minutes: 60,
+            labourPence: 9000,
+            materialsPence: 0,
+          },
+        ],
+        depositPence: 0,
+        by: OPERATOR_ACTOR,
+      });
+    });
+    const files = new Map<string, string>();
+    const run = async (client: ModelClient, extra: string[]) => {
+      const out: string[] = [];
+      const code = await runOperator(
+        t.db,
+        seededConfig,
+        parseOperatorArgs([
+          'lines-refile',
+          '--business',
+          seeded.first.businessId,
+          '--decisions',
+          'd.json',
+          ...extra,
+        ]),
+        (line) => out.push(line),
+        {
+          client,
+          readFile: async (path) => files.get(path) ?? '',
+          writeFile: async (path, text) => void files.set(path, text),
+        },
+      );
+      return { code, text: out.join('\n') };
+    };
+    const gasLine = (text: string) => text.includes('Service the gas boiler');
+    const wrong = await run(
+      new FakeModelClient({
+        specialist: () => ({ gas: false, category: 'plumbing_minor', subcategories: ['radiators_valves'] }),
+      }),
+      ['--limit', '50'],
+    );
+    expect(gasLine(wrong.text)).toBe(true);
+    await run(
+      new FakeModelClient({
+        specialist: () => ({ gas: false, category: 'plumbing_minor', subcategories: [] }),
+      }),
+      ['--confirm'],
+    );
+    expect(
+      await t.admin('select category from quote_lines where quote_version_id = $1', [quoted.versionId]),
+    ).toEqual([{ category: 'other' }]);
+
+    const down = await run(new FaultModelClient(new FakeModelClient({}), () => 'provider'), []);
+    expect(down.code).toBe(1);
+    expect(down.text).toMatch(/could not read \d+ lines/);
+    expect(down.text).not.toMatch(/Done|Nothing was changed/);
   });
 });
 

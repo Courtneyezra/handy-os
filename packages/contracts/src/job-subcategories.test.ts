@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   JOB_SUBCATEGORY_LIST,
   isJobSubcategory,
+  subcategoriesAcross,
   subcategoriesFor,
   subcategoriesOf,
 } from './job-subcategories';
@@ -35,5 +36,16 @@ describe('the sub-category list', () => {
     expect(subcategoriesFor('plumbing_minor', ['taps', 'light_fittings', 'taps', 7, null])).toEqual(['taps']);
     expect(subcategoriesFor('other', ['taps'])).toEqual([]);
     expect(subcategoriesFor('electrical_minor', undefined)).toEqual([]);
+  });
+});
+
+describe('skills across trades', () => {
+  it('keeps every named sub-category from any trade, once each, for a moved-over line', () => {
+    expect(subcategoriesAcross(['taps', 'light_fittings', 'taps', 'nonsense', 7, null])).toEqual([
+      'taps',
+      'light_fittings',
+    ]);
+    // A line filed by the quote agent keeps only its own category's.
+    expect(subcategoriesFor('plumbing_minor', ['taps', 'light_fittings'])).toEqual(['taps']);
   });
 });

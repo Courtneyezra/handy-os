@@ -22,7 +22,7 @@ writer.
   contribution floor: `steppedCharge` in `src/choice-charge.ts` applies it once over the final lines, and
   `shownPrice` gives the same figure to the preview, the desk and the £300 call offer.
 - **One SKU table, one vocabulary.** `skus` holds services (a list price) and materials (a list
-  cost). Every line, SKU and reference rate is in one of the 24 `JOB_CATEGORIES`.
+  cost). Every line, SKU and reference rate is in one of the `JOB_CATEGORIES`: the 24 the old app priced, four trades added with the sub-categories, and `other`.
 - **Materials come from the price list, or from photo-backed costs.** A price-list material is a row
   of `skus`; the engine adds its margin. Off-list materials follow
   [the proof rules below](#the-handymans-envelope).

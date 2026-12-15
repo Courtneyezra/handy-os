@@ -178,7 +178,7 @@ describe('the quote agent', () => {
       hours: 1,
       materials: [],
     };
-    const redrafted = (description: string, category: string) =>
+    const redrafted = (description: string, category: string | null, subcategory: string | null = null) =>
       settleDraft(
         {
           ...ANSWER,
@@ -188,7 +188,7 @@ describe('the quote agent', () => {
               line_key: 'line-1',
               description,
               category,
-              subcategory: null,
+              subcategory,
               materials: [],
             },
           ],
@@ -199,6 +199,13 @@ describe('the quote agent', () => {
     expect(
       redrafted('Replace one ceiling light fitting in the hall', 'electrical_minor').subcategories,
     ).toEqual(['light_fittings']);
+    // The same work keeps the skill it was filed to, whatever valid sibling the model now offers.
+    expect(
+      redrafted('Replace one ceiling light fitting in the hall', 'electrical_minor', 'sockets_switches')
+        .subcategories,
+    ).toEqual(['light_fittings']);
+    // A different job on a reused key with no category named inherits no skill from the old line.
+    expect(redrafted('Fit a glass shower screen on the bath', null).subcategories).toEqual([]);
     // New work on a reused key is another job: it keeps nothing of the old line.
     const other = redrafted('Fit a glass shower screen on the bath', 'bathroom_fitting');
     expect([other.category, other.subcategories]).toEqual(['bathroom_fitting', []]);
@@ -1275,6 +1282,29 @@ describe('the pricing rules a draft is settled by', () => {
       notIncluded: ['New sockets'],
       scopeSteps: ['Mount: fix the bracket level and hang the TV', 'Cables: clip the trunking to the wall'],
     });
+  });
+
+  it('gives the TV line the skills of the cable work folded into it', () => {
+    const settled = settleDraft(
+      answer([
+        line('Wall mount 55in TV', 'tv_mounting', 1, { subcategory: 'tv_bracket' }),
+        line('Hide TV cables in trunking', 'tv_mounting', 0.5, { subcategory: 'tv_cables' }),
+      ]),
+      [],
+      null,
+    );
+    expect(settled.lines).toHaveLength(1);
+    expect(settled.lines[0]!.subcategories).toEqual(['tv_bracket', 'tv_cables']);
+    // Folded work that names no skill makes the mount the whole category, the wider reading.
+    const wider = settleDraft(
+      answer([
+        line('Wall mount 55in TV', 'tv_mounting', 1, { subcategory: 'tv_bracket' }),
+        line('Hide TV cables in trunking', 'tv_mounting', 0.5),
+      ]),
+      [],
+      null,
+    );
+    expect(wider.lines[0]!.subcategories).toEqual([]);
   });
 
   // Either-or quote lines: the customer keeps one mount, and the cable work goes whichever it is.

@@ -60,6 +60,7 @@ function mergedJob(mine: ManualQuoteJob, typed: ManualQuoteJob, handys: ManualQu
   if (mine.category !== typed.category) {
     delete merged.extraMinutes;
     delete merged.unitCount;
+    delete merged.subcategories;
   }
   for (const key of Object.keys(mine) as (keyof ManualQuoteJob)[])
     if (JSON.stringify(mine[key]) !== JSON.stringify(typed[key])) merged[key] = mine[key];

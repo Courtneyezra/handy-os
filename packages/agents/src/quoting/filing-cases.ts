@@ -10,6 +10,8 @@ export interface FilingCase {
   category: JobCategory | null;
   /** The sub-category it is filed to; null where the category alone is the right filing. */
   subcategory: string | null;
+  /** Further sub-categories the same line names, from another trade. */
+  also?: readonly string[];
   gas?: true;
 }
 
@@ -141,6 +143,12 @@ export const NEAR_MISSES: readonly FilingCase[] = [
     words: 'Repaint and fit the kitchen doors',
     category: 'kitchen_fitting',
     subcategory: 'kitchen_doors_handles',
+  },
+  {
+    words: 'Fit an electric shower over the bath, including the isolator switch',
+    category: 'bathroom_fitting',
+    subcategory: 'shower_screens',
+    also: ['sockets_switches'],
   },
 ];
 

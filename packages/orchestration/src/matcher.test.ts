@@ -130,6 +130,13 @@ describe('skills', () => {
     expect(await ids(await job({ skills: [skill] }))).toEqual([who]);
   });
 
+  it('offers a job in a trade added later to a handyman holding the old Other tick, never one in an older trade', async () => {
+    const oldOther = await handyman({ skills: ['other'] });
+    const ticked = await handyman({ skills: ['windows'] });
+    expect((await ids(await job({ skills: ['windows'] }))).sort()).toEqual([oldOther, ticked].sort());
+    expect(await ids(await job({ skills: ['plumbing'] }))).not.toContain(oldOther);
+  });
+
   it('matches nobody to a job whose tasks name no skill', async () => {
     await handyman({ skills: [newSkill()] });
     expect(await match(await job({ skills: [] }))).toEqual([]);

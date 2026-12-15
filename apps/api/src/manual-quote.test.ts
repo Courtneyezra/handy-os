@@ -389,6 +389,40 @@ it('brings a job’s Feed post to the work Ben has just quoted, and back again',
   expect(await posted()).not.toContain('kitchen tap');
 });
 
+// Intent: the approved plan's line carry-over: the skills Handy filed a job to stay with the same work
+// through Ben's check and send, and go when he moves the job to another category.
+it('keeps the skills a job was filed to through the desk, and drops them when Ben changes its category', async () => {
+  await vettedHandyman();
+  const jobId = await unbookedJob();
+  const api = app();
+  const send = async (jobs: ManualQuoteJob[]) => {
+    const priced = await previewOf(api, jobId, { jobs });
+    const response = await api.fetch(
+      request('deskManualQuoteSend', jobId, { jobs, previewKey: priced.previewKey }),
+    );
+    expect(response.status).toBe(200);
+  };
+  const stored = async () =>
+    (
+      await t.admin<{ line_key: string; category: string; subcategories: string[] }>(
+        `select l.line_key, l.category, l.subcategories from quote_lines l
+         join quote_versions v on v.business_id = l.business_id and v.id = l.quote_version_id
+         join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+         where q.job_id = $1 and v.version_no = (select max(v2.version_no) from quote_versions v2 where v2.business_id = v.business_id and v2.quote_id = v.quote_id)`,
+        [jobId],
+      )
+    ).map((row) => [row.line_key, row.category, row.subcategories]);
+  const filed = { ...shelves, subcategories: ['shelves' as const] };
+  await send([filed]);
+  expect(await stored()).toEqual([['shelves', 'shelving', ['shelves']]]);
+  // Sent back without them (an older page), the same work keeps what it was filed to.
+  await send([{ ...shelves, minutes: 150 }]);
+  expect(await stored()).toEqual([['shelves', 'shelving', ['shelves']]]);
+  // Moved to another category, a skill of the old one is dropped.
+  await send([{ ...filed, category: 'carpentry', minutes: 150 }]);
+  expect(await stored()).toEqual([['shelves', 'carpentry', []]]);
+});
+
 it('says whether the message went, and tries it again when the same quote is sent again', async () => {
   await vettedHandyman();
   const jobId = await newJob();

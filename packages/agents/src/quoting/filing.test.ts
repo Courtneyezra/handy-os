@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { JOB_SUBCATEGORY_LIST } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
 import { FILING_CASES } from './filing-cases';
-import { FILING_GUIDE, fileLine, scoreFilings, settleFiling } from './filing';
+import { FILING_GUIDE, fileLine, filingRight, scoreFilings, settleFiling } from './filing';
 
 const says = (answer: object) => new FakeModelClient({ specialist: () => answer });
 
@@ -16,12 +16,24 @@ describe('filing a line', () => {
     for (const entry of JOB_SUBCATEGORY_LIST) expect(FILING_GUIDE).toContain(`${entry.key} (${entry.label}`);
   });
 
-  it('files a line to the category and the sub-categories of it the model names', async () => {
+  it('files a line to one category and every skill the model names, across trades', async () => {
     const filed = await fileLine(
-      says({ gas: false, category: 'plumbing_minor', subcategories: ['taps', 'light_fittings'] }),
+      says({ gas: false, category: 'plumbing_minor', subcategories: ['taps', 'light_fittings', 'nonsense'] }),
       'Fit an electric shower and replace the bath tap',
     );
-    expect(filed).toMatchObject({ gas: false, category: 'plumbing_minor', subcategories: ['taps'] });
+    expect(filed).toMatchObject({
+      gas: false,
+      category: 'plumbing_minor',
+      subcategories: ['taps', 'light_fittings'],
+    });
+  });
+
+  it('files gas work to none even when the model says it is not gas', async () => {
+    const filed = await fileLine(
+      says({ gas: false, category: 'plumbing_minor', subcategories: ['leaks_pipes'] }),
+      'Repair the gas boiler that keeps losing pressure',
+    );
+    expect(filed).toMatchObject({ gas: true, subcategories: [] });
   });
 
   it('files a category the list does not hold to other, and gas work to none', async () => {
@@ -34,7 +46,7 @@ describe('filing a line', () => {
         'Service the boiler',
       ),
     ).toMatchObject({ gas: true, subcategories: [] });
-    expect(settleFiling(null, ['taps'])).toEqual({ category: 'other', subcategories: [] });
+    expect(settleFiling(null, [])).toEqual({ category: 'other', subcategories: [] });
   });
 
   it('has an invented line for every sub-category, with near misses and gas work', () => {
@@ -61,5 +73,30 @@ describe('filing a line', () => {
       { gas: false, category: 'plumbing_minor', subcategories: ['radiators_valves'] },
     ]);
     expect(score).toEqual({ total: 3, categoryRight: 3, subcategoryRight: 2, gasFiled: 1, gasLines: 2 });
+  });
+
+  it('counts an extra skill as wrong and a missing second trade as wrong', () => {
+    const want = {
+      category: 'bathroom_fitting',
+      subcategory: 'shower_screens',
+      also: ['sockets_switches'],
+    } as const;
+    const right = {
+      gas: false,
+      category: 'bathroom_fitting',
+      subcategories: ['sockets_switches', 'shower_screens'],
+    } as const;
+    expect(filingRight(want, right)).toEqual({ category: true, subcategories: true });
+    expect(filingRight(want, { ...right, subcategories: ['shower_screens'] }).subcategories).toBe(false);
+    expect(
+      filingRight(want, { ...right, subcategories: [...right.subcategories, 'taps'] }).subcategories,
+    ).toBe(false);
+    // Every skill under the right category is not a right answer for a line that names one.
+    expect(
+      filingRight(
+        { category: 'plumbing_minor', subcategory: 'taps' },
+        { gas: false, category: 'plumbing_minor', subcategories: ['taps', 'leaks_pipes'] },
+      ).subcategories,
+    ).toBe(false);
   });
 });

@@ -4,7 +4,7 @@
  * by what the job needs (`eligibleForJob`): customer picks matches jobs by it, and the price writer
  * asks it before a customer is sent a price, since her page's days are those handymen's.
  */
-import { ROLES, roleGrants } from '@handy-os/contracts';
+import { ROLES, holdsTrade, roleGrants } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { distanceMiles } from './distance';
@@ -90,7 +90,7 @@ export async function eligibleForJob(
   const out: EligibleHandyman[] = [];
   for (const handyman of await vettedHandymen(scope, now)) {
     const has = new Set(handyman.skills.map(normaliseSkill));
-    if (!needs.skills.every((skill) => has.has(skill))) continue;
+    if (!needs.skills.every((skill) => holdsTrade([...has], skill))) continue;
     const accredited = new Set(handyman.accreditations.map(normaliseSkill));
     if (!needs.accreditations.every((a) => accredited.has(a))) continue;
     let miles: number | null = null;
