@@ -3259,7 +3259,7 @@ describe('the list adds up to the total', () => {
     await ready();
     await user.click(within(bar()).getByRole('button', { name: 'Change' }));
     await user.click(calDay(/Mon 19 Oct/));
-    await waitFor(() => expect(total()).toBe('£199'));
+    await waitFor(() => expect(total()).toBe('£219'));
     addsUp();
     expect(screen.getByRole('list', { name: 'Also in your price' })).toHaveTextContent('Your chosen day£20');
   });
