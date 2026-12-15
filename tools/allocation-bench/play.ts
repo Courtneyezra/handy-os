@@ -255,7 +255,7 @@ export async function playMonth(input: {
     let path: string = API_ROUTES[key].path;
     for (const [param, value] of Object.entries(params)) path = path.replace(`:${param}`, value);
     return app.request(`${API}${path}`, {
-      method: API_ROUTES[key].method,
+      method: (API_ROUTES[key] as { method?: string }).method ?? 'GET',
       headers: {
         authorization: `Bearer ${name}`,
         [BUSINESS_HEADER]: business.businessId,
