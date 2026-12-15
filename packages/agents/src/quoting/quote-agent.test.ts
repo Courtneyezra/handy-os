@@ -145,6 +145,65 @@ describe('the quote agent', () => {
     ]);
   });
 
+  // HAO-886: the AI files each line to a sub-category of its category, which decides who is offered it.
+  it('files a line to the sub-category the model names, and drops one outside its category', () => {
+    const answer = (subcategory: string | null, category = 'electrical_minor') => ({
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          line_key: null,
+          description: 'Replace one ceiling light fitting',
+          category,
+          subcategory,
+          materials: [],
+        },
+      ],
+    });
+    const filed = (output: ReturnType<typeof answer>) =>
+      settleDraft(output, [], null).lines.map((line) => [line.category, line.subcategories]);
+    expect(filed(answer('light_fittings'))).toEqual([['electrical_minor', ['light_fittings']]]);
+    // A plumbing sub-category on an electrical line is not electrical work: the line falls back to its whole category.
+    expect(filed(answer('taps'))).toEqual([['electrical_minor', []]]);
+    expect(filed(answer('not_a_sub_category'))).toEqual([['electrical_minor', []]]);
+    expect(filed(answer(null))).toEqual([['electrical_minor', []]]);
+  });
+
+  it('carries a line’s sub-categories to a redraft only while it is still that work', () => {
+    const quoted = {
+      lineKey: 'line-1',
+      description: 'Replace one ceiling light fitting',
+      category: 'electrical_minor' as const,
+      subcategories: ['light_fittings'],
+      hours: 1,
+      materials: [],
+    };
+    const redrafted = (description: string, category: string) =>
+      settleDraft(
+        {
+          ...ANSWER,
+          lines: [
+            {
+              ...ANSWER.lines[0]!,
+              line_key: 'line-1',
+              description,
+              category,
+              subcategory: null,
+              materials: [],
+            },
+          ],
+        },
+        [],
+        { versionNo: 1, lines: [quoted], openQuestions: [], clarification: null },
+      ).lines[0]!;
+    expect(
+      redrafted('Replace one ceiling light fitting in the hall', 'electrical_minor').subcategories,
+    ).toEqual(['light_fittings']);
+    // New work on a reused key is another job: it keeps nothing of the old line.
+    const other = redrafted('Fit a glass shower screen on the bath', 'bathroom_fitting');
+    expect([other.category, other.subcategories]).toEqual(['bathroom_fitting', []]);
+  });
+
   // The price-first test (the captain, HAO-846): each open question carries the line as it would be under
   // the other answer, priced like an either-or option and never added to the quote.
   it("carries each open question's other answer as a line for the price-first record, and changes no line", async () => {

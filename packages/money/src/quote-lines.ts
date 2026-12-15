@@ -36,6 +36,10 @@ export const JOB_CATEGORY_LINE = {
   shelving: 'general_repairs',
   furniture_repair: 'furniture_repair',
   waste_removal: 'waste_removal',
+  windows: 'general_repairs',
+  appliances: 'general_repairs',
+  paving_decking: 'general_repairs',
+  garden_buildings: 'general_repairs',
   other: 'general_repairs',
 } as const satisfies Record<JobCategory, LineCategory>;
 

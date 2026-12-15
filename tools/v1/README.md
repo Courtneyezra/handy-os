@@ -44,6 +44,8 @@ pnpm evals:quality --limit 3   # explicit smaller sample; never evidence of all 
 pnpm evals:quality --only 9,20,25  # replay selected outliers within the same machine caps
 ```
 
+`pnpm evals:filing --live` files an invented line for every one of the 81 sub-categories, twelve near misses between neighbours and four gas lines with the real quote model, under the spend guard. It fails below 90% right categories or 80% right sub-categories, or if any gas line is given a category. About ninety calls, a few pence in all.
+
 `pnpm evals:call-reply --live` reads eleven example messages sent during a call-now's wait through the real router model, under the spend guard, and fails if a thanks or job detail is read as a take-back or a "not now" as a keep. It makes about eleven router calls, a few pence in all.
 
 This is outside CI. Supply the same model credentials/routes used by the production model layer:

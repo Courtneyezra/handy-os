@@ -250,6 +250,7 @@ export function agentDraftLines(
     ...(line.unchanged ? { unchanged: true } : {}),
     description: line.description,
     category: line.category,
+    subcategories: line.subcategories,
     notIncluded: line.notIncluded,
     minutes: line.minutes,
     unitCount: line.unitCount,

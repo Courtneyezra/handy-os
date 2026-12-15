@@ -562,6 +562,10 @@ export const JOB_CATEGORIES = [
   'shelving',
   'furniture_repair',
   'waste_removal',
+  'windows',
+  'appliances',
+  'paving_decking',
+  'garden_buildings',
   'other',
 ] as const;
 export type JobCategory = (typeof JOB_CATEGORIES)[number];

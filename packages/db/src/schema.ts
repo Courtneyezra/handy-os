@@ -82,6 +82,7 @@ import {
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
   JOB_CATEGORIES,
+  JOB_SUBCATEGORIES,
   GAP_OFFER_STATUSES,
   JOB_CLAIM_STATUSES,
   PICKS_ALERT_KINDS,
@@ -2278,6 +2279,14 @@ export const quoteLines = pgTable(
     status: text('status', { enum: QUOTE_LINE_STATUSES }).notNull().default('proposed'),
     description: text('description').notNull(),
     category: text('category', { enum: JOB_CATEGORIES }).notNull(),
+    /**
+     * The skills inside the category the work needs, from the closed list in contracts. Empty means
+     * the whole category. A moved-over line may carry several. Price never reads it.
+     */
+    subcategories: text('subcategories')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     priceBasis: text('price_basis', { enum: PRICE_BASES }).notNull(),
     /** The service SKU the line was priced from, with the units or the tier chosen. */
     skuId: uuid('sku_id'),
@@ -2354,6 +2363,10 @@ export const quoteLines = pgTable(
       .where(sql`${t.eitherOr} is not null and not ${t.spare}`),
     check('quote_lines_spare_check', sql`not ${t.spare} or ${t.eitherOr} is not null`),
     oneOf('quote_lines_category_check', t.category, JOB_CATEGORIES),
+    check(
+      'quote_lines_subcategories_check',
+      sql`${t.subcategories} <@ array[${sql.raw(quoted(JOB_SUBCATEGORIES))}]::text[]`,
+    ),
     oneOf('quote_lines_price_basis_check', t.priceBasis, PRICE_BASES),
     oneOf('quote_lines_status_check', t.status, QUOTE_LINE_STATUSES),
     oneOf('quote_lines_time_source_check', t.timeSource, TIME_SOURCES),

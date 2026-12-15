@@ -23,6 +23,7 @@ import { PRICE_BOTH_MARK } from './quote-agent';
 import { jobListState } from './job-list';
 import { assumedFieldAssumptions, fromDescriptionAssumptions } from '../turn/desk-case';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
+import { FILING_GUIDE } from './filing';
 import {
   JOB_LIST_SUBJECT,
   regulatedLineFor,
@@ -170,6 +171,7 @@ function uncoveredWork(
 const INTAKE_SYSTEM = [
   'You are the Quoting specialist. You never write to the customer. You turn the thread into the lines of a quote for the pricing engine to price, for the assigned handyman to approve. No prose and never a figure of money. You do not estimate time or a price.',
   'lines: one per piece of eligible work the customer asked for, title in plain words ("Replace one 6ft fence panel"), a category, qty, detail (what matters for pricing: size, material, access, what the customer supplies), assumptions the quote will state, and what is not included. Only what the thread supports; never invent.',
+  `category: how to file a line, by its work (the category sets the price; the quote agent then picks its sub-category):\n${FILING_GUIDE}`,
   'Only work the customer asked for is a line. A defect, damage or wear seen only in a photo description is never a line.',
   'For a supported task in the scoping assessment, copy its task text exactly as the line title. Do not shorten or rephrase it: the title associates the scoping assumptions with that line. Put any further pricing detail in detail.',
   'priceBoth: when the customer asks for the price of two ways of doing the same job and will keep one (an electric or a mixer shower, with or without something, a price for both), make one line for the first way and put the other way in priceBoth, never as a second line; null otherwise. Keep it whenever the customer asked, however the job is described.',

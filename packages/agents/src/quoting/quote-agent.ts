@@ -1,4 +1,5 @@
 import { jobWords, lineCovers } from '../job-coverage';
+import { FILING_GUIDE } from './filing';
 import { PresentationDirectives } from '@handy-os/contracts';
 /**
  * The quote agent (WP5, PRD requirements 13 and 14): one structured-generation step that drafts a
@@ -43,6 +44,7 @@ import {
   JOB_CATEGORIES,
   type JobCategory,
   OPEN_QUESTION_IMPACTS,
+  subcategoriesFor,
   type AgentTool,
   type FlexTier,
   type OpenQuestionImpact,
@@ -124,6 +126,7 @@ export interface PriorAttemptLine {
   /** Set on an either-or option: the key of the line the customer may keep it in place of. */
   insteadOf?: string;
   category?: JobCategory;
+  subcategories?: string[];
   assumptions?: string[];
   notIncluded?: string[];
   lineKey: string;
@@ -244,6 +247,8 @@ export interface QuoteAgentInput {
 
 export interface DraftLine {
   category: JobCategory;
+  /** The skills inside the category the work needs; empty is the whole category. */
+  subcategories: string[];
   notIncluded: string[];
   /** The line's identity across the quote's versions. */
   lineKey: string;
@@ -381,6 +386,8 @@ export const quoteAgentOutputSchema = z.object({
       assumptions: z.array(z.string()),
       /** One of the job categories; any other value falls back to the intake line's category, else other. */
       category: z.string().nullable(),
+      /** One sub-category key of that category, or null when none fits. Optional so an older recorded answer still reads. */
+      subcategory: z.string().nullable().optional(),
       not_included: z.array(z.string()),
       /** What the work is, step by step, for the customer. Optional so an older recorded answer still reads. */
       scope_steps: z.array(z.string()).optional(),
@@ -479,8 +486,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'headline: at most six words naming the outcome for this customer\'s job ("Kitchen tap swapped, no more drips"). job_top_line: the work of every line in one natural phrase of at most twelve words, without "and more" or "etc" ("Kitchen tap replaced and three shelves put up"). Neither has a price, a date, a discount or a claim about the business.',
   'Use what the photos and videos show to size the time and the materials and to word the assumptions, but a defect seen only in a photo is never a line of its own.',
   'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts; where it is the same work as a prior attempt’s line, give the prior line’s key. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
-  `category: one of ${JSON.stringify(JOB_CATEGORIES)}, or null if unsure.`,
-  'A battery-powered device (a smoke alarm, a doorbell) is general_fixing, not electrical_minor. Floorboard work is flooring or carpentry.',
+  `category: one of ${JSON.stringify(JOB_CATEGORIES)}, or null if unsure; the category sets the price. subcategory: the one key from that category's list below that names the skill the line needs, or null if none fits; it decides which handymen are offered the job. How to file:\n${FILING_GUIDE}`,
   'Reply with the JSON object only.',
 ].join('\n');
 
@@ -855,6 +861,7 @@ export function settleDraft(
     {
       words: string;
       category?: string | null;
+      subcategories?: string[];
       detail?: string | null;
       assumptions?: string[];
       notIncluded?: string[];
@@ -935,6 +942,11 @@ export function settleDraft(
       ...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions]),
     ];
     const category = lineCategory(chosen, description, [source?.detail ?? '', ...assumptions]);
+    // The sub-categories of an earlier line carry only while it is still that work, as its category does.
+    const filed = subcategoriesFor(category, [line.subcategory]);
+    const subcategories = filed.length
+      ? filed
+      : subcategoriesFor(category, sameWork || !named ? source?.subcategories : []);
     // A redraft that says nothing of the extras keeps the ones its line had. The mount itself always
     // takes at least a quarter hour.
     const extraMinutes =
@@ -962,6 +974,7 @@ export function settleDraft(
       unresolved: unpriced.length ? clamp(`No price-list item for ${unpriced.join(', ')}`, 300) : null,
       confidence: Math.min(1, Math.max(0, line.confidence)),
       category,
+      subcategories,
       assumptions,
       notIncluded: [...new Set([...(!revising ? (source?.notIncluded ?? []) : []), ...line.not_included])],
       scopeSteps: [
@@ -1019,6 +1032,7 @@ export function settleDraft(
       insteadOf: target.lineKey,
       description: clamp(answer.description, 120),
       category,
+      subcategories: [],
       notIncluded: [],
       hours: minutes / 60,
       minutes,

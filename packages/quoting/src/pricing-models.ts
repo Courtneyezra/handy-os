@@ -44,6 +44,10 @@ export const PRICING_MODELS: Readonly<Record<JobCategory, PricingModelConfig>> =
   bathroom_fitting: { model: 'time' },
   kitchen_fitting: { model: 'time' },
   flooring: { model: 'time' },
+  windows: { model: 'time' },
+  appliances: { model: 'time' },
+  paving_decking: { model: 'time' },
+  garden_buildings: { model: 'time' },
   other: { model: 'time' },
 
   tv_mounting: { model: 'per_unit', unitLabel: 'TV', referenceUnitPricePence: 7500, minutesPerUnit: 45 },

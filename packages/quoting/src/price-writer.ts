@@ -66,6 +66,7 @@ import {
   RETIRED_CARDS_ACTOR,
   isJobCategory,
   isUuid,
+  subcategoriesFor,
   exceptionKey,
   partyActor,
   quoteLinkSendKeys,
@@ -137,7 +138,7 @@ import {
   type PaymentTerms,
 } from '@handy-os/money';
 import { dayCapacity, dayFits, eligibleForJob, SLOT_CAPACITY_MIN, diaryMinutes } from '@handy-os/scheduling';
-import { and, eq, inArray, isNull, max } from 'drizzle-orm';
+import { and, eq, inArray, isNull, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
 import { findMoneyInText, type QuoteEstimate } from './estimator';
@@ -1247,6 +1248,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       assumptions: facts.assumptions,
       notIncluded: facts.notIncluded,
       scopeSteps: facts.scopeSteps ?? [],
+      subcategories: facts.subcategories ?? [],
       unresolved: facts.unresolved,
       requiresMaterialCollection: priced.requiresMaterialCollection,
       referencePence: priced.referencePricePence,
@@ -1817,6 +1819,8 @@ export interface AgentDraftLine {
   notIncluded?: string[];
   /** What the work is, in three to five short steps for the customer. */
   scopeSteps?: string[];
+  /** The skills inside the category the work needs, from the closed list; empty is the whole category. */
+  subcategories?: string[];
   /**
    * The line key of the draft's line this one is the other option of: the customer keeps one of the
    * two. This one is priced as it would be in that line's place and counted in no total until kept.
@@ -1943,6 +1947,7 @@ const agentLineFacts = (line: AgentDraftLine): Omit<LineFacts, 'aiLabourPence'> 
   assumptions: line.assumptions,
   notIncluded: line.notIncluded ?? [],
   scopeSteps: line.scopeSteps ?? [],
+  subcategories: line.subcategories ?? [],
   unresolved: line.unresolved?.trim().slice(0, 300) || null,
 });
 
@@ -3673,6 +3678,7 @@ const baseLinesOf = (version: QuoteVersionView): BaseLine[] =>
     assumptions: l.assumptions as string[],
     notIncluded: l.notIncluded as string[],
     scopeSteps: Array.isArray(l.scopeSteps) ? (l.scopeSteps as string[]) : [],
+    subcategories: l.subcategories,
     unresolved: l.unresolved,
     aiLabourPence: l.aiLabourPence,
     labourPence: l.labourPence,
@@ -6862,6 +6868,93 @@ export async function recordImportedQuote(
     unposted: true,
   });
   return { quoteId, versionId, versionNo: 1, created: true };
+}
+
+/** A moved-over line still filed `other`: the lines the re-file reads, with the words the model files by. */
+export interface LineToRefile {
+  lineId: string;
+  lineKey: string;
+  description: string;
+  category: JobCategory;
+  subcategories: string[];
+}
+
+/** The moved-over lines still unplaced: imported, filed `other`, with no sub-category. */
+export async function importedLinesToRefile(scope: BusinessScope): Promise<LineToRefile[]> {
+  return scope.tx
+    .select({
+      lineId: quoteLines.id,
+      lineKey: quoteLines.lineKey,
+      description: quoteLines.description,
+      category: quoteLines.category,
+      subcategories: quoteLines.subcategories,
+    })
+    .from(quoteLines)
+    .where(
+      and(
+        eq(quoteLines.businessId, scope.businessId),
+        eq(quoteLines.category, 'other'),
+        sql`${quoteLines.flags} @> array['imported']::text[]`,
+        sql`cardinality(${quoteLines.subcategories}) = 0`,
+      ),
+    )
+    .orderBy(quoteLines.createdAt, quoteLines.id);
+}
+
+/**
+ * Set a moved-over line's category and sub-categories from its words. Only those two columns move:
+ * the price, the time and the materials stay exactly as the old app charged them, so no pound
+ * changes. A line already filed that way is left alone.
+ */
+export async function refileImportedLine(
+  scope: BusinessScope,
+  input: { lineId: string; category: JobCategory; subcategories: readonly string[]; by: Actor },
+): Promise<'refiled' | 'unchanged'> {
+  const subcategories = subcategoriesFor(input.category, input.subcategories);
+  const [line] = await scope.tx
+    .select({
+      category: quoteLines.category,
+      subcategories: quoteLines.subcategories,
+      lineKey: quoteLines.lineKey,
+      quoteVersionId: quoteLines.quoteVersionId,
+      jobId: quotes.jobId,
+    })
+    .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, input.lineId)))
+    .for('update');
+  if (!line) throw new TypeError(`this business has no quote line ${input.lineId}`);
+  if (line.category === input.category && line.subcategories.join() === subcategories.join())
+    return 'unchanged';
+  await scope.tx
+    .update(quoteLines)
+    .set({ category: input.category, subcategories })
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, input.lineId)));
+  await appendEvent(scope, {
+    type: 'quote.line_refiled',
+    actor: input.by,
+    subjectId: input.lineId,
+    payload: {
+      quoteVersionId: line.quoteVersionId,
+      lineKey: line.lineKey,
+      fromCategory: line.category,
+      category: input.category,
+      subcategories,
+    },
+    idempotencyKey: `quote.line_refiled:${input.lineId}:${input.category}:${subcategories.join(',')}`,
+    jobId: line.jobId,
+  });
+  return 'refiled';
 }
 
 /** Historical versions remain readable; new consequential decisions require the current scope. */

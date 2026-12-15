@@ -28,6 +28,7 @@ export * from './api-landlords';
 export * from './api-home-file';
 export * from './api-landlord-page';
 export * from './landlord-plan';
+export * from './job-subcategories';
 export * from './api-picks';
 export * from './events';
 export * from './exceptions';

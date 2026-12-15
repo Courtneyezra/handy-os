@@ -68,6 +68,8 @@ import {
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
   recordImportedQuote,
+  importedLinesToRefile,
+  refileImportedLine,
   StaleQuoteVersionError,
 } from './price-writer';
 import { QuoteEconomicsError, raiseQuoteEconomics } from './economics';
@@ -2506,6 +2508,76 @@ it("records an imported quote at the business's own standard VAT rate, not a fig
   } finally {
     await setPricingSetting(business, 'vatStandardRateBps', initial.vatStandardRateBps);
   }
+});
+
+// HAO-886: the moved-over lines are filed Other; re-filing them by their words moves no pound.
+it('re-files a moved-over line to a category and sub-categories without touching its price, once', async () => {
+  const business = seeded.first;
+  const jobId = await newJob(business);
+  const imported = await withBusiness(t.db, business, (scope) =>
+    recordImportedQuote(scope, {
+      jobId,
+      sourceKey: `test:refile:${jobId}`,
+      standing: 'approved',
+      approvedByPartyId: business.parties.contractor,
+      agreedLabourSharePercent: 60,
+      lines: [
+        {
+          description: 'Fit electric shower and replace the bath tap',
+          category: 'other',
+          minutes: 90,
+          labourPence: 12000,
+          materialsPence: 3500,
+        },
+      ],
+      depositPence: 0,
+      by: TEST,
+    }),
+  );
+  const [before] = (await version(business, imported.versionId)).lines;
+  const [line] = (await withBusiness(t.db, business, importedLinesToRefile)).filter(
+    (candidate) => candidate.lineKey === before!.lineKey && candidate.description === before!.description,
+  );
+  expect(line).toMatchObject({ category: 'other', subcategories: [] });
+  const refile = (subcategories: string[]) =>
+    withBusiness(t.db, business, (scope) =>
+      refileImportedLine(scope, {
+        lineId: line!.lineId,
+        category: 'plumbing_minor',
+        subcategories,
+        by: TEST,
+      }),
+    );
+  // A sub-category of another category is dropped, not stored.
+  expect(await refile(['taps', 'light_fittings', 'taps'])).toBe('refiled');
+  const [after] = (await version(business, imported.versionId)).lines;
+  expect(after).toMatchObject({ category: 'plumbing_minor', subcategories: ['taps'] });
+  expect({ ...after, category: 'other', subcategories: [] }).toEqual(before);
+  expect(await refile(['taps'])).toBe('unchanged');
+  const filed = await withBusiness(t.db, business, (scope) =>
+    scope.tx
+      .select({ payload: schema.events.payload })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.type, 'quote.line_refiled'),
+          eq(schema.events.subjectId, line!.lineId),
+        ),
+      ),
+  );
+  expect(filed.map((event) => event.payload)).toEqual([
+    {
+      quoteVersionId: imported.versionId,
+      lineKey: before!.lineKey,
+      fromCategory: 'other',
+      category: 'plumbing_minor',
+      subcategories: ['taps'],
+    },
+  ]);
+  expect(await withBusiness(t.db, business, importedLinesToRefile)).not.toContainEqual(
+    expect.objectContaining({ lineId: line!.lineId }),
+  );
 });
 
 describe('answered pay snapshots', () => {

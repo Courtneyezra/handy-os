@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import { COPY_NAMES, type CopyName } from './image-variants';
+import { JOB_SUBCATEGORIES } from './job-subcategories';
 import {
   AGENT_TOOLS,
   AUTONOMY_CHANGE_CAUSES,
@@ -2215,6 +2216,22 @@ export const EVENT_REGISTRY = {
         unitCostPence: pence,
       }),
     ]),
+  },
+  /**
+   * A line's category and sub-categories set again, by the re-file of the moved-over lines. Its
+   * price is never touched: only who the line is offered to, and which category's rate a later
+   * reprice reads.
+   */
+  'quote.line_refiled': {
+    subject: 'quote_lines',
+    version: 1,
+    payload: z.strictObject({
+      quoteVersionId: id,
+      lineKey: z.string().min(1).max(80),
+      fromCategory: z.enum(JOB_CATEGORIES),
+      category: z.enum(JOB_CATEGORIES),
+      subcategories: z.array(z.enum(JOB_SUBCATEGORIES)).max(JOB_SUBCATEGORIES.length),
+    }),
   },
   'quote.estimate_adjusted': {
     subject: 'estimate_adjustments',
