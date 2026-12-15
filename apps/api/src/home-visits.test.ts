@@ -41,6 +41,7 @@ import {
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
   bookDueHomeVisits,
+  HomeVisitNotFoundError,
   planHomeVisits,
   sendHomeVisitNotices,
   sendHomeVisitReport,
@@ -1050,17 +1051,22 @@ describe('a room’s clip', () => {
     // Another visit's clip is not this visit's.
     const theirs = await clip(other.visitId, other.kitchen);
     expect(await attach(mine, theirs)).toEqual([422, 'video_missing']);
-    // And the visit of another handyman is not his to film.
+    // And the visit of another handyman is not his to film, even with a clip this visit would take:
+    // one stored on another of the visit's rooms, so only the ownership check can refuse it.
+    const spare = (await visit(mine.visitId)).checks.find(
+      (check) => check.checkId !== mine.kitchen && check.name !== HOME_VISIT_WALK,
+    )!;
+    const own = await clip(mine.visitId, spare.checkId);
     const stranger = '00000000-0000-4000-8000-000000000998';
     await expect(
       withBusiness(t.db, seeded.first, (scope) =>
         attachRoomVideo(
           scope,
-          { visitId: mine.visitId, partyId: stranger, checkId: mine.kitchen, videoId: theirs },
+          { visitId: mine.visitId, partyId: stranger, checkId: mine.kitchen, videoId: own },
           photos,
         ),
       ),
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(HomeVisitNotFoundError);
     // Nothing was put on the room by any of it.
     expect(
       await t.admin<{ video_id: string | null }>('select video_id from home_visit_checks where id = $1', [
