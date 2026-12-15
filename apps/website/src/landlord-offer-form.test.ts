@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * The landlord page's form as it runs in a browser. The intent is piece 3 of the approved landlord
  * plan (HAO-895): "The landlord page reads a from tag in its address ... and the form sends it", and
@@ -6,43 +5,52 @@
  * tag". PostHog is stood in for: the live site is the only one given a key to load it.
  */
 import { LandlordOfferRequest } from '@handy-os/contracts';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { landlordOfferForm } from './pages/landlord-offer';
+import { JSDOM } from 'jsdom';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
-// The page's other half builds a bundle with esbuild, which cannot load under jsdom.
-vi.mock('./pages/city-landing', () => ({}));
+const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
 
-beforeEach(() => {
+let markup: string;
+let script: string;
+
+beforeAll(async () => {
   vi.stubEnv('WEBSITE_ADDRESS', 'handy.example.invalid');
   vi.stubEnv('SITE_ADDRESS', 'app.handy.example.invalid');
   vi.stubEnv('WEBSITE_BRAND_NAME', 'Handy Example');
   vi.stubEnv('WEBSITE_MAIN_NUMBER', '+447700900123');
-  vi.stubEnv('WEBSITE_BUSINESS_ID', '00000000-0000-4000-8000-0000000000aa');
+  vi.stubEnv('WEBSITE_BUSINESS_ID', BUSINESS);
+  const { landlordOfferForm } = await import('./pages/landlord-offer');
+  const html = landlordOfferForm();
+  markup = html.replace(/<script>[\s\S]*<\/script>/, '');
+  script = /<script>([\s\S]*)<\/script>/.exec(html)![1]!;
 });
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
-});
+afterAll(() => vi.unstubAllEnvs());
 
 /** Open the page at this address, fill the form in and send it. */
 async function sendFrom(address: string) {
-  window.history.replaceState(null, '', address);
   const sent: unknown[] = [];
-  vi.stubGlobal('fetch', (_path: string, init: { method?: string; body?: string }) => {
-    if (init.method === 'POST') sent.push(JSON.parse(init.body!));
-    return Promise.resolve(Response.json(init.method === 'POST' ? { ok: true, callFirst: false } : null));
-  });
   const counted: unknown[] = [];
-  vi.stubGlobal('posthog', { capture: (name: string, tags: unknown) => counted.push([name, tags]) });
-
-  const [markup, script] = landlordOfferForm().split('<script>');
-  document.body.innerHTML = markup!;
-  new Function(script!.replace('</script>', ''))();
-  const form = document.querySelector('form')!;
-  form.querySelector<HTMLInputElement>('[name=name]')!.value = 'Jo Example';
-  form.querySelector<HTMLInputElement>('[name=phone]')!.value = '07700 900871';
-  form.requestSubmit();
-  await vi.waitFor(() => expect(form.dataset.sent).toBe('1'));
+  const window = new JSDOM(markup, {
+    url: `https://handy.example.invalid${address}`,
+    runScripts: 'outside-only',
+  }).window;
+  Object.assign(window, {
+    posthog: { capture: (name: string, tags: unknown) => counted.push([name, tags]) },
+    fetch: (_url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method !== 'POST')
+        return Promise.resolve(Response.json({ foundingLeft: 50, foundingTotal: 50 }));
+      sent.push(JSON.parse(init.body!));
+      return Promise.resolve(Response.json({ ok: true, callFirst: true }));
+    },
+  });
+  window.eval(script);
+  const find = (selector: string) => window.document.querySelector(selector)!;
+  find('input[name=name]').setAttribute('value', 'Jo Example');
+  find('input[name=phone]').setAttribute('value', '07700 900871');
+  find('input[name=callFirst]').checked = true;
+  find('form').requestSubmit();
+  await vi.waitFor(() => expect(counted).toHaveLength(2));
+  window.close();
   return { body: LandlordOfferRequest.parse(sent[0]), counted };
 }
 
