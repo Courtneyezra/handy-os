@@ -213,7 +213,7 @@ A full postcode (`jobPostcodeOf`) is all that checkout and the deposit invoice n
 A job paid with only a postcode asks for the address on its booked page. The payment also queues one
 message with the booking link two hours later, held to contact hours (`booking.address_ask`), and a
 watch (`booking.address_check`) that puts a card on Ben's queue (`address_missing`) from 8am the day
-before the visit, or at once on Priority with no day picked
+before the visit, or at once on Priority
 ([`service-address.ts`](../orchestration/src/service-address.ts)). An address the page refuses for
 being outside the quoted area is `address_outside_quote`, also Ben's; the price is never changed
 there. Saving an address clears both cards.

@@ -36,9 +36,9 @@ const fixtureClock = (page: Page) => page.clock.setFixedTime(new Date('2026-10-0
 const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
 const price = (page: Page) => page.getByRole('region', { name: 'Your price' }).first();
 const dayStrip = (page: Page) => page.getByRole('list', { name: 'Pick a day' });
-/** The removed cards, their names and any naming of AI: nowhere on the page. */
 /** The request to start inside the cancellation period, which a visit inside it waits for. */
 const earlyStartTick = (within: Locator) => within.getByRole('checkbox', { name: /cancellation period/ });
+/** The removed cards, their names and any naming of AI: nowhere on the page. */
 const noPriceCard = (page: Page) =>
   expect(page.locator('body')).not.toContainText(
     /How would you like it done|Handy’s (fixed price|price|guide)|Handy AI|handymen are pricing|prices are coming/i,

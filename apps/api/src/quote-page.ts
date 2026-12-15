@@ -2075,6 +2075,7 @@ async function startCheckout(
             holdMinutes: (windowEnds - now.getTime()) / 60_000,
             by,
             ...earlyStart,
+            ...(choice.tier === 'priority' ? { priority: true } : {}),
           },
           now,
         );

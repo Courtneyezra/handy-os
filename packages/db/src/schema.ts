@@ -2638,8 +2638,9 @@ export const quotePriceLocks = pgTable(
 // ---------------------------------------------------------------- the diary
 
 /**
- * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
- * Priority books it: the version and the words shown, and when she made it.
+ * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as a
+ * booking whose visit can start inside it keeps it: the version and the words shown, and when she made
+ * it.
  */
 export interface EarlyStartRequest {
   version: number;
@@ -2689,6 +2690,12 @@ export const bookings = pgTable(
      * for a booking that cannot, and for one made before every such booking asked for it.
      */
     earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
+    /**
+     * Sold as Priority, the faster visit at its premium, on a day the customer picked: Ben's card for a
+     * missing address comes once it is paid, not the day before (`service-address.ts`). Priority with
+     * no day picked is marked on its claim instead (`job_claims.priority_through`).
+     */
+    priority: boolean('priority').notNull().default(false),
     /**
      * A move the desk has asked for and that is still open: to another handyman on the same day, or
      * to another day the customer picks. All four are set together and cleared together when the

@@ -218,6 +218,8 @@ export interface HoldRequest {
    * or now when the request is made with this hold.
    */
   earlyStartRequest?: { version: number; wording: string; requestedAt?: string };
+  /** Sold as Priority: kept on the booking (`bookings.priority`). */
+  priority?: boolean;
 }
 
 export interface HeldSlot {
@@ -259,7 +261,8 @@ export async function holdSlot(
       live.firstDay === day &&
       live.slot === slot &&
       live.minutes === minutes &&
-      (live.earlyStartRequest?.version ?? null) === (input.earlyStartRequest?.version ?? null);
+      (live.earlyStartRequest?.version ?? null) === (input.earlyStartRequest?.version ?? null) &&
+      live.priority === (input.priority ?? false);
     if (same && live.holdExpiresAt > now) {
       const holdExpiresAt = holdEndsAt(input, now);
       if (live.holdExpiresAt < holdExpiresAt) {
@@ -333,6 +336,7 @@ export async function holdSlot(
           requestedAt: input.earlyStartRequest.requestedAt ?? now.toISOString(),
         }
       : null,
+    priority: input.priority ?? false,
   });
   await appendEvent(scope, {
     type: 'booking.held',
