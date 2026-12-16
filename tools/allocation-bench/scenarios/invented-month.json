@@ -1,0 +1,51 @@
+{
+  "name": "invented-month",
+  "start": "2027-03-01",
+  "weeks": 4,
+  "handymen": [
+    {
+      "name": "Ash",
+      "district": "NG9",
+      "does": [
+        "general_fixing",
+        "flat_pack",
+        "shelving",
+        "curtain_blinds",
+        "tv_mounting",
+        "carpentry",
+        "door_fitting"
+      ]
+    },
+    {
+      "name": "Bea",
+      "district": "NG5",
+      "does": ["general_fixing", "plumbing_minor", "silicone_sealant", "tiling", "painting", "flat_pack"]
+    },
+    {
+      "name": "Cal",
+      "district": "NG2",
+      "does": ["general_fixing", "painting", "plastering", "fencing", "shelving", "door_fitting"],
+      "weekdays": [1, 2, 4, 5]
+    }
+  ],
+  "mix": [
+    { "category": "general_fixing", "district": "NG9", "perWeek": 2, "minutes": [45, 150] },
+    { "category": "flat_pack", "district": "NG7", "perWeek": 1.5, "minutes": [60, 180] },
+    { "category": "plumbing_minor", "district": "NG5", "perWeek": 2, "minutes": [45, 120] },
+    { "category": "painting", "district": "NG2", "perWeek": 1, "minutes": [180, 420] },
+    { "category": "shelving", "district": "NG8", "perWeek": 1.5, "minutes": [45, 90] },
+    { "category": "carpentry", "district": "NG3", "perWeek": 1, "minutes": [90, 240] },
+    { "category": "fencing", "district": "NG4", "perWeek": 0.5, "minutes": [180, 360] },
+    { "category": "tiling", "district": "NG16", "perWeek": 0.5, "minutes": [120, 300] },
+    { "category": "electrical_minor", "district": "NG5", "perWeek": 0.5, "minutes": [45, 90] }
+  ],
+  "customers": { "soonestShare": 0.3, "letUsPickShare": 0.2, "windowDays": 14 },
+  "events": {
+    "customerMoves": 0.08,
+    "lateHandBack": 0.05,
+    "runningLate": 0.05,
+    "sickDay": 0.02,
+    "overrun": [0.9, 1.35],
+    "feedTap": 0.6
+  }
+}
