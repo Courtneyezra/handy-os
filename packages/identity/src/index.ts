@@ -67,6 +67,7 @@ export {
 } from './logins';
 export { can, PermissionDeniedError, requireCapability, type Principal } from './permissions';
 export { assignRole, loadPrincipal, revokeRole, type RoleChange } from './roles';
+export { repairAuthority, type RepairAuthority } from './repair-authority';
 export {
   hasMarketingConsent,
   liftOptOut,

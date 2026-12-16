@@ -100,6 +100,16 @@ export const CAPABILITIES = [
   'feed.manage',
   /** Add, change and end the seasonal offers the website, the quote and the desk run on: the founder's and Ben's alone. */
   'offers.manage',
+  /** Approve a repair's price and booking, at a home the person owns or manages (checked live against the home). */
+  'repairs.approve',
+  /** Change a repair's scope or day. */
+  'repairs.change',
+  /** Cancel a repair before its work starts. */
+  'repairs.cancel',
+  /** See a repair's photos and proof of work. A landlord's holds only at a home they own or manage now. */
+  'repairs.see_evidence',
+  /** Confirm finished work, which releases the balance. */
+  'repairs.sign_off',
   /** See last week's main numbers on the desk, against the week before: the founder's and Ben's alone. */
   'vitals.view',
 ] as const;
@@ -123,6 +133,11 @@ const STAFF: readonly Capability[] = [
   'landlords.manage',
   'showcase.manage',
   'feed.manage',
+  'repairs.approve',
+  'repairs.change',
+  'repairs.cancel',
+  'repairs.see_evidence',
+  'repairs.sign_off',
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
@@ -147,6 +162,11 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'feed.manage',
     'offers.manage',
     'vitals.view',
+    'repairs.approve',
+    'repairs.change',
+    'repairs.cancel',
+    'repairs.see_evidence',
+    'repairs.sign_off',
   ],
   contractor: [
     'diary.manage_own',
@@ -159,7 +179,17 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'feed.take_part',
   ],
   customer: ['jobs.view_own', 'quotes.accept', 'issues.report'],
-  landlord: ['jobs.view_own', 'quotes.accept', 'issues.report', 'approvals.decide_own_properties'],
+  landlord: [
+    'jobs.view_own',
+    'quotes.accept',
+    'issues.report',
+    'approvals.decide_own_properties',
+    'repairs.approve',
+    'repairs.change',
+    'repairs.cancel',
+    'repairs.see_evidence',
+    'repairs.sign_off',
+  ],
   tenant: ['jobs.view_own', 'issues.report'],
 };
 

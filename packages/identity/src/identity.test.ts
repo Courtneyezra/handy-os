@@ -75,6 +75,11 @@ describe('roles and permissions as data', () => {
       'knowledge.edit',
       'landlords.manage',
       'offers.manage',
+      'repairs.approve',
+      'repairs.cancel',
+      'repairs.change',
+      'repairs.see_evidence',
+      'repairs.sign_off',
       'showcase.manage',
       'threads.hold',
       'vitals.view',
@@ -147,13 +152,25 @@ describe('roles and permissions as data', () => {
 
   it('a customer, a landlord and a tenant have only their own side; a landlord also approves at his properties', () => {
     for (const role of ['customer', 'landlord', 'tenant'] as const) {
-      for (const capability of ROLE_CAPABILITIES.owner)
+      // A landlord's repair rights are their own side (checked against their home when used).
+      for (const capability of ROLE_CAPABILITIES.owner.filter((c) => !c.startsWith('repairs.')))
         expect(can(principal(role), capability), `${role} ${capability}`).toBe(false);
       for (const capability of ROLE_CAPABILITIES.contractor)
         expect(can(principal(role), capability), `${role} ${capability}`).toBe(false);
     }
     expect(can(principal('landlord'), 'approvals.decide_own_properties')).toBe(true);
     expect(can(principal('tenant'), 'quotes.accept')).toBe(false);
+  });
+
+  // Intent: authority over a repair is for a manager and the desk; a tenant, a customer and a handyman have none.
+  it('only a landlord or manager and the office hold the repair rights', () => {
+    for (const capability of CAPABILITIES.filter((c) => c.startsWith('repairs.')))
+      expect(ROLES.filter((role) => can(principal(role), capability)).sort(), capability).toEqual([
+        'admin',
+        'landlord',
+        'operator',
+        'owner',
+      ]);
   });
 
   it('no role is no permission, and several roles are the sum of them', () => {

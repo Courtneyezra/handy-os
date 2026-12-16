@@ -25,7 +25,7 @@ import {
   type QueueJobType,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { addressesOfParty } from '@handy-os/identity';
+import { addressesOfParty, repairAuthority } from '@handy-os/identity';
 import { owedCharge, planCharges } from '@handy-os/money';
 import {
   findQuoteLinkForJob,
@@ -34,6 +34,7 @@ import {
   quoteLink,
 } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
+import { blockFinishedNotice } from './repair-record';
 
 const { jobs, jobCompletions, landlordPlans, landlords, parties } = schema;
 
@@ -262,6 +263,18 @@ export async function sendLandlordFinishedNotice(
       )
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
     if (!job?.tenantPartyId || job.closedAt || job.confirmedAt) return null;
+    // The link opens the photos and the sign-off, so it goes only to someone who may see them now:
+    // a manager whose access has ended is no longer one, whoever still pays. No try of the notice,
+    // by any channel, reaches them; the sign-off is the desk's until a person who may owns it.
+    const mayView = await repairAuthority(scope, job.landlordPartyId, jobId, 'see_evidence');
+    if (!mayView.allowed) {
+      await blockFinishedNotice(scope, {
+        jobId,
+        recipientPartyId: job.landlordPartyId,
+        by: systemActor('notification'),
+      });
+      return null;
+    }
     const message = await landlordLinkMessage(
       scope,
       {

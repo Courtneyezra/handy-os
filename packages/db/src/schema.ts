@@ -63,6 +63,8 @@ import {
   GAS_CARD_STATUSES,
   type GasWorkKind,
   DOMAIN_TABLES,
+  FINISHED_NOTICE_STATES,
+  SIGN_OFF_OWNERS,
   SPAM_TAG_STATUSES,
   ERASURE_VERIFICATIONS,
   FEED_POST_KINDS,
@@ -3498,6 +3500,31 @@ export const landlordPlanHomes = pgTable(
     uniqueIndex('landlord_plan_homes_live_key')
       .on(t.businessId, t.planId, t.propertyId)
       .where(sql`${t.removedAt} is null`),
+  ],
+);
+
+/**
+ * The job's one repair record (contracts' `repair.ts`): the facts of a repair that the job row does
+ * not hold. It never copies the price, day, handyman or evidence, which are read where they are kept.
+ */
+export const repairs = pgTable(
+  'repairs',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    /** Who owes the customer's sign-off; `desk` when the payer may not see the evidence. */
+    signOffOwner: text('sign_off_owner', { enum: SIGN_OFF_OWNERS }).notNull().default('payer'),
+    finishedNotice: text('finished_notice', { enum: FINISHED_NOTICE_STATES }).notNull().default('pending'),
+    createdAt: createdAt(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('repairs_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    unique('repairs_job_key').on(t.businessId, t.jobId),
+    oneOf('repairs_sign_off_owner_check', t.signOffOwner, SIGN_OFF_OWNERS),
+    oneOf('repairs_finished_notice_check', t.finishedNotice, FINISHED_NOTICE_STATES),
   ],
 );
 

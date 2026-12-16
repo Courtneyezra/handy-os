@@ -1,0 +1,516 @@
+/**
+ * The shared repair contract's first piece, over the embedded Postgres with two businesses. The
+ * intent is the task's own words: one repair record per business and job; a view by role in which a
+ * tenant never sees a price and a handyman sees no price and no customer phone; authority read live
+ * through `can` and identity, so a revoked manager loses access at once; and (HAO-1260) a finished-work
+ * notice that stays blocked for a former manager while the sign-off stays owned. Everyone is invented,
+ * on Ofcom's drama numbers.
+ */
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import {
+  HandymanRepairView,
+  RepairView,
+  TenantRepairView,
+  repairView,
+  systemActor,
+  type RepairFacts,
+} from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { addHome, addLandlord, addTenant, assignRole, repairAuthority, revokeRole } from '@handy-os/identity';
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createQuoteLink } from '@handy-os/quoting';
+import { draftTestQuote } from '@handy-os/quoting/testing';
+import { sendLandlordFinishedNotice } from './landlord-notice';
+import { blockFinishedNotice, loadRepairView, openRepair } from './repair-record';
+
+const BY = systemActor('repair-record-test');
+const writing = { by: BY, createdFrom: 'staff' as const };
+
+let t: TestDatabase;
+let a: SeededBusiness;
+let b: SeededBusiness;
+let providers: FakeProviders;
+let serial = 100;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  const seeded = await seedTestBusinesses(t.db);
+  a = seeded.first;
+  b = seeded.second;
+  providers = createFakeProviders();
+}, 300_000);
+afterAll(() => t?.close());
+
+interface Repair {
+  jobId: string;
+  managerId: string;
+  managerPhone: string;
+  tenantId: string;
+  propertyId: string;
+}
+
+/** A manager's home with a tenant in it and a repair the tenant reported that the manager pays for. */
+async function aRepair(business: SeededBusiness): Promise<Repair> {
+  const n = serial++;
+  const managerPhone = `+447700900${n}`;
+  return withBusiness(t.db, business, async (scope) => {
+    const manager = await addLandlord(scope, {
+      ...writing,
+      name: 'Robin Example',
+      phone: managerPhone,
+      kind: 'manager',
+    });
+    const home = await addHome(scope, {
+      ...writing,
+      landlordId: manager.landlordId,
+      address: `${n} Test Road, Beeston, NG9 2AB`,
+      tenants: [],
+    });
+    const tenant = await addTenant(scope, {
+      ...writing,
+      landlordId: manager.landlordId,
+      propertyId: home.propertyId,
+      name: 'Sam Lowe',
+      phone: `+447700901${n}`,
+    });
+    const [tenancy] = await scope.tx
+      .select({ tenantPartyId: schema.tenancies.tenantPartyId })
+      .from(schema.tenancies)
+      .where(eq(schema.tenancies.id, tenant.tenancyId));
+    const objectiveId = randomUUID();
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: 'Leaking kitchen sink',
+      requestedByPartyId: manager.partyId,
+      propertyId: home.propertyId,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: BY,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `test:objective.created:${objectiveId}`,
+    });
+    const jobId = randomUUID();
+    await scope.tx.insert(schema.jobs).values({
+      id: jobId,
+      businessId: scope.businessId,
+      objectiveId,
+      propertyId: home.propertyId,
+      customerPartyId: manager.partyId,
+      tenantPartyId: tenancy!.tenantPartyId,
+      stage: 'in_progress',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: BY,
+      subjectId: jobId,
+      payload: { objectiveId, stage: 'in_progress' },
+      idempotencyKey: `test:job.created:${jobId}`,
+      jobId,
+    });
+    return {
+      jobId,
+      managerId: manager.partyId,
+      managerPhone,
+      tenantId: tenancy!.tenantPartyId,
+      propertyId: home.propertyId,
+    };
+  });
+}
+
+const as = <T>(business: SeededBusiness, work: Parameters<typeof withBusiness<T>>[2]) =>
+  withBusiness(t.db, business, work);
+
+const ACTIONS = ['approve', 'change', 'cancel', 'see_evidence', 'sign_off'] as const;
+
+describe('the authority to act on a repair', () => {
+  it('belongs to a manager of the home and to the desk, and to nobody else', async () => {
+    const repair = await aRepair(a);
+    await as(a, async (scope) => {
+      for (const action of ACTIONS)
+        expect(await repairAuthority(scope, repair.managerId, repair.jobId, action)).toEqual({
+          allowed: true,
+        });
+      // The tenant holds no repair right of their own, whoever the job names.
+      expect(await repairAuthority(scope, repair.tenantId, repair.jobId, 'approve')).toEqual({
+        allowed: false,
+        reason: 'no_role',
+      });
+    });
+  });
+
+  // Intent: "A revoked manager loses access at once", read live and not from the job's owner record.
+  it('ends the moment the manager’s role is revoked, though the job still names them as its customer', async () => {
+    const repair = await aRepair(a);
+    await as(a, async (scope) => {
+      expect((await repairAuthority(scope, repair.managerId, repair.jobId, 'see_evidence')).allowed).toBe(
+        true,
+      );
+      await revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY });
+      for (const action of ACTIONS)
+        expect(await repairAuthority(scope, repair.managerId, repair.jobId, action)).toEqual({
+          allowed: false,
+          reason: 'no_role',
+        });
+    });
+    const [job] = await t.admin<{ customer: string }>(
+      'select customer_party_id as customer from jobs where id = $1',
+      [repair.jobId],
+    );
+    expect(job!.customer).toBe(repair.managerId);
+  });
+
+  it('ends when the home no longer names the manager, though they keep the role', async () => {
+    const repair = await aRepair(a);
+    await as(a, async (scope) => {
+      const successor = await addLandlord(scope, {
+        ...writing,
+        name: 'Alex Example',
+        phone: `+447700902${serial++}`,
+        kind: 'manager',
+      });
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: successor.partyId })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}`,
+      });
+      expect(await repairAuthority(scope, repair.managerId, repair.jobId, 'sign_off')).toEqual({
+        allowed: false,
+        reason: 'not_their_home',
+      });
+      expect((await repairAuthority(scope, successor.partyId, repair.jobId, 'sign_off')).allowed).toBe(true);
+    });
+  });
+
+  it('does not reach across businesses', async () => {
+    const repair = await aRepair(a);
+    await as(b, async (scope) => {
+      expect(await repairAuthority(scope, repair.managerId, repair.jobId, 'approve')).toEqual({
+        allowed: false,
+        reason: 'no_such_party',
+      });
+    });
+  });
+});
+
+const FACTS: RepairFacts = {
+  jobId: '11111111-1111-4111-8111-111111111111',
+  title: 'Leaking kitchen sink',
+  stage: 'booked',
+  homeAddress: '4 Test Road, Beeston, NG9 2AB',
+  visitDay: '2026-12-18',
+  handymanFirstName: 'Sam',
+  pricePence: 18_500,
+  customerPhone: '+447700900123',
+  tenantFirstName: 'Jo',
+  evidenceCount: 3,
+  signOffOwner: 'payer',
+  finishedNotice: 'pending',
+};
+
+describe('what each role sees of a repair', () => {
+  // Intent: "A tenant never sees a price".
+  it('gives a tenant no price and no figure of money at all', () => {
+    const view = repairView('tenant', FACTS);
+    expect(Object.keys(view).sort()).toEqual(
+      ['handymanFirstName', 'homeAddress', 'jobId', 'stage', 'title', 'viewer', 'visitDay'].sort(),
+    );
+    expect(JSON.stringify(view)).not.toMatch(/185|price|pence|\+447700900123/);
+    expect(TenantRepairView.safeParse({ ...view, pricePence: 18_500 }).success).toBe(false);
+  });
+
+  // Intent: "a handyman sees no price and no customer phone, as built".
+  it('gives a handyman neither the price nor the customer’s phone', () => {
+    const view = repairView('handyman', FACTS);
+    expect(JSON.stringify(view)).not.toMatch(/price|pence|phone|\+4477009/);
+    expect(HandymanRepairView.safeParse({ ...view, customerPhone: FACTS.customerPhone }).success).toBe(false);
+    expect(view).toMatchObject({ viewer: 'handyman', tenantFirstName: 'Jo', visitDay: '2026-12-18' });
+  });
+
+  it('gives a manager the price and Ben the phone too, each in a view of its own', () => {
+    expect(repairView('manager', FACTS)).toMatchObject({
+      viewer: 'manager',
+      pricePence: 18_500,
+      evidenceCount: 3,
+    });
+    expect(repairView('manager', FACTS)).not.toHaveProperty('customerPhone');
+    expect(repairView('desk', FACTS)).toMatchObject({
+      viewer: 'desk',
+      customerPhone: '+447700900123',
+      pricePence: 18_500,
+    });
+  });
+
+  it('hides the evidence from a manager who may not see it', () => {
+    expect(repairView('manager', FACTS, false)).toMatchObject({ evidenceCount: null });
+  });
+
+  it('refuses a view carrying a field its role has no place for', () => {
+    expect(
+      RepairView.safeParse({ ...repairView('tenant', FACTS), customerPhone: '+447700900123' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('the views read from the one record', () => {
+  it('shows each role only its own repair, and a revoked manager nothing', async () => {
+    const repair = await aRepair(a);
+    const other = await aRepair(a);
+    const handyman = randomUUID();
+    await as(a, async (scope) => {
+      await scope.tx.insert(schema.parties).values({
+        id: handyman,
+        businessId: scope.businessId,
+        kind: 'person',
+        displayName: 'Sam Handyman',
+        createdFrom: 'staff',
+      });
+      await appendEvent(scope, {
+        type: 'party.created',
+        actor: BY,
+        subjectId: handyman,
+        payload: { kind: 'person', createdFrom: 'staff' },
+        idempotencyKey: `test:party.created:${handyman}`,
+      });
+      await assignRole(scope, { partyId: handyman, role: 'contractor', by: BY });
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId: repair.jobId,
+        contractorPartyId: handyman,
+        offerId: null,
+        role: 'lead',
+        assignedAt: new Date(),
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: BY,
+        subjectId: assignmentId,
+        payload: { jobId: repair.jobId, contractorPartyId: handyman, role: 'lead' },
+        idempotencyKey: `assignment.made:${assignmentId}`,
+        jobId: repair.jobId,
+        partyId: handyman,
+      });
+
+      const tenant = await loadRepairView(scope, {
+        jobId: repair.jobId,
+        viewer: 'tenant',
+        partyId: repair.tenantId,
+      });
+      expect(tenant).toMatchObject({ viewer: 'tenant', title: 'Leaking kitchen sink' });
+      expect(JSON.stringify(tenant)).not.toMatch(/price|pence/);
+      const crew = await loadRepairView(scope, {
+        jobId: repair.jobId,
+        viewer: 'handyman',
+        partyId: handyman,
+      });
+      expect(crew).toMatchObject({ viewer: 'handyman', tenantFirstName: 'Sam' });
+      expect(JSON.stringify(crew)).not.toMatch(/price|pence|phone|\+4477009/);
+      // Another job's tenant and a handyman not on the job read nothing.
+      expect(
+        await loadRepairView(scope, { jobId: repair.jobId, viewer: 'tenant', partyId: other.tenantId }),
+      ).toBeNull();
+      expect(
+        await loadRepairView(scope, { jobId: other.jobId, viewer: 'handyman', partyId: handyman }),
+      ).toBeNull();
+
+      expect(
+        await loadRepairView(scope, { jobId: repair.jobId, viewer: 'manager', partyId: repair.managerId }),
+      ).toMatchObject({
+        viewer: 'manager',
+        evidenceCount: 0,
+      });
+      await revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY });
+      expect(
+        await loadRepairView(scope, { jobId: repair.jobId, viewer: 'manager', partyId: repair.managerId }),
+      ).toBeNull();
+      // Nobody but staff reads the desk's view.
+      expect(
+        await loadRepairView(scope, { jobId: repair.jobId, viewer: 'desk', partyId: handyman }),
+      ).toBeNull();
+    });
+  });
+
+  it('keeps the two businesses apart', async () => {
+    const repair = await aRepair(a);
+    await as(a, (scope) => openRepair(scope, repair.jobId, BY));
+    await as(b, async (scope) => {
+      expect(
+        await loadRepairView(scope, { jobId: repair.jobId, viewer: 'desk', partyId: repair.managerId }),
+      ).toBeNull();
+    });
+    const rows = await as(b, (scope) => scope.tx.select().from(schema.repairs));
+    expect(rows.filter((row) => row.jobId === repair.jobId)).toEqual([]);
+    await expect(as(b, (scope) => openRepair(scope, repair.jobId, BY))).rejects.toThrow();
+  });
+});
+
+describe('the one repair record', () => {
+  it('is one row for a business and job however often it is opened, with one event', async () => {
+    const repair = await aRepair(a);
+    const first = await as(a, (scope) => openRepair(scope, repair.jobId, BY));
+    const again = await as(a, (scope) => openRepair(scope, repair.jobId, BY));
+    expect(again.id).toBe(first.id);
+    const [rows, events] = await Promise.all([
+      t.admin<{ n: number }>(
+        'select count(*)::int as n from repairs where business_id = $1 and job_id = $2',
+        [a.businessId, repair.jobId],
+      ),
+      t.admin<{ n: number }>(
+        "select count(*)::int as n from events where business_id = $1 and type = 'repair.opened' and subject_id = $2",
+        [a.businessId, first.id],
+      ),
+    ]);
+    expect([rows[0]!.n, events[0]!.n]).toEqual([1, 1]);
+    expect(first).toMatchObject({ signOffOwner: 'payer', finishedNotice: 'pending' });
+  });
+});
+
+describe('the delayed finished-work notice to a former manager', () => {
+  async function finished(repair: Repair) {
+    await as(a, async (scope) => {
+      // The link the notice would carry exists, so only the authority check keeps it from going.
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      await createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
+      const completionId = randomUUID();
+      await scope.tx.insert(schema.jobCompletions).values({
+        id: completionId,
+        businessId: scope.businessId,
+        jobId: repair.jobId,
+        verdict: 'happy',
+        nothingToReport: true,
+        completedBy: BY,
+        completedAt: new Date(),
+      });
+      await appendEvent(scope, {
+        type: 'job.completed',
+        actor: BY,
+        subjectId: completionId,
+        payload: { jobId: repair.jobId, signOff: 'happy' },
+        idempotencyKey: `test:job.completed:${completionId}`,
+        jobId: repair.jobId,
+      });
+    });
+  }
+  const told = (phone: string) => providers.messaging.sent.filter((m) => m.to.endsWith(phone.slice(-9)));
+
+  it('still reaches a manager who may see the evidence, so the block is the revocation and nothing else', async () => {
+    const repair = await aRepair(a);
+    await finished(repair);
+    expect(
+      await sendLandlordFinishedNotice(t.db, a, repair.jobId, {
+        providers,
+        now: () => new Date('2026-12-18T10:00:00Z'),
+        publicSiteOrigin: 'https://app.example.invalid',
+      }),
+    ).toBe('sent');
+    expect(told(repair.managerPhone).map((m) => m.body)).toEqual([
+      expect.stringMatching(
+        /^Hi Robin, the repair your tenant reported is finished\..*https:\/\/app\.example\.invalid\/q\//,
+      ),
+    ]);
+  });
+
+  // Intent: HAO-1260. The notice and any fallback stay blocked for a former manager without current
+  // evidence rights, while the required sign-off stays owned.
+  it('sends nothing by any channel, and the desk owns the sign-off instead', async () => {
+    const repair = await aRepair(a);
+    await finished(repair);
+    await as(a, (scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+
+    // Several tries, as the queue would make them: each is held back, none throws into a retry loop.
+    for (let tries = 0; tries < 3; tries += 1)
+      expect(
+        await sendLandlordFinishedNotice(t.db, a, repair.jobId, {
+          providers,
+          now: () => new Date('2026-12-18T10:00:00Z'),
+          publicSiteOrigin: 'https://app.example.invalid',
+        }),
+      ).toBe('not_due');
+
+    expect(told(repair.managerPhone)).toEqual([]);
+    const record = await as(a, (scope) => openRepair(scope, repair.jobId, BY));
+    expect(record).toMatchObject({ finishedNotice: 'blocked', signOffOwner: 'desk' });
+    const [signed] = await t.admin<{ at: Date | null }>(
+      'select customer_signed_at as at from job_completions where job_id = $1',
+      [repair.jobId],
+    );
+    expect(signed!.at).toBeNull();
+    const cards = await t.admin<{ kind: string; reason: string; resolved: Date | null }>(
+      'select kind, reason, resolved_at as resolved from exceptions where business_id = $1 and job_id = $2',
+      [a.businessId, repair.jobId],
+    );
+    expect(cards).toEqual([{ kind: 'held', reason: 'sign_off_without_payer', resolved: null }]);
+    const recorded = await t.admin<{ type: string }>(
+      "select type from events where business_id = $1 and subject_id = $2 and type like 'repair.%' order by id",
+      [a.businessId, record.id],
+    );
+    expect(recorded.map((e) => e.type).sort()).toEqual([
+      'repair.finished_notice_blocked',
+      'repair.opened',
+      'repair.sign_off_owner_changed',
+    ]);
+  });
+
+  it('is blocked just the same when the home was handed to another manager', async () => {
+    const repair = await aRepair(a);
+    await finished(repair);
+    await as(a, async (scope) => {
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: null, ownerPartyId: null })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:released`,
+      });
+    });
+    expect(
+      await sendLandlordFinishedNotice(t.db, a, repair.jobId, {
+        providers,
+        now: () => new Date(),
+        publicSiteOrigin: 'https://app.example.invalid',
+      }),
+    ).toBe('not_due');
+    expect(told(repair.managerPhone)).toEqual([]);
+    expect(
+      await as(a, (scope) =>
+        blockFinishedNotice(scope, { jobId: repair.jobId, recipientPartyId: repair.managerId, by: BY }),
+      ),
+    ).toMatchObject({
+      signOffOwner: 'desk',
+    });
+  });
+});

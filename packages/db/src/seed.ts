@@ -439,6 +439,10 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       jobId,
     });
 
+    const repairId = randomUUID();
+    await tx.insert(s.repairs).values({ id: repairId, businessId, jobId });
+    await record('repair.opened', repairId, {}, { jobId });
+
     const visitJobId = randomUUID();
     await tx
       .insert(s.jobs)

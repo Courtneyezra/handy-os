@@ -210,6 +210,7 @@ function heldLabel(item: Held): string {
         call_not_fit: 'Details to confirm',
         withheld_call: 'Withheld number',
         call_on_handyman_job: 'Call to follow up',
+        sign_off_without_payer: 'Sign-off to chase',
         date_clash: 'Booked day shut',
         late_no_day: 'Running late',
         late_visit: 'Running late',

@@ -68,6 +68,7 @@ export * from './gate-taxonomy';
 
 export { CustomerTimeframe } from './customer-timeframe';
 export * from './tenant-repair';
+export * from './repair';
 export * from './arrival';
 
 export * from './customer-picture';

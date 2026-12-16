@@ -110,6 +110,13 @@ export {
   releaseLead,
 } from './assignments';
 export {
+  blockFinishedNotice,
+  loadRepairView,
+  openRepair,
+  repairFactsOf,
+  type RepairRecord,
+} from './repair-record';
+export {
   cancelJob,
   cancelledJob,
   cancelWords,

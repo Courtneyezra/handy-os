@@ -115,6 +115,7 @@ import { LEAD_STATES } from './lead-agent';
 import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-express';
 import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
 import { ROLES } from './roles';
+import { NOTICE_BLOCK_REASONS, SIGN_OFF_OWNERS } from './repair';
 import type { Actor } from './actors';
 
 /**
@@ -224,6 +225,7 @@ export const DOMAIN_TABLES = [
   'landlord_charges',
   'notes',
   'spam_tags',
+  'repairs',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -1684,6 +1686,24 @@ export const EVENT_REGISTRY = {
   'turn.call_facts_confirmed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
   /** Ben unticked its sender's spam tag: the desk reads the turn again, as from a customer. */
   'turn.spam_released': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
+  /** The job's one repair record was opened; its owner of the sign-off starts as the payer. */
+  'repair.opened': { subject: 'repairs', version: 1, payload: none },
+  /** Who owes the customer's sign-off moved, and why. */
+  'repair.sign_off_owner_changed': {
+    subject: 'repairs',
+    version: 1,
+    payload: z.strictObject({
+      from: z.enum(SIGN_OFF_OWNERS),
+      to: z.enum(SIGN_OFF_OWNERS),
+      reason: z.enum(NOTICE_BLOCK_REASONS),
+    }),
+  },
+  /** The finished-work notice was held back from its recipient, who may no longer see the evidence. */
+  'repair.finished_notice_blocked': {
+    subject: 'repairs',
+    version: 1,
+    payload: z.strictObject({ recipientPartyId: id, reason: z.enum(NOTICE_BLOCK_REASONS) }),
+  },
   'spam_tag.added': {
     subject: 'spam_tags',
     version: 1,
