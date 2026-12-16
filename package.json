@@ -7,6 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "bench:allocation": "tsx tools/allocation-bench/main.ts",
     "bench:api": "tsx tools/bench/server.ts",
     "bench:web": "vite --config tools/bench/vite.config.ts",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm db:check && pnpm evals:list && pnpm web:build",
