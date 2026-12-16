@@ -35,7 +35,6 @@ import { Reels } from './Reels';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import {
   BuyCheap,
-  cancellationWordsFor,
   Compare,
   Footer,
   HandyGuarantee,
@@ -886,7 +885,6 @@ function Tracker({
     <section aria-label="Your booking" className="hs-stack">
       <h2>You're booked in{view.customerFirstName ? `, ${view.customerFirstName}` : ''}</h2>
       <p>{when}</p>
-      {cancellationWordsFor(view) && <p className="hs-tiny hs-mut">{cancellationWordsFor(view)}</p>}
       {booking.extraVisits?.map((extra) => (
         <p key={extra.days[0]}>Extra work: {bookingLabel(extra.days, extra.slot)}.</p>
       ))}

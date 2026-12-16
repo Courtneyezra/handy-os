@@ -202,6 +202,7 @@ import {
   PaidDayUnavailableError,
   pickPaidDay,
   earlyStartFor,
+  recordEarlyStartRequest,
 } from '@handy-os/orchestration';
 import {
   completeJob as presentBalance,
@@ -2005,6 +2006,10 @@ async function startCheckout(
     },
   );
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
+    // A retry from an older page still carries its tick: kept as that page's version 1 unless a yes is already on file.
+    if (olderPageRequest) {
+      await recordEarlyStartRequest(scope, { jobId: standing.jobId, how: 'older_page', by }, now);
+    }
     await recordCheckoutEconomics(scope, {
       versionId: version.id,
       jobId: standing.jobId,

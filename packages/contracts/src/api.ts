@@ -3113,8 +3113,10 @@ export type QuoteConcernRequest = z.infer<typeof QuoteConcernRequest>;
  * (Consumer Contracts Regulations 2013, regs 29 and 36): before they pay, and once they have.
  * Not next to the pay button, which carries no cancellation words.
  */
-export const CANCELLATION_PERIOD_WORDS =
-  "You have 14 days from booking to cancel. If you ask us to start sooner and then cancel, you pay for the work done. Once it's finished, you can't cancel.";
+export const CANCELLATION_PERIOD_TITLE = 'You have 14 days from booking to cancel.';
+export const CANCELLATION_PERIOD_DETAIL =
+  "If you ask us to start sooner and then cancel, you pay for the work done. Once it's finished, you can't cancel.";
+export const CANCELLATION_PERIOD_WORDS = `${CANCELLATION_PERIOD_TITLE} ${CANCELLATION_PERIOD_DETAIL}`;
 
 /**
  * The words the customer's yes to an early start is recorded with, and the version they are kept

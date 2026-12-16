@@ -6,7 +6,7 @@
  * deposit or all of it are beneath.
  *
  * Nothing costing more arrives chosen. Where Priority is the only visit free, it still arrives
- * unchosen: its request to start early is shown at once, and ticking it chooses it.
+ * unchosen: its row is shown at once, and tapping it chooses it.
  *
  * No press on the footer does nothing: a press that cannot pay yet is reported to the page
  * (`onBlocked`), which hands it back as `blocked`, and the sheet moves to what is missing and says
@@ -88,7 +88,7 @@ export function onlyPriority(state: ExpressChoice, handyPrice: HandyPrice | null
 
 /**
  * What the sheet quotes while Priority is all there is and is not yet chosen: the Priority tier's
- * own amounts, so the figure by the button is the one ticking leads to.
+ * own amounts, so the figure by the button is the one choosing it leads to.
  */
 function priorityAmounts(state: ExpressChoice) {
   const tier = tierNamed(state.tiers, 'priority');

@@ -10,6 +10,7 @@ import {
   QuotePageView,
   type QuoteCheckoutRequest,
   type QuotePageView as View,
+  CANCELLATION_PERIOD_WORDS,
 } from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -1594,6 +1595,20 @@ it('offers a calendar download, configured call number and cancellation policy',
   rerender(<PaidHero view={OPEN} booking={{ ...booking, days: [], slot: null }} />);
   expect(screen.queryByRole('link', { name: 'Call us' })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Add to calendar' })).not.toBeInTheDocument();
+});
+
+// Intent: HAO-1285, the paid page tells the 14 days to cancel once, at the cancellation policy.
+it('gives the 14 days to cancel once, in the cancellation policy of the paid page', () => {
+  const booking = {
+    days: ['2026-10-08'],
+    slot: 'full_day' as const,
+    paidPence: 6900,
+    balancePence: 13500,
+    invoiceUrl: null,
+  };
+  const { container } = render(<PaidHero view={OPEN} booking={booking} />);
+  expect(container.textContent!.split(CANCELLATION_PERIOD_WORDS)).toHaveLength(2);
+  expect(document.getElementById('cancellation-policy')).toHaveTextContent(CANCELLATION_PERIOD_WORDS);
 });
 
 it.each([false, true])('uses the active pay-in-full checkout on reopen or refetch (%s)', async (refetch) => {

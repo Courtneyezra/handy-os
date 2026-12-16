@@ -13,6 +13,8 @@
  * videos and gallery is hidden while the business has set none.
  */
 import {
+  CANCELLATION_PERIOD_DETAIL,
+  CANCELLATION_PERIOD_TITLE,
   CANCELLATION_PERIOD_WORDS,
   QUOTE_GUARANTEE_MONTHS,
   type GuaranteeFears,
@@ -595,13 +597,7 @@ export const PROMISES: Record<Exclude<Card, 'vetted'>, Promised> = {
     title: 'We work around your opening hours.',
     detail: 'We can work evenings or weekends, so you need not close.',
   },
-  // Together these are `CANCELLATION_PERIOD_WORDS`, the words the booking confirmation repeats.
-  changed_mind: {
-    icon: CalendarX2,
-    title: 'You have 14 days from booking to cancel.',
-    detail:
-      "If you ask us to start sooner and then cancel, you pay for the work done. Once it's finished, you can't cancel.",
-  },
+  changed_mind: { icon: CalendarX2, title: CANCELLATION_PERIOD_TITLE, detail: CANCELLATION_PERIOD_DETAIL },
 };
 
 /**
@@ -1108,10 +1104,8 @@ export function PaidHero({
           {view.business.phone && <a href={`tel:${view.business.phone}`}>Call us</a>}
           <a href="#cancellation-policy">Cancellation policy</a>
         </div>
-        {cancellationWordsFor(view) && (
-          <p className="mt-4 text-sm text-white/70">{cancellationWordsFor(view)}</p>
-        )}
         <div id="cancellation-policy" className="mt-4 text-sm text-white/70">
+          {cancellationWordsFor(view) && <p className="mb-2">{cancellationWordsFor(view)}</p>}
           Cancel free until 48 hours before your visit; after that, your deposit is kept. Reschedule free
           until 24 hours before your visit; after that, £15.
         </div>

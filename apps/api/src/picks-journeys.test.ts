@@ -27,6 +27,7 @@ import {
   APPROVED_TEMPLATE_SETTING,
   BUSINESS_HEADER,
   EARLY_START_REQUEST,
+  EARLY_START_YES,
   PICKS_JOB_ALERT_TEMPLATE,
   exceptionKey,
   FeedView,
@@ -3238,13 +3239,15 @@ describe('a paid instant job keeps its day', () => {
           [business.businessId],
         ),
       ).toEqual([{ type: 'booking.early_start_requested' }, { type: 'job_claim.early_start_requested' }]);
-      expect(
-        await t.admin(
-          `select early_start_request->>'version' as v, early_start_request->>'how' as how from job_claims
-            where business_id = $1 and job_id = $2`,
-          [business.businessId, job.jobId],
-        ),
-      ).toEqual([{ v: '3', how: 'door' }]);
+      const yes = { version: 3, wording: EARLY_START_YES.wording, how: 'door' };
+      for (const table of ['job_claims', 'bookings']) {
+        expect(
+          await t.admin(
+            `select early_start_request as request from ${table} where business_id = $1 and job_id = $2`,
+            [business.businessId, job.jobId],
+          ),
+        ).toEqual([{ request: { ...yes, requestedAt: expect.any(String) } }]);
+      }
     }, 300_000);
 
     // Intent: HAO-611 piece 7, the who-books screen counts a paid Priority booking under Priority.
