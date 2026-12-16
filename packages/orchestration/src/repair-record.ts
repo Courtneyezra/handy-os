@@ -4,9 +4,15 @@
  * (`@handy-os/desk`'s `repairRecordOf`); a record is not authority, so every view is authorised here,
  * now, before any fact is read.
  */
-import { repairView, type RepairFacts, type RepairView, type RepairViewer } from '@handy-os/contracts';
+import {
+  repairView,
+  systemActor,
+  type RepairFacts,
+  type RepairView,
+  type RepairViewer,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { repairRecordOf } from '@handy-os/desk';
+import { isRepairJob, openRepair, repairRecordOf } from '@handy-os/desk';
 import {
   addressLine,
   can,
@@ -16,12 +22,12 @@ import {
   repairAuthority,
 } from '@handy-os/identity';
 import { loadPaidCheckout } from '@handy-os/money';
-import { findQuoteLinkForJob, lastSentQuote, loadQuoteVersion, shownPrice } from '@handy-os/quoting';
+import { findQuoteLinkForJob, lastSentQuote, shownPrice } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
 import { and, eq, inArray } from 'drizzle-orm';
 import { liveLead } from './assignments';
 
-const { documents, jobs, objectives, parties, properties } = schema;
+const { documents, invoices, jobs, objectives, parties, properties } = schema;
 
 /** The proof of work a landlord signs off on. */
 const EVIDENCE_KINDS = ['before', 'after', 'extra_work_photo', 'extra_work_video'] as const;
@@ -46,7 +52,10 @@ async function repairFactsOf(scope: BusinessScope, jobId: string): Promise<Repai
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job) return null;
-  const record = await repairRecordOf(scope, jobId);
+  // A repair has its record from the first time anyone reads it, so a sign-off owner is never assumed.
+  const record = (await isRepairJob(scope, jobId))
+    ? await openRepair(scope, jobId, systemActor('repair_record'))
+    : await repairRecordOf(scope, jobId);
 
   // Only the booking the customer holds: a held or offered day is a proposal, not the visit.
   const held = await loadJobBooking(scope, jobId);
@@ -59,14 +68,17 @@ async function repairFactsOf(scope: BusinessScope, jobId: string): Promise<Repai
     : [];
 
   const link = await findQuoteLinkForJob(scope, jobId);
-  // What was agreed is the version the customer paid for; before payment, the price they were sent.
+  // What was agreed is the total of the invoice the payment issued, which holds the lines chosen
+  // and any work added since; before payment, the price they were sent.
   const paid = await loadPaidCheckout(scope, jobId);
-  const priced = paid
-    ? await loadQuoteVersion(scope, paid.quoteVersionId)
-    : link
-      ? await lastSentQuote(scope, link.quoteId)
-      : null;
-  const pricePence = priced ? (await shownPrice(scope, priced)).totalPence : null;
+  const [agreed] = paid?.invoiceId
+    ? await scope.tx
+        .select({ total: invoices.totalGrossPence })
+        .from(invoices)
+        .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, paid.invoiceId)))
+    : [];
+  const sent = !paid && link ? await lastSentQuote(scope, link.quoteId) : null;
+  const pricePence = agreed ? agreed.total : sent ? (await shownPrice(scope, sent)).totalPence : null;
 
   const people = [job.job.customerPartyId, job.job.tenantPartyId].filter((id): id is string => !!id);
   const names = new Map(

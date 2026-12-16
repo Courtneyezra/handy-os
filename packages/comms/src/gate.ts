@@ -1642,6 +1642,19 @@ async function contactMayDeliver(
   assertCurrent?: GateDeps['assertCurrent'],
 ): Promise<boolean> {
   await assertCurrent?.(scope);
+  const may = await contactMayDeliverLocked(scope, plan, now, channel);
+  // Read again once every lock above is held and the last read is done: a role or home change that
+  // committed while those locks were awaited is seen here, so nothing leaves on a stale yes.
+  if (may) await assertCurrent?.(scope);
+  return may;
+}
+
+async function contactMayDeliverLocked(
+  scope: BusinessScope,
+  plan: Plan,
+  now: () => Date,
+  channel: MessageChannel,
+): Promise<boolean> {
   if (plan.bursts && channel === 'whatsapp') {
     const [turn] = await scope.tx
       .select({ status: turns.status, channel: turns.channel })

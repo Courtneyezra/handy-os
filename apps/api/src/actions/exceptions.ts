@@ -35,6 +35,7 @@ import { DuplicateEventError, schema, withBusiness, type BusinessScope, type Dat
 import {
   closeAsSpam,
   handOffSignOff,
+  homeHolderOf,
   signOffHeld,
   SignOffHandOffRefusedError,
   noteRefundFailed,
@@ -99,6 +100,7 @@ import {
   reviseHeldPrice,
   QuoteVersionNotFoundError,
   sendQuoteLinkAgain,
+  rotateJobQuoteLinks,
   StaleQuoteScopeError,
   StaleQuoteVersionError,
 } from '@handy-os/quoting';
@@ -310,16 +312,18 @@ export async function resolveDeskException(
   // The sign-off stays owned: the card closes only when someone who may sign off holds it, and a
   // plain dismissal or an unnamed hand-off would leave the repair with no owner.
   if (open.kind === 'held' && open.reason === SIGN_OFF_HOLD_REASON) {
-    if (resolution === 'assigned' && signOffPartyId && open.jobId) {
+    if (resolution === 'assigned' && open.jobId) {
       const jobId = open.jobId;
-      await withBusiness(db, principal, (scope) =>
-        handOffSignOff(scope, {
-          jobId,
-          toPartyId: signOffPartyId,
-          by: partyActor(principal.partyId),
-          at: now,
-        }),
-      ).catch((error: unknown) => {
+      await withBusiness(db, principal, async (scope) => {
+        const by = partyActor(principal.partyId);
+        // Named by the desk, else whoever the home's record names to manage it now.
+        const toPartyId = signOffPartyId ?? (await homeHolderOf(scope, jobId));
+        if (!toPartyId) throw new SignOffHandOffRefusedError();
+        await handOffSignOff(scope, { jobId, toPartyId, by, at: now });
+        // The old link names no person and is shared with the one who lost the right: the
+        // successor gets a new one, and the old one opens nothing.
+        await rotateJobQuoteLinks(scope, { jobId, generation: now.toISOString(), by });
+      }).catch((error: unknown) => {
         if (error instanceof SignOffHandOffRefusedError) throw new DeskActionError(400, 'bad_request');
         throw error;
       });

@@ -90,6 +90,37 @@ export async function createQuoteLink(
   return { linkId, quoteId: quote.id, jobId: quote.jobId, token, created: true };
 }
 
+/**
+ * A new token for every quote link of a job, so a copy of the old link opens nothing. A link names no
+ * person, so this is how a repair's access moves from one holder to the next. `generation` tells
+ * one change of holder from another and from a retry of the same one.
+ */
+export async function rotateJobQuoteLinks(
+  scope: BusinessScope,
+  input: { jobId: string; generation: string; by: Actor },
+): Promise<number> {
+  const links = await scope.tx
+    .select({ id: quoteLinks.id, quoteId: quoteLinks.quoteId })
+    .from(quoteLinks)
+    .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
+    .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
+  for (const link of links) {
+    await scope.tx
+      .update(quoteLinks)
+      .set({ token: newQuoteLinkToken(scope.businessId) })
+      .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.id, link.id)));
+    await appendEvent(scope, {
+      type: 'quote.link_rotated',
+      actor: input.by,
+      subjectId: link.id,
+      payload: { quoteId: link.quoteId },
+      idempotencyKey: `quote.link_rotated:${link.id}:${input.generation}`,
+      jobId: input.jobId,
+    });
+  }
+  return links.length;
+}
+
 /** The link a token opens, in this business. Null for a token this business never issued. */
 export async function findQuoteLink(scope: BusinessScope, token: string): Promise<QuoteLink | null> {
   if (businessOfQuoteLinkToken(token) !== scope.businessId) return null;

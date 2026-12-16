@@ -296,10 +296,15 @@ export async function sendLandlordFinishedNotice(
     );
     // Thrown, not skipped: without this message nobody asks the landlord to confirm.
     if (!message) throw new Error('the landlord has no link to confirm the finished work on');
-    return { ...message, recipient };
+    return { ...message, recipient, payerPartyId: job.payerPartyId };
   });
   if (!due) return 'not_due';
-  const { recipient, ...message } = due;
+  const { recipient, payerPartyId, ...message } = due;
+  // The recorded payer's tries keep the key they always had, so sends made before this change are still recognised.
+  const noticeKey =
+    recipient === payerPartyId
+      ? `${FINISHED_NOTICE_KEY}${jobId}`
+      : `${FINISHED_NOTICE_KEY}${jobId}:${recipient}`;
   let outcome: Awaited<ReturnType<typeof sendInSlots>>;
   try {
     outcome = await sendInSlots(
@@ -313,7 +318,7 @@ export async function sendLandlordFinishedNotice(
             jobId,
             sender: 'system.notification',
             approver: notifier,
-            idempotencyKey: slotKey(`${FINISHED_NOTICE_KEY}${jobId}:${recipient}`, slot),
+            idempotencyKey: slotKey(noticeKey, slot),
           },
           {
             ...deps,

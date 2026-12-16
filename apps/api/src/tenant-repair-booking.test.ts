@@ -1749,7 +1749,7 @@ describe('a repair whose manager has lost access', () => {
 
   // Intent: "A revoked manager loses access at once", also by a link they kept.
   it('opens nothing by the link the manager kept, whichever way it is tried', async () => {
-    const repair = await another(87, '2026-12-17');
+    const repair = await another(11, '2026-12-17');
     expect((await app.request(path('view', repair.token))).status).toBe(200);
     await scoped((scope) => revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }));
     for (const route of routes) {
@@ -1766,7 +1766,7 @@ describe('a repair whose manager has lost access', () => {
 
   // Intent: HAO-1260, "the required sign-off stays owned": the desk's card cannot be waved away.
   it('keeps the desk’s sign-off card until someone who may sign off holds it', async () => {
-    const repair = await another(89, '2026-12-18');
+    const repair = await another(13, '2026-12-18');
     await scoped((scope) => revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }));
     await scoped(async (scope) => {
       await blockFinishedNotice(scope, {
@@ -1802,5 +1802,62 @@ describe('a repair whose manager has lost access', () => {
     ])
       await expect(attempt()).rejects.toBeInstanceOf(DeskActionError);
     expect((await scoped(listOpenExceptions)).some((row) => row.key === card.key)).toBe(true);
+  });
+
+  // Intent: the sign-off stays owned and the former manager stays out after the desk hands it on.
+  it('hands the sign-off to the home’s new manager on a new link and leaves the payer unchanged', async () => {
+    const repair = await another(15, '2026-12-19');
+    const successor = await scoped(async (scope) => {
+      await revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY });
+      await blockFinishedNotice(scope, {
+        jobId: repair.jobId,
+        recipientPartyId: repair.landlordPartyId,
+        by: BY,
+      });
+      const next = await addLandlord(scope, {
+        ...writing,
+        name: 'Alex Example',
+        phone: '+447700900917',
+        kind: 'manager',
+      });
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: next.partyId })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `tenant-repair:handoff:${repair.propertyId}`,
+      });
+      return next;
+    });
+    const card = (await scoped(listOpenExceptions)).find(
+      (row) => row.kind === 'held' && row.reason === 'sign_off_without_payer' && row.jobId === repair.jobId,
+    )!;
+    await resolveDeskException(t.db, ben(), card.key, 'assigned', NOW);
+
+    // The copy the former manager kept opens nothing; the successor's link does.
+    expect((await app.request(path('view', repair.token))).status).toBe(404);
+    const [fresh] = await t.admin<{ token: string }>(
+      'select l.token from quote_links l join quotes q on q.business_id = l.business_id and q.id = l.quote_id where l.business_id = $1 and q.job_id = $2',
+      [business.businessId, repair.jobId],
+    );
+    expect(fresh!.token).not.toBe(repair.token);
+    expect((await app.request(path('view', fresh!.token))).status).toBe(200);
+    // The payer on record has not changed, and exactly one sign-off card was closed.
+    const [job] = await t.admin<{ payer: string }>(
+      'select customer_party_id as payer from jobs where id = $1',
+      [repair.jobId],
+    );
+    expect(job!.payer).toBe(repair.landlordPartyId);
+    expect(successor.partyId).not.toBe(job!.payer);
+    expect((await scoped(listOpenExceptions)).some((row) => row.key === card.key)).toBe(false);
   });
 });

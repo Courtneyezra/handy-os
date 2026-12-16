@@ -1421,6 +1421,15 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
           },
         ]
       : [];
+  // No close: the sign-off stays owned until the home's current manager holds it.
+  if (item.kind === 'held' && item.reason === 'sign_off_without_payer')
+    return [
+      {
+        label: 'Hand the sign-off to the home’s manager',
+        key: 'resolveException',
+        body: { resolution: 'assigned' },
+      },
+    ];
   if (item.kind === 'held') {
     const spam = item.recovery?.senderToIgnore;
     return [

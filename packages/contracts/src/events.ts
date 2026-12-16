@@ -2423,6 +2423,7 @@ export const EVENT_REGISTRY = {
     }),
   },
   'quote.link_created': { subject: 'quote_links', version: 1, payload: z.strictObject({ quoteId: id }) },
+  'quote.link_rotated': { subject: 'quote_links', version: 1, payload: z.strictObject({ quoteId: id }) },
   /** The customer first opened a version of their quote: its price is held until `lockedUntil`. */
   'quote.price_locked': {
     subject: 'quote_price_locks',

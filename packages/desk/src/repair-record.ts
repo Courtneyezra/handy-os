@@ -11,6 +11,7 @@ import {
   FINISHED_NOTICE_KEY,
   SIGN_OFF_HOLD_REASON,
   signOffHoldKey,
+  systemActor,
   type Actor,
   type RepairAction,
 } from '@handy-os/contracts';
@@ -19,7 +20,7 @@ import { repairAuthority } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import { raiseException, resolveException } from './exceptions';
 
-const { jobs, landlords, repairs } = schema;
+const { jobs, properties, repairs } = schema;
 
 export type RepairRecord = typeof repairs.$inferSelect;
 
@@ -57,20 +58,30 @@ export async function openRepair(scope: BusinessScope, jobId: string, by: Actor)
 }
 
 /**
- * Whether a job is a repair the contract covers: one a tenant reported, or one whose customer is a
- * landlord or manager the business keeps. A manager's role can end, but the record that they were
- * one stays, which is what makes a former manager the case to stop. An ordinary customer's job is not.
+ * Whether a job is a repair the contract covers: one a tenant reported, one at a home its customer
+ * is recorded as managing or owning, or one that already has its record. The record is what keeps a
+ * repair covered once the home changes hands, so a former manager's link stays the case to stop. An
+ * ordinary job of a customer who merely has a landlord record is not a repair.
  */
 export async function isRepairJob(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
-    .select({ tenant: jobs.tenantPartyId, landlord: landlords.id })
+    .select({
+      tenant: jobs.tenantPartyId,
+      customer: jobs.customerPartyId,
+      managing: properties.managingPartyId,
+      owner: properties.ownerPartyId,
+      record: repairs.id,
+    })
     .from(jobs)
-    .leftJoin(
-      landlords,
-      and(eq(landlords.businessId, jobs.businessId), eq(landlords.partyId, jobs.customerPartyId)),
-    )
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .leftJoin(repairs, and(eq(repairs.businessId, jobs.businessId), eq(repairs.jobId, jobs.id)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  return !!job && (!!job.tenant || !!job.landlord);
+  if (!job) return false;
+  return !!(
+    job.tenant ||
+    job.record ||
+    (job.customer && (job.managing === job.customer || job.owner === job.customer))
+  );
 }
 
 /**
@@ -81,6 +92,10 @@ export async function isRepairJob(scope: BusinessScope, jobId: string): Promise<
 export async function repairActorOf(scope: BusinessScope, jobId: string): Promise<string | null> {
   const record = await repairRecordOf(scope, jobId);
   if (record?.signOffPartyId) return record.signOffPartyId;
+  return payerOf(scope, jobId);
+}
+
+async function payerOf(scope: BusinessScope, jobId: string): Promise<string | null> {
   const [job] = await scope.tx
     .select({ customer: jobs.customerPartyId })
     .from(jobs)
@@ -95,7 +110,13 @@ export async function linkMayAct(
   action: RepairAction,
 ): Promise<boolean> {
   if (!(await isRepairJob(scope, jobId))) return true;
-  const actor = await repairActorOf(scope, jobId);
+  // The record is made on the first use of a repair's link, while its manager still holds it, so a
+  // home that later changes hands leaves the repair covered.
+  const record = await openRepair(scope, jobId, systemActor('repair_record'));
+  const actor =
+    record.signOffPartyId && (action === 'sign_off' || action === 'see_evidence')
+      ? record.signOffPartyId
+      : await payerOf(scope, jobId);
   return !!actor && (await repairAuthority(scope, actor, jobId, action)).allowed;
 }
 
@@ -108,6 +129,12 @@ export async function blockFinishedNotice(
   input: { jobId: string; recipientPartyId: string; by: Actor },
 ): Promise<RepairRecord> {
   const record = await openRepair(scope, input.jobId, input.by);
+  // A late failure for someone the sign-off has since passed from is no news: it must not undo the hand-off.
+  if (
+    record.signOffOwner === 'payer' &&
+    (record.signOffPartyId ?? (await payerOf(scope, input.jobId))) !== input.recipientPartyId
+  )
+    return record;
   const from = record.signOffOwner;
   if (record.finishedNotice !== 'blocked' || from !== 'desk') {
     await scope.tx
@@ -141,6 +168,19 @@ export async function blockFinishedNotice(
     by: input.by,
   });
   return (await repairRecordOf(scope, input.jobId))!;
+}
+
+/** Who the home's record names to manage it now, else its owner: the person the desk would hand a sign-off to. */
+export async function homeHolderOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [home] = await scope.tx
+    .select({ managing: properties.managingPartyId, owner: properties.ownerPartyId })
+    .from(jobs)
+    .innerJoin(
+      properties,
+      and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return home?.managing ?? home?.owner ?? null;
 }
 
 export class SignOffHandOffRefusedError extends Error {
@@ -189,7 +229,7 @@ export async function handOffSignOff(
   await enqueueJob(scope, {
     type: 'landlord.finished_notice',
     payload: { jobId: input.jobId },
-    dedupeKey: `landlord.finished_notice:${input.jobId}:${input.toPartyId}`,
+    dedupeKey: `landlord.finished_notice:${input.jobId}:${input.toPartyId}:${record.updatedAt.getTime()}`,
   });
   await resolveException(scope, {
     key: signOffHoldKey(input.jobId),

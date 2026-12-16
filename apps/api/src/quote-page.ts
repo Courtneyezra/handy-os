@@ -152,6 +152,7 @@ import {
   transitionJobStage,
   widenJobCustomerTimeframe,
   linkMayAct as repairLinkMayAct,
+  repairActorOf,
 } from '@handy-os/desk';
 import {
   customerWindow,
@@ -2264,7 +2265,19 @@ function repairActionOf(pathname: string): RepairAction | null {
   const is = (...routes: RegExp[]) => routes.some((route) => route.test(pathname));
   if (is(ROUTES.completion)) return 'sign_off';
   if (is(ROUTES.cancel)) return 'cancel';
-  if (is(ROUTES.customerMedia, ROUTES.view, ROUTES.open, ROUTES.refresh, ROUTES.picks)) return 'see_evidence';
+  if (
+    is(
+      ROUTES.customerMedia,
+      ROUTES.view,
+      ROUTES.open,
+      ROUTES.refresh,
+      ROUTES.picks,
+      ROUTES.link,
+      ROUTES.preview,
+      ROUTES.messageUs,
+    )
+  )
+    return 'see_evidence';
   if (
     is(
       ROUTES.checkout,
@@ -4012,6 +4025,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const standing = await inBusinessOf(token, (scope) => standingOf(scope, token));
     if (!standing || !businessId) return json(404, NOT_FOUND, cors);
     if (!deps.payments || !deps.notices) return json(503, { error: 'notices_not_configured' }, cors);
+    // Whoever holds the sign-off now signs, and is the one the record names: the desk's hand-off
+    // changes the signer, never the payer.
+    const signer =
+      (await inBusinessOf(token, (scope) => repairActorOf(scope, standing.jobId))) ??
+      standing.customerPartyId;
     try {
       const confirmed = await confirmCustomerCompletion(
         deps.db,
@@ -4019,7 +4037,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         {
           ...parsed.data,
           jobId: standing.jobId,
-          byPartyId: standing.customerPartyId,
+          byPartyId: signer,
         },
         deps.photos ?? objectStoreFromEnv(),
       );
@@ -4242,6 +4260,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         ? await inBusinessOf(token, async (scope) => {
             const standing = await standingOf(scope, token);
             if (!standing) return null;
+            // Read in the transaction that signs, so a revocation cannot fall between the two.
+            if (!(await repairLinkMayAct(scope, standing.jobId, 'see_evidence'))) return null;
             const [file] = await customerMediaOfJob(scope, standing, documentId);
             const [video] = file ? [] : await extraWorkVideosOfJob(scope, standing.jobId, documentId);
             const found = file ?? video;
@@ -4627,6 +4647,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           : json(405, { error: 'method_not_allowed' });
       }
       if ((token = tokenOf(ROUTES.preview)) || (token = tokenOf(ROUTES.link))) {
+        if (!(await linkMayActOnRepair(token, 'see_evidence'))) return json(404, NOT_FOUND);
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = ROUTES.preview.test(pathname) ? 'quotes/preview' : 'quotes/link';
         return ROUTES.preview.test(pathname) ? await previewImage(token) : await link(token);

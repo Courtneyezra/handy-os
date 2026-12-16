@@ -38,6 +38,7 @@ import { createQuoteLink } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { sendLandlordFinishedNotice } from './landlord-notice';
 import { loadRepairView } from './repair-record';
+import { isRepairJob } from '@handy-os/desk';
 
 const BY = systemActor('repair-record-test');
 const writing = { by: BY, createdFrom: 'staff' as const };
@@ -642,6 +643,73 @@ describe('the sign-off while the desk owns it', () => {
       'select resolved_at as resolved from exceptions where business_id = $1 and job_id = $2',
       [a.businessId, repair.jobId],
     );
-    expect(cards.every((card) => card.resolved !== null)).toBe(true);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.resolved).not.toBeNull();
+  });
+});
+
+describe('which jobs are repairs', () => {
+  const unset = (jobId: string, set: Record<string, unknown>) =>
+    as(a, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set(set)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:job.enquiry_projected:${jobId}:${randomUUID()}`,
+        jobId,
+      });
+    });
+
+  it('counts a tenant’s repair and a manager’s own home, and not an ordinary job of a landlord-record customer', async () => {
+    const repair = await aRepair(a);
+    expect(await as(a, (scope) => isRepairJob(scope, repair.jobId))).toBe(true);
+    // The same customer's job at a home that is not theirs, with no tenant: an ordinary quote.
+    const other = await aRepair(a);
+    await unset(other.jobId, { tenantPartyId: null, propertyId: a.propertyId });
+    expect(await as(a, (scope) => isRepairJob(scope, other.jobId))).toBe(false);
+  });
+
+  it('keeps counting a repair after its home has been handed to another manager', async () => {
+    const repair = await aRepair(a);
+    await unset(repair.jobId, { tenantPartyId: null });
+    expect(await as(a, (scope) => isRepairJob(scope, repair.jobId))).toBe(true);
+    await as(a, (scope) => openRepair(scope, repair.jobId, BY));
+    await as(a, async (scope) => {
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: null, ownerPartyId: null })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:counted`,
+      });
+    });
+    expect(await as(a, (scope) => isRepairJob(scope, repair.jobId))).toBe(true);
+  });
+
+  it('refuses a repair record written with no event', async () => {
+    const repair = await aRepair(a);
+    await expect(
+      as(a, (scope) =>
+        scope.tx.insert(schema.repairs).values({
+          id: randomUUID(),
+          businessId: scope.businessId,
+          jobId: repair.jobId,
+        }),
+      ),
+    ).rejects.toThrow();
   });
 });
