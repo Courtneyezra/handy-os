@@ -2512,26 +2512,28 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(409, { error: 'wallet_unavailable' satisfies QuoteCheckoutRefusal }, cors);
 
     const now = clock();
-    return pay(token, inWallet, async (scope) => {
-      const started = await withTenantAtHome(
-        scope,
-        parsed.data,
-        await startCheckout(
+    return pay(
+      token,
+      inWallet,
+      async (scope) => {
+        const started = await withTenantAtHome(
           scope,
-          token,
           parsed.data,
-          payments.minSessionMinutes,
+          await startCheckout(
+            scope,
+            token,
+            parsed.data,
+            payments.minSessionMinutes,
+            now,
+            choices,
+            payments.name === 'stripe',
+          ),
           now,
-          choices,
-          payments.name === 'stripe',
-        ),
-        now,
-      );
-      // Recorded in the transaction that holds the date, so a refused checkout records no consent.
-      if (started && parsed.data.marketingConsent)
-        await recordConsentFromPage(scope, started.standing, started.by);
-      return started;
-    });
+        );
+        return started;
+      },
+      parsed.data.marketingConsent === true,
+    );
   }
 
   /**
@@ -2596,6 +2598,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     start: (
       scope: BusinessScope,
     ) => Promise<Pick<Started, 'standing' | 'checkout' | 'holdExpiresAt' | 'by'> | null>,
+    ticked = false,
   ): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
     let started;
@@ -2631,6 +2634,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (row.payUrl && startedInWallet !== inWallet)
       return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
     let clientSecret: string | null = null;
+    // The tick counts once the checkout is accepted: every refusal below answers 409 first, so a
+    // refused attempt keeps no consent.
+    const keepTick = () =>
+      ticked ? inBusinessOf(token, (scope) => recordConsentFromPage(scope, standing, by)) : Promise.resolve();
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
       // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
@@ -2674,6 +2681,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         : null;
       if (!clientSecret)
         return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
+      await keepTick();
       const answer: QuoteWalletCheckoutStarted = {
         clientSecret,
         amountPence: row.amountPence,
@@ -2681,6 +2689,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       };
       return json(200, answer, { ...cors, 'cache-control': 'no-store' });
     }
+    await keepTick();
     const answer: QuoteCheckoutStarted = {
       payUrl: row.payUrl!,
       amountPence: row.amountPence,
@@ -2902,26 +2911,29 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const sessionMinutes = payments.minSessionMinutes;
     // The checkout every booking takes: her kept lines, her tier, her answers recorded, the
     // contribution checked; the place is a claim that waits for her payment.
-    return pay(token, inWallet, async (scope) => {
-      const started = await withTenantAtHome(
-        scope,
-        read.data,
-        await startCheckout(
+    return pay(
+      token,
+      inWallet,
+      async (scope) => {
+        const started = await withTenantAtHome(
           scope,
-          token,
           read.data,
-          sessionMinutes,
+          await startCheckout(
+            scope,
+            token,
+            read.data,
+            sessionMinutes,
+            now,
+            choices,
+            payments.name === 'stripe',
+            true,
+          ),
           now,
-          choices,
-          payments.name === 'stripe',
-          true,
-        ),
-        now,
-      );
-      if (started && read.data.marketingConsent)
-        await recordConsentFromPage(scope, started.standing, started.by);
-      return started;
-    });
+        );
+        return started;
+      },
+      read.data.marketingConsent === true,
+    );
   }
 
   /**

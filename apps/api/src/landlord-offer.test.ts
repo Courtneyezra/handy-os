@@ -25,6 +25,7 @@ import { schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import {
   addHome,
+  addIdentifier,
   addLandlord,
   createStubAuthProvider,
   issueLandlordLink,
@@ -331,6 +332,28 @@ describe('the landlord offer form', () => {
       const confirm = await join({ mobile: '07700 900385', marketingConsent: true });
       await whatsapp('+447700900385', confirm.message);
       expect(await consented('+447700900385', seeded.second)).toBeNull();
+    });
+
+    it('is not given by another number of the same person, only by the one typed beside the box', async () => {
+      const joined = await join({ mobile: '07700 900387', marketingConsent: true });
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const landlord = await landlordWithPhone(scope, '+447700900387');
+        await addIdentifier(scope, {
+          partyId: landlord!.partyId,
+          address: { kind: 'phone_e164', value: '+447700900388' },
+          source: 'test',
+          by: systemActor('test'),
+        });
+      });
+      await whatsapp('+447700900388', joined.message);
+      expect(await consented('+447700900387')).toBe(false);
+    });
+
+    it('is dropped by a STOP sent while the number is still to be confirmed', async () => {
+      const joined = await join({ mobile: '07700 900389', marketingConsent: true });
+      await whatsapp('+447700900389', 'STOP');
+      await whatsapp('+447700900389', joined.message);
+      expect(await consented('+447700900389')).toBe(false);
     });
 
     it('takes an earlier tick back when the form is sent again unticked', async () => {

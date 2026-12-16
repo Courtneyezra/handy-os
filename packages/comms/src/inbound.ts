@@ -297,12 +297,19 @@ export async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTu
 /** Record an opt-out the turn's words were, or a clear yes to offers, on the address they arrived on. */
 async function recordOptOutIfAsked(
   scope: BusinessScope,
-  said: { text: string | null | undefined; from: PartyIdentifier; channel: Channel; turnId: string },
+  said: {
+    text: string | null | undefined;
+    /** What the sender alone wrote, where `text` also holds a subject or a quoted message. */
+    ownText?: string | null;
+    from: PartyIdentifier;
+    channel: Channel;
+    turnId: string;
+  },
 ): Promise<ConsentScope | null> {
   const match = detectOptOut(said.text);
   if (!match) {
     // A clear yes to offers is consent, recorded from the turn that gave it (the stop above withdraws it).
-    if (detectMarketingYes(said.text))
+    if (detectMarketingYes(said.ownText ?? said.text))
       await recordMarketingConsent(scope, {
         identifierId: said.from.identifierId,
         partyId: said.from.partyId,
@@ -457,6 +464,20 @@ const header = (email: ReceivedEmail, name: string): string | null => {
   return null;
 };
 
+/**
+ * What the sender wrote in an email: the text part, or the HTML with every quoted block taken out
+ * before the markup goes, so a reply's quoted earlier message is never read as their words.
+ */
+export function emailAuthoredText(email: ReceivedEmail): string {
+  if (email.text?.trim()) return email.text.replace(/\r\n/g, '\n').trim();
+  return emailText({
+    ...email,
+    html: (email.html ?? '')
+      .replace(/<blockquote\b[^>]*>[\s\S]*?<\/blockquote>/gi, '')
+      .replace(/<div[^>]*class="[^"]*\b(?:gmail_quote|yahoo_quoted)\b[^"]*"[^>]*>[\s\S]*$/i, ''),
+  });
+}
+
 /** An email's words: its text part, or its HTML with the markup taken off. */
 export function emailText(email: ReceivedEmail): string {
   if (email.text?.trim()) return email.text.replace(/\r\n/g, '\n').trim();
@@ -599,6 +620,7 @@ export async function receiveEmail(
       text: detectOptOut(ownWords(body))
         ? ownWords(body)
         : turnWords({ channel: 'email', subject: email.subject, body }),
+      ownText: emailAuthoredText(email),
       from,
       channel: 'email',
       turnId: turn.turnId,

@@ -264,6 +264,14 @@ describe('the footer pays', () => {
     }
   });
 
+  it('offers no such box where another party is named to pay', async () => {
+    show(sheetView({ payerNamed: true }), { wallet: fakeWallet(null), card: fakeCard('broken') });
+    await ready();
+    await book();
+    await within(sheet()).findByRole('button', { name: `Pay ${PRESET_TODAY} by card` });
+    expect(within(sheet()).queryByRole('checkbox', { name: /offers and news/ })).toBeNull();
+  });
+
   it('takes an address first, where paying still needs one', async () => {
     show(sheetView({ serviceAddress: { needed: true, postcode: null } }), { wallet: fakeWallet('apple') });
     await ready();

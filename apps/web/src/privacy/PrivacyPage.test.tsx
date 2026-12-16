@@ -93,11 +93,12 @@ describe('the privacy notice', () => {
     );
   });
 
-  // The captain approved this paragraph on review of the consent capture (16 Dec 2026).
-  it('says that offers and news come only from a tick or a request, and how to stop them', async () => {
+  // The captain approved this exact paragraph, under this heading, on review of the consent capture
+  // (16 Dec 2026).
+  it('says under why we may use it that offers and news need a yes, and how to withdraw it', async () => {
     show(VIEW);
-    expect(await screen.findByRole('article')).toHaveTextContent(
-      'Reply STOP at any time and we stop. We never tick the box for you',
+    expect(await screen.findByRole('region', { name: 'Why we are allowed to use it' })).toHaveTextContent(
+      'If you agree to receive offers and news from Handy Services, we keep a record of your choice and when you made it. We use your contact details to send you those messages with your consent. You can withdraw your consent at any time by replying STOP or by contacting us using the details in this notice. You do not have to opt in to get a quote, book a job or join the landlord plan.',
     );
   });
 

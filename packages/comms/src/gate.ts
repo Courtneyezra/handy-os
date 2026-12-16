@@ -1581,6 +1581,7 @@ async function guardedDelivery(
     assertCurrent ||
     plan.inboundSequence !== undefined ||
     plan.fallback ||
+    plan.entry.requiresMarketingConsent ||
     plan.entry.kind === 'agent' ||
     (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   )
@@ -1622,7 +1623,6 @@ async function mayDeliver(
         .for('update');
       const contact = await conversationControl(scope, plan.conversationId);
       return (
-        (await consentStillLive(scope, plan)) &&
         (await remainsUnanswered(scope, plan)) &&
         (plan.entry.kind === 'person' ||
           ((contact.control !== 'human' || !!plan.entry.passesPersonControl) && !contact.humanHoldsThread))
@@ -1634,8 +1634,9 @@ async function mayDeliver(
 }
 
 /**
- * A sender that needs marketing consent is checked again at delivery, in the delivery guard: a stop
- * recorded between planning and the provider call must still hold the message back.
+ * A sender that needs marketing consent is checked again at delivery, after the contact's lock is
+ * taken, in the transaction that also hands the message to the provider: a stop that committed under
+ * that lock holds the message back, and one that waits for it comes after the send.
  */
 async function consentStillLive(scope: BusinessScope, plan: Plan): Promise<boolean> {
   return !plan.entry.requiresMarketingConsent || hasMarketingConsent(scope, plan.partyId);
@@ -1649,7 +1650,6 @@ async function contactMayDeliver(
   assertCurrent?: GateDeps['assertCurrent'],
 ): Promise<boolean> {
   await assertCurrent?.(scope);
-  if (!(await consentStillLive(scope, plan))) return false;
   if (plan.bursts && channel === 'whatsapp') {
     const [turn] = await scope.tx
       .select({ status: turns.status, channel: turns.channel })
@@ -1677,6 +1677,7 @@ async function contactMayDeliver(
   )
     return false;
   await lockContact(scope, plan.partyId, plan.jobId);
+  if (!(await consentStillLive(scope, plan))) return false;
   if (plan.sender === 'contractor.message' && channel === 'sms') {
     const session = plan.jobId ? await maskedSessionForJob(scope, plan.jobId, now()) : null;
     if (

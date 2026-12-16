@@ -1487,17 +1487,33 @@ describe('book and pay in one step', () => {
     expect(await consents()).toBe(before);
 
     now = NOW;
-    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
-    const customer = await seedFixtureCustomer(t.db, seeded.first);
-    await withBusiness(t.db, seeded.first, (scope) =>
-      addIdentifier(scope, {
-        partyId: customer,
-        address: { kind: 'phone_e164', value: '+447700900899' },
-        source: 'test',
-        by: TEST,
-      }),
-    );
-    const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    const fresh = async (phone: string) => {
+      const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+      const customer = await seedFixtureCustomer(t.db, seeded.first);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        addIdentifier(scope, {
+          partyId: customer,
+          address: { kind: 'phone_e164', value: phone },
+          source: 'test',
+          by: TEST,
+        }),
+      );
+      return seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    };
+
+    // A payment already under way refuses a different choice late, after the request was read.
+    const underway = await fresh('+447700900898');
+    await checkout(underway.token, DEPOSIT);
+    const late = await post(path('checkout', underway.token), {
+      day: THU,
+      slot: 'pm',
+      paymentOption: 'pay_in_full',
+      marketingConsent: true,
+    });
+    expect([late.status, await late.json()]).toEqual([409, { error: 'payment_in_progress' }]);
+    expect(await consents()).toBe(before);
+
+    const fixture = await fresh('+447700900899');
     await withBusiness(t.db, seeded.first, (scope) =>
       setPayerName(scope, {
         jobId: fixture.jobId,

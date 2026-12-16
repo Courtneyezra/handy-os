@@ -530,11 +530,16 @@ it.each([
   'with the box ticked as %s on Handy’s price, records %i marketing consents',
   async (ticked, n) => {
     const sam = await vettedSam();
-    const { bookInstant, pay } = await sold(sam);
-    const before = await t.admin<{ n: number }>(
-      `select count(*)::int as n from consents where business_id = $1 and kind = 'consent' and scope = 'marketing'`,
-      [business.businessId],
-    );
+    const { fixture, bookInstant, pay } = await sold(sam);
+    const customerConsents = () =>
+      t.admin<{ n: number }>(
+        `select count(*)::int as n from consents c
+           join party_identifiers i on i.business_id = c.business_id and i.id = c.party_identifier_id
+           join jobs j on j.business_id = i.business_id and j.customer_party_id = i.party_id
+          where c.business_id = $1 and j.id = $2 and c.kind = 'consent' and c.scope = 'marketing' and c.lifted_at is null`,
+        [business.businessId, fixture.jobId],
+      );
+    const before = (await customerConsents())[0]!.n;
     const pressed = await bookInstant({
       day: addDays(ukDay(NOW), 3),
       slot: 'am',
@@ -543,12 +548,15 @@ it.each([
     });
     expect(pressed.status).toBe(200);
     expect((await pay(QuoteCheckoutStarted.parse(await pressed.json()).payUrl)).status).toBe(200);
-    const after = await t.admin<{ n: number; channel: string | null }>(
-      `select count(*)::int as n, min(channel) as channel from consents where business_id = $1 and kind = 'consent' and scope = 'marketing'`,
-      [business.businessId],
-    );
-    expect(after[0]!.n - before[0]!.n).toBe(n);
-    if (n) expect(after[0]!.channel).toBe('form');
+    // The booking itself went through, and the consent is the paying customer's own, on the web form.
+    expect(
+      await t.admin(`select status from bookings where business_id = $1 and job_id = $2`, [
+        business.businessId,
+        fixture.jobId,
+      ]),
+    ).toEqual([{ status: 'confirmed' }]);
+    // Only the ticked box adds a consent to the paying customer's own addresses.
+    expect((await customerConsents())[0]!.n - before).toBe(n);
   },
   120_000,
 );

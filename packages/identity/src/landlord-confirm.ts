@@ -7,7 +7,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { LANDLORD_JOIN_MINUTES, partyActor, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq, gt, gte, ne } from 'drizzle-orm';
 import { parsePhone } from './addresses';
 import { issueLandlordLink, LandlordRefusedError } from './homes';
 import { recordMarketingConsent } from './consent';
@@ -16,7 +16,7 @@ import { findPartyByAddress } from './parties';
 import { can } from './permissions';
 import { loadPrincipal } from './roles';
 
-const { landlords } = schema;
+const { consents, landlords, partyIdentifiers } = schema;
 
 /** A number a handyman or staff member holds is theirs: the offer form makes no landlord of it. */
 export async function refuseTeamNumber(scope: BusinessScope, typed: string): Promise<void> {
@@ -34,7 +34,13 @@ const ofBusiness = (scope: BusinessScope, landlordId: string) =>
 /** A new code and browser token. The code before them no longer confirms. */
 export async function startLandlordConfirmation(
   scope: BusinessScope,
-  input: { landlordId: string; by: Actor; now: Date; marketingConsent?: true },
+  input: {
+    landlordId: string;
+    by: Actor;
+    now: Date;
+    /** The identifier the form's typed number resolved to, when its marketing box was ticked. */
+    marketingConsentIdentifierId?: string;
+  },
 ): Promise<{ token: string; code: string }> {
   const token = newInvitationToken(scope.businessId);
   const code = String(randomInt(10_000)).padStart(4, '0');
@@ -45,7 +51,8 @@ export async function startLandlordConfirmation(
       confirmHash: hashLinkToken(token),
       confirmExpiresAt: new Date(input.now.getTime() + LANDLORD_JOIN_MINUTES * 60_000),
       // The latest submission's box decides: a form sent again unticked takes the earlier tick back.
-      marketingConsentPending: input.marketingConsent === true,
+      marketingConsentIdentifierId: input.marketingConsentIdentifierId ?? null,
+      marketingConsentAskedAt: input.marketingConsentIdentifierId ? input.now : null,
     })
     .where(ofBusiness(scope, input.landlordId))
     .returning({ id: landlords.id, partyId: landlords.partyId });
@@ -112,7 +119,12 @@ export async function confirmLandlordCode(
   input: { partyId: string; code: string; by: Actor; now: Date; identifierId?: string },
 ): Promise<{ landlordId: string; token: string; partyId: string } | null> {
   const [row] = await scope.tx
-    .select({ id: landlords.id, hash: landlords.confirmHash, pending: landlords.marketingConsentPending })
+    .select({
+      id: landlords.id,
+      hash: landlords.confirmHash,
+      askedFor: landlords.marketingConsentIdentifierId,
+      askedAt: landlords.marketingConsentAskedAt,
+    })
     .from(landlords)
     .where(
       and(
@@ -128,11 +140,21 @@ export async function confirmLandlordCode(
   const linkHash = hashLinkToken(link.token);
   await scope.tx
     .update(landlords)
-    .set({ browserHash: row.hash, browserLinkHash: linkHash, marketingConsentPending: false })
+    .set({
+      browserHash: row.hash,
+      browserLinkHash: linkHash,
+      marketingConsentIdentifierId: null,
+      marketingConsentAskedAt: null,
+    })
     .where(ofBusiness(scope, row.id));
   // The box ticked on the form counts now that the number it was typed with has answered: consent on
-  // the address the code came from, never on another the person happens to hold.
-  if (row.pending && input.identifierId)
+  // that very identifier, never on another the person holds, and not after a STOP sent since.
+  if (
+    row.askedFor &&
+    row.askedAt &&
+    row.askedFor === input.identifierId &&
+    !(await stoppedSince(scope, input.partyId, row.askedAt))
+  )
     await recordMarketingConsent(scope, {
       identifierId: input.identifierId,
       partyId: input.partyId,
@@ -167,4 +189,29 @@ export async function closeLandlordConfirmation(
     payload: {},
     idempotencyKey: `landlord.confirmation_closed:${randomUUID()}`,
   });
+}
+
+/** Whether the party sent a marketing or all-messages STOP at or after the instant, lifted since or not. */
+async function stoppedSince(scope: BusinessScope, partyId: string, since: Date): Promise<boolean> {
+  const [stop] = await scope.tx
+    .select({ id: consents.id })
+    .from(consents)
+    .innerJoin(
+      partyIdentifiers,
+      and(
+        eq(partyIdentifiers.businessId, consents.businessId),
+        eq(partyIdentifiers.id, consents.partyIdentifierId),
+      ),
+    )
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(partyIdentifiers.partyId, partyId),
+        eq(consents.kind, 'opt_out'),
+        ne(consents.scope, 'call'),
+        gte(consents.recordedAt, since),
+      ),
+    )
+    .limit(1);
+  return Boolean(stop);
 }

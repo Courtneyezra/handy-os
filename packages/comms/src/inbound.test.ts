@@ -742,7 +742,7 @@ describe('a clear yes to offers in a chat', () => {
 
   it('records consent from the turn that said it, and a later stop withdraws it', async () => {
     const phone = mobile();
-    const yes = await receive(whatsapp(phone, { body: 'Yes please, send me your offers by WhatsApp' }));
+    const yes = await receive(whatsapp(phone, { body: 'Yes please, send me your offers' }));
     if (yes.outcome !== 'recorded') throw Error(yes.outcome);
     expect(await live(yes.partyId)).toBe(true);
     expect(await consentTurn(yes.partyId)).toEqual([
@@ -764,6 +764,10 @@ describe('a clear yes to offers in a chat', () => {
     'Please send me updates about my booking',
     'my tap is dripping, please send me an update on the quote',
     'Send me your offers by WhatsApp only',
+    'Please email me your offers',
+    'The ad said "send me your offers"',
+    'The advert says send me your offers and I laughed',
+    'My neighbour told me to ask you to send me offers',
     'Just send me the news about the job',
   ])('records nothing for %j', async (body) => {
     const sent = await receive(whatsapp(mobile(), { body }));
@@ -847,20 +851,34 @@ describe('an inbound email', () => {
   });
 
   it('records consent from an email that opts in, and not from the same words quoted in a reply', async () => {
-    const optIn = await take(
-      email({ subject: 'Offers', text: 'Hello, please send me your offers by email. Thanks' }),
+    const optIn = await take(email({ subject: 'Offers', text: 'Hello, please send me your offers. Thanks' }));
+    const html = await take(
+      email({
+        subject: 'Re: Your quote',
+        text: null,
+        html: '<p>Thanks, the date is fine.</p><blockquote>Send me your offers and sign me up for the newsletter</blockquote>',
+      }),
     );
+    const subjectOnly = await take(email({ subject: 'Send me your offers', text: 'The date is fine.' }));
     const quoted = await take(
       email({
         subject: 'Re: Your quote',
         text: 'Thanks, the date is fine.\n\nOn Mon, 5 Oct 2026, Handy Services wrote:\n> Send me your offers\n> and sign me up for the newsletter',
       }),
     );
-    if (optIn.outcome !== 'recorded' || quoted.outcome !== 'recorded') throw Error('not recorded');
+    if (
+      optIn.outcome !== 'recorded' ||
+      quoted.outcome !== 'recorded' ||
+      html.outcome !== 'recorded' ||
+      subjectOnly.outcome !== 'recorded'
+    )
+      throw Error('not recorded');
     const live = (partyId: string) =>
       withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, partyId));
     expect(await live(optIn.partyId)).toBe(true);
     expect(await live(quoted.partyId)).toBe(false);
+    expect(await live(html.partyId)).toBe(false);
+    expect(await live(subjectOnly.partyId)).toBe(false);
   });
 
   it.each(['I have received no messages about my quote', 'I received no texts about my booking'])(
