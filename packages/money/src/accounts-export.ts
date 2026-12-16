@@ -11,7 +11,7 @@
  * of a payment is the one recorded on it, never today's setting, so a quarter taxed before a change
  * still reads as it was taxed.
  */
-import { schema, type BusinessScope } from '@handy-os/db';
+import { readSettingHistory, schema, type BusinessScope } from '@handy-os/db';
 import type { LedgerAccount, LedgerEntryKind, VatScheme } from '@handy-os/contracts';
 import { and, eq, gte, inArray, lte, or } from 'drizzle-orm';
 import { addMonths, isoDate, ukDate } from './dates';
@@ -33,6 +33,10 @@ interface DatedEntry {
   payment: { scheme: VatScheme; vatChargedPence: number } | null;
   /** The scheme the job was last taken under, for an entry (a refund) that records no payment. */
   jobScheme: VatScheme | null;
+  /** The scheme this entry was taxed under, from its payment, its job's payments or the dated history; null when unprovable. */
+  scheme: VatScheme | null;
+  /** For a payout entry: the scheme at the original purchase (also for its reversal). */
+  purchaseScheme: VatScheme | null;
   /** Construction reverse-charge VAT this payout entry accounts for: negative when it is undone. */
   reverseChargePence: number;
   /** CIS actually withheld when this entry paid a payout (negative on a reversal), as the monthly return counts it. */
@@ -94,6 +98,8 @@ async function entriesBetween(scope: BusinessScope, from: string, to: string): P
         net: {},
         payment: null,
         jobScheme: null,
+        scheme: null,
+        purchaseScheme: null,
         reverseChargePence: 0,
         cisWithheldPence: 0,
         at: row.occurredAt.getTime(),
@@ -115,6 +121,25 @@ async function entriesBetween(scope: BusinessScope, from: string, to: string): P
  * is paid. Only the rows behind the selected entries are read.
  */
 async function attachSnapshots(scope: BusinessScope, found: DatedEntry[]): Promise<void> {
+  const schemeAtJob = await attachPayments(scope, found);
+  await attachPayouts(scope, found, schemeAtJob);
+  await resolveSchemes(scope, found);
+}
+
+type SchemeAtJob = (jobId: string | null, at: number) => VatScheme | null;
+
+async function attachPayments(scope: BusinessScope, found: DatedEntry[]): Promise<SchemeAtJob> {
+  const byJob = new Map<string, { jobId: string; scheme: VatScheme; receivedAt: Date }[]>();
+  // The scheme of the job's latest payment up to `at`, never a later one.
+  const schemeAtJob: SchemeAtJob = (jobId, at) => {
+    let latest: { scheme: VatScheme; at: number } | null = null;
+    for (const p of byJob.get(jobId ?? '') ?? []) {
+      const received = p.receivedAt.getTime();
+      if (received <= at && received >= (latest?.at ?? -Infinity))
+        latest = { scheme: p.scheme, at: received };
+    }
+    return latest?.scheme ?? null;
+  };
   const jobIds = [...new Set(found.flatMap((e) => (e.jobId ? [e.jobId] : [])))];
   if (jobIds.length) {
     const taken = await scope.tx
@@ -128,20 +153,17 @@ async function attachSnapshots(scope: BusinessScope, found: DatedEntry[]): Promi
       .from(payments)
       .where(and(eq(payments.businessId, scope.businessId), inArray(payments.jobId, jobIds)));
     const byEntry = new Map(taken.map((p) => [p.ledgerEntryId, p]));
-    const byJob = new Map<string, typeof taken>();
     for (const p of taken) byJob.set(p.jobId, [...(byJob.get(p.jobId) ?? []), p]);
     for (const entry of found) {
       const own = byEntry.get(entry.id);
       if (own) entry.payment = { scheme: own.scheme, vatChargedPence: own.vatPence };
-      // A refund is read under the scheme of the job's latest payment up to then, never a later one.
-      let latest: { scheme: VatScheme; at: number } | null = null;
-      for (const p of byJob.get(entry.jobId ?? '') ?? []) {
-        const at = p.receivedAt.getTime();
-        if (at <= entry.at && at >= (latest?.at ?? -Infinity)) latest = { scheme: p.scheme, at };
-      }
-      entry.jobScheme = latest?.scheme ?? null;
+      entry.jobScheme = schemeAtJob(entry.jobId, entry.at);
     }
   }
+  return schemeAtJob;
+}
+
+async function attachPayouts(scope: BusinessScope, found: DatedEntry[], schemeAtJob: SchemeAtJob) {
   const byId = new Map(found.map((e) => [e.id, e]));
   // A payout names no entry once it is reversed (its paid entry is cleared), so a paid or reversal entry is
   // tied to its payout by the key it was posted under.
@@ -187,14 +209,70 @@ async function attachSnapshots(scope: BusinessScope, found: DatedEntry[]): Promi
     })
     .from(payouts)
     .where(and(eq(payouts.businessId, scope.businessId), or(...behind)));
+  const lateDue = rows.map((r) => r.dueEntryId).filter((id) => !byId.has(id));
+  const dueTimes = new Map<string, number>();
+  if (lateDue.length)
+    for (const row of await scope.tx
+      .select({ id: ledgerEntries.id, occurredAt: ledgerEntries.occurredAt })
+      .from(ledgerEntries)
+      .where(and(eq(ledgerEntries.businessId, scope.businessId), inArray(ledgerEntries.id, lateDue))))
+      dueTimes.set(row.id, row.occurredAt.getTime());
   for (const payout of rows) {
     const reversalEntry = byId.get(reversedBy.get(payout.id) ?? '');
     const paid = byId.get(paidBy.get(payout.id) ?? '');
     const due = byId.get(payout.dueEntryId);
+    if (due) due.purchaseScheme = schemeAtJob(due.jobId, due.at);
+    if (reversalEntry) {
+      const dueAt = dueTimes.get(payout.dueEntryId) ?? due?.at;
+      reversalEntry.purchaseScheme = dueAt === undefined ? null : schemeAtJob(reversalEntry.jobId, dueAt);
+    }
     if (payout.reverseCharge && due) due.reverseChargePence += payout.reverseChargePence;
     if (payout.reverseCharge && reversalEntry) reversalEntry.reverseChargePence -= payout.reverseChargePence;
     if (paid) paid.cisWithheldPence += payout.cisPence;
     if (reversalEntry) reversalEntry.cisWithheldPence -= payout.cisPence;
+  }
+}
+
+/**
+ * The scheme at a moment, from the business's dated registration events and `vat.scheme` history, for
+ * an entry no payment explains (a landlord's plan fee, say). Null when the history does not reach back
+ * to the moment, so the return says it is unproven rather than borrowing today's setting.
+ */
+async function resolveSchemes(scope: BusinessScope, found: DatedEntry[]): Promise<void> {
+  const needs = (e: DatedEntry) =>
+    (e.hasTaxPoint && !(e.payment?.scheme ?? e.jobScheme)) || (isPayoutAccrual(e.kind) && !e.purchaseScheme);
+  let history: ((at: number) => VatScheme | null) | null = null;
+  for (const entry of found) {
+    entry.scheme = entry.payment?.scheme ?? entry.jobScheme;
+    if (!needs(entry)) continue;
+    if (!history) {
+      const registered = await scope.tx
+        .select({ occurredAt: events.occurredAt, payload: events.payload })
+        .from(events)
+        .where(
+          and(eq(events.businessId, scope.businessId), eq(events.type, 'business.vat_registration_changed')),
+        );
+      const versions = await readSettingHistory(scope, 'vat.scheme');
+      const flips = registered
+        .map((r) => ({
+          at: r.occurredAt.getTime(),
+          on: (r.payload as { vatRegistered: boolean }).vatRegistered,
+        }))
+        .sort((a, b) => a.at - b.at);
+      const changes = versions
+        .map((v) => ({ at: v.changedAt.getTime(), scheme: v.value as string }))
+        .sort((a, b) => a.at - b.at);
+      history = (at) => {
+        const flip = flips.filter((f) => f.at <= at).at(-1);
+        if (!flip) return null;
+        if (!flip.on) return 'not_registered';
+        if (!changes.length) return 'standard';
+        const change = changes.filter((c) => c.at <= at).at(-1);
+        return change ? (change.scheme === 'flat_rate' ? 'flat_rate' : 'standard') : null;
+      };
+    }
+    if (entry.hasTaxPoint && !entry.scheme) entry.scheme = history(entry.at);
+    if (isPayoutAccrual(entry.kind) && !entry.purchaseScheme) entry.purchaseScheme = history(entry.at);
   }
 }
 
@@ -270,8 +348,7 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
   let unresolved = false;
   for (const entry of entries) {
     if (!entry.hasTaxPoint) continue;
-    const scheme = entry.payment?.scheme ?? entry.jobScheme;
-    if (scheme) recorded.add(scheme);
+    if (entry.scheme) recorded.add(entry.scheme);
     else unresolved = true;
   }
   const schemeBasis = recorded.size && !unresolved ? 'recorded' : 'current_fallback';
@@ -283,8 +360,6 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
     entries.some(
       (e) => isPayoutAccrual(e.kind) && (net(e, 'vat_control') !== 0 || e.reverseChargePence !== 0),
     );
-  // Notice 700/12: on the Flat Rate Scheme only reverse-charge purchases are counted in Box 7.
-  const flatRateOnly = schemes.includes('flat_rate') && !schemes.includes('standard');
 
   let vatDue = 0;
   let sales = 0;
@@ -293,7 +368,7 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
   let reverseCharge = 0;
   for (const entry of entries) {
     if (entry.hasTaxPoint) {
-      const scheme = entry.payment?.scheme ?? entry.jobScheme ?? fallback;
+      const scheme = entry.scheme ?? fallback;
       vatDue -= net(entry, 'vat_control');
       // A refund paid out of an unallocated receipt was never a sale, so it comes off the cash.
       const taken = cash(entry) + net(entry, 'unallocated_receipts');
@@ -301,7 +376,8 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
       else if (scheme === 'standard') sales += taken + net(entry, 'vat_control');
     } else if (isPayoutAccrual(entry.kind) && registered) {
       reclaimed += net(entry, 'vat_control');
-      if (!flatRateOnly || entry.reverseChargePence !== 0)
+      // Notice 700/12: a Flat Rate purchase counts in Box 7 only when it is reverse-charged, judged by the scheme at the purchase.
+      if ((entry.purchaseScheme ?? fallback) !== 'flat_rate' || entry.reverseChargePence !== 0)
         purchases += net(entry, 'subcontract_labour') + net(entry, 'materials');
       reverseCharge += entry.reverseChargePence;
     }
@@ -407,6 +483,18 @@ const EMPTY_AMOUNTS = {
 };
 
 /**
+ * The VAT on the invoice, signed. A payment records it. Where none does, standard accounting posts
+ * exactly that VAT and an unregistered stretch charged none; on the Flat Rate Scheme the ledger holds the
+ * percentage owed, not the invoice's VAT, so it is unknown.
+ */
+function chargedVat(entry: DatedEntry): number | null {
+  if (entry.payment) return entry.payment.vatChargedPence;
+  if (entry.scheme === 'standard') return -net(entry, 'vat_control');
+  if (entry.scheme === 'not_registered') return 0;
+  return null;
+}
+
+/**
  * Sales, refunds, payouts, CIS deductions, fees and VAT between two UK dates, both included, as
  * rows an accountant can import. Cash is its own column, money in positive and out negative; what
  * moves no cash (a CIS deduction booked when a payout is approved) is another, so the cash column
@@ -436,7 +524,7 @@ export async function bookkeepingExportFor(
       const saleCash = cash(entry) + unallocated;
       push(saleCash >= 0 ? 'Sale' : 'Refund', {
         cashPence: saleCash,
-        vatChargedPence: entry.payment ? entry.payment.vatChargedPence : null,
+        vatChargedPence: chargedVat(entry),
         vatLiabilityPence: -net(entry, 'vat_control'),
       });
       push('Unallocated refund', { cashPence: -unallocated });

@@ -57,7 +57,7 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
               ? 'the scheme changed inside this quarter; each payment is read under the scheme it was taken under.'
               : 'standard accounting.'}
         {view.data.schemeBasis === 'current_fallback'
-          ? ' No payment was taken in the quarter, so the scheme shown is today’s setting.'
+          ? ' Some of this quarter, or all of it, has no recorded scheme (no payment, or a plan fee or refund no history reaches), so those entries are read under today’s setting.'
           : ''}
       </p>
       <p className="hs-tiny hs-mut">

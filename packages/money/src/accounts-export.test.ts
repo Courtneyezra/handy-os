@@ -163,7 +163,7 @@ describe('standard accounting across a quarter end, a refund and a payout', () =
         'Date,Type,Reference,Cash,"Booked, no cash moved",CIS withheld,VAT charged,VAT owed to HMRC,VAT reclaimed,Reverse charge VAT',
         '2026-03-28,Sale,JOB,36.00,0.00,0.00,6.00,6.00,0.00,0.00',
         '2026-04-01,Sale,JOB,84.00,0.00,0.00,14.00,14.00,0.00,0.00',
-        '2026-04-10,Refund,JOB,-12.00,0.00,0.00,,-2.00,0.00,0.00',
+        '2026-04-10,Refund,JOB,-12.00,0.00,0.00,-2.00,-2.00,0.00,0.00',
         '2026-05-20,CIS deduction booked,JOB,0.00,10.00,0.00,0.00,0.00,0.00,0.00',
         '2026-05-20,Payout VAT,JOB,0.00,0.00,0.00,10.00,0.00,10.00,0.00',
         '2026-05-22,Payout,JOB,-50.00,0.00,0.00,0.00,0.00,0.00,0.00',
@@ -452,6 +452,42 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
     expect([q3.boxes.purchasesPence, q3.boxes.vatDueOnSalesPence, q3.boxes.vatReclaimedPence]).toEqual([
       -6_200, -1_240, -1_240,
     ]);
+  });
+
+  // A plan fee has no payment row: it is read under the scheme the dated history shows at its tax point
+  // (flat rate here), so its £120 is turnover in box 6 and its £11.40 flat-rate VAT is box 1.
+  it('reads a receipt no payment explains under the scheme in force at its date', async () => {
+    await second(async (scope) => {
+      await postEntry(scope, {
+        kind: 'customer_payment',
+        occurredAt: new Date('2028-10-05T10:00:00Z'),
+        taxPoint: '2028-10-05',
+        postings: [debit('provider_clearing', 12_000), credit('sales', 10_860), credit('vat_control', 1_140)],
+        by: TEST,
+        idempotencyKey: 'plan-fee-2028-10',
+      });
+    });
+    const q4 = await second((scope) => vatReturnFor(scope, '2028-10-01'));
+    expect([q4.scheme, q4.schemeBasis, q4.boxes.salesPence, q4.boxes.vatDueOnSalesPence]).toEqual([
+      'flat_rate',
+      'recorded',
+      12_000,
+      1_140,
+    ]);
+    const book = await second((scope) => bookkeepingExportFor(scope, '2028-10-01', '2028-10-31'));
+    // Flat rate posts the percentage owed, not the invoice's VAT, so what was charged is unknown.
+    expect(book.rows.map((r) => [r.type, r.cashPence, r.vatChargedPence, r.vatLiabilityPence])).toEqual([
+      ['Sale', 12_000, null, 1_140],
+    ]);
+  });
+
+  // Notice 700/12: a Flat Rate purchase counts in Box 7 only when reverse-charged, judged at the purchase.
+  // The ordinary £50 payout of April 2028 was approved while flat rate, so July's quarter, now standard
+  // for the reversal's own date, still must not count it; an ordinary payout is never reversed here, so the
+  // purchase scheme itself is read straight from the April entries.
+  it('judges a purchase by the scheme at the purchase, not by the quarter', async () => {
+    const q2 = await second((scope) => vatReturnFor(scope, '2028-04-01'));
+    expect(q2.boxes.purchasesPence).toBe(6_200);
   });
 
   // The reversal quarter has no payment, so the reclaim it takes back is read as registered by the payout

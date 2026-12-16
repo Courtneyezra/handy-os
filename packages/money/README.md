@@ -292,11 +292,13 @@ keeps every request it was asked. It refuses to exist on the production host.
   (`bookkeepingExportFor`: sales, refunds, money paid for nothing, payouts, CIS booked and CIS
   actually withheld, and VAT, with cash kept apart from bookings; VAT charged is blank where no
   payment explains it, such as a refund). A refund is read under the scheme of the job's latest
-  payment up to then; a sale or refund no payment explains, such as a plan fee, makes the return
-  read under today's setting and say so. On the Flat Rate Scheme Box 7 counts only reverse-charge
-  purchases. Their limits: quarters are picked by first-of-month start, the Flat Rate percentage is
-  today's setting, and fees are the ones the provider reported (`recordProviderFee`, booked after
-  the webhook settles the payment, apart from it: a failed lookup still books the payment and the
+  payment up to then; a sale, refund or payout no payment explains, such as a plan fee, is read
+  under the registration and `vat.scheme` history at its date, and where that history does not reach
+  the date the return reads it under today's setting and says so. Box 7 leaves out a purchase made
+  while on the Flat Rate Scheme unless it was reverse-charged, judged at the purchase, and its
+  reversal follows it. VAT charged is blank where only a Flat Rate liability is known. Their limits: quarters are picked by first-of-month start, the Flat Rate percentage is
+  today's setting, and fees are the ones the provider reported (`recordProviderFee`, read and booked after
+  the webhook settles the payment, apart from it: a failed or slow lookup still books the payment and the
   webhook answers 503 so the provider delivers again; a payment taken before that, a fee that
   appears on the charge later, or a saved-card or plan charge settled without a webhook, has
   none). The figures those need are in the ledger (`vat_control`, `cis_control`) and on the

@@ -1938,7 +1938,11 @@ describe('the payment provider’s webhook', () => {
       where e.kind = 'provider_fee' and p.account = 'payment_fees' and p.business_id = $1`;
     const before = (await one<{ entries: number }>(fees, [seeded.first.businessId]))!.entries;
     const lookup = payments.getPayment.bind(payments);
+    let bookedWhenAsked: unknown = null;
     payments.getPayment = async () => {
+      // A deposit books on the signed event alone: the provider is asked for its fee only afterwards.
+      bookedWhenAsked = await one('select 1 as one from bookings where job_id=$1', [jobId]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
       throw new Error('provider unavailable');
     };
     let failed: Response;
@@ -1947,6 +1951,7 @@ describe('the payment provider’s webhook', () => {
     } finally {
       payments.getPayment = lookup;
     }
+    expect(bookedWhenAsked).toEqual({ one: 1 });
     expect([failed.status, (await failed.json()).outcome]).toEqual([503, 'booked']);
     expect(await one('select 1 as one from bookings where job_id=$1', [jobId])).toEqual({ one: 1 });
     expect((await one<{ entries: number }>(fees, [seeded.first.businessId]))!.entries).toBe(before);
