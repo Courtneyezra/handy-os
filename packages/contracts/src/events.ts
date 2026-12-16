@@ -737,6 +737,15 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ step: z.enum(PROGRESS_STEPS) }),
   },
   /**
+   * He gave back a job he had set off for or arrived at. His last tap, the step here, no longer
+   * stands: whoever takes the job next taps on my way and arrived for himself.
+   */
+  'job.progress_cleared': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ step: z.enum(['on_my_way', 'arrived']) }),
+  },
+  /**
    * He said he is running late. `round` counts his reports that day: a customer is told once for
    * each, and a later report replaces what an earlier one has not yet sent. `later` is how many
    * visits after this one that day it reaches.

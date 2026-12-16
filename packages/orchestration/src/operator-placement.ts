@@ -11,7 +11,7 @@
  * job-move.test.ts).
  */
 import { randomUUID } from 'node:crypto';
-import { type Actor, type DiarySlot } from '@handy-os/contracts';
+import { type Actor, type DiarySlot, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { transitionJobStage } from '@handy-os/desk';
 import { createParty, lockProperties, serviceDedupeKey } from '@handy-os/identity';
@@ -20,10 +20,20 @@ import { loadQuoteVersion } from '@handy-os/quoting';
 import { loadJobBooking, placeBooking, ukDay } from '@handy-os/scheduling';
 import type { TypedAddress } from '@handy-os/domain';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { assignLead, giftTask, isJobOpen, liveLead, lockJobRow, releaseLead } from './assignments';
+import {
+  assignLead,
+  giftTask,
+  isJobOpen,
+  liveLead,
+  lockJobRow,
+  releaseLead,
+  stillToSchedule,
+} from './assignments';
 import { setClaim } from './picks';
 
 const { bookings, jobClaims, jobs, objectives, parties, properties } = schema;
+
+const PLACEABLE: readonly JobStage[] = ['accepted', 'scheduled', 'in_progress'];
 
 export type PlacementRefusal =
   'past_day' | 'job_over' | 'not_booked' | 'started' | 'night_visit' | 'already_recorded';
@@ -57,8 +67,9 @@ export interface PlacedVisit {
 
 /**
  * Move a job's paid visit to `day` and make the handyman its lead, as if they had accepted it. Works
- * on a booked visit (also one waiting on the Feed for another handyman) and on a paid job whose day
- * is only held. The handyman holding it before is released with no penalty.
+ * on a booked visit (also one waiting on the Feed for another handyman, given back before or after its
+ * work began) and on a paid job whose day is only held. The handyman holding it before is released
+ * with no penalty.
  */
 export async function placeVisit(
   scope: BusinessScope,
@@ -68,8 +79,9 @@ export async function placeVisit(
   const { contractorPartyId, day, by } = input;
   if (day < ukDay(now)) throw new OperatorPlacementError('past_day');
   const job = await lockJobRow(scope, input.jobId);
-  if (!isJobOpen(job) || (job.stage !== 'accepted' && job.stage !== 'scheduled'))
-    throw new OperatorPlacementError('job_over');
+  // A job in progress was given back after its work began (`dropClaim`); one whose handyman has
+  // tapped since is refused below as started.
+  if (!isJobOpen(job) || !PLACEABLE.includes(job.stage)) throw new OperatorPlacementError('job_over');
   const [step] = await scope.tx
     .select({ progressStep: jobs.progressStep })
     .from(jobs)
@@ -185,7 +197,7 @@ export async function placeVisit(
       by,
       now,
     );
-  if (job.stage !== 'scheduled')
+  if (stillToSchedule(job.stage))
     await transitionJobStage(scope, {
       jobId: job.id,
       to: 'scheduled',

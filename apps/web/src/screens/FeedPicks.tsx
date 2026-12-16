@@ -156,7 +156,9 @@ export function DropSheet({
         </button>
         {refused && (
           <p className="hp-err" role="alert">
-            That did not go through. Try again.
+            {refused === 'finished'
+              ? 'You have marked this job complete, so it stays with you. If anything needs putting right, you go back.'
+              : 'That did not go through. Try again.'}
           </p>
         )}
       </div>

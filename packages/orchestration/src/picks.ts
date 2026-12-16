@@ -65,6 +65,7 @@ import {
   type Actor,
   type DiarySlot,
   type FeedPicksView,
+  type JobStage,
   type PicksAlertKind,
   type PicksHandymanRefusal,
   type QuotePicksView,
@@ -118,9 +119,10 @@ import {
 } from '@handy-os/scheduling';
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
-import { assignLead, bookPaidDay, releaseLead } from './assignments';
+import { assignLead, bookPaidDay, releaseLead, stillToSchedule } from './assignments';
 import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
+import { clearProgress } from './job-progress';
 import { readHandBackMinutes } from './settings';
 import { shownPost } from './feed-kept';
 
@@ -254,6 +256,7 @@ export async function lockJob(scope: BusinessScope, jobId: string) {
       stage: jobs.stage,
       closedAt: jobs.closedAt,
       customerPartyId: jobs.customerPartyId,
+      progressStep: jobs.progressStep,
     })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
@@ -293,6 +296,8 @@ export async function liveClaimOf(scope: BusinessScope, jobId: string) {
 const SLOT_ORDER: Record<DiarySlot, number> = { am: 0, full_day: 0, pm: 1 };
 
 const isOpenStage = (stage: string) => (OPEN_STAGES as readonly string[]).includes(stage);
+/** A job its handyman has signed off: from here on it is his to put right, never to give back. */
+const FINISHED_STAGES: readonly JobStage[] = ['verifying', 'done', 'closed'];
 
 /** The job a live Feed post is of, or null: Handy's own posts and taken-down posts have none to pick. */
 export async function jobOfPost(scope: BusinessScope, postId: string): Promise<string | null> {
@@ -1489,7 +1494,7 @@ export async function claimJob(
  */
 export async function takeClaim(
   scope: BusinessScope,
-  job: { stage: string },
+  job: { stage: JobStage },
   claim: ClaimRow,
   input: { contractorPartyId: string; picked: { day: string; slot: DiarySlot } | null; by: Actor },
   now: Date,
@@ -1519,7 +1524,7 @@ export async function takeClaim(
     by,
     now,
   );
-  if (job.stage !== 'scheduled')
+  if (stillToSchedule(job.stage))
     await transitionJobStage(scope, {
       jobId,
       to: 'scheduled',
@@ -1558,7 +1563,9 @@ export async function jobsToHandBack(scope: BusinessScope, partyId: string, now:
  * He gives back a job he holds from a claim. Handed back within the time a payment's booking gave him,
  * it goes back up on the same day with no bar, and Ben is alerted only if it stays unclaimed. After
  * that, or for a job he claimed: inside 48 hours of its start he is barred from claiming for a week,
- * the job goes back up urgent, and Ben is alerted at once.
+ * the job goes back up urgent, and Ben is alerted at once. Given back after he set off or arrived, it
+ * stays in progress without his tap, for whoever takes it next. One he has marked complete is refused:
+ * the guarantee sends the handyman who did the work back to put it right.
  */
 export async function dropClaim(
   scope: BusinessScope,
@@ -1570,6 +1577,8 @@ export async function dropClaim(
   const claim = await liveClaimOf(scope, input.jobId);
   if (!claim || claim.status !== 'claimed' || claim.contractorPartyId !== input.contractorPartyId)
     throw new PicksRefusal('not_yours');
+  if (job.progressStep === 'complete' || FINISHED_STAGES.includes(job.stage))
+    throw new PicksRefusal('finished');
   const by = partyActor(input.contractorPartyId);
   const [booking] = claim.bookingId
     ? await scope.tx
@@ -1588,6 +1597,7 @@ export async function dropClaim(
   if (booking?.status === 'confirmed' && !booking.moveKind)
     await requestBookingMove(scope, { booking, kind: 'handyman', reason: 'handyman_notice', by }, now);
   await releaseLead(scope, input.jobId, by, now, 'claim_dropped');
+  await clearProgress(scope, { jobId: input.jobId, step: job.progressStep, key: claim.id, by }, now);
   await setClaim(
     scope,
     claim,

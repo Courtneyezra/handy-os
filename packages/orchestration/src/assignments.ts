@@ -92,6 +92,13 @@ const OVER: readonly JobStage[] = ['done', 'closed', 'cancelled'];
 export const isJobOpen = (job: { stage: JobStage; closedAt: Date | null }) =>
   job.closedAt === null && !OVER.includes(job.stage);
 
+/**
+ * Whether a job moves to `scheduled` when a day is booked for its handyman. One given back after its
+ * work began stays `in_progress`, which the stage machine never leaves for `scheduled`: the handyman
+ * taking it taps on my way and arrived afresh (`dropClaim`).
+ */
+export const stillToSchedule = (stage: JobStage) => stage !== 'scheduled' && stage !== 'in_progress';
+
 /** Take the job's row lock: the one every change to who holds it queues behind. */
 export async function lockJobRow(scope: BusinessScope, jobId: string): Promise<LockedJob> {
   if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
@@ -463,7 +470,7 @@ export async function assignByOperator(
       occurredAt: now,
       jobId: job.id,
     });
-    if (job.stage !== 'scheduled')
+    if (stillToSchedule(job.stage))
       await transitionJobStage(scope, {
         jobId: job.id,
         to: 'scheduled',

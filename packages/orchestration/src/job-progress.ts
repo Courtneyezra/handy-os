@@ -127,6 +127,8 @@ export interface ExtraWorkResult {
 }
 
 interface Assigned {
+  /** His lead assignment: a job given back and taken again has its taps again, under the new one. */
+  assignmentId: string;
   /** Who the visit is arranged with: the tenant on a tenant's repair. */
   customerPartyId: string;
   tenantsRepair: boolean;
@@ -189,6 +191,7 @@ export async function assignedJob(
     .from(parties)
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
   return {
+    assignmentId: lead.id,
     customerPartyId: job.customerPartyId,
     tenantsRepair: !!job.tenantPartyId,
     handymanName: handyman?.name ?? 'Your handyman',
@@ -257,9 +260,36 @@ async function markInProgress(
     actor,
     subjectId: jobId,
     payload: { step },
-    idempotencyKey: `progress:${jobId}:${step}`,
+    idempotencyKey: `progress:${jobId}:${step}:${job.assignmentId}`,
     jobId,
     // When he tapped, on the process's clock: arrived to complete is the job's real time (the Feed).
+    occurredAt: now,
+  });
+}
+
+/**
+ * The handyman giving back a job he set off for or arrived at takes his tap with him: the job stays
+ * in progress, and whoever takes it next taps on my way and arrived for himself. `key` names the
+ * giving back, so a retry clears once. Nothing to clear before his first tap.
+ */
+export async function clearProgress(
+  scope: BusinessScope,
+  input: { jobId: string; step: ProgressStep | null; key: string; by: Actor },
+  now: Date,
+): Promise<void> {
+  const { step } = input;
+  if (step !== 'on_my_way' && step !== 'arrived') return;
+  await scope.tx
+    .update(jobs)
+    .set({ progressStep: null })
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  await appendEvent(scope, {
+    type: 'job.progress_cleared',
+    actor: input.by,
+    subjectId: input.jobId,
+    payload: { step },
+    idempotencyKey: `job.progress_cleared:${input.key}`,
+    jobId: input.jobId,
     occurredAt: now,
   });
 }
@@ -287,6 +317,7 @@ export async function reportProgress(
         words,
         preparedThrough: await customerInputSequence(scope, job.customerPartyId),
         toPartyId: job.customerPartyId,
+        assignmentId: job.assignmentId,
       };
     if (input.step === 'on_my_way' && job.progressStep !== null) throw new JobCommandError('out_of_order');
     if (input.step === 'arrived' && job.progressStep !== 'on_my_way')
@@ -303,6 +334,7 @@ export async function reportProgress(
       words,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
       toPartyId: job.customerPartyId,
+      assignmentId: job.assignmentId,
     };
   });
   if (!notices) throw new JobCommandError('notices_not_configured');
@@ -314,7 +346,8 @@ export async function reportProgress(
       preparedThrough: plan.preparedThrough,
       jobId: input.jobId,
       body: plan.words,
-      idempotencyKey: `progress:${input.jobId}:${input.step}`,
+      // As the tap's own: the next handyman's on my way is news to her, the same one's again is not.
+      idempotencyKey: `progress:${input.jobId}:${input.step}:${plan.assignmentId}`,
     },
     notices,
   );
