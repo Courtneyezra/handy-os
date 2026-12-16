@@ -34,7 +34,14 @@ import {
   type JobStage,
   type QueueJobPayload,
 } from '@handy-os/contracts';
-import { customerInputSequence, sendInSlots, slotKey, type GateDeps, type SendResult } from '@handy-os/comms';
+import {
+  customerInputSequence,
+  sendInSlots,
+  slotKey,
+  SMS_SLOT_MAX,
+  type GateDeps,
+  type SendResult,
+} from '@handy-os/comms';
 import {
   enqueueJob,
   schema,
@@ -53,14 +60,14 @@ import {
 } from '@handy-os/desk';
 import { formatPence } from '@handy-os/domain';
 import { PermissionDeniedError, requireCapability, type Principal } from '@handy-os/identity';
-import { cancelCheckout, loadOpenCheckout, paidAndNotRefunded } from '@handy-os/money';
+import { accountBalance, cancelCheckout, loadOpenCheckout, paidAndNotRefunded } from '@handy-os/money';
 import { lockDiary, releaseBooking, sendJobNotice, type BookingRow } from '@handy-os/scheduling';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { isJobOpen, lockJobRow, releaseLead } from './assignments';
 import { endNightVisitByCancel } from './night-make-safe';
 import { liveClaimOf, setClaim } from './picks';
 
-const { assignments, bookings, events, exceptions, jobs, objectives } = schema;
+const { assignments, bookings, exceptions, jobs, objectives } = schema;
 
 /** The cards about a booked day that cannot stand or is being moved: none stands once the job is off. */
 const PLACEMENT_CARDS = ['date_clash', 'booking_change', 'late_no_day', 'no_bookable_dates'] as const;
@@ -261,6 +268,34 @@ async function cancelNoticeOf(scope: BusinessScope, facts: CancelFacts): Promise
   };
 }
 
+/**
+ * The provider confirmed a refund the Handy Guarantee owed on this job. Money it gave back that was
+ * held unallocated needs nobody to place it any more, so once the job holds none, the cards asking
+ * for that close as refunded. A card that also asks for the quote's scope to be checked stays for that
+ * check, and while any of the money is still held every card stays.
+ */
+export async function closeUnallocatedRefunded(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor },
+  now: Date,
+): Promise<void> {
+  if ((await accountBalance(scope, 'unallocated_receipts', { jobId: input.jobId })) > 0) return;
+  const cards = await scope.tx
+    .select({ key: exceptions.publicKey, context: exceptions.context })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.jobId, input.jobId),
+        isNull(exceptions.resolvedAt),
+        eq(exceptions.kind, 'unallocated_payment'),
+      ),
+    );
+  for (const card of cards)
+    if (!(card.context as { needsScopeReview?: boolean }).needsScopeReview)
+      await resolveException(scope, { key: card.key, resolution: 'refunded', by: input.by, at: now });
+}
+
 /** What the job page offers: null when the job cannot be cancelled now. Reads only. */
 export async function jobCancelState(
   scope: BusinessScope,
@@ -279,45 +314,17 @@ export async function jobCancelState(
 }
 
 /**
- * The provider tells of a payment on a cancelled job: true, so the caller books nothing for it. A
- * telling again changes nothing. Money recorded after the desk cancelled the job is owed back under
- * the Handy Guarantee, so a refund card for what is left goes on Ben's list. False for any other job.
+ * The provider tells of a payment on a cancelled job: true, so the caller books nothing for it; false
+ * for any other job. It is one the cancel's refund already covers, told again: the quote page takes no
+ * payment once a job is accepted, and money for a checkout that no longer stood, or for a job already
+ * paid for, is held unallocated before this is asked, and goes on Ben's list as that.
  */
-export async function noteCancelledJobPaid(
-  scope: BusinessScope,
-  input: { jobId: string; paymentId: string; recorded: boolean; by: Actor },
-  now: Date,
-): Promise<boolean> {
+export async function cancelledJob(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
     .select({ stage: jobs.stage })
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
-  if (job?.stage !== 'cancelled') return false;
-  if (!input.recorded) return true;
-  const [cancel] = await scope.tx
-    .select({ id: events.id })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.subjectId, input.jobId),
-        eq(events.type, 'job.stage_changed'),
-        sql`${events.payload}->>'evidence' = ${`desk_cancel:${input.jobId}`}`,
-      ),
-    )
-    .limit(1);
-  const owed = cancel ? await paidAndNotRefunded(scope, input.jobId) : 0;
-  if (owed)
-    await raiseRefund(scope, {
-      jobId: input.jobId,
-      subjectId: `cancelled:${input.jobId}:${input.paymentId}`,
-      amountPence: owed,
-      reason: 'cancelled',
-      guarantee: true,
-      by: input.by,
-      at: now,
-    });
-  return true;
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return job?.stage === 'cancelled';
 }
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
@@ -336,7 +343,10 @@ const dayWords = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`)).repla
  */
 export function cancelWords(notice: CancelNotice, to: 'payer' | 'tenant'): string {
   const job = to === 'payer' ? 'your booking' : 'the visit';
-  const slots = [notice.title ? `${job} for ${notice.title}` : job];
+  const named = notice.title ? `${job} for ${notice.title}` : job;
+  // A job named at more length than a slot allows, or over more than one line, goes unnamed: the
+  // words would match no approved copy, and the gate would refuse them.
+  const slots = [named.length <= SMS_SLOT_MAX && !named.includes('\n') ? named : job];
   if (notice.booked) slots.push(dayWords(notice.booked.days[0]!));
   const refund = to === 'payer' && notice.refundPence > 0;
   if (refund) slots.push(formatPence(notice.refundPence));
@@ -389,21 +399,32 @@ export async function tellCustomerOfCancel(
       return last;
     });
     const refused = last as SendResult | null;
-    // A refusal already on the record was put on the list when it happened.
-    if (
-      outcome === 'refused' &&
-      refused?.outcome === 'refused' &&
-      !('duplicate' in refused && refused.duplicate)
-    )
-      await withBusiness(db, context, (scope) =>
-        raiseMessageUnsent(scope, {
+    if (outcome === 'refused' && refused?.outcome === 'refused')
+      await withBusiness(db, context, async (scope) => {
+        // A refusal already on the record went on the list when it happened, unless the list never got
+        // it, the try having stopped between the two: then it goes on now. One Ben has dealt with since
+        // is not raised again.
+        if ('duplicate' in refused && refused.duplicate) {
+          const [card] = await scope.tx
+            .select({ id: exceptions.id })
+            .from(exceptions)
+            .where(
+              and(
+                eq(exceptions.businessId, scope.businessId),
+                eq(exceptions.publicKey, exceptionKey.messageUnsent(key)),
+              ),
+            )
+            .limit(1);
+          if (card) return;
+        }
+        await raiseMessageUnsent(scope, {
           jobId: notice.jobId,
           key,
           refusal: `job_cancelled_${refused.reason}`,
           by,
           ...(deps.now ? { at: deps.now() } : {}),
-        }),
-      );
+        });
+      });
     return outcome;
   };
   const outcomes = [];

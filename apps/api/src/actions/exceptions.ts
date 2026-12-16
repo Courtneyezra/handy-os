@@ -22,6 +22,7 @@ import type {
 } from '@handy-os/contracts';
 import {
   type FoundWorkPriceRequest,
+  EARLIER_REFUND_OUTSTANDING,
   EXCEPTION_REASON,
   isNoteItem,
   isUuid,
@@ -31,7 +32,6 @@ import {
 import { DuplicateEventError, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   closeAsSpam,
-  EARLIER_REFUND_OUTSTANDING,
   noteRefundFailed,
   openException,
   raiseComplaint,
@@ -65,6 +65,7 @@ import {
   approveUnsentQuote,
   askToPutRight,
   assignByOperator,
+  closeUnallocatedRefunded,
   closeUnsentQuote,
   decideHeldExtraWork,
   JobAlreadyAssignedError,
@@ -477,12 +478,13 @@ export async function resolveDeskException(
           ? open.reason
           : 'customer_request');
     try {
-      return await refundThroughProvider(db, principal, open, open.jobId, amount, {
+      const done = await refundThroughProvider(db, principal, open, open.jobId, amount, {
         now,
         note,
         payments,
         reason,
       });
+      return { id: done.id, outcome: done.outcome };
     } catch (error) {
       const mapped = badRequest(error);
       if (mapped) throw mapped;
@@ -490,6 +492,14 @@ export async function resolveDeskException(
     }
   }
   const closed = await withBusiness(db, principal, async (scope) => {
+    // A refund asked of the provider whose answer never came may still go through, so its card closes
+    // only as refunded. Read under the job's lock a refund on it takes, the card is as it is now.
+    if (
+      (open.kind === 'complaint' || open.kind === 'refund') &&
+      open.jobId &&
+      (await refundOutstandingOnJob(scope, { jobId: open.jobId, on: open.id }))
+    )
+      throw new DeskActionError(400, 'bad_request');
     const card = await resolveException(scope, {
       key: exceptionId,
       resolution,
@@ -648,6 +658,7 @@ async function decideUnsentQuote(
  * to the ledger and closes the card. A refusal, or one still pending or whose answer never came,
  * stays on the card with its reason; a retry asks after the same refund unless the provider refused
  * it. While another card's refund on the job is out unsettled, none is tried and the card says why.
+ * `refundedPence` is what the provider confirmed it gave back now.
  */
 export async function refundThroughProvider(
   db: Database,
@@ -661,7 +672,7 @@ export async function refundThroughProvider(
     payments,
     reason,
   }: { now: Date; note?: string; payments?: PaymentProvider | null; reason: RefundReason },
-): Promise<ExceptionActionResult> {
+): Promise<ExceptionActionResult & { refundedPence: number }> {
   const by = partyActor(principal.partyId);
   const step:
     | { outcome: 'resolved' | 'reassigned' }
@@ -774,7 +785,7 @@ export async function refundThroughProvider(
       };
     },
   );
-  if ('outcome' in step) return { id: open.key, outcome: step.outcome };
+  if ('outcome' in step) return { id: open.key, outcome: step.outcome, refundedPence: 0 };
   // The card carries why: Ben refunds it once the earlier refund on the job is settled.
   if ('outstanding' in step) throw new DeskActionError(502, 'refund_failed');
 
@@ -816,6 +827,8 @@ export async function refundThroughProvider(
       at: now,
       note,
     });
+    if (open.kind === 'refund' && open.context.guarantee)
+      await closeUnallocatedRefunded(scope, { jobId, by }, now);
     if (closed) return;
     const [settled] = await scope.tx
       .select({ resolution: schema.exceptions.resolution })
@@ -823,7 +836,7 @@ export async function refundThroughProvider(
       .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, open.id)));
     if (settled?.resolution !== 'refunded') throw new DeskActionError(404, 'not_found');
   });
-  return { id: open.key, outcome: 'resolved' };
+  return { id: open.key, outcome: 'resolved', refundedPence: refund.amountPence };
 }
 
 /** Open a complaint on a job. While that card is open, asking again returns it. */

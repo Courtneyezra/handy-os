@@ -203,7 +203,7 @@ test('a refund the provider refuses leaves the cancel standing and a refund card
   await bensJobPage(page, job.jobId);
   const panel = await cancel(page);
   await expect(panel.getByRole('status')).toHaveText(
-    `Cancelled, but the payment provider has not confirmed the refund of ${pounds(paid.taken)}. It is on your list, with the reason.`,
+    'Cancelled, but the payment provider has not confirmed the refund. It is on your list, with the reason.',
   );
   await shot(page, 'refused');
 

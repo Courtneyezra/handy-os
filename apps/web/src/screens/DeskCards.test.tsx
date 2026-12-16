@@ -541,6 +541,25 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).toEqual(['Refund £45.00', 'Close, no refund']);
   });
 
+  // Intent: HAO-453 review, a refund the Handy Guarantee owes is worked out again when it is pressed,
+  // so the card shows what is owed now and its press names no amount it may no longer give back.
+  it('a refund we owe because we cancelled: what is owed, and its press answered without an amount', async () => {
+    const item: ExceptionItem = {
+      ...base,
+      id: `refund:${uuid(4)}`,
+      kind: 'refund',
+      reason: 'cancelled',
+      amountPence: 4900,
+      guarantee: true,
+    };
+    open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
+    const card = await settled(['Owed: £49.00', 'Paid: £49.00', 'With: You']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Refund £49.00' }));
+    expect(
+      await screen.findByText('What was left of what Priya paid is going back to their card.'),
+    ).toBeVisible();
+  });
+
   it('money that is wrong: the new total against what was paid, write or settle', async () => {
     open([
       { ...base, id: `below_paid:${uuid(2)}`, kind: 'below_paid', proposedTotalPence: 3000, paidPence: 4900 },

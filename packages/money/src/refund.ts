@@ -1,6 +1,7 @@
 /**
- * A refund Ben (or the founder, past £250 on the job) has decided, once the payment provider has
- * confirmed it went back. Money leaves as one ledger adjustment: income already taken is reversed
+ * A refund the payment provider has confirmed went back: one Ben chose to give (the founder, past the
+ * business's refund limit on the job), or one the Handy Guarantee owes because the desk cancelled the
+ * job, which nobody approves. Money leaves as one ledger adjustment: income already taken is reversed
  * first, then anything still held unallocated. The invoice is not voided or reissued. A retry of the
  * same key posts nothing again.
  */
@@ -28,8 +29,39 @@ export interface CustomerRefund {
 
 const entryKey = (key: string) => `ledger.entry_posted:${customerRefundEntryKey(key)}`;
 
+/** What this job's welcome gifts were sold at: income on the ledger that nobody paid. */
+async function giftSales(scope: BusinessScope, jobId: string): Promise<number> {
+  const [row] = await scope.tx
+    .select({ total: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })
+    .from(ledgerPostings)
+    .innerJoin(
+      ledgerEntries,
+      and(
+        eq(ledgerEntries.businessId, ledgerPostings.businessId),
+        eq(ledgerEntries.id, ledgerPostings.entryId),
+      ),
+    )
+    .where(
+      and(
+        eq(ledgerPostings.businessId, scope.businessId),
+        eq(ledgerPostings.jobId, jobId),
+        eq(ledgerPostings.account, 'sales'),
+        eq(ledgerPostings.direction, 'credit'),
+        eq(ledgerEntries.kind, 'welcome_gift'),
+      ),
+    );
+  return Number(row?.total ?? 0);
+}
+
+/**
+ * What this job has received that a refund may reverse. A welcome gift's sale is left out: it was
+ * never paid, so counting it would give back money nobody took and leave part of the VAT behind.
+ */
 async function received(scope: BusinessScope, jobId: string) {
-  const sales = Math.max(0, await accountBalance(scope, 'sales', { jobId }));
+  const sales = Math.max(
+    0,
+    (await accountBalance(scope, 'sales', { jobId })) - (await giftSales(scope, jobId)),
+  );
   // A cutover job's income stands in owner equity: what of its opening balance has been collected.
   const opening = Math.max(
     0,

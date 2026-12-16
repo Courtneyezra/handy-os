@@ -80,6 +80,8 @@ export async function runDayMove(
 ): Promise<DayMoveOutcome> {
   const { now } = deps;
   const prepared: Prepared = await withBusiness(db, context, async (scope) => {
+    // Locked as the desk's cancel locks it (`lockJobRow`), so a move is prepared either before the
+    // cancel, which then clears it, or after it, when the job is over.
     const [job] = await scope.tx
       .select({
         customerPartyId: jobs.customerPartyId,
@@ -88,7 +90,8 @@ export async function runDayMove(
         closedAt: jobs.closedAt,
       })
       .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, work.jobId)));
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, work.jobId)))
+      .for('no key update');
     if (!job) return { skip: 'no_job' };
     // A job cancelled or finished since this was queued has no day to move, and nobody to ask.
     if (!isJobOpen(job)) return { skip: 'job_over' };

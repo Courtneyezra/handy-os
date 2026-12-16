@@ -56,6 +56,7 @@ export async function cancelDeskJob(
   }
 
   let refund: CancelJobRefund = cancelled.notice.refundedBefore ? 'already_refunded' : 'nothing_paid';
+  let refundPence = 0;
   let fault: unknown = null;
   if (cancelled.refund) {
     try {
@@ -67,8 +68,10 @@ export async function cancelDeskJob(
         cancelled.refund.context.amountPence,
         { now, payments: deps.payments, reason: 'cancelled' },
       );
-      // Only a refund the provider confirmed closes the card; anything else leaves it on the list.
-      refund = done.outcome === 'resolved' ? 'refunded' : 'on_your_list';
+      // Only a refund the provider confirmed closes the card; anything else leaves it on the list. One
+      // that found nothing left to give back, an earlier refund having settled meanwhile, gave nothing.
+      refundPence = done.refundedPence;
+      refund = done.outcome !== 'resolved' ? 'on_your_list' : refundPence ? 'refunded' : 'already_refunded';
     } catch (error) {
       // The card stays open with the provider's reason: Ben refunds it from his list.
       refund = 'on_your_list';
@@ -83,5 +86,5 @@ export async function cancelDeskJob(
     partyActor(principal.partyId),
   );
   if (fault) throw fault;
-  return { jobId, refund, refundPence: cancelled.notice.refundPence };
+  return { jobId, refund, refundPence };
 }

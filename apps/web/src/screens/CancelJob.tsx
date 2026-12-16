@@ -17,8 +17,8 @@ import { Muted, Section } from '../ui/chrome';
 /** What the cancel did with the money, as Ben is told. */
 const DONE: Record<CancelJobRefund, (pence: number) => string> = {
   refunded: (pence) => `Cancelled. ${formatPence(pence)} is refunded to the customer's card.`,
-  on_your_list: (pence) =>
-    `Cancelled, but the payment provider has not confirmed the refund of ${formatPence(pence)}. It is on your list, with the reason.`,
+  on_your_list: () =>
+    'Cancelled, but the payment provider has not confirmed the refund. It is on your list, with the reason.',
   already_refunded: () =>
     'Cancelled. What the customer paid had already been refunded, so there is nothing more to refund.',
   nothing_paid: () => 'Cancelled. Nothing had been paid, so there is nothing to refund.',

@@ -11,6 +11,7 @@ import {
   type HeldReplyRefusal,
   exceptionTitle,
   BEN_REFUND_LIMIT_PENCE,
+  EARLIER_REFUND_OUTSTANDING,
   HANDYMAN_NOTICE_REFUSAL,
   isNoteItem,
   refundAssignee,
@@ -1116,13 +1117,15 @@ export const CALL_CARDS: Readonly<Record<string, { happened: string; stopped: st
     },
   };
 
-/** Why the last refund tried on a card did not go back to the customer. */
+/** Why the last refund tried on a card did not go back to the customer, or why it waits. */
 function RefundFailed({ reason, pendingPence }: { reason: string; pendingPence?: number }) {
   return (
     <p className="hs-alert">
-      {pendingPence === undefined
-        ? `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`
-        : `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`}
+      {pendingPence !== undefined
+        ? `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`
+        : reason === EARLIER_REFUND_OUTSTANDING
+          ? 'It waits for an earlier refund on this job that the payment provider has not settled. Try it once that one has gone through.'
+          : `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`}
     </p>
   );
 }
@@ -1495,7 +1498,10 @@ function saidOf(item: ExceptionItem, next: Action): string {
     return item.kind === 'held' ? `The quote is on its way to ${payer}.` : 'Saved. It is off your list.';
   if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${payer}.`;
   if (item.kind === 'refund' && carries(next, 'refunded'))
-    return `${poundsLabel(item.amountPence)} is on its way back to ${payer}.`;
+    // A guarantee refund gives back what is left when it is pressed, which may be less than shown.
+    return item.guarantee
+      ? `What was left of what ${payer} paid is going back to their card.`
+      : `${poundsLabel(item.amountPence)} is on its way back to ${payer}.`;
   if ('reoffer' in next.body) return 'It is being offered round again.';
   if (next.needs === 'handyman') return 'The job has a handyman now, and they have been told.';
   if ('to' in next.body) return 'It is yours now.';

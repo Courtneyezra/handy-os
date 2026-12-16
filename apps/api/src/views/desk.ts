@@ -58,7 +58,7 @@ import {
   landlordQuoteOf,
   loadQuoteVersion,
 } from '@handy-os/quoting';
-import { invoiceBalance } from '@handy-os/money';
+import { invoiceBalance, paidAndNotRefunded } from '@handy-os/money';
 import { and, count, desc, eq, inArray, isNotNull, isNull, like, lt, max, ne, sql } from 'drizzle-orm';
 import {
   foundWorkForOperator,
@@ -433,6 +433,11 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
   for (const row of open)
     if (row.kind === 'complaint' && row.jobId && !refunded.has(row.jobId))
       refunded.set(row.jobId, await refundedOnJob(scope, row.jobId));
+  // A guarantee refund gives back what is left when it is tried, so its card shows what is left now.
+  const owed = new Map<string, number>();
+  for (const row of open)
+    if (row.kind === 'refund' && row.context.guarantee && row.jobId && !owed.has(row.jobId))
+      owed.set(row.jobId, await paidAndNotRefunded(scope, row.jobId));
   const trails = await loadOfferTrails(
     scope,
     open.flatMap((row) => (row.kind === 'unassigned' && row.jobId ? [row.jobId] : [])),
@@ -515,6 +520,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
           names,
           handymen,
           refunded,
+          owed,
           payoutById,
         );
         const homeVisit = row.kind === 'held' && homes.get(row.context.homeVisitId ?? '');
@@ -532,6 +538,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
               names,
               handymen,
               refunded,
+              owed,
               payoutById,
               completion,
             ),
@@ -704,6 +711,7 @@ function toItem(
   names: ReadonlyMap<string, string>,
   handymen: Handyman[],
   refunded: ReadonlyMap<string, number>,
+  owed: ReadonlyMap<string, number>,
   payoutById: ReadonlyMap<string, { netPence: number; partyId: string }>,
   completion?: typeof jobCompletions.$inferSelect,
 ): ExceptionItem {
@@ -757,7 +765,11 @@ function toItem(
       return {
         ...shared,
         kind: 'refund',
-        amountPence: row.context.amountPence,
+        // One the provider may still confirm is asked after again for its own amount.
+        amountPence:
+          row.context.guarantee && row.context.pendingPence === undefined && row.jobId
+            ? (owed.get(row.jobId) ?? row.context.amountPence)
+            : row.context.amountPence,
         reason: row.reason,
         ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
         ...(row.context.pendingPence !== undefined ? { pendingPence: row.context.pendingPence } : {}),

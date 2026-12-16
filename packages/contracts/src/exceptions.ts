@@ -265,6 +265,12 @@ export const REFUND_REASONS = [
 ] as const;
 export type RefundReason = (typeof REFUND_REASONS)[number];
 
+/**
+ * A card's `refundFailed` when its refund was not tried: another on the same job is still out with
+ * the payment provider. Not a failure; it is tried once that one is settled.
+ */
+export const EARLIER_REFUND_OUTSTANDING = 'earlier_refund_outstanding';
+
 /** Why a paid payout is reversed (PRD 25: nothing reverses without a human). A closed word. */
 export const PAYOUT_REVERSAL_REASONS = [
   'paid_in_error',

@@ -2182,6 +2182,16 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
         nightVisitForHandyman(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
       ),
     ).rejects.toMatchObject({ refusal: 'not_found' });
+    // Intent: HAO-453 review, his arrival marked after the cancel is refused as for any visit off, and
+    // the visit's job stays cancelled.
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        reachNightVisit(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
+      ),
+    ).rejects.toMatchObject({ refusal: 'wrong_state' });
+    expect(await t.admin(`select stage from jobs where id = $1`, [visit.visit_job_id])).toEqual([
+      { stage: 'cancelled' },
+    ]);
 
     await runUntil(new Date(Date.now() + 5 * MIN));
     expect(sentTo(repair.tenantPhone).join('\n')).not.toContain('expects to arrive');

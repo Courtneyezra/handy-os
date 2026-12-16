@@ -645,7 +645,7 @@ export type CancelJobRefund = (typeof CANCEL_JOB_REFUNDS)[number];
 export const CancelJobResult = z.object({
   jobId: id,
   refund: z.enum(CANCEL_JOB_REFUNDS),
-  /** What the customer had paid and had not had back, which is being given back now. */
+  /** What the payment provider confirmed it gave back now: nothing while the refund is on Ben's list. */
   refundPence: pence,
 });
 export type CancelJobResult = z.infer<typeof CancelJobResult>;

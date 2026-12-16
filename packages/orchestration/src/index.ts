@@ -111,11 +111,12 @@ export {
 } from './assignments';
 export {
   cancelJob,
+  cancelledJob,
   cancelWords,
+  closeUnallocatedRefunded,
   JOB_CANCELLED_RETRY_DELAY_MS,
   jobCancelState,
   JobCancelRefusedError,
-  noteCancelledJobPaid,
   retellCustomerOfCancel,
   tellCustomerOfCancel,
   type CancelFacts,

@@ -1181,6 +1181,29 @@ describe('the exceptions queue', () => {
     ]);
   });
 
+  // Intent: HAO-453 review, a refund we owe that waits for an earlier refund on the job, still with the
+  // payment provider, says it waits rather than that it failed.
+  it('says a refund we owe waits for an earlier one the provider has not settled', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:cancelled:job-5',
+      kind: 'refund',
+      job: job(5, { title: 'Re-grout the bathroom tiles' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 32_000,
+      refundFailed: 'earlier_refund_outstanding',
+      guarantee: true,
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    const [card] = await findCards();
+    expect(card).toHaveTextContent(
+      'It waits for an earlier refund on this job that the payment provider has not settled. Try it once that one has gone through.',
+    );
+    expect(card).not.toHaveTextContent('did not go through');
+  });
+
   it('opens a quote outside the limits on its own screen', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [outside] }) } });
     expect(await screen.findByRole('link', { name: 'Open and decide' })).toHaveAttribute(

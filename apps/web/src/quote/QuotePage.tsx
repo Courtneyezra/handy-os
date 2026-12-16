@@ -288,7 +288,7 @@ export function QuotePage({
             <Panel>
               <Quiet title="We have had to cancel this job">
                 {view.cancelled.paid
-                  ? 'We’re sorry. As the Handy Guarantee promises, we are refunding what you paid to the card you paid with. It can take 5 to 10 working days to reach you.'
+                  ? 'We’re sorry. As the Handy Guarantee promises, what you paid goes back to the card you paid with. A refund can take 5 to 10 working days to reach it.'
                   : 'We’re sorry. There is nothing to pay.'}
               </Quiet>
             </Panel>

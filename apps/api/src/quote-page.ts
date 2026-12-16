@@ -183,7 +183,8 @@ import {
   attachClaimCheckout,
   instantBookingPaid,
   noteBookedWithinLimit,
-  noteCancelledJobPaid,
+  cancelledJob,
+  closeUnallocatedRefunded,
   noteNightVisitPaid,
   PicksBookRefusal,
   picksDiary,
@@ -3041,6 +3042,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             by: PROVIDER_ACTOR,
             at: event.occurredAt,
           });
+        if (exception?.kind === 'refund' && (exception.context as { guarantee?: true }).guarantee)
+          await closeUnallocatedRefunded(
+            scope,
+            { jobId: refund.jobId, by: PROVIDER_ACTOR },
+            event.occurredAt,
+          );
         return result.recorded ? 'refunded' : 'already_refunded';
       }
       if (balanceId && event.type === 'payment.failed') {
@@ -3140,20 +3147,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (!settled) return null;
       // Money for a checkout that no longer stood books nothing: it waits for the desk's refund decision.
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
-      // Nor does a payment on a cancelled job, told again or landing after the cancel: the cancel's
-      // refund gives that back.
-      if (
-        await noteCancelledJobPaid(
-          scope,
-          {
-            jobId: settled.jobId,
-            paymentId: settled.paymentId,
-            recorded: settled.recorded,
-            by: PROVIDER_ACTOR,
-          },
-          now,
-        )
-      )
+      // Nor does a payment on a cancelled job, told again: the cancel's refund gives that back.
+      if (await cancelledJob(scope, settled.jobId))
         return settled.recorded ? 'job_cancelled' : 'already_settled';
       // An instant booking at Handy's price (customer picks): paid with no handyman on the job. The day
       // is booked to the handyman whose diary holds it. With the day gone, it is Ben's as paid with no

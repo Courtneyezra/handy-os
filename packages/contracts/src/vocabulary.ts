@@ -1029,7 +1029,7 @@ export const INSURANCE_WARNING_DAYS = 30;
  *   open              paid and up on the Feed: the first eligible handyman to claim it gets it
  *   claimed           a handyman holds it, booked to him as it was paid or claimed since
  *   dropped           he gave it back; a new `open` claim follows, urgent unless handed back in time
- *   cancelled         the payment never came, or Ben placed it himself
+ *   cancelled         the payment never came, Ben placed it himself, or the desk cancelled the job
  */
 export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
 export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];

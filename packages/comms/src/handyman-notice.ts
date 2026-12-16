@@ -3,7 +3,7 @@
  * one, what became of an earlier time he offered a customer, or a customer's message waiting for him
  * in the app (her words and her number stay in the app: the notice says only that there is one).
  *
- * Three kinds of notice may be about a job that is not his. `open_days`: it fits him, he has opened no
+ * Four kinds of notice may be about a job that is not his. `open_days`: it fits him, he has opened no
  * working days, and the offer is held unsent until he does; it links to his working days, not the
  * job, and is sent only while that hold stands. `gap_kept` and `gap_unsent`: he offered its customer
  * an earlier time and it was not taken; they go while that offer is on record, and link to the Feed.

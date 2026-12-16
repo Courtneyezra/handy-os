@@ -68,7 +68,7 @@ import {
 } from '@handy-os/quoting';
 import { onCallCoverAt, isOutOfHours } from '@handy-os/scheduling';
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { assignLead } from './assignments';
+import { assignLead, lockJobRow } from './assignments';
 import type { PhotoSigner } from './home-file';
 import { cardPlanOf, emergencyReadingOf } from './landlord-booking';
 
@@ -928,6 +928,9 @@ export async function noteNightVisitPaid(scope: BusinessScope, checkoutId: strin
 async function ownVisit(scope: BusinessScope, visitJobId: string, partyId: string) {
   const found = await nightVisitByJob(scope, visitJobId);
   if (!found || found.handymanPartyId !== partyId) throw new NightVisitRefused('not_found');
+  // The job first, then the visit, as the desk's cancel takes them: a cancel that lands first has
+  // turned the visit off by the time it is read here, so the handyman is refused as for any visit off.
+  await lockJobRow(scope, visitJobId);
   const [visit] = await scope.tx
     .select()
     .from(nightVisits)

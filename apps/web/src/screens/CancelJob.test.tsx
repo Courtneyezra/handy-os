@@ -69,16 +69,12 @@ describe('Cancel this job', () => {
   it('says when the refund is left on his list, when nothing was paid, and when the cancel is refused', async () => {
     const unconfirmed = open(
       booked(),
-      answer(
-        'deskCancelJob',
-        { jobId: JOB_ID, refund: 'on_your_list', refundPence: 32_000 },
-        { jobId: JOB_ID },
-      ),
+      answer('deskCancelJob', { jobId: JOB_ID, refund: 'on_your_list', refundPence: 0 }, { jobId: JOB_ID }),
     );
     let cancel = await panel();
     await cancelIt(cancel);
     expect(await within(cancel).findByRole('status')).toHaveTextContent(
-      'Cancelled, but the payment provider has not confirmed the refund of £320.00. It is on your list, with the reason.',
+      'Cancelled, but the payment provider has not confirmed the refund. It is on your list, with the reason.',
     );
     unconfirmed.unmount();
 

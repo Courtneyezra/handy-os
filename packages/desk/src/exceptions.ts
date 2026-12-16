@@ -633,18 +633,16 @@ export async function refundAttemptKey(scope: BusinessScope, exceptionId: string
   return `refund:${exceptionId}:${(await refundFailures(scope, exceptionId)).failed}`;
 }
 
-/** Why a refund was not tried: another on the same job has not been settled by the provider. */
-export const EARLIER_REFUND_OUTSTANDING = 'earlier_refund_outstanding';
-
 /**
- * Whether another open card on this job has a refund out that the provider has not settled: one it
- * may still confirm, or one asked for whose answer was never recorded. Until that is known nobody can
- * say what is left to give back, so no second refund starts. The job is locked first, so two refunds
- * on it take turns.
+ * Whether an open card on this job has a refund out that the provider has not settled: one it may
+ * still confirm, or one asked for whose answer was never recorded. Until that is known nobody can say
+ * what is left to give back, so no second refund starts (`besides`, the card about to refund), and
+ * the card itself closes only as refunded (`on`). The job is locked first, so two refunds on it, or a
+ * refund and a closing of its card, take turns.
  */
 export async function refundOutstandingOnJob(
   scope: BusinessScope,
-  input: { jobId: string; besides: string },
+  input: { jobId: string } & ({ besides: string } | { on: string }),
 ): Promise<boolean> {
   await scope.tx
     .select({ id: schema.jobs.id })
@@ -660,7 +658,7 @@ export async function refundOutstandingOnJob(
         eq(exceptions.jobId, input.jobId),
         isNull(exceptions.resolvedAt),
         inArray(exceptions.kind, ['refund', 'complaint']),
-        ne(exceptions.id, input.besides),
+        'besides' in input ? ne(exceptions.id, input.besides) : eq(exceptions.id, input.on),
       ),
     );
   for (const row of others) {
