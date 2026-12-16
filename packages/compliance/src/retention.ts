@@ -35,6 +35,7 @@ import {
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, asc, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
+import { discardExpiredInvitationProofs } from '@handy-os/identity';
 import { KEPT_DOCUMENT_KINDS, type FileEraser } from './erasure';
 import {
   markDocumentErased,
@@ -92,6 +93,10 @@ export async function sweepRetention(
   deps: { files: FileEraser; now: Date; policy?: RetentionPolicy; limit?: number },
 ): Promise<RetentionReport> {
   const limit = deps.limit ?? 500;
+  // Whatever the retention policy says: an invitation past its window needs no proof of its contact.
+  await withBusiness(db, context, (scope) =>
+    discardExpiredInvitationProofs(scope, RETENTION_ACTOR, deps.now),
+  );
   const found = await withBusiness(db, context, async (scope) => {
     const policy = deps.policy ?? (await loadRetentionPolicy(scope));
     return policy.enabled

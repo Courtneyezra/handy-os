@@ -9,7 +9,7 @@ import {
   type StaffRole,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lte, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { assignRole } from './roles';
 
 const { loginIdentities, parties, roleAssignments } = schema;
@@ -42,7 +42,6 @@ export function businessOfInvitationToken(token: unknown): string | null {
   return isUuid(id) ? id : null;
 }
 
-/** What is kept of a link's token: its hash, never the token. */
 /**
  * What an invitation keeps of the contact it was sent to: a digest bound to the business and the
  * invitation, so the address itself is not held in login history and a claim can still be checked.
@@ -50,6 +49,7 @@ export function businessOfInvitationToken(token: unknown): string | null {
 export const contactDigest = (businessId: string, loginId: string, contact: string): string =>
   createHash('sha256').update(`${businessId}:${loginId}:${contact.trim().toLowerCase()}`).digest('hex');
 
+/** What is kept of a link's token: its hash, never the token. */
 export const hashLinkToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
 const isProvider = (value: unknown): value is LoginProvider =>
@@ -447,6 +447,34 @@ export async function revokeLogin(
     partyId: row.partyId,
   });
   return { revoked: true };
+}
+
+/**
+ * Drop the contact proof of every unclaimed invitation whose window has ended: nothing can claim it
+ * any more, so the verifier derived from the contact goes, and the invitation is withdrawn (its
+ * expiry and events stay). Answers how many.
+ */
+export async function discardExpiredInvitationProofs(
+  scope: BusinessScope,
+  by: Actor,
+  now: Date,
+): Promise<number> {
+  const stale = await scope.tx
+    .select({ id: loginIdentities.id })
+    .from(loginIdentities)
+    .where(
+      and(
+        eq(loginIdentities.businessId, scope.businessId),
+        isNotNull(loginIdentities.inviteContact),
+        isNull(loginIdentities.subject),
+        isNull(loginIdentities.revokedAt),
+        lte(loginIdentities.inviteExpiresAt, now),
+      ),
+    )
+    .orderBy(loginIdentities.id);
+  let revoked = 0;
+  for (const { id } of stale) if ((await revokeLogin(scope, { loginId: id, by }, now)).revoked) revoked += 1;
+  return revoked;
 }
 
 /**

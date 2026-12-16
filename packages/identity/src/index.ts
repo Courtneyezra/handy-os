@@ -59,6 +59,7 @@ export {
   newInvitationToken,
   resolveLogin,
   revokeLogin,
+  discardExpiredInvitationProofs,
   revokeLoginsOf,
   type ClaimOutcome,
   type InvitationClaim,

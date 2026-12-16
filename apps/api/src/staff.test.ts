@@ -250,7 +250,12 @@ describe('inviting staff and claiming the link', () => {
     expect((await revoke('owner', first.partyId, { what: 'role', role: 'operator' })).status).toBe(200);
     // kay is the established login and would be allowed: the link is refused because it was withdrawn.
     expect((await claim(tokenOf(again), 'kay')).status).toBe(409);
-    expect((await call('GET', API_ROUTES.founderStaff.path, 'kay')).status).not.toBe(200);
+    const roles = await withBusiness(
+      t.db,
+      seeded.first,
+      async (scope) => (await loadPrincipal(scope, first.partyId))?.roles,
+    );
+    expect(roles).toEqual([]);
   });
 
   it('a staff record with no login and no contact is refused an invitation until it is given a destination', async () => {

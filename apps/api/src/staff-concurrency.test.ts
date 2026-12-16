@@ -125,38 +125,46 @@ it('a handyman stop waits for a staff change in progress, then sees the owner ro
     return claimLogin(scope, { loginId, provider: 'clerk', subject, by, verifiedContacts: [contact] });
   });
   await holds;
-  let stopped = false;
-  const stop = setHandymanActive(t.db, principal, partyId, false, {}).finally(() => {
-    stopped = true;
-  });
-  // Wait until the stop is queued on the lock, not for a fixed time.
-  let waiting = 0;
-  for (let tries = 0; tries < 200 && !waiting; tries += 1) {
-    const [row] = await t.admin<{ n: number }>(
-      "select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted",
-    );
-    waiting = row!.n;
-    if (!waiting) await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  expect(waiting).toBeGreaterThan(0);
-  expect(stopped).toBe(false);
-  release();
-  expect(await claim).toBe('already_linked');
-  await expect(stop).resolves.toMatchObject({ active: false });
-  const outcome = await withBusiness(t.db, seeded.first, async (scope) => {
-    const logins = await scope.tx
-      .select({ id: schema.loginIdentities.id })
-      .from(schema.loginIdentities)
-      .where(
-        and(
-          eq(schema.loginIdentities.businessId, scope.businessId),
-          eq(schema.loginIdentities.partyId, partyId),
-          isNull(schema.loginIdentities.revokedAt),
-          isNotNull(schema.loginIdentities.linkedAt),
-        ),
+  let stop: Promise<unknown> = Promise.resolve();
+  try {
+    let stopped = false;
+    const stopping = setHandymanActive(t.db, principal, partyId, false, {}).finally(() => {
+      stopped = true;
+    });
+    stop = stopping;
+    // Wait until the stop is queued on the lock, not for a fixed time.
+    let waiting = 0;
+    for (let tries = 0; tries < 200 && !waiting; tries += 1) {
+      const [row] = await t.admin<{ n: number }>(
+        "select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted",
       );
-    return { roles: (await loadPrincipal(scope, partyId))?.roles, signsIn: logins.length > 0 };
-  });
-  // The stop ran after the claim, saw the owner role, and so left the login he needs.
-  expect(outcome).toEqual({ roles: ['owner'], signsIn: true });
+      waiting = row!.n;
+      if (!waiting) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(waiting).toBeGreaterThan(0);
+    expect(stopped).toBe(false);
+    release();
+    expect(await claim).toBe('already_linked');
+    await expect(stopping).resolves.toMatchObject({ active: false });
+    const outcome = await withBusiness(t.db, seeded.first, async (scope) => {
+      const logins = await scope.tx
+        .select({ id: schema.loginIdentities.id })
+        .from(schema.loginIdentities)
+        .where(
+          and(
+            eq(schema.loginIdentities.businessId, scope.businessId),
+            eq(schema.loginIdentities.partyId, partyId),
+            isNull(schema.loginIdentities.revokedAt),
+            isNotNull(schema.loginIdentities.linkedAt),
+          ),
+        );
+      return { roles: (await loadPrincipal(scope, partyId))?.roles, signsIn: logins.length > 0 };
+    });
+    // The stop ran after the claim, saw the owner role, and so left the login he needs.
+    expect(outcome).toEqual({ roles: ['owner'], signsIn: true });
+  } finally {
+    // A failed assertion must not leave the claim's transaction open.
+    release();
+    await Promise.allSettled([claim, stop]);
+  }
 });
