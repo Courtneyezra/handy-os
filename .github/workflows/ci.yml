@@ -58,7 +58,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # A gallery video's poster is read out with ffmpeg, and its tests make their own sample clips.
-      - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+      - name: Install ffmpeg from Ubuntu
+        run: |
+          if ! command -v ffmpeg; then
+            # Unrelated vendor feeds on the runner can reject an otherwise valid update.
+            ubuntu=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+            sudo apt-get "${ubuntu[@]}" update
+            sudo apt-get "${ubuntu[@]}" install -y --no-install-recommends ffmpeg
+          fi
       # The database tests run on an embedded Postgres (PGlite): no service and no credentials.
       - run: pnpm test --shard=${{ matrix.part }}/${{ strategy.job-total }}
 
