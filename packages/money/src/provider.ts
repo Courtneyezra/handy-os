@@ -70,8 +70,10 @@ export interface WalletPayments {
   /** Whether a payment's reference is a wallet payment's. */
   owns(reference: string): boolean;
   /**
-   * The secret a wallet payment still waiting is confirmed with, for a customer who asks again for
-   * the payment they already started. Null once it is paid, cancelled or unknown.
+   * The secret a wallet payment is confirmed with, for a customer who asks again for the payment
+   * they already started, while it still waits to be confirmed. Null once it is paid, cancelled or
+   * unknown, and while a confirmation is under way (the card's bank is checking it, or the provider
+   * is processing it): the same quote open in a second window must not confirm it a second time.
    */
   secretFor(reference: string): Promise<string | null>;
 }
@@ -271,6 +273,13 @@ export interface FakePaymentProvider extends PaymentProvider {
   settlePayment(reference: string, at: Date): ProviderPayment;
   /** The customer's payment fails. */
   failPayment(reference: string): ProviderPayment;
+  /**
+   * The customer confirms a wallet payment with a card whose bank checks it first: until the check
+   * ends, the payment waits on the bank and its secret is not given out again.
+   */
+  startBankCheck(reference: string): void;
+  /** The customer abandons or fails the bank's check: the payment waits to be confirmed again. */
+  endBankCheck(reference: string): void;
   /** The webhook a real provider posts when one card attempt on a checkout's payment is declined. */
   declineWebhookFor(
     reference: string,
@@ -396,6 +405,7 @@ export function createFakePaymentProvider(
   >();
   const charges: { reference: string; about: SavedCardAbout; amountPence: number; at: Date }[] = [];
   let cardsDecline: CardDeclineReason | null = null;
+  const bankChecks = new Set<string>();
   let payoutsFail = false;
   let refundsFail: string | null = null;
 
@@ -539,7 +549,9 @@ export function createFakePaymentProvider(
             publishableKey: options.walletPublishableKey,
             owns: isWallet,
             secretFor: async (reference: string) =>
-              isWallet(reference) && payments.get(reference)?.status === 'pending'
+              isWallet(reference) &&
+              payments.get(reference)?.status === 'pending' &&
+              !bankChecks.has(reference)
                 ? walletSecret(reference)
                 : null,
           },
@@ -644,6 +656,15 @@ export function createFakePaymentProvider(
       return update(reference, { status: 'succeeded', succeededAt: at });
     },
     failPayment: (reference) => update(reference, { status: 'failed' }),
+    startBankCheck(reference) {
+      const payment = known(reference);
+      if (!isWallet(reference) || payment.status !== 'pending')
+        throw new Error(`payment ${reference} is not a wallet payment waiting to be confirmed`);
+      bankChecks.add(reference);
+    },
+    endBankCheck(reference) {
+      bankChecks.delete(reference);
+    },
     declineWebhookFor(reference, declineReason, secret, at = now()) {
       const payment = known(reference);
       if (payment.status !== 'pending')
