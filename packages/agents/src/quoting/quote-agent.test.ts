@@ -420,12 +420,12 @@ describe('the quote agent', () => {
     openQuestions: [],
     clarification: null,
   });
-  const showerAnswer = (description: string) => ({
+  const showerAnswer = (description: string, lineKey: string | null = null) => ({
     ...ANSWER,
     lines: [
       {
         ...ANSWER.lines[0]!,
-        line_key: null,
+        line_key: lineKey,
         description,
         category: 'bathroom_fitting',
         subcategory: 'shower_screens',
@@ -560,7 +560,7 @@ describe('the quote agent', () => {
 
   it('prefers the unique earlier line’s full filing to the intake’s own for a renumbered import', () => {
     const settled = settleDraft(
-      showerAnswer('Replace the electric shower in the bathroom'),
+      showerAnswer('Replace the electric shower in the bathroom', 'line_1'),
       [],
       prior(priorLine({ subcategories: ['shower_screens', 'sockets_switches'] })),
       [

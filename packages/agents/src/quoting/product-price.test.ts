@@ -112,7 +112,7 @@ describe('a named product is costed at the price a search found', () => {
     });
     answer.no_catalogue_match.unshift({
       line: 'line-2',
-      material: 'Worcester Bosch Greenstar 8000 boiler',
+      material: 'Govee boiler room flood light 50w',
       quantity: 1,
       estimated_unit_cost_pence: 90000,
     });
