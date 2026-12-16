@@ -207,6 +207,10 @@ export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> =
     'Hi {{1}}, your Handy Services landlord plan has ended, but a payment that did not go through, and any month before it ended, will still be taken from your card once the failed payment is made. Nothing is taken for after it ended. You can change your card here: {{2}}',
 };
 
+/** The yearly recap goes with the plan reminder: `{{1}}` first name, `{{2}}` the recap link. */
+export const LANDLORD_PLAN_RECAP_WORDS =
+  'Hi {{1}}, your year in review is ready. Your Handy Services landlord plan charges each home monthly at its joining price and terms. See your recap, payments or how to leave here: {{2}}';
+
 /** Sent when a repair is booked within a limit: `{{1}}` first name, `{{2}}` the job's link, `{{3}}` the deposit. */
 export const LANDLORD_BOOKED_WORDS =
   'Hi {{1}}, the repair your tenant reported was within your limit, so we have booked it and taken the {{3}} deposit from your saved card. See the price and the booking here: {{2}}';

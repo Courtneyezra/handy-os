@@ -261,6 +261,27 @@ describe('the landlord’s frame', () => {
 });
 
 describe('the landlord’s first page', () => {
+  it('shows the issued year in review on Home (HAO-568)', async () => {
+    renderApp({
+      answers: {
+        ...base,
+        ...answer('myLandlord', {
+          ...view,
+          recap: {
+            business: 'Handy Services',
+            from: '2026-01-01T00:00:00.000Z',
+            until: '2026-12-01T00:00:00.000Z',
+            homes: [
+              { propertyId: HOME, address: ADDRESS, repairs: 1, sorted: 2, visits: 1, spentPence: 4300 },
+            ],
+          },
+        }),
+      },
+      at: '/my-homes',
+    });
+    expect(await screen.findByRole('region', { name: 'Your year in review' })).toBeVisible();
+  });
+
   it('lists what needs a yes first, then what is coming up with a date for each', async () => {
     renderApp({ answers: base, at: '/my-homes' });
     expect(await screen.findByRole('heading', { level: 1, name: 'Hello Priya' })).toBeVisible();
@@ -969,6 +990,15 @@ describe('the last visit on a landlord’s page', () => {
         },
       },
     ],
+  });
+
+  it('shows the latest visit recap on that home’s page (HAO-568)', async () => {
+    renderApp({
+      answers: { ...answer('me', meAs('landlord')), ...answer('myLandlord', visited(null)) },
+      at: `/my-homes/homes/${HOME}`,
+    });
+    expect(await screen.findByRole('heading', { name: 'Visit recap' })).toBeInTheDocument();
+    expect(screen.getByText('Nothing was marked as needing further work.')).toBeInTheDocument();
   });
 
   it('shows the tenant’s upkeep score, out of five', async () => {

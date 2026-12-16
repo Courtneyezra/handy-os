@@ -1,0 +1,16 @@
+.hs-visit-recap {
+  background: #1b2a4a;
+  color: #fff;
+}
+
+.hs-visit-recap h2 {
+  color: #fff;
+}
+
+.hs-visit-recap-label {
+  color: #f5a623;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}

@@ -1,0 +1,84 @@
+.hs-recap {
+  display: grid;
+  gap: 1rem;
+}
+
+.hs-recap label {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.hs-recap select {
+  max-width: 100%;
+  padding: 0.65rem;
+}
+
+.hs-recap-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 23rem;
+  padding: 1.5rem;
+  border-radius: 1.25rem;
+  background: #1b2a4a;
+  color: #fff;
+  touch-action: pan-y;
+}
+
+.hs-recap-progress {
+  display: flex;
+  gap: 0.3rem;
+  margin-bottom: 1.4rem;
+}
+
+.hs-recap-progress span {
+  flex: 1;
+  height: 3px;
+  background: #64748b;
+}
+
+.hs-recap-progress span[data-active='true'] {
+  background: #f5a623;
+}
+
+.hs-recap-label {
+  color: #f5a623;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.hs-recap-value {
+  margin-top: 3rem;
+  font-size: clamp(2.5rem, 11vw, 4rem);
+  font-weight: 700;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.hs-recap-period {
+  margin-top: auto;
+  padding-top: 2rem;
+  color: #cbd5e1;
+  font-size: 0.875rem;
+}
+
+.hs-recap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.hs-recap-actions button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.hs-recap-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

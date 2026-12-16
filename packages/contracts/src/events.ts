@@ -220,6 +220,7 @@ export const DOMAIN_TABLES = [
   'home_visits',
   'home_visit_checks',
   'landlord_plans',
+  'landlord_recaps',
   'landlord_plan_homes',
   'landlord_charges',
   'notes',
@@ -595,6 +596,11 @@ export const EVENT_REGISTRY = {
     subject: 'jobs',
     version: 1,
     payload: z.strictObject({ offerKey: z.string().min(1), source: z.enum(['form', 'whatsapp', 'lead']) }),
+  },
+  'landlord_recap.issued': {
+    subject: 'landlord_recaps',
+    version: 1,
+    payload: z.strictObject({ planId: id }),
   },
   'landlord_plan.started': {
     subject: 'landlord_plans',

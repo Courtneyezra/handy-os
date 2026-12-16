@@ -3,8 +3,8 @@
  * "a monthly charge for each home, leaving", checked by "each home is charged once a month and never
  * twice; a failed payment is retried, then reaches Ben; adding or removing a home changes the next
  * charge; leaving stops charges; the ledger balances". The agreement's words add the days of the
- * retries, the 14 days to cancel and reminders in months 6, 11, 18, 24 and every six after, and no
- * landlord is charged before that wording is approved. An
+ * retries, the 14 days to cancel and reminders every six months; the approved recap adds a yearly
+ * reminder seven days before month 11 and each following year. No landlord is charged before that wording is approved. An
  * embedded Postgres and the fake card provider; every person and address is invented, on Ofcom's
  * drama numbers.
  */
@@ -641,13 +641,14 @@ describe('money taken for a month no longer owed', () => {
 });
 
 describe('reminders', () => {
-  it('sends the first-year reminder seven days early, and the other reminders once each (HAO-568)', async () => {
+  it('sends a yearly recap reminder seven days before month 11, and the other reminders once each (HAO-568)', async () => {
     const plan = await aPlan(1);
     for (let month = 1; month <= 24; month += 1) {
-      if (month === 11) {
-        await clock(plan, '2027-08-30');
-        await clock(plan, '2027-08-31');
-        await clock(plan, '2027-08-31');
+      if (month === 11 || month === 23) {
+        const year = month === 11 ? '2027' : '2028';
+        await clock(plan, `${year}-08-30`);
+        await clock(plan, `${year}-08-31`);
+        await clock(plan, `${year}-08-31`);
       }
       const day = new Date(Date.UTC(2026, 9 + month, 7)).toISOString().slice(0, 10);
       await clock(plan, day);
@@ -657,7 +658,13 @@ describe('reminders', () => {
       "select to_char(run_at, 'YYYY-MM-DD') as day from queue.jobs where business_id = $1 and type = 'landlord_plan.notice' and payload->>'notice' = 'reminder' order by run_at",
       [business.businessId],
     );
-    expect(queued.map((row) => row.day)).toEqual(['2027-04-07', '2027-08-31', '2028-04-07', '2028-10-07']);
+    expect(queued.map((row) => row.day)).toEqual([
+      '2027-04-07',
+      '2027-08-31',
+      '2028-04-07',
+      '2028-08-31',
+      '2028-10-07',
+    ]);
   });
 });
 

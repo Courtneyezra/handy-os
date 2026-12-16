@@ -18,6 +18,8 @@ import {
   LANDLORD_FINISHED_WORDS,
   LANDLORD_AGREEMENT,
   LANDLORD_PLAN_WORDS,
+  LANDLORD_PLAN_RECAP_WORDS,
+  landlordRecapPath,
   LANDLORD_TERMS_NOTICE_DAYS,
   queueMaxAttempts,
   systemActor,
@@ -25,6 +27,7 @@ import {
   type QueueJobType,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { daysAfter, planPeriodStart } from '@handy-os/domain';
 import { addressesOfParty } from '@handy-os/identity';
 import { owedCharge, planCharges } from '@handy-os/money';
 import {
@@ -33,7 +36,9 @@ import {
   publicSiteOriginOf,
   quoteLink,
 } from '@handy-os/quoting';
+import { ukInstant } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
+import { issueLandlordRecap } from './landlord-recap-link';
 
 const { jobs, jobCompletions, landlordPlans, landlords, parties } = schema;
 
@@ -128,6 +133,7 @@ export async function sendLandlordPlanNotice(
       .select({
         status: landlordPlans.status,
         endsOn: landlordPlans.endsOn,
+        joinedOn: landlordPlans.joinedOn,
         agreementVersion: landlordPlans.agreementVersion,
         partyId: landlords.partyId,
         name: parties.displayName,
@@ -157,15 +163,34 @@ export async function sendLandlordPlanNotice(
     const origin = await publicSiteOriginOf(scope, deps.publicSiteOrigin);
     // Thrown, not skipped: these tell a landlord of money and how to leave.
     if (!origin) throw new Error('there is no address for the landlord to open their page at');
+    const monthText = input.key.startsWith(`${input.planId}:`)
+      ? input.key.slice(input.planId.length + 1)
+      : '';
+    const month = /^\d+$/.test(monthText) ? Number(monthText) : -1;
+    const annual = input.notice === 'reminder' && month >= 11 && (month - 11) % 12 === 0;
+    const recap =
+      annual && found.joinedOn
+        ? await issueLandlordRecap(scope, {
+            planId: input.planId,
+            from: ukInstant(
+              month === 11 ? found.joinedOn : daysAfter(planPeriodStart(found.joinedOn, month - 12), -7),
+              '00:00',
+            ),
+            until: ukInstant(daysAfter(planPeriodStart(found.joinedOn, month), -7), '00:00'),
+            now,
+          })
+        : null;
     return toLandlord(
       scope,
       {
         landlordPartyId: found.partyId,
-        words: LANDLORD_PLAN_WORDS[input.notice],
+        words: recap ? LANDLORD_PLAN_RECAP_WORDS : LANDLORD_PLAN_WORDS[input.notice],
         subject: 'Your Handy Services landlord plan',
         slots: [
           greetingFirstName(found.name ?? '') ?? 'there',
-          `${origin.replace(/\/+$/, '')}/my-homes/plan`,
+          recap
+            ? `${origin.replace(/\/+$/, '')}${landlordRecapPath(recap.token)}`
+            : `${origin.replace(/\/+$/, '')}/my-homes/plan`,
           // The new terms start a full notice period after today; a later send only lengthens it.
           new Date(now.getTime() + LANDLORD_TERMS_NOTICE_DAYS * 86_400_000).toLocaleDateString('en-GB', {
             day: 'numeric',

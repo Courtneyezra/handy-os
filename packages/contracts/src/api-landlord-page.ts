@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { LetRoomsCount } from './let-rooms';
 import { LandlordBookVisitRequest, OpenVisit } from './api-home-visits';
+import { LandlordRecapView } from './landlord-recap';
 import {
   AddItemRequest,
   HomeFileView,
@@ -290,6 +291,8 @@ export const MyLandlordView = z.object({
   sorted: z.array(MySortedIssue),
   /** Requests that can wait, newest first. */
   wishes: z.array(MyWish),
+  /** The latest issued year in review, where there is one. */
+  recap: LandlordRecapView.nullable().optional(),
 });
 export type MyLandlordView = z.infer<typeof MyLandlordView>;
 

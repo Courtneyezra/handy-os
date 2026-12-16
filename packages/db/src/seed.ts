@@ -367,6 +367,19 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       emergencyLimitPence: 25_000,
     });
     await record('landlord_plan.started', planId, { landlordId, agreementVersion: 1 });
+    const recapId = randomUUID();
+    await tx.insert(s.landlordRecaps).values({
+      id: recapId,
+      businessId,
+      landlordId,
+      planId,
+      fromAt: new Date('2026-01-01T00:00:00Z'),
+      untilAt: new Date('2026-10-01T00:00:00Z'),
+      expiresAt: new Date('2027-10-01T00:00:00Z'),
+      tokenHash: '0'.repeat(64),
+      snapshot: [{ propertyId, repairs: 0, sorted: 0, visits: 0, spentPence: 0 }],
+    });
+    await record('landlord_recap.issued', recapId, { planId });
     const planHomeId = randomUUID();
     await tx.insert(s.landlordPlanHomes).values({
       id: planHomeId,
