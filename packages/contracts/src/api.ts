@@ -634,6 +634,33 @@ export type MoveJobResult = z.infer<typeof MoveJobResult>;
 export const MOVE_JOB_REFUSALS = ['not_booked', 'offer_open', 'not_paid_online'] as const;
 export type MoveJobRefusal = (typeof MOVE_JOB_REFUSALS)[number];
 
+/**
+ * What cancelling a job did with the money (the Handy Guarantee: if we cancel, the customer gets back
+ * what they paid). `refunded`: the payment provider confirmed it. `on_your_list`: it did not, so a
+ * refund card for what is left is on Ben's list. `already_refunded`: earlier refunds had given back
+ * everything paid. `nothing_paid`: nothing was ever paid.
+ */
+export const CANCEL_JOB_REFUNDS = ['refunded', 'on_your_list', 'already_refunded', 'nothing_paid'] as const;
+export type CancelJobRefund = (typeof CANCEL_JOB_REFUNDS)[number];
+export const CancelJobResult = z.object({
+  jobId: id,
+  refund: z.enum(CANCEL_JOB_REFUNDS),
+  /** What the payment provider confirmed it gave back now: nothing while the refund is on Ben's list. */
+  refundPence: pence,
+});
+export type CancelJobResult = z.infer<typeof CancelJobResult>;
+
+/** Why a cancel was refused (409): the work has started, or the job is already over. */
+export const CANCEL_JOB_REFUSALS = ['not_cancellable'] as const;
+export type CancelJobRefusal = (typeof CANCEL_JOB_REFUSALS)[number];
+
+/**
+ * Whether the desk may cancel the job now: `refundPence` is what the customer would be given back,
+ * what they paid less `refundedPence`, which earlier refunds gave back already.
+ */
+export const JobCancelView = z.object({ refundPence: pence, refundedPence: pence });
+export type JobCancelView = z.infer<typeof JobCancelView>;
+
 /** A part the extra work is priced with: its name, how many and who supplies it. Never what it costs. */
 const ExtraWorkPart = z.object({
   name: z.string(),
@@ -714,7 +741,8 @@ export type HandymanAgreedWork = z.infer<typeof HandymanAgreedWork>;
 
 /**
  * The quote and the money on a job as the desk's opened job states them. `quote` is the version
- * standing on the job's scope, drafted or sent; `leftPence` is null until there is an invoice.
+ * standing on the job's scope, drafted or sent; `leftPence` is null until there is an invoice, and
+ * nothing once the job is cancelled.
  */
 export const JobDeskFacts = z.object({
   quote: z
@@ -838,6 +866,11 @@ export const JobSheet = z.object({
   putRight: z.object({ words: z.string() }).optional(),
   /** The booked place and any move of it. Staff only; absent for a handyman, null when nothing is booked. */
   booking: JobBookingView.nullable().optional(),
+  /**
+   * Whether the desk may cancel the job now: paid or booked, and before the work starts. Staff only;
+   * absent for a handyman, null when it cannot be cancelled.
+   */
+  cancel: JobCancelView.nullable().optional(),
   /** Staff only; absent for a handyman. */
   desk: JobDeskFacts.optional(),
   /**
@@ -995,7 +1028,10 @@ export const ComplaintException = z.object({
   refundedPence: z.number().int().nonnegative(),
   /** Why the provider did not confirm the last refund tried on it. */
   refundFailed: reasonWord.optional(),
-  /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
+  /**
+   * A refund out with the provider whose answer is not known, one it may still confirm or one asked
+   * whose answer never came: a retry is for this amount, on this card, and nothing closes it.
+   */
   pendingPence: z.number().int().nonnegative().optional(),
 });
 export type ComplaintException = z.infer<typeof ComplaintException>;
@@ -1008,8 +1044,13 @@ export const RefundException = z.object({
   reason: reasonWord.optional(),
   /** Why the provider did not confirm the last refund tried on it. */
   refundFailed: reasonWord.optional(),
-  /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
+  /**
+   * A refund out with the provider whose answer is not known, one it may still confirm or one asked
+   * whose answer never came: a retry is for this amount, on this card, and nothing closes it.
+   */
   pendingPence: z.number().int().nonnegative().optional(),
+  /** We cancelled the job: the Handy Guarantee gives back what was paid, so it is refunded, never refused. */
+  guarantee: z.literal(true).optional(),
 });
 export type RefundException = z.infer<typeof RefundException>;
 
@@ -1017,6 +1058,10 @@ export const UnallocatedPaymentException = z.object({
   ...exception,
   kind: z.literal('unallocated_payment'),
   amountPence: z.number().int().nonnegative(),
+  /** Paid for a version of the quote whose scope has changed since: the scope needs checking. */
+  needsScopeReview: z.literal(true).optional(),
+  /** A refund gave back all the money held on the job, so only the scope check is left to do. */
+  returned: z.literal(true).optional(),
 });
 export type UnallocatedPaymentException = z.infer<typeof UnallocatedPaymentException>;
 
@@ -1323,7 +1368,10 @@ export const exceptionTitle = (item: ExceptionItem): string | undefined =>
  */
 export const ExceptionsView = z.object({
   items: z.array(ExceptionItem),
-  /** What Ben may refund on a job without the founder: the business's refund limit. */
+  /**
+   * What Ben may choose to refund on a job without the founder: the business's refund limit. A refund
+   * the Handy Guarantee owes because the desk cancelled the job is outside it.
+   */
   refundLimitPence: z.number().int().nonnegative().optional(),
   runningFine: z.number().int().nonnegative().optional(),
   leads: z
@@ -2068,10 +2116,14 @@ export type FounderBookings = z.infer<typeof FounderBookings>;
 
 /**
  * The founder's week and month. The week is the last one that has closed, against the week before.
- * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
+ * The month is the same. Refunds Ben chose past the limit on the job are the open ones, not tied to
+ * the week.
  */
 export const FounderView = z.object({
-  /** What Ben may refund on a job without the founder: the business's refund limit. */
+  /**
+   * What Ben may choose to refund on a job without the founder: the business's refund limit. A refund
+   * the Handy Guarantee owes because the desk cancelled the job is outside it.
+   */
   refundLimitPence: z.number().int().nonnegative().optional(),
   week: FounderWeek,
   previousWeek: FounderWeek,
@@ -2514,6 +2566,11 @@ export const QuotePageView = z.object({
   dateChangeAsked: z.literal(true).optional(),
   /** Paid, and the job has no day: the customer picks one from `dates`, at the price already paid. */
   pickDay: z.literal(true).optional(),
+  /**
+   * We cancelled the job (state `unavailable`): nothing can be paid, booked or moved. `paid` says the
+   * customer had paid, which the Handy Guarantee refunds.
+   */
+  cancelled: z.strictObject({ paid: z.boolean() }).optional(),
   state: z.enum(QUOTE_PAGE_STATES),
   business: z.object({
     name: z.string(),
@@ -5211,6 +5268,20 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: MoveJobRequest,
     response: MoveJobResult,
+  },
+  /**
+   * Ben cancels a job before its work starts: the handyman's day is freed, the job is closed as
+   * cancelled, and everything the customer paid goes back at once through the payment provider, at
+   * any amount, with no founder's yes (the Handy Guarantee). A refund the provider does not confirm
+   * stays on Ben's list as a refund card. The customer is texted and the handyman notified. 409
+   * `not_cancellable` once the work has started or the job is over, a second press included.
+   */
+  deskCancelJob: {
+    path: '/v1/desk/jobs/:jobId/cancel',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: CancelJobResult,
   },
   /** Ben opens a complaint on a job. A second ask while it is open returns the same card. */
   raiseJobComplaint: {

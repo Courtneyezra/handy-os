@@ -3513,6 +3513,16 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
           at: new Date(now - 86_400_000),
         });
       }
+      // HAO-453: a refund for a job we cancelled goes back at any amount, so no limit would have moved it.
+      await raiseRefund(scope, {
+        jobId,
+        subjectId: randomUUID(),
+        amountPence: 10_000,
+        reason: 'cancelled',
+        guarantee: true,
+        by: systemActor('test'),
+        at: new Date(now - 86_400_000),
+      });
       await refundCustomer(scope, {
         jobId,
         amountPence: 15_000,

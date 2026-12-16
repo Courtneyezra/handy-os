@@ -94,6 +94,7 @@ import {
   SlotUnavailableError,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
+import { cancelDeskJob } from './actions/job-cancel';
 import { createApp } from './app';
 import { readyWords } from './desk-writing';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -344,14 +345,17 @@ const post = (route: keyof typeof QUOTE_PAGE_ROUTES, body: unknown = {}, link = 
 const pageOf = async (link = token) =>
   QuotePageView.parse(await (await app.request(path('view', link))).json());
 
-/** The landlord takes a day on the page and the payment provider says the deposit is in. */
-async function payFor(link: string, day: string, slot: 'am' | 'pm') {
+/**
+ * The landlord takes a day on the page and the payment provider says the deposit is in. Returns
+ * what the provider took.
+ */
+async function payFor(link: string, day: string, slot: 'am' | 'pm'): Promise<number> {
   const started = await post('bookInstant', { day, slot, paymentOption: 'deposit_then_balance' }, link);
   expect(started.status).toBe(200);
   const reference = QuoteCheckoutStarted.parse(await started.json())
     .payUrl.split('/')
     .at(-1)!;
-  payments.settlePayment(reference, new Date());
+  const taken = payments.settlePayment(reference, new Date()).amountPence;
   const delivery = payments.webhookFor(reference, SECRET, new Date());
   const paid = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
     method: 'POST',
@@ -360,6 +364,7 @@ async function payFor(link: string, day: string, slot: 'am' | 'pm') {
   });
   expect(await paid.json()).toMatchObject({ outcome: 'booked' });
   await runQueue();
+  return taken;
 }
 
 /** An automatic message to somebody on a job, through the one gate. */
@@ -1692,5 +1697,41 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
     expect(refused.status).toBe(422);
     expect(chargesFor(repair.jobId)).toEqual([]);
     expect((await pageOf(repair.token)).state).toBe('open');
+  });
+});
+
+describe('a paid tenant’s repair Ben cancels before the visit', () => {
+  it('tells the landlord everything paid is refunded, and the tenant only that the visit is off', async () => {
+    vi.setSystemTime(NOW);
+    const day = '2026-12-14';
+    const repair = await aPricedRepair(
+      {
+        landlordPhone: '+447700900921',
+        tenantPhone: '+447700900922',
+        address: '21 Test Road, Beeston, NG9 2AB',
+      },
+      [{ day, slot: 'pm' }],
+    );
+    const paidPence = await payFor(repair.token, day, 'pm');
+    const ben = {
+      businessId: business.businessId,
+      partyId: business.parties.operator,
+      roles: ['operator'] as const,
+    };
+
+    const answer = await cancelDeskJob(t.db, ben, repair.jobId, new Date(), {
+      notices: { providers, now: () => new Date() },
+      payments,
+    });
+
+    expect(answer).toEqual({ jobId: repair.jobId, refund: 'refunded', refundPence: paidPence });
+    // The Handy Guarantee's words go to the landlord, who paid; the tenant is never shown a price.
+    expect(sentTo('+447700900921').at(-1)).toBe(
+      `We're sorry: we have had to cancel your booking for Test job on Monday 14 December. As the Handy Guarantee promises, we are refunding everything you paid, £${(paidPence / 100).toFixed(2)}, to the card you paid with. It can take 5 to 10 working days to reach you.`,
+    );
+    expect(sentTo('+447700900922').at(-1)).toBe(
+      "We're sorry: we have had to cancel the visit for Test job on Monday 14 December.",
+    );
+    expect(sentTo('+447700900922').filter((body) => MONEY_OR_LINK.test(body))).toEqual([]);
   });
 });

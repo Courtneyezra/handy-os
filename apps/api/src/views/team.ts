@@ -362,11 +362,13 @@ async function jobHistory(scope: BusinessScope, partyId: string): Promise<JobHis
     const his = assignment.releasedAt === null;
 
     const outcome: TeamJobOutcome = !his
-      ? assignment.releasedReason === 'claim_dropped' ||
-        assignment.releasedReason === 'declined' ||
-        gaveNotice.has(assignment.id)
-        ? 'given_back'
-        : 'moved'
+      ? assignment.releasedReason === 'job_cancelled'
+        ? 'cancelled'
+        : assignment.releasedReason === 'claim_dropped' ||
+            assignment.releasedReason === 'declined' ||
+            gaveNotice.has(assignment.id)
+          ? 'given_back'
+          : 'moved'
       : job.stage === 'cancelled' || job.stage === 'not_serviceable'
         ? 'cancelled'
         : completed || job.progress === 'complete' || job.stage === 'verifying' || job.stage === 'done'

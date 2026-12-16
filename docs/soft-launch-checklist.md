@@ -388,8 +388,9 @@ In order of reach; stop at the first that is enough.
 4. **Stop taking leads.** Point the main number's message, voice and voice-status webhooks, and
    its WhatsApp sender's callback, away from production (back to where they were before step 7).
    Production stops receiving at once. Jobs already booked stay in production: Ben finishes them from
-   the desk, and money already taken is refunded only from his queue, never from the Stripe dashboard
-   (a dashboard refund is not recorded on the job).
+   the desk, and money already taken is refunded only from the desk, never from the Stripe dashboard
+   (a dashboard refund is not recorded on the job): his queue for a refund he chooses to give, and
+   Cancel this job for a job we cannot do, which refunds what was paid at once.
 
 Nothing here deletes data. Do not wipe or restore the production database to roll back.
 
@@ -453,12 +454,15 @@ Open, for the founder, most serious first:
    (`apps/web/src/quote/Sections.tsx`, `packages/money/src/balance.ts:268`). The Handy Guarantee's
    other promises are fixed text on the quote page too, among them tidying up, a full deposit refund
    if we cancel, and, on a business premises' quote, evening or weekend work. The cover and vetting
-   claims are omitted until set. Decision: confirm the guarantee is offered.
+   claims are omitted until set. Decision: confirm the guarantee is offered. The deposit refund is
+   kept by Ben's **Cancel this job** on the job page, which refunds everything paid at once
+   (`packages/orchestration/src/job-cancel.ts`); a cancel the customer asks for, a lower price and a
+   double payment are still refunded by hand from his queue.
 9. **The legal entity can now be recorded** with the operator command `legal-entity` (step 3.10).
    The customer's invoice, the handyman's statements and the privacy notice then name it. Still open:
    the business record holds no company number or registered office, so neither is printed.
 10. **A refund made in the Stripe dashboard is not recorded** (`apps/api/src/quote-page.ts:1475`).
-    Operating rule: refund only from Ben's queue.
+    Operating rule: refund only from the desk, through Ben's queue or Cancel this job.
 11. **No review request exists.** Nothing asks a customer for a review after a paid job.
 12. **Optional variables reach no service** until named in `OPTIONAL_SHARED`
     (`deploy/railway/production/railway.ts:79`), and that file has never been planned against Railway

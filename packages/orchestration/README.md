@@ -186,6 +186,29 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 `booking.handyman_changed`, `task.assignee_changed`, `booking.moved`, `booking.move_closed`. Proved by
 `apps/api/src/job-move.test.ts`.
 
+## Cancelling a job
+
+Ben cancels a job we cannot do from the job page (`POST /v1/desk/jobs/:jobId/cancel`, `job-cancel.ts`
+`cancelJob`), keeping the quote page's Handy Guarantee: "If we ever have to cancel, you get a full
+refund of your deposit." Only a job paid for or booked whose work has not started can be cancelled
+(`accepted` or `scheduled`); once the handyman has set off, or the job is over, it is refused and
+nothing changes, so a second press refunds nothing.
+
+In one transaction every place the job holds in a diary is released (`released_reason`
+`job_cancelled`), its claim on the Feed and any open checkout are closed, the handyman holding it is
+released (`job_cancelled`) and his notice queued (`handyman.notify`, `job_cancelled`, linking to his
+working days), the cards about placing it are cleared, and the job moves to `cancelled`. Everything
+the customer paid and has not had back (`paidAndNotRefunded` in `@handy-os/money`: what the provider
+took, never a welcome gift) becomes a refund card that is Ben's at any amount, which the API refunds
+at once through the desk's refund step: only the provider's confirmation is posted to the ledger and
+closes the card, and a refund it refuses or has not confirmed stays on Ben's queue with its reason.
+The customer is then texted in fixed words (`JOB_CANCELLED_WORDS`): the payer what is being refunded,
+a tenant only that the visit is off. A message that cannot go becomes a `message_unsent` card.
+
+A cancel the customer asks for, a refund of part of a price and a double payment are not this step;
+they are refunded from Ben's queue as before. Proved by `apps/api/src/job-cancel.test.ts`, the tenant
+case in `apps/api/src/tenant-repair-booking.test.ts`, and `tools/e2e/desk-cancel.spec.ts`.
+
 ## Extra work and a handyman running late
 
 **Found on site** (`found-work.ts`). The handyman on a booked job he has arrived records a video

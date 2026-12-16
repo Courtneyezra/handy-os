@@ -541,6 +541,66 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).toEqual(['Refund £45.00', 'Close, no refund']);
   });
 
+  // Intent: HAO-453 review, a refund the Handy Guarantee owes is worked out again when it is pressed,
+  // so the card shows what is owed now and its press names no amount it may no longer give back.
+  it('a refund we owe because we cancelled: what is owed, and its press answered without an amount', async () => {
+    const item: ExceptionItem = {
+      ...base,
+      id: `refund:${uuid(4)}`,
+      kind: 'refund',
+      reason: 'cancelled',
+      amountPence: 4900,
+      guarantee: true,
+    };
+    open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
+    const card = await settled(['Owed: £49.00', 'Paid: £49.00', 'With: You']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Refund £49.00' }));
+    expect(
+      await screen.findByText('What was left of what Priya paid is going back to their card.'),
+    ).toBeVisible();
+  });
+
+  // Intent: HAO-453 review, a refund we owe with nothing left, earlier refunds having given it all back,
+  // is closed by its press, which is named for that and says nothing went back.
+  it('a refund we owe with nothing left: closed, never a refund of nothing', async () => {
+    const item: ExceptionItem = {
+      ...base,
+      id: `refund:${uuid(5)}`,
+      kind: 'refund',
+      reason: 'cancelled',
+      amountPence: 0,
+      guarantee: true,
+    };
+    open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
+    const card = await settled(['Owed: £0.00', 'Paid: £49.00', 'With: You']);
+    expect(decision(card)).toBe('Nothing is left to give back to Priya');
+    expect(buttons(card)).not.toContain('Refund £0.00');
+    await userEvent.click(within(card).getByRole('button', { name: 'Close it, nothing is left to refund' }));
+    expect(
+      await screen.findByText('Nothing was left of what Priya paid to give back. It is off your list.'),
+    ).toBeVisible();
+  });
+
+  // Intent: HAO-453 review, money paid on an older scope that a refund gave back needs no placing: its
+  // card asks only for the scope check it was also held for.
+  it('money paid on an older scope and refunded: the scope to check, nothing to place', async () => {
+    open([
+      {
+        ...base,
+        id: `unallocated_payment:${uuid(7)}`,
+        kind: 'unallocated_payment',
+        amountPence: 2500,
+        needsScopeReview: true,
+        returned: true,
+      },
+    ]);
+    const card = await settled(['Arrived: Tue 6 Oct, 9:30', 'Amount: £25.00', 'Money: Refunded']);
+    expect(label(card)).toBe('Scope to check');
+    expect(decision(card)).toBe('Check the quote’s scope');
+    expect(buttons(card)).toContain('Close, the scope is checked');
+    expect(buttons(card)).not.toContain('Close, it is placed');
+  });
+
   it('money that is wrong: the new total against what was paid, write or settle', async () => {
     open([
       { ...base, id: `below_paid:${uuid(2)}`, kind: 'below_paid', proposedTotalPence: 3000, paidPence: 4900 },

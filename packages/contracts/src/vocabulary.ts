@@ -886,6 +886,8 @@ export const BOOKING_RELEASE_REASONS = [
   'claim_dropped',
   // An earlier time held while a flexible customer decided, which they did not take.
   'gap_not_taken',
+  // The desk cancelled the job before its work started.
+  'job_cancelled',
 ] as const;
 export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 
@@ -1027,7 +1029,7 @@ export const INSURANCE_WARNING_DAYS = 30;
  *   open              paid and up on the Feed: the first eligible handyman to claim it gets it
  *   claimed           a handyman holds it, booked to him as it was paid or claimed since
  *   dropped           he gave it back; a new `open` claim follows, urgent unless handed back in time
- *   cancelled         the payment never came, or Ben placed it himself
+ *   cancelled         the payment never came, Ben placed it himself, or the desk cancelled the job
  */
 export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
 export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];

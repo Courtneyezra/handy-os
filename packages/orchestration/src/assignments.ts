@@ -251,7 +251,7 @@ export async function releaseLead(
   jobId: string,
   by: Actor,
   now: Date,
-  reason: 'declined' | 'reassigned' | 'moved' | 'claim_dropped',
+  reason: 'declined' | 'reassigned' | 'moved' | 'claim_dropped' | 'job_cancelled',
 ): Promise<string[]> {
   const released = await scope.tx
     .update(assignments)

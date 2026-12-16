@@ -137,6 +137,7 @@ job quote.flex_renew
 job checkout.expire
 job checkout.cancel_payment
 job booking.confirm_notice
+job job.cancelled_notice
 job booking.reminder
 job booking.reminder_run
 job booking.day_move

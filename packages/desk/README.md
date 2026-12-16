@@ -163,7 +163,9 @@ helper in `src/exceptions.ts`, with ids, closed words and pence only on the card
 
 Refund authority uses the business limit read by [`readRefundLimit`](src/refund-limit.ts).
 It compares the requested amount plus earlier refunds on the job with that limit; above it, the
-founder decides. The reader owns the default and valid range. Owners and admins can change it
+founder decides. A refund raised by cancelling a job (`raiseRefund` with `guarantee`, its context
+`guarantee: true`) is Ben's at any amount: it gives back only what the customer paid
+([cancelling a job](../orchestration/README.md#cancelling-a-job)). The reader owns the default and valid range. Owners and admins can change it
 through the [founder settings preview](../../apps/web/README.md#founder-settings).
 
 Every refund closed as `refunded` records why on `exception.resolved` (`refundReason`, one of

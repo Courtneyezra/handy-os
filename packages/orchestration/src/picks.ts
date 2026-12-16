@@ -361,10 +361,12 @@ export async function alertUnclaimed(
   now: Date,
 ): Promise<'alerted' | 'skipped'> {
   if (!isUuid(claimId)) return 'skipped';
-  const [claim] = await scope.tx
-    .select()
-    .from(jobClaims)
-    .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claimId)));
+  const named = and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claimId));
+  const [found] = await scope.tx.select({ jobId: jobClaims.jobId }).from(jobClaims).where(named);
+  if (!found) return 'skipped';
+  // The job first, as the desk's cancel locks it: a cancel that lands first has closed the claim.
+  await lockJob(scope, found.jobId);
+  const [claim] = await scope.tx.select().from(jobClaims).where(named);
   if (!claim || claim.status !== 'open') return 'skipped';
   await raiseUnassigned(scope, { jobId: claim.jobId, reason: unclaimedReason(claim), by: PICKS, at: now });
   return 'alerted';

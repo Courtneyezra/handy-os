@@ -1,0 +1,2 @@
+ALTER TABLE "bookings" DROP CONSTRAINT "bookings_released_reason_check";--> statement-breakpoint
+ALTER TABLE "bookings" ADD CONSTRAINT "bookings_released_reason_check" CHECK ("bookings"."released_reason" in ('replaced', 'payment_failed', 'slot_taken', 'offer_not_picked', 'offer_lapsed', 'claim_dropped', 'gap_not_taken', 'job_cancelled'));
