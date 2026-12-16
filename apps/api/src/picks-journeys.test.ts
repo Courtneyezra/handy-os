@@ -220,6 +220,8 @@ type PicksDoor = JourneyDoor & {
     runQueue: () => Promise<void>;
     claim: (as: string) => Promise<Response>;
     drop: (as: string) => Promise<Response>;
+    /** He taps on my way or arrived on the job, as his job sheet does. */
+    tap: (as: string, step: 'on_my_way' | 'arrived') => Promise<Response>;
     /** Ben, at the desk. */
     desk: (key: ApiRouteKey, params: Record<string, string>, body: unknown) => Promise<Response>;
     handymanId: (first: string) => string;
@@ -812,6 +814,7 @@ function picksDoor(
       runQueue,
       claim: async (as) => call('feedClaim', as, { postId: await postId() }, {}),
       drop: async (as) => call('feedDrop', as, { postId: await postId() }, {}),
+      tap: async (as, step) => call('jobProgress', as, { jobId }, { step }),
       desk: async (key, params, body) => call(key, 'operator', params, body),
       handymanId: (first) => handymen.get(first)!,
       ownDiary: async (first) => {
@@ -1863,6 +1866,84 @@ describe('a paid instant job keeps its day', () => {
     ]);
     expect((await claimsOf(job.jobId))[1]).toMatchObject({ urgent: true });
     expect(await openCards(job.jobId)).toContain('unassigned');
+  }, 300_000);
+
+  /**
+   * The approved plan for a handyman's agreed pay: a job he gives back after setting off and arriving
+   * can be taken again, by another handyman's claim or by Ben, and whoever takes it sets off and
+   * arrives for himself. Answers the drop after Joel's two taps.
+   */
+  async function givenBackAfterArriving(job: Awaited<ReturnType<typeof herJob>>) {
+    await job.pay(await job.book());
+    await job.runQueue();
+    expect((await job.tap('Joel', 'on_my_way')).status).toBe(200);
+    expect((await job.tap('Joel', 'arrived')).status).toBe(200);
+    expect(await stageOf(job.jobId)).toBe('in_progress');
+    wait(PAST_HIS_HOUR);
+    const dropped = await job.drop('Joel');
+    await job.runQueue();
+    return dropped;
+  }
+
+  it('lets another handyman claim a job given back after its handyman arrived, and tell her he is coming', async () => {
+    const job = await herJob();
+    expect((await givenBackAfterArriving(job)).status).toBe(200);
+    expect(await openCards(job.jobId)).toContain('unassigned');
+    const before = job.toHer().length;
+
+    expect((await job.claim('Callum')).status).toBe(200);
+    await job.runQueue();
+    expect(await placesOf(job.jobId)).toEqual([
+      expect.objectContaining({ who: 'Callum', status: 'confirmed', day: DAY_BOOKED, slot: 'am' }),
+    ]);
+    // Its work has begun, so it is not booked afresh: Callum walks it from on my way.
+    expect(await stageOf(job.jobId)).toBe('in_progress');
+    expect((await job.tap('Callum', 'arrived')).status).toBe(409);
+    expect((await job.tap('Callum', 'on_my_way')).status).toBe(200);
+    expect((await job.tap('Callum', 'arrived')).status).toBe(200);
+    expect(job.toHer().slice(before)).toEqual([
+      "Good news, Callum's taking your job and will be in touch shortly.",
+      'Callum Reid is on the way.',
+      'Callum Reid has arrived.',
+    ]);
+  }, 300_000);
+
+  it('lets Ben give a job its handyman gave back after arriving to another, from its card', async () => {
+    const job = await herJob();
+    expect((await givenBackAfterArriving(job)).status).toBe(200);
+
+    expect((await job.assign('Tariq')).status).toBe(200);
+    await job.runQueue();
+    expect(await placesOf(job.jobId)).toEqual([
+      expect.objectContaining({ who: 'Tariq', status: 'confirmed', day: DAY_BOOKED, slot: 'am' }),
+    ]);
+    expect(await openCards(job.jobId)).not.toContain('unassigned');
+    expect(await stageOf(job.jobId)).toBe('in_progress');
+    expect((await job.tap('Tariq', 'on_my_way')).status).toBe(200);
+  }, 300_000);
+
+  it('lets Ben place a job its handyman gave back after arriving on another day, with another handyman', async () => {
+    const job = await herJob();
+    expect((await givenBackAfterArriving(job)).status).toBe(200);
+
+    await scoped((scope) =>
+      placeVisit(
+        scope,
+        {
+          jobId: job.jobId,
+          contractorPartyId: job.handymanId('Dev'),
+          day: AFTER_THE_BAR,
+          by: BY,
+          tellCustomer: false,
+        },
+        new Date(),
+      ),
+    );
+    expect(await placesOf(job.jobId)).toEqual([
+      expect.objectContaining({ who: 'Dev', status: 'confirmed', day: AFTER_THE_BAR, slot: 'am' }),
+    ]);
+    expect(await stageOf(job.jobId)).toBe('in_progress');
+    expect((await job.tap('Dev', 'on_my_way')).status).toBe(200);
   }, 300_000);
 
   // The captain's rule: "Each number (14 days, 1 hour, Sunday 6pm) is a setting."

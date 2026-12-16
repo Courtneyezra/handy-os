@@ -8,7 +8,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { feedPicks, feedPost, meAs, uuid } from '../test/fixtures';
-import { answer, renderApp, type Call } from '../test/harness';
+import { answer, refusal, renderApp, type Call } from '../test/harness';
 
 const post = (picks: FeedPicksView | null, over: Partial<FeedPostView> = {}): FeedPostView =>
   feedPost(1, { picks, ...over });
@@ -58,6 +58,27 @@ describe('customer picks on the Feed', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Drop it' }));
     await waitFor(() => expect(sent(view.calls, `/v1/feed/${uuid(1)}/drop`)).toHaveLength(1));
+  });
+
+  // The guarantee sends the handyman who did the work back to put it right, so the API refuses to
+  // take back a job he has marked complete, as `finished`.
+  it('a job he has marked complete is not given back, and the sheet says why', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...answer('feedMine', {
+          barredUntil: null,
+          items: [{ postId: uuid(1), title: 'Taps fixed, shelves up', district: 'NG5', picks: claimed }],
+        }),
+        [`POST /v1/feed/${uuid(1)}/drop`]: refusal(409, 'finished'),
+      },
+      at: `/jobs/${claimed.jobId}`,
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Drop this job' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Drop it' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You have marked this job complete, so it stays with you. If anything needs putting right, you go back.',
+    );
   });
 
   /** His job's own page, for a job a payment booked him, to hand back until 11:30 UK time today. */
