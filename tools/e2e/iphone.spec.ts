@@ -292,6 +292,14 @@ test('customer adds an extra before Book, switches way, and Book opens the sheet
     await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
     const sheet = page.getByRole('dialog', { name: 'Book your visit' });
     await expect(sheet).toBeVisible();
+    if (way === 'Priority') {
+      // Priority books only once the customer asks to start inside the cancellation period.
+      const tick = sheet.getByRole('checkbox').first();
+      await expect(tick).not.toBeChecked();
+      await tick.check();
+      await expect(tick).toBeChecked();
+      await shot(page, info, 'ways-08-priority-early-start');
+    }
     if (way === 'Pick a day') {
       await sheet.getByRole('radio', { name: /in full/ }).tap();
       await shot(page, info, 'ways-05-sheet-in-full');
