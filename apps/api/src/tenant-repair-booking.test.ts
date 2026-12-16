@@ -1503,6 +1503,37 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       expect((await app.request(tenantApi(repair.token))).status).toBe(404);
     });
 
+    // Intent (a reported defect: a still-issued day-pick link outlived the tenancy it was made for).
+    it('refuses a former tenant their link on both read and write, reveals nothing and keeps the booked day', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(23);
+      const opened = await openedView(repair.token);
+      await post(
+        'approveSavedCard',
+        { versionId: opened.quote!.versionId!, tenantPicks: true },
+        repair.token,
+      );
+      const link = (await tenantTokenOf(repair.jobId))!;
+      const named = (await pageOf(repair.token)).booking!.days[0];
+      const open = TenantPickView.parse(await (await app.request(tenantApi(link))).json());
+      const other = open.dates.find((date) => date.day !== named)!;
+
+      await scoped(async (scope) => {
+        const [tenancy] = await liveTenanciesOf(scope, repair.tenantPartyId);
+        await endTenancy(scope, { tenancyId: tenancy!.tenancyId, by: BY });
+      });
+
+      const read = await app.request(tenantApi(link));
+      expect([read.status, await read.json()]).toEqual([404, { error: 'not_found' }]);
+      const write = await app.request(tenantApi(link, '/day'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ day: other.day, slot: other.slots[0] }),
+      });
+      expect([write.status, await write.json()]).toEqual([404, { error: 'not_found' }]);
+      expect((await pageOf(repair.token)).booking!.days[0]).toBe(named);
+    });
+
     it('leaves the named day standing once the three days pass, and takes no later pick', async () => {
       vi.setSystemTime(NOW);
       const repair = await planned(55);
