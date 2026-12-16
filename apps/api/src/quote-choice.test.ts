@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   EARLY_START_REQUEST,
+  EARLY_START_YES,
   systemActor,
   QUOTE_PAGE_ROUTES,
   QuoteChoicePrice,
@@ -57,7 +58,7 @@ import {
   economicsLinesAtTotal,
 } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
-import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
+import { proposeExtraWork, recordEarlyStartRequest, reportProgress } from '@handy-os/orchestration';
 import { jobPay } from './job-money';
 import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage } from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
@@ -979,38 +980,89 @@ describe('Priority', () => {
     });
   });
 
-  it('books only at the customer’s express request to start in the cancellation period, kept on the booking', async () => {
+  // Intent: HAO-1285, checkout asks for no early-start tick; an older page's flag is kept as version 1.
+  it('books Priority with no early-start flag and records no request', async () => {
     const fixture = await quoted();
     const view = await page(fixture.token);
     const priority = view.quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
     const day = priority.days[0]!;
-    const choice = {
+    const response = await post(routes, path('checkout', fixture.token), {
       tier: 'priority',
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
-    };
-    const unasked = await post(routes, path('checkout', fixture.token), choice);
-    expect([unasked.status, await unasked.json()]).toEqual([409, { error: 'early_start_required' }]);
-    expect(await bookingOf(fixture.jobId)).toBeNull();
-
-    const priced = await price(fixture.token, { tier: 'priority' });
-    expect(priced).toMatchObject({ totalPence: priority.totalPence, premiumPence: priority.premiumPence });
-    const response = await post(routes, path('checkout', fixture.token), {
-      ...choice,
-      startWithinCancellationPeriod: true,
     });
     expect(response.status).toBe(200);
     const started = QuoteCheckoutStarted.parse(await response.json());
     expect(started.amountPence).toBe(priority.depositPence);
     const held = await bookingOf(fixture.jobId);
+    expect(held).toMatchObject({ status: 'held', firstDay: day.day, earlyStartRequest: null });
+    await pay(started.payUrl);
+    expect((await page(fixture.token)).quote!.totalPence).toBe(priority.totalPence);
+  });
+
+  // Intent: HAO-1285, one writer keeps the customer's yes to an early start on the booking, as version 3.
+  it('keeps the yes once, as version 3 with how it came, replacing an older page’s version 1', async () => {
+    const fixture = await quoted();
+    const priority = (await page(fixture.token)).quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
+    const day = priority.days[0]!;
+    const response = await post(routes, path('checkout', fixture.token), {
+      tier: 'priority',
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+    });
+    await pay(QuoteCheckoutStarted.parse(await response.json()).payUrl);
+    const book = await bookingOf(fixture.jobId);
+    const yes = new Date('2026-10-08T10:30:00Z');
+    const say = (how: 'message' | 'door') =>
+      withBusiness(t.db, business, (scope) =>
+        recordEarlyStartRequest(scope, { jobId: fixture.jobId, how, by: systemActor('test') }, yes),
+      );
+    expect(await say('message')).toEqual({ bookings: 1, claims: 0 });
+    expect(await bookingOf(fixture.jobId)).toMatchObject({
+      earlyStartRequest: {
+        version: 3,
+        wording: EARLY_START_YES.wording,
+        requestedAt: yes.toISOString(),
+        how: 'message',
+      },
+    });
+    // Said again at the door, it stays as first said and writes no second event.
+    expect(await say('door')).toEqual({ bookings: 0, claims: 0 });
+    expect(await bookingOf(fixture.jobId)).toMatchObject({ earlyStartRequest: { how: 'message' } });
+    expect(
+      await t.admin(
+        "select payload from events where type = 'booking.early_start_requested' and subject_id = $1",
+        [book!.id],
+      ),
+    ).toEqual([{ payload: { requestVersion: 3, how: 'message' } }]);
+  });
+
+  it('keeps the flag of a page opened before checkout stopped asking as version 1', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    const priority = view.quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
+    const day = priority.days[0]!;
+    const response = await post(routes, path('checkout', fixture.token), {
+      tier: 'priority',
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+    });
+    expect(response.status).toBe(200);
+    const started = QuoteCheckoutStarted.parse(await response.json());
+    const held = await bookingOf(fixture.jobId);
     expect(held).toMatchObject({
       status: 'held',
       firstDay: day.day,
       earlyStartRequest: {
-        version: EARLY_START_REQUEST.version,
+        version: 1,
         wording: EARLY_START_REQUEST.wording,
         requestedAt: NOW.toISOString(),
+        how: 'older_page',
       },
     });
     const [event] = await t.admin(
@@ -1018,13 +1070,11 @@ describe('Priority', () => {
       [held!.id],
     );
     expect(event!.payload).toMatchObject({ earlyStartRequested: true });
-    // The deposit confirms it, and what was charged is Priority's price, the premium on the labour.
     await pay(started.payUrl);
     expect(await bookingOf(fixture.jobId)).toMatchObject({
       status: 'confirmed',
-      earlyStartRequest: { version: EARLY_START_REQUEST.version },
+      earlyStartRequest: { version: 1 },
     });
-    expect((await page(fixture.token)).quote!.totalPence).toBe(priority.totalPence);
   });
 });
 

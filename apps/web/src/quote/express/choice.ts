@@ -296,7 +296,6 @@ export function checkoutRequestFor(
     ...(choice.kind === 'relax' && choice.notDays?.length ? { notDays: [...choice.notDays].sort() } : {}),
     ...(extras.declined.length ? { declined: [...extras.declined] } : {}),
     ...(extras.gift ? { gift: extras.gift } : {}),
-    ...(tier === 'priority' ? { startWithinCancellationPeriod: true as const } : {}),
     ...(extras.options.length ? { options: [...extras.options] } : {}),
     ...(windowFor(choice, extras) ? { arrivalWindow: windowFor(choice, extras)! } : {}),
   };

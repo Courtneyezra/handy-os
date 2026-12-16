@@ -23,6 +23,7 @@ import {
   BadgePoundSterling,
   CalendarDays,
   Check,
+  CalendarX2,
   Clock,
   MessageCircle,
   Moon,
@@ -494,6 +495,7 @@ const FEARS: Record<GuaranteeFears, Record<GuaranteePromise, string>> = (() => {
   const shared = {
     refund_if_we_cancel: 'What if the job falls through?',
     out_of_hours_business: 'Can’t close to let us in?',
+    changed_mind: 'Changed your mind?',
   };
   const home = {
     ...shared,
@@ -586,7 +588,21 @@ export const PROMISES: Record<Exclude<GuaranteePromise, 'vetted'>, Promised> = {
     title: 'We work around your opening hours.',
     detail: 'We can work evenings or weekends, so you need not close.',
   },
+  // Together these are `CANCELLATION_PERIOD_WORDS`, the words the booking confirmation repeats.
+  changed_mind: {
+    icon: CalendarX2,
+    title: 'You have 14 days from booking to cancel.',
+    detail:
+      "If you ask us to start sooner and then cancel, you pay for the work done. Once it's finished, you can't cancel.",
+  },
 };
+
+/**
+ * Who is told the 14 days to cancel: a homeowner, or a customer nothing is known about. A landlord,
+ * an agent or a business books for a business, and the pay sheet never carries it.
+ */
+export const showsCancellationWords = (fears: GuaranteeFears): boolean =>
+  fears === 'home' || fears === 'neutral';
 
 const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`);
 
@@ -642,7 +658,11 @@ export function HandyGuarantee({
 }) {
   if (!view.quote) return null;
   const { guaranteeOrder, fears } = view.quote.presentation;
-  const cards = guaranteeOrder.flatMap((key) => {
+  const order = [
+    ...guaranteeOrder.filter((key) => key !== 'changed_mind'),
+    ...(showsCancellationWords(fears) ? (['changed_mind'] as const) : []),
+  ];
+  const cards = order.flatMap((key) => {
     const promised = key === 'vetted' ? vettedPromise(view.trust) : PROMISES[key];
     return promised ? [{ key, ...promised }] : [];
   });

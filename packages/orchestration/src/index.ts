@@ -378,6 +378,7 @@ export {
   type PicksHandyman,
 } from './picks';
 export { dayOnOffer, paidDayPicker, PaidDayUnavailableError, pickPaidDay } from './paid-day';
+export { earlyStartFor, recordEarlyStartRequest, type EarlyStartRecorded } from './early-start';
 export { answerGap, gapAskWords, lapseGap, offerGap, sendGapAsk } from './gaps';
 export {
   arrangeTeam,

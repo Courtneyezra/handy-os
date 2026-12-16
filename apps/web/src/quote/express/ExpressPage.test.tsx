@@ -18,8 +18,10 @@ import {
   type QuotePageLine,
   type QuotePagePresentation,
   type QuotePageVariation,
+  CANCELLATION_PERIOD_WORDS,
 } from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { PROMISES } from '../Sections';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -115,7 +117,7 @@ const today = () =>
   bar()
     .querySelector('.ex-bar-now')!
     .textContent!.replace(/\s*(deposit )?today$/, '');
-const bookButton = () => within(bar()).getByRole('button', { name: /^(Book|Pick a day|Tick to confirm)/ });
+const bookButton = () => within(bar()).getByRole('button', { name: /^(Book|Pick a day)/ });
 const yellowButtons = () => document.querySelectorAll('.ex-book').length;
 /** A day on the grown bar's calendar (the strip under the price names days too). */
 const calDay = (name: RegExp) =>
@@ -247,8 +249,46 @@ describe('the Handy Guarantee', () => {
   ] as const)('asks the %s questions in the order the quote sets', async (fears, first, fear) => {
     show(expressView({ trust }, { presentation: { fears, guaranteeOrder: [first, 'tidy_up'] } }));
     await ready();
-    expect(cards().map((card) => card.querySelector('p')!.textContent)).toEqual([fear, expect.any(String)]);
+    // Only a homeowner, or a customer nothing is known about, is told the 14 days to cancel.
+    const told = fears === 'home' || fears === 'neutral';
+    expect(cards().map((card) => card.querySelector('p')!.textContent)).toEqual([
+      fear,
+      expect.any(String),
+      ...(told ? ['Changed your mind?'] : []),
+    ]);
     expect(cards()[1]).toHaveTextContent('We tidy up and take away the debris from the job when we finish.');
+  });
+
+  // Intent: HAO-1285, the 14 days to cancel sit in the guarantee list, never in the pay sheet.
+  it.each([
+    ['home', true],
+    ['neutral', true],
+    ['letting', false],
+    ['agent', false],
+    ['business', false],
+  ] as const)('%s: the Changed your mind row is shown: %s', async (fears, shown) => {
+    show(expressView({ trust }, { presentation: { fears } }));
+    await ready();
+    if (shown) {
+      expect(guarantee()).toHaveTextContent('Changed your mind?');
+      expect(guarantee()).toHaveTextContent(PROMISES.changed_mind.title);
+      expect(guarantee()).toHaveTextContent(PROMISES.changed_mind.detail);
+    } else {
+      expect(guarantee()).not.toHaveTextContent('Changed your mind?');
+      expect(guarantee()).not.toHaveTextContent('14 days from booking');
+    }
+  });
+
+  // The page's two halves are the one sentence the confirmation repeats.
+  it('says the 14 days in the words the confirmation repeats', () => {
+    expect(`${PROMISES.changed_mind.title} ${PROMISES.changed_mind.detail}`).toBe(CANCELLATION_PERIOD_WORDS);
+  });
+
+  it('keeps the 14 days out of the pay sheet', async () => {
+    const { user } = show(expressView({ trust }));
+    await ready();
+    await user.click(bookButton());
+    expect(await screen.findByRole('dialog')).not.toHaveTextContent('14 days');
   });
 
   it('says, quietly under the earliest day, that it fits the customer’s own date, and how many local jobs are done', async () => {
@@ -316,7 +356,7 @@ describe('the Handy Guarantee', () => {
     cleanup();
     show(expressView({ trust: { identity: 'Everyone we send is DBS checked' } }));
     await ready();
-    expect(cards()).toHaveLength(6);
+    expect(cards()).toHaveLength(7);
     expect(guarantee()).not.toHaveTextContent(/Insured|DBS/);
   });
 });
@@ -981,18 +1021,16 @@ describe('the sticky bar and Change', () => {
     expect(api.checkouts[0]).toMatchObject({ options: ['photo_report'] });
   });
 
-  it('books Priority only with the ticked request to start inside the cancellation period', async () => {
+  // Intent: HAO-1285, no tick: Priority books with no early-start flag.
+  it('books Priority with no tick and sends no early-start flag', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();
     await user.click(within(bar()).getByRole('button', { name: 'Change' }));
     await user.click(screen.getByRole('button', { name: /Priority/ }));
     expect(today()).toBe('£71');
-    expect(bookButton()).toHaveTextContent('Tick to confirm');
-    await user.click(bookButton());
-    expect(screen.queryByRole('dialog', { name: 'Review and pay' })).toBeNull();
-    await user.click(screen.getByRole('checkbox'));
     expect(bookButton()).toHaveTextContent('Book · £71');
     await user.click(bookButton());
+    expect(screen.queryByRole('checkbox')).toBeNull();
     await user.click(screen.getByRole('button', { name: /Pay £71 by card/ }));
     expect(api.checkouts).toEqual([
       {
@@ -1000,7 +1038,6 @@ describe('the sticky bar and Change', () => {
         tier: 'priority',
         day: '2026-10-07',
         slot: 'am',
-        startWithinCancellationPeriod: true,
       },
     ]);
   });
@@ -2156,6 +2193,36 @@ describe('searching for the address', () => {
     const plain = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
     expect(within(plain).queryByRole('combobox')).toBeNull();
     expect(within(plain).getByLabelText('Address line 1')).toBeInTheDocument();
+  });
+
+  // Intent: HAO-1285, the booking confirmation repeats the 14 days to cancel for a homeowner only.
+  it.each([
+    ['home', true],
+    ['letting', false],
+  ] as const)('%s: the booked screen gives the 14 days to cancel: %s', async (fears, shown) => {
+    show(
+      expressView(
+        {
+          state: 'accepted',
+          dates: [],
+          priceLockedUntil: null,
+          welcomeGift: undefined,
+          serviceOptions: undefined,
+          booking: {
+            days: ['2026-10-14'],
+            slot: 'pm',
+            paidPence: 5_400,
+            balancePence: 12_600,
+            invoiceUrl: null,
+          },
+        },
+        { presentation: { fears } },
+      ),
+      { returned: true },
+    );
+    const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    if (shown) expect(booked.textContent).toContain(CANCELLATION_PERIOD_WORDS);
+    else expect(booked).not.toHaveTextContent('14 days');
   });
 
   // After paying: the extras she has not taken go on the balance, and another job opens her chat.

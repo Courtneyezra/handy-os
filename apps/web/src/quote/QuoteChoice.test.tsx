@@ -7,7 +7,6 @@
 import '@testing-library/jest-dom/vitest';
 import '../test/dom';
 import {
-  EARLY_START_REQUEST,
   QuotePageView,
   type QuoteCheckoutRequest,
   type QuoteChoicePriceRequest,
@@ -315,7 +314,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.queryByText('This visit')).not.toBeInTheDocument();
   });
 
-  it('books Priority at its premium only with the express request to start in the cancellation period', async () => {
+  it('books Priority at its premium with no early-start tick', async () => {
     const user = userEvent.setup();
     const quote = CHOOSING.quote!;
     const withPriority = QuotePageView.parse({
@@ -346,13 +345,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.getByText(/within 48 hours, for £30 more \(\+20% on labour\)/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct, Priority' }));
     await user.click(screen.getByRole('button', { name: /Morning/ }));
-    // Not bookable until they ask us to start inside the cancellation period.
-    expect(screen.queryByRole('button', { name: /Book Wed 7 Oct/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Wed 7 Oct, Priority' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await user.click(screen.getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Book Wed 7 Oct · pay £97 deposit' }));
     expect(asked.checkouts).toEqual([
       {
@@ -360,7 +353,6 @@ describe('the quote page with lines to answer and date tiers', () => {
         tier: 'priority',
         day: '2026-10-07',
         slot: 'am',
-        startWithinCancellationPeriod: true,
       },
     ]);
   });

@@ -33,7 +33,6 @@ const STOP_WORDS: Record<QuoteStopReason, string> = {
   lines_fixed: 'tried to change fixed items',
   scope_requote_needed: 'the job needs a new price',
   gift_unavailable: 'the free extra was unavailable',
-  early_start_required: 'early start not agreed',
   option_unavailable: 'that extra was unavailable',
   window_unavailable: 'the arrival window had no valid two hours',
   wallet_unavailable: 'wallet payment unavailable',

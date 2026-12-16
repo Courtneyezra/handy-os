@@ -87,7 +87,7 @@ import {
 import { FlexibleDetail } from './Choosing';
 import { ExtrasBeforeBook, extrasOnCard, WaysToBook } from './Ways';
 import { CardFields } from './CardFields';
-import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from './CheckoutSheet';
+import { CheckoutSheet, type BlockedPress, type CardPath } from './CheckoutSheet';
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
@@ -525,8 +525,6 @@ export function ExpressPage({
   /** What stands between a tap and paying, when something does. */
   const blockedBy = (): QuoteBookBlock => {
     if (noDays) return 'no_days';
-    // With only Priority free, what a customer who has chosen nothing is missing is its tick.
-    if (sheetSettings && choice.kind === 'none' && onlyPriority(state, handyPrice)) return 'early_start';
     return state.blocker ?? 'pricing';
   };
   /** A press in the sheet that could not pay: on the record, and handed back to the sheet to show. */
@@ -548,9 +546,7 @@ export function ExpressPage({
       if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
       return openSheet('book');
     }
-    // Priority on Handy's price, and today, take the early start request on the sheet, which paying
-    // waits for.
-    const toSheet = state.ready || ((priorityChosen || todayChosen) && state.blocker === 'early_start');
+    const toSheet = state.ready;
     if (noDays || !toSheet) track({ name: 'book_blocked', reason: blockedBy() });
     // With no day on offer there is nothing to choose: the bar's button is the message instead.
     if (noDays) return;
@@ -776,13 +772,7 @@ export function ExpressPage({
     (kind: WalletKind) => track({ name: 'wallet_shown', wallet: kind }),
     [track],
   );
-  const walletOnReview =
-    !sheetSettings &&
-    review &&
-    !addressNeeded &&
-    walletOffered &&
-    Boolean(walletKind) &&
-    !((priorityChosen || todayChosen) && !state.earlyStart);
+  const walletOnReview = !sheetSettings && review && !addressNeeded && walletOffered && Boolean(walletKind);
   useEffect(() => {
     if (walletOnReview && walletKind) countWallet(walletKind);
   }, [walletOnReview, walletKind, countWallet]);

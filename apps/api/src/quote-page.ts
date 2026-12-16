@@ -73,7 +73,6 @@ import {
   isUuid,
   JOB_STAGES,
   partyActor,
-  EARLY_START_REQUEST,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutRequest,
   QuoteConcernRequest,
@@ -202,6 +201,7 @@ import {
   openTenantPicks,
   PaidDayUnavailableError,
   pickPaidDay,
+  earlyStartFor,
 } from '@handy-os/orchestration';
 import {
   completeJob as presentBalance,
@@ -1960,11 +1960,9 @@ async function startCheckout(
       commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
     },
   );
-  // Priority starts inside the 14-day cancellation period: only at the customer's express request
-  // (CCR reg 36), which the booking keeps with the words they were shown.
-  const priority = choice.tier === 'priority';
-  if (priority && request.startWithinCancellationPeriod !== true)
-    throw new CheckoutRefused('early_start_required');
+  // Checkout asks for no tick: the yes to an early start comes after paying (`recordEarlyStartRequest`).
+  // A page opened before that sent one for Priority, and it is kept as the version it was given under.
+  const olderPageRequest = choice.tier === 'priority' && request.startWithinCancellationPeriod === true;
   const arrival = arrivalTold(choice, request.options ?? [], request.arrivalWindow);
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
@@ -2042,7 +2040,7 @@ async function startCheckout(
                 by,
                 minutes,
                 holdMinutes: (windowEnds - now.getTime()) / 60_000,
-                ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
+                ...(olderPageRequest ? { earlyStartRequest: earlyStartFor('older_page') } : {}),
                 priorityThrough: choice.priorityThrough,
               },
               now,
@@ -2065,7 +2063,7 @@ async function startCheckout(
             minutes,
             holdMinutes: (windowEnds - now.getTime()) / 60_000,
             by,
-            ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
+            ...(olderPageRequest ? { earlyStartRequest: earlyStartFor('older_page') } : {}),
           },
           now,
         );

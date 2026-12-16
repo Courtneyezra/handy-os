@@ -95,7 +95,8 @@ export type PresentationProof = (typeof PRESENTATION_PROOF)[number];
 
 /**
  * The Handy Guarantee's promises, each a card on the quote page; their words are the page's. A quote
- * names which it carries and in what order.
+ * names which it carries and in what order. `changed_mind` (the 14 days to cancel) is not named by a
+ * quote: the page adds it last for a home or neutral customer, whatever order a quote kept.
  */
 export const GUARANTEE_PROMISES = [
   'put_right',
@@ -106,6 +107,7 @@ export const GUARANTEE_PROMISES = [
   'tidy_up',
   'refund_if_we_cancel',
   'out_of_hours_business',
+  'changed_mind',
 ] as const;
 export const GuaranteePromise = z.enum(GUARANTEE_PROMISES);
 export type GuaranteePromise = z.infer<typeof GuaranteePromise>;
