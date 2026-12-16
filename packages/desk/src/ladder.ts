@@ -199,25 +199,28 @@ const resolvedLevel = (
   return global !== undefined && RANK[global] < RANK[local] ? global : local;
 };
 
-/** An action pooling is open to: not never-agentic, and not the per-catalogue-item auto-send. */
-const poolable = (action: string): boolean =>
-  launchAutonomy(action) !== 'never' && action !== SKU_AUTO_SEND_ACTION;
+/**
+ * An action pooling is open to: one that starts at approve (the only level a lift to auto exists
+ * from), is not the per-catalogue-item auto-send, and is not a logged `turn.*` outcome, which no
+ * runtime caller reads a level for. The one rule the picker, the counts and the command share.
+ */
+export const poolable = (action: string): boolean =>
+  launchAutonomy(action) === 'approve' && action !== SKU_AUTO_SEND_ACTION && !action.startsWith('turn.');
 
 /**
  * Whether the all-categories row of an action stands as a pooled level: it is `auto` above the
  * action's launch level, and the founder's promotion over the pooled log is its latest recorded
  * change. Read from that setting's own latest change, so a saved `auto` nobody promoted is not one.
  */
-async function poolStands(scope: BusinessScope, action: string): Promise<boolean> {
-  if (!poolable(action) || launchAutonomy(action) === 'auto') return false;
-  const row = await levelRow(scope, autonomySettingKey(action, null));
-  if (row?.level !== 'auto') return false;
+async function poolStands(scope: BusinessScope, action: string, row: LevelRow | null): Promise<boolean> {
+  if (!poolable(action) || row?.level !== 'auto') return false;
   const [latest] = await scope.tx
     .select({ payload: events.payload })
     .from(events)
     .where(
       and(
         eq(events.businessId, scope.businessId),
+        eq(events.subjectTable, 'settings'),
         eq(events.subjectId, row.id),
         eq(events.type, 'autonomy.level_changed'),
       ),
@@ -246,8 +249,9 @@ export async function autonomyLevel(
   segment: string | null,
 ): Promise<AutonomyLevel> {
   const own = segment ? await levelRow(scope, autonomySettingKey(action, segment)) : null;
-  const global = (await levelRow(scope, autonomySettingKey(action, null)))?.level;
-  const pooled = global === 'auto' && (await poolStands(scope, action));
+  const globalRow = await levelRow(scope, autonomySettingKey(action, null));
+  const global = globalRow?.level;
+  const pooled = await poolStands(scope, action, globalRow);
   return resolvedLevel(action, segment, own?.level, global, pooled);
 }
 
@@ -370,15 +374,19 @@ export async function promoteAction(
     // qualify it over the pooled log without first holding the action back.
     const unqualified =
       from === 'auto' &&
-      launchAutonomy(change.action) !== 'auto' &&
-      !(await poolStands(scope, change.action));
+      poolable(change.action) &&
+      !(await poolStands(
+        scope,
+        change.action,
+        await levelRow(scope, autonomySettingKey(change.action, null)),
+      ));
     if (from === 'auto' && !unqualified)
       throw new AutonomyChangeRefusedError('already_there', `${change.action} is at auto`);
     const to = unqualified ? 'auto' : AUTONOMY_LEVELS[RANK[from] + 1]!;
     if (unqualified || !canLiftGlobal(change.action, from)) {
       // Above launch the all-categories row is lifted only over the pooled decision log; the
       // catalogue auto-send action reads per catalogue item, which no pool stands in for.
-      if (change.action === SKU_AUTO_SEND_ACTION)
+      if (!poolable(change.action))
         throw new AutonomyChangeRefusedError('not_a_segment', 'Promotion requires a concrete segment');
       const check = promotionHolds(await readLadderDecisions(scope), {
         action: change.action,
@@ -499,7 +507,7 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
   for (const [key, value] of levels)
     if (key.endsWith(':*') && value === 'auto') {
       const action = key.split(':')[1]!;
-      if (await poolStands(scope, action)) pooled.add(action);
+      if (await poolStands(scope, action, await levelRow(scope, key))) pooled.add(action);
     }
   const pairs = new Map<string, { action: string; segment: string | null }>();
   const add = (action: string, segment: string | null) =>
@@ -543,9 +551,10 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
       const check = counts
         ? promotionHolds(decisions, { action, segment, consecutiveReviewed: window })
         : null;
-      const unqualified = segment === null && level === 'auto' && launchLevel !== 'auto' && !isPooled;
+      const unqualified = segment === null && level === 'auto' && poolable(action) && !isPooled;
       const poolPromotable =
         segment === null &&
+        poolable(action) &&
         check !== null &&
         (level !== 'auto' || unqualified) &&
         !canLiftGlobal(action, level);

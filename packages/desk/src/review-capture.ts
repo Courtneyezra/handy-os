@@ -9,12 +9,11 @@
  * the first `REVIEW_SAMPLE` of them are the sample, whether reviewed or not, so the sample does not
  * move as Ben works through it.
  */
-import { launchAutonomy, type Actor, type DecisionVerdict, type ReviewTag } from '@handy-os/contracts';
-import { SKU_AUTO_SEND_ACTION } from '@handy-os/domain';
+import type { Actor, DecisionVerdict, ReviewTag } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray } from 'drizzle-orm';
 import { readDecisionLog, reviewAgentDecision, type DecisionLogEntry } from './decision-log';
-import { demoteOnRegression, lockAutonomy, readLadderDecisions } from './ladder';
+import { demoteOnRegression, lockAutonomy, poolable, readLadderDecisions } from './ladder';
 
 const { caseFiles, events } = schema;
 
@@ -43,7 +42,7 @@ export const REVIEW_MORE = 100;
 export async function readReviewByAction(scope: BusinessScope, action: string): Promise<ReviewThread[]> {
   // Only a named category's cases count toward the pooled window; catalogue auto-send has its
   // own review sample and a never action has no promotion to build evidence for.
-  if (action === SKU_AUTO_SEND_ACTION || launchAutonomy(action) === 'never') return [];
+  if (!poolable(action)) return [];
   const decisions = await readLadderDecisions(scope);
   const open = new Set(
     decisions

@@ -441,6 +441,21 @@ describe('the autonomy ladder, read from the decision log', () => {
       ).rejects.toMatchObject({ code: 'already_there' });
     });
 
+    it('offers pooled promotion only for an action a lift to auto exists for', async () => {
+      // A launch-auto action, and a logged turn outcome no runtime caller reads a level for.
+      await spread('fencing', 2, 0, 'turn.date_picker');
+      for (const action of ['nudge', 'turn.date_picker']) {
+        expect(await inFirst((scope) => readReviewByAction(scope, action))).toEqual([]);
+        expect((await row(null, action)).toward).toBeUndefined();
+        expect(await row(null, action)).toMatchObject({ canPromote: false });
+      }
+      await expect(
+        inFirst((scope) =>
+          promoteAction(scope, { action: 'turn.date_picker', segment: null, by: founder() }),
+        ),
+      ).rejects.toMatchObject({ code: 'not_a_segment' });
+    });
+
     it('shows no count toward promotion where there is no promotion path', async () => {
       await spread('fencing', 1, 0, 'price.set');
       expect((await row('fencing', 'price.set')).toward).toBeUndefined();
