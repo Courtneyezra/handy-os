@@ -227,6 +227,7 @@ import {
   ServiceAddressRequiredError,
   recordPaymentRequested,
   settleCheckout,
+  recordProviderFee,
   settleBalancePayment,
   refundCustomer,
   expireCheckout,
@@ -3026,9 +3027,18 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               );
             return balance?.id ?? null;
           });
-    const balancePayment =
-      balanceId && event.type === 'payment.succeeded' ? await payments.getPayment(event.reference) : null;
+    const succeeded = event.type === 'payment.succeeded' ? await payments.getPayment(event.reference) : null;
+    const balancePayment = balanceId ? succeeded : null;
     const outcome = await withBusiness(deps.db, { businessId }, async (scope) => {
+      // The provider's fee is booked in the transaction that settles the payment, so the two stand or fall together.
+      if (succeeded?.feePence)
+        await recordProviderFee(scope, {
+          provider: payments.name,
+          providerReference: event.reference,
+          feePence: succeeded.feePence,
+          at: event.occurredAt,
+          by: PROVIDER_ACTOR,
+        });
       if (event.type === 'payment.refunded') {
         if (!refund?.ledgerKey || !confirmed) return 'ignored';
         if (confirmed.status !== 'succeeded') return 'refund_pending';

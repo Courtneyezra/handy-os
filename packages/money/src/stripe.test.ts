@@ -151,6 +151,28 @@ describe('Stripe provider (no network)', () => {
       type: 'payment.succeeded',
     });
   });
+  // Intent: the captain chose to record the provider's fees; Stripe reports one on the charge's balance transaction.
+  it('reads the fee Stripe kept from the paid charge, in pounds only, and asks for it expanded', async () => {
+    const { provider, retrieve } = setup();
+    const paid = (balanceTransaction: unknown) => ({
+      ...session,
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: {
+        latest_charge: { created: now.getTime() / 1000, balance_transaction: balanceTransaction },
+      },
+    });
+    retrieve.mockResolvedValueOnce(paid({ fee: 191, currency: 'gbp' }));
+    expect(await provider.getPayment(session.id)).toMatchObject({ status: 'succeeded', feePence: 191 });
+    expect(retrieve).toHaveBeenCalledWith(session.id, {
+      expand: ['payment_intent.latest_charge.balance_transaction'],
+    });
+    retrieve.mockResolvedValueOnce(paid({ fee: 191, currency: 'eur' }));
+    expect((await provider.getPayment(session.id))?.feePence).toBeUndefined();
+    retrieve.mockResolvedValueOnce(paid('txn_not_expanded'));
+    expect((await provider.getPayment(session.id))?.feePence).toBeUndefined();
+  });
+
   it('expires unpaid sessions and leaves paid sessions alone', async () => {
     const { provider, retrieve, expire } = setup();
     expect((await provider.cancelPayment(session.id))?.status).toBe('cancelled');

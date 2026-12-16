@@ -41,6 +41,7 @@ export * from './payouts';
 export * from './payout-reversal';
 export * from './pence';
 export * from './provider';
+export * from './provider-fees';
 export * from './quote-lines';
 export * from './refund';
 export * from './render';

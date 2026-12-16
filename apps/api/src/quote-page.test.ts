@@ -1908,6 +1908,24 @@ describe('the payment provider’s webhook', () => {
     expect(await ledger(jobId, 'unallocated_receipts')).toBe(0);
   });
 
+  // Intent: the captain chose to record the payment provider's fees through the ledger.
+  it('books the provider’s fee once, with the payment, however many times the webhook is told', async () => {
+    const { token } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(1));
+    payments.setFee(reference, 29);
+    now = minutesOn(2);
+    const fee = `select coalesce(sum(case when direction = 'debit' then amount_pence else 0 end), 0)::int as pence,
+        count(distinct e.id)::int as entries
+      from ledger_postings p join ledger_entries e on e.business_id = p.business_id and e.id = p.entry_id
+      where e.kind = 'provider_fee' and p.account = 'payment_fees' and p.business_id = $1`;
+    const before = await one<{ pence: number; entries: number }>(fee, [seeded.first.businessId]);
+    expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
+    await webhook(reference);
+    const after = await one<{ pence: number; entries: number }>(fee, [seeded.first.businessId]);
+    expect([after!.pence - before!.pence, after!.entries - before!.entries]).toEqual([29, 1]);
+  });
+
   it('settles the deposit: the invoice, the ledger postings, the booked date, the job moved on', async () => {
     const { token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);

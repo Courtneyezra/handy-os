@@ -12,12 +12,16 @@ import { Failed, Loading } from '../ui/states';
 
 const csvLink = (csv: string) => `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`;
 
-/** The first day of the last calendar quarter to have ended, as a UK date. */
+/** The UK calendar date at an instant, as the ledger dates a payment: 23:30 UTC on 31 March is 1 April. */
+export const londonDate = (now: Date): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
+
+/**
+ * The first day of the last calendar quarter (January, April, July or October) to have ended, a
+ * suggestion only: a business's own VAT quarters follow its stagger and are picked by hand.
+ */
 export function lastEndedQuarterStart(now: Date): string {
-  const [year, month] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' })
-    .format(now)
-    .split('-')
-    .map(Number) as [number, number, number];
+  const [year, month] = londonDate(now).split('-').map(Number) as [number, number, number];
   const thisQuarter = Math.floor((month - 1) / 3) * 3;
   const start = new Date(Date.UTC(year, thisQuarter - 3, 1));
   return start.toISOString().slice(0, 10);
@@ -27,11 +31,17 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
   const view = useRoute('founderVatReturn', { quarterStart });
   if (view.isPending) return <Loading label="Loading the VAT return" />;
   if (view.isError) return <Failed what="the VAT return" onRetry={() => void view.refetch()} />;
-  const { boxes, scheme, flatRateBps, periodStart, periodEnd } = view.data;
+  const { boxes, scheme, flatRateBps, periodStart, periodEnd, settlement } = view.data;
+  const settles = {
+    payable: 'to pay to HMRC',
+    reclaimable: 'to reclaim from HMRC',
+    nil: 'nothing to pay or reclaim',
+  }[settlement];
   const rows: [string, number][] = [
     ['Box 1 VAT due on sales', boxes.vatDueOnSalesPence],
+    ['Box 3 Total VAT due', boxes.totalVatDuePence],
     ['Box 4 VAT reclaimed on purchases', boxes.vatReclaimedPence],
-    ['Box 5 Net VAT to pay', boxes.netVatPence],
+    [`Box 5 Net VAT ${settles}`, boxes.netVatPence],
     ['Box 6 Total value of sales', boxes.salesPence],
     ['Box 7 Total value of purchases', boxes.purchasesPence],
   ];
@@ -42,8 +52,17 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
         {scheme === 'not_registered'
           ? 'not registered for VAT, so nothing is owed.'
           : scheme === 'flat_rate'
-            ? `Flat Rate Scheme at ${(flatRateBps ?? 0) / 100}%.`
-            : 'standard accounting.'}
+            ? `Flat Rate Scheme${flatRateBps === null ? '' : ` (today's rate is ${flatRateBps / 100}%)`}.`
+            : scheme === 'mixed'
+              ? 'the scheme changed inside this quarter; each payment is read under the scheme it was taken under.'
+              : 'standard accounting.'}
+        {view.data.schemeBasis === 'current_fallback'
+          ? ' No payment was taken in the quarter, so the scheme shown is today’s setting.'
+          : ''}
+      </p>
+      <p className="hs-tiny hs-mut">
+        Not supplied by the ledger: {view.data.unavailableBoxes.join(', ')}. The return is not complete
+        without them.
       </p>
       <table className="hs-tiny" aria-label="VAT return boxes">
         <tbody>
@@ -89,11 +108,18 @@ function BookkeepingFigures({ from, to }: { from: string; to: string }) {
 }
 
 export function FounderAccounts() {
+  const me = useRoute('me');
+  // Both routes need business.manage; an admin who may open Settings would only be refused.
+  if (!me.data?.capabilities.includes('business.manage')) return null;
+  return <FounderAccountsControls />;
+}
+
+function FounderAccountsControls() {
   const now = useNow();
   const quarter = lastEndedQuarterStart(now);
   const [quarterStart, setQuarterStart] = useState(quarter);
   const [from, setFrom] = useState(quarter);
-  const [to, setTo] = useState(now.toISOString().slice(0, 10));
+  const [to, setTo] = useState(londonDate(now));
   const [shown, setShown] = useState<'vat' | 'book' | null>(null);
   const quarterOk = /^\d{4}-\d{2}-01$/.test(quarterStart);
   const periodOk = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to;
@@ -117,6 +143,9 @@ export function FounderAccounts() {
             }}
           />
         </label>
+        <p className="hs-tiny hs-mut">
+          Suggested: the last calendar quarter. Pick the start of your own VAT quarter if it differs.
+        </p>
         <Button disabled={!quarterOk} onClick={() => setShown('vat')}>
           Show the VAT return
         </Button>

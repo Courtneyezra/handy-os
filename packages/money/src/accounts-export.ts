@@ -1,5 +1,5 @@
 /**
- * The accountant's figures, worked from the ledger and nothing else: a VAT return for a quarter,
+ * The accountant's figures, worked from the ledger and the payment and payout rows it points at: a VAT return for a quarter,
  * and a bookkeeping export for any period. Code works both out; no model does, and nothing is filed
  * with HMRC. A person checks the figures before filing.
  *
@@ -7,15 +7,18 @@
  * customer's payment, a refund), otherwise the UK date the money moved (what a handyman's payout
  * reclaims). The ledger already holds the VAT owed under the scheme in force when each payment was
  * taken (the lines' own VAT on standard accounting, the flat percentage of the whole payment on the
- * Flat Rate Scheme), so the return adds up what was posted and never works a rate again.
+ * Flat Rate Scheme), so the return adds up what was posted and never works a rate again. The scheme
+ * of a payment is the one recorded on it, never today's setting, so a quarter taxed before a change
+ * still reads as it was taxed.
  */
 import { schema, type BusinessScope } from '@handy-os/db';
-import type { LedgerAccount, LedgerEntryKind } from '@handy-os/contracts';
-import { and, eq, gte, lte, or } from 'drizzle-orm';
+import type { LedgerAccount, LedgerEntryKind, VatScheme } from '@handy-os/contracts';
+import { and, eq, gte, inArray, lte, or } from 'drizzle-orm';
 import { addMonths, isoDate, ukDate } from './dates';
+import { payoutReversalEntryKey } from './payout-reversal';
 import { loadVatAccounting } from './settings';
 
-const { ledgerEntries, ledgerPostings } = schema;
+const { events, ledgerEntries, ledgerPostings, payments, payouts } = schema;
 
 interface DatedEntry {
   id: string;
@@ -26,6 +29,12 @@ interface DatedEntry {
   hasTaxPoint: boolean;
   /** Per account: debits less credits, in pence. */
   net: Partial<Record<LedgerAccount, number>>;
+  /** The payment this entry recorded: the scheme and the VAT charged on the invoice at that time. */
+  payment: { scheme: VatScheme; vatChargedPence: number } | null;
+  /** The scheme the job was last taken under, for an entry (a refund) that records no payment. */
+  jobScheme: VatScheme | null;
+  /** Construction reverse-charge VAT this payout entry accounts for: negative when it is undone. */
+  reverseChargePence: number;
 }
 
 const DAY_MS = 86_400_000;
@@ -79,13 +88,75 @@ async function entriesBetween(scope: BusinessScope, from: string, to: string): P
         date,
         hasTaxPoint: row.taxPoint !== null,
         net: {},
+        payment: null,
+        jobScheme: null,
+        reverseChargePence: 0,
       };
       byEntry.set(row.entryId, entry);
     }
     const signed = row.direction === 'debit' ? row.amountPence : -row.amountPence;
     entry.net[row.account] = (entry.net[row.account] ?? 0) + signed;
   }
-  return [...byEntry.values()].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const found = [...byEntry.values()];
+  await attachSnapshots(scope, found);
+  return found.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+}
+
+/**
+ * What the payment rows and payout rows recorded at the time: the scheme and VAT charged on each
+ * payment, and the reverse-charge VAT of each payout, which the ledger does not post because the
+ * business accounts for it on both sides of the return.
+ */
+async function attachSnapshots(scope: BusinessScope, found: DatedEntry[]): Promise<void> {
+  const jobIds = [...new Set(found.flatMap((e) => (e.jobId ? [e.jobId] : [])))];
+  if (jobIds.length) {
+    const taken = await scope.tx
+      .select({
+        ledgerEntryId: payments.ledgerEntryId,
+        jobId: payments.jobId,
+        scheme: payments.vatScheme,
+        vatPence: payments.vatPence,
+        receivedAt: payments.receivedAt,
+      })
+      .from(payments)
+      .where(and(eq(payments.businessId, scope.businessId), inArray(payments.jobId, jobIds)));
+    const latest = new Map<string, { scheme: VatScheme; at: number }>();
+    for (const p of taken) {
+      const at = p.receivedAt.getTime();
+      if (at >= (latest.get(p.jobId)?.at ?? -Infinity)) latest.set(p.jobId, { scheme: p.scheme, at });
+    }
+    for (const entry of found) {
+      const own = taken.find((p) => p.ledgerEntryId === entry.id);
+      if (own) entry.payment = { scheme: own.scheme, vatChargedPence: own.vatPence };
+      entry.jobScheme = (entry.jobId && latest.get(entry.jobId)?.scheme) || null;
+    }
+  }
+  const reverse = await scope.tx
+    .select({
+      id: payouts.id,
+      dueEntryId: payouts.dueEntryId,
+      status: payouts.status,
+      pence: payouts.reverseChargeVatPence,
+    })
+    .from(payouts)
+    .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.reverseCharge, true)));
+  const byId = new Map(found.map((e) => [e.id, e]));
+  for (const payout of reverse) {
+    const due = byId.get(payout.dueEntryId);
+    if (due) due.reverseChargePence += payout.pence;
+    if (payout.status !== 'reversed') continue;
+    const [undone] = await scope.tx
+      .select({ entryId: events.subjectId })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.idempotencyKey, `ledger.entry_posted:${payoutReversalEntryKey(payout.id)}`),
+        ),
+      );
+    const entry = undone && byId.get(undone.entryId);
+    if (entry) entry.reverseChargePence -= payout.pence;
+  }
 }
 
 const net = (entry: DatedEntry, account: LedgerAccount) => entry.net[account] ?? 0;
@@ -98,26 +169,40 @@ const isPayoutAccrual = (kind: LedgerEntryKind) =>
 export const VAT_RETURN_ADVISER_NOTE =
   'These figures come from the ledger and are not filed with HMRC. An adviser checks them before anything is filed.';
 
+/** What the ledger cannot supply: acquisitions from the EU or Northern Ireland and supplies to them. */
+export const VAT_RETURN_UNAVAILABLE_BOXES = ['Box 2', 'Box 8', 'Box 9'] as const;
+
 export interface VatReturnBoxes {
-  /** Box 1: VAT due on sales, net of VAT given back on refunds. */
+  /** Box 1: VAT due on sales, net of VAT given back on refunds, with construction reverse-charge VAT. */
   vatDueOnSalesPence: number;
-  /** Box 4: VAT reclaimed on what handymen charged. Nothing under the Flat Rate Scheme. */
+  /** Box 3: Box 1 and Box 2. Box 2 is not supplied, so it is Box 1. */
+  totalVatDuePence: number;
+  /** Box 4: VAT reclaimed on what handymen charged, with the same reverse-charge VAT. */
   vatReclaimedPence: number;
-  /** Box 5: box 1 less box 4. Negative is a repayment from HMRC. */
+  /** Box 5: the difference between Boxes 3 and 4, never negative; `settlement` says which way it runs. */
   netVatPence: number;
   /** Box 6: sales excluding VAT on standard accounting; everything received, VAT included, on the Flat Rate Scheme. */
   salesPence: number;
-  /** Box 7: purchases excluding VAT. Not asked for under the Flat Rate Scheme. */
+  /** Box 7: purchases excluding VAT. */
   purchasesPence: number;
 }
 
+export type VatSettlement = 'payable' | 'reclaimable' | 'nil';
+
 export interface VatReturn {
-  scheme: 'not_registered' | 'standard' | 'flat_rate';
+  /** The scheme the quarter's payments were taken under, or `mixed` when it changed inside the quarter. */
+  scheme: VatScheme | 'mixed';
+  schemes: VatScheme[];
+  /** `recorded`: read from the payments of the quarter. `current_fallback`: none recorded, today's setting. */
+  schemeBasis: 'recorded' | 'current_fallback';
+  /** Today's Flat Rate percentage when any of the quarter was on the scheme; the scheme's rate by quarter is not recorded. */
   flatRateBps: number | null;
   /** The quarter's first and last day, UK dates. */
   periodStart: string;
   periodEnd: string;
   boxes: VatReturnBoxes;
+  settlement: VatSettlement;
+  unavailableBoxes: string[];
   adviserNote: string;
   /** The same boxes as comma-separated text, with a header. */
   csv: string;
@@ -132,67 +217,86 @@ export function vatQuarterEnd(periodStart: string): string {
 
 /**
  * The return's figures for the quarter that begins on `periodStart` (the first of a month: a
- * business's quarters follow its own VAT stagger). Under the business record's scheme: standard
- * accounting, the Flat Rate Scheme at its percentage, or nothing owed while not registered.
+ * business's quarters follow its own VAT stagger). The scheme of each payment is the one recorded
+ * on it, so standard accounting, the Flat Rate Scheme and an unregistered stretch each read as they
+ * were taxed; the VAT amounts are the ones posted. A quarter with no payment in it is read under
+ * today's setting and says so.
  */
 export async function vatReturnFor(scope: BusinessScope, periodStart: string): Promise<VatReturn> {
   const periodEnd = vatQuarterEnd(periodStart);
-  const accounting = await loadVatAccounting(scope);
-  const flatRateBps = accounting.scheme === 'flat_rate' ? accounting.flatRateBps : null;
-  const zero: VatReturnBoxes = {
-    vatDueOnSalesPence: 0,
-    vatReclaimedPence: 0,
-    netVatPence: 0,
-    salesPence: 0,
-    purchasesPence: 0,
-  };
-  let boxes = zero;
-  if (accounting.scheme !== 'not_registered') {
-    const entries = await entriesBetween(scope, periodStart, periodEnd);
-    let vatDue = 0;
-    let received = 0;
-    let reclaimed = 0;
-    let purchases = 0;
-    for (const entry of entries) {
-      if (entry.hasTaxPoint) {
-        vatDue -= net(entry, 'vat_control');
-        // Money in or out through the provider or bank; a refund paid out of an unallocated receipt
-        // was never a sale, so it comes off too.
-        received += cash(entry) + net(entry, 'unallocated_receipts');
-      } else if (isPayoutAccrual(entry.kind)) {
-        reclaimed += net(entry, 'vat_control');
-        purchases += net(entry, 'subcontract_labour') + net(entry, 'materials');
-      }
-    }
-    if (accounting.scheme === 'flat_rate') {
-      reclaimed = 0;
-      purchases = 0;
-    }
-    boxes = {
-      vatDueOnSalesPence: vatDue,
-      vatReclaimedPence: reclaimed,
-      netVatPence: vatDue - reclaimed,
-      salesPence: accounting.scheme === 'flat_rate' ? received : received - vatDue,
-      purchasesPence: purchases,
-    };
+  const current = await loadVatAccounting(scope);
+  const entries = await entriesBetween(scope, periodStart, periodEnd);
+  const recorded = new Set<VatScheme>();
+  for (const entry of entries) {
+    const scheme = entry.payment?.scheme ?? entry.jobScheme;
+    if (entry.hasTaxPoint && scheme) recorded.add(scheme);
   }
-  const lines: [string, number][] = [
-    ['Box 1 VAT due on sales', boxes.vatDueOnSalesPence],
-    ['Box 4 VAT reclaimed on purchases', boxes.vatReclaimedPence],
-    ['Box 5 Net VAT to pay (negative is repaid)', boxes.netVatPence],
-    ['Box 6 Total value of sales', boxes.salesPence],
-    ['Box 7 Total value of purchases', boxes.purchasesPence],
+  const schemeBasis = recorded.size ? 'recorded' : 'current_fallback';
+  const schemes: VatScheme[] = recorded.size ? [...recorded].sort() : [current.scheme];
+  const fallback = schemes.length === 1 ? schemes[0]! : current.scheme;
+  const registered = schemes.some((s) => s !== 'not_registered');
+
+  let vatDue = 0;
+  let sales = 0;
+  let reclaimed = 0;
+  let purchases = 0;
+  let reverseCharge = 0;
+  for (const entry of entries) {
+    if (entry.hasTaxPoint) {
+      const scheme = entry.payment?.scheme ?? entry.jobScheme ?? fallback;
+      vatDue -= net(entry, 'vat_control');
+      // A refund paid out of an unallocated receipt was never a sale, so it comes off the cash.
+      const taken = cash(entry) + net(entry, 'unallocated_receipts');
+      if (scheme === 'flat_rate') sales += taken;
+      else if (scheme === 'standard') sales += taken + net(entry, 'vat_control');
+    } else if (isPayoutAccrual(entry.kind) && registered) {
+      reclaimed += net(entry, 'vat_control');
+      purchases += net(entry, 'subcontract_labour') + net(entry, 'materials');
+      reverseCharge += entry.reverseChargePence;
+    }
+  }
+  const box1 = vatDue + reverseCharge;
+  const box4 = reclaimed + reverseCharge;
+  const boxes: VatReturnBoxes = {
+    vatDueOnSalesPence: box1,
+    totalVatDuePence: box1,
+    vatReclaimedPence: box4,
+    netVatPence: Math.abs(box1 - box4),
+    salesPence: sales,
+    purchasesPence: purchases,
+  };
+  const settlement: VatSettlement = box1 > box4 ? 'payable' : box1 < box4 ? 'reclaimable' : 'nil';
+  const schemeName = schemes.length > 1 ? 'mixed' : schemes[0]!;
+  const flatRateBps =
+    schemes.includes('flat_rate') && current.scheme === 'flat_rate' ? current.flatRateBps : null;
+  const settles = {
+    payable: 'to pay to HMRC',
+    reclaimable: 'to reclaim from HMRC',
+    nil: 'nothing to pay or reclaim',
+  };
+  const lines: [string, string][] = [
+    ['Box 1 VAT due on sales', pounds(boxes.vatDueOnSalesPence)],
+    ['Box 3 Total VAT due', pounds(boxes.totalVatDuePence)],
+    ['Box 4 VAT reclaimed on purchases', pounds(boxes.vatReclaimedPence)],
+    [`Box 5 Net VAT ${settles[settlement]}`, pounds(boxes.netVatPence)],
+    ['Box 6 Total value of sales', pounds(boxes.salesPence)],
+    ['Box 7 Total value of purchases', pounds(boxes.purchasesPence)],
+    ...VAT_RETURN_UNAVAILABLE_BOXES.map((box): [string, string] => [`${box} not supplied`, '']),
   ];
   const csv = csvOf([
     ['Period start', 'Period end', 'Scheme', 'Box', 'Pounds'],
-    ...lines.map(([box, pence]) => [periodStart, periodEnd, accounting.scheme, box, pounds(pence)]),
+    ...lines.map(([box, value]) => [periodStart, periodEnd, schemeName, box, value]),
   ]);
   return {
-    scheme: accounting.scheme,
+    scheme: schemeName,
+    schemes,
+    schemeBasis,
     flatRateBps,
     periodStart,
     periodEnd,
     boxes,
+    settlement,
+    unavailableBoxes: [...VAT_RETURN_UNAVAILABLE_BOXES],
     adviserNote: VAT_RETURN_ADVISER_NOTE,
     csv,
   };
@@ -203,10 +307,12 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
 export const BOOKKEEPING_ROW_TYPES = [
   'Sale',
   'Refund',
+  'Unallocated receipt',
+  'Unallocated refund',
   'Payout',
-  'CIS deduction',
+  'CIS deduction booked',
+  'Payout VAT',
   'Fee',
-  'VAT reclaimed',
 ] as const;
 export type BookkeepingRowType = (typeof BOOKKEEPING_ROW_TYPES)[number];
 
@@ -215,10 +321,18 @@ export interface BookkeepingRow {
   type: BookkeepingRowType;
   /** The job the money is for, or the ledger entry when it belongs to none. */
   reference: string;
-  /** Signed cash movement: money in is positive, money out negative. A CIS deduction is the amount withheld. */
-  amountPence: number;
-  /** The VAT inside the amount, owed (positive) or given back (negative); VAT reclaimed is a positive reclaim. */
-  vatPence: number;
+  /** Cash that moved through the provider or bank: in is positive, out negative. */
+  cashPence: number;
+  /** A booking that moved no cash: the CIS deducted from a payout when it is approved, owed to HMRC. */
+  bookedPence: number;
+  /** VAT on the invoice a payment was taken against, or VAT a handyman charged. */
+  vatChargedPence: number;
+  /** What the business owes HMRC for a sale or refund: the same as the VAT charged except on the Flat Rate Scheme. */
+  vatLiabilityPence: number;
+  /** VAT reclaimed on a handyman's charge. */
+  vatReclaimedPence: number;
+  /** Construction reverse-charge VAT the business accounts for on both sides of the return. */
+  reverseChargeVatPence: number;
 }
 
 export interface BookkeepingExport {
@@ -229,11 +343,22 @@ export interface BookkeepingExport {
   csv: string;
 }
 
+const EMPTY_AMOUNTS = {
+  cashPence: 0,
+  bookedPence: 0,
+  vatChargedPence: 0,
+  vatLiabilityPence: 0,
+  vatReclaimedPence: 0,
+  reverseChargeVatPence: 0,
+};
+
 /**
  * Sales, refunds, payouts, CIS deductions, fees and VAT between two UK dates, both included, as
- * rows an accountant can import. Money in is positive and money out negative; the VAT column is
- * the VAT owed to HMRC inside a sale or given back on a refund, and a payout's reclaimed VAT is its
- * own row. Under the Flat Rate Scheme the VAT owed is the flat percentage of the payment.
+ * rows an accountant can import. Cash is its own column, money in positive and out negative; what
+ * moves no cash (a CIS deduction booked when a payout is approved) is another, so the cash column
+ * reconciles to the bank. Money a customer paid for nothing (an expired checkout) and its refund
+ * are their own row types, never a sale. VAT charged, the liability to HMRC and VAT reclaimed are
+ * separate columns because on the Flat Rate Scheme the first two differ.
  */
 export async function bookkeepingExportFor(
   scope: BusinessScope,
@@ -247,29 +372,60 @@ export async function bookkeepingExportFor(
   const rows: BookkeepingRow[] = [];
   for (const entry of entries) {
     const reference = entry.jobId ?? entry.id;
-    const push = (type: BookkeepingRowType, amountPence: number, vatPence: number) => {
-      if (amountPence !== 0 || vatPence !== 0)
-        rows.push({ date: entry.date, type, reference, amountPence, vatPence });
+    const push = (type: BookkeepingRowType, amounts: Partial<typeof EMPTY_AMOUNTS>) => {
+      const row = { ...EMPTY_AMOUNTS, ...amounts };
+      if (Object.values(row).some((v) => v !== 0)) rows.push({ date: entry.date, type, reference, ...row });
     };
     if (entry.hasTaxPoint) {
-      const movement = cash(entry);
-      push(movement >= 0 ? 'Sale' : 'Refund', movement, -net(entry, 'vat_control'));
+      const unallocated = net(entry, 'unallocated_receipts');
+      const saleCash = cash(entry) + unallocated;
+      push(saleCash >= 0 ? 'Sale' : 'Refund', {
+        cashPence: saleCash,
+        vatChargedPence: entry.payment?.vatChargedPence ?? 0,
+        vatLiabilityPence: -net(entry, 'vat_control'),
+      });
+      push('Unallocated refund', { cashPence: -unallocated });
+    } else if (entry.kind === 'unallocated_receipt') {
+      push('Unallocated receipt', { cashPence: cash(entry) });
     }
     if (entry.kind === 'contractor_payout_paid' || entry.kind === 'contractor_payout_reversed') {
-      const movement = cash(entry);
       // A reversal mirrors the due entry as well as the paid one; only its cash belongs on this row.
-      push('Payout', movement, 0);
+      push('Payout', { cashPence: cash(entry) });
     }
     if (isPayoutAccrual(entry.kind)) {
-      push('CIS deduction', -net(entry, 'cis_control'), 0);
-      push('VAT reclaimed', 0, net(entry, 'vat_control'));
+      push('CIS deduction booked', { bookedPence: -net(entry, 'cis_control') });
+      push('Payout VAT', {
+        vatChargedPence: net(entry, 'vat_control') + net(entry, 'irrecoverable_vat'),
+        vatReclaimedPence: net(entry, 'vat_control'),
+        reverseChargeVatPence: entry.reverseChargePence,
+      });
     }
     const fees = net(entry, 'payment_fees');
-    if (fees !== 0) push('Fee', -fees, 0);
+    if (fees !== 0) push('Fee', { cashPence: -fees });
   }
   const csv = csvOf([
-    ['Date', 'Type', 'Reference', 'Amount', 'VAT'],
-    ...rows.map((r) => [r.date, r.type, r.reference, pounds(r.amountPence), pounds(r.vatPence)]),
+    [
+      'Date',
+      'Type',
+      'Reference',
+      'Cash',
+      'Booked, no cash moved',
+      'VAT charged',
+      'VAT owed to HMRC',
+      'VAT reclaimed',
+      'Reverse charge VAT',
+    ],
+    ...rows.map((r) => [
+      r.date,
+      r.type,
+      r.reference,
+      pounds(r.cashPence),
+      pounds(r.bookedPence),
+      pounds(r.vatChargedPence),
+      pounds(r.vatLiabilityPence),
+      pounds(r.vatReclaimedPence),
+      pounds(r.reverseChargeVatPence),
+    ]),
   ]);
   return { periodStart, periodEnd, rows, adviserNote: VAT_RETURN_ADVISER_NOTE, csv };
 }

@@ -447,17 +447,26 @@ export type CisReturnView = z.infer<typeof CisReturnView>;
 
 /** A quarter's VAT return figures, worked from the ledger. Nothing here is filed with HMRC. */
 export const VatReturnView = z.object({
-  scheme: z.enum(['not_registered', 'standard', 'flat_rate']),
+  /** The scheme the quarter's payments were taken under; `mixed` when it changed inside the quarter. */
+  scheme: z.enum(['not_registered', 'standard', 'flat_rate', 'mixed']),
+  schemes: z.array(z.enum(['not_registered', 'standard', 'flat_rate'])),
+  /** `current_fallback`: no payment in the quarter, so today's setting is assumed. */
+  schemeBasis: z.enum(['recorded', 'current_fallback']),
   flatRateBps: z.number().int().min(0).max(10_000).nullable(),
   periodStart: z.iso.date(),
   periodEnd: z.iso.date(),
   boxes: z.object({
     vatDueOnSalesPence: z.number().int(),
+    totalVatDuePence: z.number().int(),
     vatReclaimedPence: z.number().int(),
-    netVatPence: z.number().int(),
+    /** Never negative: `settlement` says whether it is paid to or reclaimed from HMRC. */
+    netVatPence: z.number().int().nonnegative(),
     salesPence: z.number().int(),
     purchasesPence: z.number().int(),
   }),
+  settlement: z.enum(['payable', 'reclaimable', 'nil']),
+  /** Boxes the ledger cannot supply, so the return is not complete without them. */
+  unavailableBoxes: z.array(z.string()),
   /** Says the figures are unfiled and that an adviser checks them first. */
   adviserNote: z.string(),
   csv: z.string(),

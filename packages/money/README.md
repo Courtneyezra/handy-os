@@ -284,8 +284,17 @@ keeps every request it was asked. It refuses to exist on the production host.
   the bytes. Those variables and their rules are in
   [docs/object-storage.md](../../docs/object-storage.md).
 - **Nothing is filed with HMRC.** No verification call (Ben records HMRC's answer), no monthly
-  return (its figures are exported from `cisReturnFor`), no VAT return. The figures those need are in
-  the ledger (`vat_control`, `cis_control`) and on the payouts.
+  return (its figures are exported from `cisReturnFor`), no VAT return filed. The founder downloads two
+  things from Settings, worked by code from the ledger and never by a model, for an adviser to check
+  before anything is filed: a quarter's VAT return figures (`vatReturnFor`: boxes 1, 3, 4, 5, 6 and 7,
+  each payment read under the scheme recorded on it, with the construction reverse charge from the
+  payout rows; boxes 2, 8 and 9 are not supplied) and a plain-CSV bookkeeping export
+  (`bookkeepingExportFor`: sales, refunds, money paid for nothing, payouts, CIS deductions booked
+  and VAT, with cash kept apart from bookings). Their limits: quarters are picked by first-of-month
+  start, the Flat Rate percentage is today's setting, and fees are the ones the provider reported
+  (`recordProviderFee`, booked with the payment when the webhook settles it; a payment taken before
+  that, or a saved-card charge settled without a webhook, has none). The figures those need are in the ledger (`vat_control`, `cis_control`) and on the
+  payouts.
 - A refund Ben resolves, or the founder once a refund Ben chooses to give takes the job's refunds
   together past £250, goes back through the provider's `refundPayment` first. A refund for a job the
   desk cancelled has no limit: it asks for what the job was paid and has not had back when it is

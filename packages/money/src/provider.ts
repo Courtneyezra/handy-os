@@ -50,6 +50,8 @@ export interface ProviderPayment {
   payUrl: string;
   /** When the money arrived, once it has. */
   succeededAt: Date | null;
+  /** What the provider kept as its fee for taking the payment, in pence, once it says so. */
+  feePence?: number;
   /** After this it cannot be paid. Null when it has no end. */
   expiresAt: Date | null;
   /**
@@ -271,6 +273,8 @@ export interface FakePaymentProvider extends PaymentProvider {
   cardCharges(): { reference: string; about: SavedCardAbout; amountPence: number }[];
   /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
   settlePayment(reference: string, at: Date): ProviderPayment;
+  /** The provider reports the fee it kept on a payment, as Stripe does with the charge. */
+  setFee(reference: string, feePence: number): ProviderPayment;
   /** The customer's payment fails. */
   failPayment(reference: string): ProviderPayment;
   /**
@@ -656,6 +660,11 @@ export function createFakePaymentProvider(
       return update(reference, { status: 'succeeded', succeededAt: at });
     },
     failPayment: (reference) => update(reference, { status: 'failed' }),
+    setFee: (reference, feePence) => {
+      const next = { ...known(reference), feePence };
+      payments.set(reference, next);
+      return { ...next };
+    },
     startBankCheck(reference) {
       const payment = known(reference);
       if (!isWallet(reference) || payment.status !== 'pending')

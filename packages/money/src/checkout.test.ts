@@ -37,6 +37,7 @@ import { invoiceBalance } from './invoices';
 import { accountBalance } from './ledger';
 import { depositFor, loadPaymentTerms } from './payment-terms';
 import { createFakePaymentProvider, signFakeWebhook } from './provider';
+import { recordProviderFee } from './provider-fees';
 import { JOB_CATEGORY_LINE, pricedLinesOfQuote } from './quote-lines';
 import { newJob, REPAIR_LINES, TEST, TEST_PAYMENT_TERMS } from './test-support';
 
@@ -920,5 +921,46 @@ describe('the fake provider’s webhook and cancel', () => {
     provider.settlePayment(paid.reference, NOW);
     expect(await provider.cancelPayment(paid.reference)).toMatchObject({ status: 'succeeded' });
     expect(await provider.cancelPayment('fake_pay_unknown')).toBeNull();
+  });
+});
+
+// Intent: the captain chose to record the payment provider's fees before the bookkeeping export ships.
+describe('the provider’s fee on a payment', () => {
+  it('books it once as an expense out of the money the provider holds, tagged to no job', async () => {
+    await inFirst(async (scope) => {
+      const reference = `fee_${randomUUID()}`;
+      await openAndAsk(scope, await readyToPay(scope), 'deposit_then_balance', reference);
+      const fee = { provider: 'fake', providerReference: reference, feePence: 29, at: NOW, by: TEST };
+      const feesBefore = await accountBalance(scope, 'payment_fees');
+      const clearingBefore = await accountBalance(scope, 'provider_clearing');
+      expect(await recordProviderFee(scope, fee)).toEqual({ recorded: true });
+      expect(await accountBalance(scope, 'payment_fees')).toBe(feesBefore + 29);
+      expect(await accountBalance(scope, 'provider_clearing')).toBe(clearingBefore - 29);
+      // Told again, by a retried webhook, it books nothing more.
+      expect(await recordProviderFee(scope, fee)).toEqual({ recorded: false });
+      expect(await accountBalance(scope, 'payment_fees')).toBe(feesBefore + 29);
+    });
+  });
+
+  it('books nothing for a payment that is not this business’s, or for a fee of nothing', async () => {
+    await inFirst(async (scope) => {
+      const stranger = { provider: 'fake', providerReference: 'fake_pay_unknown', at: NOW, by: TEST };
+      expect(await recordProviderFee(scope, { ...stranger, feePence: 29 })).toEqual({ recorded: false });
+      expect(await recordProviderFee(scope, { ...stranger, feePence: 0 })).toEqual({ recorded: false });
+      await expect(recordProviderFee(scope, { ...stranger, feePence: -1 })).rejects.toThrow(/whole number/);
+    });
+  });
+
+  it('is read off a fake provider’s payment once it reports one', async () => {
+    const provider = createFakePaymentProvider({ now: () => NOW });
+    const paid = await provider.requestPayment({
+      idempotencyKey: `fee-read-${randomUUID()}`,
+      amountPence: 4_100,
+      currency: 'GBP',
+      jobId: randomUUID(),
+    });
+    expect((await provider.getPayment(paid.reference))?.feePence).toBeUndefined();
+    provider.setFee(paid.reference, 29);
+    expect((await provider.getPayment(paid.reference))?.feePence).toBe(29);
   });
 });
