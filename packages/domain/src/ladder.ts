@@ -82,13 +82,18 @@ export const PROMOTION = { uneditedRate: 0.9, consecutiveReviewed: 100 } as cons
 /**
  * Promotion to auto holds when the last `consecutiveReviewed` reviewed cases of the action in
  * the segment were unedited at or above the rate, with no high-severity failure among them.
+ * A null segment pools every category (and uncategorised decisions): the same threshold over the
+ * last cases of the action wherever they fell, for an action too rare in any one category to
+ * reach it. `reviewedCases` is the count toward the window, at most `window` once it is full.
  */
 export function promotionHolds(
   decisions: readonly LadderDecision[],
-  o: { action: string; segment: string; consecutiveReviewed?: number },
+  o: { action: string; segment: string | null; consecutiveReviewed?: number },
 ): {
   holds: boolean;
   reason: string;
+  reviewedCases: number;
+  window: number;
 } {
   const window = o.consecutiveReviewed ?? PROMOTION.consecutiveReviewed;
   if (!Number.isInteger(window) || window < 1) throw new RangeError('review window must be positive');
@@ -97,7 +102,12 @@ export function promotionHolds(
     { caseId: string; reviewedAt: string; verdict: LadderVerdict; highSeverity: boolean }
   >();
   for (const d of decisions) {
-    if (d.action !== o.action || d.segment !== o.segment || d.verdict === 'unreviewed') continue;
+    if (
+      d.action !== o.action ||
+      (o.segment !== null && d.segment !== o.segment) ||
+      d.verdict === 'unreviewed'
+    )
+      continue;
     const previous = cases.get(d.caseId);
     cases.set(d.caseId, {
       caseId: d.caseId,
@@ -110,22 +120,26 @@ export function promotionHolds(
   const reviewed = [...cases.values()]
     .sort((a, b) => a.reviewedAt.localeCompare(b.reviewedAt) || a.caseId.localeCompare(b.caseId))
     .slice(-window);
+  const progress = { reviewedCases: reviewed.length, window };
   if (reviewed.length < window)
     return {
       holds: false,
       reason: `${reviewed.length} of ${window} consecutive reviewed cases`,
+      ...progress,
     };
   const severe = reviewed.filter((d) => d.highSeverity).length;
-  if (severe) return { holds: false, reason: `${severe} high-severity failures in the window` };
+  if (severe) return { holds: false, reason: `${severe} high-severity failures in the window`, ...progress };
   const unedited = reviewed.filter((d) => d.verdict === 'approved').length / reviewed.length;
   return unedited >= PROMOTION.uneditedRate
     ? {
         holds: true,
         reason: `unedited ${Math.round(unedited * 100)}% over the last ${reviewed.length} reviewed cases`,
+        ...progress,
       }
     : {
         holds: false,
         reason: `unedited ${Math.round(unedited * 100)}%, under ${PROMOTION.uneditedRate * 100}%`,
+        ...progress,
       };
 }
 

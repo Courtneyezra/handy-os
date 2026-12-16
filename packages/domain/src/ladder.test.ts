@@ -53,3 +53,32 @@ it('allows a separate action window without changing the default 100-case policy
     RangeError,
   );
 });
+
+it('pools every category when no segment is named, counting the last 100 cases of the action', () => {
+  // Hand-worked: 60 plumbing then 40 fencing cases, 10 edited among them: 90 of 100 unedited.
+  const rows = Array.from({ length: 100 }, (_, i) => ({
+    ...decision(i),
+    segment: i < 60 ? 'plumbing' : 'fencing',
+    verdict: i % 10 === 0 ? ('edited' as const) : ('approved' as const),
+  }));
+  const pooled = (xs: LadderDecision[]) => promotionHolds(xs, { action: 'send', segment: null });
+  expect(promotionHolds(rows, { action: 'send', segment: 'fencing' })).toMatchObject({
+    holds: false,
+    reviewedCases: 40,
+  });
+  expect(pooled(rows)).toEqual({
+    holds: true,
+    reason: 'unedited 90% over the last 100 reviewed cases',
+    reviewedCases: 100,
+    window: 100,
+  });
+  expect(pooled(rows.slice(1))).toMatchObject({ holds: false, reviewedCases: 99 });
+  // An 11th edit pushes it to 89%; another action's cases are not counted.
+  expect(pooled(rows.map((d, i) => (i === 1 ? { ...d, verdict: 'edited' as const } : d))).holds).toBe(false);
+  expect(pooled(rows.map((d) => ({ ...d, action: 'other' }))).reviewedCases).toBe(0);
+  // One high-severity mark in any category blocks it; once 100 newer cases push it out, it holds.
+  const severe = rows.map((d, i) => (i === 5 ? { ...d, highSeverity: true } : d));
+  expect(pooled(severe)).toMatchObject({ holds: false, reason: '1 high-severity failures in the window' });
+  const newer = Array.from({ length: 100 }, (_, i) => ({ ...decision(i + 500), segment: 'tiling' }));
+  expect(pooled([...severe, ...newer]).holds).toBe(true);
+});

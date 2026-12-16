@@ -11,6 +11,8 @@ const rung = (over: Partial<LadderRungView>): LadderRungView => ({
   segment: null,
   level: 'approve',
   launchLevel: 'approve',
+  levelSource: 'launch',
+  toward: { reviewed: 0, of: 100 },
   decisions: 0,
   reviewed: 0,
   agreementRate: null,
@@ -209,4 +211,44 @@ it('shows an actual service name beside its per-SKU effective state', async () =
   expect(row).toHaveTextContent('Replace a tap cartridge');
   expect(row).toHaveTextContent('Auto recorded');
   expect(row).toHaveTextContent('last 50 reviewed cases');
+});
+
+it('shows a pooled level and its count toward 100, and lifts the pooled row once it holds', async () => {
+  const pooled: LadderView = {
+    rungs: [
+      rung({
+        action: 'propose_close',
+        decisions: 100,
+        reviewed: 100,
+        toward: { reviewed: 100, of: 100 },
+        promotion: { holds: true, reason: 'unedited 92% over the last 100 reviewed cases' },
+        canPromote: true,
+      }),
+      rung({
+        action: 'propose_close',
+        segment: 'fencing',
+        level: 'auto',
+        levelSource: 'pooled',
+        toward: { reviewed: 7, of: 100 },
+      }),
+    ],
+  };
+  const { calls } = renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsLadder', pooled),
+      ...answer('opsLadderChange', { action: 'propose_close', segment: null, from: 'approve', to: 'auto' }),
+    },
+  });
+  const row = await screen.findByRole('listitem', { name: 'propose_close' });
+  expect(within(row).getByText(/Starting level · 100 of 100 reviewed toward promotion/)).toBeTruthy();
+  const fencing = screen.getByRole('listitem', { name: 'propose_close in fencing' });
+  expect(within(fencing).getByText(/Pooled across categories · 7 of 100 reviewed/)).toBeTruthy();
+  await userEvent.click(within(row).getByRole('button', { name: 'Lift for every segment' }));
+  expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+    action: 'propose_close',
+    segment: null,
+    direction: 'promote',
+  });
 });

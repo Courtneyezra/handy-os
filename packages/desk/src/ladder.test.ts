@@ -273,6 +273,149 @@ describe('the autonomy ladder, read from the decision log', () => {
     });
   });
 
+  describe('pooled promotion of the all-categories row', () => {
+    // Hand-worked: 40 + 40 + 20 = 100 reviewed cases, 4 + 4 + 2 = 10 edited, so 90 of 100 unedited.
+    const POOLED = 'pool_action';
+    const row = async (segment: string | null, action = POOLED) =>
+      (await inFirst(readLadder)).find((r) => r.action === action && r.segment === segment)!;
+
+    it('lifts the all-categories row on 100 reviewed cases across categories, which no one category has', async () => {
+      const spread = (segment: string, count: number, edited: number) =>
+        inFirst((scope) =>
+          decide(scope, {
+            count,
+            action: POOLED,
+            distinct: true,
+            segment,
+            verdicts: (i) => (i < edited ? 'edited' : 'approved'),
+          }),
+        );
+      await spread('plumbing_minor', 40, 4);
+      await spread('tv_mounting', 39, 4);
+      expect(await row(null)).toMatchObject({
+        toward: { reviewed: 79, of: 100 },
+        promotion: { holds: false, reason: '79 of 100 consecutive reviewed cases' },
+        canPromote: false,
+        levelSource: 'launch',
+      });
+      await expect(
+        inFirst((scope) => promoteAction(scope, { action: POOLED, segment: null, by: founder() })),
+      ).rejects.toMatchObject({ code: 'promotion_not_held', reason: '79 of 100 consecutive reviewed cases' });
+      await spread('fencing', 21, 2);
+      expect(await row('fencing')).toMatchObject({ toward: { reviewed: 21, of: 100 }, canPromote: false });
+      expect(await row(null)).toMatchObject({
+        toward: { reviewed: 100, of: 100 },
+        uneditedRate: 0.9,
+        promotion: { holds: true, reason: 'unedited 90% over the last 100 reviewed cases' },
+        canPromote: true,
+      });
+      expect(
+        await inFirst((scope) => promoteAction(scope, { action: POOLED, segment: null, by: founder() })),
+      ).toEqual({ from: 'approve', to: 'auto' });
+      const [changed] = await t.admin<{ payload: unknown }>(
+        `select payload from events where type = 'autonomy.level_changed' order by seq desc limit 1`,
+      );
+      expect(changed!.payload).toEqual({
+        action: POOLED,
+        segment: null,
+        from: 'approve',
+        to: 'auto',
+        cause: 'promoted',
+      });
+      await inFirst(async (scope) => {
+        // Categories without a row of their own, seen or never seen, ride the pooled level.
+        expect(await autonomyLevel(scope, POOLED, 'fencing')).toBe('auto');
+        expect(await autonomyLevel(scope, POOLED, 'roofing')).toBe('auto');
+        expect(await autonomyLevel(scope, POOLED, null)).toBe('auto');
+      });
+      expect(await row('fencing')).toMatchObject({ level: 'auto', levelSource: 'pooled' });
+      expect(await row(null)).toMatchObject({ level: 'auto', levelSource: 'pooled', canPromote: false });
+    });
+
+    it('demotes a category riding the pool at its first rejection, and the pool does not lift it again', async () => {
+      const [eventId] = await inFirst((scope) =>
+        decide(scope, {
+          count: 1,
+          action: POOLED,
+          distinct: true,
+          segment: 'fencing',
+          verdicts: () => 'unreviewed',
+        }),
+      );
+      const result = await inFirst((scope) =>
+        recordReview(scope, { decisionEventId: eventId!, verdict: 'rejected', by: ben() }),
+      );
+      expect(result.demoted).toBe(true);
+      await inFirst(async (scope) => {
+        expect(await autonomyLevel(scope, POOLED, 'fencing')).toBe('approve');
+        expect(await autonomyLevel(scope, POOLED, 'plumbing_minor')).toBe('auto');
+        expect(await autonomyLevel(scope, POOLED, null)).toBe('auto');
+      });
+      expect(await row('fencing')).toMatchObject({ level: 'approve', levelSource: 'category' });
+      expect(await row('plumbing_minor')).toMatchObject({ level: 'auto', levelSource: 'pooled' });
+    });
+
+    it('holds every category for approval when a person demotes the pooled row, as any business-wide demotion does', async () => {
+      await inFirst((scope) =>
+        writeSetting(scope, {
+          key: autonomySettingKey(POOLED, 'tv_mounting'),
+          value: 'auto',
+          by: founder(),
+        }),
+      );
+      expect(
+        await inFirst((scope) => demoteAction(scope, { action: POOLED, segment: null, by: founder() })),
+      ).toEqual({ from: 'auto', to: 'approve' });
+      await inFirst(async (scope) => {
+        expect(await autonomyLevel(scope, POOLED, 'tv_mounting')).toBe('approve');
+        expect(await autonomyLevel(scope, POOLED, 'plumbing_minor')).toBe('approve');
+      });
+    });
+
+    it('is blocked by a high-severity mark in any one category', async () => {
+      const BLOCKED = 'pool_action_blocked';
+      await inFirst((scope) =>
+        decide(scope, {
+          count: 60,
+          action: BLOCKED,
+          distinct: true,
+          segment: 'plumbing_minor',
+          verdicts: () => 'approved',
+        }),
+      );
+      const ids = await inFirst((scope) =>
+        decide(scope, {
+          count: 40,
+          action: BLOCKED,
+          distinct: true,
+          segment: 'tv_mounting',
+          verdicts: () => 'unreviewed',
+        }),
+      );
+      for (const [i, id] of ids.entries())
+        await inFirst((scope) =>
+          recordReview(scope, { decisionEventId: id, verdict: 'approved', highSeverity: i === 0, by: ben() }),
+        );
+      expect(await row(null, BLOCKED)).toMatchObject({
+        toward: { reviewed: 100, of: 100 },
+        promotion: { holds: false, reason: '1 high-severity failures in the window' },
+        canPromote: false,
+      });
+      await expect(
+        inFirst((scope) => promoteAction(scope, { action: BLOCKED, segment: null, by: founder() })),
+      ).rejects.toMatchObject({ code: 'promotion_not_held' });
+    });
+
+    it('refuses a never action, and the per-catalogue-item auto-send action', async () => {
+      await expect(
+        inFirst((scope) => promoteAction(scope, { action: 'price.set', segment: null, by: founder() })),
+      ).rejects.toMatchObject({ code: 'never_agentic' });
+      await expect(
+        inFirst((scope) => promoteAction(scope, { action: 'quote.auto_send', segment: null, by: founder() })),
+      ).rejects.toMatchObject({ code: 'not_a_segment' });
+    });
+  });
+
   it('lets a person demote, and climb back from never without the threshold', async () => {
     expect(
       await inFirst((scope) => demoteAction(scope, { action: 'nudge', segment: null, by: founder() })),
@@ -384,7 +527,7 @@ it('does not promote a single case with one hundred approved decisions', async (
   ).rejects.toMatchObject({ code: 'promotion_not_held', reason: '1 of 100 consecutive reviewed cases' });
 });
 
-it('refuses pooled promotion and retains segment eligibility with newer passing cases elsewhere', async () => {
+it('keeps each category on its own cases while the pooled row reads the newest cases across categories', async () => {
   await inFirst((scope) =>
     decide(scope, {
       count: 100,
@@ -404,9 +547,6 @@ it('refuses pooled promotion and retains segment eligibility with newer passing 
     }),
   );
   await expect(
-    inFirst((scope) => promoteAction(scope, { action: 'segment_only', segment: null, by: founder() })),
-  ).rejects.toMatchObject({ code: 'not_a_segment' });
-  await expect(
     inFirst((scope) => promoteAction(scope, { action: 'segment_only', segment: 'fencing', by: founder() })),
   ).rejects.toMatchObject({ code: 'promotion_not_held' });
   await inFirst((scope) =>
@@ -416,9 +556,10 @@ it('refuses pooled promotion and retains segment eligibility with newer passing 
     expect(await autonomyLevel(scope, 'segment_only', 'fencing')).toBe('approve');
     expect(await autonomyLevel(scope, 'segment_only', 'plumbing_minor')).toBe('auto');
     const rungs = await readLadder(scope);
+    // The newest 100 reviewed cases across categories are all plumbing approvals: the pool holds.
     expect(rungs.find((r) => r.action === 'segment_only' && r.segment === null)).toMatchObject({
-      canPromote: false,
-      promotion: { holds: false },
+      canPromote: true,
+      promotion: { holds: true },
     });
     expect(rungs.find((r) => r.action === 'segment_only' && r.segment === 'fencing')).toMatchObject({
       level: 'approve',
@@ -427,11 +568,11 @@ it('refuses pooled promotion and retains segment eligibility with newer passing 
   });
 });
 
-it('does not inherit a stored global auto setting and still permits global demotion', async () => {
+it('reads a stored all-categories auto as the pooled level and still permits its demotion', async () => {
   await inFirst(async (scope) => {
     const key = autonomySettingKey('legacy_global', null);
     await writeSetting(scope, { key, value: 'auto', by: founder() });
-    expect(await autonomyLevel(scope, 'legacy_global', 'fencing')).toBe('approve');
+    expect(await autonomyLevel(scope, 'legacy_global', 'fencing')).toBe('auto');
     await decide(scope, {
       count: 1,
       action: 'legacy_global',
@@ -440,7 +581,7 @@ it('does not inherit a stored global auto setting and still permits global demot
     });
     expect(
       (await readLadder(scope)).find((r) => r.action === 'legacy_global' && r.segment === 'fencing'),
-    ).toMatchObject({ level: 'approve' });
+    ).toMatchObject({ level: 'auto', levelSource: 'pooled' });
     expect(await demoteAction(scope, { action: 'legacy_global', segment: null, by: founder() })).toEqual({
       from: 'auto',
       to: 'approve',
@@ -480,15 +621,15 @@ it('lifts a business-wide hold back to the launch level without the threshold, a
     expect(await autonomyLevel(scope, action, null)).toBe('auto');
     expect(await autonomyLevel(scope, action, 'fencing')).toBe('auto');
   });
-  // At its launch level there is nothing to lift: above it, promotion is per segment over the log.
+  // An action already at auto has nothing to lift.
   await expect(
     inFirst((scope) => promoteAction(scope, { action, segment: null, by: founder() })),
-  ).rejects.toMatchObject({ code: 'not_a_segment' });
+  ).rejects.toMatchObject({ code: 'already_there' });
   await expect(
     inFirst((scope) =>
       promoteAction(scope, { action: 'transition.not_serviceable', segment: null, by: founder() }),
     ),
-  ).rejects.toMatchObject({ code: 'not_a_segment' });
+  ).rejects.toMatchObject({ code: 'already_there' });
   await expect(
     inFirst((scope) => promoteAction(scope, { action: 'price.set', segment: null, by: founder() })),
   ).rejects.toMatchObject({ code: 'never_agentic' });

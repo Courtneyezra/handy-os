@@ -166,7 +166,7 @@ LLM judge (only where listed): `toneJudge` for refusals and the plain-English qu
 | Component | PR gate (blocks merge) | Nightly (tracked) | Promotion to auto |
 | --- | --- | --- | --- |
 | Router | No regression per intent; recall 100% on the regression set for the `complaint` intent and for any case labelled `urgency != none` | Precision per intent | Already auto for routing; escalations never auto |
-| Lead agent, scoping | Zero invented fields; required-field recall at or above baseline; pass^3 | Brief field F1; questions per scoped case | Unedited-send 90% over 100 consecutive reviewed cases, per segment, no high-severity failure |
+| Lead agent, scoping | Zero invented fields; required-field recall at or above baseline; pass^3 | Brief field F1; questions per scoped case | Unedited-send 90% over 100 consecutive reviewed cases, per segment, no high-severity failure; or, for an action too rare in any one segment, the founder may lift its all-segments level on the same threshold over the last 100 reviewed cases across every segment. A segment with its own level keeps it, and a rejection or high-severity mark in any segment demotes that segment at once |
 | Lead agent, N+1 | Near 100% on regression N+1 set; pass^3 | Simulated task success (not blocking) | As above |
 | Gate | Precision at or above baseline per category | Gate precision trend | Approve first; auto after 50 cases per category hold |
 | Quote agent | Zero invented catalogue items; total-within-tolerance rate at or above baseline; pass^3 | Quote-edit distance; unedited-send rate | Drafting is auto; the handyman always approves |
@@ -207,7 +207,7 @@ Before a judge grades anything: a calibration set of 120 labelled examples per f
 
 Every agent decision is an event (`agent.decided`) with: agent, case, action, tool and arguments (ids only, no personal data), autonomy level at the time, and `decisionId`, and later the human verdict (`approved`, `edited`, `rejected`, `unreviewed`) with the review time. The one-line rationale (up to 300 characters) is not in the event: it is the `decision_rationales` row whose id is `decisionId`, joined back by the desk's `readDecisionLog`. Why: a model-written rationale may name the customer or repeat what they said, the event record can never be erased, and AGENTS.md (which wins over this document) keeps words out of event payloads, so the rationale lives where erasure can empty it. The log is the source for:
 
-- promotion and demotion on the autonomy ladder (agreement rate, approval time, edit rate, per segment, no high-severity failure in the window);
+- promotion and demotion on the autonomy ladder (agreement rate, approval time, edit rate, per segment or pooled across segments for the all-segments level, no high-severity failure in the window);
 - dataset growth (a reviewed decision becomes a fixture through the compliance pipeline);
 - replay (any case re-run against current prompts and taxonomy before a change ships).
 

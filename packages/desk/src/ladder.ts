@@ -15,6 +15,10 @@
  * to auto requires the decision-log threshold; returning from never to approve does not. Neither
  * may exceed the global cap or promote an action whose launch level is never (PRD.md section 7).
  * A person may always demote.
+ * The all-categories row can also be promoted above launch (approve to auto) once the action's last
+ * 100 reviewed decisions across every category meet the same threshold, for an action too rare in
+ * any one category. Categories with no row of their own ride it; a regression writes the category's
+ * own row at approve, which the pooled level does not lift.
  * A regression demotes on its own: a review that rejects a decision, or marks it high severity, on
  * an action at auto moves that action in that segment to approve in the review's transaction.
  */
@@ -32,6 +36,7 @@ import {
 import {
   isRegression,
   ladderMetrics,
+  PROMOTION,
   promotionHolds,
   type LadderDecision,
   type LadderMetrics,
@@ -182,7 +187,10 @@ const resolvedLevel = (
   global: AutonomyLevel | undefined,
 ): AutonomyLevel => {
   if (segment === null) return global ?? launchAutonomy(action);
-  const local = own ?? launchAutonomy(action);
+  // A segment with no row of its own rides the pooled level once the founder has lifted the
+  // all-categories row above launch; a row of its own (a regression's approve) always wins.
+  const pooled = global !== undefined && RANK[global] > RANK[launchAutonomy(action)] ? global : undefined;
+  const local = own ?? pooled ?? launchAutonomy(action);
   return global !== undefined && RANK[global] < RANK[local] ? global : local;
 };
 
@@ -316,9 +324,19 @@ export async function promoteAction(
   if (change.segment === null) {
     await lockAutonomy(scope, change.action, null);
     const from = await autonomyLevel(scope, change.action, null);
-    if (!canLiftGlobal(change.action, from))
-      throw new AutonomyChangeRefusedError('not_a_segment', 'Promotion requires a concrete segment');
+    if (from === 'auto') throw new AutonomyChangeRefusedError('already_there', `${change.action} is at auto`);
     const to = AUTONOMY_LEVELS[RANK[from] + 1]!;
+    if (!canLiftGlobal(change.action, from)) {
+      // Above launch the all-categories row is lifted only over the pooled decision log; the
+      // catalogue auto-send action reads per catalogue item, which no pool stands in for.
+      if (change.action === SKU_AUTO_SEND_ACTION)
+        throw new AutonomyChangeRefusedError('not_a_segment', 'Promotion requires a concrete segment');
+      const check = promotionHolds(await readLadderDecisions(scope), {
+        action: change.action,
+        segment: null,
+      });
+      if (!check.holds) throw new AutonomyChangeRefusedError('promotion_not_held', check.reason);
+    }
     await writeLevel(scope, { ...change, from, to, cause: 'promoted' });
     return { from, to };
   }
@@ -393,6 +411,13 @@ export async function demoteOnRegression(
 
 export interface LadderRung extends LadderMetrics {
   segmentLabel?: string;
+  /**
+   * Where the level comes from: the row's own recorded level, the pooled all-categories level a
+   * category rides while it has no row, or the launch level with nothing recorded.
+   */
+  levelSource: 'category' | 'pooled' | 'launch';
+  /** Reviewed cases counted toward the promotion window, and the window's size. */
+  toward: { reviewed: number; of: number };
   level: AutonomyLevel;
   launchLevel: AutonomyLevel;
   promotion: { holds: boolean; reason: string };
@@ -434,6 +459,18 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
       global,
     );
   };
+  const levelSourceOf = (action: string, segment: string | null): LadderRung['levelSource'] => {
+    const pooled = levels.get(autonomySettingKey(action, null));
+    const pooledAboveLaunch = pooled !== undefined && RANK[pooled] > RANK[launchAutonomy(action)];
+    if (segment === null) return pooledAboveLaunch ? 'pooled' : 'launch';
+    if (levels.has(autonomySettingKey(action, segment))) return 'category';
+    return pooledAboveLaunch ? 'pooled' : 'launch';
+  };
+  const pooledCan = (action: string, level: AutonomyLevel): boolean =>
+    action !== SKU_AUTO_SEND_ACTION &&
+    launchAutonomy(action) !== 'never' &&
+    level !== 'auto' &&
+    !canLiftGlobal(action, level);
   return [...pairs.values()]
     .sort((a, b) => a.action.localeCompare(b.action) || (a.segment ?? '').localeCompare(b.segment ?? ''))
     .map(({ action, segment }) => {
@@ -448,7 +485,9 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
         segment === null
           ? canLiftGlobal(action, level)
             ? { holds: true, reason: 'Held business-wide; the founder can lift it back a rung' }
-            : { holds: false, reason: 'Promotion requires a concrete segment' }
+            : pooledCan(action, level)
+              ? promotionHolds(decisions, { action, segment: null })
+              : { holds: false, reason: 'Promotion requires a concrete segment' }
           : capReason
             ? { holds: false, reason: capReason }
             : promotionHolds(decisions, {
@@ -458,8 +497,17 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
                   ? { consecutiveReviewed: SKU_AUTO_SEND_REVIEWED_CASES }
                   : {}),
               });
+      const window =
+        action === SKU_AUTO_SEND_ACTION ? SKU_AUTO_SEND_REVIEWED_CASES : PROMOTION.consecutiveReviewed;
+      const counted = promotionHolds(decisions, {
+        action,
+        segment,
+        consecutiveReviewed: window,
+      });
       return {
         ...ladderMetrics(decisions, { action, ...scoped }),
+        levelSource: levelSourceOf(action, segment),
+        toward: { reviewed: Math.min(counted.reviewedCases, window), of: window },
         segment,
         ...(action === SKU_AUTO_SEND_ACTION && segment && skuLabels.has(segment)
           ? { segmentLabel: skuLabels.get(segment)! }
@@ -469,7 +517,7 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
         promotion,
         canPromote:
           segment === null
-            ? canLiftGlobal(action, level)
+            ? canLiftGlobal(action, level) || (pooledCan(action, level) && promotion.holds)
             : !capReason &&
               launchLevel !== 'never' &&
               level !== 'auto' &&

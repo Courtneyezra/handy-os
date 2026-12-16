@@ -36,6 +36,10 @@ export const LadderRungView = z.object({
   segmentLabel: z.string().optional(),
   level: z.enum(AUTONOMY_LEVELS),
   launchLevel: z.enum(AUTONOMY_LEVELS),
+  /** Whether the level is the row's own, the pooled all-categories level, or the launch level. */
+  levelSource: z.enum(['category', 'pooled', 'launch']),
+  /** Reviewed cases counted toward the promotion window (the window is `of`). */
+  toward: z.object({ reviewed: count, of: z.number().int().positive() }),
   decisions: count,
   reviewed: count,
   agreementRate: rate,
