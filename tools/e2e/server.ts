@@ -28,6 +28,7 @@ import { systemActor } from '@handy-os/contracts';
 import { appendEvent, EVENT_CHANNEL, parseNotice, queueSchema, schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, listenOn, seedTestBusinesses } from '@handy-os/db/testing';
 import { and, eq, inArray } from 'drizzle-orm';
+import { loadQuotePageConfig, setQuotingSetting } from '@handy-os/quoting';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   completeJob as presentBalance,
@@ -558,6 +559,20 @@ const server = serve({
       });
       return Response.json({ ok: true });
     }
+    // Test-only door: the founder's Ways to book setting, switched the way the founder's editor does.
+    if (url.pathname === '/__e2e/ways' && request.method === 'POST') {
+      const { ways } = (await request.json()) as { ways: 'three_ways' | 'one_book' };
+      await withBusiness(database.db, business, async (scope) => {
+        const config = await loadQuotePageConfig(scope);
+        await setQuotingSetting(
+          scope,
+          'quoting.quote_page',
+          { ...config, checkout: { ...config.checkout, ways } },
+          systemActor('e2e-fixtures'),
+        );
+      });
+      return Response.json({ ways });
+    }
     if (url.pathname === '/__e2e/fixture')
       return Response.json({
         businessId: business.businessId,
@@ -596,6 +611,10 @@ const server = serve({
           tieredUrgent: { token: customerPage.tokens.tieredUrgent },
           // The tiered quote again, booked today at Priority's price.
           tieredToday: { token: customerPage.tokens.tieredToday },
+          // The tiered quote for the three-ways journeys, which book nothing.
+          tieredWays: { token: customerPage.tokens.tieredWays },
+          // The tiered quote drafted with no Priority on offer.
+          tieredNoPriority: { token: customerPage.tokens.tieredNoPriority },
         },
       });
     // The journey's quote link as the customer was sent it, and what is queued for his job.

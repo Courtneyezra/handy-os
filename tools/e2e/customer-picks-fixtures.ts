@@ -32,7 +32,12 @@ import type { SeededBusiness } from '@handy-os/db/testing';
 import type { ObjectStore } from '@handy-os/money';
 import { postJobToFeed, raiseIfNothingToBook, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { judgeInstantPrice, overrideInstantPrice, setQuotingSetting } from '@handy-os/quoting';
+import {
+  judgeInstantPrice,
+  loadFlexConfig,
+  overrideInstantPrice,
+  setQuotingSetting,
+} from '@handy-os/quoting';
 import { seedQuoteFixture } from '@handy-os/api/testing';
 import { and, eq } from 'drizzle-orm';
 
@@ -59,7 +64,9 @@ export type CustomerPicksName =
   | 'noDays'
   | 'tiered'
   | 'tieredUrgent'
-  | 'tieredToday';
+  | 'tieredToday'
+  | 'tieredWays'
+  | 'tieredNoPriority';
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   jobs: Record<CustomerPicksName, string>;
@@ -139,13 +146,32 @@ export async function seedCustomerPicksFixtures(
     ['tiered', true],
     ['tieredUrgent', true],
     ['tieredToday', true],
+    // The tiered quote again, for the three-ways journeys, which book nothing and which no other journey books.
+    ['tieredWays', true],
+    // The tiered quote drafted while the business offered no Priority: Let us pick and Pick a day only.
+    ['tieredNoPriority', true],
   ] as const) {
     // Nobody holds the job: the system approves Handy's price, as it does for a job sent under picks.
+    const flexBefore =
+      name === 'tieredNoPriority' ? await withBusiness(db, business, (scope) => loadFlexConfig(scope)) : null;
+    if (flexBefore)
+      await withBusiness(db, business, (scope) =>
+        setQuotingSetting(
+          scope,
+          'quoting.flex_tiers',
+          { ...flexBefore, tiers: flexBefore.tiers.filter((rule) => rule.tier !== 'priority') },
+          BY,
+        ),
+      );
     const fixture = await seedQuoteFixture(db, business, {
       handyman: '',
       lead: false,
       title: `Picks ${name}`,
-      ...(name === 'tiered' || name === 'tieredUrgent' || name === 'tieredToday'
+      ...(name === 'tiered' ||
+      name === 'tieredUrgent' ||
+      name === 'tieredToday' ||
+      name === 'tieredWays' ||
+      name === 'tieredNoPriority'
         ? {
             choice: {
               explanation: 'The dripping tap, three shelves and the sticking back door.',
@@ -154,6 +180,10 @@ export async function seedCustomerPicksFixtures(
           }
         : {}),
     });
+    if (flexBefore)
+      await withBusiness(db, business, (scope) =>
+        setQuotingSetting(scope, 'quoting.flex_tiers', flexBefore, BY),
+      );
     jobs.set(name, fixture.jobId);
     tokens[name] = fixture.token;
     // Wanted urgently: the days inside her window are all Priority's, so no other date shows.

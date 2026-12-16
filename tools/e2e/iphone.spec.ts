@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { STAND_IN_CAMERA } from './camera';
 import { deskCard, openDeskCard } from './desk';
@@ -36,7 +37,14 @@ interface Fixture {
   productionQuote: { token: string };
 }
 async function shot(page: Page, info: TestInfo, step: string) {
-  await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
+  const body = await page.screenshot({ fullPage: false });
+  await info.attach(step, { body, contentType: 'image/png' });
+  // `HANDY_E2E_SHOTS=<dir>` also writes each screenshot there, as the other journeys do.
+  const dir = process.env.HANDY_E2E_SHOTS;
+  if (dir) {
+    await mkdir(dir, { recursive: true });
+    await writeFile(`${dir}/${step}.png`, body);
+  }
 }
 /**
  * Resolves once every animation already running on the element, or on anything inside it, has
@@ -159,10 +167,10 @@ test('customer can read date choices and booking protection before paying', asyn
 test('customer chooses between three ways to book on the price card', async ({ page, request }, info) => {
   // A customer picks quote, priced on Handy's instant price: it offers all three ways, and Today.
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as {
-    customerPage: { tiered: { token: string } };
+    customerPage: { tieredWays: { token: string } };
   };
   await page.clock.setFixedTime(new Date('2026-10-07T10:00:30Z'));
-  await page.goto(`/quote/${fixture.customerPage.tiered.token}`);
+  await page.goto(`/quote/${fixture.customerPage.tieredWays.token}`);
   const ways = page.getByRole('radiogroup', { name: 'How would you like to book?' });
   await expect(ways.getByRole('radio')).toHaveCount(3);
   await expect(ways.getByRole('radio', { name: /Pick a day/ })).toHaveAttribute('aria-checked', 'true');
@@ -179,6 +187,7 @@ test('customer chooses between three ways to book on the price card', async ({ p
   await expect(page.getByRole('list', { name: 'What happens after you book' })).toContainText(
     'within 48 hours',
   );
+  await listAddsUp(page);
   await shot(page, info, 'ways-02-priority');
   await ways.getByRole('radio', { name: /Let us pick/ }).tap();
   await expect(book).toHaveText(/Book Let us pick/);
@@ -187,6 +196,7 @@ test('customer chooses between three ways to book on the price card', async ({ p
   );
   // Let us pick names no day: the strip of days, Today included, goes.
   await expect(page.getByRole('list', { name: 'Pick a day' })).toHaveCount(0);
+  await listAddsUp(page);
   await shot(page, info, 'ways-03-let-us-pick');
   // The price a way shows while another is chosen is the price its tap books.
   const shown = ((await ways.getByRole('radio', { name: /Pick a day/ }).textContent()) ?? '').match(
@@ -195,6 +205,131 @@ test('customer chooses between three ways to book on the price card', async ({ p
   await ways.getByRole('radio', { name: /Pick a day/ }).tap();
   await expect.poll(totalOf).toBe(shown);
   expect(first).toBe(shown);
+});
+
+interface DomNode {
+  textContent: string;
+  firstElementChild: DomNode | null;
+  lastElementChild: DomNode;
+  querySelector(selector: string): DomNode;
+  querySelectorAll(selector: string): Iterable<DomNode>;
+}
+type TieredFixture = { customerPage: { tieredWays: { token: string }; tieredNoPriority: { token: string } } };
+
+/** Every amount the list shows above its Total (the jobs kept, then the rows between) against the total. */
+async function listAddsUp(page: Page) {
+  // Polled: a tap re-prices the tiers, and for a moment the total reads as a placeholder.
+  await expect
+    .poll(async () => {
+      const read = await readList(page);
+      return read.listTotal === read.big && read.sum === read.listTotal
+        ? 'adds up'
+        : `jobs and rows ${read.sum}, list total ${read.listTotal}, big total ${read.big}`;
+    })
+    .toBe('adds up');
+}
+
+async function readList(page: Page) {
+  return page.evaluate(() => {
+    const doc = (globalThis as unknown as { document: DomNode }).document;
+    const pence = (text: string) =>
+      (text.startsWith('−') ? -1 : 1) * Math.round(parseFloat(text.replace(/[^\d.]/g, '')) * 100);
+    const price = doc.querySelector('[aria-label="Your price"]');
+    const jobs = price.querySelector('[aria-label="The jobs on your quote"]');
+    const amounts: number[] = [];
+    for (const li of [...jobs.querySelectorAll(':scope > li')]) {
+      if (li.textContent.includes('Saved')) continue;
+      const span = [...li.querySelectorAll('span')].find((x: DomNode) => /^£[\d,.]+$/.test(x.textContent));
+      amounts.push(pence(span!.textContent));
+    }
+    const rows = price.querySelector('[aria-label="Also in your price"]');
+    if (rows)
+      for (const li of [...rows.querySelectorAll('li')]) amounts.push(pence(li.lastElementChild.textContent));
+    const totalRow = [...price.querySelectorAll('div')].find((d: DomNode) =>
+      ['Total', 'This visit'].includes(d.firstElementChild?.textContent ?? ''),
+    );
+    return {
+      sum: amounts.reduce((x, y) => x + y, 0),
+      listTotal: pence(totalRow!.lastElementChild.textContent),
+      big: pence(doc.querySelector('[data-testid="quote-total"]').textContent),
+    };
+  });
+}
+
+// Intent: an extra added on the price card before Book moves the total by its own price, stays when
+// the way is switched, the list adds up throughout, Book opens the payment sheet for each way, and
+// paying in full changes the first step (the approved quote page plan, piece 3).
+test('customer adds an extra before Book, switches way, and Book opens the sheet', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as TieredFixture;
+  await page.clock.setFixedTime(new Date('2026-10-07T10:00:30Z'));
+  await page.goto(`/quote/${fixture.customerPage.tieredWays.token}`);
+  const ways = page.getByRole('radiogroup', { name: 'How would you like to book?' });
+  const steps = page.getByRole('list', { name: 'What happens after you book' });
+  const totalOf = async () =>
+    Number(((await page.getByTestId('quote-total').textContent()) ?? '').replace(/[^\d]/g, ''));
+  await expect(ways).toBeVisible();
+  await listAddsUp(page);
+  const before = await totalOf();
+  const extra = page.getByRole('list', { name: 'Add to this visit' }).getByRole('button', { name: /^Add / });
+  await extra.first().scrollIntoViewIfNeeded();
+  await extra.first().tap();
+  await expect.poll(totalOf).toBeGreaterThan(before);
+  await expect(page.getByRole('list', { name: 'Also in your price' })).toBeVisible();
+  await listAddsUp(page);
+  await shot(page, info, 'ways-04-extra-added');
+  for (const way of ['Priority', 'Let us pick', 'Pick a day']) {
+    await ways.scrollIntoViewIfNeeded();
+    await ways.getByRole('radio', { name: new RegExp(way) }).tap();
+    await expect(bookBar(page).getByRole('button', { name: new RegExp(`^Book ${way}`) })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Remove / }).first()).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await listAddsUp(page);
+    await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
+    const sheet = page.getByRole('dialog', { name: 'Book your visit' });
+    await expect(sheet).toBeVisible();
+    if (way === 'Pick a day') {
+      await sheet.getByRole('radio', { name: /in full/ }).tap();
+      await shot(page, info, 'ways-05-sheet-in-full');
+    }
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+  }
+  // Paying in full is the amount in the first step, not the deposit.
+  await steps.scrollIntoViewIfNeeded();
+  await expect(steps).toContainText('in full today');
+});
+
+// Intent: a quote the business cannot offer Priority on shows only the ways it can book, and a business
+// that switched the ways off keeps today's single Book (the approved quote page plan, piece 3).
+test('a quote with no Priority shows two ways, and one Book where the ways are off', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as TieredFixture;
+  await page.clock.setFixedTime(new Date('2026-10-07T10:00:30Z'));
+  await page.goto(`/quote/${fixture.customerPage.tieredNoPriority.token}`);
+  const ways = page.getByRole('radiogroup', { name: 'How would you like to book?' });
+  await expect(ways.getByRole('radio')).toHaveCount(2);
+  await expect(ways.getByRole('radio', { name: /Priority/ })).toHaveCount(0);
+  await ways.scrollIntoViewIfNeeded();
+  await shot(page, info, 'ways-06-no-priority');
+  const set = (value: 'one_book' | 'three_ways') => request.post('/__e2e/ways', { data: { ways: value } });
+  await set('one_book');
+  try {
+    await page.goto(`/quote/${fixture.customerPage.tieredWays.token}`);
+    await expect(page.getByTestId('quote-total')).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: 'How would you like to book?' })).toHaveCount(0);
+    await expect(page.getByRole('list', { name: 'What happens after you book' })).toHaveCount(0);
+    await expect(bookBar(page).getByRole('button', { name: /^Book$/ })).toBeVisible();
+    await shot(page, info, 'ways-07-one-book');
+  } finally {
+    await set('three_ways');
+  }
 });
 
 // Intent: payment needs only a full postcode, and the booked page asks for the address first. Typing
@@ -417,6 +552,18 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await expect(decline).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/1 job saved for another visit/)).toBeVisible();
   await shot(page, info, 'wp7-02-line-declined');
+  // She adds the photo report from the price card, before Book, at the one price for everyone.
+  const extras = page.getByRole('list', { name: 'Add to this visit' });
+  await extras.scrollIntoViewIfNeeded();
+  await expect(extras).toContainText('Photo report');
+  await expect(extras).toContainText('£15');
+  const add = extras.getByRole('button', { name: 'Add Photo report' });
+  await expect(add).toHaveAttribute('aria-pressed', 'false');
+  await add.tap();
+  await expect(extras.getByRole('button', { name: 'Remove Photo report' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   // The nearest nearby day is already hers, at the Flex price. Change opens the sheet.
   const bar = bookBar(page);
   await bar.getByRole('button', { name: 'Change' }).tap();
@@ -441,16 +588,8 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   expect(payBox.y + payBox.height).toBeLessThanOrEqual(footBox.y);
   expect(bookBox.y + bookBox.height).toBeLessThanOrEqual(844);
   await shot(page, info, 'wp7-02a-how-to-pay');
-  // She adds the photo report, at the one price for everyone, then offers a second nearby day.
-  const extras = sheet.getByRole('region', { name: /^Add to this visit/ });
-  await expect(extras).toContainText('Photo report +£15');
-  const add = extras.getByRole('button', { name: 'Add Photo report' });
-  await expect(add).toHaveAttribute('aria-pressed', 'false');
-  await add.tap();
-  await expect(extras.getByRole('button', { name: 'Remove Photo report' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  // The photo report was added on the price card, and the sheet offers no second copy of it.
+  await expect(sheet.getByRole('region', { name: /^Add to this visit/ })).toHaveCount(0);
   await shot(page, info, 'wp7-02b-photo-report-added');
   await sheet.getByRole('button', { name: 'Change the day' }).tap();
   const calendar = sheet.getByRole('list', { name: 'Dates and prices' });
