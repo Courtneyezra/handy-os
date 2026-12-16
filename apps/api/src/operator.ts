@@ -27,7 +27,7 @@ async function main(): Promise<number> {
           ? {
               client: modelLayer(),
               readFile: (path) => readFile(path, 'utf8'),
-              writeFile: (path, text) => writeFile(path, text, 'utf8'),
+              writeFile: (path, text) => writeFile(path, text, { encoding: 'utf8', mode: 0o600, flag: 'wx' }),
             }
           : request.command === 'feed-seed'
             ? { readFile: (path) => readFile(path, 'utf8') }

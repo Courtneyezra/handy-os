@@ -1,7 +1,7 @@
 /**
  * The closed list of sub-categories: the skills inside each job category, where the skills differ.
  * A quote line is filed to a category, which sets its price, and to one or more sub-categories,
- * which only decide who is offered the job. Nothing outside this list is a sub-category.
+ * which are meant only to decide who is offered the job, once matching reads them. Nothing outside this list is a sub-category.
  */
 import type { JobCategory } from './vocabulary';
 

@@ -19,7 +19,9 @@
  * Every command names the business it means (`--business`), and it must be the one this environment
  * is configured for. A command that writes prints what it would change and changes nothing until it
  * is run again with `--confirm`: the preview runs the same services in a transaction that is rolled
- * back, so what it prints is what the confirmed run does. Nothing here writes a row itself; each
+ * back, so what it prints is what the confirmed run does. `lines-refile` is the exception: its preview
+ * reads the lines with the quote model, writes no row, and saves its decisions to a new file that the
+ * confirmed run applies. Nothing here writes a row itself; each
  * change goes through the service that owns it, with its event.
  *
  * Whoever runs this is not signed in, so every change is recorded as `system:operator-tool`, never as
@@ -33,8 +35,9 @@ import {
   HANDYMAN_SKILLS,
   HandymanDetails,
   SENDER_CHANNELS,
-  isJobCategory,
   isUuid,
+  JOB_CATEGORIES,
+  JOB_SUBCATEGORIES,
   joinPath,
   systemActor,
   type ProductionConfig,
@@ -224,7 +227,7 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
         command: 'lines-refile',
         businessId,
         decisions: need('--decisions'),
-        limit: given.has('--limit') ? Math.max(1, Math.floor(Number(need('--limit')) || 0)) : null,
+        limit: refileLimit(given.get('--limit'), confirm),
         confirm,
       };
     case 'feed-import':
@@ -614,16 +617,24 @@ async function feedTidy(scope: BusinessScope, say: (line: string) => void): Prom
   return tally.taken_down + tally.revised > 0;
 }
 
+/** `--limit` is a count of lines for the preview to read; the confirmed run applies its whole file. */
+function refileLimit(value: string | undefined, confirm: boolean): number | null {
+  if (value === undefined) return null;
+  if (confirm)
+    throw new OperatorRefusal('--limit applies to the preview; the confirmed run applies the whole file');
+  if (!/^[1-9]\d{0,5}$/.test(value))
+    throw new OperatorRefusal('--limit must be a whole number of lines, 1 or more');
+  return Number(value);
+}
+
 /** What the preview decided for each moved-over line: the confirmed run applies exactly this. */
 const RefileDecisions = z.strictObject({
   lines: z.array(
     z.strictObject({
       lineId: z.uuid(),
-      lineKey: z.string(),
-      description: z.string(),
       gas: z.boolean(),
-      category: z.string(),
-      subcategories: z.array(z.string()),
+      category: z.enum(JOB_CATEGORIES),
+      subcategories: z.array(z.enum(JOB_SUBCATEGORIES)),
       failure: z.string().nullable(),
     }),
   ),
@@ -653,10 +664,20 @@ async function linesRefile(
     }
     if (!parsed.success) throw new OperatorRefusal('--decisions is not a lines-refile preview file');
     decided = parsed.data.lines;
+    if (new Set(decided.map((line) => line.lineId)).size !== decided.length)
+      throw new OperatorRefusal('--decisions names a line twice; run the preview again');
   } else {
     if (!deps.client)
       throw new OperatorRefusal('lines-refile needs the quote model, which is not configured here');
     if (!deps.writeFile) throw new OperatorRefusal('lines-refile cannot write the decisions file here');
+    // The file holds one reviewed run: never write over one, and find that out before the model is paid.
+    if (
+      await deps.readFile?.(request.decisions).then(
+        () => true,
+        () => false,
+      )
+    )
+      throw new OperatorRefusal(`${request.decisions} already exists; name a new file for the preview`);
     const client = deps.client;
     const lines = await withBusiness(db, request, async (scope) => {
       await scope.tx.execute(sql`set transaction read only`);
@@ -668,8 +689,6 @@ async function linesRefile(
       const filed = await fileLine(client, line.description);
       decided.push({
         lineId: line.lineId,
-        lineKey: line.lineKey,
-        description: line.description,
         gas: filed.gas,
         category: filed.category,
         subcategories: filed.subcategories,
@@ -682,13 +701,13 @@ async function linesRefile(
   const gas = decided.filter((line) => line.gas && !line.failure);
   const toFile = decided.filter((line) => !line.gas && !line.failure);
   say(`  ${decided.length} moved-over lines ${request.confirm ? 'were' : 'are'} read from the old app`);
-  const tally = { refiled: 0, unchanged: 0, skipped: 0, one: 0, several: 0, none: 0 };
+  const tally = { refiled: 0, unchanged: 0, skipped: 0, gas: 0, one: 0, several: 0, none: 0 };
+  // Gas lines are named by id alone: the words are the customer's and stay in the database.
+  const gasIds = gas.map((line) => line.lineId);
   const byCategory = new Map<string, number>();
   if (request.confirm)
     await withBusiness(db, request, async (scope) => {
       for (const line of toFile) {
-        if (!isJobCategory(line.category))
-          throw new OperatorRefusal(`--decisions names no category ${line.category}`);
         const outcome = await refileImportedLine(scope, {
           lineId: line.lineId,
           category: line.category,
@@ -696,6 +715,7 @@ async function linesRefile(
           by: OPERATOR_ACTOR,
         });
         tally[outcome]++;
+        if (outcome === 'gas') gasIds.push(line.lineId);
         if (outcome === 'refiled') {
           byCategory.set(line.category, (byCategory.get(line.category) ?? 0) + 1);
           tally[line.subcategories.length > 1 ? 'several' : line.subcategories.length ? 'one' : 'none']++;
@@ -716,8 +736,8 @@ async function linesRefile(
   );
   say(`  ${tally.one} get one sub-category, ${tally.several} get several, ${tally.none} only a category`);
   for (const [category, n] of [...byCategory].sort((a, b) => b[1] - a[1])) say(`    ${category}: ${n}`);
-  say(`  leaves ${gas.length} gas lines as they are:`);
-  for (const line of gas) say(`    ${line.lineKey} (${line.lineId}): ${line.description}`);
+  say(`  leaves ${gasIds.length} gas lines as they are:`);
+  for (const id of gasIds) say(`    ${id}`);
   if (failed.length) {
     say(
       `  could not read ${failed.length} lines (the model did not answer); they stay as they are: run the preview again for them`,

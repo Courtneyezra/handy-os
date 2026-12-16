@@ -335,7 +335,7 @@ describe('the quote agent’s draft', () => {
   });
 
   // The captain's choice at review: a mount keeps its £120, its cable time is charged on top.
-  // HAO-886: the sub-categories decide who is offered the job, so the stored line holds them through an edit.
+  // The sub-categories are meant to decide who is offered the job once matching reads them, so the stored line holds them through an edit.
   it('stores a line’s sub-categories and keeps them through his change of time and a redraft', async () => {
     const business = seeded.second;
     const jobId = await newJob(business);

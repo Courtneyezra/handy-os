@@ -2510,7 +2510,7 @@ it("records an imported quote at the business's own standard VAT rate, not a fig
   }
 });
 
-// HAO-886: the moved-over lines are filed Other; re-filing them by their words moves no pound.
+// The moved-over lines are filed Other; re-filing them by their words moves no pound.
 it('re-files a moved-over line to a category and sub-categories without touching its price, once', async () => {
   const business = seeded.first;
   const jobId = await newJob(business);

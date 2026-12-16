@@ -27,7 +27,7 @@ const WORDS: Record<string, string> = {
   tv_bracket: 'Wall mount a 55 inch TV on the living room wall',
   tv_cables: 'Hide the TV cables in white trunking down the wall',
   soundbars: 'Mount a soundbar under the TV and two small speakers',
-  boxing_panelling: 'Box in the boiler pipes in the bathroom corner and panel a feature wall',
+  boxing_panelling: 'Box in the waste pipes in the bathroom corner and panel a feature wall',
   skirting_trims: 'Replace the skirting boards in the hall and fit new architrave around the door',
   built_in_storage: 'Build a fitted cupboard unit into the chimney alcove',
   stairs_banisters: 'Replace two loose banister spindles and refit the handrail',
@@ -140,7 +140,7 @@ export const NEAR_MISSES: readonly FilingCase[] = [
   { words: 'Fit a customer-supplied laminate floor', category: 'flooring', subcategory: 'laminate_click' },
   { words: 'Grout and tile a bathroom splashback', category: 'tiling', subcategory: 'tile_bathroom_walls' },
   {
-    words: 'Repaint and fit the kitchen doors',
+    words: 'Fit new handles on the kitchen cupboard doors',
     category: 'kitchen_fitting',
     subcategory: 'kitchen_doors_handles',
   },

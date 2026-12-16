@@ -197,6 +197,12 @@ describe('the fold', () => {
       expect(estimate[0]!.subcategories).toEqual(['taps']);
   });
 
+  it('never lets a model flag mark a line as a moved-over one, which would change its tax treatment', () => {
+    const lines = [{ ...intake[0]! }];
+    const build = { lines: [{ ...goodBuild.lines[0]!, flags: ['imported', 'occupied'] }] };
+    expect(foldEstimateLines(lines, build, [null])[0]!.flags).toEqual(['occupied']);
+  });
+
   it('history wins with three or more samples; the model’s range otherwise; no line is a fallback', () => {
     expect(historyRange([50, 70])).toBeNull();
     expect(historyRange([40, 60, 80, 100, 0, Number.NaN])).toEqual({ median: 70, q1: 55, q3: 85, n: 4 });

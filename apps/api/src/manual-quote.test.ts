@@ -418,6 +418,12 @@ it('keeps the skills a job was filed to through the desk, and drops them when Be
   // Sent back without them (an older page), the same work keeps what it was filed to.
   await send([{ ...shelves, minutes: 150 }]);
   expect(await stored()).toEqual([['shelves', 'shelving', ['shelves']]]);
+  // New words on the same key and category are other work: the list sent back unchanged is the form's stale copy.
+  await send([{ ...filed, title: 'Put up a coat rack', minutes: 150 }]);
+  expect(await stored()).toEqual([['shelves', 'shelving', []]]);
+  // A skill of another trade is never taken from the request, whatever the standing line was.
+  await send([{ ...filed, subcategories: ['shelves', 'sockets_switches'] }]);
+  expect(await stored()).toEqual([['shelves', 'shelving', ['shelves']]]);
   // Moved to another category, a skill of the old one is dropped.
   await send([{ ...filed, category: 'carpentry', minutes: 150 }]);
   expect(await stored()).toEqual([['shelves', 'carpentry', []]]);

@@ -204,6 +204,7 @@ export function quoteAgentInput(
       title: line.title,
       detail: line.detail,
       category: line.category,
+      ...(line.subcategories?.length ? { subcategories: line.subcategories } : {}),
       assumptions: line.assumptions,
       notIncluded: line.notIncluded,
       quantity: line.quantity,

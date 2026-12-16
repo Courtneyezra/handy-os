@@ -145,7 +145,7 @@ describe('the quote agent', () => {
     ]);
   });
 
-  // HAO-886: the AI files each line to a sub-category of its category, which decides who is offered it.
+  // The AI files each line to a sub-category of its category; matching will read it to decide who is offered the line.
   it('files a line to the sub-category the model names, and drops one outside its category', () => {
     const answer = (subcategory: string | null, category = 'electrical_minor') => ({
       ...ANSWER,
@@ -204,11 +204,71 @@ describe('the quote agent', () => {
       redrafted('Replace one ceiling light fitting in the hall', 'electrical_minor', 'sockets_switches')
         .subcategories,
     ).toEqual(['light_fittings']);
+    // A moved-over line keeps every skill it held, across trades, while it is still that work.
+    const mixed = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            line_key: 'line-1',
+            description: 'Fit an electric shower over the bath',
+            category: 'bathroom_fitting',
+            subcategory: 'shower_screens',
+            materials: [],
+          },
+        ],
+      },
+      [],
+      {
+        versionNo: 1,
+        lines: [
+          {
+            ...quoted,
+            description: 'Fit an electric shower over the bath',
+            category: 'bathroom_fitting' as const,
+            subcategories: ['shower_screens', 'sockets_switches'],
+          },
+        ],
+        openQuestions: [],
+        clarification: null,
+      },
+    ).lines[0]!;
+    expect(mixed.subcategories).toEqual(['shower_screens', 'sockets_switches']);
     // A different job on a reused key with no category named inherits no skill from the old line.
     expect(redrafted('Fit a glass shower screen on the bath', null).subcategories).toEqual([]);
     // New work on a reused key is another job: it keeps nothing of the old line.
     const other = redrafted('Fit a glass shower screen on the bath', 'bathroom_fitting');
     expect([other.category, other.subcategories]).toEqual(['bathroom_fitting', []]);
+  });
+
+  it('keeps the skills the intake filed a line to, so the first draft is not refiled from nothing', () => {
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            line_key: 'intake-1',
+            description: 'Replace one ceiling light fitting',
+            category: 'electrical_minor',
+            subcategory: null,
+            materials: [],
+          },
+        ],
+      },
+      [],
+      null,
+      [
+        {
+          lineKey: 'intake-1',
+          title: 'Replace one ceiling light fitting',
+          category: 'electrical_minor',
+          subcategories: ['light_fittings'],
+        },
+      ],
+    );
+    expect(settled.lines[0]!.subcategories).toEqual(['light_fittings']);
   });
 
   // The price-first test (the captain, HAO-846): each open question carries the line as it would be under
@@ -1305,6 +1365,17 @@ describe('the pricing rules a draft is settled by', () => {
       null,
     );
     expect(wider.lines[0]!.subcategories).toEqual([]);
+    // Cable work filed to another trade never puts that trade's skill on the mount: the whole category stands.
+    const elsewhere = settleDraft(
+      answer([
+        line('Wall mount 55in TV', 'tv_mounting', 1, { subcategory: 'tv_bracket' }),
+        line('Hide TV cables in trunking', 'electrical_minor', 0.5, { subcategory: 'sockets_switches' }),
+      ]),
+      [],
+      null,
+    );
+    expect(elsewhere.lines).toHaveLength(1);
+    expect(elsewhere.lines[0]!.subcategories).toEqual([]);
   });
 
   // Either-or quote lines: the customer keeps one mount, and the cable work goes whichever it is.

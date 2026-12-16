@@ -469,7 +469,8 @@ node /app/dist/operator.js <command> --business "$HANDY_BUSINESS_ID" [options]
   exits.
 - A command that writes prints what it would change and changes nothing. Run the same command again
   with `--confirm` to make the change. The preview runs the real services in a transaction that is
-  rolled back, so a value the setter would refuse is refused in the preview too.
+  rolled back, so a value the setter would refuse is refused in the preview too. The exception is
+  `lines-refile`, whose preview calls the quote model and writes only its decisions file.
 - Each change goes through the service that owns it, with its event, and each setting through its
   owner's checked setter and the one settings writer, so it is in the setting's history. No command
   writes SQL. The program is not signed in as anyone, so the history shows `system:operator-tool`,

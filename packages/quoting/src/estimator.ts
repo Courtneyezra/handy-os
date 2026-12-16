@@ -16,6 +16,7 @@
  * Lifted from handyservices-app `server/comms-v2/ported/agents/estimator.ts`,
  * `server/estimator/quote-estimator.ts` and `ported/route-a.ts`; see docs/pricing-provenance.md.
  */
+import { IMPORTED_FLAG } from '@handy-os/money';
 import { z } from 'zod';
 import {
   isJobCategory,
@@ -363,7 +364,7 @@ export function foldEstimateLines(
         intake.subcategories,
       ),
       materials: (built?.materials ?? []).map((m) => ({ skuCode: m.skuCode, quantity: m.quantity })),
-      flags: built?.flags ?? [],
+      flags: (built?.flags ?? []).filter((flag) => flag !== IMPORTED_FLAG),
       procedure: built?.procedure ?? [],
       assumptions: [...(intake.assumptions ?? []), ...(built?.assumptions ?? [])],
       notIncluded: [...(intake.notIncluded ?? [])],

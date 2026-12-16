@@ -1,8 +1,9 @@
 /**
- * How the AI files a line (HAO-886): to a category and the sub-categories inside it, with gas work
+ * How the AI files a line: to a category and the sub-categories inside it, with gas work
  * filed to none. The live scoring is `pnpm evals:filing --live`; this proves the reading and scoring
  * around a scripted model.
  */
+import { namesGasWork } from '@handy-os/desk';
 import { describe, expect, it } from 'vitest';
 import { JOB_SUBCATEGORY_LIST } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
@@ -98,5 +99,23 @@ describe('filing a line', () => {
         { gas: false, category: 'plumbing_minor', subcategories: ['taps', 'leaks_pipes'] },
       ).subcategories,
     ).toBe(false);
+  });
+
+  it('words no case that is not gas work so that the desk’s own gas check would hold it out', () => {
+    expect(FILING_CASES.filter((c) => !c.gas && namesGasWork(c.words)).map((c) => c.words)).toEqual([]);
+  });
+
+  it('counts a complete mixed filing right and an omitted skill wrong', () => {
+    const want = {
+      category: 'bathroom_fitting' as const,
+      subcategory: 'shower_screens',
+      also: ['sockets_switches'],
+    };
+    const got = (subcategories: string[]) => ({ gas: false, category: 'bathroom_fitting', subcategories });
+    expect(filingRight(want, got(['sockets_switches', 'shower_screens']))).toEqual({
+      category: true,
+      subcategories: true,
+    });
+    expect(filingRight(want, got(['shower_screens'])).subcategories).toBe(false);
   });
 });

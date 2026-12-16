@@ -62,6 +62,9 @@ export interface QuotedLine {
 const vatRateOf = (bps: number): VatRate =>
   bps === 0 ? 'zero' : bps === TODAYS_VAT_RATE_BPS.reduced ? 'reduced' : 'standard';
 
+/** Set only by the cutover import, never by a model: the trusted mark of a moved-over line whose CIS and VAT treatment stays what it was agreed under, whatever it is later filed as. */
+export const IMPORTED_FLAG = 'imported';
+
 /**
  * The lines of an accepted quote as money charges them: each quote line as its labour and its
  * materials, adding up to exactly what the quote came to. A line's adjustment (its share of a
@@ -76,7 +79,7 @@ export function pricedLinesOfQuote(lines: readonly QuotedLine[]): PricedLine[] {
     const materialsPence = Math.min(pence(line.materialsPence, 'a line’s materials'), total);
     const labourPence = total - materialsPence;
     const rate = { vatRate: vatRateOf(line.vatRateBps), vatRateBps: line.vatRateBps };
-    const category = line.flags?.includes('imported')
+    const category = line.flags?.includes(IMPORTED_FLAG)
       ? JOB_CATEGORY_LINE.other
       : JOB_CATEGORY_LINE[line.category];
     if (labourPence > 0) priced.push({ category, kind: 'labour', grossPence: labourPence, ...rate });

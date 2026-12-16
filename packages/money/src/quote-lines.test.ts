@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { jobWithinCis } from './cis';
-import { pricedLinesOfQuote } from './quote-lines';
+import { IMPORTED_FLAG, pricedLinesOfQuote } from './quote-lines';
 
 const plumbing = {
   category: 'plumbing_minor' as const,
@@ -17,14 +17,13 @@ const plumbing = {
 describe('a moved-over line after the re-file', () => {
   it('stays within the scheme where plumbing alone would be outside it', () => {
     expect(jobWithinCis(pricedLinesOfQuote([plumbing]))).toBe(false);
-    expect(jobWithinCis(pricedLinesOfQuote([{ ...plumbing, flags: ['imported'] }]))).toBe(true);
+    expect(jobWithinCis(pricedLinesOfQuote([{ ...plumbing, flags: [IMPORTED_FLAG] }]))).toBe(true);
   });
 
-  it('prices the same pence either way', () => {
+  it('prices the same 9,000p either way', () => {
     const sum = (lines: ReturnType<typeof pricedLinesOfQuote>) =>
       lines.reduce((total, line) => total + line.grossPence, 0);
-    expect(sum(pricedLinesOfQuote([{ ...plumbing, flags: ['imported'] }]))).toBe(
-      sum(pricedLinesOfQuote([plumbing])),
-    );
+    expect(sum(pricedLinesOfQuote([{ ...plumbing, flags: [IMPORTED_FLAG] }]))).toBe(9000);
+    expect(sum(pricedLinesOfQuote([plumbing]))).toBe(9000);
   });
 });

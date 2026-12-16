@@ -44,6 +44,7 @@ import {
   JOB_CATEGORIES,
   type JobCategory,
   OPEN_QUESTION_IMPACTS,
+  subcategoriesAcross,
   subcategoriesFor,
   type AgentTool,
   type FlexTier,
@@ -205,6 +206,8 @@ export interface QuoteAgentInput {
     title: string;
     detail?: string | null;
     category?: string | null;
+    /** The sub-categories the intake filed the line to, where it ran. */
+    subcategories?: string[];
     assumptions?: string[];
     notIncluded?: string[];
     /** How many identical items the customer asked for, where more than one. */
@@ -712,12 +715,16 @@ function foldTvExtras(lines: DraftLine[], inherited: Set<string>, held: Set<stri
       if (inherited.delete(mount.lineKey)) delete mount.extraMinutes;
       mount.extraMinutes = (mount.extraMinutes ?? 0) + extra.minutes;
     }
-    // One handyman does the whole mount, so the mount takes the skills of the work folded into it; where
-    // the folded line names none, the mount is the whole category, the wider and safer reading.
-    if (extra.subcategories.length) {
-      if (mount.subcategories.length)
-        mount.subcategories = [...new Set([...mount.subcategories, ...extra.subcategories])];
-    } else if (extra.category === mount.category) mount.subcategories = [];
+    // One handyman does the whole mount, so the mount takes the skills of the work folded into it. Skills
+    // that are not the mount's own trade, or none at all, leave the mount the whole category: the wider
+    // and safer reading.
+    if (mount.subcategories.length) {
+      const carried = subcategoriesFor(mount.category, extra.subcategories);
+      mount.subcategories =
+        carried.length && carried.length === extra.subcategories.length
+          ? [...new Set([...mount.subcategories, ...carried])]
+          : [];
+    }
     mount.foldedKeys = [...(mount.foldedKeys ?? []), extra.lineKey];
     delete mount.unchanged;
     mount.hours = mount.quantity = mount.minutes / 60;
@@ -951,7 +958,7 @@ export function settleDraft(
     // An earlier line keeps its skills while it is still that work, whatever sibling the model offers
     // now; a line the model has changed to other work is filed afresh. Held skills never carry to
     // other work just because the model named no category.
-    const keptSkills = sameWork ? subcategoriesFor(category, source?.subcategories) : [];
+    const keptSkills = sameWork ? subcategoriesAcross(source?.subcategories) : [];
     const subcategories = keptSkills.length ? keptSkills : subcategoriesFor(category, [line.subcategory]);
     // A redraft that says nothing of the extras keeps the ones its line had. The mount itself always
     // takes at least a quarter hour.

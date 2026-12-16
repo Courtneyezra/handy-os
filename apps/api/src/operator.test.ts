@@ -925,7 +925,7 @@ describe('feed-tidy', () => {
   });
 });
 
-// HAO-886: the 241 moved-over lines are filed Other; the command files them by their words and moves no pound.
+// The moved-over lines are filed Other; the command files them by their words and moves no pound.
 describe('lines-refile', () => {
   it('files moved-over lines by their words, leaves gas and prices alone, and does nothing the second time', async () => {
     const seededConfig = { ...config, businessId: seeded.first.businessId };
@@ -1023,7 +1023,11 @@ describe('lines-refile', () => {
         (line) => out.push(line),
         {
           client,
-          readFile: async (path) => files.get(path) ?? '',
+          readFile: async (path) => {
+            const held = files.get(path);
+            if (held === undefined) throw new Error('ENOENT');
+            return held;
+          },
           writeFile: async (path, text) => void files.set(path, text),
         },
       );
@@ -1059,9 +1063,10 @@ describe('lines-refile', () => {
     );
     expect(events[0]!.n).toBe(2);
     expect(after.filter((line) => line.category === 'other')).toHaveLength(1);
-    expect(confirmed.text).toMatch(
-      /leaves 1 gas lines as they are:\n\s+imported-2 \([0-9a-f-]{36}\): Repair the boiler/,
-    );
+    // The gas line is named by its id alone, and the customer's words are in neither the output nor the file.
+    expect(confirmed.text).toMatch(/leaves 1 gas lines as they are:\n\s+[0-9a-f-]{36}\n/);
+    expect(confirmed.text).not.toMatch(/boiler/i);
+    expect([...files.values()].join()).not.toMatch(/boiler|kitchen tap|three shelves/i);
     // No handyman's trades were rewritten: his old ticks stand until he answers for each new trade.
     const [profile] = await t.admin<{ skills: string[] }>(
       'select skills from contractor_profiles where party_id = $1',
@@ -1071,6 +1076,7 @@ describe('lines-refile', () => {
 
     // The gas line stays unprocessed, and the two filed lines are never read again.
     model = () => ({ gas: false, category: 'carpentry', subcategories: ['skirting_trims'] });
+    files.clear();
     const second = await run();
     expect(second.text).toMatch(/1 moved-over lines are read/);
     // The desk's own gas check holds the boiler line out though the model now says it is not gas.
@@ -1148,20 +1154,24 @@ describe('lines-refile', () => {
         (line) => out.push(line),
         {
           client,
-          readFile: async (path) => files.get(path) ?? '',
+          readFile: async (path) => {
+            const held = files.get(path);
+            if (held === undefined) throw new Error('ENOENT');
+            return held;
+          },
           writeFile: async (path, text) => void files.set(path, text),
         },
       );
       return { code, text: out.join('\n') };
     };
-    const gasLine = (text: string) => text.includes('Service the gas boiler');
     const wrong = await run(
       new FakeModelClient({
         specialist: () => ({ gas: false, category: 'plumbing_minor', subcategories: ['radiators_valves'] }),
       }),
       ['--limit', '50'],
     );
-    expect(gasLine(wrong.text)).toBe(true);
+    expect(wrong.text).toMatch(/leaves \d+ gas lines/);
+    expect(wrong.text).not.toMatch(/boiler/i);
     await run(
       new FakeModelClient({
         specialist: () => ({ gas: false, category: 'plumbing_minor', subcategories: [] }),
@@ -1172,10 +1182,60 @@ describe('lines-refile', () => {
       await t.admin('select category from quote_lines where quote_version_id = $1', [quoted.versionId]),
     ).toEqual([{ category: 'other' }]);
 
+    // A reviewed file that calls the gas line not gas still cannot move it: the stored words are checked.
+    const [gasRow] = await t.admin<{ id: string }>('select id from quote_lines where quote_version_id = $1', [
+      quoted.versionId,
+    ]);
+    files.set(
+      'd.json',
+      JSON.stringify({
+        lines: [
+          {
+            lineId: gasRow!.id,
+            gas: false,
+            category: 'plumbing_minor',
+            subcategories: ['radiators_valves'],
+            failure: null,
+          },
+        ],
+      }),
+    );
+    const forged = await run(new FakeModelClient({}), ['--confirm']);
+    expect(forged.text).toMatch(new RegExp(`leaves 1 gas lines as they are:\\n\\s+${gasRow!.id}`));
+    expect(
+      await t.admin('select category from quote_lines where quote_version_id = $1', [quoted.versionId]),
+    ).toEqual([{ category: 'other' }]);
+    // A file that names a line twice is refused before anything is written.
+    const twice = { lineId: gasRow!.id, gas: false, category: 'other', subcategories: [], failure: null };
+    files.set('d.json', JSON.stringify({ lines: [twice, twice] }));
+    await expect(run(new FakeModelClient({}), ['--confirm'])).rejects.toThrow(/names a line twice/);
+    // A preview never writes over a file that is there.
+    await expect(run(new FakeModelClient({}), [])).rejects.toThrow(/already exists/);
+
+    files.clear();
     const down = await run(new FaultModelClient(new FakeModelClient({}), () => 'provider'), []);
     expect(down.code).toBe(1);
     expect(down.text).toMatch(/could not read \d+ lines/);
     expect(down.text).not.toMatch(/Done|Nothing was changed/);
+  });
+});
+
+describe('lines-refile arguments', () => {
+  const parse = (...more: string[]) =>
+    parseOperatorArgs([
+      'lines-refile',
+      '--business',
+      seeded.first.businessId,
+      '--decisions',
+      'd.json',
+      ...more,
+    ]);
+
+  it('takes a whole number of lines for the preview, and refuses any other count or one on a confirmed run', () => {
+    expect(parse('--limit', '25')).toMatchObject({ limit: 25 });
+    for (const bad of ['0', '-3', '2.5', 'Infinity', 'many', '1e9'])
+      expect(() => parse('--limit', bad)).toThrow(/whole number/);
+    expect(() => parse('--limit', '5', '--confirm')).toThrow(/applies to the preview/);
   });
 });
 

@@ -96,6 +96,7 @@ import { sendStatusesByKey, whichJobHolds, customerInputSequence } from '@handy-
 import {
   titleUntitledJob,
   hasPendingQuoteInput,
+  namesGasWork,
   quoteHeldForPerson,
   raiseException,
   raiseOutsideGuardrails,
@@ -134,6 +135,7 @@ import {
 } from '@handy-os/identity';
 import {
   closeCheckoutsOfVersion,
+  IMPORTED_FLAG,
   noteReplacedPaidVersion,
   pricedLinesOfQuote,
   type PaymentTerms,
@@ -1068,6 +1070,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       materialsPence: priced.materialsWithMarginPence,
       adjustmentPence: priced.adjustmentPence,
       materials: priced.materials,
+      flags: facts.flags,
       vatRateBps:
         v.preservedLines?.find((line) => line.lineKey === facts.lineKey)?.vatRateBps ?? v.vatRateBps,
     }))
@@ -1548,7 +1551,7 @@ function draftLines(priced: PricedEstimate, estimate: QuoteEstimate): LineToWrit
           ]
             .filter((part): part is string => !!part)
             .join('; ') || null,
-        flags: measured?.flags ?? [],
+        flags: (measured?.flags ?? []).filter((flag) => flag !== IMPORTED_FLAG),
         subcategories: measured?.subcategories ?? [],
         assumptions: measured?.assumptions ?? [],
         notIncluded: measured?.notIncluded ?? [],
@@ -2814,11 +2817,24 @@ function manualLine(
   const extra =
     entry.extraMinutes ?? basisLineOf(factorBasisOf(standing), entry.lineKey, entry.category)?.extraMinutes;
   const pair = insteadOf ?? entry.insteadOf;
-  // The skills stay with the same work (the standing line of that key and category, where a moved-over
-  // line may hold skills of two trades); a job in a category with no such line takes only its own.
-  const skills = was
-    ? subcategoriesAcross(entry.subcategories ?? was.subcategories)
-    : subcategoriesFor(entry.category, entry.subcategories);
+  // The skills stay with the same work: the standing line of that key and category, still under the same
+  // words. There a moved-over line may keep skills of two trades, but only those the standing line holds.
+  // Other work takes only skills of its own category, and the standing list sent back unchanged under
+  // new words is the form's stale copy of what the work was.
+  const sameWork = !!was && was.description.slice(0, MAX_TITLE_LENGTH).trim() === entry.title.trim();
+  const echoed =
+    !!was &&
+    !sameWork &&
+    !!entry.subcategories &&
+    entry.subcategories.length === was.subcategories.length &&
+    entry.subcategories.every((key) => was.subcategories.includes(key));
+  const pool = echoed ? [] : (entry.subcategories ?? (sameWork ? was.subcategories : []));
+  const skills = [
+    ...new Set([
+      ...subcategoriesFor(entry.category, pool),
+      ...(sameWork ? subcategoriesAcross(pool).filter((key) => was.subcategories.includes(key)) : []),
+    ]),
+  ];
   return {
     lineKey: entry.lineKey,
     description: entry.title,
@@ -4223,6 +4239,7 @@ async function priceEdit(
       materialsPence: line.materialsWithMarginPence,
       adjustmentPence: line.adjustmentPence,
       materials: line.materials,
+      flags: plan.lines.find((p) => p.facts.lineKey === line.lineId)?.facts.flags,
       vatRateBps: preservedLines.find((old) => old.lineKey === line.lineId)?.vatRateBps ?? economicsVatRate,
     }));
   const grandfathered =
@@ -6820,7 +6837,7 @@ export async function recordImportedQuote(
       confidence: null,
       checkThis: true,
       checkReason: 'imported from the current app; the price stood there',
-      flags: ['imported'],
+      flags: [IMPORTED_FLAG],
       assumptions: [],
       notIncluded: [],
       unresolved: null,
@@ -6931,12 +6948,12 @@ export async function importedLinesToRefile(scope: BusinessScope): Promise<LineT
  * It keeps one category (which prices) and every skill the words name, across trades. The line is
  * checked again under its lock, and each line is processed once: its one event is the record, so a
  * different answer on a repeat run cannot move it. A line that is not an unprocessed cutover line
- * is `skipped`; one the model left as `other` is `unchanged`, with its event.
+ * is `skipped`; gas work is `gas` and left alone; one the model left as `other` is `unchanged`, with its event.
  */
 export async function refileImportedLine(
   scope: BusinessScope,
   input: { lineId: string; category: JobCategory; subcategories: readonly string[]; by: Actor },
-): Promise<'refiled' | 'unchanged' | 'skipped'> {
+): Promise<'refiled' | 'unchanged' | 'skipped' | 'gas'> {
   const subcategories = subcategoriesAcross(input.subcategories);
   const [line] = await scope.tx
     .select({
@@ -6944,6 +6961,7 @@ export async function refileImportedLine(
       subcategories: quoteLines.subcategories,
       flags: quoteLines.flags,
       lineKey: quoteLines.lineKey,
+      description: quoteLines.description,
       quoteVersionId: quoteLines.quoteVersionId,
       pricing: quoteVersions.pricing,
       versionNo: quoteVersions.versionNo,
@@ -6969,10 +6987,12 @@ export async function refileImportedLine(
   if (
     !cutover ||
     line.category !== 'other' ||
-    !line.flags.includes('imported') ||
+    !line.flags.includes(IMPORTED_FLAG) ||
     line.subcategories.length > 0
   )
     return 'skipped';
+  // Gas work is never moved, whatever a reviewed file or a model said of it.
+  if (namesGasWork(line.description)) return 'gas';
   const [done] = await scope.tx
     .select({ id: events.id })
     .from(events)
