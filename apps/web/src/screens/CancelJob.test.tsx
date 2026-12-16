@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * "Cancel this job" on Ben's job page: a job we cannot do is cancelled before its work starts, and
- * the customer gets back everything they paid at once, as the Handy Guarantee promises. Ben reads
+ * the customer gets back what they paid and have not had back at once, as the Handy Guarantee promises. Ben reads
  * what one press does before it is sent. A handyman is never shown it.
  */
 import type { JobCancelView } from '@handy-os/contracts';
@@ -12,7 +12,7 @@ import { pathOf } from '../api/client';
 import { job, meAs, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp, type Answers } from '../test/harness';
 
-const booked = (cancel: JobCancelView | null = { refundPence: 32_000 }) =>
+const booked = (cancel: JobCancelView | null = { refundPence: 32_000, refundedPence: 0 }) =>
   sheet({
     viewer: 'desk',
     job: job(1, { title: 'Re-grout the bathroom tiles', stage: 'scheduled' }),
@@ -32,7 +32,6 @@ const confirmGroup = (cancel: HTMLElement) =>
 const posts = (calls: { path: string; method: string; body?: unknown }[]) =>
   calls.filter((call) => call.method === 'POST' && call.path === CANCEL).map((call) => call.body);
 
-/** Ben presses Cancel this job, then confirms it. */
 async function cancelIt(cancel: HTMLElement) {
   await userEvent.click(within(cancel).getByRole('button', { name: 'Cancel this job' }));
   await userEvent.click(within(confirmGroup(cancel)).getByRole('button', { name: 'Cancel this job' }));
@@ -84,7 +83,7 @@ describe('Cancel this job', () => {
     unconfirmed.unmount();
 
     const unpaid = open(
-      booked({ refundPence: 0 }),
+      booked({ refundPence: 0, refundedPence: 0 }),
       answer('deskCancelJob', { jobId: JOB_ID, refund: 'nothing_paid', refundPence: 0 }, { jobId: JOB_ID }),
     );
     cancel = await panel();
@@ -105,13 +104,52 @@ describe('Cancel this job', () => {
     );
   });
 
+  // Intent: HAO-453 review, a refund given before the cancel is not promised again, and is not told
+  // as nothing having been paid.
+  it('promises only the rest of what was paid after an earlier refund, and nothing once all of it went back', async () => {
+    const part = open(
+      booked({ refundPence: 22_000, refundedPence: 10_000 }),
+      answer('deskCancelJob', { jobId: JOB_ID, refund: 'refunded', refundPence: 22_000 }, { jobId: JOB_ID }),
+    );
+    let cancel = await panel();
+    expect(cancel).toHaveTextContent('The customer gets back the rest of what they paid, £220.00');
+    await userEvent.click(within(cancel).getByRole('button', { name: 'Cancel this job' }));
+    expect(confirmGroup(cancel)).toHaveTextContent(
+      'The rest of what the customer paid, £220.00, is refunded at once to the card they paid with. £100.00 was refunded before.',
+    );
+    part.unmount();
+
+    open(
+      booked({ refundPence: 0, refundedPence: 32_000 }),
+      answer(
+        'deskCancelJob',
+        { jobId: JOB_ID, refund: 'already_refunded', refundPence: 0 },
+        { jobId: JOB_ID },
+      ),
+    );
+    cancel = await panel();
+    expect(cancel).toHaveTextContent('What the customer paid has already been refunded.');
+    await userEvent.click(within(cancel).getByRole('button', { name: 'Cancel this job' }));
+    expect(confirmGroup(cancel)).toHaveTextContent(
+      'What the customer paid has already been refunded, so nothing more is refunded.',
+    );
+    await userEvent.click(within(confirmGroup(cancel)).getByRole('button', { name: 'Cancel this job' }));
+    expect(await within(cancel).findByRole('status')).toHaveTextContent(
+      'Cancelled. What the customer paid had already been refunded, so there is nothing more to refund.',
+    );
+  });
+
   it('is not on a job that can no longer be cancelled, nor on a handyman’s own job sheet', async () => {
     const started = open(booked(null));
     expect(await screen.findByRole('region', { name: 'For Ben' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Cancel this job' })).not.toBeInTheDocument();
     started.unmount();
 
-    open(sheet({ job: job(1, { stage: 'scheduled' }), cancel: { refundPence: 32_000 } }), {}, 'contractor');
+    open(
+      sheet({ job: job(1, { stage: 'scheduled' }), cancel: { refundPence: 32_000, refundedPence: 0 } }),
+      {},
+      'contractor',
+    );
     expect(await screen.findByRole('region', { name: 'The visit' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Cancel this job' })).not.toBeInTheDocument();
   });

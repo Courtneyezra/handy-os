@@ -77,6 +77,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'quote.follow_up': note,
     'landlord.join': note,
     'booking.confirm_notice': note,
+    'job.cancelled_notice': note,
     'tenant_picks.link_notice': note,
     'tenant_picks.window_end': note,
     'booking.reminder_run': note,

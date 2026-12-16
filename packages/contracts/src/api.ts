@@ -636,15 +636,16 @@ export type MoveJobRefusal = (typeof MOVE_JOB_REFUSALS)[number];
 
 /**
  * What cancelling a job did with the money (the Handy Guarantee: if we cancel, the customer gets back
- * everything they paid). `refunded`: the payment provider confirmed it. `on_your_list`: it did not, so
- * a refund card for the whole amount is on Ben's list. `nothing_paid`: there was nothing to give back.
+ * what they paid). `refunded`: the payment provider confirmed it. `on_your_list`: it did not, so a
+ * refund card for what is left is on Ben's list. `already_refunded`: earlier refunds had given back
+ * everything paid. `nothing_paid`: nothing was ever paid.
  */
-export const CANCEL_JOB_REFUNDS = ['refunded', 'on_your_list', 'nothing_paid'] as const;
+export const CANCEL_JOB_REFUNDS = ['refunded', 'on_your_list', 'already_refunded', 'nothing_paid'] as const;
 export type CancelJobRefund = (typeof CANCEL_JOB_REFUNDS)[number];
 export const CancelJobResult = z.object({
   jobId: id,
   refund: z.enum(CANCEL_JOB_REFUNDS),
-  /** What the customer had paid and is being given back. */
+  /** What the customer had paid and had not had back, which is being given back now. */
   refundPence: pence,
 });
 export type CancelJobResult = z.infer<typeof CancelJobResult>;
@@ -653,8 +654,11 @@ export type CancelJobResult = z.infer<typeof CancelJobResult>;
 export const CANCEL_JOB_REFUSALS = ['not_cancellable'] as const;
 export type CancelJobRefusal = (typeof CANCEL_JOB_REFUSALS)[number];
 
-/** Whether the desk may cancel the job now, and what the customer would be given back. */
-export const JobCancelView = z.object({ refundPence: pence });
+/**
+ * Whether the desk may cancel the job now: `refundPence` is what the customer would be given back,
+ * what they paid less `refundedPence`, which earlier refunds gave back already.
+ */
+export const JobCancelView = z.object({ refundPence: pence, refundedPence: pence });
 export type JobCancelView = z.infer<typeof JobCancelView>;
 
 /** A part the extra work is priced with: its name, how many and who supplies it. Never what it costs. */
@@ -1038,6 +1042,8 @@ export const RefundException = z.object({
   refundFailed: reasonWord.optional(),
   /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
   pendingPence: z.number().int().nonnegative().optional(),
+  /** We cancelled the job: the Handy Guarantee gives back what was paid, so it is refunded, never refused. */
+  guarantee: z.literal(true).optional(),
 });
 export type RefundException = z.infer<typeof RefundException>;
 
@@ -2542,6 +2548,11 @@ export const QuotePageView = z.object({
   dateChangeAsked: z.literal(true).optional(),
   /** Paid, and the job has no day: the customer picks one from `dates`, at the price already paid. */
   pickDay: z.literal(true).optional(),
+  /**
+   * We cancelled the job (state `unavailable`): nothing can be paid, booked or moved. `paid` says the
+   * customer had paid, which the Handy Guarantee refunds.
+   */
+  cancelled: z.strictObject({ paid: z.boolean() }).optional(),
   state: z.enum(QUOTE_PAGE_STATES),
   business: z.object({
     name: z.string(),

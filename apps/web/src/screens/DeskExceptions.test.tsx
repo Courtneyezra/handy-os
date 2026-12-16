@@ -1146,6 +1146,41 @@ describe('the exceptions queue', () => {
     ]);
   });
 
+  // Intent: HAO-453 review, a refund the Handy Guarantee owes because we cancelled goes back at any
+  // amount, so Ben is offered only to refund it: no refusal, and no £250 limit.
+  it('offers only to refund what we owe because we cancelled, at any amount', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:cancelled:job-4',
+      kind: 'refund',
+      job: job(4, { title: 'Re-grout the bathroom tiles' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 32_000,
+      refundFailed: 'insufficient_funds',
+      guarantee: true,
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+      },
+    });
+    const [card] = await findCards();
+    expect(card).toHaveTextContent(
+      'We cancelled the job, so the Handy Guarantee gives back £320.00, what is left of what the customer paid.',
+    );
+    expect(card).toHaveTextContent('The last refund did not go through (insufficient funds).');
+    expect(card).not.toHaveTextContent('£250');
+    expect(within(card!).queryByRole('button', { name: 'Refuse the refund' })).toBeNull();
+    await userEvent.click(within(card!).getByRole('button', { name: 'Refund the customer' }));
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
+      { resolution: 'refunded' },
+    ]);
+  });
+
   it('opens a quote outside the limits on its own screen', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [outside] }) } });
     expect(await screen.findByRole('link', { name: 'Open and decide' })).toHaveAttribute(

@@ -183,6 +183,7 @@ import {
   attachClaimCheckout,
   instantBookingPaid,
   noteBookedWithinLimit,
+  noteCancelledJobPaid,
   noteNightVisitPaid,
   PicksBookRefusal,
   picksDiary,
@@ -1442,8 +1443,11 @@ async function pageBody(
     ...(await customerMediaOnPage(scope, standing, apiBase)),
   } satisfies Partial<QuotePageView>;
 
-  const booking = await loadJobBooking(scope, standing.jobId);
   const paid = await loadPaidCheckout(scope, standing.jobId);
+  // A job we cancelled offers nothing to pay, pick, book or move: the page says it is off.
+  if (standing.stage === 'cancelled')
+    return { ...base, state: 'unavailable', quote: null, cancelled: { paid: paid !== null } };
+  const booking = await loadJobBooking(scope, standing.jobId);
   if (paid) {
     // Accepted: what they paid for, or, once extra work has been accepted, the job's approved version
     // as it now stands; what they paid, and the date if it was kept. What is paid and left to pay is
@@ -3136,6 +3140,21 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (!settled) return null;
       // Money for a checkout that no longer stood books nothing: it waits for the desk's refund decision.
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
+      // Nor does a payment on a cancelled job, told again or landing after the cancel: the cancel's
+      // refund gives that back.
+      if (
+        await noteCancelledJobPaid(
+          scope,
+          {
+            jobId: settled.jobId,
+            paymentId: settled.paymentId,
+            recorded: settled.recorded,
+            by: PROVIDER_ACTOR,
+          },
+          now,
+        )
+      )
+        return settled.recorded ? 'job_cancelled' : 'already_settled';
       // An instant booking at Handy's price (customer picks): paid with no handyman on the job. The day
       // is booked to the handyman whose diary holds it. With the day gone, it is Ben's as paid with no
       // date.

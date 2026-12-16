@@ -289,6 +289,22 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           : ['Answer the customer and close it'],
       };
     case 'refund':
+      if (item.guarantee)
+        return {
+          happened: (
+            <>
+              <p>
+                We cancelled the job, so the Handy Guarantee gives back {poundsLabel(item.amountPence)}, what
+                is left of what the customer paid.
+              </p>
+              {item.refundFailed && (
+                <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
+              )}
+            </>
+          ),
+          stopped: 'The payment provider has not confirmed the refund. It is owed at any amount.',
+          options: ['Refund it'],
+        };
       return {
         happened: (
           <>
@@ -1303,6 +1319,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
     return [
       { label: 'Close, no refund', key: 'resolveException', body: { resolution: 'cleared' }, needs: 'note' },
     ];
+  if (item.kind === 'refund' && item.guarantee) return [done(item)];
   if (item.kind === 'refund')
     return [
       done(item),

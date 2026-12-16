@@ -5,12 +5,15 @@
  *   `cancelJob` (one transaction)   every place the job holds in a diary is released, its claim on
  *                                   the Feed is closed, the handyman holding it is let go and his
  *                                   cancellation notice queued, the cards about placing it are
- *                                   cleared, and the job moves to `cancelled`. Everything the
- *                                   customer paid becomes a refund card: Ben's at any amount, since
- *                                   it gives back only what the ledger says was paid (the founder,
- *                                   10 Dec 2026).
+ *                                   cleared, a night make-safe visit it is the job of is called off,
+ *                                   and the job moves to `cancelled`. What the customer paid and has
+ *                                   not had back becomes a refund card: Ben's at any amount, since it
+ *                                   gives back only what the ledger says was paid (the founder,
+ *                                   10 Dec 2026). The customer's message is queued with it.
  *   `tellCustomerOfCancel` (after)  the customer is texted, through the one gate; the payer is told
- *                                   what is being refunded, a tenant only that the visit is off.
+ *                                   what is being refunded, a tenant only that the visit is off. The
+ *                                   queued message (`job.cancelled_notice`) sends whatever this did
+ *                                   not, under the same keys, so each is told once.
  *
  * The refund itself is the desk's refund step, asked by the caller once this has committed: the
  * payment provider is asked, and only its confirmation is posted and closes the card. A refund it
@@ -24,11 +27,14 @@ import {
   isUuid,
   JOB_CANCELLED_WORDS,
   partyActor,
+  queueMaxAttempts,
+  systemActor,
   type Actor,
   type DiarySlot,
   type JobStage,
+  type QueueJobPayload,
 } from '@handy-os/contracts';
-import { customerInputSequence, type GateDeps } from '@handy-os/comms';
+import { customerInputSequence, sendInSlots, slotKey, type GateDeps, type SendResult } from '@handy-os/comms';
 import {
   enqueueJob,
   schema,
@@ -40,6 +46,7 @@ import {
 import {
   raiseMessageUnsent,
   raiseRefund,
+  refundedOnJob,
   resolveException,
   transitionJobStage,
   type OpenException,
@@ -48,11 +55,21 @@ import { formatPence } from '@handy-os/domain';
 import { PermissionDeniedError, requireCapability, type Principal } from '@handy-os/identity';
 import { cancelCheckout, loadOpenCheckout, paidAndNotRefunded } from '@handy-os/money';
 import { lockDiary, releaseBooking, sendJobNotice, type BookingRow } from '@handy-os/scheduling';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { isJobOpen, lockJobRow, releaseLead } from './assignments';
+import { endNightVisitByCancel } from './night-make-safe';
 import { liveClaimOf, setClaim } from './picks';
 
-const { assignments, bookings, jobs, objectives } = schema;
+const { assignments, bookings, events, exceptions, jobs, objectives } = schema;
+
+/** The cards about a booked day that cannot stand or is being moved: none stands once the job is off. */
+const PLACEMENT_CARDS = ['date_clash', 'booking_change', 'late_no_day', 'no_bookable_dates'] as const;
+
+/** How long after the cancel its queued message falls due: after the desk's own first try. */
+export const JOB_CANCELLED_RETRY_DELAY_MS = 2 * 60_000;
+
+/** The keyed tries each cancel message can take: the desk's own, then one for each try of its queued send. */
+const JOB_CANCELLED_SLOTS = 1 + queueMaxAttempts('job.cancelled_notice');
 
 /** The stages a job can be cancelled from: paid for or booked, and the work not started. */
 const CANCELLABLE: readonly JobStage[] = ['accepted', 'scheduled'];
@@ -66,23 +83,21 @@ export class JobCancelRefusedError extends Error {
   }
 }
 
+/** What a cancellation gave up and gives back, as it stood when it was made: the queued message's payload. */
+export type CancelFacts = QueueJobPayload<'job.cancelled_notice'>;
+
 /** Who is told of a cancellation, and what about. */
-export interface CancelNotice {
-  jobId: string;
+export interface CancelNotice extends CancelFacts {
   /** The job's customer, who paid. */
   payerPartyId: string;
   /** A tenant's repair: the tenant, who is told the visit is off and nothing of money. */
   tenantPartyId: string | null;
   title: string;
-  /** The booked place given up, when the job had one. */
-  booked: { days: string[]; slot: DiarySlot } | null;
-  /** What the customer had paid and is being given back. */
-  refundPence: number;
 }
 
 export interface JobCancelled {
   notice: CancelNotice;
-  /** The refund card for everything paid, for the caller to refund through; null with nothing paid. */
+  /** The refund card for what is left of what was paid, for the caller to refund through; null with nothing left. */
   refund: OpenException<'refund'> | null;
 }
 
@@ -161,8 +176,27 @@ export async function cancelJob(
       now,
     );
 
-  // Nobody needs to place a job that is not going ahead.
-  for (const key of [exceptionKey.unassigned(job.id), exceptionKey.paidWithoutDate(job.id)])
+  // A night make-safe visit already accepted is off: nobody is told he is coming, and the repair is booked.
+  await endNightVisitByCancel(scope, { visitJobId: job.id, by }, now);
+
+  // Nobody needs to place, or move, a job that is not going ahead.
+  const placing = await scope.tx
+    .select({ key: exceptions.publicKey })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.jobId, job.id),
+        isNull(exceptions.resolvedAt),
+        eq(exceptions.kind, 'held'),
+        inArray(exceptions.reason, [...PLACEMENT_CARDS]),
+      ),
+    );
+  for (const key of [
+    exceptionKey.unassigned(job.id),
+    exceptionKey.paidWithoutDate(job.id),
+    ...placing.map((card) => card.key),
+  ])
     await resolveException(scope, { key, resolution: 'cleared', by, at: now });
   await transitionJobStage(scope, {
     jobId: job.id,
@@ -186,6 +220,27 @@ export async function cancelJob(
       })
     : null;
 
+  const facts: CancelFacts = {
+    jobId: job.id,
+    refundPence: owed,
+    refundedBefore: (await refundedOnJob(scope, job.id)) > 0,
+    booked: standing ? { days: standing.days, slot: standing.slot as DiarySlot } : null,
+  };
+  await enqueueJob(
+    scope,
+    {
+      type: 'job.cancelled_notice',
+      payload: facts,
+      dedupeKey: `job.cancelled_notice:${job.id}`,
+      runAt: new Date(now.getTime() + JOB_CANCELLED_RETRY_DELAY_MS),
+    },
+    now,
+  );
+  return { notice: await cancelNoticeOf(scope, facts), refund };
+}
+
+/** Who hears of a cancellation and what the job is called, read from the job. */
+async function cancelNoticeOf(scope: BusinessScope, facts: CancelFacts): Promise<CancelNotice> {
   const [about] = await scope.tx
     .select({
       customerPartyId: jobs.customerPartyId,
@@ -197,17 +252,12 @@ export async function cancelJob(
       objectives,
       and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
     )
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, facts.jobId)));
   return {
-    notice: {
-      jobId: job.id,
-      payerPartyId: about!.customerPartyId,
-      tenantPartyId: about!.tenantPartyId,
-      title: about!.title.trim(),
-      booked: standing ? { days: standing.days, slot: standing.slot as DiarySlot } : null,
-      refundPence: owed,
-    },
-    refund,
+    ...facts,
+    payerPartyId: about!.customerPartyId,
+    tenantPartyId: about!.tenantPartyId,
+    title: about!.title.trim(),
   };
 }
 
@@ -215,14 +265,59 @@ export async function cancelJob(
 export async function jobCancelState(
   scope: BusinessScope,
   jobId: string,
-): Promise<{ refundPence: number } | null> {
+): Promise<{ refundPence: number; refundedPence: number } | null> {
   if (!isUuid(jobId)) return null;
   const [job] = await scope.tx
     .select({ stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job || !cancellable(job)) return null;
-  return { refundPence: await paidAndNotRefunded(scope, jobId) };
+  return {
+    refundPence: await paidAndNotRefunded(scope, jobId),
+    refundedPence: await refundedOnJob(scope, jobId),
+  };
+}
+
+/**
+ * The provider tells of a payment on a cancelled job: true, so the caller books nothing for it. A
+ * telling again changes nothing. Money recorded after the desk cancelled the job is owed back under
+ * the Handy Guarantee, so a refund card for what is left goes on Ben's list. False for any other job.
+ */
+export async function noteCancelledJobPaid(
+  scope: BusinessScope,
+  input: { jobId: string; paymentId: string; recorded: boolean; by: Actor },
+  now: Date,
+): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  if (job?.stage !== 'cancelled') return false;
+  if (!input.recorded) return true;
+  const [cancel] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, input.jobId),
+        eq(events.type, 'job.stage_changed'),
+        sql`${events.payload}->>'evidence' = ${`desk_cancel:${input.jobId}`}`,
+      ),
+    )
+    .limit(1);
+  const owed = cancel ? await paidAndNotRefunded(scope, input.jobId) : 0;
+  if (owed)
+    await raiseRefund(scope, {
+      jobId: input.jobId,
+      subjectId: `cancelled:${input.jobId}:${input.paymentId}`,
+      amountPence: owed,
+      reason: 'cancelled',
+      guarantee: true,
+      by: input.by,
+      at: now,
+    });
+  return true;
 }
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
@@ -236,7 +331,8 @@ const dayWords = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`)).repla
 
 /**
  * The customer's message, in its fixed copy (`JOB_CANCELLED_WORDS`). The payer hears what is being
- * refunded, to the card it came from; a tenant, who is never shown a price, only that the visit is off.
+ * refunded, to the card it came from: everything paid, or the rest of it after earlier refunds. A
+ * tenant, who is never shown a price, hears only that the visit is off.
  */
 export function cancelWords(notice: CancelNotice, to: 'payer' | 'tenant'): string {
   const job = to === 'payer' ? 'your booking' : 'the visit';
@@ -244,16 +340,25 @@ export function cancelWords(notice: CancelNotice, to: 'payer' | 'tenant'): strin
   if (notice.booked) slots.push(dayWords(notice.booked.days[0]!));
   const refund = to === 'payer' && notice.refundPence > 0;
   if (refund) slots.push(formatPence(notice.refundPence));
+  const rest = notice.refundedBefore ? 'Rest' : '';
   const words =
     JOB_CANCELLED_WORDS[
-      notice.booked ? (refund ? 'bookedRefund' : 'booked') : refund ? 'unbookedRefund' : 'unbooked'
+      notice.booked
+        ? refund
+          ? (`bookedRefund${rest}` as const)
+          : 'booked'
+        : refund
+          ? (`unbookedRefund${rest}` as const)
+          : 'unbooked'
     ];
   return words.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => slots[Number(slot) - 1]!);
 }
 
 /**
  * Text the customer that the job is cancelled, once the cancel has committed: a send is the gate's
- * own transaction. A message the gate would not send is put on Ben's list, never dropped.
+ * own transaction. Each message has one key, kept by the desk's first try (one slot) and the queued
+ * send's tries after it (`retellCustomerOfCancel`), so it goes once. A message the gate refuses is put
+ * on Ben's list, never dropped. `retry` means one has not gone yet.
  */
 export async function tellCustomerOfCancel(
   db: Database,
@@ -261,33 +366,61 @@ export async function tellCustomerOfCancel(
   notice: CancelNotice,
   deps: GateDeps,
   by: Actor,
-): Promise<void> {
+  slots = 1,
+): Promise<'sent' | 'refused' | 'retry' | 'exhausted'> {
   const tell = async (toPartyId: string, to: 'payer' | 'tenant') => {
-    const idempotencyKey = `job.cancelled:${notice.jobId}:${to}`;
-    const result = await sendJobNotice(
-      db,
-      context,
-      {
-        toPartyId,
-        jobId: notice.jobId,
-        preparedThrough: await withBusiness(db, context, (scope) => customerInputSequence(scope, toPartyId)),
-        body: cancelWords(notice, to),
-        idempotencyKey,
-      },
-      deps,
-    );
-    if (result.outcome === 'refused')
+    const key = `job.cancelled:${notice.jobId}:${to}`;
+    let last: SendResult | null = null;
+    const outcome = await sendInSlots(slots, async (slot) => {
+      last = await sendJobNotice(
+        db,
+        context,
+        {
+          toPartyId,
+          jobId: notice.jobId,
+          preparedThrough: await withBusiness(db, context, (scope) =>
+            customerInputSequence(scope, toPartyId),
+          ),
+          body: cancelWords(notice, to),
+          idempotencyKey: slotKey(key, slot),
+        },
+        deps,
+      );
+      return last;
+    });
+    const refused = last as SendResult | null;
+    // A refusal already on the record was put on the list when it happened.
+    if (
+      outcome === 'refused' &&
+      refused?.outcome === 'refused' &&
+      !('duplicate' in refused && refused.duplicate)
+    )
       await withBusiness(db, context, (scope) =>
         raiseMessageUnsent(scope, {
           jobId: notice.jobId,
-          key: idempotencyKey,
-          refusal: `job_cancelled_${result.reason}`,
+          key,
+          refusal: `job_cancelled_${refused.reason}`,
           by,
           ...(deps.now ? { at: deps.now() } : {}),
         }),
       );
+    return outcome;
   };
+  const outcomes = [];
   if (notice.tenantPartyId && notice.tenantPartyId !== notice.payerPartyId)
-    await tell(notice.tenantPartyId, 'tenant');
-  await tell(notice.payerPartyId, 'payer');
+    outcomes.push(await tell(notice.tenantPartyId, 'tenant'));
+  outcomes.push(await tell(notice.payerPartyId, 'payer'));
+  for (const unsent of ['retry', 'exhausted'] as const) if (outcomes.includes(unsent)) return unsent;
+  return outcomes.includes('sent') ? 'sent' : 'refused';
+}
+
+/** The queued send of a cancellation's messages (`job.cancelled_notice`): whatever the desk's own try did not send. */
+export async function retellCustomerOfCancel(
+  db: Database,
+  context: BusinessContext,
+  facts: CancelFacts,
+  deps: GateDeps,
+): Promise<'sent' | 'refused' | 'retry' | 'exhausted'> {
+  const notice = await withBusiness(db, context, (scope) => cancelNoticeOf(scope, facts));
+  return tellCustomerOfCancel(db, context, notice, deps, systemActor('notification'), JOB_CANCELLED_SLOTS);
 }

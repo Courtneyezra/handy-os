@@ -418,9 +418,11 @@ export const EXCEPTION_CONTEXT = {
     refundFailed: reasonWord.optional(),
     pendingPence: pence.optional(),
     /**
-     * Everything the customer paid, owed back because the desk cancelled the job (the Handy
-     * Guarantee). It is Ben's at any amount: the founder's refund limit does not apply (the founder,
-     * 10 Dec 2026), since it returns only what the record says was paid, to the card it came from.
+     * What the customer paid and has not had back, owed because the desk cancelled the job (the Handy
+     * Guarantee): refunded, never refused, and its amount worked out again when it is tried. It is
+     * Ben's at any amount: the founder's refund limit is for refunds Ben chooses to give, not this one
+     * (the founder, 10 Dec 2026), since it returns only what the record says was paid, to the card it
+     * came from.
      */
     guarantee: z.literal(true).optional(),
   }),

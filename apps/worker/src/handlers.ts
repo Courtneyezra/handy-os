@@ -68,6 +68,7 @@ import {
   bookWithinLandlordLimit,
   escalateNightVisitRest,
   openNightMakeSafe,
+  retellCustomerOfCancel,
   runNightTick,
   sendNightVisitNotices,
   sendLandlordBookedNotice,
@@ -478,6 +479,17 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         endTenantPicks(scope, work.payload.jobId, now),
       ),
+    'job.cancelled_notice': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the cancelled job's message has no transport configured");
+      const outcome = await retellCustomerOfCancel(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the cancelled job's message has not gone (${unsentOn(work, outcome)})`);
+      return outcome;
+    },
     'booking.confirm_notice': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the booking confirmation's transport is not configured");

@@ -112,9 +112,13 @@ export {
 export {
   cancelJob,
   cancelWords,
+  JOB_CANCELLED_RETRY_DELAY_MS,
   jobCancelState,
   JobCancelRefusedError,
+  noteCancelledJobPaid,
+  retellCustomerOfCancel,
   tellCustomerOfCancel,
+  type CancelFacts,
   type CancelNotice,
   type JobCancelled,
 } from './job-cancel';

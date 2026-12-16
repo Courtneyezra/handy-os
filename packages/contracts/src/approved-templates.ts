@@ -255,8 +255,10 @@ export const HOME_VISIT_LATE_NO_FIT_WORDS =
 /**
  * A customer's word that Handy has cancelled their job before its work started: fixed copy, by text
  * only. {{1}} the job ("your booking for Fix the tap", or "the visit for Fix the tap" to a tenant),
- * then its booked day when it had one, then everything the payer paid, which the refund gives back
- * (the quote page's Handy Guarantee). A tenant, who never pays, is never sent the refund's words.
+ * then its booked day when it had one, then what the refund gives back (the quote page's Handy
+ * Guarantee): everything the payer paid, or the rest of it once earlier refunds gave some back. With
+ * nothing left to give back, the money is not mentioned. A tenant, who never pays, is never sent the
+ * refund's words.
  */
 export const JOB_CANCELLED_WORDS = {
   booked: "We're sorry: we have had to cancel {{1}} on {{2}}.",
@@ -265,6 +267,10 @@ export const JOB_CANCELLED_WORDS = {
     "We're sorry: we have had to cancel {{1}} on {{2}}. As the Handy Guarantee promises, we are refunding everything you paid, {{3}}, to the card you paid with. It can take 5 to 10 working days to reach you.",
   unbookedRefund:
     "We're sorry: we have had to cancel {{1}}. As the Handy Guarantee promises, we are refunding everything you paid, {{2}}, to the card you paid with. It can take 5 to 10 working days to reach you.",
+  bookedRefundRest:
+    "We're sorry: we have had to cancel {{1}} on {{2}}. As the Handy Guarantee promises, we are refunding the rest of what you paid, {{3}}, to the card you paid with. It can take 5 to 10 working days to reach you.",
+  unbookedRefundRest:
+    "We're sorry: we have had to cancel {{1}}. As the Handy Guarantee promises, we are refunding the rest of what you paid, {{2}}, to the card you paid with. It can take 5 to 10 working days to reach you.",
 } as const;
 
 /**

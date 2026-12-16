@@ -633,9 +633,53 @@ export async function refundAttemptKey(scope: BusinessScope, exceptionId: string
   return `refund:${exceptionId}:${(await refundFailures(scope, exceptionId)).failed}`;
 }
 
+/** Why a refund was not tried: another on the same job has not been settled by the provider. */
+export const EARLIER_REFUND_OUTSTANDING = 'earlier_refund_outstanding';
+
+/**
+ * Whether another open card on this job has a refund out that the provider has not settled: one it
+ * may still confirm, or one asked for whose answer was never recorded. Until that is known nobody can
+ * say what is left to give back, so no second refund starts. The job is locked first, so two refunds
+ * on it take turns.
+ */
+export async function refundOutstandingOnJob(
+  scope: BusinessScope,
+  input: { jobId: string; besides: string },
+): Promise<boolean> {
+  await scope.tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)))
+    .for('update');
+  const others = await scope.tx
+    .select()
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.jobId, input.jobId),
+        isNull(exceptions.resolvedAt),
+        inArray(exceptions.kind, ['refund', 'complaint']),
+        ne(exceptions.id, input.besides),
+      ),
+    );
+  for (const row of others) {
+    const { pendingPence, refundAttempt } = (toOpen(row) as OpenException<'complaint' | 'refund'>).context;
+    if (pendingPence !== undefined) return true;
+    // An attempt key moves on only once the provider refused it.
+    if (refundAttempt && refundAttempt.key === (await refundAttemptKey(scope, row.id))) return true;
+  }
+  return false;
+}
+
+/**
+ * Record the refund about to be asked of the provider on this card, under its attempt key. A new
+ * attempt on a refund card may carry a new `amountPence`: a guarantee refund gives back what is left
+ * when it is tried. A retry of the same attempt keeps its amount, as the provider's key does.
+ */
 export async function prepareRefundAttempt(
   scope: BusinessScope,
-  input: { key: string; reason: RefundReason; by: Actor; at: Date },
+  input: { key: string; reason: RefundReason; by: Actor; at: Date; amountPence?: number },
 ): Promise<string> {
   await scope.tx
     .select({ id: exceptions.id })
@@ -648,7 +692,11 @@ export async function prepareRefundAttempt(
   const attempt = await refundAttemptKey(scope, open.id);
   const context = (toOpen(open) as OpenException<'complaint' | 'refund'>).context;
   if (context.refundAttempt?.key === attempt) return attempt;
-  const updated = { ...context, refundAttempt: { key: attempt, reason: input.reason } };
+  const updated = {
+    ...context,
+    ...(input.amountPence !== undefined && open.kind === 'refund' ? { amountPence: input.amountPence } : {}),
+    refundAttempt: { key: attempt, reason: input.reason },
+  };
   await scope.tx
     .update(exceptions)
     .set({ context: updated })

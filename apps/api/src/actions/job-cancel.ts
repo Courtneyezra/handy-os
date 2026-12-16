@@ -1,7 +1,8 @@
 /**
  * Ben cancels a job before its work starts. The rule is `cancelJob`'s (@handy-os/orchestration); this
  * file says no when he may not, asks the payment provider for the refund once the cancel has been
- * recorded, texts the customer, and turns the result into what the screen is told.
+ * recorded, makes the first try at texting the customer, and turns the result into what the screen
+ * is told. The customer's message was queued with the cancel, so one this try does not send still goes.
  *
  * The refund goes through the desk's own refund step (`refundThroughProvider`), so it is posted and
  * its card closed only once the provider confirms it. One the provider refuses, or has not confirmed,
@@ -54,7 +55,7 @@ export async function cancelDeskJob(
     throw error;
   }
 
-  let refund: CancelJobRefund = 'nothing_paid';
+  let refund: CancelJobRefund = cancelled.notice.refundedBefore ? 'already_refunded' : 'nothing_paid';
   let fault: unknown = null;
   if (cancelled.refund) {
     try {

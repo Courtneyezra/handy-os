@@ -36,6 +36,7 @@ import {
 } from '@handy-os/db';
 import { raiseBookingChange, raiseDateClash } from '@handy-os/desk';
 import { loadPaidCheckout } from '@handy-os/money';
+import { isJobOpen } from './assignments';
 import { askForAnotherDayAutomatically, JobMoveRefusedError } from './job-move';
 import { rehomeClaimHold } from './picks';
 import { createQuoteLink, loadQuoteForJob } from '@handy-os/quoting';
@@ -49,10 +50,13 @@ export type DayMoveOutcome =
   | { outcome: 'sent'; send: SendResult }
   | { outcome: 'not_sent'; send: SendResult }
   | { outcome: 'carded'; reason: string }
-  | { outcome: 'skipped'; reason: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' };
+  | {
+      outcome: 'skipped';
+      reason: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' | 'job_over';
+    };
 
 type Prepared =
-  | { skip: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' }
+  | { skip: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' | 'job_over' }
   | { carded: string }
   | { customerPartyId: string; url: string; bookingId: string; round: number | null };
 
@@ -77,10 +81,17 @@ export async function runDayMove(
   const { now } = deps;
   const prepared: Prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId, tenantPicksAt: jobs.tenantPicksAt })
+      .select({
+        customerPartyId: jobs.customerPartyId,
+        tenantPicksAt: jobs.tenantPicksAt,
+        stage: jobs.stage,
+        closedAt: jobs.closedAt,
+      })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, work.jobId)));
     if (!job) return { skip: 'no_job' };
+    // A job cancelled or finished since this was queued has no day to move, and nobody to ask.
+    if (!isJobOpen(job)) return { skip: 'job_over' };
     const booking = await loadJobBooking(scope, work.jobId);
     if (work.reason === 'date_clash') {
       if (booking && booking.id === work.subjectId && booking.status === 'held') {

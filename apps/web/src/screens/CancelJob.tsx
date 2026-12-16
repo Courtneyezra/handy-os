@@ -1,7 +1,8 @@
 /**
  * "Cancel this job": Ben cancels a job we cannot do, before its work starts. One press frees the
  * handyman's day, closes the job as cancelled, texts the customer, tells the handyman, and refunds
- * everything the customer paid to the card they paid with, at once, as the Handy Guarantee promises.
+ * what the customer paid and has not had back to the card they paid with, at once, as the Handy
+ * Guarantee promises.
  *
  * Nothing is decided here: the rule and the amount are the API's, and the words below only repeat
  * them. A refund the payment provider does not confirm stays on Ben's list as a refund card.
@@ -18,8 +19,31 @@ const DONE: Record<CancelJobRefund, (pence: number) => string> = {
   refunded: (pence) => `Cancelled. ${formatPence(pence)} is refunded to the customer's card.`,
   on_your_list: (pence) =>
     `Cancelled, but the payment provider has not confirmed the refund of ${formatPence(pence)}. It is on your list, with the reason.`,
+  already_refunded: () =>
+    'Cancelled. What the customer paid had already been refunded, so there is nothing more to refund.',
   nothing_paid: () => 'Cancelled. Nothing had been paid, so there is nothing to refund.',
 };
+
+/** What cancelling gives back, said in full: everything paid, the rest of it, or nothing and why. */
+function refundWords(cancel: JobCancelView, when: 'confirm' | 'offer'): string {
+  const amount = formatPence(cancel.refundPence);
+  if (when === 'confirm') {
+    if (cancel.refundPence)
+      return cancel.refundedPence
+        ? `The rest of what the customer paid, ${amount}, is refunded at once to the card they paid with. ${formatPence(cancel.refundedPence)} was refunded before.`
+        : `Everything the customer paid, ${amount}, is refunded at once to the card they paid with.`;
+    return cancel.refundedPence
+      ? 'What the customer paid has already been refunded, so nothing more is refunded.'
+      : 'Nothing has been paid, so nothing is refunded.';
+  }
+  if (cancel.refundPence)
+    return cancel.refundedPence
+      ? `The customer gets back the rest of what they paid, ${amount}, as the Handy Guarantee promises.`
+      : `The customer gets back everything they paid, ${amount}, as the Handy Guarantee promises.`;
+  return cancel.refundedPence
+    ? 'What the customer paid has already been refunded.'
+    : 'The customer has paid nothing yet.';
+}
 
 /** Why the cancel was refused, by the API's word. Nothing changed. */
 const REFUSED: Record<string, string> = {
@@ -73,11 +97,7 @@ export function CancelJob({
                   ? `${handymanName} is told he does not need to go, and his day is free again.`
                   : 'Any day held for it is free again.'}
               </li>
-              <li>
-                {cancel.refundPence
-                  ? `Everything the customer paid, ${formatPence(cancel.refundPence)}, is refunded at once to the card they paid with.`
-                  : 'Nothing has been paid, so nothing is refunded.'}
-              </li>
+              <li>{refundWords(cancel, 'confirm')}</li>
               <li>The customer is texted that we have had to cancel.</li>
             </ul>
             <div className="hs-row">
@@ -97,10 +117,7 @@ export function CancelJob({
         ) : cancel ? (
           <>
             <p>
-              If we cannot do this job, cancel it here before the work starts.{' '}
-              {cancel.refundPence
-                ? `The customer gets back everything they paid, ${formatPence(cancel.refundPence)}, as the Handy Guarantee promises.`
-                : 'The customer has paid nothing yet.'}
+              If we cannot do this job, cancel it here before the work starts. {refundWords(cancel, 'offer')}
             </p>
             <div>
               <Button

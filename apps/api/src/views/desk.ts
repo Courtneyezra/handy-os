@@ -761,6 +761,7 @@ function toItem(
         reason: row.reason,
         ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
         ...(row.context.pendingPence !== undefined ? { pendingPence: row.context.pendingPence } : {}),
+        ...(row.context.guarantee ? { guarantee: true as const } : {}),
       };
     case 'unallocated_payment':
       return { ...shared, kind: 'unallocated_payment', amountPence: row.context.amountPence };

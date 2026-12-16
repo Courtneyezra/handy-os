@@ -553,25 +553,53 @@ async function clearCharge(scope: BusinessScope, visit: NightVisitRow, now: Date
       .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visit.id)));
 }
 
-/**
- * Nobody took it: the visit job is cancelled, the visit is off and the repair's own booking is asked
- * to run, as it would have without a visit. Nothing was charged.
- */
-async function endVisit(scope: BusinessScope, visit: NightVisitRow, now: Date): Promise<void> {
-  await clearCharge(scope, visit, now);
+/** The visit is off: nobody goes, nobody is told he is coming, and he no longer sees the address. */
+async function turnVisitOff(scope: BusinessScope, visit: NightVisitRow, by: Actor, now: Date): Promise<void> {
   await scope.tx
     .update(nightVisits)
     .set({ status: 'off', offeredTo: null, offerExpiresAt: null })
     .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visit.id)));
   await appendEvent(scope, {
     type: 'night_visit.ended',
-    actor: NIGHT,
+    actor: by,
     subjectId: visit.id,
     payload: { jobId: visit.jobId },
     idempotencyKey: `night_visit.ended:${visit.id}`,
     occurredAt: now,
     jobId: visit.jobId,
   });
+}
+
+/**
+ * The desk cancelled a night visit's job after a handyman accepted it: the visit is off as if nobody
+ * had taken it, and the repair's own booking is asked to run. The cancel itself frees the handyman,
+ * closes the job and refunds the charge. Nothing happens for a job that is no night visit's, or a
+ * visit already over.
+ */
+export async function endNightVisitByCancel(
+  scope: BusinessScope,
+  input: { visitJobId: string; by: Actor },
+  now: Date,
+): Promise<void> {
+  const found = await nightVisitByJob(scope, input.visitJobId);
+  if (!found) return;
+  const [visit] = await scope.tx
+    .select()
+    .from(nightVisits)
+    .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, found.id)))
+    .for('update');
+  if (!visit || ENDED.includes(visit.status as never)) return;
+  await turnVisitOff(scope, visit, input.by, now);
+  await runRepairBooking(scope, visit.jobId, `night_off:${visit.id}`, now);
+}
+
+/**
+ * Nobody took it: the visit job is cancelled, the visit is off and the repair's own booking is asked
+ * to run, as it would have without a visit. Nothing was charged.
+ */
+async function endVisit(scope: BusinessScope, visit: NightVisitRow, now: Date): Promise<void> {
+  await clearCharge(scope, visit, now);
+  await turnVisitOff(scope, visit, NIGHT, now);
   await resolveException(scope, {
     key: exceptionKey.unassigned(visit.visitJobId),
     resolution: 'cleared',
@@ -1170,7 +1198,8 @@ export async function nightVisitForHandyman(
 ) {
   const visit = await nightVisitByJob(scope, input.visitJobId);
   if (!visit) throw new NightVisitRefused('not_found');
-  const mine = visit.handymanPartyId === input.partyId;
+  // A visit called off is nobody's to go to, so its door is given to nobody.
+  const mine = visit.handymanPartyId === input.partyId && visit.status !== 'off';
   if (!mine && (await mayAccept(scope, visit, input.partyId, now))) throw new NightVisitRefused('not_found');
   const [home] = await scope.tx
     .select({ address: schema.properties.address, postcode: schema.properties.postcode })

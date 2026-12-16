@@ -284,7 +284,15 @@ export function QuotePage({
               <Explanation text={view.quote.explanation} light />
             </Panel>
           )}
-          {view.state === 'unavailable' || !view.quote ? (
+          {view.cancelled ? (
+            <Panel>
+              <Quiet title="We have had to cancel this job">
+                {view.cancelled.paid
+                  ? 'We’re sorry. As the Handy Guarantee promises, we are refunding what you paid to the card you paid with. It can take 5 to 10 working days to reach you.'
+                  : 'We’re sorry. There is nothing to pay.'}
+              </Quiet>
+            </Panel>
+          ) : view.state === 'unavailable' || !view.quote ? (
             <Panel>
               <Quiet title="Your quote is being updated">
                 We are making a change to your quote. This page will show it as soon as it is ready.

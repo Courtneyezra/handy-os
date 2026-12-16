@@ -20,7 +20,7 @@
  */
 import { HANDYMAN_NOTICE_REFUSAL, systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
@@ -456,6 +456,8 @@ export async function notifyHandyman(
       }
     }
     if (notice.kind === 'job_cancelled') {
+      // The day he was booked for: never a move still being asked, or a day held for an old offer,
+      // which the cancel released with it.
       const [freed] = await scope.tx
         .select({ days: schema.bookings.days, slot: schema.bookings.slot })
         .from(schema.bookings)
@@ -465,9 +467,11 @@ export async function notifyHandyman(
             eq(schema.bookings.jobId, notice.jobId),
             eq(schema.bookings.contractorPartyId, notice.contractorPartyId),
             eq(schema.bookings.releasedReason, 'job_cancelled'),
+            isNull(schema.bookings.changeOfBookingId),
+            eq(schema.bookings.offerHold, false),
           ),
         )
-        .orderBy(desc(schema.bookings.releasedAt))
+        .orderBy(sql`${schema.bookings.confirmedAt} desc nulls last`, desc(schema.bookings.releasedAt))
         .limit(1);
       if (freed)
         lead = `A job of yours has been cancelled. You do not need to go on ${bookingWords(freed.days, freed.slot)}.`;

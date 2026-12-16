@@ -258,7 +258,7 @@ export function faceLabel(item: ExceptionItem): string {
     case 'complaint':
       return 'Complaint';
     case 'refund':
-      return 'Refund asked for';
+      return item.guarantee ? 'We cancelled: refund owed' : 'Refund asked for';
     case 'unallocated_payment':
       return 'Money with no job';
     case 'paid_without_date':
@@ -464,7 +464,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ...base,
         decision: item.assignee === 'founder' ? 'This refund is the founder’s' : `Refund ${payer}?`,
         facts: [
-          { label: 'Asked for', value: poundsLabel(item.amountPence) },
+          { label: item.guarantee ? 'Owed' : 'Asked for', value: poundsLabel(item.amountPence) },
           paid,
           { label: 'With', value: item.assignee === 'founder' ? 'The founder' : 'You' },
         ],
